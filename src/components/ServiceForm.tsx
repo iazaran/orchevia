@@ -285,6 +285,7 @@ function FieldRow({
         workflow={workflow}
         nodeId={nodeId}
         label={`Insert a result or input into ${label}…`}
+        text={value}
         onPick={(picked) => onChange(choices.length > 0 ? picked : value + picked)}
       />
     </div>

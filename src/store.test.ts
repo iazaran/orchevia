@@ -539,6 +539,21 @@ it('shows new inbox notifications once with their severity and preserves inbox h
   await useAppStore.getState().refreshNotifications();
   expect(useAppStore.getState().uiNotices).toEqual([]);
   expect(useAppStore.getState().notifications).toEqual([success, failure, old]);
+  // A long one is cut, and with the Inbox open it does not stay in the way.
+  const long = {
+    ...old,
+    id: 4,
+    kind: 'message',
+    title: 'Offer',
+    body: 'A line\n'.repeat(80),
+  };
+  useAppStore.setState({ view: 'inbox' });
+  list.mockResolvedValue([long, success, failure, old]);
+  await useAppStore.getState().refreshNotifications();
+  const [notice] = useAppStore.getState().uiNotices;
+  expect(notice?.variant).toBe('info');
+  expect(notice?.content).toMatch(/^Offer: A line A line .{0,170}…$/);
+  useAppStore.setState({ view: 'home', uiNotices: [] });
 });
 
 function resultRow(
@@ -1181,4 +1196,44 @@ it('keeps the notification and background choices when reading them fails', asyn
   await useAppStore.getState().refreshAutomations();
   expect(useAppStore.getState().notificationPrefs?.onFailure).toBe(false);
   expect(useAppStore.getState().backgroundMode).toBe(true);
+});
+
+it('lets an approval show what goes out from the moment that a step sends it', async () => {
+  const backend = __setMockBackendForTests();
+  const at = { x: 0, y: 0 };
+  const wf: Workflow = {
+    ...createEmptyWorkflow('Comment'),
+    nodes: [
+      { id: 'ok', type: 'approval', position: at, config: {} },
+      { id: 'post', type: 'github', position: at, config: {} },
+    ],
+    edges: [{ id: 'e', source: 'ok', target: 'post' }],
+  };
+  const stored = await backend.saveWorkflow(wf);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: wf.id,
+    overlayRunId: null,
+    validation: [],
+  });
+  const edit = (change: (node: Workflow['nodes'][number]) => object): unknown => {
+    const now = useAppStore.getState().workflows[0]!.definition;
+    useAppStore.getState().updateActiveWorkflow({
+      ...now,
+      nodes: now.nodes.map((node) => ({
+        ...node,
+        config: { ...node.config, ...change(node) },
+      })),
+    });
+    return useAppStore.getState().workflows[0]!.definition.nodes[0]?.config.exact;
+  };
+  const sends = (node: { id: string }): object =>
+    node.id === 'post'
+      ? { githubOp: { op: 'postComment', number: 1, body: 'Done' } }
+      : {};
+  expect(edit(() => ({}))).toBeUndefined();
+  expect(edit(sends)).toBe(true);
+  // Switched off by hand it stays off, whatever is changed later.
+  expect(edit((node) => (node.id === 'ok' ? { exact: false } : {}))).toBe(false);
+  expect(edit(sends)).toBe(false);
 });

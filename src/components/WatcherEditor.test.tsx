@@ -3,7 +3,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import type { Watcher } from '../lib/scheduler';
-import { createEmptyWorkflow, type StoredWorkflow } from '../lib/workflow';
+import { createEmptyWorkflow, type StoredWorkflow, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AutomationsView } from './AutomationsView';
 
@@ -145,6 +145,33 @@ describe('starting when something happens', () => {
       'Sum it up.\n\nPage: {{input.pageUrl}}\nNew text: {{input.pageChanges}}',
     );
     expect(stored?.definition.inputs?.map((input) => input.name)).toEqual([
+      'pageUrl',
+      'pageChanges',
+    ]);
+  });
+
+  it('lets the steps of a workflow without an AI pick what arrives', async () => {
+    const made = await addWorkflow('Table');
+    const plain: Workflow = {
+      ...made.definition,
+      nodes: made.definition.nodes.map((node) =>
+        node.id === 'sum'
+          ? {
+              ...node,
+              type: 'http',
+              config: { file: { action: 'record', path: 'a.csv' } },
+            }
+          : node,
+      ),
+    };
+    await open([await backend.saveWorkflow(plain)]);
+    await user.click(dialog().getByRole('button', { name: /A page changes/ }));
+    await user.click(dialog().getByRole('button', { name: 'Let its steps use it' }));
+    expect(
+      await dialog().findByText(/Open the workflow, choose the step/),
+    ).toHaveTextContent(/pick it under “Insert a result or input”: Page, New text\./);
+    const [stored] = await backend.listWorkflows();
+    expect(stored?.definition.inputs?.map(({ name }) => name)).toEqual([
       'pageUrl',
       'pageChanges',
     ]);

@@ -120,7 +120,7 @@ Adding profiles does not run their tools. Each setup check uses your account.
 ## Measure with reported facts
 
 Runs display fresh/resumed context and turn count. Token/cache counts and dollar
-estimates are available in collapsed **CLI usage** details on each step; the timeline's
+estimates are available in the closed part **What the AI used** on each step; the timeline's
 **What the AI used** includes estimate coverage after agent attempts finish. Before
 any attempt has reported or finished without a report, the empty summary is hidden.
 A missing USD report stays unknown; it is never converted to zero.

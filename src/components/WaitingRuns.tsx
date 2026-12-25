@@ -5,7 +5,7 @@ import { errorMessage } from '../lib/errors';
 import { heldBy } from '../lib/nested';
 import { formatRelative, formatTime } from '../lib/time';
 import { asksAboutOpinions, pendingQuestions } from '../lib/questions';
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 import type { StoredNodeResult, StoredRun, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { ApprovalDecision } from './ApprovalDecision';
@@ -23,19 +23,23 @@ function otherQuestion(run: StoredRun): string | null {
   return null;
 }
 
+/** So many questions are open from the start. More would load a lot at once. */
+const OPEN_AT_FIRST = 10;
+
 /** One question with its answer, loaded when it is opened. */
 function WaitingRun({
   run,
   name,
-  first,
+  atOnce,
   onOpen,
 }: {
   run: StoredRun;
   name: string;
-  first: boolean;
+  /** Whether its question is open from the start. */
+  atOnce: boolean;
   onOpen: () => void;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(first);
+  const [open, setOpen] = useState(atOnce);
   const [rows, setRows] = useState<StoredNodeResult[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -213,9 +217,9 @@ function AskingRun({
           runId={run.id}
           pending={pending}
           row={row}
-          stepName={stepLabel(
+          stepName={stepName(
             row.nodeId,
-            steps.find(({ id }) => id === row.nodeId)?.label,
+            steps.find(({ id }) => id === row.nodeId),
           )}
           onAnswered={() => {
             void Promise.all([refreshRuns(), refreshActiveRuns()])
@@ -292,9 +296,15 @@ export function WaitingRuns({
   // A text that is not true any more is not among those that only need a yes.
   const ready = waiting.filter((run) => run.notReady === undefined);
   const stopped = waiting.filter((run) => run.notReady !== undefined);
-  const firstQuestion = ready.find(
-    (run) => run.execution?.questionsPause === undefined && otherQuestion(run) === null,
-  )?.id;
+  const atOnce = new Set(
+    [...ready, ...stopped]
+      .filter(
+        (run) =>
+          run.execution?.questionsPause === undefined && otherQuestion(run) === null,
+      )
+      .slice(0, OPEN_AT_FIRST)
+      .map((run) => run.id),
+  );
   return (
     <section className="waiting-list" aria-label="Waiting for your answer">
       {ready.length > 0 && (
@@ -335,7 +345,7 @@ export function WaitingRuns({
             key={run.id}
             run={run}
             name={nameOf(run)}
-            first={run.id === firstQuestion}
+            atOnce={atOnce.has(run.id)}
             onOpen={() => onOpenRun(run.id)}
           />
         ) : (

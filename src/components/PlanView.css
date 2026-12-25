@@ -50,7 +50,8 @@
   grid-template-columns: 26px minmax(0, 1fr);
   gap: 12px;
   width: 100%;
-  padding: 12px 8px 12px 14px;
+  padding-block: 12px;
+  padding-inline: 14px 8px;
   border: 0;
   border-radius: var(--radius-m);
   background: none;
@@ -126,9 +127,10 @@
   list-style: none;
 }
 .plan-card .plan-more {
-  min-width: 40px;
-  min-height: 40px;
-  margin: 6px 6px 0 0;
+  min-width: 44px;
+  min-height: 44px;
+  margin-block: 6px 0;
+  margin-inline: 0 6px;
   padding: 0;
   justify-content: center;
   border-color: transparent;
@@ -190,7 +192,8 @@
 .plan-plus.has-words {
   width: auto;
   margin: 0;
-  padding: 0 12px 0 9px;
+  padding-block: 0;
+  padding-inline: 9px 12px;
 }
 .plan-way > .plan-plus {
   margin: 6px 0 0;
@@ -198,11 +201,13 @@
 .plan-ways {
   display: grid;
   gap: 10px;
-  margin: 10px 0 0 14px;
+  margin-block: 10px 0;
+  margin-inline: 14px 0;
 }
 .plan-way {
   --way: var(--border);
-  padding: 0 0 4px 16px;
+  padding-block: 0 4px;
+  padding-inline: 16px 0;
   border-inline-start: 3px solid var(--way);
 }
 .plan-way.is-yes {
@@ -311,7 +316,7 @@
 .view-switch {
   position: absolute;
   top: 12px;
-  right: 12px;
+  inset-inline-end: 12px;
   z-index: 6;
 }
 .canvas-wrap:has(> .view-switch) > .canvas-toolbar {
@@ -320,7 +325,7 @@
 .plan-status {
   position: absolute;
   top: 12px;
-  left: 12px;
+  inset-inline-start: 12px;
   z-index: 6;
 }
 @media (pointer: coarse) {

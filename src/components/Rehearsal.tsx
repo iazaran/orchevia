@@ -6,7 +6,7 @@ import {
   type Rehearsed,
 } from '../lib/rehearsal';
 import { nestedProgress } from '../lib/nested';
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 import type { StoredNodeResult, Workflow } from '../lib/workflow';
 
 const names = (steps: readonly PlannedStep[]): React.JSX.Element => (
@@ -107,7 +107,7 @@ export function RehearsalSummary({
             const step = workflow?.nodes.find((node) => node.id === row.nodeId);
             const line = (
               <>
-                <strong>{stepLabel(row.nodeId, step?.label)}</strong> {what}
+                <strong>{stepName(row.nodeId, step)}</strong> {what}
               </>
             );
             return (

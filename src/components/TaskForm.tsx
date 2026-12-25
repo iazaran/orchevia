@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
-import { capital } from '../lib/capital';
 import { errorMessage } from '../lib/errors';
 import {
   askEachTime,
@@ -15,7 +14,7 @@ import {
   type Changing,
   type Rhythm,
 } from '../lib/repeated-work';
-import { scheduleText } from '../lib/schedule-text';
+import { scheduleTitle } from '../lib/schedule-text';
 import { WEEKDAYS } from '../lib/schedule-times';
 import { uniqueName } from '../lib/unique-name';
 import { useAppStore } from '../store';
@@ -127,9 +126,9 @@ export function TaskForm({
       : [
           {
             value: 'daily' as const,
-            label: capital(scheduleText(scheduleKindOf(daily))),
+            label: scheduleTitle(scheduleKindOf(daily)),
           },
-          { value: 'weekly' as const, label: capital(scheduleText(scheduleKindOf(at))) },
+          { value: 'weekly' as const, label: scheduleTitle(scheduleKindOf(at)) },
         ]),
     {
       value: 'event',

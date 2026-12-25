@@ -415,7 +415,9 @@ export function AssistantPage({
       </div>
       <div className="view assistants-view">
         {(error ?? problem) !== null && (
-          <Notice variant="error">{error ?? problem}</Notice>
+          <Notice inline variant="error">
+            {error ?? problem}
+          </Notice>
         )}
         <p className="assistants-lead">{kind.about}</p>
 

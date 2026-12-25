@@ -15,6 +15,7 @@ import { originsOf } from '../lib/outside';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { BrowseButton, DirPicker } from './DirPicker';
 import { InsertValue } from './InsertValue';
+import { ValueText } from './ValueText';
 import { CheckSettings, MakeSettings } from './InvoiceSettings';
 import { Notice } from './Notice';
 import { useSampleValues } from './PlainStepEditors';
@@ -176,6 +177,7 @@ export function FileStepEditor({
             workflow={workflow}
             nodeId={node.id}
             label="Use a file from a result or input…"
+            text={work.path}
             onPick={(value) => save({ path: value })}
           />
           {work.action === 'invoice' && <CheckSettings {...ofInvoice} />}
@@ -222,6 +224,7 @@ export function FileStepEditor({
               workflow={workflow}
               nodeId={node.id}
               label="Put a date, result or input in the name…"
+              text={parts.name}
               onPick={(value) => {
                 const dot = /\.[A-Za-z0-9]{1,5}$/.exec(parts.name)?.index;
                 const at = dot ?? parts.name.length;
@@ -263,12 +266,14 @@ export function FileStepEditor({
                     ? 'What to add'
                     : 'What goes into the file'}
               </label>
-              <textarea
+              <ValueText
+                workflow={workflow}
+                nodeId={node.id}
                 id={`${id}-text`}
                 className="textarea"
                 rows={isRecord ? 2 : 6}
                 value={text}
-                onChange={(e) => save({ text: e.target.value })}
+                onChange={(next) => save({ text: next })}
               />
               <InsertValue
                 workflow={workflow}

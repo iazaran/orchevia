@@ -22,7 +22,8 @@
     "{0} needs {1}.": "{0} braucht {1}.",
     "{0} added": "{0} hinzugefügt",
     "1 needs a look": "1 sollte geprüft werden",
-    "{0} needs {1}": "{0} braucht {1}"
+    "{0} needs {1}": "{0} braucht {1}",
+    "{0} of {1}": "{0} von {1}"
   },
   "names": {
     "{0} needs {1}.": [0]
@@ -57,10 +58,17 @@
     ["", ""],
     ["  ", "  "],
     ["Home needs the folder.", "Home braucht der Ordner."],
-    ["the agent needs the agent.", "the agent braucht der Agent."],
     ["3 added.", "3 hinzugefügt."],
     ["1 needs a look.", "1 sollte geprüft werden."],
     ["3 added, 1 needs a look.", "3 hinzugefügt, 1 sollte geprüft werden."],
-    ["Dance steps.", "Dance steps."]
+    ["Dance steps.", "Dance steps."],
+    ["3 of 5", "3 von 5"],
+    ["Moved 3 of a to b.", "Nach b verschoben: 3 von a."],
+    [
+      "Dear Anna.\n\nNo product of your list fits.",
+      "Dear Anna.\n\nNo product of your list fits."
+    ],
+    ["Saved. This is part of the sum.", "Gespeichert. This is part of the sum."],
+    ["the agent needs the agent.", "the agent braucht der Agent."]
   ]
 }

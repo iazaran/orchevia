@@ -87,7 +87,7 @@ export function AgentAbilitiesPanel(): React.JSX.Element {
         </span>
       </div>
       {error !== null && (
-        <Notice variant="error" style={{ marginBottom: 0 }}>
+        <Notice inline variant="error" style={{ marginBottom: 0 }}>
           {error}
         </Notice>
       )}

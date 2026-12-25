@@ -127,7 +127,8 @@ fn unpacked<T: serde::de::DeserializeOwned>(packed: &[u8]) -> HashMap<String, T>
 
 /// Longer texts are results and logs, not messages.
 const LONGEST: usize = 3000;
-/// Fewer fixed letters than this fit too much: only numbers, or inside another text.
+/// Fewer fixed letters than this fit too much: only numbers, or a value in another
+/// message. A sentence that stands by itself can be of a person.
 const WEAK: usize = 5;
 const DEEPEST: usize = 3;
 const OPENING: [char; 7] = ['“', '‘', '„', '«', '"', '\'', '`'];
@@ -185,13 +186,13 @@ impl Words {
         if bare.is_empty() {
             return text.to_string();
         }
-        match self.look(bare, 0) {
+        match self.look(bare, 0, true) {
             Some(found) => text.replacen(bare, &found, 1),
             None => text.to_string(),
         }
     }
 
-    fn look(&self, text: &str, depth: usize) -> Option<String> {
+    fn look(&self, text: &str, depth: usize, alone: bool) -> Option<String> {
         if let Some(exact) = self.exact.get(text) {
             return Some(exact.clone());
         }
@@ -217,7 +218,7 @@ impl Words {
                 && word.strip_prefix(' ').is_some_and(|word| {
                     !word.is_empty() && word.chars().all(char::is_lowercase)
                 }));
-            let strong = !counts && (one.weight >= WEAK || depth > 0);
+            let strong = !counts && (one.weight >= WEAK || !alone);
             (strong || found.iter().all(numbers)).then_some((one, found))
         });
         // `A failed. B failed` is two messages, not one about `A failed. B`.
@@ -232,7 +233,9 @@ impl Words {
         }
         let Some((pattern, parts)) = best else {
             // The end of a list of messages has a full stop of its own.
-            return self.look(bare?, depth).map(|inner| format!("{inner}."));
+            return self
+                .look(bare?, depth, alone)
+                .map(|inner| format!("{inner}."));
         };
         let mut out = String::new();
         for piece in cut(&pattern.text) {
@@ -246,7 +249,7 @@ impl Words {
                     let quoted = before.ends_with(OPENING) && after.starts_with(CLOSING);
                     let given = quoted || pattern.names.contains(&at);
                     let known = (!given && depth < DEEPEST)
-                        .then(|| self.look(part, depth + 1))
+                        .then(|| self.look(part, depth + 1, false))
                         .flatten();
                     out.push_str(known.as_deref().unwrap_or(part));
                 }
@@ -265,7 +268,7 @@ impl Words {
             let mut out = String::new();
             for (piece, between) in pieces {
                 let found = if piece.chars().any(char::is_alphabetic) {
-                    self.look(piece, depth + 1)
+                    self.look(piece, depth + 1, true)
                 } else {
                     Some((*piece).to_string())
                 };

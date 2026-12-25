@@ -21,7 +21,7 @@ import {
   stepOf,
   type StepChoice,
 } from '../lib/step-choices';
-import { NODE_KIND_META, type Workflow } from '../lib/workflow';
+import { NODE_KIND_META, stepMeta, type Workflow } from '../lib/workflow';
 import { useSimple } from '../lib/ui-mode';
 import { AppPicker } from './AppPicker';
 import { BrandIcon } from './BrandIcon';
@@ -97,7 +97,7 @@ export function StepPicker({
   const material = materialAt(workflow, place);
   const source = resultBefore(workflow, place);
   const sourceName =
-    source === null ? null : source.label?.trim() || NODE_KIND_META[source.type].label;
+    source === null ? null : source.label?.trim() || stepMeta(source).label;
 
   const developers = !simple || allSteps;
   const headingFor = ({ id: group, title }: (typeof CHOICE_GROUPS)[number]): string =>
@@ -302,7 +302,11 @@ export function StepPicker({
         <div className="modal-body">
           {typed === '' ? (
             CHOICE_GROUPS.map((group) => (
-              <section key={group.id} aria-label={headingFor(group)} className="step-group">
+              <section
+                key={group.id}
+                aria-label={headingFor(group)}
+                className="step-group"
+              >
                 <h4 className="field-label">{headingFor(group)}</h4>
                 <ul className="step-choices">
                   {choices

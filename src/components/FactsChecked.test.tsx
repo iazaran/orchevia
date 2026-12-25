@@ -136,6 +136,21 @@ it('compares changed words before they can go out', async () => {
   expect(kept).toContain('The room is ready early.');
 });
 
+it('shows the buttons of every run that waits for a decision', async () => {
+  await run({});
+  await run({ booking: `${BOOKING}, late arrival` });
+  await run({ draft: 'Welcome, Noor. You get 20 % off.' });
+  render(<InboxView />);
+  await waitFor(() =>
+    expect(screen.getAllByRole('button', { name: 'Approve exactly this' })).toHaveLength(
+      3,
+    ),
+  );
+  for (const card of document.querySelectorAll('details.waiting-run'))
+    expect(card).toHaveAttribute('open');
+  expect(document.querySelectorAll('details.waiting-run')).toHaveLength(3);
+});
+
 it('keeps a text without a source out of the list that only needs a yes', async () => {
   await run({ draft: 'Welcome, Noor. You get 20 % off.' });
   render(<InboxView />);
@@ -147,10 +162,8 @@ it('keeps a text without a source out of the list that only needs a yes', async 
 });
 
 it('marks what has no source in the text itself', async () => {
-  const user = userEvent.setup();
   await run({ draft: 'Welcome, Noor. You get 20 % off.' });
   render(<InboxView />);
-  await user.click(await screen.findByText('Answer guests'));
   const mark = await waitFor(() => {
     const found = document.querySelector('mark');
     expect(found).not.toBeNull();
@@ -161,11 +174,10 @@ it('marks what has no source in the text itself', async () => {
 });
 
 it('says when a cancellation took the text back', async () => {
-  const user = userEvent.setup();
   await run({ booking: 'Cancelled, Noor, 11 May, check-in 15:00' });
   render(<InboxView />);
   expect(await screen.findByText(/^Noor cancelled\./)).toBeVisible();
-  await user.click(screen.getByText('Answer guests'));
+  // It waits for a decision, so it is open.
   expect(await screen.findByText('Not true any more')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Approve exactly this' })).toBeDisabled();
 });
@@ -295,7 +307,6 @@ it('asks for a reason for each check that stops the same words', async () => {
   await useAppStore.getState().refreshAll();
   await useAppStore.getState().refreshActiveRuns();
   render(<InboxView />);
-  await user.click(await screen.findByText('Answer guests'));
   const allow = { name: 'Allow it this one time: 20 %' };
   const [first] = await screen.findAllByRole('button', allow);
   expect(screen.getAllByRole('button', allow)).toHaveLength(2);
@@ -337,7 +348,6 @@ it('empties a reason when a source says something else than before', async () =>
     };
   });
   render(<InboxView />);
-  await user.click(await screen.findByText('Answer guests'));
   const allow = { name: 'Allow it this one time: 10:00' };
   await user.click(await screen.findByRole('button', allow));
   const why = { name: /^Why may it go out/ };

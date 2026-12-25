@@ -39,6 +39,7 @@ it('shows overlapping execution separately from wall time and unknown cost cover
   }));
   render(<RunTimeline run={run} workflow={workflow} results={results} />);
   expect(screen.getByLabelText('Run timeline')).toHaveTextContent('Elapsed: 5s');
+  expect(screen.getByLabelText('Run timeline')).toHaveTextContent('Bars that overlap');
   const details = screen.getByText('What the AI used').closest('details');
   expect(details).not.toHaveAttribute('open');
   fireEvent.click(screen.getByText('What the AI used'));
@@ -74,6 +75,9 @@ it('hides empty dollar summaries while preserving the timeline', () => {
     />,
   );
   expect(screen.getByLabelText('Run timeline')).toHaveTextContent('No step timing yet');
+  expect(screen.getByLabelText('Run timeline')).not.toHaveTextContent(
+    'Bars that overlap',
+  );
   expect(screen.queryByText('What the AI used')).toBeNull();
   expect(screen.getByLabelText('Run timeline')).not.toHaveTextContent('USD unknown');
 });
@@ -120,9 +124,11 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
   expect(container.querySelectorAll('.timeline-track')).toHaveLength(4);
   expect(screen.getByText(/2 running/)).toBeVisible();
   expect(screen.getByRole('link', { name: /Step 2: skip/ })).toBeVisible();
-  const active = screen.getByRole('link', { name: /Step 3: collect/ });
+  const active = screen.getByRole('link', {
+    name: /Step 1: Command · attempt 2/,
+  });
   expect(active).toHaveAccessibleDescription(
-    'collect · ' + NODE_KIND_META.command.label + ' · ' + run.startedAt,
+    NODE_KIND_META.command.label + ' · ' + run.startedAt,
   );
   const colors = (selector: string): string[] =>
     Array.from(container.querySelectorAll<HTMLElement>(selector), (row) =>
@@ -145,7 +151,7 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
     NODE_KIND_META.command.accent,
     NODE_KIND_META.agent.accent,
   ]);
-  expect(screen.getByRole('link', { name: /Step 1: collect/ })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: /Step 1: Command$/ })).toHaveAttribute(
     'href',
     '#run-result-1',
   );
@@ -176,7 +182,12 @@ it('says that a question is old once its steps are checked again', () => {
     edges: [],
     nodes: [],
   };
-  const row = (id: number, nodeId: string, status: string, about = '{}') => ({
+  const row = (
+    id: number,
+    nodeId: string,
+    status: string,
+    about = '{}',
+  ): StoredNodeResult => ({
     id,
     nodeId,
     runId: 'r',

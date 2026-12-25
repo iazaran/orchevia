@@ -136,6 +136,14 @@ it('adds files and folders of the project to a step that marks them', async () =
       paths: ['README.md', 'src/a.ts', 'docs'],
     }),
   );
+  // Git would take `notes.txt` for this name.
+  pick.mockResolvedValueOnce(['/home/me/shop/:(literal)notes.txt']);
+  fireEvent.click(button('Add files…'));
+  await waitFor(() =>
+    expect(config().gitOp).toMatchObject({
+      paths: ['README.md', 'src/a.ts', 'docs', ':(literal):(literal)notes.txt'],
+    }),
+  );
 });
 
 it('keeps the name of a new copy when its place is chosen', async () => {

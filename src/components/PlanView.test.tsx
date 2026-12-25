@@ -92,6 +92,12 @@ it('reads from top to bottom, with both answers under the question', async () =>
   expect(calls.onSelect).toHaveBeenCalledWith('Pass on');
 });
 
+it('opens what the workflow asks from its start', async () => {
+  show();
+  await userEvent.setup().click(screen.getByRole('button', { name: /^Starts when/ }));
+  expect(calls.onSelect).toHaveBeenLastCalledWith(null);
+});
+
 it('says what starts it by itself', () => {
   useAppStore.setState({
     schedules: [
@@ -196,7 +202,7 @@ it('names what is missing at its step and lists what is not connected', () => {
     'Choose an AI.',
   );
   expect(screen.getByText('It never ends.')).toBeInTheDocument();
-  const loose = screen.getByRole('region', { name: 'Not connected' });
+  const loose = screen.getByRole('region', { name: 'Steps that are not connected' });
   expect(within(loose).getByRole('button', { name: /^–.*Answer/ })).toBeInTheDocument();
 });
 
@@ -210,4 +216,75 @@ it('begins with one clear button in an empty workflow', async () => {
     .setup()
     .click(screen.getByRole('button', { name: 'Add the first step' }));
   expect(calls.onAdd).toHaveBeenCalledWith({ nodeId: 'start' });
+});
+
+const round: Workflow = {
+  ...letters,
+  nodes: [
+    node('start', 'start', 0),
+    node('Good?', 'condition', 100),
+    node('Fix', 'agent', 200),
+    node('end', 'end', 300),
+  ],
+  edges: [
+    { id: '1', source: 'start', target: 'Good?' },
+    { id: '2', source: 'Good?', target: 'end', label: 'true' },
+    { id: '3', source: 'Good?', target: 'Fix', label: 'false' },
+    { id: '4', source: 'Fix', target: 'Good?' },
+  ],
+};
+
+it('asks before a step goes that alone led back', async () => {
+  show(round);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Change “Fix”' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+  const asked = await screen.findByRole('alertdialog', { name: 'Delete “Fix”?' });
+  expect(asked).toHaveTextContent('It sends the run back to “Good?”.');
+  expect(calls.onChange).not.toHaveBeenCalled();
+});
+
+it('deletes with the keyboard as the menu does', async () => {
+  show(letters, { selectedId: 'File' });
+  const user = userEvent.setup();
+  // The step with the focus goes, not another one that is still chosen.
+  screen.getByRole('button', { name: /^3.*Answer/ }).focus();
+  await user.keyboard('{Delete}');
+  expect(changed()).toContain('Is it urgent? > File');
+  expect(calls.onChange.mock.lastCall?.[0].nodes.map(({ id }) => id)).not.toContain(
+    'Answer',
+  );
+  calls.onChange.mockClear();
+  // A question takes its steps with it, so it asks first.
+  screen.getByRole('button', { name: /^2.*Is it urgent/ }).focus();
+  await user.keyboard('{Backspace}');
+  const asked = await screen.findByRole('alertdialog');
+  await user.keyboard('{Delete}');
+  expect(calls.onChange).not.toHaveBeenCalled();
+  await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
+  // The start stays, and so does everything when somebody types elsewhere.
+  screen.getByRole('button', { name: /Starts when/ }).focus();
+  await user.keyboard('{Delete}');
+  render(<input aria-label="Somewhere else" />);
+  await user.click(screen.getByLabelText('Somewhere else'));
+  await user.keyboard('{Delete}');
+  expect(calls.onChange).not.toHaveBeenCalled();
+});
+
+it('tells the two answers of a question apart when both lead to the same step', () => {
+  show({
+    ...round,
+    nodes: round.nodes.filter(({ id }) => id !== 'Fix'),
+    edges: [
+      { id: '1', source: 'start', target: 'Good?' },
+      { id: '2', source: 'Good?', target: 'end', label: 'true' },
+      { id: '3', source: 'Good?', target: 'end', label: 'false' },
+    ],
+  });
+  for (const answer of ['yes', 'no'])
+    expect(
+      screen.getByRole('button', {
+        name: `Add a step. Between “Good?” and “end”, if ${answer}`,
+      }),
+    ).toBeInTheDocument();
 });

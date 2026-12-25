@@ -942,7 +942,7 @@
       "steps": [],
       "result": "same",
       "notes": [
-       "It is only a note on the canvas, so it is not a step.",
+       "It is only a note, so it is not a step.",
        "It says: ## Ask Mia before you change this"
       ]
      },

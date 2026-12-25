@@ -1907,6 +1907,7 @@ impl Engine {
             };
             issues.extend(missing_for_steps(&self.db, workflow, privacy, motif, done)?);
             issues.extend(self.may_not_run(workflow, privacy, done));
+            issues.extend(crate::chosen_files::problem(&self.db, workflow, &merged));
         }
         if issues
             .iter()
@@ -5937,7 +5938,9 @@ async fn execute_agent_turn(
             turn,
         });
     }
-    crate::chosen_files::allow(&mut spec, &chosen);
+    if let Err(e) = crate::chosen_files::allow(&mut spec, &chosen) {
+        return agent_failure(db, task, node_id, &e);
+    }
     if let Some(dir) = spec.working_dir.as_deref() {
         let _ = db.touch_known_folder(dir);
     }
@@ -8638,7 +8641,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         build_agent_command(profile, &prompt, working_dir)
                     }
                 }?;
-                crate::chosen_files::allow(&mut spec, policy.chosen);
+                crate::chosen_files::allow(&mut spec, policy.chosen)?;
                 Ok::<_, String>((spec, prompt))
             })
             .transpose()

@@ -2957,7 +2957,7 @@ fn validate_script_file(
         push_error(
             issues,
             "command-script-dir-required",
-            "A relative script path needs a working folder: set one on the step or set a workflow default (select the canvas background to edit Workflow settings).".to_string(),
+            "A relative script path needs a working folder: set one on the step, or one for the whole workflow in its settings.".to_string(),
             Some(node.id.clone()),
         );
     }

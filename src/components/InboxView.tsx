@@ -4,6 +4,7 @@ import { Notice } from './Notice';
 import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
 import { StartWarningButton } from './Preflight';
 import { UnsureActions, WaitingRuns } from './WaitingRuns';
+import { asWritten, entryWords, shown } from '../lib/language';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
 import { heldBy } from '../lib/nested';
@@ -167,7 +168,11 @@ export function InboxView(): React.JSX.Element {
         </div>
       </div>
       <div className="view">
-        {message !== null && <Notice variant="error">{message}</Notice>}
+        {message !== null && (
+          <Notice variant="error" onDismiss={() => setMessage(null)}>
+            {message}
+          </Notice>
+        )}
         <WaitingRuns onOpenRun={openWaiting} />
         <WaitingRecords tables={tables} />
         <UnsureActions onOpenRun={openWaiting} />
@@ -188,7 +193,9 @@ export function InboxView(): React.JSX.Element {
               <article
                 key={n.id}
                 className={`inbox-card${n.read ? ' is-read' : ''}`}
-                aria-label={`${notificationWords(n.kind)}: ${n.title}`}
+                aria-label={asWritten(
+                  `${shown(notificationWords(n.kind))}: ${entryWords(n.kind, n.title)}`,
+                )}
               >
                 <span className="inbox-kind">
                   <span className={`status-pill ${notificationPill(n.kind)}`}>
@@ -201,9 +208,11 @@ export function InboxView(): React.JSX.Element {
                   )}
                 </span>
                 <span className="inbox-content">
-                  <div className="inbox-title">{n.title}</div>
+                  <div className="inbox-title" dir="auto">
+                    {entryWords(n.kind, n.title)}
+                  </div>
                   <div className="wf-card-meta inbox-body">
-                    <LinkedText text={n.body} />
+                    <LinkedText text={entryWords(n.kind, n.body)} />
                   </div>
                   <div className="wf-card-meta" title={formatTime(n.createdAt)}>
                     {formatRelative(n.createdAt)}

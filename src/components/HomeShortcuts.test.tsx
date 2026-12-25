@@ -62,6 +62,19 @@ it('keeps a workflow at the top, runs it from there and takes it away again', as
   );
 });
 
+it('keeps both of two quick choices', async () => {
+  render(<HomeView />);
+  screen.getByRole('button', { name: 'Keep Letters at the top' }).click();
+  screen.getByRole('button', { name: 'Keep Invoices at the top' }).click();
+  await waitFor(async () =>
+    expect(await getBackend().getSetting(SHORTCUTS_SETTING)).toBe(
+      JSON.stringify([letters.id, invoices.id]),
+    ),
+  );
+  const top = await screen.findByRole('region', { name: 'Your shortcuts' });
+  await waitFor(() => expect(within(top).getAllByRole('listitem')).toHaveLength(2));
+});
+
 it('offers tasks from the work of this person', async () => {
   await getBackend().setSetting(
     PERSONAL_SETTING,

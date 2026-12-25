@@ -325,6 +325,14 @@ fn revision(kind: &str, value: &Value) -> Result<Value> {
         _ => None,
     };
     let Some(list) = list else {
+        // Runs that start meanwhile are no change of what is saved.
+        if kind == "other_ais" {
+            let mut saved = value.clone();
+            if let Some(all) = saved.as_object_mut() {
+                all.remove("today");
+            }
+            return Ok(json!(digest(&saved)?));
+        }
         return Ok(json!(digest(value)?));
     };
     let mut items = serde_json::Map::new();
@@ -362,6 +370,7 @@ fn target(args: &Value) -> Option<&str> {
         "memory",
         "preference",
         "template",
+        "example",
     ]
     .iter()
     .find_map(|field| {
@@ -393,6 +402,19 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
         Some(id) => current.get(id) == base.get(id),
         None => base == &current,
     })
+}
+/// Examples are listed for one workflow. A change names only the example, so the
+/// list to compare with is the one of its workflow.
+fn about_its_workflow(db: &orchevia_core::db::SqliteDb, cmd: &str, args: &mut Value) -> Result<()> {
+    let workflow = if cmd == "delete_example" {
+        let id = args["id"].as_str().ok_or(INVALID)?;
+        (db.workflow_of_example(id).map_err(|_| CONFLICT)?).ok_or(CONFLICT)?
+    } else {
+        let given = args["example"]["workflowId"].as_str();
+        given.ok_or(INVALID)?.to_owned()
+    };
+    args["workflowId"] = json!(workflow);
+    Ok(())
 }
 /// The workflow that a schedule starts.
 fn scheduled(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<String> {
@@ -695,6 +717,9 @@ async fn perform(
         None
     };
     let read = cmd == "run_form" || kind == "read";
+    if kind == "list_examples" {
+        about_its_workflow(&state.db, cmd, &mut request.args)?;
+    }
     if cmd == "run_workflow" {
         let workflow = request.args["workflowId"].as_str().ok_or(INVALID)?;
         state
@@ -1907,6 +1932,36 @@ mod tests {
             Some(&before)
         )
         .unwrap());
+    }
+    #[test]
+    fn a_run_that_another_ai_starts_is_no_conflict() {
+        let seen = |today: u32, per_day: u32| json!({"tools":[],"perDay":per_day,"today":today});
+        let base = revision("other_ais", &seen(1, 20)).unwrap();
+        for (now, allowed) in [(seen(2, 20), true), (seen(1, 30), false)] {
+            assert_eq!(
+                matches_base("other_ais", &now, &json!({"perDay":25}), Some(&base)).unwrap(),
+                allowed
+            );
+        }
+    }
+    #[test]
+    fn an_example_is_compared_with_the_list_of_its_workflow() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        // An older page names no workflow, and one that is wrong does not count.
+        for mut args in [
+            json!({"example":{"id":"e","workflowId":"w"}}),
+            json!({"example":{"id":"e","workflowId":"w"},"workflowId":"other"}),
+        ] {
+            about_its_workflow(&db, "save_example", &mut args).unwrap();
+            assert_eq!(args["workflowId"], "w");
+        }
+        assert!(about_its_workflow(&db, "save_example", &mut json!({"example":{}})).is_err());
+        // Somebody else deleted it.
+        let mut gone = json!({"id":"e","workflowId":"w"});
+        assert_eq!(
+            about_its_workflow(&db, "delete_example", &mut gone),
+            Err(CONFLICT.into())
+        );
     }
     #[test]
     fn repeated_requests_are_not_dispatched_after_a_lost_receipt() {

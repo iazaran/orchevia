@@ -4,9 +4,10 @@ import type { McpServerConfig } from '../lib/integrations';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { __setMockBackendForTests } from '../lib/backend';
+import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { useAppStore } from '../store';
 import { createDefaultProfile, suggestedProfiles } from '../lib/agents';
+import { builtinTemplates } from '../lib/templates';
 import { TemplatesView } from './TemplatesView';
 
 afterEach(() => vi.restoreAllMocks());
@@ -143,7 +144,7 @@ it('asks for the repository before creating a workflow from a template', async (
     .getByRole('heading', { name: 'Ticket to Draft PR' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Ticket to Draft PR',
   });
@@ -231,7 +232,7 @@ it('keeps a saved template’s repository and default branch when it is used', a
   });
   render(<TemplatesView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Use template' }));
+  await user.click(screen.getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Saved defaults',
   });
@@ -279,8 +280,8 @@ it('creates an MCP research workflow without asking for a repository', async () 
     .getByRole('heading', { name: 'Summarize a Web Page' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  expect(within(card).getByText('MCP')).toBeInTheDocument();
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  expect(within(card).getByText('App')).toBeInTheDocument();
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Summarize a Web Page',
   });
@@ -344,7 +345,7 @@ it('filters templates by kind and search, and content needs no repository', asyn
   fireEvent.change(screen.getByLabelText('Search templates'), {
     target: { value: 'blog post from' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Use template' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Use template: / }));
   const dialog = screen.getByRole('dialog', { name: /Use template Blog Post/ });
   // A content template never borrows a code repository.
   const folder = within(dialog).getByLabelText('Project folder (optional)');
@@ -403,7 +404,7 @@ it('lets each kind of step pick its profile, falling back to the Maker', async (
     .getByRole('heading', { name: 'Blog Post from a Brief' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Blog Post from a Brief',
   });
@@ -459,7 +460,7 @@ it('waits for a profile choice when no profile can do a kind of step', async () 
     .getByRole('heading', { name: 'Translate a Document' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Translate a Document',
   });
@@ -496,7 +497,7 @@ it('keeps the setup a new workflow still needs in view after the page changes', 
     .getByRole('heading', { name: 'Summarize a Web Page' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Summarize a Web Page',
   });
@@ -538,7 +539,7 @@ it('says which profiles cannot run here when picking them for a template', async
     .getByRole('heading', { name: 'Blog Post from a Brief' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', { name: /Use template Blog Post/ });
   const [picker] = await within(dialog).findAllByRole('combobox', { name: /Writer/ });
   if (!picker) throw new Error('role picker');
@@ -593,7 +594,7 @@ async function templateSetup(): Promise<{
       .getByRole('heading', { name })
       .closest<HTMLElement>('.template-card');
     if (!card) throw new Error('template card');
-    await user.click(within(card).getByRole('button', { name: 'Use template' }));
+    await user.click(within(card).getByRole('button', { name: /^Use template: / }));
     return screen.findByRole('dialog', { name: 'Use template ' + name });
   };
   return { backend, user, open, writer, app, builtin };
@@ -1021,4 +1022,41 @@ it('asks for the language of the results where a template writes for people', as
   });
   const code = within(await open('Refactor'));
   expect(code.queryByLabelText('Language of the results')).toBeNull();
+});
+
+it('proposes only a folder that is a repository, and else leaves it empty', async () => {
+  const backend = __setMockBackendForTests();
+  const branches = vi
+    .spyOn(backend as Backend, 'gitBranches')
+    .mockImplementation((folder) =>
+      folder === '/work/site'
+        ? Promise.resolve({ current: 'main', branches: ['main'] })
+        : Promise.reject(new Error('Not a git repository.')),
+    );
+  useAppStore.setState({
+    builtinTemplates: builtinTemplates(),
+    userTemplates: [],
+    templateDomain: 'all',
+    templateQuery: 'Ticket to Draft PR',
+    tools: [],
+    knownFolders: ['/home/ana/Invoices', '/work/site'],
+    view: 'templates',
+  });
+  render(<TemplatesView />);
+  const user = userEvent.setup();
+  const open = async (): Promise<HTMLElement> => {
+    await user.click(
+      screen.getByRole('button', { name: 'Use template: Ticket to Draft PR' }),
+    );
+    return screen.findByRole('dialog', { name: 'Use template Ticket to Draft PR' });
+  };
+  const field = (): HTMLElement => screen.getByLabelText('Repository folder (required)');
+  await open();
+  await waitFor(() => expect(field()).toHaveValue('/work/site'));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  useAppStore.setState({ knownFolders: ['/home/ana/Invoices'] });
+  branches.mockClear();
+  await open();
+  await waitFor(() => expect(branches).toHaveBeenCalledWith('/home/ana/Invoices'));
+  expect(field()).toHaveValue('');
 });

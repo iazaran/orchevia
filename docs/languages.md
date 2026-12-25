@@ -207,60 +207,69 @@ French uses U+202F before `;`, `?`, `!`, `%` and inside `« »`, and U+00A0 befo
 
 Use the same word everywhere. When you add one, add it here.
 
-| English                       | French                  | Dutch                    | German                   | Spanish             |
-| ----------------------------- | ----------------------- | ------------------------ | ------------------------ | ------------------- |
-| Home                          | Accueil                 | Start                    | Start                    | Inicio              |
-| workflow                      | workflow                | workflow                 | Workflow                 | flujo               |
-| step                          | étape                   | stap                     | Schritt                  | paso                |
-| run                           | exécution               | uitvoering               | Lauf                     | ejecución           |
-| to run                        | lancer                  | uitvoeren                | ausführen                | ejecutar            |
-| to start by itself            | démarrer tout seul      | vanzelf starten          | von selbst starten       | iniciarse solo      |
-| template                      | modèle                  | sjabloon                 | Vorlage                  | plantilla           |
-| automation                    | automatisation          | automatisering           | Automation               | automatización      |
-| schedule                      | horaire                 | schema                   | Zeitplan                 | horario             |
-| watcher                       | surveillance            | bewaker                  | Beobachter               | vigilante           |
-| approval                      | validation              | goedkeuring              | Freigabe                 | aprobación          |
-| to approve                    | valider                 | goedkeuren               | freigeben                | aprobar             |
-| to reject                     | refuser                 | afwijzen                 | ablehnen                 | rechazar            |
-| Rehearse, a rehearsal         | Répéter, une répétition | Repeteren, een repetitie | Proben, eine Probe       | Ensayar, un ensayo  |
-| Dry run                       | Essai à blanc           | Proefrun                 | Trockenlauf              | Simulación          |
-| Inbox                         | Boîte de réception      | Inbox                    | Eingang                  | Bandeja de entrada  |
-| What it can touch             | Ce qu’il peut toucher   | Waar hij bij kan         | Worauf er zugreifen kann | A qué puede acceder |
-| Sent and changed              | Envoyé et modifié       | Verstuurd en gewijzigd   | Gesendet und geändert    | Enviado y cambiado  |
-| Undo                          | Annuler la modification | Ongedaan maken           | Rückgängig               | Deshacer            |
-| Cancel                        | Annuler                 | Annuleren                | Abbrechen                | Cancelar            |
-| Save                          | Enregistrer             | Opslaan                  | Speichern                | Guardar             |
-| Settings                      | Paramètres              | Instellingen             | Einstellungen            | Ajustes             |
-| AI                            | IA                      | AI                       | KI                       | IA                  |
-| AI agent                      | agent d’IA              | AI-agent                 | KI-Agent                 | agente de IA        |
-| AI helper                     | assistant d’IA          | AI-helper                | KI-Helfer                | ayudante de IA      |
-| AI step                       | étape d’IA              | AI-stap                  | KI-Schritt               | paso de IA          |
-| prompt (what the AI is asked) | consigne                | prompt                   | Prompt                   | instrucción         |
-| app                           | appli                   | app                      | App                      | aplicación          |
-| tool                          | outil                   | hulpmiddel               | Werkzeug                 | herramienta         |
-| key (secret)                  | clé                     | sleutel                  | Schlüssel                | clave               |
-| to connect                    | connecter               | verbinden                | verbinden                | conectar            |
-| to sign in                    | se connecter            | inloggen                 | sich anmelden            | iniciar sesión      |
-| playbook                      | fiche de projet         | projectkennis            | Projektwissen            | ficha de proyecto   |
-| memory                        | mémoire                 | geheugen                 | Gedächtnis               | memoria             |
-| usage                         | utilisation             | verbruik                 | Nutzung                  | consumo             |
-| plan (what you pay)           | abonnement              | abonnement               | Abo                      | plan                |
-| alert                         | alerte                  | melding                  | Benachrichtigung         | aviso               |
-| mailbox                       | boîte mail              | postvak                  | Postfach                 | buzón               |
-| draft                         | brouillon               | concept                  | Entwurf                  | borrador            |
-| folder                        | dossier                 | map                      | Ordner                   | carpeta             |
-| file                          | fichier                 | bestand                  | Datei                    | archivo             |
-| record, row of a table        | ligne                   | regel                    | Eintrag                  | registro            |
-| report                        | rapport                 | verslag                  | Bericht                  | informe             |
-| result                        | résultat                | resultaat                | Ergebnis                 | resultado           |
-| condition                     | condition               | voorwaarde               | Bedingung                | condición           |
-| command                       | commande                | opdracht                 | Befehl                   | comando             |
-| failed                        | en échec                | mislukt                  | fehlgeschlagen           | fallido             |
-| waiting                       | en attente              | wacht                    | wartet                   | en espera           |
-| done                          | terminé                 | klaar                    | fertig                   | listo               |
-| backup                        | sauvegarde              | back-up                  | Sicherung                | copia de seguridad  |
-| update                        | mise à jour             | update                   | Update                   | actualización       |
-| computer                      | ordinateur              | computer                 | Computer                 | ordenador           |
+| English                       | French                  | Dutch                    | German                   | Spanish               |
+| ----------------------------- | ----------------------- | ------------------------ | ------------------------ | --------------------- |
+| Home                          | Accueil                 | Start                    | Start                    | Inicio                |
+| workflow                      | workflow                | workflow                 | Workflow                 | flujo                 |
+| step                          | étape                   | stap                     | Schritt                  | paso                  |
+| run                           | exécution               | uitvoering               | Lauf                     | ejecución             |
+| to run                        | lancer                  | uitvoeren                | ausführen                | ejecutar              |
+| to start by itself            | démarrer tout seul      | vanzelf starten          | von selbst starten       | iniciarse solo        |
+| template                      | modèle                  | sjabloon                 | Vorlage                  | plantilla             |
+| automation                    | automatisation          | automatisering           | Automation               | automatización        |
+| schedule                      | horaire                 | schema                   | Zeitplan                 | horario               |
+| watcher                       | surveillance            | bewaker                  | Beobachter               | vigilante             |
+| approval                      | validation              | goedkeuring              | Freigabe                 | aprobación            |
+| to approve                    | valider                 | goedkeuren               | freigeben                | aprobar               |
+| to reject                     | refuser                 | afwijzen                 | ablehnen                 | rechazar              |
+| Rehearse, a rehearsal         | Répéter, une répétition | Repeteren, een repetitie | Proben, eine Probe       | Ensayar, un ensayo    |
+| Dry run                       | Essai à blanc           | Proefrun                 | Trockenlauf              | Simulación            |
+| Inbox                         | Boîte de réception      | Inbox                    | Eingang                  | Bandeja de entrada    |
+| What it can touch             | Ce qu’il peut toucher   | Waar hij bij kan         | Worauf er zugreifen kann | A qué puede acceder   |
+| Sent and changed              | Envoyé et modifié       | Verstuurd en gewijzigd   | Gesendet und geändert    | Enviado y cambiado    |
+| Undo                          | Annuler la modification | Ongedaan maken           | Rückgängig               | Deshacer              |
+| Cancel                        | Annuler                 | Annuleren                | Abbrechen                | Cancelar              |
+| Save                          | Enregistrer             | Opslaan                  | Speichern                | Guardar               |
+| Settings                      | Paramètres              | Instellingen             | Einstellungen            | Ajustes               |
+| AI                            | IA                      | AI                       | KI                       | IA                    |
+| AI agent                      | agent d’IA              | AI-agent                 | KI-Agent                 | agente de IA          |
+| AI helper                     | assistant d’IA          | AI-helper                | KI-Helfer                | ayudante de IA        |
+| AI step                       | étape d’IA              | AI-stap                  | KI-Schritt               | paso de IA            |
+| prompt (what the AI is asked) | consigne                | prompt                   | Prompt                   | instrucción           |
+| app                           | appli                   | app                      | App                      | aplicación            |
+| tool                          | outil                   | hulpmiddel               | Werkzeug                 | herramienta           |
+| key (secret)                  | clé                     | sleutel                  | Schlüssel                | clave                 |
+| to connect                    | connecter               | verbinden                | verbinden                | conectar              |
+| to sign in                    | se connecter            | inloggen                 | sich anmelden            | iniciar sesión        |
+| playbook                      | fiche de projet         | projectkennis            | Projektwissen            | ficha de proyecto     |
+| memory                        | mémoire                 | geheugen                 | Gedächtnis               | memoria               |
+| usage                         | utilisation             | verbruik                 | Nutzung                  | consumo               |
+| plan (what you pay)           | abonnement              | abonnement               | Abo                      | plan                  |
+| alert                         | alerte                  | melding                  | Benachrichtigung         | aviso                 |
+| mailbox                       | boîte mail              | postvak                  | Postfach                 | buzón                 |
+| draft                         | brouillon               | concept                  | Entwurf                  | borrador              |
+| folder                        | dossier                 | map                      | Ordner                   | carpeta               |
+| file                          | fichier                 | bestand                  | Datei                    | archivo               |
+| record, row of a table        | ligne                   | regel                    | Eintrag                  | registro              |
+| report                        | rapport                 | verslag                  | Bericht                  | informe               |
+| result                        | résultat                | resultaat                | Ergebnis                 | resultado             |
+| condition                     | condition               | voorwaarde               | Bedingung                | condición             |
+| command                       | commande                | opdracht                 | Befehl                   | comando               |
+| failed                        | en échec                | mislukt                  | fehlgeschlagen           | fallido               |
+| waiting                       | en attente              | wacht                    | wartet                   | en espera             |
+| done                          | terminé                 | klaar                    | fertig                   | listo                 |
+| backup                        | sauvegarde              | back-up                  | Sicherung                | copia de seguridad    |
+| update                        | mise à jour             | update                   | Update                   | actualización         |
+| computer                      | ordinateur              | computer                 | Computer                 | ordenador             |
+| second choice (another AI)    | second choix            | tweede keus              | zweite Wahl              | segunda opción        |
+| credit (money left)           | crédit                  | tegoed                   | Guthaben                 | saldo                 |
+| finding                       | remarque                | bevinding                | Befund                   | hallazgo              |
+| header of a request           | en-tête                 | header                   | Header                   | cabecera              |
+| extra charge                  | supplément              | toeslag                  | Zuschlag                 | recargo               |
+| discount                      | remise                  | korting                  | Rabatt                   | descuento             |
+| credit note                   | avoir                   | creditnota               | Gutschrift               | factura rectificativa |
+| to delete                     | supprimer               | verwijderen              | löschen                  | eliminar              |
+| to allow                      | autoriser               | toestaan                 | erlauben                 | permitir              |
 
 Names stay as they are: Orchevia, Claude Code, Codex, GitHub, Slack, pull request, commit,
 branch (French: branche, Spanish: rama), JSON, CSV, PDF.

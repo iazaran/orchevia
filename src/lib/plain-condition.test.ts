@@ -11,6 +11,7 @@ import {
   valueName,
   withPlainOp,
 } from './plain-condition';
+import { touchLabel } from './touch';
 import { createEmptyWorkflow, type Workflow, type WorkflowNode } from './workflow';
 
 const at = { x: 0, y: 0 };
@@ -165,4 +166,34 @@ describe('a condition in plain words', () => {
       'node.build.exitCode',
     ]);
   });
+});
+
+it('calls a step without a name like its app, but not where shared files keep the text', () => {
+  const orders: WorkflowNode = {
+    ...step('list', 'http'),
+    config: {
+      appAction: { app: 'odoo', action: 'list-orders', account: 'Shop', fields: {} },
+    },
+  };
+  const save: WorkflowNode = {
+    ...step('save', 'file'),
+    config: { file: { action: 'save', path: '~/Out/{{node.list.output}}.txt' } },
+  };
+  const shop: Workflow = {
+    ...createEmptyWorkflow('Shop'),
+    nodes: [step('start', 'start'), orders, save],
+    edges: [
+      { id: 'a', source: 'start', target: 'list' },
+      { id: 'b', source: 'list', target: 'save' },
+    ],
+  };
+  expect(valueName(shop, 'node.list.output')).toBe('Result of “Odoo”');
+  expect(readableText(shop, '{{node.list.output}}')).toBe('Result of “Odoo”');
+  const { touches } = touchLabel(shop, {
+    profiles: [],
+    servers: [],
+    channels: [],
+    lookup: () => undefined,
+  });
+  expect(JSON.stringify(touches)).toContain('Result of “Web page or service”.txt');
 });

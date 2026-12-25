@@ -241,3 +241,9 @@
     padding-block: 6px;
   }
 }
+.lookout-said {
+  margin: 0;
+}
+.lookout-said:empty {
+  display: none;
+}

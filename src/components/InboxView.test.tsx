@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { InboxView } from './InboxView';
 import { RunsView } from './RunsView';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setWordsForTests } from '../lib/language';
 import { createEmptyWorkflow, type StoredRun } from '../lib/workflow';
 import { useAppStore } from '../store';
 const notification = {
@@ -226,4 +227,23 @@ it('marks read when Runs mounts and refreshes the directly opened run', async ()
   await waitFor(() => expect(mark).toHaveBeenCalledWith(notification.id));
   expect(useAppStore.getState().view).toBe('runs');
   expect(useAppStore.getState().activeRunId).toBe(run.id);
+});
+
+it('shows entries in the language of the person, and their own messages as written', () => {
+  setWordsForTests('de', { Saved: 'Gespeichert', 'Run failed': 'Lauf fehlgeschlagen' });
+  try {
+    useAppStore.setState({
+      notifications: [
+        { ...notification, body: 'Saved' },
+        { ...notification, id: 2, kind: 'message', title: 'Run failed', body: 'Saved' },
+      ],
+    });
+    render(<InboxView />);
+    expect(screen.getByText('Lauf fehlgeschlagen')).toBeInTheDocument();
+    expect(screen.getByText('Gespeichert')).toBeInTheDocument();
+    expect(screen.getByText('Run failed')).toBeInTheDocument();
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+  } finally {
+    setWordsForTests('en', null);
+  }
 });

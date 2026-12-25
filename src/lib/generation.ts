@@ -778,7 +778,7 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
   if (moved > 0) {
     result.summary.push({
       field: 'layout',
-      text: `Move ${String(moved)} ${moved === 1 ? 'step' : 'steps'} on the canvas`,
+      text: `Move ${String(moved)} ${moved === 1 ? 'step' : 'steps'} on the map`,
     });
   }
   return result;

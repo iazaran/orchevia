@@ -10,8 +10,8 @@ every other record Orchevia keeps. They hold no vectors and no hidden profile.
 
 - **When a run starts.** The start form has a **Memory** field. Pick a memory,
   type a new name to start one, or leave it blank to run without memory.
-- **From the workflow.** Select the canvas background and set **Memory** in the
-  workflow settings. Every run continues it unless the start form picks another
+- **From the workflow.** Press the start in **Steps**, or the background of the **Map**, and set
+  **Memory** in the workflow settings. Every run continues it unless the start form picks another
   one or none. Schedules and watchers use this default.
 - **One memory per ticket or epic.** The workflow's memory may use
   `{{input.<name>}}` and `{{workflow.name}}`: `Epic {{input.epic}}` gives each

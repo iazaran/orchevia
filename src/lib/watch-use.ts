@@ -83,6 +83,17 @@ export function firstAgentStep(
   return undefined;
 }
 
+/** The workflow with what arrives as inputs, so that every step can pick it. */
+export function withArrivalInputs(workflow: Workflow, kind: WatcherKind): Workflow {
+  const known = new Set((workflow.inputs ?? []).map((input) => input.name));
+  const added: WorkflowInput[] = arrivals(kind)
+    .filter(({ name }) => !known.has(name))
+    .map(({ name, label }) => ({ name, label }));
+  return added.length === 0
+    ? workflow
+    : { ...workflow, inputs: [...(workflow.inputs ?? []), ...added] };
+}
+
 /** The workflow with what arrives at the end of the task of this step. Null
  * when it has no such AI step (any more). */
 export function withArrival(
@@ -94,13 +105,8 @@ export function withArrival(
   const all = arrivals(kind);
   if (step === undefined || all.length === 0) return null;
   const text = all.map(({ name, label }) => `${label}: {{input.${name}}}`).join('\n');
-  const known = new Set((workflow.inputs ?? []).map((input) => input.name));
-  const added: WorkflowInput[] = all
-    .filter(({ name }) => !known.has(name))
-    .map(({ name, label }) => ({ name, label }));
   return {
-    ...workflow,
-    inputs: [...(workflow.inputs ?? []), ...added],
+    ...withArrivalInputs(workflow, kind),
     nodes: workflow.nodes.map((node) =>
       node.id === step.id
         ? {

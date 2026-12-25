@@ -34,7 +34,7 @@ it('puts a typed task in the box of Home, where its AI is named first', () => {
 });
 
 it('asks before it replaces a text on Home that was not sent', async () => {
-  useAppStore.setState({ homeTask: 'A long letter' });
+  useAppStore.setState({ homeTask: 'A long letter', homeFiles: ['/home/me/a.pdf'] });
   const ask = vi.spyOn(dialogs, 'confirmDialog');
   const choose = (): void => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Call Ana' } });
@@ -47,11 +47,13 @@ it('asks before it replaces a text on Home that was not sent', async () => {
   expect(ask.mock.calls[0]?.[0].message).toContain('“A long letter”');
   expect(useAppStore.getState()).toMatchObject({
     homeTask: 'A long letter',
+    homeFiles: ['/home/me/a.pdf'],
     view: 'home',
   });
   ask.mockResolvedValueOnce(true);
   choose();
   await waitFor(() => expect(useAppStore.getState().homeTask).toBe('Call Ana'));
+  expect(useAppStore.getState().homeFiles).toEqual([]);
 });
 
 it('drafts a workflow from the same text', () => {

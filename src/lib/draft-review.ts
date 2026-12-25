@@ -350,7 +350,7 @@ export function reviewDraft(
     if (node.type === 'workflow')
       risks.add(
         c.workflowId === undefined
-          ? step + ' runs a workflow you choose on the canvas.'
+          ? step + ' runs a workflow that you choose in the step.'
           : below === undefined
             ? step + ' runs a workflow that is not saved here.'
             : step +

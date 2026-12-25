@@ -187,7 +187,11 @@ export function AssistantsView(): React.JSX.Element {
         </span>
       </div>
       <div className="view assistants-view">
-        {error !== null && <Notice variant="error">{error}</Notice>}
+        {error !== null && (
+          <Notice inline variant="error">
+            {error}
+          </Notice>
+        )}
         {all === null && error === null && (
           <p className="field-hint" role="status">
             Loading…

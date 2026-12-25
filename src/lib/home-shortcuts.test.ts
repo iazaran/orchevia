@@ -38,6 +38,20 @@ it('puts what the person keeps first, then what fits today, then what they use m
   ]);
 });
 
+it('counts the runs of two weeks, and looks further back for a day of the week', () => {
+  const weekday = new Date(now).toLocaleDateString([], { weekday: 'long' });
+  const stamps = [
+    ...ran('a', 20, 25),
+    ...ran('b', 1, 13, 14, 20),
+    ...ran('c', 7, 14, 21),
+    ...ran('d', 13, 25),
+  ];
+  expect(ask({ stamps })).toEqual([
+    `c: You often run it on a ${weekday}`,
+    'b: You ran it 2 times in two weeks',
+  ]);
+});
+
 it('leaves out rehearsals and what starts by itself', () => {
   const stamps = [
     ...ran('a', 1, 2),

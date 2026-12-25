@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as backends from '../lib/backend';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
+import { setLanguage, setWordsForTests } from '../lib/language';
 import { useAppStore } from '../store';
 import { ConnectedWorkspace, WorkspaceShortcut } from './ConnectedWorkspace';
 import { ConfirmHost } from './ConfirmDialog';
@@ -498,6 +500,34 @@ it('offers an older pairing automatic permissions on Home without a trip to Sett
   );
   expect((await act({ type: 'status' })).workspace.automatic?.scope.runs).toBe(true);
   expect(useAppStore.getState().view).toBe('home');
+});
+it('says the state of the connection in the language of the reader', async () => {
+  await setLanguage('de');
+  setWordsForTests('de', {
+    Connected: 'Verbunden',
+    Home: 'Start',
+    'Account & sync · {0} · {1}': 'Konto · {0} · {1}',
+  });
+  // The name of the computer is of the person, also when it is a word of the app.
+  vi.spyOn(backends, 'pairedBrowser').mockReturnValue({
+    status: () => 'Connected',
+    subscribe: () => () => undefined,
+    email: 'owner@example.test',
+    device: 'Home',
+    scope: 'test',
+    devices: vi.fn(),
+    invoke: vi.fn(),
+    recover: vi.fn(),
+    dismiss: vi.fn(),
+  });
+  try {
+    render(<WorkspaceShortcut />);
+    const entry = screen.getByRole('button', { name: 'Konto · Home · Verbunden' });
+    expect(entry).toHaveTextContent('Verbunden · Home');
+  } finally {
+    setWordsForTests('de', null);
+    await setLanguage('en');
+  }
 });
 it('replaces a followed override when the workflow returns to automatic sync', async () => {
   const backend = await pairedWorkspace();

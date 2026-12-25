@@ -84,6 +84,7 @@ test('only a run that did every step well counts', () => {
   for (const status of ['FAILED', 'WAITING', 'RUNNING', 'CANCELLED'])
     assert.doesNotMatch(run(status), ALL_DONE);
   assert.doesNotMatch(run('SUCCEEDED', '3 of 4 steps done · 1 skipped'), ALL_DONE);
+  assert.doesNotMatch(run('SUCCEEDED', '0 of 1 step done'), ALL_DONE);
   // A card of the list has the same name and status.
   assert.doesNotMatch('First Workflow SUCCEEDED 12/24/2026 · took 3s', ALL_DONE);
 });

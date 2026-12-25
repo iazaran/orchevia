@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { confirmDialog } from './components/ConfirmDialog';
 import { __setMockBackendForTests } from './lib/backend';
+import { setUiMode, uiMode } from './lib/ui-mode';
 import { useAppStore } from './store';
 
 const pristine = useAppStore.getState();
@@ -53,6 +54,9 @@ it('starts a new person with a sample instead of the setup questions', async () 
   const user = userEvent.setup();
   render(<App />);
   await user.click(await screen.findByRole('button', { name: 'Founder, CEO or boss' }));
+  // The sample that is there from the start is no work of theirs.
+  expect(await backend.listWorkflows()).toHaveLength(1);
+  expect(uiMode()).toBe('simple');
   await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
   await user.click(
     await screen.findByRole('button', { name: 'Look at a folder or this computer' }),
@@ -315,6 +319,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   );
   const backend = __setMockBackendForTests();
   await backend.setSetting('onboarding.completed', '1');
+  setUiMode('advanced');
   useAppStore.setState({ view: 'home', shortcutsOpen: false });
   render(<App />);
   await screen.findByRole('heading', { name: /What do you want done/ });

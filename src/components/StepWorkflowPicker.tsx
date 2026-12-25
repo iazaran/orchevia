@@ -1,16 +1,21 @@
 import { locale } from '../lib/language';
 import { workflowsNamed } from '../lib/generation';
 import { checkNested } from '../lib/nested';
-import type { StoredWorkflow, Workflow, WorkflowNode } from '../lib/workflow';
+import { stepName } from '../lib/run-report';
+import {
+  stepCount,
+  type StoredWorkflow,
+  type Workflow,
+  type WorkflowNode,
+} from '../lib/workflow';
 import { useAppStore } from '../store';
 
 /** What tells two workflows with one name apart. */
 function detail(workflow: StoredWorkflow): string {
   const folder = workflow.definition.defaults?.repoDir?.trim();
-  const steps = workflow.definition.nodes.length;
-  return [folder, `${String(steps)} steps`, workflow.id.slice(-6)]
-    .filter(Boolean)
-    .join(' · ');
+  const count = stepCount(workflow.definition);
+  const steps = count === 1 ? '1 step' : `${String(count)} steps`;
+  return [folder, steps, workflow.id.slice(-6)].filter(Boolean).join(' · ');
 }
 
 /** Which saved workflow a drafted step runs, and what it still needs. */
@@ -32,7 +37,7 @@ export function StepWorkflowPicker({
   onChange: (value: string) => void;
 }): React.JSX.Element {
   const saved = useAppStore((s) => s.workflows);
-  const label = node.label ?? node.id;
+  const label = stepName(node.id, node);
   const chosen = node.config.workflowId ?? '';
   const choices = saved
     .filter((w) => w.id !== draft.id)
@@ -67,7 +72,7 @@ export function StepWorkflowPicker({
       {chosen === '' ? (
         <small>
           {wanted === undefined || workflowsNamed(wanted, choices).length > 0
-            ? 'Choose the workflow it runs here or on the canvas before running.'
+            ? 'Choose the workflow that it runs, here or later in the step.'
             : `The draft asks for “${wanted}”, which is not saved here. Choose another workflow before running.`}
         </small>
       ) : problem ? (

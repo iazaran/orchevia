@@ -31,8 +31,8 @@ Safety rules enforced by the adapter (not just the UI):
 
 ## A worktree for each run (v1.1.0)
 
-Select the canvas background and turn on **Give each run its own Git worktree** below
-the project folder. It is off unless you choose it, or create a workflow from the
+Press the start in **Steps**, or the background of the **Map**, and turn on **Give each run its
+own Git worktree** below the project folder. It is off unless you choose it, or create a workflow from the
 **Ticket to Draft PR** template.
 
 - Each run works in its own folder:
@@ -221,7 +221,7 @@ server and lists tools. It does not fetch the page.
 Choose each app explicitly, even with a single connection. Saved assignments
 are listed separately. If an app changes before you save, review its updated
 settings and check it again. You can also leave the choice blank and complete
-setup on the canvas before running.
+setup in the workflow before running.
 
 ## Connection recipes
 

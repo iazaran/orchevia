@@ -84,7 +84,7 @@ Orchevia only looks. It never opens, moves or changes your files.
    workflow would do, choose **Rehearse**: messages and changes are held back.
 3. Orchevia opens **Runs** at the new run. Open **Print a message** to see
    `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
-   and **Finish the run** shows `Approval received`. Select **Show on canvas** to
+   and **Finish the run** shows `Approval received`. Select **Show on the map** to
    see the graph saved with the run. On a small screen, use the **Minimap**
    button under the zoom controls to hide or show the overview. Orchevia remembers
    your choice.
@@ -125,7 +125,8 @@ You do not need a workflow to begin:
    shows its answer. The AI of the role **General purpose** does it, with the permissions that you gave
    it. When no AI has this role, Orchevia asks you once which one does your tasks. Below the box you
    read who does it and where it works; **Change** chooses another one. Files go into a new folder of
-   this task, or into the folder of the AI when you gave it one.
+   this task, or into the folder of the AI when you gave it one. When you press one of the ideas and
+   the box already has a text, Orchevia asks before it replaces it.
 2. Was it good, and do you need it more often? Choose **Let it repeat** below the report.
 3. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the
    words and press **Ask me for the words I select**. Orchevia then asks for it at every start.
@@ -199,11 +200,11 @@ Use notes you can share with your AI provider.
 2. Expand **Proposed steps**. Change a helper or choose an app that offers
    the requested tool. **Reset choice** restores the original suggestion.
    Inspect prompts in **Exact draft (JSON)**. Choose **Accept & edit** to open
-   the workflow on the canvas. Finish any missing app setup before running.
+   the workflow. Finish any missing app setup before running.
 3. Select the workflow and choose **Refine** to describe a change, such as
    adding an approval after the review. Choose **Preview changes** to open the review view.
    Check any helper changes and the permissions the new helper will have.
-   Choose helpers for new steps here. Change existing steps on the canvas.
+   Choose helpers for new steps here. Change existing steps in the workflow.
    Open **Exact changes
    (JSON)** for details, choose **Edit request** to revise your instructions, or
    choose **Apply reviewed changes**. If the proposal is blocked, review the
@@ -491,6 +492,8 @@ use is always named, and search finds every page. The choice is for this device.
 
 In **Simple**, look for **Show all** in a menu, **More** in Settings, **More
 settings** in a step and **Show the steps for developers** when you add one.
+A computer on which nobody made a workflow or ran one begins with **Simple**. If you
+already work with Orchevia, you keep **Advanced** until you change it.
 
 ## Help on every page
 
@@ -581,6 +584,23 @@ puts it in another place:
 A decision gets both ways at once: **yes** goes on as before and **no** goes to the end, until
 you add steps there.
 
+## Change, move and delete a step
+
+Press a step to change it. Press the start, at the top of **Steps**, for the workflow itself: its
+name, the folder it works in and what it asks you at the start. The **…** menu beside it moves it up or down, copies it, adds what
+happens when it fails, or deletes it. When it cannot move, the menu says why, for example because
+the next step needs its result.
+
+**Delete** or **Backspace** deletes the selected step too, in **Steps** and on the **Map**. The
+steps around it are connected again, and every way of a decision stays. Orchevia asks first when
+other steps would go too, or when the step alone led back to an earlier one, because the work
+would no longer repeat. **Undo** brings a step back.
+
+**Insert a result or an answer** under a text puts in what an earlier step gave, or what was asked
+at the start. In the simple view you see its name in brackets, such as `[Result: Write the
+draft]`. With **Advanced** on you see its code, such as `{{node.a1.output}}`. Both mean the same,
+and the list only offers what is there by the time the step runs.
+
 ## Undo changes and go back to an earlier version
 
 ### Undo a change
@@ -606,7 +626,7 @@ Choose **History** in the menu at the top right of the workflow. Orchevia keeps:
 - The version before a change from another device.
 - A version that a run used, once you change the workflow.
 
-Select a version to see it on the canvas, with a list of what restoring it would
+Select a version to see it on the map, with a list of what restoring it would
 change. **Restore** makes it the current version. The one it replaces stays in the
 list, and **Undo** brings it back. **Save as copy** keeps it as a separate workflow.
 
@@ -624,18 +644,21 @@ Choose **Use newer version** to drop them, or **Keep mine as a copy** to save th
 as a separate workflow. The same choice appears when a workflow changed while you
 edited its JSON.
 
-Notifications float above the canvas and dialogs without moving content. Ordinary
-information and success messages fade out after five seconds. Warnings and errors
-remain until you close them. Multiple messages stack, with long content capped and
+Short messages stand in the corner without moving content and go away by themselves:
+information after five seconds, a warning after ten, an error after 15 and one with
+something to press after 30. A long text stays longer, and a message stays while the
+pointer or the keyboard is on it. While a window is open, nothing covers it: what the
+window has to say stands in it, and news wait until you close it. What you must not miss
+stays on the page where it happened. Multiple messages stack, with long content capped and
 scrollable; reduced-motion settings disable fades. New Inbox events also appear
 in this stack. Dismissing a popup does not mark its Inbox record read, and existing
 Inbox history is not replayed as popups when the app opens.
 
 Structured workflow previews, historical run error details and reference help stay
-with their relevant content; action feedback uses the stack. Validation waits until
+with their relevant content; other action feedback uses the stack. Validation waits until
 you ask for something: a form names what is missing next to its Save button after
 the first Save, and the workflow editor keeps what a workflow still needs in a quiet
-count in the canvas toolbar (each entry selects its step), in the selected step's
+count above the map (each entry selects its step), in the selected step's
 inspector, and in the Start dialog when you press Run.
 
 ## Keep related AI work efficient

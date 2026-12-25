@@ -8,7 +8,12 @@ import { fileText } from './file-step';
 import { standingOf } from './standing';
 import { dataChangeText, waitText, webStepText } from './plain-steps';
 import { missingIn } from './unfinished';
-import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
+import {
+  inputInWords,
+  programName,
+  type StoredNodeResult,
+  type WorkflowNode,
+} from './workflow';
 import { opinionLine, partLabel } from './opinion-words';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
 import { opinionPart, opinionsIn } from './second-opinion';
@@ -324,10 +329,13 @@ function plural(n: number, word: string): string {
   return `${String(n)} ${word}${n === 1 ? '' : 's'}`;
 }
 
+/** The text with the answers of the start in it. What was left empty, and what
+ * came from another step, is a gap: its code says nothing to a person. */
 function inputsRendered(text: string, inputs: Record<string, string>): string {
-  return text.replace(/\{\{\s*input\.([\w-]+)\s*\}\}/g, (whole, name: string) => {
-    const value = Object.hasOwn(inputs, name) ? inputs[name] : undefined;
-    return value === undefined || value.trim() === '' ? whole : shorten(value, 60);
+  return text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, name: string) => {
+    const input = /^input\.([\w-]+)$/.exec(name)?.[1] ?? '';
+    const value = Object.hasOwn(inputs, input) ? (inputs[input] ?? '') : '';
+    return value.trim() === '' ? '…' : shorten(inputInWords(value), 60);
   });
 }
 
@@ -762,7 +770,7 @@ export function summarizeStep(
   if (metadata.incomplete === true)
     facts.push({
       kind: 'blocker',
-      text: 'The CLI stopped before finishing its work',
+      text: 'The program stopped before it finished its work',
       tone: 'bad',
     });
   const checkedIds =

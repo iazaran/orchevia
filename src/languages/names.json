@@ -268,6 +268,9 @@
  "Orchevia may not write in the folder {0}.": [
   0
  ],
+ "Playbook field for {0}": [
+  0
+ ],
  "Preview {0}": [
   0
  ],
@@ -370,6 +373,9 @@
  "Setup needed for {0}: {1}": [
   0
  ],
+ "Share: {0}": [
+  0
+ ],
  "Show {0} again": [
   0
  ],
@@ -381,6 +387,12 @@
  ],
  "Started by “{0}”, item {1} of {2}: {3}": [
   3
+ ],
+ "Stopped at step ? · {0}": [
+  0
+ ],
+ "Stopped at step {0} · {1}": [
+  1
  ],
  "Take back your assumption: {0}, {1}": [
   1
@@ -498,6 +510,9 @@
  "Use template {0}": [
   0
  ],
+ "Use template: {0}": [
+  0
+ ],
  "Use the usual answer for {0}": [
   0
  ],
@@ -552,6 +567,9 @@
  "Your edits to the {0} playbook are not saved. Switching repositories drops them.": [
   0
  ],
+ "from step {0} · {1}": [
+  1
+ ],
  "the account that {0} is connected with": [
   0
  ],
@@ -588,6 +606,9 @@
   1
  ],
  "{0} cannot be reached.": [
+  0
+ ],
+ "{0} cannot open files, so this task did not start: “{1}”": [
   0
  ],
  "{0} cannot open files. Choose another AI below, or paste the text into the box.": [
@@ -910,10 +931,10 @@
  "{0}: {1} (its saved list {2} applies too)": [
   0
  ],
- "{0}: {1} (its saved list {2} applies too) (keeps what Environment allows for workflow steps: {3})": [
+ "{0}: {1} (its saved list {2} applies too) (keeps what Settings → AI agents allows for steps: {3})": [
   0
  ],
- "{0}: {1} (keeps what Environment allows for workflow steps: {2})": [
+ "{0}: {1} (keeps what Settings → AI agents allows for steps: {2})": [
   0
  ],
  "{0}: {1} has no {2} with exactly the name “{3}”.": [

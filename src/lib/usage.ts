@@ -25,7 +25,7 @@ import {
 
 /** CLI estimates cannot reconcile a subscription bill or measure remaining quota. */
 export const CLI_COST_EXPLANATION =
-  "API value is what pay-as-you-go API pricing would charge for the same tokens, as the CLI reports it. On a monthly plan you pay the plan fee instead: enter it in Usage & costs to see your cost. Remaining quota is on your provider's usage page.";
+  "API value is what the same work would cost with a key and pay-as-you-go prices, as the AI reports it. On a monthly plan you pay the plan fee instead: enter it in Usage & costs to see your cost. Remaining quota is on your provider's usage page.";
 
 /** Patterns CLIs commonly print (tokens, cost, elapsed). Display-only. */
 const HINT_PATTERNS: RegExp[] = [

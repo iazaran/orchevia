@@ -319,11 +319,15 @@ function Result({
   onBack: () => void;
 }): React.JSX.Element {
   const { kind, before, repeat } = looked;
-  // What the person just decided, until the next look says something newer.
-  const [note, setNote] = useState<{ at: string; text: string } | null>(null);
-  const said = note?.at === looked.at ? note.text : null;
+  // What the person just decided, until the next look says something newer. What
+  // this look found stays as it was.
+  const [note, setNote] = useState<{ at: string; text: string; news: string } | null>(
+    null,
+  );
+  const said = note?.at === looked.at ? note : null;
+  const news = said?.news ?? newsLine(looked);
   const say = (text: string): void => {
-    setNote({ at: looked.at, text });
+    setNote({ at: looked.at, text, news });
   };
   const everything = (
     <SeenList
@@ -332,7 +336,8 @@ function Result({
       total={looked.total}
     />
   );
-  const hasNews = looked.freshCount > 0 && said === null;
+  // Who asked to be told still sees what came.
+  const hasNews = looked.freshCount > 0;
   return (
     <>
       <h2 className="modal-title" ref={titleRef} tabIndex={-1} dir="auto">
@@ -343,7 +348,7 @@ function Result({
           {looked.place}
         </p>
         <p className={`lookout-news${hasNews ? ' has-news' : ''}`} role="status">
-          {busy ? 'Looking…' : (said ?? newsLine(looked))}
+          {busy ? 'Looking…' : news}
         </p>
         {error !== null && (
           <Notice inline variant="error">
@@ -365,7 +370,13 @@ function Result({
               : `${String(looked.writingCount)} files are still being written. They count when they are done.`}
           </p>
         )}
-        {looked.since === null ? (
+        {looked.since === null && looked.total === 0 ? (
+          <p className="field-hint">
+            {repeat?.enabled === true
+              ? 'Orchevia tells you when something comes.'
+              : 'Look again later, or let Orchevia tell you when something comes.'}
+          </p>
+        ) : looked.since === null ? (
           <>
             {everything}
             <p className="field-hint">
@@ -400,6 +411,7 @@ function Result({
         )}
         <RepeatPanel
           looked={looked}
+          said={said?.text ?? null}
           disabled={busy}
           onChange={(next, text) => {
             onLooked({ ...looked, repeat: next });
@@ -446,10 +458,13 @@ function everyLook(seconds: number): string {
 
 function RepeatPanel({
   looked,
+  said,
   disabled,
   onChange,
 }: {
   looked: Looked;
+  /** What came of the last press here. */
+  said: string | null;
   disabled: boolean;
   onChange: (repeat: Repeat, said: string) => void;
 }): React.JSX.Element {
@@ -459,6 +474,15 @@ function RepeatPanel({
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The button becomes a switch, which then has the keyboard.
+  const panel = useRef<HTMLElement>(null);
+  const told = repeat !== null;
+  const wasTold = useRef(told);
+  useEffect(() => {
+    if (told && !wasTold.current && document.activeElement === document.body)
+      panel.current?.querySelector<HTMLElement>('[role="switch"]')?.focus();
+    wasTold.current = told;
+  }, [told]);
   const reload = (): void => {
     const { refreshAutomations, refreshWorkflows } = useAppStore.getState();
     void Promise.all([refreshWorkflows(), refreshAutomations()]).catch(() => undefined);
@@ -521,7 +545,7 @@ function RepeatPanel({
     go();
   };
   return (
-    <section className="lookout-repeat" aria-label="Tell me by itself">
+    <section className="lookout-repeat" aria-label="Tell me by itself" ref={panel}>
       {repeat === null ? (
         <>
           <button type="button" className="btn" disabled={busy} onClick={start}>
@@ -598,6 +622,9 @@ function RepeatPanel({
           </div>
         </>
       )}
+      <p className="lookout-said" role="status">
+        {said}
+      </p>
       {problem !== null && (
         <Notice inline variant="error">
           <span dir="auto">{problem}</span>

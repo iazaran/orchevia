@@ -2,7 +2,7 @@
 // a list (v1.1.0).
 import { useId } from 'react';
 import { MAX_NESTED_ITEMS, nestedSaveProblem } from '../lib/nested';
-import { stepValues } from '../lib/step-values';
+import { valuesBefore } from '../lib/step-values';
 import type { NodeConfig, Workflow, WorkflowInput, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 
@@ -28,7 +28,7 @@ export function WorkflowStepEditor({
   const valueOf = (name: string): string =>
     Object.hasOwn(values, name) ? (values[name] ?? '') : '';
   const each = config.forEach !== undefined;
-  const offered = stepValues(workflow, node.id);
+  const offered = valuesBefore(workflow, node.id);
 
   const choose = (next: string): void => {
     // Every value stays. One that the chosen workflow has no input for, such as

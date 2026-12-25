@@ -329,7 +329,8 @@ function fits({ parts }: Pattern, text: string): string[] | null {
   return out;
 }
 
-/** Fewer fixed letters than this fit too much: only numbers, or inside another text. */
+/** Fewer fixed letters than this fit too much: only numbers, or a value in another
+ * message. A sentence that stands by itself can be of a person. */
 const WEAK = 5;
 const DEEPEST = 3;
 
@@ -339,7 +340,7 @@ const isBetter = (one: Pattern, than: Pattern): boolean =>
     ? one.parts.join('').length > than.parts.join('').length
     : one.weight > than.weight;
 
-function look(text: string, depth: number): string | null {
+function look(text: string, depth: number, alone = false): string | null {
   const exact = words?.get(text);
   if (exact !== undefined) return exact;
   // `1 needs a look.` is a message with a full stop, not one about `a look.`.
@@ -356,7 +357,7 @@ function look(text: string, depth: number): string | null {
     // `{0} steps` counts, so it says nothing about “Dance steps”.
     const counts = one.parts.length === 2 && /^, \p{Ll}+$/u.test(one.parts.join(','));
     if (
-      (counts || (one.weight < WEAK && depth === 0)) &&
+      (counts || (one.weight < WEAK && alone)) &&
       found.some((part) => !/^[\d.,:\s]+$/.test(part))
     )
       return;
@@ -374,7 +375,7 @@ function look(text: string, depth: number): string | null {
   }
   // The end of a list of messages has a full stop of its own.
   if (is === null) {
-    const inner = bare === null ? null : look(bare, depth);
+    const inner = bare === null ? null : look(bare, depth, alone);
     return inner === null ? null : `${inner}.`;
   }
   const { parts: fixed, text: target } = is;
@@ -395,7 +396,7 @@ function inPieces(text: string, depth: number, partly: boolean): string | null {
   if (depth >= DEEPEST) return null;
   const every = (pieces: string[], between: string[]): string | null => {
     const found = pieces.map((piece) =>
-      /\p{L}/u.test(piece) ? look(piece, depth + 1) : piece,
+      /\p{L}/u.test(piece) ? look(piece, depth + 1, true) : piece,
     );
     if (found.every((one, at) => one === null || one === pieces[at])) return null;
     if (!partly && found.includes(null)) return null;
@@ -425,7 +426,7 @@ function inPieces(text: string, depth: number, partly: boolean): string | null {
 function shownText(text: string): string {
   const before = known.get(text);
   if (before !== undefined) return before;
-  const out = within(text, (bare) => look(bare, 0));
+  const out = within(text, (bare) => look(bare, 0, true));
   remember(text, out);
   return out;
 }
@@ -449,6 +450,16 @@ export function shown<T>(value: T): T {
 /** The translation of a whole text of the app, and of nothing less. */
 export const shownWhole = (text: string): string =>
   words === null ? text : within(text, (bare) => words?.get(bare) ?? null);
+/** A text of a person that goes the way of the texts of the app. */
+export function asWritten(text: string): string {
+  if (words !== null) remember(text, text);
+  return text;
+}
+
+/** The words of an entry in the Inbox. Those of a message step are the person's
+ * own, as `notify::show` in the core has it. */
+export const entryWords = (kind: string, text: string): string =>
+  kind === 'message' ? text : shown(text);
 
 const READ = ['title', 'placeholder', 'alt', 'label', 'aria-label', 'aria-description'];
 /** The same for attributes that a component passes on. */

@@ -132,7 +132,7 @@ describe('a new step finds its place', () => {
     const wf = build(['page', 'two-ways', 'tell']);
     const edge = wf.edges.find((e) => e.label === 'true');
     const place = placeOnEdge(wf, edge?.id ?? '');
-    expect(place?.text).toBe('Between “Which way?” and “Tell me”');
+    expect(place?.text).toBe('Between “Which way?” and “Tell me”, if yes');
     const added = insertStep(wf, step('Pause'), place, FREE).workflow;
     expect(lines(added)).toContain('Which way? >true> Pause');
     expect(lines(added)).toContain('Pause >> Tell me');

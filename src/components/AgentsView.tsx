@@ -1083,7 +1083,9 @@ export function AgentsView(): React.JSX.Element {
             >
               How to set up an AI
             </button>
-            <a href="#agent-rules">What they may do</a>
+            <a className="btn btn-ghost" href="#agent-rules">
+              What they may do
+            </a>
           </div>
           <details className="playbook-section agent-data-note">
             <summary>What an AI gets to see</summary>

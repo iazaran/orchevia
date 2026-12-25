@@ -14,7 +14,7 @@ export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** Files that hold texts next to data: which properties are for people. */
 const DATA = {
   'src/lib/agent-effort.json': /./,
-  'src/lib/assistants.json': /^(?:name|label|about|hint|never|says|subject)$/,
+  'src/lib/assistants.json': /^(?:name|label|about|hint|never|says|subject|description)$/,
   'src/lib/business-apps.json':
     /^(?:label|name|about|keyLabel|steps|note|help|needs|none|careful|where|allows|list|says)$/,
   'src/lib/cli-presets.json': /^(?:notes|setup)$/,
@@ -116,10 +116,10 @@ export function collect({ left = () => {} } = {}) {
   for (const [file, wanted] of Object.entries(DATA)) {
     const look = (value, name, inside = '') => {
       if (typeof value === 'string') {
-        // The name of an action is a text, the name of a field is not.
+        // The name of an action or a job is a text, the name of a field is not.
         const fits =
           name === 'name'
-            ? /^(?:actions|assistants|jobs|sources)$/.test(inside)
+            ? /^(?:actions|assistants|jobs|sources|task)$/.test(inside)
             : name !== 'says' || /\.$/.test(value);
         if (fits && wanted.test(name) && !technical(value) && !/^\p{Ll}+$/u.test(value))
           take(file)(value, { where: name, parts: [], tags: [] });

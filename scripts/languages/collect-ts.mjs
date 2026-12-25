@@ -24,6 +24,7 @@ const SAYS =
 /** Where a text goes: its property, attribute, variable or function. */
 function place(node) {
   let at = node;
+  let listed = false;
   for (;;) {
     const up = at.parent;
     // `['a', 'b'].join(' · ')` and `text.trim()` give the same text on.
@@ -32,6 +33,7 @@ function place(node) {
       ts.isCallExpression(up.parent) &&
       /^(?:filter|join|map|flatMap|trim|concat|slice|find|at)$/.test(up.name.text)
     ) {
+      listed ||= /^(?:map|flatMap)$/.test(up.name.text);
       at = up.parent;
       continue;
     }
@@ -45,7 +47,7 @@ function place(node) {
       (ts.isBinaryExpression(up) &&
         ([K.BarBarToken, K.QuestionQuestionToken].includes(up.operatorToken.kind) ||
           (up.operatorToken.kind === K.AmpersandAmpersandToken && up.right === at)));
-    if (!passes) return { at, up };
+    if (!passes) return { at, up, listed };
     at = up;
   }
 }
@@ -56,7 +58,15 @@ const nameText = (name) =>
     : name.getText();
 
 function about(node) {
-  const { at, up } = place(node);
+  const { at, up, listed } = place(node);
+  // `{[['a', 'Text'], ['b', 'Other text']].map(…)}`: the page shows what the
+  // function makes of it, so the texts travel as values.
+  if (listed && ts.isJsxExpression(up)) return { how: 'variable', name: 'list' };
+  // `Held back. ${why ?? 'It waits for its turn.'}`: it goes where the whole goes.
+  if (ts.isTemplateSpan(up)) {
+    const whole = about(up.parent);
+    return whole.how === 'page' ? { how: 'variable', name: 'part' } : whole;
+  }
   if (ts.isJsxExpression(up) || ts.isJsxAttribute(up)) {
     const attribute = ts.isJsxAttribute(up) ? up : up.parent;
     if (!ts.isJsxAttribute(attribute)) return { how: 'page', name: '' };
@@ -179,8 +189,10 @@ export function collectTs(code, file, options) {
     if (where.how === 'variable' && shows.has(where.name)) return true;
     if (where.how === 'property' && isCode(text, where.name))
       return where.name === 'label' && everywhere.has('label');
+    // Before and after a change there is data, but also what to do before it.
+    const asks = /^(?:before|after)$/.test(where.name) && /^\p{Lu}[^]*[.:]/u.test(text);
     const listed = (where.how === 'call' ? QUIET : NEVER).test(where.name);
-    if (listed) return false;
+    if (listed && !asks) return false;
     if (isSentence(text)) return true;
     if (where.how === 'call') return SAYS.test(where.name) && isWord(text);
     if (isPhrase(text)) return true;

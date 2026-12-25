@@ -894,6 +894,13 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// The workflow that an example belongs to.
+    pub fn workflow_of_example(&self, id: &str) -> DbResult<Option<String>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare("SELECT workflow_id FROM examples WHERE id = ?1")?;
+        Ok(stmt.query_row([id], |row| row.get(0)).optional()?)
+    }
+
     pub fn delete_example(&self, id: &str) -> DbResult<bool> {
         let gone = self
             .connection()?

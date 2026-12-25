@@ -204,6 +204,7 @@
 }
 .assistant-more > summary {
   min-height: 32px;
+  align-content: center;
   color: var(--text-2);
   cursor: pointer;
 }

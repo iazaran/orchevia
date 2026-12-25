@@ -78,6 +78,7 @@ import {
   type GenerationPreview,
   type ProjectMemoryContext,
 } from '../lib/generation';
+import { stepName } from '../lib/run-report';
 import {
   issueLine,
   createAgentDemoWorkflow,
@@ -94,6 +95,9 @@ import {
   type Workflow,
   type WorkflowNode,
   type StoredWorkflow,
+  realSteps,
+  stepCount,
+  stepMeta,
 } from '../lib/workflow';
 import { startsAloneText } from '../lib/templates';
 import { selectActiveWorkflow, useAppStore, type WorkflowIntent } from '../store';
@@ -179,7 +183,7 @@ function DraftStepChoice({
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
   const permissionDefault = useAppStore((s) => s.agentPermissionDefault);
-  const label = node.label ?? node.id;
+  const label = stepName(node.id, node);
   if (node.type === 'agent') {
     const current = profiles.find((p) => p.id === node.config.agentProfileId);
     const role =
@@ -234,7 +238,7 @@ function DraftStepChoice({
         )}
         {previous && !current && (
           <small className="draft-warning">
-            Choose an AI for this step on the canvas before you run it.
+            Choose an AI in this step before you run it.
           </small>
         )}
         {current?.bestFor && <small>{current.bestFor}</small>}
@@ -295,10 +299,6 @@ function usedBy(id: string, workflows: StoredWorkflow[]): string {
 }
 
 /** Whether the access of this window includes an entry of the workflow menu. */
-/** Without the start and the end, which do nothing themselves. */
-const stepCount = ({ nodes }: Workflow): number =>
-  nodes.filter(({ type }) => type !== 'start' && type !== 'end').length;
-
 function allowedAction({ id }: MenuItem): boolean {
   if (
     mayEdit() ||
@@ -700,7 +700,6 @@ export function WorkflowsView(): React.JSX.Element {
       ).current?.focus();
   }, [showGenerator, proposal?.generationId]);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
-  const knownFolders = useAppStore((s) => s.knownFolders);
   const [commitPrDir, setCommitPrDir] = useState('');
   const [commitPrBranch, setCommitPrBranch] = useState('');
   const [commitPrError, setCommitPrError, , commitPrErrorEvent] =
@@ -774,7 +773,7 @@ export function WorkflowsView(): React.JSX.Element {
 
   /** Native commit/PR quick flow: Start → status → commit → draft PR → End. */
   const createCommitPrDemoWorkflow = (): void => {
-    const dir = commitPrDir.trim() !== '' ? commitPrDir.trim() : (knownFolders[0] ?? '');
+    const dir = commitPrDir.trim();
     if (dir === '') {
       setCommitPrError('Choose the folder of the repository first.');
       return;
@@ -943,7 +942,11 @@ export function WorkflowsView(): React.JSX.Element {
       showReport({ workflowId: stored.id, report });
       return;
     }
-    const intro = `Imported '${stored.name}' with ${String(wf.nodes.length)} steps.`;
+    const count = stepCount(wf);
+    const intro =
+      count === 1
+        ? `Imported '${stored.name}' with 1 step.`
+        : `Imported '${stored.name}' with ${String(count)} steps.`;
     await showImported({ stored, intro, notes });
   };
 
@@ -1533,7 +1536,7 @@ export function WorkflowsView(): React.JSX.Element {
               await useAppStore.getState().refreshIntegrations();
               choose(node.id, '');
               throw new Error(
-                `A selected app changed for “${node.label ?? node.id}”. Check it again or set it up later.`,
+                `A selected app changed for “${stepName(node.id, node)}”. Check it again or set it up later.`,
               );
             }
           }
@@ -1957,7 +1960,9 @@ export function WorkflowsView(): React.JSX.Element {
               setPanel('steps');
             }}
           >
-            <div className="wf-card-name">{w.name}</div>
+            <div className="wf-card-name" dir="auto">
+              {w.name}
+            </div>
             {highlight && highlight.activeCount > 0 && (
               <span className={'wf-activity status-' + highlight.run.status}>
                 <span
@@ -2199,7 +2204,7 @@ export function WorkflowsView(): React.JSX.Element {
             onClick={() => setPicking(true)}
           >
             <span>
-              <strong>{current?.name ?? 'Choose workflow'}</strong>
+              <strong dir="auto">{current?.name ?? 'Choose workflow'}</strong>
               <small>
                 {current ? (
                   <>
@@ -2217,7 +2222,13 @@ export function WorkflowsView(): React.JSX.Element {
         </span>
         <fieldset
           className="topbar-actions"
-          style={{ border: 0, margin: 0, marginLeft: 'auto', padding: 0, minWidth: 0 }}
+          style={{
+            border: 0,
+            margin: 0,
+            marginInlineStart: 'auto',
+            padding: 0,
+            minWidth: 0,
+          }}
           disabled={overlayRunId !== null || version !== null}
         >
           {warning !== null && !examplesOpen && (
@@ -2672,7 +2683,7 @@ export function WorkflowsView(): React.JSX.Element {
             {overlayRun?.execution?.options.dryRun
               ? 'Dry run: you wrote the results, and nothing ran. '
               : ''}
-            This is run {overlayRunId} on the canvas ({overlayResults.length} results).{' '}
+            You see run {overlayRunId} ({overlayResults.length} results).{' '}
             <button
               className="btn btn-ghost"
               onClick={() => {
@@ -2916,7 +2927,6 @@ export function WorkflowsView(): React.JSX.Element {
                     id="gen-repo-dir"
                     label="Folder of the project"
                     value={genRepoDir}
-                    placeholder={knownFolders[0]}
                     onChange={(dir) => {
                       cancelBranchLookup();
                       if (dir.trim() !== genRepoDir.trim()) setGenBranch('');
@@ -3107,9 +3117,9 @@ export function WorkflowsView(): React.JSX.Element {
                 <div className="preview-overview">
                   <div className="preview-metrics">
                     <span>
-                      {preview.workflow.nodes.length === 1
+                      {stepCount(preview.workflow) === 1
                         ? '1 step'
-                        : `${String(preview.workflow.nodes.length)} steps`}
+                        : `${String(stepCount(preview.workflow))} steps`}
                     </span>
                     <span>
                       {preview.riskyNodes.length === 1
@@ -3233,14 +3243,14 @@ export function WorkflowsView(): React.JSX.Element {
                     undefined
                   }
                 >
-                  <summary>Steps ({preview.workflow.nodes.length})</summary>
+                  <summary>Steps ({stepCount(preview.workflow)})</summary>
                   {picks.size > 0 && (
                     <p className="field-hint">
                       Your choices are for this draft. A new draft starts without them.
                     </p>
                   )}
                   <ol className="preview-steps">
-                    {preview.workflow.nodes.map((n) => {
+                    {realSteps(preview.workflow).map((n) => {
                       const review = needsReview(n);
                       const detail =
                         review && n.type === 'agent'
@@ -3250,7 +3260,7 @@ export function WorkflowsView(): React.JSX.Element {
                         <li key={n.id}>
                           <div className="preview-step-heading">
                             <strong>{n.label ?? n.id}</strong>
-                            <span className="preview-step-type">{n.type}</span>
+                            <span className="preview-step-type">{stepMeta(n).label}</span>
                           </div>
                           {detail !== '' && (
                             <span className="preview-step-detail" title={detail}>
@@ -3487,7 +3497,6 @@ export function WorkflowsView(): React.JSX.Element {
                 id="samples-commitpr-dir"
                 label="Folder of the project"
                 value={commitPrDir}
-                placeholder={knownFolders[0]}
                 onChange={setCommitPrDir}
               />
               <BranchPicker
@@ -3691,7 +3700,7 @@ export function WorkflowsView(): React.JSX.Element {
             <p className="field-hint">
               {jsonMode === 'simple'
                 ? 'The short form: steps, settings and connections.'
-                : 'The full form, with ids and places on the canvas.'}{' '}
+                : 'The full form, with ids and places on the map.'}{' '}
               Orchevia checks it when you save, and asks you when something would not
               work.
             </p>
@@ -3709,7 +3718,7 @@ export function WorkflowsView(): React.JSX.Element {
                   {
                     value: 'raw',
                     label: 'Advanced JSON',
-                    title: 'Everything, with ids and places on the canvas',
+                    title: 'Everything, with ids and places on the map',
                   },
                 ]}
                 onChange={switchJsonMode}

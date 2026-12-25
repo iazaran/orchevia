@@ -3,12 +3,14 @@ import example from '../test/evidence.json';
 import {
   evidenceMarkdown,
   firstLine,
+  inPlainWords,
   NOT_TESTED,
   proofGroups,
   type Evidence,
   type ProofGroupId,
   type ProofLine,
 } from './evidence';
+import { createEmptyWorkflow } from './workflow';
 
 const evidence = example as unknown as Evidence;
 const counts = { ran: 0, failed: 0, skipped: 0, repaired: 0, outdated: 0, open: 0 };
@@ -276,4 +278,32 @@ it('names a row of a table by its words, and entries are never just “passed”
     ],
   });
   expect(entries?.state?.words).toBe('Looked through');
+});
+
+it('asks the question of a condition in the words of its editor', () => {
+  const workflow = {
+    ...createEmptyWorkflow('Two reviews'),
+    nodes: [
+      { id: 'one', type: 'agent' as const, label: 'First look', config: {} },
+      {
+        id: 'both',
+        type: 'condition' as const,
+        label: 'Do both agree?',
+        config: {
+          condition: {
+            logic: 'and' as const,
+            clauses: [{ left: 'node.one.output', op: 'contains' as const, right: 'yes' }],
+          },
+        },
+      },
+    ].map((node) => ({ ...node, position: { x: 0, y: 0 } })),
+  };
+  const plain = inPlainWords(evidence, workflow);
+  const asked = plain.checks.find(({ nodeId }) => nodeId === 'both')?.what ?? '';
+  expect(asked).toContain('First look');
+  expect(asked).not.toContain('node.');
+  expect(evidenceMarkdown(plain)).toContain(asked);
+  // A run whose steps nobody knows any more keeps what was recorded.
+  expect(inPlainWords(evidence, null)).toBe(evidence);
+  expect(inPlainWords(evidence, { ...workflow, nodes: [] })).toEqual(evidence);
 });

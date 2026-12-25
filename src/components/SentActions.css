@@ -39,6 +39,7 @@
   overflow-wrap: anywhere;
 }
 .sent-run {
+  position: relative;
   padding: 0;
   border: 0;
   background: none;
@@ -110,6 +111,21 @@
   gap: 6px 10px;
   cursor: pointer;
 }
+.waiting-run > summary::-webkit-details-marker {
+  display: none;
+}
+.waiting-run > summary::after {
+  content: '▸';
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--text-2);
+}
+[dir='rtl'] .waiting-run > summary::after {
+  content: '◂';
+}
+.waiting-run[open] > summary::after {
+  content: '▾';
+}
 .waiting-run > summary strong {
   overflow-wrap: anywhere;
 }
@@ -140,5 +156,14 @@
   .sent-buttons > .btn {
     flex: 1 1 100%;
     min-height: 44px;
+  }
+}
+
+/* It stands inside a line: only the place for the finger grows. */
+@media (max-width: 640px), (pointer: coarse) {
+  .sent-run::after {
+    content: '';
+    position: absolute;
+    inset: -12px 0;
   }
 }

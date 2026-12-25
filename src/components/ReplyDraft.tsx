@@ -80,6 +80,7 @@ export function ReplyDraftFields({
           <InsertValue
             workflow={workflow}
             nodeId={nodeId}
+            text={draft.replyTo}
             onPick={(replyTo) => onChange({ ...draft, replyTo })}
           />
         </div>

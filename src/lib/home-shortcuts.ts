@@ -4,7 +4,7 @@
  * shortcut, so it is only here when somebody chose it.
  */
 import { locale } from './language';
-import type { RunStamp } from './dashboard';
+import { localDayStart, type RunStamp } from './dashboard';
 import type { StoredWorkflow } from './workflow';
 
 /** The setting with the ids that the person chose (Rust `SHORTCUTS_SETTING`). */
@@ -51,7 +51,11 @@ export function savedShortcuts(value: string | null): string[] {
 const dayOf = (at: Date): string =>
   `${String(at.getFullYear())}-${String(at.getMonth())}-${String(at.getDate())}`;
 
-/** `stamps` are the runs of the last two weeks. */
+/** What the words on Home call two weeks, with today. */
+const RECENT_DAYS = 14;
+
+/** `stamps` are the runs of the last weeks. Only those of two weeks count, but a
+ * day that comes back needs a longer look. */
 export function shortcutsOf({
   workflows,
   stamps,
@@ -68,6 +72,7 @@ export function shortcutsOf({
   most: number;
 }): Shortcut[] {
   const today = new Date(now);
+  const recent = localDayStart(now, RECENT_DAYS - 1);
   const seen = new Map<string, { times: number; last: number; sameDays: Set<string> }>();
   for (const stamp of stamps) {
     const at = new Date(stamp.startedAt);
@@ -77,7 +82,7 @@ export function shortcutsOf({
       last: 0,
       sameDays: new Set<string>(),
     };
-    one.times += 1;
+    if (at.getTime() >= recent) one.times += 1;
     one.last = Math.max(one.last, at.getTime());
     if (at.getDay() === today.getDay() && dayOf(at) !== dayOf(today))
       one.sameDays.add(dayOf(at));
@@ -91,7 +96,9 @@ export function shortcutsOf({
     .filter(({ id }) => !chosen.includes(id) && !startsByItself.has(id))
     .map((workflow) => ({ workflow, use: seen.get(workflow.id) }))
     .flatMap(({ workflow, use }) =>
-      use !== undefined && use.times >= 2 ? [{ workflow, use }] : [],
+      use !== undefined && (use.times >= 2 || use.sameDays.size >= 2)
+        ? [{ workflow, use }]
+        : [],
     )
     .sort(
       (a, b) =>

@@ -6,6 +6,8 @@ import { isOutlookMailbox } from './watch';
 interface KindInfo {
   /** After "Start when". */
   title: string;
+  /** The same as a sentence of its own. */
+  start: string;
   help: string;
   icon: IconName;
   /** The name of a new watcher; the card shows it as its kind. */
@@ -17,6 +19,7 @@ interface KindInfo {
 export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   newEntry: {
     title: 'A site has something new',
+    start: 'When a site has something new',
     help: 'A blog, news site, podcast or YouTube channel',
     icon: 'megaphone',
     name: 'New on a site',
@@ -24,6 +27,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   pageChanged: {
     title: 'A page changes',
+    start: 'When a page changes',
     help: 'Prices, job offers, dates, a page of your town',
     icon: 'eye',
     name: 'Page changes',
@@ -31,6 +35,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   newMail: {
     title: 'A mail arrives',
+    start: 'When a mail arrives',
     help: 'Every mail, or only those about invoices or orders',
     icon: 'inbox',
     name: 'New mails',
@@ -38,6 +43,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   folderChanged: {
     title: 'A file arrives',
+    start: 'When a file arrives',
     help: 'New or changed files in a folder, such as Downloads',
     icon: 'folder',
     name: 'New files',
@@ -45,6 +51,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   workflowFinished: {
     title: 'Another workflow is done',
+    start: 'When another workflow is done',
     help: 'Go on with its result',
     icon: 'checkCircle',
     name: 'After a workflow',
@@ -52,6 +59,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   workflowFailed: {
     title: 'Another workflow fails',
+    start: 'When another workflow fails',
     help: 'Find out why, or tell somebody',
     icon: 'alert',
     name: 'Failed workflows',
@@ -59,6 +67,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   reviewRequested: {
     title: 'Somebody asks for my review',
+    start: 'When somebody asks for my review',
     help: 'Pull requests that wait for you',
     icon: 'users',
     name: 'Review requests',
@@ -66,6 +75,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   prUpdated: {
     title: 'A pull request changes',
+    start: 'When a pull request changes',
     help: 'New commits in one pull request',
     icon: 'transfer',
     name: 'PR updates',
@@ -73,6 +83,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   feedback: {
     title: 'A pull request gets feedback',
+    start: 'When a pull request gets feedback',
     help: 'Failed checks and review comments of one pull request',
     icon: 'pen',
     name: 'PR feedback',
@@ -80,6 +91,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   checksFailed: {
     title: 'Checks fail',
+    start: 'When checks fail',
     help: 'On a branch, or on your own pull requests',
     icon: 'pulse',
     name: 'Failed checks',
@@ -87,6 +99,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   },
   newIssue: {
     title: 'Somebody opens an issue',
+    start: 'When somebody opens an issue',
     help: 'All of them, or those with one label',
     icon: 'plus',
     name: 'New issues',

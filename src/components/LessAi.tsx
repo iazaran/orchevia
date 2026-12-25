@@ -12,7 +12,7 @@ import {
   type Tried,
 } from '../lib/less-ai';
 import { lessAi } from '../lib/past-answers';
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 import { formatDurationMs, formatUsd } from '../lib/usage';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -140,7 +140,7 @@ export function LessAi({
   const [busy, setBusy] = useState(false);
   const [used, setUsed] = useState(false);
   const step = before.nodes.find((node) => node.id === stepId);
-  const name = stepLabel(stepId, step?.label);
+  const name = stepName(stepId, step);
   useEffect(() => {
     let alive = true;
     lessAi(before, stepId)
@@ -266,7 +266,7 @@ export function LessAiFinder(): React.JSX.Element | null {
             found.push({
               workflow: definition,
               stepId: step.id,
-              name: stepLabel(step.id, step.label),
+              name: stepName(step.id, step),
               proposal: one.proposal,
               past,
             });

@@ -60,7 +60,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 13px;
-  text-align: left;
+  text-align: start;
 }
 @media (max-width: 640px) {
   .other-ai .touch-details summary,

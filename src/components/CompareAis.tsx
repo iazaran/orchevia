@@ -22,7 +22,7 @@ import { errorMessage } from '../lib/errors';
 import type { Allowed, Judged, Outcome, Trial } from '../lib/examples';
 import { ruleSentences, testedBy, withoutAi } from '../lib/less-ai';
 import { lessAi } from '../lib/past-answers';
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 import { useTrials } from '../lib/useTrial';
 import { formatDurationMs, formatUsd } from '../lib/usage';
 import { newId, type Workflow } from '../lib/workflow';
@@ -398,7 +398,7 @@ export function CompareAis({
     ids
       .map((id) => workflow.nodes.find((node) => node.id === id))
       .filter((node) => node !== undefined)
-      .map((node) => `“${stepLabel(node.id, node.label)}”`)
+      .map((node) => `“${stepName(node.id, node)}”`)
       .join(', ');
   /** The workflow of now with what was compared. */
   const changedTo = (one: Score): Workflow => {
@@ -433,7 +433,7 @@ export function CompareAis({
                   <option value={ALL}>All {String(steps.length)} AI steps</option>
                   {steps.map((node) => (
                     <option key={node.id} value={node.id}>
-                      {stepLabel(node.id, node.label)}
+                      {stepName(node.id, node)}
                     </option>
                   ))}
                 </select>

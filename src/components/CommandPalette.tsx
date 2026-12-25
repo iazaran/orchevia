@@ -311,7 +311,10 @@ export function CommandPalette({
                     confirmLabel: 'Replace it',
                     cancelLabel: 'Keep it',
                   }).then((yes) => {
-                    if (yes) setHomeTask(trimmed);
+                    if (!yes) return;
+                    setHomeTask(trimmed);
+                    // They belonged to the other text.
+                    useAppStore.setState({ homeFiles: [] });
                   });
               },
             },

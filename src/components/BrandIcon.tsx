@@ -243,7 +243,7 @@ const CLI_ICONS: Record<string, SimpleIcon> = {
 };
 
 const CLI_MARKS: Record<string, { mark: string; color: string }> = {
-  codex: { mark: 'CX', color: '#10A37F' },
+  codex: { mark: 'C', color: '#10A37F' },
   custom: { mark: '>_', color: '#475569' },
   imagemagick: { mark: 'IM', color: '#7B3FA0' },
 };

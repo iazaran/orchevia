@@ -9,7 +9,7 @@ import {
   classifyEdgeLabel,
   findLoopEdges,
   newId,
-  NODE_KIND_META,
+  stepMeta,
   type NodeConfig,
   type NodeKind,
   type Position,
@@ -40,8 +40,9 @@ export interface NewStep {
   config: NodeConfig;
 }
 
-const nameOf = (node: WorkflowNode): string =>
-  node.label?.trim() || NODE_KIND_META[node.type].label;
+/** The name of a step as people read it. */
+export const nameOf = (node: WorkflowNode): string =>
+  node.label?.trim() || stepMeta(node).label;
 
 /** Kinds that go on or stop, but do not fail by themselves. A no to an approval
  * ends the run, so nothing can follow it. */
@@ -89,6 +90,21 @@ export function stepPlaces(workflow: Workflow): StepPlace[] {
   return [...next, ...failed];
 }
 
+/** Between two steps, and with which answer or outcome a run comes there: both
+ * answers of a question can lead to the same step. */
+export function textBetween(
+  from: WorkflowNode,
+  to: WorkflowNode,
+  label: string | undefined,
+): string {
+  const kind = classifyEdgeLabel(label);
+  if (kind === 'true') return `Between “${nameOf(from)}” and “${nameOf(to)}”, if yes`;
+  if (kind === 'false') return `Between “${nameOf(from)}” and “${nameOf(to)}”, if no`;
+  if (kind === 'failure')
+    return `Between “${nameOf(from)}” and “${nameOf(to)}”, if it does not work`;
+  return `Between “${nameOf(from)}” and “${nameOf(to)}”`;
+}
+
 /** Between the two steps of one connection. */
 export function placeOnEdge(workflow: Workflow, edgeId: string): StepPlace | null {
   const edge = workflow.edges.find((e) => e.id === edgeId);
@@ -97,7 +113,7 @@ export function placeOnEdge(workflow: Workflow, edgeId: string): StepPlace | nul
   if (edge === undefined || from === undefined || to === undefined) return null;
   return {
     id: `edge:${edge.id}`,
-    text: `Between “${nameOf(from)}” and “${nameOf(to)}”`,
+    text: textBetween(from, to, edge.label),
     after: from.id,
     moves: [edge.id],
     ...(edge.label !== undefined && { label: edge.label }),

@@ -47,7 +47,7 @@ function open(
   render(
     <>
       <ConfirmHost />
-      <RunProof run={run(status)} version="1" />
+      <RunProof run={run(status)} workflow={null} version="1" />
     </>,
   );
   return look;
@@ -153,7 +153,7 @@ it('does not look while the run still works', () => {
 
 it('says when an older computer does not know this', async () => {
   vi.spyOn(getBackend(), 'runEvidence').mockRejectedValue('Unknown command');
-  render(<RunProof run={run()} version="1" />);
+  render(<RunProof run={run()} workflow={null} version="1" />);
   expect(await screen.findByText(/cannot be shown now: Unknown command/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Look again' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Prepare a copy to share' })).toBeNull();

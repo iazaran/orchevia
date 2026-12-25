@@ -34,6 +34,7 @@ import {
 } from '../lib/integrations';
 import { ADAPTERS, agentSignIn, BUILTIN_ADAPTERS } from '../lib/agents';
 import { readLocal, writeLocal } from '../lib/storage';
+import { useSimple } from '../lib/ui-mode';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { confirmDialog } from './ConfirmDialog';
@@ -472,12 +473,37 @@ export function AppsView(): React.JSX.Element {
  * CLIs themselves are under AI agents.
  */
 export function ToolsView(): React.JSX.Element {
+  const simple = useSimple();
   const tools = useAppStore((s) => s.tools);
   const githubState = useAppStore((s) => s.githubState);
   const refreshTools = useAppStore((s) => s.refreshTools);
   const refreshIntegrations = useAppStore((s) => s.refreshIntegrations);
   const developerTools = tools.filter((tool) => tool.id === 'git' || tool.id === 'gh');
   const mediaTools = tools.filter((tool) => isMediaTool(tool.id));
+  const developer = (
+    <section id="tools-developer" aria-labelledby="tools-developer-title" tabIndex={-1}>
+      <h2 id="tools-developer-title" className="section-title">
+        Git and GitHub
+      </h2>
+      <p className="field-hint section-hint">
+        For software projects. Install what you use and sign in to it, then choose Look
+        again.
+      </p>
+      {tools.length === 0 ? (
+        <p className="field-hint">Looking…</p>
+      ) : (
+        <div className="tool-grid">
+          {developerTools.map((tool) => (
+            <LocalToolCard
+              key={tool.id}
+              tool={tool}
+              githubState={tool.id === 'gh' ? githubState : null}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
   return (
     <>
       <SettingsHeader
@@ -492,32 +518,7 @@ export function ToolsView(): React.JSX.Element {
         }
       />
       <div className="view tools-view">
-        <section
-          id="tools-developer"
-          aria-labelledby="tools-developer-title"
-          tabIndex={-1}
-        >
-          <h2 id="tools-developer-title" className="section-title">
-            Git and GitHub
-          </h2>
-          <p className="field-hint section-hint">
-            For software projects. Install what you use and sign in to it, then choose
-            Look again.
-          </p>
-          {tools.length === 0 ? (
-            <p className="field-hint">Looking…</p>
-          ) : (
-            <div className="tool-grid">
-              {developerTools.map((tool) => (
-                <LocalToolCard
-                  key={tool.id}
-                  tool={tool}
-                  githubState={tool.id === 'gh' ? githubState : null}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+        {!simple && developer}
         {mediaTools.length > 0 && (
           <section id="media-tools" aria-labelledby="media-tools-title" tabIndex={-1}>
             <h2 id="media-tools-title" className="section-title">
@@ -536,6 +537,8 @@ export function ToolsView(): React.JSX.Element {
         )}
         <WorkspaceSection />
         <UndoSetting />
+        {/* Most people never need these two. */}
+        {simple && developer}
       </div>
     </>
   );
@@ -848,7 +851,7 @@ export function McpServerCard({
             </>
           )}
           {check.state === 'error' && (
-            <Notice variant="error" style={{ marginBottom: 0 }}>
+            <Notice inline variant="error" style={{ marginBottom: 0 }}>
               Checking {server.name} failed: {check.message}
             </Notice>
           )}
@@ -870,7 +873,7 @@ export function McpServerCard({
             <McpToolsList tools={tools.tools} onRefresh={listTools} />
           )}
           {tools.state === 'error' && (
-            <Notice variant="error" style={{ marginBottom: 0 }}>
+            <Notice inline variant="error" style={{ marginBottom: 0 }}>
               Listing tools for {server.name} failed: {tools.message}
             </Notice>
           )}

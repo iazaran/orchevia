@@ -91,7 +91,7 @@ export function ToolGrantNotice({
         dormant.length > 0 ? ` (its saved list ${dormant.join(', ')} applies too)` : ''
       }${
         inherited.length > 0
-          ? ` (keeps what Environment allows for workflow steps: ${inherited.join(', ')})`
+          ? ` (keeps what Settings → AI agents allows for steps: ${inherited.join(', ')})`
           : ''
       }`;
     });
@@ -136,7 +136,14 @@ export function ToolGrantNotice({
         {grants.map((grant) => (
           <li key={grant.profile.id}>
             <strong>{grant.profile.name}</strong>{' '}
-            <span className="field-hint">({grant.nodes.join(', ')})</span>:{' '}
+            <span className="field-hint" title={grant.nodes.join(', ')}>
+              (
+              {grant.nodes.length > 2
+                ? `${String(grant.nodes.length)} steps`
+                : grant.nodes.join(', ')}
+              )
+            </span>
+            :{' '}
             {grant.rules.map((rule, index) => (
               <span key={rule} title={rule}>
                 {index > 0 && ', '}

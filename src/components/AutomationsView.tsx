@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
-import { capital } from '../lib/capital';
 import { errorMessage } from '../lib/errors';
 import { shown } from '../lib/language';
 import {
@@ -9,7 +8,7 @@ import {
   parseKeepAwake,
   type KeepAwake,
 } from '../lib/keep-awake';
-import { scheduleText } from '../lib/schedule-text';
+import { scheduleTitle } from '../lib/schedule-text';
 import {
   newScheduleId,
   oneTimeCompleted,
@@ -917,7 +916,7 @@ function ScheduleCard({
   onDelete: () => void;
 }): React.JSX.Element {
   const current = useAppStore((state) => state.automationsCurrent);
-  const when = `${capital(scheduleText(s.kind))}${zoneNote(s.kind, s.timezone)}`;
+  const when = `${scheduleTitle(s.kind)}${shown(zoneNote(s.kind, s.timezone))}`;
   return (
     <div
       className="tool-card profile-card has-dismiss automation-card"
@@ -1099,7 +1098,7 @@ function NotificationPrefsEditor({
           ['onFeedbackNeedsAction', 'Someone answered on GitHub, and it needs you'],
         ] as const
       ).map(([key, label]) => (
-        <label key={key} className="field-hint" style={{ display: 'flex', gap: 6 }}>
+        <label key={key} className="check-row" style={{ display: 'flex' }}>
           <input
             type="checkbox"
             checked={form[key]}

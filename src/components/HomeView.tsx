@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { locale, shown, t } from '../lib/language';
+import { entryWords, locale, shown, t } from '../lib/language';
 import { useAppStore } from '../store';
 import { WorkspaceShortcut } from './ConnectedWorkspace';
 import { AssistantsOffer } from './AssistantsOffer';
@@ -15,7 +15,7 @@ import { doTask, opensFiles, taskAgent, toldAbout, whatChanged } from '../lib/do
 import { errorMessage } from '../lib/errors';
 import { heldBy, isNestedRun } from '../lib/nested';
 import { isPractice } from '../lib/run-controls';
-import { runProgress, type RunProgress } from '../lib/run-report';
+import { runProgress, stepsDone, type RunProgress } from '../lib/run-report';
 import { statusWords, stepsText } from '../lib/run-status';
 import {
   activityByDay,
@@ -59,6 +59,7 @@ import { exampleTasks } from '../lib/role-examples';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useSimple } from '../lib/ui-mode';
 import { CloseButton } from './CloseButton';
+import { confirmDialog } from './ConfirmDialog';
 import { HomeShortcuts, ShortcutButton, useChosenShortcuts } from './HomeShortcuts';
 import { TIME_BACK_DAYS } from '../lib/time-back';
 import { AdvisorCard, useAdvisorCard } from './AdvisorCard';
@@ -425,18 +426,19 @@ const FOR_YOU_DISMISSED = 'orchevia.forYou.dismissed.v1';
 
 /**
  * What the person told setup about their work, read again whenever the
- * setup wizard closes: undefined while reading, null when nothing is saved.
+ * setup wizard or the first task closes: undefined while reading, null when
+ * nothing is saved.
  * `questionsLeft` says that the person did not go through setup yet.
  */
 function usePersonalProfile(): {
   personal: PersonalProfile | null | undefined;
   questionsLeft: boolean;
 } {
-  const wizardOpen = useAppStore((s) => s.wizardOpen);
+  const asking = useAppStore((s) => s.wizardOpen || s.firstResultOpen);
   const [questionsLeft, setQuestionsLeft] = useState(false);
   const [profile, setProfile] = useState<PersonalProfile | null | undefined>(undefined);
   useEffect(() => {
-    if (wizardOpen) return;
+    if (asking) return;
     let alive = true;
     getBackend()
       .getSetting(PERSONAL_SETTING)
@@ -454,7 +456,7 @@ function usePersonalProfile(): {
     return () => {
       alive = false;
     };
-  }, [wizardOpen]);
+  }, [asking]);
   return { personal: profile, questionsLeft };
 }
 
@@ -620,7 +622,10 @@ export function HomeView(): React.JSX.Element {
   const doing = useAppStore((s) => s.startingTask);
   // Who does a task, and the question for it, which can go on with a task.
   const [agentId, setAgentId] = useState<string | null>(null);
-  const [asking, setAsking] = useState<{ task: string | null } | null>(null);
+  const [asking, setAsking] = useState<{
+    task: string | null;
+    files: readonly string[];
+  } | null>(null);
   useEffect(() => {
     let alive = true;
     taskAgent()
@@ -727,9 +732,10 @@ export function HomeView(): React.JSX.Element {
       (a, b) => priority(b.id) - priority(a.id) || b.updatedAt.localeCompare(a.updatedAt),
     )
     .slice(0, 6);
-  // Setup saves its answers even when it is skipped. Nothing saved means that
-  // the person started with a sample, or finished setup before 0.6.0.
-  const neverSetUp = personal === null && questionsLeft;
+  // Setup saves its answers even when it is skipped, then without any work.
+  // The first task asks for the work only. The other questions stay open.
+  const neverSetUp =
+    questionsLeft && (personal === null || (personal?.roles.length ?? 0) > 0);
   const steps: {
     done: boolean;
     label: string;
@@ -778,14 +784,11 @@ export function HomeView(): React.JSX.Element {
   const setupLeft = steps.filter((s) => !s.done).length;
   const setupDone = steps.length - setupLeft;
 
-  const draft = (text: string): void => {
+  const draft = (text: string, files: readonly string[] = []): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
     // Only the names: the workflow asks for the files when it starts.
-    const { homeFiles } = useAppStore.getState();
-    const names = homeFiles.slice(0, 5).map((path) => path.split(/[\\/]/).at(-1) ?? '');
-    setGoal('');
-    useAppStore.setState({ homeFiles: [] });
+    const names = files.slice(0, 5).map((path) => path.split(/[\\/]/).at(-1) ?? '');
     setPendingIntent({
       kind: 'generate',
       goal:
@@ -795,10 +798,53 @@ export function HomeView(): React.JSX.Element {
     });
     setView('workflows');
   };
+  const showExample = (example: string): void => {
+    const show = (): void => {
+      setGoal(example);
+      const box = goalInput.current;
+      box?.focus();
+      // What the person pastes goes behind it.
+      requestAnimationFrame(() => box?.setSelectionRange(example.length, example.length));
+    };
+    const own = goal.trim();
+    if (own === '' || exampleTasks(personal).some(([, text]) => text === own)) show();
+    else
+      void confirmDialog({
+        title: 'Replace your text with the example?',
+        message: `You have not sent this yet: “${own.length > 200 ? `${own.slice(0, 200)}…` : own}”`,
+        confirmLabel: 'Replace it',
+        cancelLabel: 'Keep it',
+      }).then((yes) => {
+        if (yes) show();
+      });
+  };
+  /** The task in the box with its files. A suggestion leaves both alone. */
+  const draftTask = (): void => {
+    if (goal.trim() === '') return;
+    draft(goal, useAppStore.getState().homeFiles);
+    setGoal('');
+    useAppStore.setState({ homeFiles: [] });
+  };
   /** One AI does it now. A task that comes back is kept on the page of its run. */
-  const doNow = (chosen?: { id: string; told: string; task: string }): void => {
-    const task = chosen?.task ?? goal;
+  const doNow = (chosen?: {
+    id: string;
+    told: string;
+    task: string;
+    files: readonly string[];
+  }): void => {
     const seen = useAppStore.getState();
+    // The task and its files belong together, also when the box has another
+    // task by now.
+    const task = chosen?.task ?? goal;
+    const files = chosen?.files ?? seen.homeFiles;
+    const isInBox = (): boolean => {
+      const { homeTask, homeFiles } = useAppStore.getState();
+      return (
+        homeTask === task &&
+        homeFiles.length === files.length &&
+        homeFiles.every((path, index) => path === files[index])
+      );
+    };
     if (seen.startingTask || task.trim() === '') return;
     useAppStore.setState({ startingTask: true });
     // Only the AI that the person sees starts, as it is now.
@@ -812,7 +858,7 @@ export function HomeView(): React.JSX.Element {
         const { profiles: all, ...may } = await useAppStore.getState().agentsNow();
         if (by === null) {
           if (all.length > 0) {
-            setAsking({ task });
+            setAsking({ task, files });
             return;
           }
           const content = 'First connect an AI that does the work.';
@@ -833,14 +879,18 @@ export function HomeView(): React.JSX.Element {
           pushUiNotice({ content, text: content, variant: 'info' });
           return;
         }
-        const files = seen.homeFiles;
         if (files.length > 0 && !opensFiles(fresh)) {
           setAgentId(by);
+          // The box says so itself while the task is still in it.
+          if (!isInBox()) {
+            const content = `${fresh.name} cannot open files, so this task did not start: “${task.trim().slice(0, 200)}”`;
+            pushUiNotice({ content, text: content, variant: 'info' });
+          }
           return;
         }
         const runId = await doTask(task, by, files);
         // The next task can be in the box already.
-        if (useAppStore.getState().homeTask === task) {
+        if (isInBox()) {
           setGoal('');
           useAppStore.setState({ homeFiles: [] });
         }
@@ -974,9 +1024,13 @@ export function HomeView(): React.JSX.Element {
           <Icon name={tone === 'failed' ? 'alert' : 'inbox'} size={16} />
         </span>
         <span className="home-feed-text">
-          <strong>{notification.title}</strong>
-          <span className="field-hint home-feed-body" title={notification.body}>
-            {notification.body}
+          <strong dir="auto">{entryWords(notification.kind, notification.title)}</strong>
+          <span
+            dir="auto"
+            className="field-hint home-feed-body"
+            title={entryWords(notification.kind, notification.body)}
+          >
+            {entryWords(notification.kind, notification.body)}
           </span>
           <span className="field-hint" title={formatTime(notification.createdAt)}>
             {formatRelative(notification.createdAt, now)}
@@ -1096,7 +1150,8 @@ export function HomeView(): React.JSX.Element {
             onChosen={(id, told) => {
               setAgentId(id);
               setAsking(null);
-              if (asking.task !== null) doNow({ id, told, task: asking.task });
+              const { task, files } = asking;
+              if (task !== null) doNow({ id, told, task, files });
             }}
             onClose={() => setAsking(null)}
           />
@@ -1150,7 +1205,7 @@ export function HomeView(): React.JSX.Element {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                       e.preventDefault();
-                      draft(goal);
+                      draftTask();
                     }
                   }}
                 />
@@ -1170,7 +1225,7 @@ export function HomeView(): React.JSX.Element {
                     data-help="home-draft"
                     title="An AI plans the steps, and you check them before anything runs"
                     disabled={goal.trim() === ''}
-                    onClick={() => draft(goal)}
+                    onClick={draftTask}
                   >
                     <Icon name="sparkle" size={15} /> Draft a workflow
                   </button>
@@ -1201,7 +1256,7 @@ export function HomeView(): React.JSX.Element {
                 {goal.trim() !== '' && agent !== undefined && (
                   <TaskAgentLine
                     agent={agent}
-                    onChange={() => setAsking({ task: null })}
+                    onChange={() => setAsking({ task: null, files: [] })}
                   />
                 )}
                 <SimilarStarts
@@ -1216,15 +1271,7 @@ export function HomeView(): React.JSX.Element {
                     key={example}
                     type="button"
                     className="filter-chip"
-                    onClick={() => {
-                      setGoal(example);
-                      const box = goalInput.current;
-                      box?.focus();
-                      // What the person pastes goes behind it.
-                      requestAnimationFrame(() =>
-                        box?.setSelectionRange(example.length, example.length),
-                      );
-                    }}
+                    onClick={() => showExample(example)}
                   >
                     {label}
                   </button>
@@ -1367,8 +1414,9 @@ export function HomeView(): React.JSX.Element {
             {neverSetUp && (
               <div className="home-setup-more">
                 <span className="field-hint">
-                  Optional: say what you work on and choose permissions, notifications and
-                  apps.
+                  {personal === null
+                    ? 'Optional: say what you work on and choose permissions, notifications and apps.'
+                    : 'Optional: choose permissions, notifications and apps.'}
                 </span>
                 <button
                   type="button"
@@ -1493,7 +1541,7 @@ export function HomeView(): React.JSX.Element {
                                     'aria-valuemin': 0,
                                     'aria-valuemax': p.total,
                                     'aria-valuenow': finished,
-                                    'aria-valuetext': `${String(finished)} of ${String(p.total)} steps done`,
+                                    'aria-valuetext': stepsDone(finished, p.total),
                                   })}
                             >
                               <span
@@ -1503,7 +1551,7 @@ export function HomeView(): React.JSX.Element {
                             <span className="field-hint">
                               {p === undefined
                                 ? 'Starting…'
-                                : `${String(finished)} of ${String(p.total)} steps done${current === '' ? '' : ` · ${current}`}`}
+                                : `${stepsDone(finished, p.total)}${current === '' ? '' : ` · ${current}`}`}
                             </span>
                           </li>
                         );
@@ -1625,6 +1673,7 @@ export function HomeView(): React.JSX.Element {
                           <button
                             type="button"
                             className="home-list-name home-link"
+                            dir="auto"
                             onClick={() => {
                               openRun(run.id);
                             }}
@@ -1735,7 +1784,9 @@ export function HomeView(): React.JSX.Element {
                       }}
                     >
                       <WorkflowPreview workflow={workflow.definition} />
-                      <span className="home-workflow-name">{workflow.name}</span>
+                      <span className="home-workflow-name" dir="auto">
+                        {workflow.name}
+                      </span>
                     </button>
                     <ShortcutButton
                       id={workflow.id}
@@ -1819,9 +1870,11 @@ export function HomeView(): React.JSX.Element {
                     </span>
                     <span className="home-kind-label">{domain.label}</span>
                     <span className="home-kind-blurb">{domain.blurb}</span>
-                    <span className="home-kind-count">
-                      {String(count)} template{count === 1 ? '' : 's'} →
-                    </span>
+                    {count > 0 && (
+                      <span className="home-kind-count">
+                        {String(count)} template{count === 1 ? '' : 's'} →
+                      </span>
+                    )}
                   </button>
                 );
               })}

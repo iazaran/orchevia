@@ -11,6 +11,7 @@ import { __setMockBackendForTests, getBackend } from '../lib/backend';
 import { setLanguage, setWordsForTests, type Words } from '../lib/language';
 import { STEP_CHOICES } from '../lib/step-choices';
 import { builtinTemplates } from '../lib/templates';
+import { KINDS } from '../lib/watch-kinds';
 import { createEmptyWorkflow, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { HomeView } from './HomeView';
@@ -275,4 +276,11 @@ describe('the choice', () => {
     await user.selectOptions(screen.getByRole('combobox'), 'es');
     await waitFor(() => expect(failed).toHaveBeenCalled());
   });
+});
+
+it('has a text of its own for every start, and for what a template asks', () => {
+  const texts = Object.values(KINDS).flatMap(({ title, start }) => [title, start]);
+  const asked = ['optional', 'a file', 'a folder', 'one or more files'];
+  const missing = [...texts, ...asked].filter((text) => !Object.hasOwn(messages, text));
+  expect(missing).toEqual([]);
 });

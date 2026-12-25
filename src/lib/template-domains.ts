@@ -181,9 +181,9 @@ export function templateNeeds(
     });
   if (template.workflow.nodes.some((n) => n.type === 'mcp' || n.type === 'ticket'))
     needs.push({
-      label: 'MCP server',
+      label: 'App for your AI',
       ready: null,
-      hint: 'Connect the server in Settings → Apps.',
+      hint: 'Connect the app in Settings → Apps.',
     });
   if (template.workflow.nodes.some((n) => n.type === 'git' || n.type === 'github'))
     needs.push({

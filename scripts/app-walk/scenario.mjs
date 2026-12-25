@@ -18,15 +18,15 @@ export const SECTIONS = [
   ['Apps', 'What your workflows can open'],
   ['Keys', 'Keys of online services, kept safely on this computer'],
   ['Websites', 'Lists on websites that you showed once'],
-  ['Tools & folders', 'media tools and where runs keep their files'],
+  ['Tools & folders', 'Programs that some workflows need, and the folder'],
   ['Playbooks', 'What Orchevia knows about each of your projects'],
   ['Memory', 'What a run remembers for the next one'],
-  ['Usage & costs', 'Tokens, time and estimated cost'],
+  ['Usage & costs', 'What the work of your AIs costs, and what it brings'],
   ['General', 'your work and how Orchevia looks'],
 ];
 /** The page of a run says how many steps are done until all of them are. */
 export const ALL_DONE =
-  /First Workflow\s+succeeded\s+started\b(?![\s\S]*\d of \d+ steps done)/i;
+  /First Workflow\s+succeeded\s+started\b(?![\s\S]*\d of \d+ steps? done)/i;
 const CRASH = 'This view crashed instead of rendering.';
 
 /**

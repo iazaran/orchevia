@@ -53,9 +53,11 @@ async function open() {
   main = await webkit(port, 'tauri://');
   // The first start asks about the work of the person.
   await until('the app', 60, async () => {
-    if (await sees('What do you do?')) await main.press('Skip');
+    if (await sees('Welcome. What do you do?')) await main.press('Skip');
     return sees('Settings');
   });
+  // A new person begins with Simple, which has the page of the websites under More.
+  await until('the button "Advanced"', 20, () => main.press('Advanced'));
   leaveOverview();
   // The first press of a new mouse gets lost.
   moveTo(5, 5);

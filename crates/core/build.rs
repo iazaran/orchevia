@@ -7,6 +7,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const LANGUAGES: [&str; 4] = ["fr", "nl", "de", "es"];
+/// An assistant makes its workflows here, with names in the language of the person.
+const MADE_HERE: [&str; 2] = ["src/lib/assistants.json", "src/lib/builtin-templates.json"];
 
 fn read(path: &Path) -> Result<Map<String, Value>, Box<dyn Error>> {
     println!("cargo:rerun-if-changed={}", path.display());
@@ -37,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 files
                     .iter()
                     .filter_map(|file| file.as_str())
-                    .any(|file| file.ends_with(".rs"))
+                    .any(|file| file.ends_with(".rs") || MADE_HERE.contains(&file))
             })
         })
         .map(|(message, _)| message)

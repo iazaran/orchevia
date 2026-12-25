@@ -1,6 +1,6 @@
 // Three demos to try with made-up data (v1.2.0): what the ready-made workflows
 // do when something goes wrong. The website shows the same ones.
-import { useId, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import {
   CODE,
   DRAFT,
@@ -38,6 +38,10 @@ const DEMOS: readonly { value: DemoId; label: string }[] = [
 type Tone = 'good' | 'stop' | 'ask';
 
 /** What happened, for the eye and for a screen reader. */
+/** What had the keyboard last. Many buttons go when they are pressed, and then
+ * what came of it gets the keyboard. */
+const Pressed = createContext<{ current: Element | null }>({ current: null });
+
 function Outcome({
   tone,
   title,
@@ -47,8 +51,15 @@ function Outcome({
   title: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
+  const pressedRef = useContext(Pressed);
+  const own = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (pressedRef.current?.isConnected !== false) return;
+    pressedRef.current = null;
+    if (document.activeElement === document.body) own.current?.focus();
+  });
   return (
-    <div className={`demo-outcome is-${tone}`} role="status">
+    <div className={`demo-outcome is-${tone}`} role="status" ref={own} tabIndex={-1}>
       <strong>{title}</strong>
       {children}
     </div>
@@ -520,6 +531,7 @@ export function CatchDemos({
   const [shown, setShown] = useState(first);
   const [round, setRound] = useState(0);
   const Demo = PLAYED[shown];
+  const pressed = useRef<Element | null>(null);
   return (
     <div className="catch-demos">
       <Segmented
@@ -531,9 +543,17 @@ export function CatchDemos({
           setRound(round + 1);
         }}
       />
-      <div className="demo-stage" key={`${shown} ${String(round)}`}>
-        <Demo />
-      </div>
+      <Pressed.Provider value={pressed}>
+        <div
+          className="demo-stage"
+          key={`${shown} ${String(round)}`}
+          onFocusCapture={(event) => {
+            pressed.current = event.target;
+          }}
+        >
+          <Demo />
+        </div>
+      </Pressed.Provider>
       <div className="demo-foot">
         <p className="field-hint">
           Made-up data and the real rules of the app. Nothing here is sent.

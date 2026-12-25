@@ -1,25 +1,40 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { beginUiMode, setUiMode, setWorkflowLook, uiMode, workflowLook } from './ui-mode';
 
+const SAMPLE = { id: 'wf-sample', createdAt: 'day 1', updatedAt: 'day 1' };
+const OWN = { id: 'wf-1', createdAt: 'day 1', updatedAt: 'day 1' };
+
 describe('simple and advanced', () => {
   beforeEach(() => localStorage.clear());
 
   it('begins simple for a new person and leaves the known view to others', () => {
-    beginUiMode(false);
+    beginUiMode([], 0);
     expect(uiMode()).toBe('simple');
     expect(workflowLook()).toBe('steps');
     localStorage.clear();
-    beginUiMode(true);
+    beginUiMode([SAMPLE, OWN], 0);
     expect(uiMode()).toBe('advanced');
     expect(workflowLook()).toBe('map');
   });
 
+  it('does not count the sample that Orchevia adds itself', () => {
+    beginUiMode([SAMPLE], 0);
+    expect(uiMode()).toBe('simple');
+    // Changed or run, somebody works with it.
+    localStorage.clear();
+    beginUiMode([{ ...SAMPLE, updatedAt: 'day 2' }], 0);
+    expect(uiMode()).toBe('advanced');
+    localStorage.clear();
+    beginUiMode([SAMPLE], 1);
+    expect(uiMode()).toBe('advanced');
+  });
+
   it('keeps the choice when workflows are added later', () => {
-    beginUiMode(false);
-    beginUiMode(true);
+    beginUiMode([], 0);
+    beginUiMode([OWN], 3);
     expect(uiMode()).toBe('simple');
     setUiMode('advanced');
-    beginUiMode(false);
+    beginUiMode([], 0);
     expect(uiMode()).toBe('advanced');
   });
 

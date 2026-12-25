@@ -3547,7 +3547,10 @@ class MockBackend implements Backend {
         if (refused !== null) throw new Error(refused);
       }
     if (isMotif(workflow)) {
-      validateMotif(workflow, resolveRunInputs(workflow.inputs ?? [], inputs));
+      validateMotif(
+        workflow,
+        resolveRunInputs(workflow.inputs ?? [], inputs, runOptions.dryRun),
+      );
       for (const node of workflow.nodes.filter((n) => n.type === 'agent')) {
         const c = node.config;
         const profile = this.profiles.get(c.agentProfileId ?? '');
@@ -3610,7 +3613,11 @@ class MockBackend implements Backend {
       nested !== undefined,
       past !== undefined,
     );
-    const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
+    const effectiveInputs = resolveRunInputs(
+      wf.definition.inputs ?? [],
+      inputs,
+      runOptions.dryRun,
+    );
     const motif = isMotif(wf.definition);
     // Steps without a folder share the workflow's workspace folder: one
     // open run there at a time (mirrors the engine).
@@ -5556,7 +5563,7 @@ class MockBackend implements Backend {
       this.checkSamePlace(saved, from.source);
       from.source = {
         ...from.source,
-        inputs: resolveRunInputs(saved.inputs ?? [], from.source.inputs),
+        inputs: resolveRunInputs(saved.inputs ?? [], from.source.inputs, options.dryRun),
         execution: {
           ...from.source.execution,
           options,
@@ -8708,7 +8715,7 @@ class MockBackend implements Backend {
           id,
           label: SETUP_CHECK_LABELS[id],
           status: 'skipped' as const,
-          detail: 'Needs the CLI first.',
+          detail: 'Needs the program first.',
         })),
       ],
       durationMs: 0,
@@ -10265,11 +10272,18 @@ class MockBackend implements Backend {
     node: WorkflowNode,
     vars: Record<string, string>,
   ): string {
-    const path = filePath(
-      node.config.file ?? { action: 'read', path: '' },
-      this.mockOrigins(workflow, run),
-      vars,
-    );
+    const work = node.config.file ?? { action: 'read', path: '' };
+    const path = filePath(work, this.mockOrigins(workflow, run), vars);
+    return this.mockWholePath(workflow, run, node, path);
+  }
+
+  /** A path of a File step from the top, in the run's own copy of the project. */
+  private mockWholePath(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    path: string,
+  ): string {
     // The run's own copy of the project, or of the one that a run above works
     // in, also for a whole path into it.
     const inCopy = (whole: string): string => {
@@ -10339,7 +10353,9 @@ class MockBackend implements Backend {
     }
     const files =
       work.action === 'read'
-        ? filePaths(work, this.mockOrigins(workflow, run), vars)
+        ? (filePaths(work, this.mockOrigins(workflow, run), vars)?.map((path) =>
+            this.mockWholePath(workflow, run, node, path),
+          ) ?? null)
         : null;
     if (files !== null) {
       const there = this.mockDisk();

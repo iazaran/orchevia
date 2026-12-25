@@ -1965,7 +1965,7 @@
     "id": "web-page-brief",
     "version": 1,
     "name": "Summarize a Web Page",
-    "description": "Read a page with the Fetch web pages MCP server (no account needed), then get a brief with key points, decisions, breaking changes and action items. Good for release notes, RFCs and incident reports.",
+    "description": "Read a page with the app Fetch web pages (no account needed), then get a brief with key points, decisions, breaking changes and action items. Good for release notes, RFCs and incident reports.",
     "category": "research",
     "workflow": {
       "schemaVersion": 6,
@@ -2073,7 +2073,7 @@
     "id": "aws-docs-answer",
     "version": 1,
     "name": "Answer from AWS Docs",
-    "description": "Search current AWS documentation with the AWS Knowledge MCP server (no AWS account needed) and get an answer that cites its sources.",
+    "description": "Search current AWS documentation with the app AWS Knowledge (no AWS account needed) and get an answer that cites its sources.",
     "category": "research",
     "workflow": {
       "schemaVersion": 6,
@@ -2174,7 +2174,7 @@
     "id": "slack-digest",
     "version": 1,
     "name": "Slack Channel Digest",
-    "description": "Read a channel with the Slack MCP server and turn it into decisions, open questions and action items with owners. Nothing is posted to Slack.",
+    "description": "Read a channel with the app Slack and turn it into decisions, open questions and action items with owners. Nothing is posted to Slack.",
     "category": "integration",
     "workflow": {
       "schemaVersion": 6,

@@ -33,6 +33,8 @@ import { TouchDetails } from './TouchLabel';
 import { withRoles } from '../lib/touch';
 import { errorMessage } from '../lib/errors';
 import { messageTarget } from '../lib/plain-steps';
+import { lastRepository } from '../lib/repositories';
+import { stepName } from '../lib/run-report';
 import {
   issueLine,
   inputPathKind,
@@ -43,6 +45,7 @@ import {
   type Workflow,
   type WorkflowInput,
   type WorkflowNode,
+  stepCount,
 } from '../lib/workflow';
 import {
   startsAloneText,
@@ -156,14 +159,14 @@ function aboutInput(input: WorkflowInput): string {
   const kind = inputPathKind(input);
   const options = input.options ?? [];
   const usual = input.default?.trim() ?? '';
-  const optional = input.required === true ? '' : translated('optional');
+  const optional = input.required === true ? '' : t('optional', []);
   const what =
     kind === 'files'
-      ? translated('one or more files')
+      ? t('one or more files', [])
       : kind === 'folder'
-        ? translated('a folder')
+        ? t('a folder', [])
         : kind === 'file'
-          ? translated('a file')
+          ? t('a file', [])
           : options.length > 0
             ? t('choose: {0}', [options.join(', ')])
             : usual !== ''
@@ -275,6 +278,12 @@ export function TemplatesView(): React.JSX.Element {
           (!p.executable || programName(p.executable) === 'claude'),
       )
     : profiles;
+  /** Nobody can do its steps yet: the way goes to the AIs first. */
+  const needsAi =
+    !isBriefing &&
+    roleSteps.length > 0 &&
+    useRoleMap !== undefined &&
+    eligible.length === 0;
   const unassignedRoles =
     useRoleMap === undefined
       ? []
@@ -379,14 +388,22 @@ export function TemplatesView(): React.JSX.Element {
     setUseTarget({
       template,
       builtin,
-      repoDir:
-        (builtin && template.id === STARTER_TEMPLATE) ||
-        !templateNeedsRepository(template)
-          ? (template.workflow.defaults?.repoDir ?? '')
-          : (template.workflow.defaults?.repoDir ??
-            useAppStore.getState().knownFolders[0] ??
-            ''),
+      repoDir: template.workflow.defaults?.repoDir ?? '',
     });
+    if (
+      !(builtin && template.id === STARTER_TEMPLATE) &&
+      templateNeedsRepository(template) &&
+      template.workflow.defaults?.repoDir === undefined
+    ) {
+      const current = session.current;
+      void lastRepository(useAppStore.getState().knownFolders).then((repoDir) => {
+        if (session.current !== current) return;
+        // What the person chose meanwhile stays.
+        setUseTarget((now) =>
+          now === null || now.repoDir !== '' ? now : { ...now, repoDir },
+        );
+      });
+    }
     if (templateRoleSteps(template).length) loadProfiles();
     else setUseRoleMap({});
   };
@@ -506,14 +523,20 @@ export function TemplatesView(): React.JSX.Element {
         const alone = preview.freshSessionSteps ?? [];
         if (alone.length > 0 && next === undefined)
           useAppStore.getState().pushUiNotice({ content: startsAloneText(alone) });
-        if (samples > 0)
+        if (samples > 0) {
+          const text = `“${stored.name}” has ${String(samples)} made-up examples.`;
           useAppStore.getState().pushUiNotice({
-            text: `“${stored.name}” has ${String(samples)} made-up examples.`,
+            text,
+            offers: true,
             content: (
               <SamplesNotice
                 name={stored.name}
                 count={samples}
                 onTest={() => {
+                  const { uiNotices, removeUiNotice } = useAppStore.getState();
+                  uiNotices
+                    .filter((notice) => notice.text === text)
+                    .forEach(({ id }) => removeUiNotice(id));
                   selectWorkflow(stored.id);
                   setView('workflows');
                   useAppStore.getState().setPendingIntent({ kind: 'examples' });
@@ -521,6 +544,7 @@ export function TemplatesView(): React.JSX.Element {
               />
             ),
           });
+        }
         try {
           await refreshWorkflows();
           if (useAppStore.getState().view === 'templates') {
@@ -632,23 +656,24 @@ export function TemplatesView(): React.JSX.Element {
           onClose={() => removeUser(template.id, template.name)}
         />
       )}
-      <div className="template-card-head" style={{ paddingRight: builtin ? 0 : 36 }}>
+      <div className="template-card-head" style={{ paddingInlineEnd: builtin ? 0 : 36 }}>
         <h3>{nameOf(template, builtin)}</h3>
         <div className="template-tags">
-          <span
-            className={`tag tag-${categoryTone(template.category)}`}
-            title={domainLabel(templateDomain(template.category))}
-          >
-            {template.category}
+          <span className={`tag tag-${categoryTone(template.category)}`}>
+            {builtin ? domainLabel(templateDomain(template.category)) : template.category}
           </span>
           {template.workflow.nodes.some(
             (n) => n.type === 'mcp' || n.type === 'ticket',
           ) && (
             <span className="tag tag-mcp" title="Needs a connected app (Settings → Apps)">
-              MCP
+              App
             </span>
           )}
-          <span className="tag">{String(template.workflow.nodes.length)} steps</span>
+          <span className="tag">
+            {stepCount(template.workflow) === 1
+              ? '1 step'
+              : `${String(stepCount(template.workflow))} steps`}
+          </span>
         </div>
       </div>
       <p className="template-desc">{template.description}</p>
@@ -685,6 +710,7 @@ export function TemplatesView(): React.JSX.Element {
       <div className="template-actions">
         <button
           className="btn btn-primary"
+          aria-label={t('Use template: {0}', [nameOf(template, builtin)])}
           onClick={() => {
             openUse(template, builtin);
           }}
@@ -693,6 +719,7 @@ export function TemplatesView(): React.JSX.Element {
         </button>
         <button
           className="btn btn-ghost"
+          aria-label={t('Share: {0}', [nameOf(template, builtin)])}
           title="Copy this template as a text for Orchevia or n8n, without keys"
           onClick={() => doExport(template, builtin)}
         >
@@ -971,8 +998,10 @@ export function TemplatesView(): React.JSX.Element {
               {(useTarget.template.samples ?? []).length > 0 && (
                 <div className="template-samples">
                   <p>
-                    <strong>It comes with made-up examples.</strong> You can test it with
-                    them at once. No AI is asked, and nothing is sent.
+                    <strong>It comes with made-up examples.</strong>{' '}
+                    {needsAi
+                      ? 'Once you connected an AI, you can test it with them. The test asks no AI, and nothing is sent.'
+                      : 'You can test it with them at once. No AI is asked, and nothing is sent.'}
                   </p>
                   <ul>
                     {useTarget.template.samples?.map((name) => (
@@ -1038,11 +1067,11 @@ export function TemplatesView(): React.JSX.Element {
                             : enabledApps.find((s) => s.id === node.config.mcpServerId);
                       return (
                         <li key={node.id}>
-                          {node.label ?? node.id} ·{' '}
+                          {stepName(node.id, node)} ·{' '}
                           {target?.name ??
                             (node.type === 'workflow'
-                              ? 'Choose the workflow it runs on the canvas.'
-                              : 'Unavailable. Choose a replacement on the canvas.')}
+                              ? 'Choose the workflow that it runs in this step.'
+                              : 'Not there. Choose another app in this step.')}
                         </li>
                       );
                     })}
@@ -1107,8 +1136,8 @@ export function TemplatesView(): React.JSX.Element {
                     </>
                   ) : (
                     <p className="field-hint">
-                      Connect an app in Settings → Apps or choose it on the canvas before
-                      running.
+                      Connect an app in Settings → Apps, or choose it in the step before
+                      you run it.
                     </p>
                   )}
                   {expectedSetups.length > 0 && (
@@ -1174,14 +1203,16 @@ export function TemplatesView(): React.JSX.Element {
                     <p className="field-hint">
                       {isBriefing
                         ? 'Add Claude Code under Settings, AI agents, or use Motif · Local change report, which needs no AI.'
-                        : 'Add an AI under Settings, AI agents, to use this template.'}{' '}
-                      <button
-                        className="btn btn-inline"
-                        type="button"
-                        onClick={() => setView('agents')}
-                      >
-                        Open AI agents
-                      </button>
+                        : 'This template needs an AI. Connect one, and then come back here.'}{' '}
+                      {!needsAi && (
+                        <button
+                          className="btn btn-inline"
+                          type="button"
+                          onClick={() => setView('agents')}
+                        >
+                          Open AI agents
+                        </button>
+                      )}
                     </p>
                   ) : (
                     !eachRole &&
@@ -1246,10 +1277,10 @@ export function TemplatesView(): React.JSX.Element {
                         </div>
                       );
                     })}
-                  <p className="field-hint">
+                  <p className="field-hint" hidden={needsAi}>
                     {isBriefing
                       ? 'Claude Code gets only the report of the changes and can do nothing else. It may cost nothing in 24 hours until you allow it.'
-                      : 'You can choose another AI for a single step on the canvas.'}
+                      : 'You can choose another AI for a single step later.'}
                   </p>
                 </div>
               )}
@@ -1330,8 +1361,18 @@ export function TemplatesView(): React.JSX.Element {
             </fieldset>
           </div>
           <div className="modal-footer">
+            {needsAi && (
+              <button
+                className="btn btn-primary"
+                type="button"
+                onClick={() => setView('agents')}
+              >
+                Connect an AI
+              </button>
+            )}
             <button
               className="btn btn-primary"
+              hidden={needsAi}
               disabled={
                 creating ||
                 recheckingSelection ||
@@ -1345,7 +1386,7 @@ export function TemplatesView(): React.JSX.Element {
                   : unassignedRoles.length > 0
                     ? `Choose an AI for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
                     : start === undefined
-                      ? 'Create the workflow and open it on the canvas'
+                      ? 'Create the workflow and open it'
                       : 'Create the workflow and set when it starts'
               }
               onClick={instantiate}

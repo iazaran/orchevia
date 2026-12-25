@@ -11,7 +11,7 @@ import {
 import { errorMessage } from '../lib/errors';
 import type { RunFeedback } from '../lib/feedback';
 import { changeStep } from '../lib/save-step';
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
   isMotif,
@@ -145,7 +145,7 @@ export function CorrectionOffer({
       variant: 'info',
     });
   };
-  const step = stepLabel(node.id, node.label);
+  const step = stepName(node.id, node);
   return (
     <section className="tool-card correction-offer" aria-label="Your correction">
       <div className="correction-offer-head">
@@ -176,7 +176,10 @@ export function CorrectionOffer({
                 onChange={() => setNamed(nodeId)}
               />
               <span dir="auto">
-                {stepLabel(nodeId, saved.nodes.find(({ id }) => id === nodeId)?.label)}
+                {stepName(
+                  nodeId,
+                  saved.nodes.find(({ id }) => id === nodeId),
+                )}
               </span>
             </label>
           ))}

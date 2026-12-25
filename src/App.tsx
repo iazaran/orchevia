@@ -497,6 +497,8 @@ export function App(): React.JSX.Element {
       <main className="main" id="main-content" tabIndex={-1} aria-busy={loading}>
         {error !== null && (
           <Notice
+            inline
+            className="page-problem"
             variant="error"
             onDismiss={() => {
               setError(null);

@@ -495,6 +495,10 @@ export function MailboxSection(): React.JSX.Element {
         <>
           <h3 className="mail-ways-title">Connect a mailbox</h3>
           <MailWays onPick={pick} />
+          <p className="field-hint">
+            Another mailbox is connected in Automations, together with the workflow that
+            its mails start.
+          </p>
         </>
       ) : (
         <p className="field-hint">

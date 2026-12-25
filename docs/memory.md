@@ -27,7 +27,7 @@ unlimited loops, hidden triggers/schedules, or path-like commands (bare tool
 names only — edit explicitly if you mean otherwise). Generated Command nodes
 surface as risky writes in the preview. Ticket/MCP nodes are never generated
 with servers bound. [Choose the app](./integrations.md#choose-an-app-in-a-draft)
-yourself in the preview or on the canvas.
+yourself in the preview or in the workflow.
 
 ## Role resolution
 
@@ -66,7 +66,7 @@ compares changes between runs. Templates use the `v1` schema.
   expand **Project folder** only if you need a particular folder.
 - Check the suggested profiles. If Orchevia cannot load the defaults, choose
   **Retry profiles** or **Choose manually**. Check a connected app to list its
-  tools. Choose the account for each unassigned step or finish on the canvas.
+  tools. Choose the account for each unassigned step or finish in the workflow.
   **Create workflow** opens a new copy with fresh IDs.
 - Each development starter asks for what it needs as run inputs (task, bug, PR number, test
   command, branch, base branch), declares the tools its implementation steps need,

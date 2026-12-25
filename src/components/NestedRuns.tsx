@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import type { NestedOrigin, NestedProgress } from '../lib/nested';
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 
 const STATUS: Record<string, string> = {
   running: 'running',
@@ -115,7 +115,7 @@ export function StartedBy({
       .then((workflow) => {
         if (!alive || workflow === null) return;
         const node = workflow.nodes.find((n) => n.id === nodeId);
-        setParent({ name: workflow.name, step: stepLabel(nodeId, node?.label) });
+        setParent({ name: workflow.name, step: stepName(nodeId, node) });
       })
       .catch(() => {
         // The link works without the names.

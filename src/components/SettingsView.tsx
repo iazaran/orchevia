@@ -78,7 +78,7 @@ export const SETTINGS_SECTIONS: {
     rare: true,
     label: 'Tools & folders',
     icon: 'terminal',
-    hint: 'Git, the GitHub CLI, media tools and where runs keep their files',
+    hint: 'Programs that some workflows need, and the folder for their files',
   },
   {
     id: 'memory',
@@ -98,7 +98,7 @@ export const SETTINGS_SECTIONS: {
     id: 'usage',
     label: 'Usage & costs',
     icon: 'usage',
-    hint: 'Tokens, time and estimated cost',
+    hint: 'What the work of your AIs costs, and what it brings',
   },
 ];
 
@@ -404,8 +404,11 @@ export function GeneralSettings({
           </h2>
           <div className="settings-theme">
             <ThemeToggle theme={theme} setTheme={setTheme} />
-            <div data-help="settings-mode">
-              <ModeSwitch />
+            <div className="theme-toggle" data-help="settings-mode">
+              <span className="field-hint" aria-hidden="true">
+                How much to show
+              </span>
+              <ModeSwitch size="small" />
             </div>
           </div>
           <p className="field-hint">

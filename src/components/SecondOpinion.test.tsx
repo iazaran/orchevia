@@ -295,7 +295,7 @@ describe('the page of the run', () => {
       profiles: [],
     });
     render(<RunsView />);
-    await screen.findByRole('button', { name: 'Show on canvas' });
+    await screen.findByRole('button', { name: 'Show on the map' });
     await waitFor(() => expect(document.querySelector('.opinions')).not.toBeNull());
   };
   const part = (id: number, status: string, about: object): StoredNodeResult => ({

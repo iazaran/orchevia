@@ -12,11 +12,13 @@ import {
   supersededByCorrections,
   timelineEntries,
 } from '../lib/run-controls';
+import { planOf } from '../lib/plan';
 import { CLI_COST_EXPLANATION, formatDurationMs } from '../lib/usage';
 import {
   looksAgain,
   rowLabel,
-  stepLabel,
+  stepName,
+  stepNumbers,
   stepStatusText,
   timelineBarStatus,
   waitsBelow,
@@ -47,6 +49,8 @@ export function RunTimeline({
     Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
   const entries = timelineEntries(run, results, current);
   const nodes = useMemo(() => new Map(workflow.nodes.map((n) => [n.id, n])), [workflow]);
+  const planned = useMemo(() => planOf(workflow).numbers, [workflow]);
+  const numbers = stepNumbers(results, workflow, planned);
   const spend = useMemo(
     () => reportedSpend(workflow, results, run.execution?.options.dryRun),
     [workflow, results, run.execution?.options.dryRun],
@@ -67,7 +71,7 @@ export function RunTimeline({
   );
   for (const entry of entries) {
     if (live && entry.status === 'running' && !held.has(entry.id))
-      active.push(stepLabel(entry.nodeId, nodes.get(entry.nodeId)?.label));
+      active.push(stepName(entry.nodeId, nodes.get(entry.nodeId)));
   }
   const waiting =
     run.execution?.spendPause ||
@@ -76,10 +80,11 @@ export function RunTimeline({
   const renderRow = (index: number): React.JSX.Element | null => {
     const entry = entries[index];
     if (!entry) return null;
+    const number = numbers.get(entry.id);
     const row = results[index];
     const node = nodes.get(entry.nodeId);
     const meta = node && NODE_KIND_META[node.type];
-    const label = row ? rowLabel(row, node?.label) : stepLabel(entry.nodeId, node?.label);
+    const label = row ? rowLabel(row, node) : stepName(entry.nodeId, node);
     const status =
       entry.status === 'paused' &&
       (latest.get(entry.nodeId) !== entry.id ||
@@ -108,16 +113,17 @@ export function RunTimeline({
           href={'#run-result-' + String(entry.id)}
           title={
             label +
-            (meta ? ' · ' + meta.label : '') +
+            (meta && meta.label !== label ? ' · ' + meta.label : '') +
             (row
               ? ' · ' + row.startedAt + (row.finishedAt ? ' → ' + row.finishedAt : '')
               : '')
           }
         >
           <span className="timeline-step" aria-hidden="true" title={meta?.label}>
-            {index + 1}
+            {number ?? '·'}
           </span>
-          <span className="sr-only">Step {index + 1}:</span> {label}
+          {number !== undefined && <span className="sr-only">Step {number}:</span>}{' '}
+          {label}
           {entry.attempt > 1 && ' · attempt ' + String(entry.attempt)}
         </a>
         <div className="timeline-track" aria-hidden="true">
@@ -125,7 +131,7 @@ export function RunTimeline({
             <span
               className="timeline-bar"
               style={{
-                left: String((entry.offsetMs / extent) * 100) + '%',
+                insetInlineStart: String((entry.offsetMs / extent) * 100) + '%',
                 width: String(Math.max(0.5, (entry.durationMs / extent) * 100)) + '%',
               }}
             />
@@ -145,6 +151,13 @@ export function RunTimeline({
       </div>
     );
   };
+  // Two bars that share a moment.
+  const spans = entries.flatMap(({ offsetMs, durationMs }) =>
+    offsetMs === null || !durationMs ? [] : [[offsetMs, offsetMs + durationMs] as const],
+  );
+  const together = spans.some(([start, end], at) =>
+    spans.slice(at + 1).some(([from, to]) => from < end && start < to),
+  );
   return (
     <section className="tool-card run-timeline" aria-label="Run timeline">
       <div className="activity-header">
@@ -156,7 +169,7 @@ export function RunTimeline({
             : elapsed === 0
               ? '0ms'
               : formatDurationMs(elapsed)}
-          {' · Parallel bars share one time axis.'}
+          {together && ' · Bars that overlap ran at the same time.'}
         </span>
         {controls}
       </div>

@@ -14,7 +14,7 @@ import { APP_VALUES, appActionGives } from './business-apps';
 import { givenFields } from './data-change';
 import { keepsRecords, readsInvoices } from './file-step';
 import { andList, orList, shown } from './language';
-import { NODE_KIND_META, reachableFrom, type Workflow } from './workflow';
+import { stepMeta, reachableFrom, type Workflow, type WorkflowNode } from './workflow';
 
 /** What a clause asks. An empty text on the right has words of its own. */
 export type PlainOp = ClauseOp | 'isEmpty' | 'isNotEmpty';
@@ -75,8 +75,15 @@ const STEP_PARTS: Record<string, (step: string) => string> = {
   details: (step) => `What ${step} found to look at`,
 };
 
-/** `node.a.output` as “Result of “Write the news””. Unknown names stay as they are. */
-export function valueName(workflow: Workflow, name: string): string {
+const ownName = (step: WorkflowNode): string => stepMeta(step).label;
+
+/** `node.a.output` as “Result of “Write the news””. Unknown names stay as they are.
+ * `unnamed` says what a step without a name is called. */
+export function valueName(
+  workflow: Workflow,
+  name: string,
+  unnamed: (step: WorkflowNode) => string = ownName,
+): string {
   if (name === 'run.date') return 'Date of the run';
   if (name === 'run.id') return 'this run';
   if (name === 'workflow.name') return 'Name of the workflow';
@@ -85,7 +92,7 @@ export function valueName(workflow: Workflow, name: string): string {
     const step = workflow.nodes.find((node) => node.id === inside.step);
     return step === undefined
       ? name
-      : `“${inside.field}” of “${step.label?.trim() || NODE_KIND_META[step.type].label}”`;
+      : `“${inside.field}” of “${step.label?.trim() || unnamed(step)}”`;
   }
   const [scope, id = '', ...rest] = name.split('.');
   if (scope === 'input' && rest.length === 0) {
@@ -97,7 +104,7 @@ export function valueName(workflow: Workflow, name: string): string {
   const step = workflow.nodes.find((node) => node.id === id);
   const part = rest.length === 0 ? 'output' : rest.join('.');
   if (scope !== 'node' || step === undefined) return name;
-  const label = `“${step.label?.trim() || NODE_KIND_META[step.type].label}”`;
+  const label = `“${step.label?.trim() || unnamed(step)}”`;
   const inApp =
     step.type === 'http' && step.config.appAction !== undefined
       ? APP_VALUES.find((value) => value.name === part)
@@ -107,9 +114,13 @@ export function valueName(workflow: Workflow, name: string): string {
 }
 
 /** `{{input.site}} is down` as “Your website” is down, to read and not to edit. */
-export const readableText = (workflow: Workflow, text: string): string =>
+export const readableText = (
+  workflow: Workflow,
+  text: string,
+  unnamed: (step: WorkflowNode) => string = ownName,
+): string =>
   replaceVariables(text, (name) => {
-    const words = valueName(workflow, name);
+    const words = valueName(workflow, name, unnamed);
     // `Result {{run.date}}.md`: brackets tell the value from the text around it.
     return words === name || words.includes('“')
       ? words

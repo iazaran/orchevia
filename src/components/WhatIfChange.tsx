@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { roughTime, usdRange } from '../lib/roughly';
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 import type { ProcessView } from '../lib/what-if';
 import { applyChange, canRetry, type Between, type Change } from '../lib/what-if-change';
 import type { Workflow } from '../lib/workflow';
@@ -191,7 +191,10 @@ function choicesOf(
   workflow: Workflow,
 ): Record<Change['kind'], { value: string; label: string }[]> {
   const name = (id: string): string =>
-    stepLabel(id, workflow.nodes.find((node) => node.id === id)?.label);
+    stepName(
+      id,
+      workflow.nodes.find((node) => node.id === id),
+    );
   const steps = workflow.nodes.map(({ id, type }) => ({
     value: id,
     label: name(id),

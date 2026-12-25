@@ -78,7 +78,8 @@
 }
 .demo-table th,
 .demo-table td {
-  padding: 6px 10px 6px 0;
+  padding-block: 6px;
+  padding-inline: 0 10px;
   border-bottom: 1px solid var(--border-soft);
   text-align: start;
 }

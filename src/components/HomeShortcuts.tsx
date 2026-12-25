@@ -13,6 +13,9 @@ import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import './HomeShortcuts.css';
 
+/** One change after the other, so that a quick second one finds the first. */
+let lastChange: Promise<void> = Promise.resolve();
+
 /** The workflows that the person chose for the top of Home. */
 export function useChosenShortcuts(): {
   chosen: readonly string[];
@@ -32,7 +35,7 @@ export function useChosenShortcuts(): {
     };
   }, []);
   const toggle = (id: string, name: string): void => {
-    void (async () => {
+    const change = async (): Promise<void> => {
       const tell = (content: string, variant: 'info' | 'error'): void => {
         useAppStore.getState().pushUiNotice({ content, text: content, variant });
       };
@@ -62,7 +65,8 @@ export function useChosenShortcuts(): {
       } catch (error) {
         tell(errorMessage(error), 'error');
       }
-    })();
+    };
+    lastChange = lastChange.then(change);
   };
   return { chosen, toggle };
 }

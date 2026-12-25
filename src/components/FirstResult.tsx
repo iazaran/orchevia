@@ -18,7 +18,7 @@ import {
   type PersonalProfile,
 } from '../lib/personal';
 import { isFullPath } from '../lib/paths';
-import { reportResult, runProgress } from '../lib/run-report';
+import { reportResult, runProgress, stepsDone } from '../lib/run-report';
 import { inYourWords } from '../lib/your-words';
 import type {
   StoredNodeResult,
@@ -630,7 +630,7 @@ function SampleRun({
               aria-valuemin={0}
               aria-valuemax={progress.total}
               aria-valuenow={done}
-              aria-valuetext={`${String(done)} of ${String(progress.total)} steps done`}
+              aria-valuetext={stepsDone(done, progress.total)}
             >
               <span
                 style={{

@@ -38,10 +38,15 @@ import { missingIn } from './unfinished';
 import {
   classifyEdgeLabel,
   commandPublishes,
+  NODE_KIND_META,
   programName,
   type Workflow,
   type WorkflowNode,
 } from './workflow';
+
+/** A step without a name. Shared files keep this text and the core compares it word
+ * for word, so it stays as `step_name` in `reach.rs` has it: without the app. */
+const kindName = ({ type }: WorkflowNode): string => NODE_KIND_META[type].label;
 
 /** `sends`: it leaves this computer. `thinks`: an AI reads along. */
 export type TouchGroup = 'sends' | 'changes' | 'reads' | 'thinks';
@@ -464,7 +469,7 @@ class Collector {
       const add: Add = (group, what, where) => {
         // `Result {{run.date}}.md` as Result (date of the run).md
         const place = ['file', 'data'].includes(node.type)
-          ? readableText(one, where ?? '')
+          ? readableText(one, where ?? '', kindName)
           : where;
         this.add(group, what, place, asks);
       };

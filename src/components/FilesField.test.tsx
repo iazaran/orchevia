@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { WorkflowInput } from '../lib/workflow';
+import { cleanPathInputs, type WorkflowInput } from '../lib/workflow';
 import { WorkflowInputFields } from './WorkflowInputFields';
 
 const pick = vi.hoisted(() => vi.fn());
@@ -16,12 +16,12 @@ const FIELD: WorkflowInput = {
 };
 
 let sent = '';
-function Form(): React.JSX.Element {
+function Form({ usual }: { usual?: string }): React.JSX.Element {
   const [values, setValues] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<Record<string, string>>({});
   return (
     <WorkflowInputFields
-      fields={[FIELD]}
+      fields={[usual === undefined ? FIELD : { ...FIELD, default: usual }]}
       inputs={values}
       setInput={(name, value) => {
         sent = value;
@@ -95,4 +95,35 @@ it('goes from the list to the paths and back', async () => {
   fireEvent.change(box, { target: { value: '/home/me/a.txt\n/home/me/b.txt' } });
   fireEvent.click(screen.getByRole('button', { name: 'Show them as a list' }));
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
+});
+
+it('keeps the exact name of a file that was picked', async () => {
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  // Both are there: only the space at the end tells them apart.
+  pick.mockResolvedValueOnce(['/home/me/report.txt ']);
+  render(<Form />);
+  fireEvent.click(screen.getByRole('button', { name: 'Choose files for Letters' }));
+  await screen.findByText('report.txt');
+  const clean = (): string | undefined =>
+    cleanPathInputs({ inputs: [FIELD] }, { letters: sent })['letters'];
+  expect(clean()).toBe('["/home/me/report.txt "]');
+  // Also when another one is written below it.
+  fireEvent.click(screen.getByRole('button', { name: 'Write the paths' }));
+  const box = screen.getByLabelText('Letters (required)');
+  fireEvent.change(box, {
+    target: { value: '/home/me/report.txt \n "/home/me/b.txt" ' },
+  });
+  fireEvent.blur(box);
+  expect(clean()).toBe('["/home/me/report.txt ","/home/me/b.txt"]');
+});
+
+it('changes nothing when the usual files are only looked at', () => {
+  render(<Form usual={'/home/me/a.txt\n/home/me/b.txt'} />);
+  const box = screen.getByLabelText('Letters (required)');
+  fireEvent.focus(box);
+  fireEvent.blur(box);
+  expect(sent).toBe('');
+  fireEvent.change(box, { target: { value: '/home/me/a.txt' } });
+  fireEvent.blur(box);
+  expect(sent).toBe('["/home/me/a.txt"]');
 });

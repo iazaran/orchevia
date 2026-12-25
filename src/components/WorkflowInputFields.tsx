@@ -1,5 +1,10 @@
 import { useId, useState, type Dispatch, type SetStateAction } from 'react';
-import { inputPathKind, normalizePathInput, type WorkflowInput } from '../lib/workflow';
+import {
+  inputInWords,
+  inputPathKind,
+  normalizePathInput,
+  type WorkflowInput,
+} from '../lib/workflow';
 import { isOwnId } from '../lib/watch-use';
 import { useAppStore } from '../store';
 import { BrowseButton } from './DirPicker';
@@ -122,9 +127,7 @@ export function WorkflowInputFields({
                     Choose…
                   </option>
                 )}
-                {input.required !== true && (
-                  <option value="">{sources ? 'None' : 'None'}</option>
-                )}
+                {input.required !== true && <option value="">{'None'}</option>}
                 {value.trim() !== '' &&
                   !options.some((o) => o.trim() === value.trim()) && (
                     <option value={value} disabled={!!sources} dir="auto">
@@ -216,7 +219,7 @@ export function WorkflowInputFields({
                   dir="auto"
                 >
                   {overridden ? 'Usual answer' : 'This is the usual answer'}:{' '}
-                  {input.default}
+                  {inputInWords(input.default)}
                 </span>
               )}
             {input.description !== undefined && input.description.trim() !== '' && (

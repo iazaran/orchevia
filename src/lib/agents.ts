@@ -729,7 +729,7 @@ export interface SetupCheckReport {
 }
 
 export const SETUP_CHECK_LABELS: Record<SetupCheckItem['id'], string> = {
-  installed: 'CLI installed',
+  installed: 'Program installed',
   answered: 'Signed in and answering',
   readFile: 'Reads files in its working folder',
   editFile: 'Edits files without asking',

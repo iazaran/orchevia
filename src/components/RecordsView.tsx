@@ -297,7 +297,11 @@ export function RecordsView(): React.JSX.Element {
         </div>
       </div>
       <div className="view records-view">
-        {problem !== null && <Notice variant="error">{problem}</Notice>}
+        {problem !== null && (
+          <Notice inline variant="error">
+            {problem}
+          </Notice>
+        )}
         {tables !== null && tables.some((one) => one.place !== chosen) && (
           <div className="field">
             <label className="field-label" htmlFor="records-table">

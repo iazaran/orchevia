@@ -512,7 +512,7 @@ describe('assistanceChanges', () => {
       'Add “Review” (Approval)',
       'Add Command',
       'Change step connections',
-      'Move 2 steps on the canvas',
+      'Move 2 steps on the map',
     ]);
     expect(result.details).toContainEqual({
       field: 'check.config',

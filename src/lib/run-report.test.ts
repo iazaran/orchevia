@@ -15,6 +15,7 @@ import {
   runProgress,
   stepCounts,
   stepLabel,
+  stepNumbers,
   runReport,
   sharedReportText,
   stepOutcomeReport,
@@ -310,6 +311,37 @@ describe('run report', () => {
       ]),
     ).toEqual({ total: 4, skipped: 1, failed: 1, rejected: 1, cancelled: 0 });
   });
+});
+
+it('gives every row the number of its step in the plan', () => {
+  const wf = createEmptyWorkflow('Letter');
+  const place = { x: 0, y: 0 };
+  wf.nodes.push(
+    { id: 'ask', type: 'agent', position: place, config: {} },
+    { id: 'send', type: 'message', position: place, config: {} },
+  );
+  const start = wf.nodes.find(({ type }) => type === 'start')!.id;
+  const results = [
+    row(1, start, ''),
+    row(2, 'ask', '', 'asking'),
+    row(3, 'ask', ''),
+    row(4, 'gone', ''),
+    row(5, 'send', ''),
+    row(6, 'ask', ''),
+  ];
+  const planned = new Map([
+    ['ask', 1],
+    ['send', 2],
+  ]);
+  expect([...stepNumbers(results, wf, planned)]).toEqual([
+    [2, 1],
+    [3, 1],
+    [4, 3],
+    [5, 2],
+    [6, 1],
+  ]);
+  // Without its workflow a run still has an order.
+  expect([...stepNumbers(results, null).values()]).toEqual([1, 2, 2, 3, 4, 2]);
 });
 
 describe('step names and timeline colours', () => {

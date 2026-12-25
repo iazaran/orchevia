@@ -67,7 +67,7 @@ fn with_hint(mut item: SetupCheckItem, hint: impl Into<String>) -> SetupCheckIte
     item
 }
 
-const INSTALLED: &str = "CLI installed";
+const INSTALLED: &str = "Program installed";
 const ANSWERED: &str = "Signed in and answering";
 const READ_FILE: &str = "Reads files in its working folder";
 const EDIT_FILE: &str = "Edits files without asking";
@@ -112,7 +112,7 @@ fn sign_in_hint(adapter: AdapterKind) -> &'static str {
         AdapterKind::Antigravity => "Open `agy` in a terminal and complete the Google sign-in, then check again.",
         AdapterKind::OpenCode => "Open `opencode` in a terminal and use `/connect` to configure a provider, then check again.",
         AdapterKind::Custom => {
-            "Sign in to this CLI the way its documentation describes, then check again."
+            "Sign in to this program the way its documentation describes, then check again."
         }
         AdapterKind::Direct => "Check that the key belongs to this service and still works, then check again.",
     }
@@ -149,12 +149,12 @@ fn check_program(
             ),
             hint,
         ));
-        skipped_after(items, later, "Needs the CLI first.");
+        skipped_after(items, later, "Needs the program first.");
         return false;
     };
     if let Some(problem) = crate::tools::wrong_program(&exe) {
         items.push(item("installed", INSTALLED, CheckStatus::Failed, problem));
-        skipped_after(items, later, "Needs the CLI first.");
+        skipped_after(items, later, "Needs the program first.");
         return false;
     }
     let version = crate::tools::probe_version(&path, &["--version".to_string()]);
@@ -294,7 +294,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             "readFile",
             READ_FILE,
             CheckStatus::Warning,
-            "The reply did not contain the check file's text. Orchevia cannot tell how this custom CLI uses files.",
+            "The reply did not contain the check file's text. Orchevia cannot tell how this program uses files.",
         )
     } else {
         with_hint(
@@ -328,7 +328,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             "editFile",
             EDIT_FILE,
             CheckStatus::Skipped,
-            "Orchevia does not manage a custom CLI's permissions.",
+            "Orchevia does not manage the permissions of a program of your own.",
         )
     } else {
         edit_refused(profile, &outcome)
@@ -408,7 +408,7 @@ fn answer_failure(
             ),
             match direct {
                 true => "The service may be busy. Try again, or choose a faster model.",
-                false => "Run the CLI in a terminal: it may be waiting for a sign-in, an update or a prompt.",
+                false => "Run the program in a terminal: it may be waiting for a sign-in, an update or a prompt.",
             },
         ));
     }
@@ -422,12 +422,12 @@ fn answer_failure(
                     outcome
                         .error
                         .as_deref()
-                        .unwrap_or("The CLI stopped at a limit."),
+                        .unwrap_or("The program stopped at a limit."),
                 ),
             ),
             match direct {
                 true => "Choose another model, then check again.",
-                false => "Wait for your plan's limit to reset, or adjust the CLI limit, then check again.",
+                false => "Wait for your plan's limit to reset, or change the limit of the program, then check again.",
             },
         ));
     }
@@ -447,8 +447,8 @@ fn answer_failure(
         .or_else(|| outcome.error.clone())
         .or_else(|| first_line(&outcome.raw))
         .unwrap_or_else(|| match outcome.exit_code {
-            Some(code) => format!("The CLI exited with code {code} and no answer."),
-            None => "The CLI stopped without an answer.".into(),
+            Some(code) => format!("The program ended with code {code} and no answer."),
+            None => "The program stopped without an answer.".into(),
         });
     let lower = format!("{message}\n{}", outcome.raw).to_lowercase();
     // An AI service already says what is wrong with a key, in plain words.
@@ -468,7 +468,7 @@ fn answer_failure(
             item("answered", ANSWERED, CheckStatus::Failed, clip(&message)),
             match direct {
                 true => "Look at the service, the key and the model of this AI, then check again.",
-                false => "Run the CLI in a terminal with a short prompt to see the full error.",
+                false => "Run the program in a terminal with a short prompt to see the full error.",
             },
         )
     })
@@ -496,9 +496,9 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
                 "editFile",
                 EDIT_FILE,
                 CheckStatus::Failed,
-                format!("Full access was requested, but the CLI did not edit. {what}"),
+                format!("Full access was requested, but the program did not edit. {what}"),
             ),
-            "The CLI may have changed how it handles permissions in headless runs. Check for an Orchevia update, or report it with the CLI version.",
+            "The program may have changed how it handles permissions when nobody is there. Check for an update of Orchevia, or report it with the version of the program.",
         ),
         PermissionLevel::AllowedTools => with_hint(
             item(
@@ -512,7 +512,7 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
         PermissionLevel::AppDefault | PermissionLevel::CliSettings => {
             let settings = profile.adapter.display_name();
             let hint = if !profile.adapter.supports_profile_controls() {
-                "Review the CLI's permissions for headless use, then check again."
+                "Look at what the program may do when nobody is there, then check again."
             } else if profile.permission_level == PermissionLevel::AppDefault {
                 "Choose “Allow everything, always” in Settings → AI agents below “What your AIs may do”, or choose what this AI may do in its own form."
             } else {

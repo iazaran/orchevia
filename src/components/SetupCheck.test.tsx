@@ -14,7 +14,9 @@ function report(id: string, status: SetupCheckReport['status']): SetupCheckRepor
     profileName: id,
     status,
     durationMs: 1,
-    items: [{ id: 'installed', label: 'CLI installed', status, detail: `${id} detail` }],
+    items: [
+      { id: 'installed', label: 'Program installed', status, detail: `${id} detail` },
+    ],
   };
 }
 

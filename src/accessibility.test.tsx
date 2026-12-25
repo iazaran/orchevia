@@ -12,6 +12,7 @@ import { InboxView } from './components/InboxView';
 import { MemoryView } from './components/MemoryView';
 import { Modal } from './components/Modal';
 import { NoticeHost } from './components/Notice';
+import { setUiMode } from './lib/ui-mode';
 import { RunsView } from './components/RunsView';
 import { GeneralSettings } from './components/SettingsView';
 import { TemplatesView } from './components/TemplatesView';
@@ -33,6 +34,8 @@ const pristine = useAppStore.getState();
 
 beforeEach(() => {
   localStorage.clear();
+  // Everything a page can have, also what Simple keeps one click away.
+  setUiMode('advanced');
   useAppStore.setState(pristine, true);
   // React Flow measures the canvas, and jsdom has no ResizeObserver.
   vi.stubGlobal(
@@ -580,7 +583,7 @@ describe('Setup check and in-place updates', () => {
         items: [
           {
             id: 'installed',
-            label: 'CLI installed',
+            label: 'Program installed',
             status: 'passed',
             detail: '/bin/claude',
           },
@@ -646,8 +649,8 @@ describe('Templates view', () => {
     const user = await renderView(<TemplatesView />);
     expect(await screen.findByText('My review')).toBeInTheDocument();
     await expectNoAxeViolations();
-    const use = screen.getAllByRole('button', { name: 'Use template' })[0];
-    const exportJson = screen.getAllByRole('button', { name: 'Share' })[0];
+    const use = screen.getAllByRole('button', { name: /^Use template: / })[0];
+    const exportJson = screen.getAllByRole('button', { name: /^Share: / })[0];
     if (use === undefined || exportJson === undefined) throw new Error('fixture');
     await checkDialog(user, use, /^Use template /);
     await checkDialog(

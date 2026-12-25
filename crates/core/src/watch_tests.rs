@@ -649,7 +649,8 @@ async fn a_run_begins_only_while_its_watcher_still_looks_for_that() {
             Ok("run-1".into())
         }
     }
-    let edits: [(fn(&mut Watcher), bool); 3] = [
+    type Edit = fn(&mut Watcher);
+    let edits: [(Edit, bool); 3] = [
         (|watcher| watcher.enabled = false, false),
         (|watcher| watcher.pattern = Some("*.pdf".into()), false),
         (|watcher| watcher.name = "Another name".into(), true),

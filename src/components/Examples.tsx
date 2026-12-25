@@ -15,7 +15,7 @@ import {
   type Verdict,
 } from '../lib/examples';
 import { isPractice } from '../lib/run-controls';
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 import { formatRelative, formatTime } from '../lib/time';
 import { formatUsd } from '../lib/usage';
 import { useTrial } from '../lib/useTrial';
@@ -104,7 +104,13 @@ export function CaseView({
   const untested = (now?.untested ?? []).filter(({ nodeId }) => !ofN8n.has(nodeId));
   const labels = (ids: string[]): string =>
     [...new Set(ids)]
-      .map((id) => `“${stepLabel(id, workflow.nodes.find((n) => n.id === id)?.label)}”`)
+      .map(
+        (id) =>
+          `“${stepName(
+            id,
+            workflow.nodes.find((n) => n.id === id),
+          )}”`,
+      )
       .join(', ');
   if (verdict === undefined)
     return (
@@ -264,7 +270,7 @@ export function TrialView({
   const readAnew = new Set(Object.values(openSteps(trial, READ)).flat());
   const toRead = trial.workflow.nodes
     .filter(({ id }) => readAnew.has(id))
-    .map(({ id, label }) => `“${stepLabel(id, label)}”`)
+    .map((node) => `“${stepName(node.id, node)}”`)
     .join(', ');
   const counts = verdictCounts(trial);
   return (

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { stepPlaces } from '../lib/add-step';
+import { t } from '../lib/language';
 import { KIND_ICONS } from '../lib/node-icons';
 import {
   copyInPlan,
   deletedWith,
   deleteFromPlan,
+  goesBackNoMore,
   moveInPlan,
   moveProblem,
   placeInGap,
@@ -76,7 +78,8 @@ export function PlanView({
   statuses: Readonly<Record<string, string>>;
   issues: readonly ValidationIssue[];
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  /** Without a step it is the workflow: its name, its folder, what it asks. */
+  onSelect: (id: string | null) => void;
   onAdd: (at: StepPickerStart) => void;
   /** A changed workflow, and the step to select then. */
   onChange: (workflow: Workflow, select: string | null) => void;
@@ -123,14 +126,28 @@ export function PlanView({
       const other = nodes.get(id);
       return id === node.id || other === undefined ? [] : [nameOf(other)];
     });
+    const back = nodes.get(goesBackNoMore(workflow, node.id) ?? '');
+    const why: string[] = [];
+    if (back !== undefined)
+      why.push(
+        t(
+          'It sends the run back to “{0}”. Without it, the run does not go back any more.',
+          [nameOf(back)],
+        ),
+      );
+    if (others.length > 0)
+      why.push(
+        others.length === 1
+          ? t('The step under it goes too, because nothing else leads to it.', [])
+          : t('The {0} steps under it go too, because nothing else leads to them.', [
+              String(others.length),
+            ]),
+      );
     if (
-      others.length > 0 &&
+      why.length > 0 &&
       !(await confirmDialog({
         title: `Delete “${nameOf(node)}”?`,
-        message:
-          others.length === 1
-            ? 'The step under it goes too, because nothing else leads to it.'
-            : `The ${String(others.length)} steps under it go too, because nothing else leads to them.`,
+        message: why.join(' '),
         names: others,
         confirmLabel: 'Delete',
         danger: true,
@@ -142,6 +159,36 @@ export function PlanView({
       selectedId !== null && gone.has(selectedId) ? null : selectedId,
     );
   };
+
+  // Delete does what the menu of the step does. The step that has the focus
+  // goes, else the chosen one; a click does not give the focus everywhere.
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  useEffect(() => {
+    onKey.current = (event) => {
+      if (
+        readOnly ||
+        event.defaultPrevented ||
+        !['Delete', 'Backspace'].includes(event.key) ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        document.querySelector('[aria-modal="true"], [role="menu"]') !== null
+      )
+        return;
+      const at = event.target instanceof Element ? event.target : document.body;
+      const card = list.current?.contains(at) ? at.closest('.plan-card') : null;
+      const id = at === document.body ? selectedId : card?.getAttribute('data-step');
+      const node = nodes.get(id ?? '');
+      if (node === undefined || node.type === 'start' || node.type === 'end') return;
+      event.preventDefault();
+      void remove(node);
+    };
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent): void => onKey.current(event);
+    document.addEventListener('keydown', listen);
+    return () => document.removeEventListener('keydown', listen);
+  }, []);
 
   const menu = (node: WorkflowNode, loose: boolean): MenuItem[] => {
     const move = (by: -1 | 1): MenuItem => {
@@ -205,6 +252,7 @@ export function PlanView({
       <div
         className="plan-card"
         data-status={status}
+        data-step={node.id}
         style={{ ['--node-accent' as string]: meta.accent }}
       >
         <button
@@ -293,7 +341,7 @@ export function PlanView({
     return (
       <p className="plan-on">
         {!allGoOn(ways)
-          ? 'Then'
+          ? 'After that'
           : ways.some(({ when }) => when === 'also')
             ? 'When all of these are done'
             : 'Then, either way'}
@@ -347,7 +395,7 @@ export function PlanView({
             type="button"
             className="plan-step plan-start"
             aria-current={selectedId === start.id ? 'true' : undefined}
-            onClick={() => onSelect(start.id)}
+            onClick={() => onSelect(readOnly ? start.id : null)}
           >
             <span className="plan-number">
               <Icon name="play" size={14} />
@@ -396,10 +444,10 @@ export function PlanView({
           lines(plan.lines)
         )}
         {plan.loose.length > 0 && (
-          <section className="plan-loose" aria-label="Not connected">
-            <h3>Not connected</h3>
+          <section className="plan-loose" aria-label="Steps that are not connected">
+            <h3>Steps that are not connected</h3>
             <p className="field-hint">
-              Nothing leads to these steps, so they do not run. Connect them on the map.
+              Nothing leads to them, so they do not run. Connect them on the map.
             </p>
             {plan.loose.map((id) => {
               const node = nodes.get(id);

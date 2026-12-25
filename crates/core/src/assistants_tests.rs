@@ -155,6 +155,38 @@ async fn set_up_starts_nothing_and_turns_nothing_on() {
     assert_eq!(bench.db.list_workflows().unwrap().len(), before);
 }
 
+#[test]
+fn a_job_has_names_in_the_language_of_the_person() {
+    let kind = kind("bookkeeping").unwrap();
+    let job = (kind.jobs.iter())
+        .find(|job| job.id == "mail-invoices")
+        .unwrap();
+    let english = workflow_for(kind, job, "writer").unwrap();
+    let mut german = english.clone();
+    crate::your_words::in_your_words(&mut german, crate::language::Language::German);
+    let labels = |workflow: &Workflow| -> Vec<Option<String>> {
+        workflow
+            .nodes
+            .iter()
+            .map(|node| node.label.clone())
+            .collect()
+    };
+    assert!(labels(&english).contains(&Some("Read the invoice".into())));
+    assert!(labels(&german).contains(&Some("Die Rechnung lesen".into())));
+    for (one, other) in english.nodes.iter().zip(&german.nodes) {
+        assert_eq!(one.config.prompt, other.config.prompt);
+        assert_eq!(one.id, other.id);
+    }
+    let ids = |workflow: &Workflow| -> Vec<String> {
+        workflow
+            .inputs
+            .iter()
+            .map(|input| input.name.clone())
+            .collect()
+    };
+    assert_eq!(ids(&english), ids(&german));
+}
+
 #[tokio::test]
 async fn an_assistant_needs_an_ai_only_for_jobs_that_ask_one() {
     let bench = Bench::new();

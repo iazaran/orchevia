@@ -514,9 +514,9 @@ function AiStep({
     <>
       <div className="wizard-explain">
         <p>
-          Choose a tool to see how to install it. Orchevia uses a small program on your
-          computer called a <strong>CLI</strong>. Found tools are selected for you. You
-          can change this or skip ahead.
+          Choose a tool to see how to install it. Orchevia uses a small program of the AI
+          on your computer. What is found here is selected for you. You can change this or
+          skip ahead.
         </p>
         <button
           type="button"
@@ -1949,7 +1949,11 @@ export function OnboardingWizard({
           Finish setup
         </button>
       )}
-      <button className="btn btn-ghost" style={{ marginLeft: 'auto' }} onClick={finish}>
+      <button
+        className="btn btn-ghost"
+        style={{ marginInlineStart: 'auto' }}
+        onClick={finish}
+      >
         Skip setup
       </button>
     </div>

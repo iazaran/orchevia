@@ -10,7 +10,7 @@ import { errorMessage } from '../lib/errors';
 const stages: Record<GenerationStage, string> = {
   context: 'Preparing context',
   tools: 'Checking connected apps',
-  model: 'Waiting for the local CLI',
+  model: 'Waiting for the AI',
   validating: 'Validating the draft',
   correcting: 'Asking the AI to correct its draft',
 };
@@ -171,11 +171,11 @@ export function GenerationProgress({
           {attempt.cancelled
             ? 'Stopping generation…'
             : silent
-              ? 'Waiting for the local CLI · no recent output'
+              ? 'Waiting for the AI · nothing came for a while'
               : stages[attempt.stage]}
         </p>
         <small>
-          {asking && attempt.output ? 'Last CLI output' : 'Last activity'}{' '}
+          {asking && attempt.output ? 'Last answer' : 'Last activity'}{' '}
           {seconds(now - attempt.activity)} ago
         </small>
         {problem && <span className="draft-warning">{problem}</span>}

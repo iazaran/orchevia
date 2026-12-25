@@ -319,7 +319,7 @@ it('says that a step running a workflow still needs one, and what is not checked
   const nested = step('each', 'workflow');
   p.workflow.nodes.push(nested);
   p.workflow.edges.push(edge('publish', 'each'), edge('each', 'end'));
-  expect(review(p).risks).toContain('each runs a workflow you choose on the canvas.');
+  expect(review(p).risks).toContain('each runs a workflow that you choose in the step.');
   nested.config.workflowId = 'leaf';
   expect(review(p).risks).toContain('each runs a workflow that is not saved here.');
 

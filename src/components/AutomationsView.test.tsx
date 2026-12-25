@@ -3,6 +3,7 @@ import { createEmptyWorkflow } from '../lib/workflow';
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setUiMode } from '../lib/ui-mode';
 import { useAppStore } from '../store';
 import { AutomationsView } from './AutomationsView';
 import { ConfirmHost } from './ConfirmDialog';
@@ -618,6 +619,11 @@ it('runs a weekly schedule on any set of days, one at least', async () => {
   // It opens as a weekly schedule again, not as a cron.
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   expect(screen.getByRole('radio', { name: 'Some days' })).toBeChecked();
+  // A line for experts is only for the view that shows every setting.
+  expect(screen.getByRole('radio', { name: 'Cron' })).toBeVisible();
+  act(() => setUiMode('simple'));
+  expect(screen.queryByRole('radio', { name: 'Cron' })).toBeNull();
+  act(() => setUiMode('advanced'));
   expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute(
     'aria-pressed',
     'true',

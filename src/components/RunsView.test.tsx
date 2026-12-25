@@ -53,9 +53,9 @@ it('opens finished runs on the canvas through exact snapshot navigation', async 
   expect(details).toHaveAttribute('tabindex', '0');
   expect(history).not.toContainElement(details);
   expect(details).toContainElement(
-    await screen.findByRole('button', { name: 'Show on canvas' }),
+    await screen.findByRole('button', { name: 'Show on the map' }),
   );
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Show on canvas' }));
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Show on the map' }));
   expect(showRunOverlay).toHaveBeenCalledWith('finished-run');
   expect(screen.queryByRole('button', { name: 'Cancel run' })).toBeNull();
 });
@@ -749,14 +749,14 @@ it('expands full live output without claiming a count of visual lines', async ()
     (_, i) => `Line ${String(i)} ${'long wrapped text '.repeat(30)}`,
   ).join('\n');
   await renderLiveOutput(text);
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse stdout, step 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Output, step 1' }));
   const expand = screen.getByRole('button', {
-    name: 'Show full output of stdout, step 1',
+    name: 'Show full output of Output, step 1',
   });
   expect(expand).toHaveTextContent('Show full output');
   expect(expand).not.toHaveTextContent('lines');
   fireEvent.click(expand);
-  expect(screen.getByRole('region', { name: 'stdout output, step 1' })).toHaveTextContent(
+  expect(screen.getByRole('region', { name: 'Output, step 1' })).toHaveTextContent(
     'Line 29',
   );
 });
@@ -765,14 +765,14 @@ it('follows new live output, pauses on scroll-up and resumes explicitly', async 
   const result = await renderLiveOutput(
     Array.from({ length: 20 }, (_, i) => `line ${String(i)}`).join('\n'),
   );
-  const output = screen.getByRole('region', { name: 'stdout output, step 1' });
+  const output = screen.getByRole('region', { name: 'Output, step 1' });
   Object.defineProperties(output, {
     scrollHeight: { value: 1000, configurable: true },
     clientHeight: { value: 200, configurable: true },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse stdout, step 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Output, step 1' }));
   fireEvent.click(
-    screen.getByRole('button', { name: 'Show full output of stdout, step 1' }),
+    screen.getByRole('button', { name: 'Show full output of Output, step 1' }),
   );
   expect(output.scrollTop).toBe(1000);
   output.scrollTop = 100;
@@ -785,7 +785,7 @@ it('follows new live output, pauses on scroll-up and resumes explicitly', async 
     }),
   );
   expect(output.scrollTop).toBe(100);
-  fireEvent.click(screen.getByRole('button', { name: 'Follow latest stdout, step 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Follow latest Output, step 1' }));
   expect(output.scrollTop).toBe(1000);
   Object.defineProperty(output, 'scrollHeight', { value: 1400 });
   act(() =>
@@ -803,7 +803,7 @@ it('follows new live output, pauses on scroll-up and resumes explicitly', async 
 it('follows expanded agent activity as it streams', async () => {
   const activity = 'tool update\n'.repeat(30);
   const result = await renderLiveOutput('', JSON.stringify({ agentActivity: activity }));
-  const output = screen.getByRole('region', { name: 'What the AI did output, step 1' });
+  const output = screen.getByRole('region', { name: 'What the AI did, step 1' });
   Object.defineProperty(output, 'scrollHeight', { value: 900, configurable: true });
   fireEvent.click(
     screen.getByRole('button', { name: 'Show full output of What the AI did, step 1' }),
@@ -868,7 +868,7 @@ it('places deduplicated findings at their source steps and keeps unknown sources
     nodes: ['review', 'review-2'].map((id) => ({
       id,
       type: 'agent',
-      label: id,
+      label: id === 'review' ? 'Check the text' : 'Check it again',
       position: { x: 0, y: 0 },
       config: {},
     })),
@@ -893,11 +893,15 @@ it('places deduplicated findings at their source steps and keeps unknown sources
   expect(within(latest).getByText('Shared finding')).toBeInTheDocument();
   expect(within(other).getByText('Shared finding')).toBeInTheDocument();
   expect(screen.getByText('Unknown origin').closest('.run-step')).toBeNull();
+  // Steps by their names, and an id only when the step is gone.
+  expect(within(latest).getByText(/^Reported by/)).toHaveTextContent(
+    'Reported by Check the text (Claude), Check it again (Codex)',
+  );
 });
 
 it('follows the final output update when a running step finishes', async () => {
   const result = await renderLiveOutput('running output\n'.repeat(20));
-  const output = screen.getByRole('region', { name: 'stdout output, step 1' });
+  const output = screen.getByRole('region', { name: 'Output, step 1' });
   Object.defineProperty(output, 'scrollHeight', { value: 1800 });
   act(() =>
     useAppStore.setState({
@@ -913,7 +917,7 @@ it('follows the final output update when a running step finishes', async () => {
 
 it('keeps a paused reader in place when the final output arrives', async () => {
   const result = await renderLiveOutput('running output\n'.repeat(20));
-  const output = screen.getByRole('region', { name: 'stdout output, step 1' });
+  const output = screen.getByRole('region', { name: 'Output, step 1' });
   Object.defineProperties(output, {
     scrollHeight: { value: 1800 },
     clientHeight: { value: 200 },
@@ -1317,6 +1321,8 @@ it('reports the final summary step and numbers every step in its own card', asyn
     edges: [
       { id: 'a', source: 'start', target: 'coderabbit' },
       { id: 'b', source: 'coderabbit', target: 'summary' },
+      { id: 'f', source: 'coderabbit', target: 'fallback', label: 'failure' },
+      { id: 'g', source: 'fallback', target: 'summary' },
       { id: 'c', source: 'summary', target: 'end' },
     ],
   });
@@ -1329,7 +1335,7 @@ it('reports the final summary step and numbers every step in its own card', asyn
   });
   render(<RunsView />);
   const report = await screen.findByRole('region', { name: 'Run report' });
-  await waitFor(() => expect(report).toHaveTextContent('from step 4 · Summary'));
+  await waitFor(() => expect(report).toHaveTextContent('from step 3 · Summary'));
   expect(report).not.toHaveTextContent('No new review has arrived.');
   const fields = within(report).getByText('Ticket').closest('dl');
   expect(fields).toHaveTextContent('DEV-6195');
@@ -1355,11 +1361,11 @@ it('reports the final summary step and numbers every step in its own card', asyn
   );
   expect(steps).toHaveLength(5);
   expect(steps[3]).toHaveClass('run-step', 'step-succeeded');
-  expect(within(steps[3]!).getByText('4')).toHaveClass('step-index');
+  expect(within(steps[3]!).getByText('3')).toHaveClass('step-index');
   expect(steps[2]).toHaveClass('step-skipped');
   // The timeline numbers its rows the same way and links to each card.
   const timeline = screen.getByRole('region', { name: 'Run timeline' });
-  const link = within(timeline).getByRole('link', { name: /^Step 4:\s*Summary$/ });
+  const link = within(timeline).getByRole('link', { name: /^Step 3:\s*Summary$/ });
   expect(link).toHaveAttribute('href', '#run-result-4');
 });
 
@@ -1467,7 +1473,7 @@ it('names a rejected approval as the step a run stopped at', async () => {
   expect(within(card).queryByRole('button', { name: 'Suggest a repair' })).toBeNull();
   expect(screen.getByText('Steps').closest('div')).toHaveTextContent('1 · 1 rejected');
   // Rejected is its own outcome on the progress line too, not "1 failed".
-  expect(screen.getByText('0 of 1 steps done · 1 rejected')).toBeInTheDocument();
+  expect(screen.getByText('0 of 1 step done · 1 rejected')).toBeInTheDocument();
 });
 
 async function renderRunWith(
@@ -2208,9 +2214,9 @@ it('leads each step with what it did and keeps logs under Details', async () => 
   expect(within(impl).getByText('Changed 1 file (1 edited)')).toBeInTheDocument();
   expect(within(impl).getByText('Tests passed: cargo test')).toBeInTheDocument();
   // The agent's answer stays in view; its activity and stderr are in Details.
-  expect(
-    within(impl).getByRole('region', { name: 'Result output, step 1' }),
-  ).toHaveTextContent('Fixed the session check.');
+  expect(within(impl).getByRole('region', { name: 'Result, step 1' })).toHaveTextContent(
+    'Fixed the session check.',
+  );
   const details = within(impl).getByText('Details and log').closest('details');
   expect(details).not.toHaveAttribute('open');
   expect(details).toHaveTextContent('deprecation warning');
@@ -2426,11 +2432,11 @@ it('offers no feedback on finished runs and links checks and corrections', async
   expect(screen.queryByRole('button', { name: /Send feedback/ })).toBeNull();
   const list = await screen.findByRole('list', { name: 'Feedback on this step' });
   expect(within(list).getByText('Addressed')).toBeInTheDocument();
-  expect(within(list).getByRole('link', { name: 'Check (step 2)' })).toHaveAttribute(
+  expect(within(list).getByRole('link', { name: 'Check (step 1)' })).toHaveAttribute(
     'href',
     '#run-result-2',
   );
-  expect(within(list).getByRole('link', { name: 'Correction (step 3)' })).toHaveAttribute(
+  expect(within(list).getByRole('link', { name: 'Correction (step 1)' })).toHaveAttribute(
     'href',
     '#run-result-3',
   );

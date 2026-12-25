@@ -14,6 +14,7 @@ import {
   commandWorkingFolder,
   removeFromWorkflow,
   resolveScriptPath,
+  gitPathFromPicked,
   scriptPathFromPicked,
   scriptPathIsRooted,
   scriptPathNeedsDrive,
@@ -778,6 +779,17 @@ describe('script-file Command steps', () => {
     expect(scriptPathFromPicked('/repo/scripts/ci.sh', '/repo/')).toBe('scripts/ci.sh');
     expect(scriptPathFromPicked('/repository/ci.sh', '/repo')).toBe('/repository/ci.sh');
     expect(scriptPathFromPicked('/elsewhere/ci.sh')).toBe('/elsewhere/ci.sh');
+  });
+
+  it('marks a picked name that Git would read as a pattern', () => {
+    const own = (name: string): string => gitPathFromPicked(`/repo/${name}`, '/repo');
+    expect(own('src/a (1).ts')).toBe('src/a (1).ts');
+    expect(own(':(literal)notes.txt')).toBe(':(literal):(literal)notes.txt');
+    expect(own('app/[id].tsx')).toBe(':(literal)app/[id].tsx');
+    expect(own('what?.md')).toBe(':(literal)what?.md');
+    expect(own('a\\*.md')).toBe(':(literal)a\\*.md');
+    expect(gitPathFromPicked('C:\\shop\\src\\a.ts', 'C:\\shop')).toBe('src\\a.ts');
+    expect(gitPathFromPicked('C:\\shop\\[id].ts', 'C:\\shop')).toBe(':(literal)[id].ts');
   });
 
   it('switches modes without dropping the command', () => {

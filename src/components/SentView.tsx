@@ -39,7 +39,11 @@ export function SentView(): React.JSX.Element {
         </div>
       </div>
       <div className="view">
-        {wrong !== null && <Notice variant="error">{wrong}</Notice>}
+        {wrong !== null && (
+          <Notice inline variant="error">
+            {wrong}
+          </Notice>
+        )}
         <div className="sent-filter">
           <Segmented
             label="Which ones"

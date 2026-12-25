@@ -32,7 +32,6 @@ import type { Example } from './examples';
 import { plainPath, type Picks } from './pick';
 import { shown } from './language';
 import { csvLine } from './table-file';
-import { inYourWords } from './your-words';
 import type { WorkflowTemplate } from './generation';
 import { dayOrderOf, decimalsOf } from './values';
 import type { Schedule, Watcher } from './scheduler';
@@ -43,6 +42,7 @@ import {
   type Workflow,
   type WorkflowNode,
 } from './workflow';
+import { inYourWords } from './your-words';
 
 const MAX_TEXT = 20_000;
 const MAX_FACT = 2_000;

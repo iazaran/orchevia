@@ -228,9 +228,7 @@ describe('provider browser', () => {
     await user.selectOptions(speed, 'fast');
     await user.click(screen.getByRole('button', { name: 'Save AI' }));
     const editor = screen.getByRole('dialog', { name: 'Add an AI' });
-    expect(await within(editor).findByRole('alert')).toHaveTextContent(
-      /check first if fast works/i,
-    );
+    expect(await within(editor).findByText(/check first if fast works/i)).toBeVisible();
     expect(within(speed).getByRole('option', { name: 'Fast' })).toBeDisabled();
     expect(await backend.listAgentProfiles()).toEqual([]);
     await user.selectOptions(speed, 'normal');
@@ -462,7 +460,7 @@ describe('agent setup check', () => {
         items: [
           {
             id: 'installed',
-            label: 'CLI installed',
+            label: 'Program installed',
             status: 'passed',
             detail: '/bin/claude',
           },

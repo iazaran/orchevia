@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import templates from './builtin-templates.json';
-import { insertStep, stepPlaces, type NewStep } from './add-step';
+import { insertStep, placeOnEdge, stepPlaces, type NewStep } from './add-step';
 import {
   copyInPlan,
   deletedWith,
   deleteFromPlan,
+  goesBackNoMore,
   moveInPlan,
   moveProblem,
   placeInGap,
@@ -214,6 +215,15 @@ describe('the plan of a workflow', () => {
     expect(plan.loose).toEqual(['x', 'y']);
   });
 
+  it('ends for steps that go round without the start', () => {
+    // Nothing leads to a, b and x, so no way back among them is known.
+    const workflow = flow('start>end', 'a>b', 'b>a', 'x>a', 'x>end');
+    const plan = planOf(workflow);
+    expect(read(plan)).toEqual(['done']);
+    expect([...plan.loose].sort()).toEqual(['a', 'b', 'x']);
+    expect([...deletedWith(workflow, 'x')]).toEqual(['x']);
+  });
+
   it('shows every step of every ready-made workflow once', () => {
     for (const { workflow, name } of templates as unknown as {
       name: string;
@@ -288,6 +298,66 @@ describe('changing the plan', () => {
       'c>end',
       'start>b',
     ]);
+  });
+
+  const again = flow(
+    'start>write',
+    'write>review',
+    'review>good?',
+    'good?>send:true',
+    'good?>fix:false',
+    'fix>write',
+    'send>end',
+  );
+
+  it('still goes back when the step before it goes', () => {
+    expect(goesBackNoMore(again, 'fix')).toBeNull();
+    const less = deleteFromPlan(again, 'fix', removeFromWorkflow);
+    expect(ways(less)).toEqual(
+      ['good?>send:true', 'good?>write:false', 'review>good?', 'send>end'].concat([
+        'start>write',
+        'write>review',
+      ]),
+    );
+    expect(read(planOf(less))).toContain('    back to write');
+  });
+
+  it('says when a step goes that alone led back', () => {
+    const round = flow(
+      'start>good?',
+      'good?>send:true',
+      'good?>fix:false',
+      'fix>good?',
+      'send>end',
+    );
+    // Without it the question would only ask itself again.
+    expect(goesBackNoMore(round, 'fix')).toBe('good?');
+    expect(ways(deleteFromPlan(round, 'fix', removeFromWorkflow))).toContain(
+      'good?>end:false',
+    );
+    const both = flow('start>a', 'a>b', 'b>a', 'b>c', 'c>end');
+    expect(goesBackNoMore(both, 'b')).toBe('a');
+    expect(goesBackNoMore(both, 'c')).toBeNull();
+  });
+
+  it('keeps what follows when a question goes that led back', () => {
+    expect([...deletedWith(again, 'good?')].sort()).toEqual(['fix', 'good?']);
+    expect(ways(deleteFromPlan(again, 'good?', removeFromWorkflow))).toEqual([
+      'review>send',
+      'send>end',
+      'start>write',
+      'write>review',
+    ]);
+  });
+
+  it('names the answer of a place for a new step', () => {
+    const workflow = flow('start>q?', 'q?>end:true', 'q?>end:false', 'a>end:failure');
+    const text = (edge: string): string | undefined =>
+      placeInGap(workflow, { edges: [edge] }, stepPlaces(workflow))?.text;
+    expect(text('e1')).toBe('Between “q?” and “end”, if yes');
+    expect(text('e2')).toBe('Between “q?” and “end”, if no');
+    expect(text('e3')).toBe('Between “a” and “end”, if it does not work');
+    expect(placeOnEdge(workflow, 'e2')?.text).toBe(text('e2'));
   });
 
   it('moves a step only where the result stays right', () => {

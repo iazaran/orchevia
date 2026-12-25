@@ -16,6 +16,7 @@ import { standsInOf } from '../lib/no-answer';
 import { changeStep } from '../lib/save-step';
 import { canCheckAnswers } from '../lib/second-opinion';
 import { changedSteps, type WaysOn } from '../lib/run-controls';
+import { stepName } from '../lib/run-report';
 import type { NodeConfig, StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
@@ -199,7 +200,7 @@ export function FailedRun({
           {row !== undefined && (
             <a className="run-report-source" href={`#run-result-${String(row.id)}`}>
               Stopped at step {step === undefined ? '?' : String(step)} ·{' '}
-              {node?.label ?? row.nodeId}
+              {stepName(row.nodeId, node)}
             </a>
           )}
           <h3>{help.title}</h3>

@@ -217,7 +217,7 @@ export function WorkflowTransfer({
 
         {direction === 'export' &&
           (workflow === null ? (
-            <p className="field-hint">Select a workflow on the canvas to export it.</p>
+            <p className="field-hint">Select a workflow first, and then export it.</p>
           ) : (
             <>
               <p>

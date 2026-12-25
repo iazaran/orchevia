@@ -68,6 +68,29 @@ it('holds a reply back until every promise has a source', () => {
   expect(screen.getByRole('status').textContent).toContain('your drafts');
 });
 
+it('gives the keyboard to what came of a button that goes', () => {
+  render(<CatchDemos first="review" />);
+  const push = (name: string): void => {
+    screen.getByRole('button', { name }).focus();
+    press(name);
+  };
+  fireEvent.click(screen.getByLabelText(/The connection breaks/));
+  push('Approve and post');
+  expect(screen.getByRole('status')).toHaveFocus();
+  push('Look on the page');
+  expect(screen.getByRole('status')).toHaveFocus();
+  // This button stays, and keeps it.
+  push('Start again');
+  expect(screen.getByRole('button', { name: 'Start again' })).toHaveFocus();
+
+  fireEvent.click(screen.getByRole('radio', { name: /invoices/i }));
+  push('Fill the table');
+  expect(screen.getByRole('button', { name: 'Send the same mail again' })).toHaveFocus();
+  screen.getByRole('button', { name: 'Leave it out' }).focus();
+  press('Leave it out');
+  expect(screen.getByRole('status')).toHaveFocus();
+});
+
 it('goes from a demo to its ready-made workflow', () => {
   const setView = vi.fn();
   useAppStore.setState({ demo: 'invoices', setView });

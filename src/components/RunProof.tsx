@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   firstLine,
+  inPlainWords,
   PRACTICE_WORDS,
   proofGroups,
   type Evidence,
@@ -10,7 +11,7 @@ import {
   type ProofLine,
 } from '../lib/evidence';
 import { formatRelative, formatTime } from '../lib/time';
-import type { StoredRun } from '../lib/workflow';
+import type { StoredRun, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { OutsideLink } from './ExactActions';
 import { Notice } from './Notice';
@@ -133,13 +134,20 @@ function LookedAt({ evidence }: { evidence: Evidence }): React.JSX.Element {
  */
 export function RunProof({
   run,
+  workflow,
   version,
 }: {
   run: StoredRun;
+  /** The steps as they were in this run. */
+  workflow: Workflow | null;
   /** Look again when this changes. */
   version: string;
 }): React.JSX.Element | null {
-  const [evidence, setEvidence] = useState<Evidence | null>(null);
+  const [found, setFound] = useState<Evidence | null>(null);
+  const evidence = useMemo(
+    () => (found === null ? null : inPlainWords(found, workflow)),
+    [found, workflow],
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -151,9 +159,9 @@ export function RunProof({
       setBusy(true);
       const backend = getBackend();
       (ask ? backend.lookAtEvidenceAgain(run.id) : backend.runEvidence(run.id))
-        .then((found) => {
+        .then((next) => {
           if (request.current !== mine) return;
-          setEvidence(found);
+          setFound(next);
           setProblem(null);
         })
         .catch((err: unknown) => {

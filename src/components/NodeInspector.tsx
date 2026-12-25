@@ -10,10 +10,10 @@ import {
 } from '../lib/agents';
 import {
   MAX_TIMEOUT_SECS,
-  NODE_KIND_META,
   stepMeta,
   commandArgv,
   commandWorkingFolder,
+  gitPathFromPicked,
   scriptPathFromPicked,
   setWorkflowDefaults,
   setWorkflowWorktree,
@@ -53,6 +53,7 @@ import { SecondOpinionEditor } from './SecondOpinionEditor';
 import { ChecksEditor } from './ChecksEditor';
 import { ConditionEditor } from './ConditionEditor';
 import { BrowseButton, DirPicker } from './DirPicker';
+import { ValueText } from './ValueText';
 import { DurationField } from './DurationField';
 import { FileStepEditor } from './FileStepEditor';
 import { InsertValue } from './InsertValue';
@@ -80,6 +81,7 @@ import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 import { withDraftInputs } from '../lib/outlook';
 import { missingIn } from '../lib/unfinished';
+import { useSimple } from '../lib/ui-mode';
 import { UnfinishedStep } from './UnfinishedStep';
 import { examplePath } from '../lib/system';
 import { useSystem } from './useSystem';
@@ -206,7 +208,7 @@ export function GitEditor({
   const addPaths = (picked: string[]): void => {
     if (op.op !== 'stage') return;
     const paths = (op.paths ?? []).filter((path) => path.trim() !== '');
-    const own = picked.map((path) => scriptPathFromPicked(path, folder));
+    const own = picked.map((path) => gitPathFromPicked(path, folder));
     setOp({ ...op, paths: [...new Set([...paths, ...own])] });
   };
   return (
@@ -881,14 +883,17 @@ export function NodeInspector(): React.JSX.Element | null {
   const workflows = useAppStore((s) => s.workflows);
   const activeWorkflowId = useAppStore((s) => s.activeWorkflowId);
   const selectedNodeId = useAppStore((s) => s.selectedNodeId);
+  const selectNode = useAppStore((s) => s.selectNode);
   const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
   const profiles = useAppStore((s) => s.profiles);
+  const setView = useAppStore((s) => s.setView);
   const servers = useAppStore((s) => s.mcpServers);
   const forAll = useAppStore((s) => s.privacy.forAll);
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const abilities = useAppStore((s) => s.agentAbilities);
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
   const system = useSystem();
+  const simple = useSimple();
   // Each preview remembers its workflow and step: no other step shows it.
   const [preview, setPreviewState] = useState<{ key: string; text: string } | null>(null);
   const [agentPreview, setAgentPreviewState] = useState<{
@@ -953,9 +958,7 @@ export function NodeInspector(): React.JSX.Element | null {
     const written = (edge.label ?? '').trim();
     const nameOf = (id: string): string => {
       const step = workflow.nodes.find((n) => n.id === id);
-      return step === undefined
-        ? id
-        : step.label?.trim() || NODE_KIND_META[step.type].label;
+      return step === undefined ? id : step.label?.trim() || stepMeta(step).label;
     };
     return (
       <aside className="inspector" aria-label="Connection">
@@ -1347,7 +1350,7 @@ export function NodeInspector(): React.JSX.Element | null {
         <MoreSettings changed={workflowSettings(workflow)}>
           <div className="field">
             {branchDetectMsg !== null && (
-              <Notice variant="warn" eventId={branchDetectMsgEvent}>
+              <Notice inline variant="warn" eventId={branchDetectMsgEvent}>
                 {branchDetectMsg}
               </Notice>
             )}
@@ -1424,8 +1427,8 @@ export function NodeInspector(): React.JSX.Element | null {
                   ]
                     .filter((part) => part !== null)
                     .join(' · ')}. `}
-              Change them with “Usage limits” above the canvas, or for one run in its
-              start form.
+              Change them with “Usage limits” of the workflow, or for one run when you
+              start it.
             </span>
           </div>
         </MoreSettings>
@@ -1562,6 +1565,11 @@ export function NodeInspector(): React.JSX.Element | null {
           }}
         />
       </div>
+      {node.type === 'start' && (
+        <button type="button" className="btn" onClick={() => selectNode(null)}>
+          What it asks you at the start
+        </button>
+      )}
 
       {node.type === 'command' && missingIn(node) === undefined && (
         <>
@@ -1747,17 +1755,16 @@ export function NodeInspector(): React.JSX.Element | null {
             <label className="field-label" htmlFor="node-prompt">
               What should the AI do?
             </label>
-            <textarea
+            <ValueText
+              workflow={workflow}
+              nodeId={node.id}
               id="node-prompt"
-              className="textarea prose"
               rows={6}
               placeholder={
                 'For example: Write a short, friendly post about this article. End with a question.'
               }
               value={node.config.prompt ?? ''}
-              onChange={(e) => {
-                patch({ ...node.config, prompt: e.target.value }, node.label);
-              }}
+              onChange={(prompt) => patch({ ...node.config, prompt }, node.label)}
             />
             <InsertValue
               workflow={workflow}
@@ -1776,8 +1783,10 @@ export function NodeInspector(): React.JSX.Element | null {
               }}
             />
             <span className="field-hint">
-              Write it as to a person. The names in {'{{…}}'} become the real texts when
-              it runs. Files that you ask for appear on the run page.
+              {simple
+                ? 'Write it as to a person. The names in brackets become the real texts when it runs.'
+                : 'Write it as to a person. The names in {{…}} become the real texts when it runs.'}{' '}
+              Files that you ask for appear on the run page.
             </span>
           </div>
           <div className="field">
@@ -1833,10 +1842,19 @@ export function NodeInspector(): React.JSX.Element | null {
                 if (node.config.agentRole)
                   return `This step needs an AI agent for the role '${node.config.agentRole}'. Choose one.`;
                 return profiles.length === 0
-                  ? 'First add an AI agent in Settings → AI agents.'
+                  ? 'There is no AI yet. Connect one first.'
                   : 'Choose who does this step.';
               })()}
             </span>
+            {profiles.length === 0 && (
+              <button
+                type="button"
+                className="btn btn-inline"
+                onClick={() => setView('agents')}
+              >
+                Connect an AI
+              </button>
+            )}
             {node.config.agentProfileId !== undefined && (
               <WhatTheAiGets workflow={workflow} nodeId={node.id} />
             )}
@@ -1965,16 +1983,15 @@ export function NodeInspector(): React.JSX.Element | null {
           <label className="field-label" htmlFor="node-msg">
             What do you want to see before you say yes?
           </label>
-          <textarea
+          <ValueText
+            workflow={workflow}
+            nodeId={node.id}
             id="node-msg"
-            className="textarea prose"
             rows={3}
             placeholder="For example: Can this post go out?"
             aria-describedby="node-msg-hint"
             value={node.config.message ?? ''}
-            onChange={(e) => {
-              patch({ ...node.config, message: e.target.value }, node.label);
-            }}
+            onChange={(message) => patch({ ...node.config, message }, node.label)}
           />
           <InsertValue
             workflow={workflow}

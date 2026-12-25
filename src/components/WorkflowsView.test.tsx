@@ -137,7 +137,7 @@ it('binds newly created role profiles before accepting a generated workflow', as
       { name: '✦ Generate' },
     ),
   );
-  const steps = await screen.findByText('Steps (3)');
+  const steps = await screen.findByText('Steps (1)');
   expect(steps.closest('details')).toHaveAttribute('open');
   await user.click(steps);
   expect(steps.closest('details')).not.toHaveAttribute('open');
@@ -327,8 +327,10 @@ it('keeps malformed JSON in the editor without saving a crashing shape', async (
   expect(await screen.findByText(/Invalid args/)).toBeInTheDocument();
   expect(screen.getByLabelText('Workflow JSON')).toBeInTheDocument();
   expect(save).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Dismiss message' }));
-  await waitFor(() => expect(screen.queryByText(/Invalid args/)).toBeNull());
+  // It stands in the window, where the text is that it is about.
+  expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(
+    'Invalid args',
+  );
   await user.click(screen.getByRole('button', { name: 'Save JSON' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Invalid args');
   expect(save).not.toHaveBeenCalled();
@@ -495,7 +497,7 @@ it('shows only applicable accepted project memory before generation', async () =
   expect(screen.queryByText(/make other/)).toBeNull();
 });
 
-it('reviews local CLI assistance before replacing the current workflow and never runs it', async () => {
+it('reviews the help of an AI before replacing the current workflow and never runs it', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
   const original = createEmptyWorkflow('Existing workflow');
@@ -1683,7 +1685,7 @@ it('starts unrelated goals without saved inputs, refinement text, folders or bra
   expect(screen.getByLabelText('Branch (optional)')).toHaveValue('');
   await user.type(goal, 'My new task');
   await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
-  await screen.findByText('Steps (2)');
+  await screen.findByText('Steps (0)');
   expect(generate).toHaveBeenCalledWith(
     expect.any(String),
     'My new task',
@@ -1885,14 +1887,10 @@ it('never auto-creates a profile for an existing step left without a helper by a
   render(<WorkflowsView />);
   await user.click(screen.getByRole('button', { name: '✦ Refine' }));
   await user.click(screen.getByRole('button', { name: 'Show the changes' }));
-  expect(
-    await screen.findByText(/Choose an AI for this step on the canvas/),
-  ).toBeVisible();
+  expect(await screen.findByText(/Choose an AI in this step/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Make these changes' })).toBeEnabled();
   await user.click(screen.getByRole('button', { name: 'Make these changes' }));
-  await waitFor(() =>
-    expect(screen.queryByText(/Choose an AI for this step on the canvas/)).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByText(/Choose an AI in this step/)).toBeNull());
   expect(await backend.listAgentProfiles()).toHaveLength(1);
 });
 
@@ -1953,11 +1951,11 @@ it('keeps the request during a six-minute silent wait, cancellation and retry', 
       vi.advanceTimersByTime(359000);
     });
     expect(dialog.getByText(/360s/)).toBeVisible();
-    expect(dialog.getByText(/no recent output/)).toBeVisible();
+    expect(dialog.getByText(/nothing came for a while/)).toBeVisible();
     act(() => {
       control?.onProgress('output');
     });
-    expect(dialog.getByText('Last CLI output 0s ago')).toBeVisible();
+    expect(dialog.getByText('Last answer 0s ago')).toBeVisible();
     const stop = dialog.getByRole('button', { name: 'Cancel generation' });
     expect(stop.closest('.modal-footer')).not.toBeNull();
     await act(async () => {

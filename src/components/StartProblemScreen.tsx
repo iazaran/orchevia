@@ -100,6 +100,7 @@ export function StartProblemScreen({
       <p>{START_PROBLEM_TEXT[problem.kind]}</p>
       {message !== null && (
         <Notice
+          inline
           variant={variant}
           eventId={eventId}
           onDismiss={() => {

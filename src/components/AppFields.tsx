@@ -205,6 +205,7 @@ function FromStep({
         workflow={workflow}
         nodeId={nodeId}
         label="Use another result or input…"
+        text={value}
         onPick={onChange}
       />
       <button type="button" className="btn btn-inline" onClick={() => onChange('')}>
@@ -253,6 +254,7 @@ function LinesField(props: FieldProps): React.JSX.Element {
                 workflow={workflow}
                 nodeId={nodeId}
                 label={`Insert a result into ${column.label}…`}
+                text={row[column.name] ?? ''}
                 onPick={(picked) =>
                   change(at, column.name, (row[column.name] ?? '') + picked)
                 }
@@ -283,6 +285,7 @@ function LinesField(props: FieldProps): React.JSX.Element {
           workflow={workflow}
           nodeId={nodeId}
           label="Take all lines from an earlier step…"
+          text=""
           onPick={onChange}
         />
       </div>
@@ -370,6 +373,7 @@ function PairsField(props: FieldProps): React.JSX.Element {
           workflow={workflow}
           nodeId={nodeId}
           label="Take all values from an earlier step…"
+          text=""
           onPick={onChange}
         />
       </div>

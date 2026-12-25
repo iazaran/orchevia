@@ -17,7 +17,8 @@ import {
 } from './actions';
 import { formatBytes } from './outputs';
 import { formatTime } from './time';
-import type { RunStatus } from './workflow';
+import { conditionText } from './plain-condition';
+import type { RunStatus, Workflow } from './workflow';
 
 export type Practice = 'dryRun' | 'rehearsal' | 'pastWork';
 
@@ -1003,6 +1004,20 @@ const languageLine = (one: AskedFor, index: number): ProofLine => ({
   at: one.at,
   notes: [],
 });
+
+/** The question of a condition in the words of its editor. The core knows it only
+ * with the ids of the steps. */
+export function inPlainWords(evidence: Evidence, workflow: Workflow | null): Evidence {
+  if (workflow === null) return evidence;
+  const checks = evidence.checks.map((check): Check => {
+    if (check.kind !== 'condition' || check.what === '') return check;
+    const asked = workflow.nodes.find(({ id }) => id === check.nodeId)?.config.condition;
+    return asked === undefined
+      ? check
+      : { ...check, what: conditionText(workflow, asked) };
+  });
+  return { ...evidence, checks };
+}
 
 /** What the page shows, without empty groups. The open things come first. */
 export function proofGroups(evidence: Evidence): ProofGroup[] {

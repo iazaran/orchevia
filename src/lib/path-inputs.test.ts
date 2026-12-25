@@ -9,6 +9,7 @@ import {
   inputValueKind,
   listOfFiles,
   normalizePathInput,
+  resolveRunInputs,
   createEmptyWorkflow,
 } from './workflow';
 import { decodeDocument } from './workflow-document';
@@ -35,6 +36,22 @@ describe('file and folder inputs (v0.5.2)', () => {
     expect(cleanPaths('files', list)).toBe(list);
     expect(inputInWords(list)).toBe('x.txt, y z.txt');
     expect(inputInWords('[draft] hello')).toBe('[draft] hello');
+  });
+
+  it('takes no more files than a run does', () => {
+    const inputs = [{ name: 'letters', kind: 'files' as const }];
+    const list = (count: number): string =>
+      Array.from({ length: count }, (_, index) => `${String(index)}.txt`).join('\n');
+    const values = (count: number): Record<string, string> => ({ letters: list(count) });
+    const twice = { letters: `${list(200)}\n${list(200)}` };
+    expect(inputFiles(resolveRunInputs(inputs, twice)['letters'] ?? '')).toHaveLength(
+      200,
+    );
+    expect(() => resolveRunInputs(inputs, values(201))).toThrow(
+      "Workflow input 'letters' names 201 files, and 200 is the most.",
+    );
+    // A dry run reads nothing.
+    expect(resolveRunInputs(inputs, values(201), true)).toBeDefined();
   });
 
   it('reports the same settings problems as Rust', () => {

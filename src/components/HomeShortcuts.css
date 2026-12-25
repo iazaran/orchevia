@@ -11,7 +11,8 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 6px 12px 6px 6px;
+  padding-block: 6px;
+  padding-inline: 6px 12px;
   border: 1px solid var(--border-card);
   border-radius: var(--radius-l);
   background: var(--bg-1);
@@ -58,5 +59,4 @@
   position: absolute;
   top: 14px;
   inset-inline-end: 14px;
-  background: var(--bg-1);
 }

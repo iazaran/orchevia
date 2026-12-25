@@ -11,7 +11,8 @@ import { factParts } from './fact-check';
 import { readsInvoices, valuesOf } from './file-step';
 import {
   checksFacts,
-  NODE_KIND_META,
+  stepMeta,
+  reachableFrom,
   type Workflow,
   type WorkflowNode,
 } from './workflow';
@@ -46,7 +47,7 @@ export function stepValues(
     ...workflow.nodes
       .filter((n) => n.id !== nodeId && !['start', 'end', 'condition'].includes(n.type))
       .flatMap((n) => {
-        const name = n.label?.trim() || NODE_KIND_META[n.type].label;
+        const name = n.label?.trim() || stepMeta(n).label;
         return [
           { value: `{{node.${n.id}.output}}`, label: `Result: ${name}` },
           ...[
@@ -76,15 +77,44 @@ export function stepValues(
   ];
 }
 
+/** The steps that a run has done, or can have done, when it comes to this one:
+ * those that lead to it, also around a loop. While nothing leads to it yet,
+ * all but those behind it. */
+function stepsBefore(workflow: Workflow, nodeId: string): Set<string> {
+  const before = new Set(
+    workflow.nodes
+      .filter(({ id }) => id !== nodeId && reachableFrom(workflow, id).has(nodeId))
+      .map(({ id }) => id),
+  );
+  if (before.size > 0) return before;
+  const behind = reachableFrom(workflow, nodeId);
+  return new Set(workflow.nodes.map(({ id }) => id).filter((id) => !behind.has(id)));
+}
+
+/** What an editor offers for a step: nothing that is only there later. What the
+ * `text` uses already keeps its name. */
+export function valuesBefore(
+  workflow: Workflow,
+  nodeId: string,
+  text = '',
+): ReturnType<typeof stepValues> {
+  const before = stepsBefore(workflow, nodeId);
+  const inText = new Set(namesIn(text));
+  return stepValues(workflow, nodeId).filter(({ value }) => {
+    const step = /^\{\{node\.([^.}]+)\./.exec(value)?.[1];
+    return step === undefined || before.has(step) || inText.has(value);
+  });
+}
+
+const namesIn = (text: string): string[] =>
+  [...text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map(([, name]) => `{{${name ?? ''}}}`);
+
 /** The values that a text uses, in its order and each once. */
 export function usedValues<T extends { value: string }>(
   text: string,
   values: readonly T[],
 ): T[] {
-  const inText = new Set(
-    [...text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map(([, name]) => `{{${name ?? ''}}}`),
-  );
-  return [...inText].flatMap((name) => {
+  return [...new Set(namesIn(text))].flatMap((name) => {
     const found = values.find(({ value }) => value === name);
     return found === undefined ? [] : [found];
   });

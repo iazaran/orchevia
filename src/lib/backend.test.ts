@@ -2452,3 +2452,39 @@ it('saves, adds to and lists files without a project folder', async () => {
   }[];
   expect(list.map(({ name }) => name).sort()).toEqual(['other.md', 'week.md']);
 });
+
+it('reads listed files in the folder of the step, as the desktop does', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const empty = createEmptyWorkflow('Letters');
+  const [start, end] = empty.nodes;
+  if (start === undefined || end === undefined) throw new Error('no steps');
+  const steps = [
+    { action: 'save' as const, path: '/work/shop/a.txt', text: 'Dear Ana' },
+    { action: 'read' as const, path: '{{input.letters}}' },
+  ].map((file, index) => ({
+    id: `f${String(index)}`,
+    type: 'file' as const,
+    position: { x: 0, y: 0 },
+    config: { file, workingDir: '/work/shop' },
+  }));
+  const all = [start, ...steps, end];
+  const workflow: Workflow = {
+    ...empty,
+    inputs: [{ name: 'letters', kind: 'files' }],
+    nodes: all,
+    edges: all.slice(1).map((node, index) => ({
+      id: `e${String(index)}`,
+      source: all[index]?.id ?? '',
+      target: node.id,
+    })),
+  };
+  await backend.saveWorkflow(workflow);
+  const { runId } = await backend.runWorkflow(workflow.id, { letters: '["a.txt"]' });
+  await vi.waitFor(
+    async () => expect((await backend.getRun(runId))?.status).not.toBe('running'),
+    { timeout: 5000 },
+  );
+  const rows = await backend.getRunResults(runId);
+  expect(rows.find((row) => row.nodeId === 'f1')?.stdout).toContain('Dear Ana');
+});

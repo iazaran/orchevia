@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { asWritten, entryWords } from './lib/language';
 import { copyName, newId } from './lib/workflow';
+import { markExact, showsExactly } from './lib/exact-steps';
 import { commandEdits } from './lib/memory';
 import { create } from 'zustand';
 import { getBackend, mayEdit, mayRun, pairedBrowser } from './lib/backend';
@@ -65,6 +67,10 @@ export interface UiNotice {
   group?: string;
   /** Plain text of the message; the same text and variant again updates this notice. */
   text?: string;
+  /** It has a button to press, so it stays longer and can be closed. */
+  offers?: boolean;
+  /** It is about something else than an open window, so it waits behind it. */
+  waits?: boolean;
   /** Bumped when the same message is published again, to restart its lifetime. */
   revision?: number;
 }
@@ -358,6 +364,15 @@ interface AppState {
   setValidation: (issues: ValidationIssue[]) => void;
   selectRun: (id: string | null) => Promise<void>;
   setError: (message: string | null) => void;
+}
+
+/** What floats over the page only calls: the whole text is in the Inbox. */
+function calling(entry: { kind: string; title: string; body: string }): string {
+  const [title, body] = [entry.title, entry.body].map((one) =>
+    entryWords(entry.kind, one).replace(/\s+/g, ' ').trim(),
+  );
+  const text = `${title ?? ''}: ${body ?? ''}`;
+  return asWritten(text.length <= 180 ? text : `${text.slice(0, 180).trimEnd()}…`);
 }
 
 /** Popup tone for a new Inbox entry. */
@@ -661,7 +676,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         get().refreshNotifications(),
         get().refreshLibrary(),
       ]);
-      beginUiMode(get().workflows.length > 0);
+      beginUiMode(get().workflows, get().runs.length);
     } catch (err) {
       set({ error: errorMessage(err) });
     } finally {
@@ -975,8 +990,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
             continue;
           get().pushUiNotice({
             ...(approval ? { group: 'approval:' + approval } : {}),
-            content: `${notification.title}: ${notification.body}`,
-            variant: noticeVariant(notification.kind),
+            content: calling(notification),
+            waits: true,
+            // In the Inbox the entry itself is on the page, so this one goes
+            // away by itself and does not stay in front of the buttons.
+            variant: get().view === 'inbox' ? 'info' : noticeVariant(notification.kind),
           });
         }
       }
@@ -1154,9 +1172,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
     return true;
   },
 
-  updateActiveWorkflow: (workflow) => {
-    const before = editableWorkflow(workflow.id);
+  updateActiveWorkflow: (edited) => {
+    const before = editableWorkflow(edited.id);
     if (before === undefined) return;
+    // From the moment that a step after an approval sends something, the approval
+    // shows it. One that a person switched off by hand stays off.
+    const workflow = markExact(
+      edited,
+      (approval) => !showsExactly(before.definition, approval.id),
+    );
     const earlier = get().undoSteps[workflow.id];
     const continues = continuesTyping(workflow.id);
     const steps = recordStep(earlier, before.definition, workflow, continues);
@@ -1597,7 +1621,11 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
           : {}),
       });
       status({ status: 'saved', error: null });
-      current.pushUiNotice({ content: 'Saved', group: `workflow-save:${id}` });
+      current.pushUiNotice({
+        content: 'Saved',
+        group: `workflow-save:${id}`,
+        waits: true,
+      });
     }
     if (before && stored.definition.defaults?.repoDir?.trim()) {
       try {

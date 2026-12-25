@@ -1,6 +1,6 @@
 .failed-run {
   margin-bottom: 14px;
-  border-left: 3px solid var(--danger);
+  border-inline-start: 3px solid var(--danger);
 }
 .failed-run-head {
   display: flex;

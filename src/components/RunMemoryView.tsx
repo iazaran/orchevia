@@ -630,7 +630,7 @@ export function RunMemoryView(): React.JSX.Element {
                     </span>
                   </div>
                   {memory.lastCompactionError !== undefined && (
-                    <Notice variant="warn">
+                    <Notice inline variant="warn">
                       The last automatic summary failed: {memory.lastCompactionError}.
                       Runs still read the memory, with older runs shortened.
                     </Notice>

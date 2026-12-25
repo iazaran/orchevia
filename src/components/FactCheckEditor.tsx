@@ -19,7 +19,7 @@ import {
   type SourceFrom,
   type TextCheck,
 } from '../lib/fact-check';
-import { stepValues } from '../lib/step-values';
+import { valuesBefore } from '../lib/step-values';
 import { doubtsOf, mailSteps } from '../lib/theirs';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { DirPicker } from './DirPicker';
@@ -90,7 +90,7 @@ function SourceFields({
     from === 'text' &&
     !isTheirs(source, mails) &&
     doubtsOf(workflow, node, vars)(text) !== null;
-  const values = stepValues(workflow, node.id);
+  const values = valuesBefore(workflow, node.id, text);
   const [typing, setTyping] = useState(false);
   const own =
     typing || (text.trim() !== '' && !values.some(({ value }) => value === text.trim()));
@@ -178,6 +178,7 @@ function SourceFields({
             <InsertValue
               workflow={workflow}
               nodeId={node.id}
+              text={source.at ?? ''}
               onPick={(at) => set({ at })}
             />
             <span className="field-hint">
@@ -220,6 +221,7 @@ function SourceFields({
           <InsertValue
             workflow={workflow}
             nodeId={node.id}
+            text={text}
             onPick={(value) => set({ text: `${text}${value}` })}
           />
           <span className="field-hint">
@@ -516,7 +518,7 @@ export function FactCheckEditor({
       },
     });
   };
-  const values = stepValues(workflow, node.id);
+  const values = valuesBefore(workflow, node.id, change.source);
   const picked = values.some(({ value }) => value === change.source.trim());
   const [typing, setTyping] = useState(false);
   const own = typing || (!picked && change.source.trim() !== '');
@@ -578,6 +580,7 @@ export function FactCheckEditor({
         <InsertValue
           workflow={workflow}
           nodeId={node.id}
+          text={about}
           onPick={(value) => save({ about: `${about}${value}` })}
         />
         <span className="field-hint">

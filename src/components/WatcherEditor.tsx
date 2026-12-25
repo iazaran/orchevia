@@ -35,7 +35,13 @@ import {
   KIND_GROUPS,
   KINDS,
 } from '../lib/watch-kinds';
-import { arrivals, firstAgentStep, usesArrival, withArrival } from '../lib/watch-use';
+import {
+  arrivals,
+  firstAgentStep,
+  usesArrival,
+  withArrival,
+  withArrivalInputs,
+} from '../lib/watch-use';
 import { setWorkflowDefaults, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import {
@@ -572,11 +578,17 @@ export function ArrivalNotice({
   if (usesArrival(workflow, form.kind)) return null;
   const step = firstAgentStep(workflow);
   const names = arrivals(form.kind);
-  const add = (stepId: string): void => {
+  const offered = withArrivalInputs(workflow, form.kind) === workflow;
+  /** Without an AI step, the steps get it to pick from. */
+  const add = (stepId?: string): void => {
     setBusy(true);
     setError(null);
     changeStored(workflow.id, (stored) => {
       if (usesArrival(stored, form.kind)) return null;
+      if (stepId === undefined) {
+        const next = withArrivalInputs(stored, form.kind);
+        return next === stored ? null : next;
+      }
       const next = withArrival(stored, form.kind, stepId);
       if (next === null)
         throw new Error('This step was changed elsewhere. Look which one is meant now.');
@@ -596,25 +608,21 @@ export function ArrivalNotice({
   return (
     <Notice inline variant="warn">
       This workflow does not read what arrives, so every run would do the same.{' '}
-      {step === undefined ? (
+      {step === undefined && offered ? (
         <>
-          To use it, write one of these in a step:{' '}
-          {names.map(({ name }, at) => (
-            <span key={name}>
-              {at > 0 && ', '}
-              <code>{`{{input.${name}}}`}</code>
-            </span>
-          ))}
-          .
+          Open the workflow, choose the step that needs it, and pick it under “Insert a
+          result or input”: {names.map(({ label }) => label).join(', ')}.
         </>
       ) : (
         <button
           type="button"
           className="btn btn-ghost btn-inline"
           disabled={busy}
-          onClick={() => add(step.id)}
+          onClick={() => add(step?.id)}
         >
-          Give it to the step “{step.label}”
+          {step === undefined
+            ? 'Let its steps use it'
+            : `Give it to the step “${step.label}”`}
         </button>
       )}
       {error !== null && <> {error}</>}

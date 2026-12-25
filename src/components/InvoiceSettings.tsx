@@ -107,6 +107,7 @@ export function CheckSettings({
           workflow={workflow}
           nodeId={nodeId}
           label="Compare with a result or input…"
+          text={text}
           onPick={onText}
         />
         <span className="field-hint">
@@ -267,7 +268,7 @@ export function MakeSettings({
           value={text}
           onChange={(e) => onText(e.target.value)}
         />
-        <InsertValue workflow={workflow} nodeId={nodeId} onPick={onText} />
+        <InsertValue workflow={workflow} nodeId={nodeId} text={text} onPick={onText} />
         <span className="field-hint">
           The result of a step before this one, as JSON or as a table with one row for
           each line. The step works out the sums and the VAT. It says what is missing and
@@ -457,6 +458,7 @@ export function InvoiceToSend({
         workflow={workflow}
         nodeId={nodeId}
         label="Use a file from a result or input…"
+        text={value}
         onPick={onChange}
       />
       <p className="field-hint">

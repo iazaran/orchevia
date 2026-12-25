@@ -5,6 +5,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { readLocal, writeLocal } from './storage';
+import { SAMPLE_ID } from './workflow';
 
 export type UiMode = 'simple' | 'advanced';
 /** The steps as a plan to read, or as a map with their connections. */
@@ -33,10 +34,18 @@ export function setUiMode(mode: UiMode): void {
   tell();
 }
 
-/** The first time on this device: who has workflows already keeps the view they
- * know, and who starts now begins with the simple one. */
-export function beginUiMode(hasWorkflows: boolean): void {
-  if (savedMode() === null) setUiMode(hasWorkflows ? 'advanced' : 'simple');
+/** The first time on this device: who has workflows of their own or ran one keeps
+ * the view they know, and who starts now begins with the simple one. The sample
+ * is no workflow of theirs until they change it. */
+export function beginUiMode(
+  workflows: readonly { id: string; createdAt: string; updatedAt: string }[],
+  runs: number,
+): void {
+  if (savedMode() !== null) return;
+  const own = workflows.some(
+    (one) => one.id !== SAMPLE_ID || one.createdAt !== one.updatedAt,
+  );
+  setUiMode(own || runs > 0 ? 'advanced' : 'simple');
 }
 
 export function useUiMode(): UiMode {

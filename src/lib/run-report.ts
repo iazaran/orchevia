@@ -3,9 +3,11 @@ import { isRecord, resultMetadata, type RunOptions } from './run-controls';
 import { parseTestCounts } from './step-summary';
 import {
   reachableFrom,
+  stepMeta,
   type StoredNodeResult,
   type StoredRun,
   type Workflow,
+  type WorkflowNode,
 } from './workflow';
 
 /** A step that a rehearsal only showed, and whose answer nobody knows. */
@@ -428,6 +430,33 @@ export function isBookkeeping(row: StoredNodeResult): boolean {
 }
 
 /**
+ * The number of the step of each row, by the id of the row. It is the number
+ * that the plan of the workflow shows, so a step that asked, waited or worked
+ * again keeps its own. What the plan does not know comes after it, in the order
+ * of the run. The start and the end have none.
+ */
+export function stepNumbers(
+  results: readonly StoredNodeResult[],
+  workflow: Pick<Workflow, 'nodes'> | null,
+  planned: ReadonlyMap<string, number> = new Map(),
+): ReadonlyMap<number, number> {
+  const outside = new Set(
+    workflow?.nodes
+      .filter(({ type }) => type === 'start' || type === 'end')
+      .map(({ id }) => id),
+  );
+  const numbers = new Map(planned);
+  const rows = new Map<number, number>();
+  for (const { id, nodeId } of results) {
+    if (outside.has(nodeId)) continue;
+    const number = numbers.get(nodeId) ?? Math.max(0, ...numbers.values()) + 1;
+    numbers.set(nodeId, number);
+    rows.set(id, number);
+  }
+  return rows;
+}
+
+/**
  * How many recorded rows ended in each outcome. The run header uses
  * `runProgress` instead whenever the run's workflow is known, so it counts the
  * same steps as the progress bar; this is the fallback without one.
@@ -473,6 +502,13 @@ export function stepLabel(nodeId: string, label: string | undefined): string {
   return label ?? GUARD_LABELS[nodeId] ?? nodeId;
 }
 
+/** The name of a step on the page: its own, else what it does. An id only when
+ * the workflow does not have the step any more. */
+export const stepName = (nodeId: string, step: WorkflowNode | undefined): string =>
+  step === undefined
+    ? stepLabel(nodeId, undefined)
+    : step.label?.trim() || stepMeta(step).label;
+
 /** Whether a round of corrections only looks again at something that changed. */
 export const looksAgain = (row: StoredNodeResult): boolean => {
   const round = resultMetadata(row).feedbackRound;
@@ -480,8 +516,10 @@ export const looksAgain = (row: StoredNodeResult): boolean => {
 };
 
 /** The name of a row in a run. */
-export const rowLabel = (row: StoredNodeResult, label: string | undefined): string =>
-  looksAgain(row) ? 'Check of the new version' : stepLabel(row.nodeId, label);
+export const rowLabel = (
+  row: StoredNodeResult,
+  step: WorkflowNode | undefined,
+): string => (looksAgain(row) ? 'Check of the new version' : stepName(row.nodeId, step));
 
 /** A step status in words; the engine's own names read as they are. */
 export function stepStatusText(status: string): string {
@@ -562,6 +600,12 @@ export interface RunProgress {
   /** Steps that have not finished yet and are not running. */
   toGo: number;
 }
+
+/** How far a run is, in words. */
+export const stepsDone = (done: number, total: number): string =>
+  total === 1
+    ? `${String(done)} of 1 step done`
+    : `${String(done)} of ${String(total)} steps done`;
 
 /**
  * Where a run stands, from each step's latest result. A step a loop or a

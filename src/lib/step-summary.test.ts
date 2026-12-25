@@ -84,7 +84,10 @@ it('recognises the same test runs as the core (shared list)', () => {
 describe('stepPurpose', () => {
   it('describes each kind of step from its configuration', () => {
     expect(stepPurpose(agent, { task: 'the login bug' })).toBe('Implement the login bug');
-    expect(stepPurpose(agent)).toBe('Implement {{input.task}}');
+    expect(stepPurpose(agent)).toBe('Implement …');
+    expect(stepPurpose(agent, { task: '["/home/ana/a.pdf","/home/ana/b.pdf"]' })).toBe(
+      'Implement a.pdf, b.pdf',
+    );
     expect(
       stepPurpose(
         node({ type: 'command', config: { executable: 'pnpm', args: ['test'] } }),

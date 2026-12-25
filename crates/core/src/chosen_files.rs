@@ -9,14 +9,18 @@
 //! programs decide for themselves.
 
 use crate::agents::{AdapterKind, AgentProfile, PermissionLevel};
+use crate::db::SqliteDb;
 use crate::outside::{Origins, Outside};
 use crate::process::CommandSpec;
-use crate::workflow::Workflow;
+use crate::workflow::{ValidationIssue, ValidationSeverity, Workflow};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Windows takes about 32,000 characters for a whole command.
-const MAX_RULES: usize = 16_000;
+/// Windows takes about 32,000 characters for a whole command, and Linux 128 KB
+/// for one part of it.
+const MAX_RULES: usize = if cfg!(windows) { 16_000 } else { 100_000 };
+
+const TOO_LONG: &str = "The names and folders of the chosen files are too long to give all of them to this AI at once. Choose fewer files, or use a workflow that asks for their folder.";
 
 const FLAG: &str = "--allowedTools";
 
@@ -51,28 +55,58 @@ pub(crate) fn asks_first(profile: &AgentProfile) -> bool {
         && !profile.sets_permissions()
 }
 
-/// Let the AI of this command read the chosen places.
-pub(crate) fn allow(spec: &mut CommandSpec, places: &[String]) {
-    if places.is_empty() {
-        return;
-    }
-    if spec.executable == crate::direct::PROGRAM {
-        crate::direct::let_read(&mut spec.args, places);
-        return;
-    }
+/// Why this run cannot start: a step would not be able to read all of them.
+pub(crate) fn problem(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    inputs: &HashMap<String, String>,
+) -> Option<ValidationIssue> {
+    let places = of_run(workflow, inputs, &Origins::of_run(workflow, inputs, None));
+    let message = rules_of(&places).err()?;
+    let node = workflow.nodes.iter().find(|node| {
+        let id = node.config.agent_profile_id.as_deref();
+        let profile = id.and_then(|id| db.get_effective_agent_profile(id).ok().flatten());
+        profile.is_some_and(|one| one.adapter == AdapterKind::Claude && asks_first(&one))
+    })?;
+    Some(ValidationIssue {
+        code: "chosen-files-too-long".into(),
+        message,
+        severity: ValidationSeverity::Error,
+        node_id: Some(node.id.clone()),
+        edge_id: None,
+    })
+}
+
+/// The rules for all of them. Never only for some: the AI would work with a
+/// part of the files, and nobody would know.
+fn rules_of(places: &[String]) -> Result<Vec<String>, String> {
     let mut rules: Vec<String> = Vec::new();
     let mut length = 0;
     for rule in places.iter().flat_map(|place| rules_for(Path::new(place))) {
+        if rules.contains(&rule) {
+            continue;
+        }
         length += rule.len() + 1;
         if length > MAX_RULES {
-            break;
+            return Err(TOO_LONG.into());
         }
-        if !rules.contains(&rule) {
-            rules.push(rule);
-        }
+        rules.push(rule);
     }
+    Ok(rules)
+}
+
+/// Let the AI of this command read the chosen places.
+pub(crate) fn allow(spec: &mut CommandSpec, places: &[String]) -> Result<(), String> {
+    if places.is_empty() {
+        return Ok(());
+    }
+    if spec.executable == crate::direct::PROGRAM {
+        crate::direct::let_read(&mut spec.args, places);
+        return Ok(());
+    }
+    let rules = rules_of(places)?;
     if rules.is_empty() {
-        return;
+        return Ok(());
     }
     let rules = rules.join(",");
     let known = spec.args.iter().position(|arg| arg == FLAG);
@@ -87,6 +121,7 @@ pub(crate) fn allow(spec: &mut CommandSpec, places: &[String]) {
             spec.args.splice(0..0, [FLAG.to_string(), rules]);
         }
     }
+    Ok(())
 }
 
 /// `Read(//full/path)`. A link needs a rule for where it leads, too.
@@ -164,14 +199,14 @@ mod tests {
         std::fs::write(&file, "a").unwrap();
         let file = file.to_string_lossy().into_owned();
         let mut one = spec(&["-p", "--verbose"]);
-        allow(&mut one, &[file.clone(), file.clone()]);
+        allow(&mut one, &[file.clone(), file.clone()]).unwrap();
         assert_eq!(
             one.args,
             [FLAG, &format!("Read(/{file})"), "-p", "--verbose"]
         );
         // What the person allowed before stays.
         let mut more = spec(&["-p", FLAG, "Edit,WebFetch", "--chrome"]);
-        allow(&mut more, &[file.clone(), root.to_string_lossy().into()]);
+        allow(&mut more, &[file.clone(), root.to_string_lossy().into()]).unwrap();
         let both = format!(
             "Edit,WebFetch,Read(/{file}),Read(/{}/**)",
             root.to_string_lossy()
@@ -220,8 +255,68 @@ mod tests {
             assert!(rules_for(Path::new(name)).is_empty(), "{name}");
         }
         let mut none = spec(&["-p"]);
-        allow(&mut none, &["relative.txt".into()]);
+        allow(&mut none, &["relative.txt".into()]).unwrap();
         assert_eq!(none.args, ["-p"]);
+    }
+
+    #[test]
+    fn every_chosen_file_can_be_read_or_none() {
+        // The most that one input takes, each with a long path.
+        let place = |index: usize, long: usize| format!("/home/me/{index}-{}", "x".repeat(long));
+        let many: Vec<_> = (0..200).map(|index| place(index, 100)).collect();
+        let twice = [many.clone(), many.clone()].concat();
+        let mut all = spec(&["-p"]);
+        allow(&mut all, &twice).unwrap();
+        let rules = &all.args[1];
+        assert_eq!(rules.split(',').count(), 200);
+        assert!(many
+            .iter()
+            .all(|one| rules.contains(&format!("Read(/{one})"))));
+        let longer: Vec<_> = (0..200).map(|index| place(index, 600)).collect();
+        let mut none = spec(&["-p"]);
+        assert_eq!(allow(&mut none, &longer).unwrap_err(), TOO_LONG);
+        assert_eq!(none.args, ["-p"]);
+    }
+
+    #[test]
+    fn a_run_does_not_start_with_files_that_do_not_all_fit() {
+        let bench = Bench::new();
+        let dir = tempfile::tempdir().unwrap();
+        let mut deep = crate::paths::real(dir.path()).unwrap();
+        for _ in 0..3 {
+            deep = deep.join("y".repeat(200));
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        let mut files: Vec<String> = Vec::new();
+        for index in 0..200 {
+            let file = deep.join(format!("{index}.txt"));
+            std::fs::write(&file, "a").unwrap();
+            files.push(file.display().to_string());
+        }
+        let workflow = asks_for_files();
+        bench.db.upsert_workflow(&workflow).unwrap();
+        for (level, starts) in [("cliSettings", false), ("fullAccess", true)] {
+            let profile = json!({
+                "id": "writer", "name": "Writer", "adapter": "claude",
+                "executable": std::env::current_exe().unwrap(), "permissionLevel": level,
+            });
+            let profile: AgentProfile = serde_json::from_value(profile).unwrap();
+            bench.db.upsert_agent_profile(&profile).unwrap();
+            let inputs = HashMap::from([("files".to_string(), files.join("\n"))]);
+            let started = bench.engine().start_run_with_options(
+                &workflow,
+                level,
+                &inputs,
+                &Default::default(),
+            );
+            match started {
+                Ok(_) => assert!(starts, "{level}"),
+                Err(error) => {
+                    assert!(!starts, "{level}: {error}");
+                    assert!(error.to_string().contains("Choose fewer files"), "{error}");
+                }
+            }
+        }
     }
 
     fn asks_for_files() -> Workflow {

@@ -4,8 +4,7 @@
  * person decides, and fills in what only they know.
  */
 import type { AutomationIntent } from '../store';
-import { capital } from './capital';
-import { scheduleText } from './schedule-text';
+import { scheduleTitle } from './schedule-text';
 import { ownTimeZone } from './time-zones';
 import {
   isWebKind,
@@ -110,9 +109,7 @@ export function readStart(value: unknown): TemplateStart | undefined {
 
 /** "Every weekday at 8:00 AM", "When a mail arrives". */
 export const startText = (start: TemplateStart): string =>
-  start.by === 'time'
-    ? capital(scheduleText(start.at))
-    : `When ${KINDS[start.kind].title.replace(/^./, (first) => first.toLowerCase())}`;
+  start.by === 'time' ? scheduleTitle(start.at) : KINDS[start.kind].start;
 
 /** What the person still sets on the page after the template. */
 export function startNext(start: TemplateStart): string {

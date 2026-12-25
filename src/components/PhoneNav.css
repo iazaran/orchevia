@@ -15,14 +15,16 @@
   gap: 2px;
   min-width: 0;
   min-height: 52px;
-  padding: 4px 2px;
+  padding: 4px 0;
   border: 0;
   border-radius: var(--radius-m);
   background: none;
   color: var(--text-1);
   font: inherit;
-  font-size: 12px;
+  /* Five names have to fit into 360 px, also in a wide font. */
+  font-size: clamp(11px, 3.1vw, 12px);
   font-weight: 600;
+  letter-spacing: -0.01em;
   cursor: pointer;
 }
 .phone-nav > button > span:last-child {

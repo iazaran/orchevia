@@ -858,12 +858,17 @@ export function UsageView(): React.JSX.Element {
           </section>
         )}
         {error !== null && (
-          <Notice variant="error" eventId={errorEvent} onDismiss={() => setError(null)}>
+          <Notice
+            inline
+            variant="error"
+            eventId={errorEvent}
+            onDismiss={() => setError(null)}
+          >
             {error}
           </Notice>
         )}
         {part === 'costs' && settingsError !== null && (
-          <Notice variant="error" eventId={settingsErrorEvent}>
+          <Notice inline variant="error" eventId={settingsErrorEvent}>
             {settingsError}
           </Notice>
         )}
@@ -952,39 +957,43 @@ export function UsageView(): React.JSX.Element {
                   detail={`${formatCount(totals.failedAttempts)} failed · ${formatCount(totals.retriedAttempts)} tried again`}
                 />
               </div>
-              <div className="usage-cards usage-activity-metrics">
-                {[
-                  {
-                    label: 'Tools used',
-                    count: totals.observedToolCalls,
-                    reported: totals.coverage.toolCalls,
-                  },
-                  {
-                    label: 'Helpers of the AIs',
-                    count: totals.observedSubagents,
-                    reported: totals.coverage.subagents,
-                  },
-                ].map(({ label, count, reported }) => (
+              {(!simple ||
+                totals.coverage.toolCalls + totals.coverage.subagents > 0 ||
+                totals.reusedResults > 0) && (
+                <div className="usage-cards usage-activity-metrics">
+                  {[
+                    {
+                      label: 'Tools used',
+                      count: totals.observedToolCalls,
+                      reported: totals.coverage.toolCalls,
+                    },
+                    {
+                      label: 'Helpers of the AIs',
+                      count: totals.observedSubagents,
+                      reported: totals.coverage.subagents,
+                    },
+                  ].map(({ label, count, reported }) => (
+                    <UsageMetric
+                      key={label}
+                      label={label}
+                      value={
+                        <CoveredValue
+                          value={count}
+                          reported={reported}
+                          attempts={totals.agentAttempts}
+                          format={formatCount}
+                        />
+                      }
+                      detail={`${formatCount(reported)}/${formatCount(totals.agentAttempts)} attempts reported`}
+                    />
+                  ))}
                   <UsageMetric
-                    key={label}
-                    label={label}
-                    value={
-                      <CoveredValue
-                        value={count}
-                        reported={reported}
-                        attempts={totals.agentAttempts}
-                        format={formatCount}
-                      />
-                    }
-                    detail={`${formatCount(reported)}/${formatCount(totals.agentAttempts)} attempts reported`}
+                    label="Results used again"
+                    value={formatCount(totals.reusedResults)}
+                    detail={`${formatCount(totals.simulatedResults)} from dry runs · cost nothing`}
                   />
-                ))}
-                <UsageMetric
-                  label="Results used again"
-                  value={formatCount(totals.reusedResults)}
-                  detail={`${formatCount(totals.simulatedResults)} from dry runs · cost nothing`}
-                />
-              </div>
+                </div>
+              )}
               <details className="field-hint usage-about">
                 <summary>How this is counted</summary>
                 <p>

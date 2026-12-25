@@ -3,13 +3,13 @@
  * a question what happens if yes and if no. It changes nothing by itself; the
  * map shows the same steps with their connections (v1.2.0).
  */
-import type { StepPlace } from './add-step';
+import { textBetween, type StepPlace } from './add-step';
 import { dependencyPairs } from './run-controls';
 import {
   classifyEdgeLabel,
   findLoopEdges,
   newId,
-  NODE_KIND_META,
+  stepMeta,
   reachableFrom,
   type Workflow,
   type WorkflowEdge,
@@ -76,19 +76,27 @@ function meetings(
   // Each step after all that follow it.
   const order: string[] = [];
   const seen = new Set<string>();
+  const open = new Set<string>();
+  // Steps that the start does not lead to can go round, too. Such a way back
+  // meets nothing.
+  const back = new Set<string>();
   for (const { id } of workflow.nodes) {
     const stack: [string, number][] = seen.has(id) ? [] : [[id, 0]];
     seen.add(id);
+    open.add(id);
     for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
       const [at, index] = top;
       const target = next.get(at)?.[index];
       if (target === undefined) {
         order.push(at);
+        open.delete(at);
         continue;
       }
       stack.push([at, index + 1]);
+      if (open.has(target)) back.add(`${at} ${target}`);
       if (seen.has(target)) continue;
       seen.add(target);
+      open.add(target);
       stack.push([target, 0]);
     }
   }
@@ -96,7 +104,9 @@ function meetings(
   // `null`: the run can end without a common step.
   const meet = new Map<string, string | null>();
   for (const id of order) {
-    const targets = (next.get(id) ?? []).filter((target) => place.has(target));
+    const targets = (next.get(id) ?? []).filter(
+      (target) => place.has(target) && !back.has(`${id} ${target}`),
+    );
     let common: string | null | undefined;
     for (const target of targets) {
       let one: string | null = common === undefined ? target : common;
@@ -354,8 +364,7 @@ export function planOf(workflow: Workflow): Plan {
   };
 }
 
-const nameOf = (node: WorkflowNode): string =>
-  node.label?.trim() || NODE_KIND_META[node.type].label;
+const nameOf = (node: WorkflowNode): string => node.label?.trim() || stepMeta(node).label;
 
 /** The place for a new step in a gap, or `null` when the gap is gone. */
 export function placeInGap(
@@ -375,7 +384,7 @@ export function placeInGap(
     id: `gap:${gap.edges.join(' ')}`,
     text:
       others.length === 0 || fork === undefined
-        ? `Between “${nameOf(from)}” and “${nameOf(to)}”`
+        ? textBetween(from, to, first.label)
         : `After all ways of “${nameOf(fork)}”`,
     after: from.id,
     moves: [first.id],
@@ -404,24 +413,47 @@ export function deletedWith(workflow: Workflow, id: string): Set<string> {
   );
 }
 
-/** What led to the step leads to the one that follows it. */
-function heal(workflow: Workflow, id: string): Workflow {
-  const loops = findLoopEdges(workflow);
-  const main = workflow.edges.filter(
-    (edge) => edge.source === id && !isFailure(edge) && !loops.has(edge.id),
-  );
+/** The step that takes the place of another one, or the end. */
+function followerOf(
+  workflow: Workflow,
+  id: string,
+  loops: ReadonlySet<string>,
+): string | undefined {
+  const out = workflow.edges.filter((edge) => edge.source === id && !isFailure(edge));
+  const ahead = out.filter((edge) => !loops.has(edge.id));
   const isQuestion = workflow.nodes.some(
     (node) => node.id === id && node.type === 'condition',
   );
+  if (!isQuestion) {
+    // What only goes back still goes back.
+    const [only, ...more] = ahead.length > 0 ? ahead : out;
+    if (only !== undefined && more.length === 0) return only.target;
+  }
   // Ways that never meet are over after it.
   const end = workflow.nodes.find((node) => node.type === 'end')?.id;
-  const next =
-    main.length === 1 && !isQuestion
-      ? main[0]?.target
-      : (meetings(
-          workflow,
-          workflow.edges.filter((edge) => !isFailure(edge) && !loops.has(edge.id)),
-        ).get(id) ?? end);
+  const forward = workflow.edges.filter(
+    (edge) => !isFailure(edge) && !loops.has(edge.id),
+  );
+  // A way that only goes back does not go on after a question.
+  const goesOn = (edge: WorkflowEdge): boolean => {
+    const later = reachableFrom({ ...workflow, edges: forward }, edge.target);
+    return !(
+      workflow.edges.some((one) => loops.has(one.id) && later.has(one.source)) &&
+      !workflow.nodes.some((node) => node.type === 'end' && later.has(node.id))
+    );
+  };
+  return (
+    meetings(
+      workflow,
+      forward.filter((edge) => edge.source !== id || goesOn(edge)),
+    ).get(id) ?? end
+  );
+}
+
+/** What led to the step leads to the one that follows it. */
+function heal(workflow: Workflow, id: string): Workflow {
+  const next = followerOf(workflow, id, findLoopEdges(workflow));
+  const end = workflow.nodes.find((node) => node.type === 'end')?.id;
   const edges: WorkflowEdge[] = [];
   for (const edge of workflow.edges) {
     if (edge.source === id) continue;
@@ -429,16 +461,36 @@ function heal(workflow: Workflow, id: string): Workflow {
       edges.push(edge);
       continue;
     }
-    if (next === undefined || edge.source === next) continue;
+    // A step does not lead to itself: the run is over there instead.
+    const target = edge.source === next ? end : next;
+    if (target === undefined || edge.source === target) continue;
     const twin = workflow.edges.some(
       (other) =>
         other.source === edge.source &&
-        other.target === next &&
+        other.target === target &&
         kindOf(other) === kindOf(edge),
     );
-    if (!twin) edges.push({ ...edge, target: next });
+    if (!twin) edges.push({ ...edge, target });
   }
   return { ...workflow, edges };
+}
+
+/** The step to which a run goes back only because of this one, or `null`. A
+ * question that goes takes its ways with it, and a person sees them. */
+export function goesBackNoMore(workflow: Workflow, id: string): string | null {
+  if (workflow.nodes.some((node) => node.id === id && node.type === 'condition'))
+    return null;
+  const loops = findLoopEdges(workflow);
+  const next = followerOf(workflow, id, loops);
+  const lost = workflow.edges.find(
+    (edge) =>
+      edge.source === id &&
+      loops.has(edge.id) &&
+      !isFailure(edge) &&
+      (edge.target !== next ||
+        workflow.edges.some((into) => into.target === id && into.source === next)),
+  );
+  return lost?.target ?? null;
 }
 
 /** The workflow without the step and without those that only belong to it. */

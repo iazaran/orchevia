@@ -997,7 +997,7 @@ class Import {
       const text = textOf(node.parameters.content).trim();
       this.line(node, {
         notes: [
-          'It is only a note on the canvas, so it is not a step.',
+          'It is only a note, so it is not a step.',
           ...(text === '' ? [] : [`It says: ${clip(text, 1_000)}`]),
         ],
       });

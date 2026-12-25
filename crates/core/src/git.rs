@@ -667,14 +667,16 @@ pub fn file_diff(root: &str, path: &str, max_lines: usize) -> Result<String, Str
     if !crate::paths::is_relative(p) || trimmed.contains("..") || trimmed.starts_with('~') {
         return Err("File path must be repo-relative without '..'.".to_string());
     }
-    let out = git(root, &["diff", "HEAD", "--", trimmed], 15)?;
+    // `app/[id].tsx` is this file, not a pattern for others.
+    let only = format!(":(literal){trimmed}");
+    let out = git(root, &["diff", "HEAD", "--", &only], 15)?;
     let cap_lines = max_lines.clamp(1, 500);
     let mut lines: Vec<&str> = out.lines().take(cap_lines + 1).collect();
     let truncated = lines.len() > cap_lines;
     lines.truncate(cap_lines);
     let mut text = lines.join("\n");
     if text.len() > 40_000 {
-        text.truncate(40_000);
+        text.truncate(text.floor_char_boundary(40_000));
         text.push_str("\n… [diff truncated]");
     } else if truncated {
         text.push_str("\n… [diff truncated]");
@@ -986,6 +988,34 @@ mod tests {
         stage(&root, &["a.txt".to_string()]).expect("stage");
         commit_staged(&root, "second").expect("commit");
         assert!(status(&root).expect("status").clean);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_picked_name_is_one_file_and_no_pattern() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        let names = [":(literal)notes.txt", "notes.txt", "[id].txt", "i.txt"];
+        for name in names {
+            std::fs::write(dir.path().join(name), "one\n").expect("write");
+        }
+        // As the editor writes them after the file window (`gitPathFromPicked`).
+        let picked = [":(literal):(literal)notes.txt", ":(literal)[id].txt"];
+        stage(&root, &picked.map(String::from)).expect("stage");
+        let staged = git(&root, &["diff", "--cached", "--name-only", "-z"], 15).expect("diff");
+        let mut staged: Vec<_> = staged.split('\0').filter(|name| !name.is_empty()).collect();
+        staged.sort_unstable();
+        assert_eq!(staged, [":(literal)notes.txt", "[id].txt"]);
+        // The page of one file shows this file only.
+        stage(&root, &["i.txt".to_string()]).expect("stage");
+        let diff = file_diff(&root, "[id].txt", 200).expect("diff");
+        assert!(
+            diff.contains("b/[id].txt") && !diff.contains("b/i.txt"),
+            "{diff}"
+        );
     }
 
     #[test]

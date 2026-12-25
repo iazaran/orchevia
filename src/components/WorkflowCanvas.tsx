@@ -22,14 +22,13 @@ import {
   type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
+import { insertStep, nameOf, type NewStep, type StepPlace } from '../lib/add-step';
 import { edgeRoutes, runsSideways } from '../lib/edge-path';
 import { getBackend } from '../lib/backend';
-import { orList, shown, useLanguage, type Language } from '../lib/language';
+import { orList, shown, t, useLanguage, type Language } from '../lib/language';
 import { withDraftInputs } from '../lib/outlook';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
-  NODE_KIND_META,
   stepMeta,
   arrangeWorkflowPositions,
   bypassedEdgeIds,
@@ -77,6 +76,8 @@ function toFlowNodes(
     id: n.id,
     type: 'orchevia',
     selected: n.id === selectedId,
+    ariaLabel: nameOf(n),
+    domAttributes: { 'aria-roledescription': shown('step') },
     position: n.position,
     // The toolbar cannot add Start or End, so the only one stays.
     deletable: !(
@@ -84,7 +85,7 @@ function toFlowNodes(
       (n.type === 'end' && ends === 1)
     ),
     data: {
-      label: n.label ?? NODE_KIND_META[n.type].label,
+      label: n.label ?? stepMeta(n).label,
       kind: n.type,
       kindLabel: stepMeta(n).label,
       detail: nodeDetail(wf, n),
@@ -111,7 +112,23 @@ function edgeText(label: string | undefined): string | undefined {
   }
 }
 
-function toFlowEdges(
+/** The name of a connection for people who hear the map. */
+function edgeName(from: string, to: string, label: string | undefined): string {
+  switch (classifyEdgeLabel(label)) {
+    case 'success':
+      return t('From “{0}” to “{1}”', [from, to]);
+    case 'true':
+      return t('From “{0}” to “{1}”, if yes', [from, to]);
+    case 'false':
+      return t('From “{0}” to “{1}”, if no', [from, to]);
+    case 'failure':
+      return t('From “{0}” to “{1}”, if it does not work', [from, to]);
+    case 'unknown':
+      return t('From “{0}” to “{1}”, named “{2}”', [from, to, label ?? '']);
+  }
+}
+
+export function toFlowEdges(
   wf: Workflow,
   selectedEdgeId: string | null,
   connected: ReadonlySet<string> | null,
@@ -125,6 +142,7 @@ function toFlowEdges(
     if (name !== undefined) names.set(key(e), [...(names.get(key(e)) ?? []), name]);
   }
   const upper = new Map(wf.edges.map((e) => [key(e), e.id]));
+  const steps = new Map(wf.nodes.map((node) => [node.id, nameOf(node)]));
   return wf.edges.map((e: WorkflowEdge) => ({
     id: e.id,
     source: e.source,
@@ -133,6 +151,12 @@ function toFlowEdges(
       upper.get(key(e)) === e.id
         ? orList((names.get(key(e)) ?? []).map((name) => shown(name))) || undefined
         : undefined,
+    ariaLabel: edgeName(
+      steps.get(e.source) ?? e.source,
+      steps.get(e.target) ?? e.target,
+      e.label,
+    ),
+    domAttributes: { 'aria-roledescription': shown('connection') },
     selected: e.id === selectedEdgeId,
     // Highlight directly connected edges on node hover/focus. Only the
     // stroke width and glow change: selection, edge labels, node accents
@@ -203,9 +227,21 @@ function writeWorkflowViewport(workflowId: string, viewport: SavedViewport): voi
 
 export type WorkflowPanel = WorkflowLook | 'details';
 
-/** What the library of the canvas says to a screen reader, when not in English. */
-const canvasWords = (language: Language): Partial<AriaLabelConfig> =>
-  language === 'en'
+/** What the library of the canvas says to a screen reader. It speaks of nodes and
+ * edges, and only in English. */
+const canvasWords = (
+  language: Language,
+  readOnly: boolean,
+): Partial<AriaLabelConfig> => ({
+  'node.a11yDescription.keyboardDisabled': readOnly
+    ? shown('Press Enter to open this step.')
+    : shown(
+        'Press Enter to open this step. Then the arrow keys move it, and Delete removes it.',
+      ),
+  'edge.a11yDescription.default': readOnly
+    ? shown('Press Enter to pick this connection.')
+    : shown('Press Enter to pick this connection. Then Delete removes it.'),
+  ...(language === 'en'
     ? {}
     : {
         'controls.ariaLabel': shown('Control Panel'),
@@ -214,7 +250,8 @@ const canvasWords = (language: Language): Partial<AriaLabelConfig> =>
         'controls.fitView.ariaLabel': shown('Fit View'),
         'controls.interactive.ariaLabel': shown('Toggle Interactivity'),
         'handle.ariaLabel': shown('Handle'),
-      };
+      }),
+});
 
 export function WorkflowCanvas({
   workflow,
@@ -275,7 +312,7 @@ export function WorkflowCanvas({
   // workflow switch (remount); composed with selection and run-status styles.
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const { language } = useLanguage();
-  const ariaLabels = useMemo(() => canvasWords(language), [language]);
+  const ariaLabels = useMemo(() => canvasWords(language, readOnly), [language, readOnly]);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const highlightedNodeId = hoveredNodeId ?? focusedNodeId;
   const connectedEdgeIds = useMemo(() => {
@@ -379,7 +416,8 @@ export function WorkflowCanvas({
   }
   const issues: Record<string, 'error' | 'warning'> = {};
   // They describe the workflow being edited, not a run's or an older version.
-  for (const issue of readOnly ? [] : validation) {
+  const ownIssues = readOnly ? [] : validation;
+  for (const issue of ownIssues) {
     if (issue.nodeId !== undefined && issues[issue.nodeId] !== 'error') {
       issues[issue.nodeId] = issue.severity;
     }
@@ -455,7 +493,7 @@ export function WorkflowCanvas({
           position: moved ? def.position : (existing?.position ?? def.position),
           data: {
             direction: appliedDirection,
-            label: def.label ?? NODE_KIND_META[def.type].label,
+            label: def.label ?? stepMeta(def).label,
             kind: def.type,
             kindLabel: stepMeta(def).label,
             detail: nodeDetail(workflow, def),
@@ -680,7 +718,7 @@ export function WorkflowCanvas({
       ...def,
       id,
       position: { x: def.position.x + 40, y: def.position.y + 40 },
-      label: `${def.label ?? NODE_KIND_META[def.type].label} copy`,
+      label: `${def.label ?? stepMeta(def).label} copy`,
       config: JSON.parse(JSON.stringify(def.config)) as WorkflowNode['config'],
     };
     const updated: Workflow = { ...workflow, nodes: [...workflow.nodes, copy] };
@@ -803,7 +841,7 @@ export function WorkflowCanvas({
           workflow={workflow}
           readOnly={readOnly}
           statuses={overlay}
-          issues={validation}
+          issues={ownIssues}
           selectedId={selectedNodeId}
           onSelect={(id) => {
             selectNode(id);
@@ -994,8 +1032,13 @@ export function WorkflowCanvas({
             nodesDraggable={canMove}
             nodesConnectable={!readOnly}
             edgesReconnectable={!readOnly}
+            // The steps view deletes by itself, and connects what is left.
             deleteKeyCode={
-              readOnly || toolsOpen || picker || (compact && compact.panel !== 'map')
+              readOnly ||
+              asSteps ||
+              toolsOpen ||
+              picker ||
+              (compact && compact.panel !== 'map')
                 ? null
                 : ['Backspace', 'Delete']
             }

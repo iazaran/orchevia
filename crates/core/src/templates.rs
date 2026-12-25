@@ -2078,7 +2078,7 @@ fn web_page_brief() -> Template {
         "web-page-brief",
         "Summarize a Web Page",
         "research",
-        "Read a page with the Fetch web pages MCP server (no account needed), then get a brief with key points, decisions, breaking changes and action items. Good for release notes, RFCs and incident reports.",
+        "Read a page with the app Fetch web pages (no account needed), then get a brief with key points, decisions, breaking changes and action items. Good for release notes, RFCs and incident reports.",
         vec![
             input("url", "Page URL (e.g. https://example.com/changelog)", None),
             input(
@@ -2118,7 +2118,7 @@ fn aws_docs_answer() -> Template {
         "aws-docs-answer",
         "Answer from AWS Docs",
         "research",
-        "Search current AWS documentation with the AWS Knowledge MCP server (no AWS account needed) and get an answer that cites its sources.",
+        "Search current AWS documentation with the app AWS Knowledge (no AWS account needed) and get an answer that cites its sources.",
         vec![input(
             "question",
             "Your AWS question (e.g. How do I rotate an S3 access key?)",
@@ -2155,7 +2155,7 @@ fn slack_digest() -> Template {
         "slack-digest",
         "Slack Channel Digest",
         "integration",
-        "Read a channel with the Slack MCP server and turn it into decisions, open questions and action items with owners. Nothing is posted to Slack.",
+        "Read a channel with the app Slack and turn it into decisions, open questions and action items with owners. Nothing is posted to Slack.",
         vec![
             input("channel", "Channel ID or #name (e.g. #releases)", None),
             input("period", "How far back (e.g. 1d or 7d)", Some("1d")),

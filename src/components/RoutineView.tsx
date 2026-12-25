@@ -1,4 +1,4 @@
-import { stepLabel } from '../lib/run-report';
+import { stepName } from '../lib/run-report';
 import {
   countSentence,
   dayText,
@@ -95,7 +95,10 @@ function SampleView({
   workflow: Workflow;
 }): React.JSX.Element {
   const nameOf = (id: string): string =>
-    stepLabel(id, workflow.nodes.find((node) => node.id === id)?.label);
+    stepName(
+      id,
+      workflow.nodes.find((node) => node.id === id),
+    );
   const values = Object.entries(sample.inputs).filter(([, value]) => value !== '');
   const { text, actions } = sample.expected;
   return (
@@ -185,7 +188,7 @@ export function RoutineView({
         <ol className="routine-steps">
           {steps.map((node) => (
             <li key={node.id}>
-              <strong dir="auto">{stepLabel(node.id, node.label)}</strong>
+              <strong dir="auto">{stepName(node.id, node)}</strong>
               <small className="field-hint">{stepWords(node)}</small>
             </li>
           ))}

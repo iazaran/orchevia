@@ -213,7 +213,7 @@ prompt using your plan. If you delete a profile, remap its workflows to another 
 A role names a kind of work, never a tool for it: any step can use any profile,
 so a Maker can make an image as well as code. Templates and generated workflows
 give each step to the profile for its role; you can pick another one for each
-role when you use a template, and for each step on the canvas.
+role when you use a template, and for each step of a workflow.
 
 | Role (stored as)                           | Shown as                        | For                                                     |
 | ------------------------------------------ | ------------------------------- | ------------------------------------------------------- |
@@ -285,7 +285,7 @@ Optional effort maps to `--effort` for Claude and [Antigravity](https://antigrav
 and `model_reasoning_effort` for Codex. Custom adapters leave effort to the CLI. Selected skills are prefixed
 to the prompt as `/skill-name` (Claude) or `$skill-name` (Codex).
 **Check setup** sends one short prompt with the profile, in a temporary folder,
-at its effective permission level: CLI installed (and its version), signed in
+at its effective permission level: program installed (and its version), signed in
 and answering, reads a file in its working folder, and edits one without
 asking. A signed-out CLI, a usage limit, a timeout and refused tools each get
 their own message and fix. Under CLI settings a refused edit is a warning (steps

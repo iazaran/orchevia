@@ -5,6 +5,7 @@ import { errorMessage } from '../lib/errors';
 import { nestedBelow } from '../lib/nested';
 import { clockText, DAY_NAMES } from '../lib/schedule-text';
 import { ownTimeZone } from '../lib/time-zones';
+import { useSimple } from '../lib/ui-mode';
 import {
   validTimezone,
   weeklyKind,
@@ -324,6 +325,7 @@ function KindEditor({
   kind: ScheduleKind;
   onChange: (kind: ScheduleKind) => void;
 }): React.JSX.Element {
+  const simple = useSimple();
   // A cron that a person types can read as days of the week on the way.
   const [tab, setTab] = useState(
     weeklyTimes(kind) === undefined ? kind.kind : ('weekly' as const),
@@ -375,7 +377,10 @@ function KindEditor({
           { value: 'weekly', label: 'Some days' },
           { value: 'interval', label: 'Again and again' },
           { value: 'oneTime', label: 'Once' },
-          { value: 'cron', label: 'Cron' },
+          // A line for experts. A schedule that has one keeps it in sight.
+          ...(simple && tab !== 'cron'
+            ? []
+            : [{ value: 'cron' as const, label: 'Cron' }]),
         ]}
       />
       {kind.kind === 'oneTime' && (

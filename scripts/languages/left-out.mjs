@@ -294,7 +294,7 @@ const TO_A_PROGRAM = {
   'src/lib/claims-facts.ts': true,
   'src/lib/claims-read.ts': true,
   'src/lib/local-form.ts': true,
-  'src/lib/values.ts': ['MONTHS', 'MONTH_NAMES', 'CURRENCIES', 'FILLERS'],
+  'src/lib/values.ts': ['MONTHS', 'MONTH_NAMES', 'CURRENCIES', 'FILLERS', /^EUR$/],
   'crates/core/src/templates/business_samples.rs': [
     /^(?:Find|Read|Somebody|Summarize|When|Write|may|take) [^.]*$/,
   ],

@@ -83,7 +83,7 @@ it('names what a template needs and checks local tools against detection', () =>
     'Web search',
   ]);
   expect(templateNeeds(find('web-page-brief'), []).map((n) => n.label)).toEqual([
-    'MCP server',
+    'App for your AI',
   ]);
   expect(templateNeeds(find('create-draft-pr'), []).map((n) => n.label)).toContain(
     'Git repository',

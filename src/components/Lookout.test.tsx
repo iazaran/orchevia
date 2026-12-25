@@ -67,6 +67,8 @@ it('A1: shows new names in an empty folder without AI or account', async () => {
   expect(button('Show what is there')).toBeDisabled();
   await userEvent.type(field, `${FOLDER}{Enter}`);
   expect(await screen.findByText('This folder is empty.')).toBeVisible();
+  expect(screen.queryByText(/now knows these files/)).toBeNull();
+  expect(screen.getByText(/let Orchevia tell you when something comes/)).toBeVisible();
   // The button that was used is gone: the focus stays in the window.
   expect(screen.getByRole('heading', { name: 'Downloads' })).toHaveFocus();
 
@@ -155,6 +157,31 @@ it('starts from now, or stays paused, when the person says so', async () => {
   await lookAgain();
   expect(news()).toMatch(/^Nothing new since /);
   expect(await backend.listNotifications()).toEqual([]);
+});
+
+it('keeps the new files on the page when somebody wants to be told', async () => {
+  await openAt();
+  expect(screen.getByText(/Look again later/)).toBeVisible();
+  backend.lookouts.add('folder', FOLDER, 'plan.txt');
+  await lookAgain();
+  const said = news();
+  button('Tell me when something new comes').focus();
+  await userEvent.keyboard('{Enter}');
+  // The button becomes what it did, and the keyboard is on it.
+  const toggle = await screen.findByRole('switch', { name: /in Downloads$/ });
+  expect(toggle).toBeChecked();
+  await waitFor(() => expect(toggle).toHaveFocus());
+  expect(screen.queryByRole('button', { name: /^Tell me when/ })).toBeNull();
+  expect(names('New files')).toEqual(['plan.txt']);
+  expect(news()).toBe(said);
+});
+
+it('tells who watches an empty folder what happens next', async () => {
+  await openAt();
+  await userEvent.click(button('Tell me when something new comes'));
+  await screen.findByRole('switch', { name: /in Downloads$/ });
+  expect(news()).toBe('This folder is empty.');
+  expect(screen.getByText('Orchevia tells you when something comes.')).toBeVisible();
 });
 
 it('makes one automation, also after a double click', async () => {

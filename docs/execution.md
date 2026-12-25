@@ -268,7 +268,8 @@ Open **Raw** for the original text, **Open full report** for the expanded view
 or **Save as .md…** for a Markdown copy. Check links and receipts before treating
 an external action as confirmed. A successful process exit alone cannot prove it.
 
-**Timing** links to the numbered step cards. Numbers,
+**Timing** links to the numbered step cards. A step has the same number as under
+**Steps** in the workflow, and a second visit keeps it. Numbers,
 card edges and timing bars use the node colors from the workflow snapshot.
 For example, an AI step stays pink and a Command stays blue through retries.
 Read the status label for the outcome. The **LIVE** badge marks a running
@@ -321,8 +322,9 @@ that exits without reading it does not delay the node. Children receive the sear
 ### Approve the exact words
 
 With **Show exactly what will be sent** on, an approval prepares what the steps after it are
-about to do, before it asks. It is on for new approvals in front of a step that sends, posts or
-saves. You read, on the run page, in the Inbox and on a paired phone:
+about to do, before it asks. It comes on by itself when a step after the approval sends, posts or
+saves something, also when you set that up later. If you switch it off, it stays off. You read,
+on the run page, in the Inbox and on a paired phone:
 
 - each comment, message, request, app call and file, with where it goes and as whom, and the
   finished text;
@@ -537,7 +539,7 @@ that view; Show read history makes it accessible again. Open run retrieves that
 specific run directly, including runs beyond the recent list, and opens it in
 Runs with its details selected; the selection survives list refreshes. A
 successful navigation marks the item read; errors remain visible and leave it
-unread. Show on canvas in Runs opens the same run's saved graph and results as
+unread. Show on the map in Runs opens the same run's saved graph and results as
 a read-only overlay instead. Run graphs are read-only snapshots and refresh
 their outputs while displayed.
 Use Edit saved workflow to return to the editable definition. Historical runs
@@ -853,7 +855,7 @@ A simulated Command step still records the command it would have run (shown as
 
 Normal structural validation, required inputs, failure routing, retry policies,
 joins and loop limits apply. Supplied fixtures and execution mode persist through
-approval/restart continuation. Test runs are labeled **DRY RUN** and remain
+approval/restart continuation. Test runs are labeled **REHEARSAL** and remain
 inspectable, but cannot supply actual spend, actionable findings or verified
 playbook commands. Fixtures verify the supplied scenario, not real tool behavior.
 The browser follows these routing scenarios but does not prove native concurrency.
@@ -1026,8 +1028,8 @@ Labels tell executions apart: **Attempt 2 of 3**, **Visit 2** (a loop pass),
 check**. The run header shows how many steps finished, failed, were skipped or are
 still to run, and which steps are running now ("in parallel" when more than one).
 
-Commands, stdout, stderr, agent activity and CLI usage sit under one **Details and
-log** disclosure per step, open by default for a failed or cancelled step. An agent's
+Commands, their output, what the program reported, what the AI did and what it used sit
+under one closed part **Details and log** per step, open by default for a failed or cancelled step. An agent's
 final answer, an integration's result and a short command output stay in view.
 Errors, refused tools, findings and feedback are never hidden. Runs from before
 v0.2.0 have no digest; their agent steps keep the earlier layout.

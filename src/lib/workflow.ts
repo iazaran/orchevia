@@ -200,11 +200,23 @@ export function inputFiles(value: string): string[] {
 export const listOfFiles = (files: readonly string[]): string =>
   files.length === 0 ? '' : JSON.stringify(files);
 
-/** The clean value of an input that names one file, a folder or several files. */
-export const cleanPaths = (kind: InputPathKind, value: string): string =>
-  kind === 'files'
-    ? listOfFiles([...new Set(inputFiles(value).map(normalizePathInput))])
-    : normalizePathInput(value);
+/** The clean value of an input that names one file, a folder or several files.
+ * A list comes from the system picker or is clean already, so its names stay as
+ * they are: one may really end in a space. `picked` are names that stay in lines
+ * that a person wrote, too. */
+export const cleanPaths = (
+  kind: InputPathKind,
+  value: string,
+  picked: readonly string[] = [],
+): string => {
+  if (kind !== 'files') return normalizePathInput(value);
+  const files = inputFiles(value);
+  if (listedFiles(value) !== null) return listOfFiles(files);
+  const clean = files.map((path) =>
+    picked.includes(path) ? path : normalizePathInput(path),
+  );
+  return listOfFiles([...new Set(clean.filter((path) => path !== ''))]);
+};
 
 /** An answer of the start form as people read it: a list shows its names. */
 export const inputInWords = (value: string): string =>
@@ -284,6 +296,7 @@ export function cleanPathInputs(
 export function resolveRunInputs(
   declared: WorkflowInput[],
   inputs: Record<string, string> = {},
+  dryRun = false,
 ): Record<string, string> {
   const defaults = Object.fromEntries(
     declared.flatMap((field) =>
@@ -295,6 +308,11 @@ export function resolveRunInputs(
     const value = Object.hasOwn(values, input.name) ? (values[input.name] ?? '') : '';
     if (input.required && !value.trim())
       throw new Error(`Workflow input '${input.name}' is required.`);
+    const count = inputPathKind(input) === 'files' ? inputFiles(value).length : 0;
+    if (!dryRun && count > MAX_INPUT_FILES)
+      throw new Error(
+        `Workflow input '${input.name}' names ${String(count)} files, and ${String(MAX_INPUT_FILES)} is the most. Use an input that asks for a folder instead.`,
+      );
     const problem = inputChoiceProblem(input, value);
     if (problem !== null) throw new Error(problem);
     const named = (input.options ?? []).find((option) => option.trim() === value.trim());
@@ -1057,6 +1075,9 @@ export function createEmptyWorkflow(name: string): Workflow {
   };
 }
 
+/** The workflow that Orchevia itself puts on a new computer (`sample_workflow`). */
+export const SAMPLE_ID = 'wf-sample';
+
 /** The sample vertical-slice workflow: Start → Inspect Environment → Run Command → End. */
 export function createSampleWorkflow(): Workflow {
   const ids = {
@@ -1067,7 +1088,7 @@ export function createSampleWorkflow(): Workflow {
   };
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    id: newId('wf'),
+    id: SAMPLE_ID,
     name: 'Sample: Environment Check',
     nodes: [
       {
@@ -1427,6 +1448,18 @@ export function scriptPathFromPicked(picked: string, workingFolder?: string): st
   return picked;
 }
 
+/**
+ * A picked file or folder for `git add`, which reads `*`, `[` or a `:` in front
+ * as a pattern: such a name is marked, so that Git takes this file and no other.
+ */
+export function gitPathFromPicked(picked: string, workingFolder?: string): string {
+  const path = scriptPathFromPicked(picked, workingFolder);
+  // In a Windows path a backslash is no sign of a pattern.
+  const isWindows = /^([A-Za-z]:[\\/]|\\\\)/.test(picked);
+  const isPattern = path.startsWith(':') || (isWindows ? /[*?[]/ : /[*?[\\]/).test(path);
+  return isPattern ? `:(literal)${path}` : path;
+}
+
 /** A Windows batch file, by its name (mirrors Rust `is_batch_file`). */
 function isBatchFile(path: string): boolean {
   return /\.(cmd|bat)$/i.test(path.trim());
@@ -1601,7 +1634,13 @@ export function findLoopEdges(wf: Workflow): Set<string> {
   return loops;
 }
 
-/** Node ids reachable from `from` along edges, including `from`. */
+/** The steps as a person sees them and as the plan numbers them: the start and
+ * the end do nothing themselves. */
+export const realSteps = ({ nodes }: Pick<Workflow, 'nodes'>): WorkflowNode[] =>
+  nodes.filter(({ type }) => type !== 'start' && type !== 'end');
+export const stepCount = (workflow: Pick<Workflow, 'nodes'>): number =>
+  realSteps(workflow).length;
+
 /** This step and every step behind it. */
 export function reachableFrom(wf: Workflow, from: string): Set<string> {
   const seen = new Set<string>();
@@ -2252,7 +2291,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
           if (!scriptPathIsRooted(script) && needsDir(node))
             error(
               'command-script-dir-required',
-              'A relative script path needs a working folder: set one on the step or set a workflow default (select the canvas background to edit Workflow settings).',
+              'A relative script path needs a working folder: set one on the step, or one for the whole workflow in its settings.',
               at,
             );
         }

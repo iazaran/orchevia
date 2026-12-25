@@ -94,6 +94,27 @@ test('texts that travel as values are found, code is not', () => {
   ]);
 });
 
+test('texts of a list, inside a text and before a command are found', () => {
+  assert.deepEqual(
+    texts(
+      collectTs,
+      page("<b>{([['a-b', 'Nothing is sent']] as const).map(([, one]) => one)}</b>"),
+      'A.tsx',
+    ),
+    ['Nothing is sent'],
+  );
+  const code = `
+    const held = (why) => \`Held back. \${why ?? 'It waits for its turn.'}\`;
+    const setup = { before: 'Run this in a terminal.', after: 'first line' };
+    const look = { className: \`btn \${on ? 'btn-one is-open' : ''}\` };
+  `;
+  assert.deepEqual(texts(collectTs, code, 'a.ts'), [
+    'Held back. {0}',
+    'It waits for its turn.',
+    'Run this in a terminal.',
+  ]);
+});
+
 test('texts of the core are found with whole words', () => {
   const code = `
     fn stop(count: usize, name: &str) -> String {

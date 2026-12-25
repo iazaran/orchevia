@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfirmHost } from './ConfirmDialog';
 import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
 import {
@@ -7,6 +8,7 @@ import {
   PERSONAL_SETTING,
   serializePersonalProfile,
 } from '../lib/personal';
+import { taskOf } from '../lib/repeated-work';
 import { builtinTemplates } from '../lib/templates';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { localDayStart } from '../lib/dashboard';
@@ -224,6 +226,33 @@ it('starts a task once, also when Home was left in the meantime', async () => {
   await waitFor(() => expect(now()).toBeEnabled());
   expect(await backend.listRuns()).toHaveLength(1);
   expect(box()).toHaveValue('Answer the next guest');
+});
+
+it('starts a task with its own files, also when the next one is in the box', async () => {
+  localStorage.clear();
+  seed();
+  const backend = __setMockBackendForTests();
+  for (const name of ['One', 'Two'])
+    await backend.saveAgentProfile({ ...createDefaultProfile('claude'), name });
+  await useAppStore.getState().refreshProfiles();
+  useAppStore.setState({ homeTask: 'Add up A', homeFiles: ['/home/me/a.pdf'] });
+  render(<HomeView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Do it now' }));
+  const chooser = await screen.findByRole('dialog', {
+    name: 'Which AI should do your tasks?',
+  });
+  const next = { homeTask: 'Translate B', homeFiles: ['/home/me/b.pdf'] };
+  act(() => useAppStore.setState(next));
+  fireEvent.click(within(chooser).getByRole('button', { name: /^Two/ }));
+  await waitFor(async () => expect(await backend.listRuns()).toHaveLength(1));
+  const [run] = await backend.listRuns();
+  const workflow = await backend.getRunWorkflow(run?.id ?? '');
+  if (workflow === null) throw new Error('The run keeps its workflow.');
+  expect(taskOf(workflow)).toMatchObject({
+    prompt: 'Add up A',
+    files: ['/home/me/a.pdf'],
+  });
+  expect(useAppStore.getState()).toMatchObject(next);
 });
 
 it('shows what is already there for a goal before an AI drafts something new', () => {
@@ -698,7 +727,9 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
       ideas: ['Build a 5-day Rome itinerary'],
     }),
   );
-  useAppStore.setState({ wizardOpen: false });
+  // A task that is still in the box has nothing to do with a suggestion.
+  const box = { homeTask: 'Add up these invoices', homeFiles: ['/home/me/invoices.pdf'] };
+  useAppStore.setState({ wizardOpen: false, ...box });
   render(<HomeView />);
   const card = await screen.findByRole('region', {
     name: 'For you · Travel agent or tour leader',
@@ -710,7 +741,12 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
     kind: 'generate',
     goal: 'Build a 5-day Rome itinerary',
   });
-  expect(useAppStore.getState().view).toBe('workflows');
+  expect(useAppStore.getState()).toMatchObject({ view: 'workflows', ...box });
+  fireEvent.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  expect(useAppStore.getState()).toMatchObject({ homeTask: '', homeFiles: [] });
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
+    goal: expect.stringContaining('invoices.pdf') as string,
+  });
 });
 
 it('offers editable goals for any work and opens a saved workflow without running it', () => {
@@ -737,6 +773,37 @@ it('offers editable goals for any work and opens a saved workflow without runnin
   );
   expect(useAppStore.getState().pendingIntent).toBeNull();
   expect(useAppStore.getState().view).toBe('workflows');
+});
+
+it('asks before an example takes the place of a text of your own', async () => {
+  seed();
+  render(
+    <>
+      <HomeView />
+      <ConfirmHost />
+    </>,
+  );
+  const goal = screen.getByLabelText('Describe what you want done');
+  const press = (index: number): void => {
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Example goals' })).getAllByRole('button')[
+        index
+      ]!,
+    );
+  };
+  // From one example to the next nothing gets lost.
+  press(0);
+  press(1);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  fireEvent.change(goal, { target: { value: 'Answer the letter of Ana' } });
+  press(0);
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep it' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(goal).toHaveValue('Answer the letter of Ana');
+  press(0);
+  fireEvent.click(await screen.findByRole('button', { name: 'Replace it' }));
+  await waitFor(() => expect(goal).not.toHaveValue('Answer the letter of Ana'));
+  expect(goal).not.toHaveValue('');
 });
 
 it('opens the full workflow library from its count', () => {
@@ -818,4 +885,29 @@ it('names a run of a workflow file by the workflow in the file', () => {
   render(<HomeView />);
   expect(screen.getAllByText(/Team check/).length).toBeGreaterThan(0);
   expect(screen.queryByText(/file-1/)).toBeNull();
+});
+
+it('knows the work as soon as the first task closes, and still offers the setup', async () => {
+  seed();
+  const backend = getBackend();
+  useAppStore.setState({ runs: [], firstResultOpen: true, wizardOpen: false });
+  render(<HomeView />);
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    serializePersonalProfile({ ...EMPTY_PROFILE, roles: ['sales'] }),
+  );
+  await backend.setSetting('onboarding.completed', 'later');
+  act(() => useAppStore.setState({ firstResultOpen: false }));
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'Make Orchevia yours' })).toBeNull(),
+  );
+  const setup = screen.getByRole('region', { name: /Get set up/ });
+  expect(
+    await within(setup).findByText(
+      'Optional: choose permissions, notifications and apps.',
+    ),
+  ).toBeVisible();
+  expect(
+    within(setup).getByRole('button', { name: 'Answer setup questions' }),
+  ).toBeVisible();
 });

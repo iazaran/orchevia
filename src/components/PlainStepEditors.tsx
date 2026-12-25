@@ -25,7 +25,7 @@ import { SEND_VALUES } from '../lib/invoice-step';
 import { fixedHost } from '../lib/keys';
 import { messageTarget, siteOf } from '../lib/plain-steps';
 import { newRequest, signInOf } from '../lib/services';
-import { onTry, rememberTry, sampleValues, stepValues } from '../lib/step-values';
+import { onTry, rememberTry, sampleValues, valuesBefore } from '../lib/step-values';
 import {
   noTry,
   webRequestProblems,
@@ -44,6 +44,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { DurationField } from './DurationField';
 import { FactCheckEditor } from './FactCheckEditor';
 import { InsertValue } from './InsertValue';
+import { ValueText } from './ValueText';
 import { ReplyDraftFields } from './ReplyDraft';
 import { SendTo } from './SendTo';
 import { DRAFT_ACCOUNT, DRAFT_MAIL } from '../lib/outlook';
@@ -484,6 +485,7 @@ function RequestEditor({
           workflow={workflow}
           nodeId={node.id}
           label="Use a result or input as the address…"
+          text={request.url}
           onPick={(value) => patch({ url: request.url + value })}
         />
       </div>
@@ -552,6 +554,7 @@ function RequestEditor({
               <InsertValue
                 workflow={workflow}
                 nodeId={node.id}
+                text={body.text}
                 onPick={(value) => patch({ body: { ...body, text: body.text + value } })}
               />
               {body.type === 'json' && (
@@ -956,7 +959,7 @@ function ChangesEditor({
   const setOp = (index: number, op: DataOp): void => {
     set({ changes: change.changes.map((old, i) => (i === index ? op : old)) });
   };
-  const values = stepValues(workflow, node.id);
+  const values = valuesBefore(workflow, node.id, change.source);
   const picked = values.some(({ value }) => value === change.source.trim());
   const [typing, setTyping] = useState(false);
   const own = typing || (!picked && change.source.trim() !== '');
@@ -1618,16 +1621,18 @@ export function MessageStepEditor({
         <label className="field-label" htmlFor={`${id}-text`}>
           {draft === undefined ? 'Message' : 'Reply'}
         </label>
-        <textarea
+        <ValueText
+          workflow={workflow}
+          nodeId={node.id}
           id={`${id}-text`}
-          className="textarea prose"
           rows={6}
           value={text}
-          onChange={(e) => set('message', e.target.value)}
+          onChange={(message) => set('message', message)}
         />
         <InsertValue
           workflow={workflow}
           nodeId={node.id}
+          text={text}
           onPick={(value) =>
             set(
               'message',
