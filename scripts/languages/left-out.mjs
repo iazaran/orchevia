@@ -237,7 +237,8 @@ const TO_A_PROGRAM = {
   'crates/core/src/login_start.rs': ['desktop_entry'],
   'crates/core/src/watch.rs': ['found'],
   'crates/core/src/web_export/columns.rs': [
-    'DATE_WORDS',
+    'MONTH_WORDS',
+    'DAY_WORDS',
     'NAMING',
     'is_between',
     'ENDING',

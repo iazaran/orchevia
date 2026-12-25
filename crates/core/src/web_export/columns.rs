@@ -446,9 +446,9 @@ pub(super) fn heading(list: &RawList) -> String {
     tidy(&list.name).chars().take(MAX_LABEL).collect()
 }
 
-/// What a date in a heading can be made of, next to its numbers. In English,
-/// German, French, Spanish, Dutch, Italian and Portuguese.
-const DATE_WORDS: &str = "january february march april may june july august september october
+/// The months in a heading, also shortened. In English, German, French, Spanish,
+/// Dutch, Italian and Portuguese.
+const MONTH_WORDS: &str = "january february march april may june july august september october
 november december jan feb mar apr jun jul aug sep sept oct nov dec
 januar jänner februar märz mai juni juli oktober dezember mär okt dez
 janvier février mars avril juin juillet août septembre octobre novembre décembre janv févr avr
@@ -457,8 +457,11 @@ enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre d
 ago dic
 januari februari maart mei augustus mrt
 gennaio febbraio aprile maggio giugno luglio settembre ottobre dicembre giu lug ott
-janeiro fevereiro março maio junho julho setembro outubro novembro dezembro
-monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun
+janeiro fevereiro março maio junho julho setembro outubro novembro dezembro";
+
+/// The days of the week, in the same languages.
+const DAY_WORDS: &str =
+    "monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun
 montag dienstag mittwoch donnerstag freitag samstag sonntag
 lundi mardi mercredi jeudi vendredi samedi dimanche
 lunes martes miércoles jueves viernes sábado domingo
@@ -474,8 +477,7 @@ fn is_count(word: &str) -> bool {
 }
 
 fn is_date_word(word: &str) -> bool {
-    let word = word.to_lowercase();
-    DATE_WORDS.split_whitespace().any(|one| one == word)
+    is_one_of(MONTH_WORDS, word) || is_one_of(DAY_WORDS, word)
 }
 
 /// A number directly after one of these says which one it is: `Account 123`. Only
@@ -575,30 +577,34 @@ fn paged(heading: &str) -> String {
 }
 
 /// Whether a website hides digits in this heading: `•••• 1234`, `* * * * 1234`,
-/// `•1234`, `1234****5678`, `22XX`, `xx 1234`, `1234…` and `... 1234`.
+/// `•1234`, `1234****5678`, `VISAxx1234`, `x 1234`, `1234…`, `... 1234` and `••••`.
 fn hides_digits(heading: &str) -> bool {
     let chars: Vec<char> = heading.chars().collect();
     let is_digit = |c: Option<&char>| c.is_some_and(char::is_ascii_digit);
     let is_letter = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic());
-    let hides = |at: usize| {
+    (0..chars.len()).any(|at| {
         let (times, len) = repeated(&chars[at..]);
         let before = at.checked_sub(1).and_then(|at| chars.get(at));
         let after = &chars[at + len..];
+        let number = after.iter().skip_while(|c| c.is_whitespace());
+        let digits = number.take_while(|c| c.is_ascii_digit()).count();
         match chars[at] {
+            // `Orders · 12` has a sign between two words.
             sign if MASKS.contains(sign) => {
-                // `Orders · 12` has a sign between two words.
-                let number = after.iter().skip_while(|c| c.is_whitespace());
-                let is_long = number.take_while(|c| c.is_ascii_digit()).count() > 3;
-                times > 1 || is_long || is_digit(before) || is_digit(after.first())
+                times > 1 || digits > 3 || is_digit(before) || is_digit(after.first())
             }
             '…' => true,
             '.' | '#' | '_' | '×' => times > 1,
-            '-' => times > 2,
-            'x' | 'X' => times > 1 && !is_letter(before) && !is_letter(after.first()),
-            _ => false,
+            'x' | 'X' => {
+                // `Maxx` and `XXL` hide nothing.
+                let is_word = is_letter(before) || is_letter(after.first());
+                let is_beside = digits > 0 || is_digit(before);
+                let is_alone = !is_letter(before) && digits > 3;
+                times > 2 || is_alone || (times > 1 && (is_beside || !is_word))
+            }
+            sign => times > 2 && !sign.is_alphanumeric() && !sign.is_whitespace(),
         }
-    };
-    chars.iter().any(char::is_ascii_digit) && (0..chars.len()).any(hides)
+    })
 }
 
 /// What stays of a heading that hides digits. Any number in it can say whose list
@@ -624,9 +630,10 @@ fn beside_hidden(heading: &str, exact: bool) -> &str {
         return left;
     };
     let words: Vec<&str> = left[at + len..].split_whitespace().collect();
-    let is_number = |text: &str| text.chars().all(|c| c.is_ascii_digit() || ",.".contains(c));
+    let is_digits = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+    let is_number = |text: &str| text.split([',', '.']).all(is_digits);
     let changes = match words[..] {
-        [month, year] if is_date_word(month) => {
+        [month, year] if is_one_of(MONTH_WORDS, month) => {
             matches!(year.parse::<u32>(), Ok(1900..=2199))
         }
         [count, what] => is_number(count) && is_one_of(COUNTED, what),
@@ -1269,6 +1276,8 @@ mod tests {
                 "Account Personal •••• 1234 (7)",
             ),
             ("Orders · 12", "Orders · 7"),
+            ("Size XXL (12)", "Size XXL (7)"),
+            ("Exxon orders 12", "Exxon orders 7"),
             // Beside hidden digits, only a clear end can change.
             ("Card •••• 1234: 12 entries", "Card •••• 1234: 7 entries"),
             ("•••• 1234 – 11–20 of 23", "•••• 1234 – 21–24 of 24"),
@@ -1394,6 +1403,24 @@ mod tests {
             ("Transactions **** (1234)", "Transactions **** (5678)"),
             ("Transactions **** (123)", "Transactions **** (456)"),
             ("Transactions … 1234", "Transactions … 5678"),
+            ("Transactions ••••", "Transactions 5678"),
+            ("Transactions xxxx", "Transactions 5678"),
+            ("Transactions …", "Transactions 5678"),
+            ("Card: ...1234 Total", "Card: ...5678 Total"),
+            ("Giro x 1234", "Giro x 5678"),
+            ("Giro ????1234", "Giro ????5678"),
+            (
+                "Transfers 1234 to VISAxxxx5678",
+                "Transfers 4321 to VISAxxxx5678",
+            ),
+            (
+                "Transfers 1234 to VISAxx 5678",
+                "Transfers 4321 to VISAxx 5678",
+            ),
+            (
+                "Shifts •••• 1234 – Monday 2026",
+                "Shifts •••• 1234 – Tuesday 2026",
+            ),
             ("Transactions XX 1234", "Transactions XX 5678"),
             ("Transactions XX (123)", "Transactions XX (456)"),
             ("Family Giro • 1234", "Family Giro • 5678"),
