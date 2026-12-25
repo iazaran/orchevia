@@ -84,6 +84,10 @@ const isText = (value: unknown): boolean =>
   value === undefined || typeof value === 'string';
 
 /** Whether stored metadata has the shape that the core reads back. */
+/** What a step notes about the workflows that it started, when it is that. */
+export const asProgress = (value: unknown): NestedProgress | null =>
+  isProgress(value) ? value : null;
+
 function isProgress(value: unknown): value is NestedProgress {
   if (!isRecord(value) || typeof value.workflowName !== 'string') return false;
   const { items, results } = value;
@@ -110,7 +114,7 @@ export function nestedProgress(row: StoredNodeResult | undefined): NestedProgres
   if (!row?.structuredJson?.includes('"nested"')) return null;
   try {
     const value: unknown = JSON.parse(row.structuredJson);
-    return isRecord(value) && isProgress(value.nested) ? value.nested : null;
+    return isRecord(value) ? asProgress(value.nested) : null;
   } catch {
     return null;
   }

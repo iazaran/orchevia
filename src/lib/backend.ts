@@ -48,6 +48,7 @@ import {
   endsEarly,
   nestedBelow,
   changedBelow,
+  asProgress,
   nestedProgress,
   nestedSaveProblem,
   nestedSteps,
@@ -9938,6 +9939,7 @@ class MockBackend implements Backend {
     run: (id) => this.runs.find((run) => run.id === id),
     workflow: (runId) => this.runWorkflows.get(runId),
     rows: (runId) => this.results.get(runId) ?? [],
+    below: (run) => this.nestedDefinitions.get(this.firstRun(run).id) ?? [],
     profile: (id) => this.effective(id),
     vars: (workflow, run, rows) => mockVariables(workflow, run, rows, run.inputs ?? {}),
     reason: (workflow, run, node, rows) => this.shownIn(workflow, run, node, rows),
@@ -9956,16 +9958,18 @@ class MockBackend implements Backend {
       return isKnown ? null : 'changed';
     },
     isAfterOthers: (workflow, run, node, rows, answers, found) => {
-      const kept = found.result.structured?.recordsKept;
-      if (!isRecord(kept)) return false;
+      const about = found.result.structured?.recordsKept;
+      // A step that failed then may find its table right now.
+      const failed = found.result.status === 'failed' && keepsRecords(node);
+      if (!isRecord(about) && !failed) return false;
+      const kept = isRecord(about) ? about : {};
       const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
       const here = this.mockFilePlace(workflow, run, node, vars);
       const places = [here, ...(typeof kept.place === 'string' ? [kept.place] : [])];
-      const inside = this.isWrittenInside(run, here);
-      const has = (id: string, told: Record<string, unknown>): boolean =>
-        isRecord(told.nested)
-          ? inside
-          : this.hasWritten(workflow, run, rows, places, id, told);
+      // A list of workflows can fail after the first of them wrote there.
+      const has = (id: string, status: string, told: Record<string, unknown>): boolean =>
+        (status === 'succeeded' || isRecord(told.nested)) &&
+        this.hasWritten(workflow, run, rows, places, id, told);
       // The questions of a file belong to another computer.
       const portable = run.execution?.trial?.portable === true;
       const name = (id: string, asked: unknown): string => {
@@ -9973,17 +9977,19 @@ class MockBackend implements Backend {
         return typeof asked === 'string' ? asked : '';
       };
       const now = rows
-        .filter((row) => row.status === 'succeeded')
-        .filter((row) => has(row.nodeId, resultMetadata(row)))
+        .filter((row) => has(row.nodeId, row.status, resultMetadata(row)))
         .map((row) => name(row.nodeId, resultMetadata(row).asked));
       const before = answers
         .slice(0, answers.indexOf(found))
-        .filter((one) => one.result.status === 'succeeded')
         .filter((one) => {
+          const { status } = one.result;
           const told = one.result.structured ?? {};
           const nothing = isRecord(told.recordsKept) && told.recordsKept.added === 0;
-          const isNow = !nothing && now.includes(name(one.nodeId, one.asked));
-          return has(one.nodeId, told) || isNow;
+          const isNow =
+            status === 'succeeded' &&
+            !nothing &&
+            now.includes(name(one.nodeId, one.asked));
+          return has(one.nodeId, status, told) || isNow;
         })
         .map((one) => name(one.nodeId, one.asked));
       return JSON.stringify(before) !== JSON.stringify(now);
@@ -10509,24 +10515,30 @@ class MockBackend implements Backend {
     place: string,
     rows: StoredNodeResult[],
   ): boolean {
-    const isBefore = rows.some(
-      (row) =>
-        row.status === 'succeeded' &&
-        this.hasWritten(workflow, run, rows, [place], row.nodeId, resultMetadata(row)),
+    const isBefore = rows.some((row) => {
+      const told = resultMetadata(row);
+      const isDone = row.status === 'succeeded' || isRecord(told.nested);
+      return isDone && this.hasWritten(workflow, run, rows, [place], row.nodeId, told);
+    });
+    const then = run.execution?.trial?.exampleId;
+    const answers = this.trials.examples.find(({ id }) => id === then)?.answers ?? [];
+    return (
+      isBefore ||
+      answers.some(({ result }) => this.isWrittenInside(result.structured?.nested, place))
     );
-    return isBefore || this.isWrittenInside(run, place);
   }
 
-  /** Whether the step with this result put rows into the table (`Shared::has`). The first
-   * of `places` is the one of now. */
+  /** Whether the step with this result put rows into the table, or can have done so
+   * (`Shared::has`). The first of `places` is the one of now. */
   private hasWritten(
     workflow: Workflow,
     run: StoredRun,
     rows: StoredNodeResult[],
     places: string[],
     id: string,
-    { recordsKept: kept, file }: Record<string, unknown>,
+    { recordsKept: kept, file, nested }: Record<string, unknown>,
   ): boolean {
+    if (isRecord(nested)) return this.isWrittenInside(nested, places[0] ?? '');
     const about = isRecord(kept) ? kept : {};
     if (about.added === 0) return false;
     const known = [about.place, isRecord(file) ? file.wrote : undefined].find(
@@ -10535,6 +10547,11 @@ class MockBackend implements Backend {
     if (known !== undefined) return places.includes(known);
     const node = workflow.nodes.find((one) => one.id === id);
     if (node === undefined) return isRecord(kept);
+    // Its workflow is another one now, and a test does not start it.
+    if (node.type === 'workflow')
+      return (this.nestedDefinitions.get(this.firstRun(run).id) ?? [])
+        .flatMap(({ nodes }) => nodes)
+        .some(({ config }) => config.file !== undefined && writesFile(config.file));
     const work = node.type === 'file' ? node.config.file : undefined;
     const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
     return (
@@ -10544,18 +10561,27 @@ class MockBackend implements Backend {
     );
   }
 
-  /** Whether a workflow that the run of the example started wrote there too. */
-  private isWrittenInside(run: StoredRun, place: string): boolean {
-    const trial = run.execution?.trial;
-    const example = this.trials.examples.find(({ id }) => id === trial?.exampleId);
-    const then = example?.runId;
-    const isInside = (id: string | undefined): boolean => {
-      const above = this.runs.find((one) => one.id === id)?.execution?.nested;
-      const parent = above?.parentRunId;
-      return parent !== undefined && (parent === then || isInside(parent));
-    };
-    return this.outside.some(
-      (one) => one.kind === 'file' && one.target === place && isInside(one.runId),
+  /** The same for the workflows that a step started. A run that is gone took with it what
+   * it did, so it can have written there too. */
+  private isWrittenInside(nested: unknown, place: string): boolean {
+    if (nested === undefined) return false;
+    const progress = asProgress(nested);
+    if (progress === null) return true;
+    const runOf = (id: string | undefined): StoredRun | undefined =>
+      this.runs.find((one) => one.id === id);
+    const isOf = (id: string | undefined, run: string): boolean =>
+      id !== undefined &&
+      (id === run || isOf(runOf(id)?.execution?.nested?.parentRunId, run));
+    // What was taken over from an earlier run was in the table before this one.
+    return progress.results.some(
+      ({ runId, reused }) =>
+        runId !== undefined &&
+        reused !== true &&
+        (runOf(runId) === undefined ||
+          this.outside.some(
+            (one) =>
+              one.kind === 'file' && one.target === place && isOf(one.runId, runId),
+          )),
     );
   }
 

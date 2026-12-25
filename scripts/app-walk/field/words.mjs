@@ -80,6 +80,7 @@ export const TEACH = {
 export const FORM = {
   run: 'Run',
   start: 'Start run',
+  writePaths: 'Write the paths',
   checking: 'Checking what it needs',
 };
 

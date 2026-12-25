@@ -411,6 +411,9 @@ pub(super) fn answer(
     if acts {
         // It did not work then, so the steps after it took the other way.
         if let Some(failed) = found.filter(|one| one.result.status == "failed") {
+            if let Some(why) = recording::is_after_others(db, task, &answers, failed) {
+                return Some(rehearse::untested(db, task, why));
+            }
             return Some(stored(db, task, failed, None, &[]));
         }
         // The answer of then goes with the same words only. A step that just

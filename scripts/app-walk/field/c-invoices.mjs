@@ -41,7 +41,7 @@ export async function invoiceCases({ me, go, test, prepare, files, folder, ais }
       [ASKS.from]: 'billing@example.test',
       [ASKS.subject]: 'Invoice',
       [ASKS.mail]: 'Hello, here is our invoice.',
-      [ASKS.files]: JSON.stringify([join(mail, name)]),
+      [ASKS.files]: join(mail, name),
     });
     const now = await go.over();
     assert.equal(now.state, 'succeeded');

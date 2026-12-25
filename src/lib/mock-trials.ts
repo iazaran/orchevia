@@ -89,6 +89,8 @@ export interface TrialHost {
   run(id: string): StoredRun | undefined;
   workflow(runId: string): Workflow | undefined;
   rows(runId: string): StoredNodeResult[];
+  /** The workflows that its steps start, as they were then. */
+  below(run: StoredRun): Workflow[];
   /** An AI with the settings that a run would use. */
   profile(id: string): AgentProfile | undefined;
   vars(workflow: Workflow, run: StoredRun, rows: StoredNodeResult[]): Vars;
@@ -449,6 +451,14 @@ export class MockTrials {
     const told = checksOn(node).filter((check) => !isTested(check));
     const language =
       node.type === 'agent' ? answerLanguageOf(workflow.defaults, node) : undefined;
+    // A change anywhere below can change what comes out.
+    const below = node.type === 'workflow' ? [...this.host.below(run)] : [];
+    below.sort((one, other) => (one.id < other.id ? -1 : 1));
+    const ais = new Set(
+      below.flatMap(({ nodes }) =>
+        nodes.flatMap((one) => one.config.agentProfileId ?? []),
+      ),
+    );
     return named(
       JSON.stringify([
         node.type,
@@ -461,6 +471,12 @@ export class MockTrials {
           : []),
         ...(told.length > 0 ? [checksSection(told)] : []),
         ...(language === undefined ? [] : [{ language }]),
+        ...(below.length > 0
+          ? [
+              below.map(({ id, nodes, edges }) => [id, nodes, edges]),
+              [...ais].sort().map((id) => this.markNow(id) ?? null),
+            ]
+          : []),
       ]),
     );
   }
@@ -574,7 +590,10 @@ export class MockTrials {
     )[visit];
     if (why !== null && why !== 'depends' && why !== 'program') {
       // It did not work then, so the steps after it took the other way.
-      if (found?.result.status === 'failed') return this.stored(found, asked);
+      if (found?.result.status === 'failed')
+        return this.host.isAfterOthers(workflow, run, node, rows, answers, found)
+          ? untested(node, UNKNOWN_TABLE.shared)
+          : this.stored(found, asked);
       // A step that just confirms what it did says the same as last time, about
       // the same thing.
       const target = this.targetOf(workflow, run, node, rows);

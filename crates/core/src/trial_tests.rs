@@ -771,6 +771,71 @@ async fn a_workflow_that_a_step_starts_can_write_in_the_table_too() {
         let trial = tried(&bench, &before, &steps(now), READ).await;
         assert_eq!(whys(&trial.cases[0]), [("keep", SHARED)], "{trial:#?}");
     }
+    // The list of runs is cleared, and with it what the one below did.
+    bench.db.clear_finished_runs().unwrap();
+    assert!(bench.db.get_run("real").unwrap().is_none());
+    let trial = tried(&bench, &before, &before, READ).await;
+    assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
+    let trial = tried(&bench, &before, &steps(vec![keep("200", false)]), READ).await;
+    assert_eq!(whys(&trial.cases[0]), [("keep", SHARED)], "{trial:#?}");
+    // The one below writes something else now.
+    let below = flow("below", vec![keep("150", false)]);
+    bench.db.upsert_workflow(&below).unwrap();
+    let trial = tried(&bench, &before, &before, READ).await;
+    let whys = whys(&trial.cases[0]);
+    assert_eq!(whys.len(), 2, "{trial:#?}");
+    assert_eq!((whys[0].0, whys[1]), ("starts", ("keep", SHARED)));
+}
+
+#[tokio::test]
+async fn a_workflow_that_writes_nowhere_can_stand_anywhere() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = crate::paths::real(dir.path()).unwrap().join("kept.csv");
+    let keep = || {
+        let mut keep = untouched(&crate::paths::with_slashes(&file));
+        keep["config"]["file"]["text"] = json!(r#"[{"supplier": "Pine", "number": "7"}]"#);
+        keep
+    };
+    for (id, inside) in [("below", keep()), ("other", tell("Hello"))] {
+        bench.db.upsert_workflow(&flow(id, vec![inside])).unwrap();
+    }
+    let starts = |id: &str| step(id, "workflow", json!({ "workflowId": id }));
+    let order = |steps: Vec<Value>| saved(&bench, [steps, vec![tell("Done")]].concat(), &[]);
+    let before = order(vec![starts("below"), starts("other"), keep()]);
+    let run = bench.go(&before, "real", &HashMap::new()).await;
+    assert_eq!(run, RunStatus::Succeeded);
+    bench.engine().keep_example("real").unwrap();
+    let now = order(vec![starts("below"), keep(), starts("other")]);
+    let trial = tried(&bench, &before, &now, READ).await;
+    assert_eq!(whys(&trial.cases[0]), [], "{trial:#?}");
+    let now = order(vec![starts("other"), keep(), starts("below")]);
+    let trial = tried(&bench, &before, &now, READ).await;
+    assert_eq!(whys(&trial.cases[0]), [("keep", SHARED)], "{trial:#?}");
+}
+
+/// The step before it made a table without a column that it needs. Another table is
+/// another question.
+#[tokio::test]
+async fn a_failure_at_a_table_stands_only_after_the_same_steps() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = crate::paths::real(dir.path()).unwrap().join("kept.csv");
+    let steps = |head: &str| {
+        let work = json!({"action": "save", "path": file, "text": head, "replace": true});
+        let make = step("make", "file", json!({ "file": work }));
+        let mut keep = untouched(&crate::paths::with_slashes(&file));
+        keep["config"]["file"]["text"] = json!(r#"[{"supplier": "Pine", "number": "7"}]"#);
+        saved(&bench, vec![make, keep, tell("Done")], &[])
+    };
+    let before = steps("Paid\n");
+    let run = bench.go(&before, "real", &HashMap::new()).await;
+    assert_eq!(run, RunStatus::Failed);
+    bench.engine().keep_example("real").unwrap();
+    let trial = tried(&bench, &before, &before, READ).await;
+    assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
+    let trial = tried(&bench, &before, &steps("Supplier,Number\n"), READ).await;
+    assert_eq!(whys(&trial.cases[0])[0], ("keep", SHARED), "{trial:#?}");
 }
 
 #[tokio::test]

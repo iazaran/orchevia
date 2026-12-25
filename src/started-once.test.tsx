@@ -125,6 +125,27 @@ it('starts at once after a change, also when the computer leaves empty fields ou
   await waitFor(() => expect(starts).toHaveBeenCalledOnce());
 });
 
+it('does not start without a setting that an older computer dropped', async () => {
+  const starts = vi.spyOn(backend, 'runWorkflow');
+  const save = backend.saveWorkflow.bind(backend);
+  vi.spyOn(backend, 'saveWorkflow').mockImplementation((workflow, ...more) => {
+    const { defaults: _defaults, ...kept } = workflow;
+    return save(kept, ...more);
+  });
+  render(<WorkflowsView />);
+  await press('▶ Run');
+  act(() =>
+    useAppStore
+      .getState()
+      .updateActiveWorkflow({ ...stored.definition, defaults: { language: 'nl' } }),
+  );
+  await press('Start run');
+  expect(
+    (await screen.findAllByText(/^The workflow changed in the meantime\./)).length,
+  ).toBeGreaterThan(0);
+  expect(starts).not.toHaveBeenCalled();
+});
+
 it('starts only the version that the person saw', async () => {
   const starts = vi.spyOn(backend, 'runWorkflow');
   const validate = backend.validateWorkflow.bind(backend);

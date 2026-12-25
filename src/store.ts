@@ -1508,13 +1508,9 @@ function editableWorkflow(id: string): StoredWorkflow | undefined {
 }
 
 /**
- * Keep `definition` as a conflicting draft when the list already shows a
- * version newer than the one it was made from. Saving on top of that version
- * would drop it without asking.
- */
-/**
- * Whether somebody else changed a workflow after `seen` was on the screen. What this
- * window saved itself comes back without its empty fields: that is no change.
+ * Whether a workflow is another one than `seen`, which was on the screen: somebody else
+ * changed it, or a computer with an older Orchevia dropped a part of it. What this window
+ * saved itself comes back without its empty fields: that is no change.
  */
 export function changedElsewhere(
   seen: StoredWorkflow,
@@ -1522,10 +1518,16 @@ export function changedElsewhere(
 ): boolean {
   if (now === undefined) return true;
   const own = ownRevisions.get(seen.id);
-  if (own?.has(seen.updatedAt) && own.has(now.updatedAt)) return false;
+  if (own?.has(seen.updatedAt) && own.has(now.updatedAt))
+    return leftOut(seen.definition, now.definition);
   return !sameContent(now.definition, seen.definition);
 }
 
+/**
+ * Keep `definition` as a conflicting draft when the list already shows a
+ * version newer than the one it was made from. Saving on top of that version
+ * would drop it without asking.
+ */
 function refuseNewer(definition: Workflow, base: string | undefined): void {
   const { id, name } = definition;
   const state = useAppStore.getState();

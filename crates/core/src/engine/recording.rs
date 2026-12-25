@@ -93,7 +93,11 @@ impl Since {
         let lines = db.lines_since(place, run, trial.at);
         let lines = lines.map_err(|_| TABLE_SINCE)?;
         // The step saw rows that a test does not write.
-        if is_written_before(db, task, place) || is_written_inside(db, &lines, run) {
+        let example = db.example(&trial.example_id).ok().flatten();
+        let mut answers = example.iter().flat_map(|example| &example.answers);
+        if is_written_before(db, task, place)
+            || answers.any(|one| is_written_inside(db, &lines, &one.result.structured["nested"]))
+        {
             return Err(TABLE_SHARED);
         }
         Ok(Self {
@@ -153,12 +157,17 @@ struct Shared<'a> {
     here: &'a str,
     /// What the run of then called it, maybe on another computer.
     then: &'a str,
-    /// A workflow that a step of the run started wrote there too.
-    inside: bool,
+    /// What went into it since the run of then.
+    lines: &'a [Action],
 }
 
 impl<'a> Shared<'a> {
-    fn of(db: &'a SqliteDb, task: &'a TaskInput, here: &'a str, then: &'a str) -> Option<Self> {
+    fn of(
+        db: &'a SqliteDb,
+        task: &'a TaskInput,
+        (here, then): (&'a str, &'a str),
+        lines: &'a [Action],
+    ) -> Option<Self> {
         Some(Self {
             workflow: db.get_run_workflow(&task.run_id).ok().flatten()?,
             vars: rehearse::vars_of(db, task).unwrap_or_default(),
@@ -166,14 +175,14 @@ impl<'a> Shared<'a> {
             task,
             here,
             then,
-            inside: false,
+            lines,
         })
     }
 
-    /// Whether the step with this result put rows into it.
+    /// Whether the step with this result put rows into it, or can have done so.
     fn has(&self, id: &str, about: &serde_json::Value) -> bool {
         if about["nested"].is_object() {
-            return self.inside;
+            return is_written_inside(self.db, self.lines, &about["nested"]);
         }
         let kept = noted(about);
         let of_kept = |name: &str| {
@@ -191,10 +200,18 @@ impl<'a> Shared<'a> {
         let Some(node) = self.workflow.nodes.iter().find(|node| node.id == id) else {
             return kept.is_some();
         };
-        let writes = node.config.file.as_ref().is_some_and(FileWork::writes);
+        let writes = |node: &Node| node.config.file.as_ref().is_some_and(FileWork::writes);
+        // Its workflow is another one now, and a test does not start it.
+        if node.kind == NodeKind::Workflow {
+            let first = self.db.first_run(&self.task.run_id);
+            let below = first.and_then(|first| self.db.nested_definitions(&first));
+            return below.map_or(true, |below| {
+                below.values().any(|one| one.nodes.iter().any(writes))
+            });
+        }
         let place = || steps::file_place(self.db, &self.task.for_node(node), &self.vars);
         node.kind == NodeKind::File
-            && writes
+            && writes(node)
             && place()
                 .and_then(|(place, _)| crate::file_step::table_of(&place))
                 .map_or(true, |path| crate::paths::with_slashes(&path) == self.here)
@@ -205,11 +222,17 @@ impl<'a> Shared<'a> {
 /// The test only says so, and the table does not have those rows.
 fn is_written_before(db: &SqliteDb, task: &TaskInput, place: &str) -> bool {
     let rows = db.list_node_results(&task.run_id);
-    let (Ok(rows), Some(table)) = (rows, Shared::of(db, task, place, "")) else {
+    let (Ok(rows), Some(table)) = (rows, Shared::of(db, task, (place, ""), &[])) else {
         return true;
     };
-    let mut rows = rows.iter().filter(|row| row.status == "succeeded");
-    rows.any(|row| table.has(&row.node_id, &about_of(row)))
+    let mut rows = (rows.iter()).map(|row| (row, about_of(row)));
+    rows.any(|(row, about)| is_done(&row.status, &about) && table.has(&row.node_id, &about))
+}
+
+/// Whether a step got as far as its table. A list of workflows can fail after the
+/// first of them wrote there.
+fn is_done(status: &str, about: &serde_json::Value) -> bool {
+    status == "succeeded" || about["nested"].is_object()
 }
 
 fn about_of(row: &StoredNodeResult) -> serde_json::Value {
@@ -218,33 +241,39 @@ fn about_of(row: &StoredNodeResult) -> serde_json::Value {
 
 /// Why the saved answer of a step says nothing about its table now: it stands
 /// only after the same steps that write there, with the same entries and in
-/// the same order.
+/// the same order. So does a failure: the step may find the table right now.
 pub(super) fn is_after_others(
     db: &SqliteDb,
     task: &TaskInput,
     answers: &[Answer],
     found: &Answer,
 ) -> Option<&'static str> {
-    let kept = noted(&found.result.structured)?;
+    let kept = noted(&found.result.structured);
+    if kept.is_none()
+        && !(found.result.status == "failed" && crate::file_step::keeps_records(&task.node))
+    {
+        return None;
+    }
+    let kept = kept.unwrap_or_default();
     let then = kept["place"].as_str().unwrap_or("");
     let vars = rehearse::vars_of(db, task).unwrap_or_default();
     let here = steps::file_place(db, task, &vars)
         .and_then(|(place, _)| crate::file_step::table_of(&place))
         .map(|path| crate::paths::with_slashes(&path))
         .unwrap_or_default();
+    let trial = task.execution.trial.as_ref()?;
     let rows = db.list_node_results(&task.run_id);
-    let (Ok(rows), Some(mut table)) = (rows, Shared::of(db, task, &here, then)) else {
+    let lines = db.lines_since(&here, trial.from_run.as_deref(), trial.at);
+    let lines = lines.unwrap_or_default();
+    let table = Shared::of(db, task, (&here, then), &lines);
+    let (Ok(rows), Some(table)) = (rows, table) else {
         return Some(TABLE_SHARED);
     };
-    let trial = task.execution.trial.as_ref()?;
-    let run = trial.from_run.as_deref();
-    let lines = db.lines_since(&here, run, trial.at).unwrap_or_default();
-    table.inside = is_written_inside(db, &lines, run);
     // The questions of a file belong to another computer.
     let portable = trial.portable;
-    let now: Vec<String> = (rows.iter().filter(|row| row.status == "succeeded"))
+    let now: Vec<String> = (rows.iter())
         .map(|row| (row, about_of(row)))
-        .filter(|(row, about)| table.has(&row.node_id, about))
+        .filter(|(row, about)| is_done(&row.status, about) && table.has(&row.node_id, about))
         .map(|(row, about)| match portable {
             true => row.node_id.clone(),
             false => about["asked"].as_str().unwrap_or("").to_string(),
@@ -252,7 +281,7 @@ pub(super) fn is_after_others(
         .collect();
     let before = (answers.iter())
         .take_while(|one| !std::ptr::eq(*one, found))
-        .filter(|one| one.result.status == "succeeded")
+        .filter(|one| is_done(&one.result.status, &one.result.structured))
         .map(|one| (one, if portable { &one.node_id } else { &one.asked }));
     let before = before.filter(|(one, name)| {
         let about = &one.result.structured;
@@ -263,18 +292,27 @@ pub(super) fn is_after_others(
     (!same).then_some(TABLE_SHARED)
 }
 
-/// The same for a workflow that a step of the run started then.
-fn is_written_inside(db: &SqliteDb, lines: &[Action], run: Option<&str>) -> bool {
+/// The same for the workflows that a step started. A run that is gone took with
+/// it what it did, so it can have written there too.
+fn is_written_inside(db: &SqliteDb, lines: &[Action], nested: &serde_json::Value) -> bool {
+    if nested.is_null() {
+        return false;
+    }
+    let Ok(progress) = serde_json::from_value::<crate::nested::Progress>(nested.clone()) else {
+        return true;
+    };
     let above = |id: &str| {
         let found = db.get_run(id).ok().flatten();
         found.and_then(|run| run.execution.nested.map(|origin| origin.parent_run_id))
     };
-    let others: HashSet<&str> = (lines.iter().map(|line| line.run_id.as_str()))
-        .filter(|id| Some(*id) != run)
-        .collect();
-    run.is_some_and(|run| {
-        (others.into_iter())
-            .any(|id| std::iter::successors(above(id), |id| above(id)).any(|id| id == run))
+    let is_of = |id: &str, run: &str| {
+        id == run || std::iter::successors(above(id), |id| above(id)).any(|id| id == run)
+    };
+    // What was taken over from an earlier run was in the table before this one.
+    let own = progress.results.iter().filter(|one| !one.reused);
+    (own.filter_map(|one| one.run_id.as_deref())).any(|run| {
+        let is_there = matches!(db.get_run(run), Ok(Some(_)));
+        !is_there || lines.iter().any(|line| is_of(&line.run_id, run))
     })
 }
 

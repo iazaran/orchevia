@@ -18,6 +18,8 @@ import type { PretendAis } from './mock-opinions';
 import type { Workflow, WorkflowDefaults, WorkflowNode } from './workflow';
 
 // The same cases as `crates/core/src/trial_tests.rs`. All data is invented.
+const SHARED =
+  'Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.';
 const FREE = { ask: false, read: false };
 const ASK = { ask: true, read: false };
 const READ = { ask: false, read: true };
@@ -57,11 +59,12 @@ function chain(
 async function ran(
   workflow: Workflow,
   inputs: Record<string, string> = {},
+  status = 'succeeded',
 ): Promise<string> {
   await backend.saveWorkflow(workflow);
   const { runId } = await backend.runWorkflow('w', inputs);
   await vi.waitFor(
-    async () => expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+    async () => expect((await backend.getRun(runId))?.status).toBe(status),
     { timeout: 10_000 },
   );
   return runId;
@@ -261,10 +264,7 @@ describe('files that a test would have to open', () => {
     await backend.keepExample(await ran(flow(one.before)));
     const now = only(await allowed(await tried(flow(one.now)), READ));
     expect((now.now?.untested ?? []).map(({ nodeId, why }) => [nodeId, why])).toEqual(
-      one.untested.map((id) => [
-        id,
-        'Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.',
-      ]),
+      one.untested.map((id) => [id, SHARED]),
     );
     expect(now.verdict).toBe(one.verdict);
   });
@@ -292,13 +292,50 @@ describe('files that a test would have to open', () => {
       [own('200')],
     ]) {
       const now = await tried(chain([...steps, tell('Done')]), READ);
-      expect(whys(now)).toEqual([
-        [
-          'keep',
-          'Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.',
-        ],
-      ]);
+      expect(whys(now)).toEqual([['keep', SHARED]]);
     }
+    // The list of runs is cleared, and with it what the one below did.
+    await backend.clearFinishedRuns();
+    expect(only(await tried(before, READ)).verdict).toBe('same');
+    expect(whys(await tried(chain([own('200'), tell('Done')]), READ))).toEqual([
+      ['keep', SHARED],
+    ]);
+    // The one below writes something else now.
+    await backend.saveWorkflow({ ...chain([own('150')]), id: 'below', name: 'Below' });
+    expect(whys(await tried(before, READ)).map(([id]) => id)).toEqual(['starts', 'keep']);
+  });
+
+  it('lets a workflow that writes nowhere stand anywhere', async () => {
+    const own = keep('/work/first.csv');
+    if (own.config.file !== undefined)
+      own.config.file.text = JSON.stringify([{ supplier: 'Pine' }]);
+    const starts = (id: string): WorkflowNode => step(id, 'workflow', { workflowId: id });
+    for (const [id, inside] of [
+      ['below', own],
+      ['other', tell('Hello')],
+    ] as const)
+      await backend.saveWorkflow({ ...chain([inside]), id, name: id });
+    const order = (...steps: WorkflowNode[]): Workflow => chain([...steps, tell('Done')]);
+    const [below, other] = [starts('below'), starts('other')];
+    await backend.keepExample(await ran(order(below, other, own)));
+    expect(whys(await tried(order(below, own, other), READ))).toEqual([]);
+    expect(whys(await tried(order(other, own, below), READ))).toEqual([['keep', SHARED]]);
+  });
+
+  it('does not repeat a failure when the step before makes another table now', async () => {
+    const steps = (head: string): WorkflowNode[] => [
+      step('make', 'file', {
+        file: { action: 'save', path: '/work/first.csv', text: head, replace: true },
+      }),
+      keep('/work/first.csv'),
+      tell('Done'),
+    ];
+    const list = { list: '[{"supplier": "Pine"}]' };
+    const id = await ran(chain(steps('Paid'), ['list']), list, 'failed');
+    await backend.keepExample(id);
+    expect(whys(await tried(chain(steps('Paid'), ['list']), READ))).toEqual([]);
+    const now = await tried(chain(steps('Supplier'), ['list']), READ);
+    expect(whys(now)[0]).toEqual(['keep', SHARED]);
   });
 
   it('takes the saved answer without a look at the table', async () => {

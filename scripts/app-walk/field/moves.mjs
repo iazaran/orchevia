@@ -2,6 +2,7 @@
 import { pause, until } from '../page.mjs';
 import {
   AIS,
+  ASKS,
   COMMON,
   FORM,
   PAGES,
@@ -97,8 +98,11 @@ export function moves(me) {
     async start(name, answers) {
       await all.openWorkflow(name);
       await me.press(FORM.run);
-      for (const [question, answer] of Object.entries(answers))
+      for (const [question, answer] of Object.entries(answers)) {
+        // The window that picks files belongs to the system, not to the app.
+        if (question === ASKS.files) await me.press(FORM.writePaths);
         await me.fill(question, answer);
+      }
       await until(
         'the check before the start',
         60,

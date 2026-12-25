@@ -492,11 +492,13 @@ no nr n nº num núm number numéro numero número nummer id ref réf reference 
 referentie referencia";
 
 /// `ending in` and the like, between such a word and its number.
-const ENDING: &str = "ending ends end last is
-endung endet endend endziffer endziffern letzte letzten ist
-terminant termine finissant finit derniers est
-eindigend eindigt laatste
-terminada terminado termina acabada acabado acaba últimos últimas es";
+const ENDING: &str = "ending ends end
+endung endet endend endziffer endziffern
+terminant termine finissant finit
+eindigend eindigt
+terminada terminado termina acabada acabado acaba";
+/// These say it only right after such a word: `Account is 1234`.
+const LAST: &str = "last is letzte letzten ist derniers est laatste últimos últimas es";
 const JOINING: &str = "in on with the by digits four
 mit auf der den die lautet ziffern vier
 se par en avec les dont sont chiffres quatre
@@ -564,8 +566,16 @@ fn is_told(words: &[(&str, &str)], at: usize) -> bool {
         return false;
     };
     let (gap, (_, last)) = (words[at].0, words[before]);
-    // The digits that a website hides: `Account ···· 1234`.
-    if !gap.replace("··", "").chars().all(near) {
+    let is_hidden = |word: &str| word.chars().all(|c| c.eq_ignore_ascii_case(&'x'));
+    // The digits that a website hides, whatever it says before them:
+    // `Account ···· 1234`, `Giro Family **** 1234`.
+    let hides = ["··", "••", "**", "∙∙", "●●"]
+        .iter()
+        .any(|dots| gap.contains(dots));
+    if hides || (is_hidden(last) && last.len() > 2) {
+        return true;
+    }
+    if !gap.chars().all(near) {
         return false;
     }
     if is_naming(last) {
@@ -579,14 +589,20 @@ fn is_told(words: &[(&str, &str)], at: usize) -> bool {
     if last.contains(|c: char| c.is_ascii_digit()) {
         return gap.chars().all(char::is_whitespace) && is_told(words, before);
     }
-    let is_hidden = |word: &str| word.chars().all(|c| c.eq_ignore_ascii_case(&'x'));
-    let is_end = |word: &str| is_one_of(ENDING, word) || is_hidden(word);
-    let start = words[..at].iter().rposition(|(_, word)| is_naming(word));
-    let between = start.map_or(&[][..], |start| &words[start + 1..at]);
-    between.iter().any(|(_, word)| is_end(word))
-        && (between.iter()).all(|(gap, word)| {
-            !gap.contains(['|', '·']) && (is_end(word) || is_one_of(JOINING, word))
-        })
+    let Some(start) = words[..at].iter().rposition(|(_, word)| is_naming(word)) else {
+        return false;
+    };
+    let between = &words[start + 1..at];
+    let is_end = |word: &str| is_one_of(ENDING, word) || is_one_of(LAST, word) || is_hidden(word);
+    let joins = |(gap, word): &(&str, &str)| {
+        !gap.contains(['|', '·']) && (is_end(word) || is_one_of(JOINING, word))
+    };
+    if between.iter().all(joins) {
+        return between.iter().any(|(_, word)| is_end(word));
+    }
+    // `Account Personal ending in 1234`, but not `Account orders of the last 30`.
+    let tail = between.iter().rposition(|word| !joins(word)).unwrap_or(0);
+    (between[tail + 1..].iter()).any(|(_, word)| is_one_of(ENDING, word))
 }
 
 /// Whether the number at this place is the name of something, such as the 123 of
@@ -1092,6 +1108,14 @@ mod tests {
             ),
             ("Account 123 orders (12)", "Account 123 orders (7)"),
             ("Account 123: 12 orders", "Account 123: 7 orders"),
+            (
+                "Account orders, last 12 entries",
+                "Account orders, last 7 entries",
+            ),
+            (
+                "Account Personal •••• 1234 (12)",
+                "Account Personal •••• 1234 (7)",
+            ),
             ("Project 7, December 2026", "Project 7, January 2027"),
             ("Orders of customer #12 (3)", "Orders of customer #12 (4)"),
         ] {
@@ -1165,6 +1189,14 @@ mod tests {
                 "Customer 12, account ending in 5678",
             ),
             ("Account •••• 1234", "Account •••• 5678"),
+            // Whatever stands before the hidden digits.
+            ("Account Personal •••• 1234", "Account Personal •••• 5678"),
+            ("Family Giro **** 1234", "Family Giro **** 5678"),
+            ("Family Giro xxxx 1234", "Family Giro xxxx 5678"),
+            (
+                "Account Personal ending in 1234",
+                "Account Personal ending in 5678",
+            ),
             ("Account BE68 5390 0754 7034", "Account BE68 5390 0754 7035"),
             ("Umsätze für Girokonto 1234", "Umsätze für Girokonto 5678"),
             (
