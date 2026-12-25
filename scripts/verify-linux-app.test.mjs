@@ -63,6 +63,10 @@ data="$HOME/.local/share/dev.orchevia.app"`;
       `${report(name)}; echo "orchevia: error while loading shared libraries: libwebkit2gtk-4.1.so.0" >&2; exit 127`,
     crashesAfterDatabase: (name) =>
       `${report(name)}; mkdir -p "$data" && echo db > "$data/orchevia.db" && exit 1`,
+    // The window that offers a copy opens, and the app keeps running with it.
+    cannotOpenData: (name) =>
+      `${report(name)}; mkdir -p "$data" && echo db > "$data/orchevia.db"
+echo "Failed to open database at $data/orchevia.db: file is not a database" >&2; exec sleep 30`,
   };
 
   const bundle = join(dir, 'bundle');
@@ -196,6 +200,11 @@ test('refuses a package whose app crashes, hangs or dies after opening', linux, 
     }
     ship({ deb: 'crashes' });
     assert.match(run().stderr, /error while loading shared libraries: libwebkit2gtk/);
+    ship({ deb: 'cannotOpenData' });
+    const unopened = run();
+    assert.equal(unopened.status, 1);
+    assert.match(unopened.stderr, /The app from the \.deb could not open its database/);
+    assert.ok(stopped('deb'));
     for (const appimage of ['crashes', 'hangs']) {
       ship({ appimage });
       const result = run();

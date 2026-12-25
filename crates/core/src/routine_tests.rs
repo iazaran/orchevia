@@ -229,6 +229,45 @@ async fn another_result_is_told_and_never_counts_as_the_same() {
     assert!(!proof.cases[0].changes.is_empty());
 }
 
+/// The answer in the file is the one that its author expects, and a rule of the
+/// workflow says no to it.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_answer_that_breaks_a_check_is_never_the_same() {
+    let bench = Bench::new();
+    let ai = crate::examples::tests::Ai::new(&bench);
+    let write = json!({"agentProfileId": "writer", "prompt": "Write to {{input.guest}}."});
+    let tell = json!({"subject": "Bill", "message": "{{node.write.output}}", "sendTo": "inbox"});
+    let mut workflow = flow(
+        "bill",
+        vec![step("write", "agent", write), step("tell", "message", tell)],
+    );
+    workflow.inputs = serde_json::from_value(json!([{"name": "guest", "required": true}])).unwrap();
+    bench.db.upsert_workflow(&workflow).unwrap();
+    let inputs = std::collections::HashMap::from([("guest".to_string(), "Noor".to_string())]);
+    let engine = bench.engine();
+    engine.start_run(&workflow, "real", &inputs).unwrap();
+    engine.execute(workflow.clone(), "real".into()).await;
+    let mut example = engine.keep_example("real").unwrap();
+    assert_eq!(example.stored, ["write"]);
+    example.invented = true;
+    let example = bench.db.save_example(example).unwrap();
+    // The rule came later.
+    let rule = "Name the invoice.";
+    let checks = json!([{"says": rule, "test": {"kind": "with", "words": ["Invoice"]}}]);
+    workflow.nodes[1].config.checks = serde_json::from_value(checks).unwrap();
+    bench.db.upsert_workflow(&workflow).unwrap();
+    let made = made(&bench, &workflow, wish(&[&example.id]), true).await;
+    let here = made.proof.unwrap();
+    assert_eq!(here.count.same, 0, "{:#?}", here.cases);
+    assert_eq!(here.cases[0].broken, [rule]);
+    let opened = open(&made.file.unwrap()).unwrap();
+    let there = proof::go(&opened.workflow, &opened.routine).await.unwrap();
+    assert_eq!((there.count.same, there.count.broken), (0, 1));
+    assert_eq!(there.cases[0].broken, [rule]);
+    assert_eq!(ai.calls(), 1);
+}
+
 /// Runs in a second process with another home folder, time zone and language.
 /// [`a_second_computer_gets_the_same_results`] starts it.
 #[tokio::test]

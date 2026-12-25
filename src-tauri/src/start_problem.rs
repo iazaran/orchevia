@@ -7,6 +7,9 @@ use tauri::Manager;
 
 /// The page that `src/main.tsx` shows for this.
 const PAGE: &str = "index.html#start-problem";
+/// Its heading. `scripts/verify-linux-install.sh` tells this window from the
+/// one of the app by it.
+const TITLE: &str = "Orchevia could not open your data";
 
 /// Keep the problem for the window, and open the window.
 pub(crate) fn show(app: &tauri::App, problem: StartProblem) -> tauri::Result<()> {
@@ -14,6 +17,7 @@ pub(crate) fn show(app: &tauri::App, problem: StartProblem) -> tauri::Result<()>
     for config in &app.config().app.windows {
         let mut config = config.clone();
         config.url = tauri::WebviewUrl::App(PAGE.into());
+        config.title = TITLE.into();
         tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
             .browser_accelerator_keys(false)
             .build()?;

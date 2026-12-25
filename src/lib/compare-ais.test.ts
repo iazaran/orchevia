@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  alsoAsked,
+  mayAsk,
   scoreOf,
   suggestion,
   unknownAnswers,
@@ -61,6 +63,7 @@ const score = (more: Partial<Score>): Score => ({
   trialId: 't',
   name: 'Now',
   rule: false,
+  examples: ['1', '2', '3', '4', '5'],
   total: 5,
   right: 4,
   wrong: 1,
@@ -146,8 +149,9 @@ describe('several AIs on the same examples', () => {
     expect(suggestion([now, open], now).text).toMatch(/^Decide/);
     const strong = score({ name: 'Strong', right: 5, wrong: 0, costUsd: 3 });
     expect(suggestion([now, small, strong], now).take).toBe(strong);
-    const few = score({ total: 2, right: 2 });
-    expect(suggestion([few, { ...small, total: 2 }], few).take).toBeUndefined();
+    const few = score({ examples: ['1', '2'], total: 2, right: 2 });
+    const two = { ...small, examples: ['1', '2'], total: 2 };
+    expect(suggestion([few, two], few).take).toBeUndefined();
   });
 
   it('shows equal answers once and names nobody', () => {
@@ -161,8 +165,90 @@ describe('several AIs on the same examples', () => {
       trial('C', cases('Hi')),
     ]);
     expect(found).toHaveLength(2);
-    expect(found.find((o) => o.answer === 'Hello Noor')?.from.map((f) => f.name)).toEqual(
-      ['A', 'B'],
+    const same = found.find((o) => o.answer.text === 'Hello Noor');
+    expect(same?.from.map((f) => f.name)).toEqual(['A', 'B']);
+  });
+
+  it('never judges two different things at once', () => {
+    const send = (what: string, to = ''): TrialCase['then']['actions'][number] => ({
+      nodeId: 'tell',
+      step: 'Tell',
+      what,
+      text: 'Ready',
+      to,
+    });
+    const did = (...actions: TrialCase['then']['actions']): TrialCase[] => [
+      one('1', 'Ready', { now: { text: 'Ready', actions } }),
+    ];
+    const [mail, chat] = [send('Send “Order” to Ada'), send('Send “Bill” to Ada')];
+    const found = unknownAnswers([
+      trial('Once', did(mail)),
+      trial('Twice', did(mail, mail)),
+      trial('Another subject', did(chat)),
+      trial('Both', did(mail, chat)),
+      trial('The other way round', did(chat, mail)),
+      trial('Another key', did(send('Send “Order” to Ada', 'With the key “Work”'))),
+      trial('Once more', did(mail)),
+    ]);
+    expect(found).toHaveLength(6);
+    expect(found.map(({ from }) => from.length).sort()).toEqual([1, 1, 1, 1, 1, 2]);
+    // What the person has to correct is more than the words of a message.
+    expect(scoreOf(trial('Twice', did(mail, mail))).edits).toBeGreaterThan(
+      scoreOf(trial('Once', did(mail))).edits,
     );
+  });
+
+  it('compares only what both did to the end', () => {
+    const good = (id: string): TrialCase => one(id, 'Dear Noor, welcome');
+    const poor = (id: string): TrialCase => one(id, 'No', { judged: 'worse' });
+    const open = (id: string): TrialCase => {
+      const { now: _now, verdict: _verdict, ...rest } = good(id);
+      return rest;
+    };
+    // The person stopped the test of the AI of today after its first example.
+    const now = scoreOf(trial('Now', [good('1'), ...['2', '3', '4', '5'].map(open)]));
+    const other = scoreOf(
+      trial('Other', [good('1'), good('2'), ...['3', '4', '5'].map(poor)]),
+    );
+    expect(suggestion([now, other], now)).toEqual({
+      unsure: true,
+      text: 'The AI of today was not tested on every example, so nobody can say which AI is better. Compare them again.',
+    });
+    // The same number of examples, and other ones.
+    const all = scoreOf(trial('Now', ['1', '2', '3'].map(poor)));
+    const elsewhere = scoreOf(trial('Other', ['4', '5', '6'].map(good)));
+    expect(suggestion([all, elsewhere], all).take).toBeUndefined();
+    const here = scoreOf(trial('Other', ['3', '2', '1'].map(good)));
+    expect(suggestion([all, here], all).take).toBe(here);
+  });
+
+  it('asks no AI elsewhere when the texts must stay here', () => {
+    const [first, second] = workflow.nodes;
+    if (first === undefined || second === undefined) throw new Error('no steps');
+    const checked: Workflow = {
+      ...workflow,
+      nodes: [
+        { ...first, config: { agentProfileId: 'here', prompt: 'x' } },
+        second,
+        {
+          ...first,
+          id: 'c',
+          config: {
+            agentProfileId: 'here',
+            prompt: 'z',
+            secondOpinion: { by: ['old'] },
+          },
+        },
+      ],
+    };
+    const here = (id: string): boolean => id === 'here';
+    expect(mayAsk(checked, ['1', '2'], here)).toEqual({
+      ask: true,
+      read: false,
+      steps: { 1: ['a'], 2: ['a'] },
+    });
+    expect(mayAsk(checked, ['1'], () => true).steps).toEqual({ 1: ['a', 'b', 'c'] });
+    expect(alsoAsked(checked, ['a'])).toEqual(['old', 'here']);
+    expect(alsoAsked(checked, ['a', 'b', 'c'])).toEqual(['old']);
   });
 });

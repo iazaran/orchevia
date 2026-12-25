@@ -1,5 +1,6 @@
 /** The calculation of "What if" for the browser copy (`what_if/flow.rs` and
  * `engine/simulate.rs`). `src/test/what-if.json` pins both to the same numbers. */
+import { MAX_NESTED_RUNS } from './mock-nested';
 import { MAX_NESTED_DEPTH } from './nested';
 import { replayGraph } from './run-controls';
 import type { Range } from './what-if';
@@ -188,6 +189,8 @@ export interface KnownStep {
   yes: Share;
   yesAgain: Share;
   cost: Amount;
+  /** An AI does it, so it has a price, also when that is nothing. */
+  isAi: boolean;
   asked: Share;
   wait: Amount;
   rejected: Share;
@@ -252,6 +255,8 @@ interface Piece {
   cost: number;
   asked: number[];
   failedAt: { flow: number; id: string } | null;
+  /** Runs of other workflows that it started, with those that these started. */
+  runs: number;
 }
 
 interface Drawn {
@@ -510,14 +515,18 @@ function worldOf(
         const items = Math.max(0, Math.round(found.items(luck(0, FOR.items))));
         let failed = 0;
         for (let item = 0; item < items; item++) {
-          const child = walk(
-            piece,
-            step.child,
-            key(base, step.mark, number, item),
-            depth + 1,
-          );
-          parts.push(...child.stretches);
-          if (child.ok) continue;
+          // One more does not start, and that counts as a failure.
+          if (piece.runs < MAX_NESTED_RUNS) {
+            piece.runs++;
+            const child = walk(
+              piece,
+              step.child,
+              key(base, step.mark, number, item),
+              depth + 1,
+            );
+            parts.push(...child.stretches);
+            if (child.ok) continue;
+          }
           failed++;
           if (step.onItemFailure === 'stop') break;
         }
@@ -565,6 +574,7 @@ function worldOf(
       cost: 0,
       asked: Array.from({ length: process.places }, () => 0),
       failedAt: null,
+      runs: 0,
     };
     piece.went = walk(piece, 0, key(SEED, world, number), 0);
     if (piece.went.ok) piece.failedAt = null;

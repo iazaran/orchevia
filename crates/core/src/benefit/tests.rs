@@ -354,3 +354,59 @@ fn the_interface_adds_up_the_same() {
         same(&found, &case["result"], case["name"].as_str().unwrap());
     }
 }
+
+/// The interface says the same, `src/lib/first-use.test.ts`.
+#[test]
+fn a_workflow_tells_how_it_began() {
+    let text = include_str!("../../../../src/test/first-weeks.json");
+    let shared: serde_json::Value = serde_json::from_str(text).unwrap();
+    let day = |number: &serde_json::Value| {
+        let ms = number.as_f64().unwrap() * 86_400_000.0;
+        at("2026-12-01T09:00:00Z") + chrono::Duration::milliseconds(ms as i64)
+    };
+    let zero = serde_json::to_value(Sums::default()).unwrap();
+    for case in shared["cases"].as_array().unwrap() {
+        let pieces: Vec<Piece> = (case["pieces"].as_array().unwrap().iter().rev())
+            .map(|one| {
+                let mut piece = zero.clone();
+                piece["runId"] = json!("run");
+                piece["workflowId"] = json!("a");
+                piece["startedAt"] = json!(day(&one["day"]));
+                for (name, value) in one.as_object().unwrap() {
+                    piece[name] = value.clone();
+                }
+                serde_json::from_value(piece).unwrap()
+            })
+            .collect();
+        let found = beginning(&pieces.iter().collect::<Vec<_>>(), day(&case["now"]));
+        let wanted = case.get("tries").map(|tries| Beginning {
+            tries: u32::try_from(tries.as_u64().unwrap()).unwrap(),
+            first: case.get("first").map(day),
+            second_week: (case.get("secondWeek"))
+                .map(|week| serde_json::from_value(week.clone()).unwrap()),
+        });
+        assert_eq!(found, wanted, "{}", case["name"]);
+    }
+}
+
+#[test]
+fn a_workflow_with_more_work_than_the_list_shows_keeps_its_beginning() {
+    let db = database();
+    let wf = invoices();
+    let past = Past::of(&db, &wf);
+    let first = at("2026-12-01T09:00:00Z");
+    for number in 0..=MOST_PIECES as i64 {
+        let began = first + chrono::Duration::minutes(number * 25);
+        past.run(&format!("r{number}"), "succeeded", began, &[]);
+    }
+    let found = what_it_brought(&db, &december(&[])).unwrap();
+    assert_eq!((found.pieces.len(), found.left_out), (MOST_PIECES, 1));
+    let own = &found.workflows[0];
+    assert_eq!(own.sums.finished as usize, MOST_PIECES + 1);
+    let wanted = Beginning {
+        tries: 1,
+        first: Some(first),
+        second_week: Some(SecondWeek::Used),
+    };
+    assert_eq!(own.beginning, Some(wanted));
+}

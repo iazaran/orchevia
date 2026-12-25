@@ -760,3 +760,79 @@ async fn a_job_on_github_starts_once_also_when_its_answer_is_lost() {
         (State::Confirmed, "900")
     );
 }
+
+/// What comes out of the only example, without asking anybody.
+async fn tried(engine: &Engine, now: &Workflow) -> crate::examples::Case {
+    let free = crate::examples::Allowed::default();
+    let trial = engine.new_trial(None, now, &[], free, None).unwrap();
+    let trial = engine.run_trial(&trial.id).await.unwrap();
+    trial.cases.into_iter().next().unwrap()
+}
+
+/// A confirmation of then says nothing about another branch or another project.
+#[tokio::test]
+async fn a_test_on_past_work_tells_another_branch_and_another_project() {
+    let mut bench = Bench::new();
+    let job = |git_ref: &str| {
+        serde_json::from_value(serde_json::json!({
+            "githubOp": { "op": "runWorkflow", "workflow": "deploy.yml", "ref": git_ref,
+                          "inputs": { "track": "internal" } },
+            "timeoutSecs": 30,
+        }))
+        .unwrap()
+    };
+    let own = ["start", "post", "end"];
+    let edge = |id: &str, source: &str, target: &str| {
+        let edge = serde_json::json!({ "id": id, "source": source, "target": target });
+        serde_json::from_value::<crate::workflow::Edge>(edge).unwrap()
+    };
+    let workflow = &mut bench.workflow;
+    workflow
+        .nodes
+        .retain(|node| own.contains(&node.id.as_str()));
+    workflow.edges = vec![edge("1", "start", "post"), edge("2", "post", "end")];
+    workflow.nodes[1].config = job("staging");
+    bench.db.upsert_workflow(&bench.workflow).unwrap();
+    bench.start("one").await;
+    let problem = bench.problem("one", "post");
+    assert_eq!(bench.status("one"), RunStatus::Succeeded, "{problem}");
+    let engine = bench.engine();
+    engine.keep_example("one").unwrap();
+    let calls = || std::fs::read_to_string(bench.file("calls")).unwrap();
+    let before = calls();
+    use crate::examples::Verdict;
+    let same = tried(&engine, &bench.workflow).await;
+    assert_eq!(same.verdict, Some(Verdict::Same), "{same:#?}");
+
+    let mut now = bench.workflow.clone();
+    now.nodes[1].config = job("production");
+    let other = tried(&engine, &now).await;
+    assert_eq!(other.verdict, Some(Verdict::Different), "{other:#?}");
+    let told = |case: &crate::examples::Case, text: &str| {
+        let sides = (case.changes.iter()).filter_map(|one| one.now.as_deref());
+        sides.into_iter().any(|now| now.contains(text))
+    };
+    assert!(told(&other, "on production"), "{other:#?}");
+    // The place of the job of then is no answer for this one.
+    let then = &same.now.as_ref().unwrap().text;
+    assert!(then.contains("/actions/runs/900"), "{then}");
+    assert!(!other
+        .now
+        .as_ref()
+        .unwrap()
+        .text
+        .contains("/actions/runs/900"));
+
+    // The same words in the folder of another project.
+    let bank = bench.file("bank");
+    std::fs::create_dir(&bank).unwrap();
+    let git = |args: &[&str]| crate::git::git(bank.to_str().unwrap(), args, 10).unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["remote", "add", "origin", "git@github.com:acme/bank.git"]);
+    let mut now = bench.workflow.clone();
+    now.defaults.as_mut().unwrap().repo_dir = Some(bank.to_string_lossy().into_owned());
+    let other = tried(&engine, &now).await;
+    assert_eq!(other.verdict, Some(Verdict::Different), "{other:#?}");
+    assert!(told(&other, "acme/bank"), "{other:#?}");
+    assert_eq!(calls(), before);
+}

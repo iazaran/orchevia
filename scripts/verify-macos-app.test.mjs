@@ -50,6 +50,8 @@ const app = {
   hangs: `${data}; exec sleep 30`,
   crashes: `${data}; echo "dyld: missing symbol" >&2; exit 1`,
   crashesAfterDatabase: `${data}; mkdir -p "$data" && echo db > "$data/orchevia.db" && exit 1`,
+  cannotOpenData: `${data}; mkdir -p "$data" && echo db > "$data/orchevia.db"
+echo "Failed to open database: file is not a database" >&2; exec sleep 30`,
 };
 
 const tool = (dir, name, body) =>
@@ -389,6 +391,10 @@ test('launches the DMG copy and requires it to keep running with its database', 
       assert.notEqual(result.status, 0, launch);
       assert.match(result.stderr, /did not keep running with its database open/);
     }
+    ship(sealed(), app.cannotOpenData);
+    result = run(['--launch']);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /could not open its database/);
     assert.equal(appRunning(), false, 'a failed launch check stops the app too');
     assert.deepEqual(leftovers(), [], 'and still detaches and cleans up');
     // A database left by an earlier run cannot pass for an app that hangs.

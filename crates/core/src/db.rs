@@ -3507,6 +3507,20 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// When somebody saved this AI last.
+    pub(crate) fn agent_profile_changed_at(&self, id: &str) -> DbResult<Option<DateTime<Utc>>> {
+        let conn = self.connection()?;
+        let text: Option<String> = conn
+            .query_row(
+                "SELECT updated_at FROM agent_profiles WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let time = text.and_then(|text| DateTime::parse_from_rfc3339(&text).ok());
+        Ok(time.map(|time| time.with_timezone(&Utc)))
+    }
+
     pub fn get_agent_profile(&self, id: &str) -> DbResult<Option<AgentProfile>> {
         let conn = self
             .conn

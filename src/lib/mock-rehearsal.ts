@@ -90,8 +90,14 @@ function git(op: GitOp, vars: Vars, branch: string): Would {
     }
     case 'commit':
       return say('Create a commit', strict(op.message, vars));
-    case 'worktreeAdd':
-      return say(`Create the worktree ${strict(op.path, vars)}`);
+    case 'worktreeAdd': {
+      const [path, own] = [strict(op.path, vars), strict(op.branch, vars).trim()];
+      return say(
+        own === ''
+          ? `Create the worktree ${path}`
+          : `Create the worktree ${path} with the branch ${own}`,
+      );
+    }
     case 'worktreeRemove':
       return say(`Remove the worktree ${strict(op.path, vars)}`);
     default:
@@ -108,7 +114,9 @@ function github(op: GitHubOp, vars: Vars, branch: string): Would {
       const head = strict(op.head, vars).trim() || branch;
       const [base, title] = [strict(op.base, vars), strict(op.title, vars)];
       return say(
-        `Open a pull request from ${head} into ${base}: ${title}`,
+        op.draft === true
+          ? `Open a draft pull request from ${head} into ${base}: ${title}`
+          : `Open a pull request from ${head} into ${base}: ${title}`,
         strict(op.body, vars),
       );
     }
@@ -116,11 +124,14 @@ function github(op: GitHubOp, vars: Vars, branch: string): Would {
       return say(`Comment on pull request ${number(op.number)}`, strict(op.body, vars));
     case 'commentIssue':
       return say(`Comment on issue ${number(op.number)}`, strict(op.body, vars));
-    case 'runWorkflow':
+    case 'runWorkflow': {
+      const name = strict(op.workflow, vars);
+      const ref = strict(op.ref, vars).trim() || branch;
       return say(
-        `Start ${strict(op.workflow, vars)} on GitHub`,
+        ref === '' ? `Start ${name} on GitHub` : `Start ${name} on GitHub, on ${ref}`,
         asText(inOrder(op.inputs, vars)),
       );
+    }
     default:
       return say('Read from GitHub');
   }
@@ -252,6 +263,56 @@ function would(
     default:
       return { what: 'Work on a list', text: '' };
   }
+}
+
+/** Where a step sends or changes something, as far as its words do not say it
+ * (`goes_to`). */
+export function goesTo(
+  workflow: Workflow,
+  { type, config }: WorkflowNode,
+  vars: Vars,
+): string {
+  const folder = (config.workingDir ?? '').trim();
+  switch (type) {
+    case 'git':
+    case 'github':
+    case 'command':
+      return folder === '' ? (workflow.defaults?.repoDir ?? '').trim() : folder;
+    case 'http': {
+      const key = config.http?.auth?.key.trim();
+      const headers = (config.http?.headers ?? []).map(
+        ({ name, value }) =>
+          `${name.trim()}: ${renderPromptLenient(value ?? '', vars).trim()}`,
+      );
+      return [...(key === undefined ? [] : [`With the key “${key}”`]), ...headers].join(
+        '\n',
+      );
+    }
+    default:
+      return '';
+  }
+}
+
+/** What a step works on that only confirms what it did (`target`). */
+export function targetOf(workflow: Workflow, node: WorkflowNode, vars: Vars): string {
+  const { config, type } = node;
+  if (type === 'file')
+    return JSON.stringify([config.file?.action, strict(config.file?.path, vars)]);
+  // The words of these say it, but for the texts of the person.
+  const branch = workflow.defaults?.branch?.trim() ?? '';
+  const place = goesTo(workflow, node, vars);
+  if (type === 'git') {
+    const op = config.gitOp ?? { op: 'status' };
+    const { what, text } = git(op, vars, branch);
+    return JSON.stringify([place, what, op.op === 'commit' ? '' : text]);
+  }
+  const op = config.githubOp ?? { op: 'prStatus' };
+  const { what, text } = github(
+    op.op === 'createPr' ? { ...op, title: '' } : op,
+    vars,
+    branch,
+  );
+  return JSON.stringify([place, what, op.op === 'runWorkflow' ? text : '']);
 }
 
 interface Shown {

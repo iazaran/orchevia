@@ -493,6 +493,7 @@ async fn tested(bench: &Bench, workflow: &Workflow) -> Vec<(Example, Outcome)> {
     let free = Allowed {
         ask: false,
         read: false,
+        steps: None,
     };
     let trial = engine.new_trial(None, workflow, &[], free, None).unwrap();
     let trial = engine.run_trial(&trial.id).await.unwrap();

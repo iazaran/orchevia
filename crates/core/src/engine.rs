@@ -5669,6 +5669,8 @@ async fn execute_agent_turn(
             );
         }
     };
+    // Before anything narrows it, so that a test knows whose answer this is.
+    let asked_ai = trial::mark_of(&profile);
     if task.motif {
         profile = match crate::motif::restricted(profile) {
             Ok(safe) => safe,
@@ -5755,7 +5757,14 @@ async fn execute_agent_turn(
         Err(e) => return agent_failure(db, task, node_id, &e.to_string()),
     };
     let correction = correction_context(db, &task.run_id, node_id, &context_rows);
-    let draft = opinion::draft_mark(db, task, &vars, &context_rows, correction.as_ref());
+    let draft = opinion::draft_mark(
+        db,
+        task,
+        &vars,
+        &context_rows,
+        profile_id,
+        correction.as_ref(),
+    );
     let asking::Question {
         text: mut rendered,
         round: question_round,
@@ -6003,13 +6012,13 @@ async fn execute_agent_turn(
             limits: &task.execution.resolved_limits,
             chosen: &chosen,
         }),
-        extra_meta: match turn.stands_in {
-            Some(mark) => {
-                let mut meta = correction.map_or_else(|| serde_json::json!({}), |one| one.meta);
+        extra_meta: {
+            let mut meta = correction.map_or_else(|| serde_json::json!({}), |one| one.meta);
+            meta[trial::AI] = serde_json::json!(asked_ai);
+            if let Some(mark) = turn.stands_in {
                 meta[crate::no_answer::STANDS_IN] = serde_json::json!(mark);
-                Some(meta)
             }
-            None => correction.map(|correction| correction.meta),
+            Some(meta)
         },
         second: turn.second,
         check: None,

@@ -1237,6 +1237,59 @@ async fn an_answer_of_the_second_ai_is_checked_but_not_by_itself() {
     assert_eq!(third.asked().len(), 0);
 }
 
+/// The run stopped while its answer was checked. A new one takes the answer over
+/// as long as the AI that really wrote it is the same.
+#[tokio::test]
+async fn an_answer_is_taken_over_only_while_its_writer_is_the_same() {
+    let fine = "I looked at it.\n\n```orchevia-opinion\n{\"points\": [{\"says\": \"agrees\", \"words\": \"Soup and bread.\", \"why\": \"It is Monday.\", \"quote\": \"the menu of Monday\"}]}\n```";
+    let line = json!({"type": "result", "is_error": false, "result": fine}).to_string();
+    for (change, asked) in [("nothing", 1), ("first", 1), ("second", 2), ("choice", 2)] {
+        let bench = Bench::new();
+        let _first = Program::claude(&bench.db, "first", Some("second"), &[fails(LIMIT)]);
+        let second = Program::claude(&bench.db, "second", None, &[says(MENU)]);
+        let other = Program::claude(&bench.db, "other", None, &[says(MENU)]);
+        let third = Program::claude(&bench.db, "third", None, &["cat \"$at\"/opinion".into()]);
+        std::fs::write(third.dir.path().join("opinion"), format!("{line}\n")).unwrap();
+        let workflow = menu(&bench.db, json!({"secondOpinion": {"by": ["third"]}}));
+        assert_eq!(go(&bench, &workflow, json!({})).await, RunStatus::Succeeded);
+        let written = rows(&bench.db, "r1");
+        let written = written.iter().find(|row| row.status == "checked").unwrap();
+        {
+            let conn = bench.db.connection().unwrap();
+            conn.execute("DELETE FROM node_results WHERE id > ?1", [written.id])
+                .unwrap();
+            conn.execute("UPDATE runs SET status = 'failed'", [])
+                .unwrap();
+        }
+
+        let save = |id: &str, edit: &dyn Fn(&mut crate::agents::AgentProfile)| {
+            let mut profile = bench.db.get_agent_profile(id).unwrap().unwrap();
+            edit(&mut profile);
+            bench.db.upsert_agent_profile(&profile).unwrap();
+        };
+        match change {
+            "first" => save("first", &|one| one.model = Some("large".into())),
+            "second" => save("second", &|one| one.model = Some("large".into())),
+            "choice" => save("first", &|one| one.second_choice = Some("other".into())),
+            _ => {}
+        }
+        let engine = bench.engine();
+        engine.go_on("r1", "r2", false, None, "r2").unwrap();
+        engine.execute(workflow, "r2".into()).await;
+        let calls = second.asked().len() + other.asked().len();
+        assert_eq!(calls, asked, "{change}");
+        let last = rows(&bench.db, "r2").pop().unwrap();
+        assert_eq!(last.status, "succeeded", "{change}");
+        let by = stood_in(&about(&last)).unwrap().by.id;
+        let expected = if change == "choice" {
+            "other"
+        } else {
+            "second"
+        };
+        assert_eq!(by, expected, "{change}");
+    }
+}
+
 #[tokio::test]
 async fn the_proof_page_the_costs_and_the_terminal_name_the_second_ai() {
     let bench = Bench::new();

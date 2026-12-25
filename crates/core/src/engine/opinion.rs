@@ -31,6 +31,7 @@ pub(super) fn draft_mark(
     task: &TaskInput,
     vars: &HashMap<String, String>,
     rows: &[StoredNodeResult],
+    writer: &str,
     correction: Option<&asking::Correction>,
 ) -> Option<Value> {
     second::on(&task.node)?;
@@ -51,7 +52,8 @@ pub(super) fn draft_mark(
         text: text.trim().into(),
     })
     .collect();
-    let mut mark = json!({ "part": ANSWER, "key": trial::first_question(db, task, vars, rows) });
+    let mut mark =
+        json!({ "part": ANSWER, "key": trial::first_question(db, task, vars, rows, writer) });
     if !told.is_empty() {
         mark[TOLD] = json!(told);
     }
@@ -119,12 +121,28 @@ pub(super) async fn go_on(
             return None;
         }
         let vars = rehearse::vars_of(db, task).ok()?;
-        let key = trial::first_question(db, task, &vars, &rows);
         let before = earlier(db, task);
-        let draft = part(&before, ANSWER).filter(|row| about(row)[KEY]["key"] == key)?;
+        let draft = part(&before, ANSWER)?;
+        let mark = about(draft);
+        let writer = writer_now(db, &task.node, &mark)?;
+        let key = trial::first_question(db, task, &vars, &rows, &writer);
+        if mark[KEY]["key"] != key {
+            return None;
+        }
         copy(db, task, draft).ok()?;
     }
     Some(check(db, task, flag).await)
+}
+
+/// The AI that wrote an earlier answer, when it would still do this step.
+fn writer_now(db: &SqliteDb, node: &Node, answer: &Value) -> Option<String> {
+    let own = node.config.agent_profile_id.clone()?;
+    let Some(mark) = crate::no_answer::stood_in(answer) else {
+        return Some(own);
+    };
+    let first = db.get_effective_agent_profile(&own).ok().flatten()?;
+    let chosen = crate::no_answer::chosen(&first) == Some(mark.by.id.as_str());
+    chosen.then_some(mark.by.id)
 }
 
 /// The open visit of this step in the run that this one goes on with.
@@ -743,6 +761,7 @@ impl<'a> Look<'a> {
                 "part": part,
                 "by": ai.id,
                 "name": ai.name,
+                trial::AI: trial::mark_of(&ai),
                 "round": question.round,
                 "key": key,
             });

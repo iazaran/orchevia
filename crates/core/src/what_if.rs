@@ -697,8 +697,9 @@ impl Known<'_> {
         }
         let approval = node.kind == NodeKind::Approval;
         let asks = approval || (is_ai && node.config.ask_questions == Some(true));
-        let asked = match share(What::Wait, tally(|seen| seen.asked)) {
-            Share::Seen(tally) if asks => Share::Seen(tally),
+        // How long it takes says nothing about how often it happens.
+        let asked = match tally(|seen| seen.asked) {
+            tally if asks && tally.of > 0 => Share::Seen(tally),
             _ if approval => Share::Typed(1.0, 1.0),
             _ => Share::Typed(0.0, 0.0),
         };
@@ -789,6 +790,7 @@ impl Known<'_> {
                 None => share(What::Yes, tally(|seen| seen.yes_again)),
             },
             cost,
+            is_ai,
             asked,
             wait,
             rejected: Share::Seen(tally(|seen| seen.rejected)),
@@ -1088,7 +1090,7 @@ fn side(known: &Known, built: &Built, out: &Outcome, version: &Version) -> Side 
     let costs = |place: &(usize, String)| {
         let step = built.process.flows.get(place.0);
         step.and_then(|flow| flow.steps.get(&place.1))
-            .is_some_and(|step| matches!(step.cost, Amount::Seen(..)) || step.cost_typed())
+            .is_some_and(|step| step.is_ai && step.cost.known())
     };
     let any_cost = out.reached.iter().any(costs);
     let month = |world: &World| Some(world.cost * world.per_week? * 365.0 / 12.0 / 7.0);
@@ -1161,7 +1163,20 @@ fn shift(before: &[World], after: &[World], of: impl Fn(&World) -> Option<f64>) 
 fn compared(before: &Side, after: &Side, was: &[World], is: &[World]) -> Difference {
     let both = |one: bool, other: bool, found: Option<Shift>| found.filter(|_| one && other);
     let times = (before.typical_ms.is_some(), after.typical_ms.is_some());
-    let costs = before.cost_usd.is_some() || after.cost_usd.is_some();
+    // Without a price of a step, the costs of that side are only the least. So
+    // what is known holds in one direction: a side that is known costs less
+    // than the least of the other one, or nobody can say.
+    let any = before.cost_usd.is_some() || after.cost_usd.is_some();
+    let cost = |found: Option<Shift>| {
+        found
+            .filter(|_| any)
+            .filter(|found| match (before.cost_at_least, after.cost_at_least) {
+                (false, false) => true,
+                (true, false) => found.verdict == Verdict::Less,
+                (false, true) => found.verdict == Verdict::More,
+                (true, true) => false,
+            })
+    };
     let people = before.person_hours.is_some() && after.person_hours.is_some();
     let month = |world: &World| Some(world.cost * world.per_week? * 365.0 / 12.0 / 7.0);
     Difference {
@@ -1172,8 +1187,8 @@ fn compared(before: &Side, after: &Side, was: &[World], is: &[World]) -> Differe
             times.1,
             shift(was, is, |world| Some(waited(world))),
         ),
-        cost_usd: both(costs, costs, shift(was, is, |world| Some(world.cost))),
-        month_usd: both(costs, costs, shift(was, is, month)),
+        cost_usd: cost(shift(was, is, |world| Some(world.cost))),
+        month_usd: cost(shift(was, is, month)),
         fails: shift(was, is, |world| Some(world.fails)),
         decisions: shift(was, is, |world| Some(world.decisions)),
         person_hours: both(people, people, shift(was, is, hours)),

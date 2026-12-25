@@ -2,11 +2,12 @@
  * Past work that a change is tested on (mirror of `orchevia-core`
  * `examples.rs`; `src/test/examples.json` pins what counts as the same).
  */
+import { factCheckOf } from './data-change';
 import type { Beside, FromN8n } from './from-n8n';
 import type { FixtureResult } from './run-controls';
 import type { RunMemory } from './run-memory';
 import { plain, textChanges } from './text-changes';
-import { sameContent, type Workflow } from './workflow';
+import { sameContent, type Workflow, type WorkflowNode } from './workflow';
 
 /** One thing that a run sent or changed, or would have. */
 export interface Act {
@@ -15,6 +16,9 @@ export interface Act {
   /** In words, with where it goes. */
   what: string;
   text: string;
+  /** What the words do not say: the project, the folder, the key. Absent when
+   * nobody noted it. */
+  to?: string;
 }
 
 /** Something that a test could not find out. */
@@ -40,6 +44,10 @@ export interface StoredAnswer {
   result: FixtureResult;
   /** A test asked it anew after the run that the example comes from. */
   fresh?: boolean;
+  /** What the step worked on, when it only confirms what it did. */
+  target?: string;
+  /** Why it failed then. */
+  problem?: string;
 }
 
 export interface Example {
@@ -140,7 +148,18 @@ export interface Allowed {
   ask: boolean;
   /** Read pages, files and apps anew where the step is another one now. */
   read: boolean;
+  /** The steps that the person saw when they said yes, by the id of the example.
+   * One that comes up only later can give the texts to somebody else, so it
+   * needs a yes of its own. A new test without this is about every step. */
+  steps?: Record<string, string[]>;
 }
+
+export const mayDo = (
+  allowed: Allowed,
+  kind: 'ask' | 'read',
+  exampleId: string,
+  nodeId: string,
+): boolean => allowed[kind] && (allowed.steps?.[exampleId] ?? []).includes(nodeId);
 
 export interface Trial {
   id: string;
@@ -150,6 +169,8 @@ export interface Trial {
   allowed: Allowed;
   contender?: Contender;
   state: 'running' | 'done' | 'stopped';
+  /** How often the person let it go on. */
+  round?: number;
   cases: TrialCase[];
   createdAt: string;
   finishedAt?: string;
@@ -244,6 +265,14 @@ export function outcomeChanges(then: Outcome, now: Outcome): Change[] {
     }
     if (old.what !== fresh.what)
       found.push({ part: 'action', name: old.step, then: old.what, now: fresh.what });
+    // The same words, and it goes somewhere else.
+    else if (old.to !== undefined && fresh.to !== undefined && old.to !== fresh.to)
+      found.push({
+        part: 'action',
+        name: old.what,
+        then: old.to === '' ? old.what : old.to,
+        now: fresh.to === '' ? fresh.what : fresh.to,
+      });
     found.push(...textChanges('action', fresh.what, old.text, fresh.text));
   }
   for (const act of left) found.push({ part: 'action', name: act.what, now: whole(act) });
@@ -303,14 +332,42 @@ export function verdictCounts(trial: Trial): Count[] {
     .filter(({ count }) => count > 0);
 }
 
+/** Whether a yes can be about a step: an AI is asked, and what a step has from
+ * outside is read (`Allowed::is_for`). */
+export function isFor(
+  { ask, read }: Pick<Allowed, 'ask' | 'read'>,
+  { type, config }: WorkflowNode,
+): boolean {
+  if (type === 'agent') return ask;
+  if (type === 'data') return read && factCheckOf(config.data) !== undefined;
+  const own = ['start', 'end', 'approval', 'condition', 'message', 'wait', 'workflow'];
+  return read && !own.includes(type);
+}
+
+/** The steps that a yes is about, by the id of the example (`open_steps`). */
+export function openSteps(
+  trial: Trial,
+  allowed: Pick<Allowed, 'ask' | 'read'>,
+): Record<string, string[]> {
+  const meant = (id: string): boolean => {
+    const node = trial.workflow.nodes.find((one) => one.id === id);
+    return node !== undefined && isFor(allowed, node);
+  };
+  return Object.fromEntries(
+    trial.cases
+      .map((one): [string, string[]] => [
+        one.exampleId,
+        [...new Set((one.now?.untested ?? []).map(({ nodeId }) => nodeId).filter(meant))],
+      ])
+      .filter(([, ids]) => ids.length > 0),
+  );
+}
+
 /** What the person could allow, so that nothing stays untested. */
 export function stillOpen(trial: Trial): { ask: number; read: number } {
   const count = (why: string): number =>
     trial.cases.filter((one) =>
       (one.now?.untested ?? []).some((step) => step.why === why),
     ).length;
-  return {
-    ask: trial.allowed.ask ? 0 : count(ASK_AGAIN),
-    read: trial.allowed.read ? 0 : count(READ_AGAIN),
-  };
+  return { ask: count(ASK_AGAIN), read: count(READ_AGAIN) };
 }

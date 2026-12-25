@@ -108,6 +108,8 @@ impl Places {
         for act in &mut outcome.actions {
             act.what = self.plain(&act.what);
             act.text = self.plain(&act.text);
+            // The project, the folder and the key are those of one computer.
+            act.to = None;
         }
         outcome
     }
@@ -152,6 +154,8 @@ pub(crate) fn example(sample: &Sample, id: &str, workflow_id: &str) -> Option<Ex
             structured: one.more.clone(),
         },
         fresh: one.fresh,
+        target: None,
+        problem: String::new(),
     });
     Some(Example {
         id: id.into(),
@@ -220,7 +224,8 @@ pub async fn go(workflow: &Workflow, routine: &Routine) -> Result<Proof, String>
                 let places = Places::here(gone.folder.as_deref());
                 let outcome = places.outcome(gone.outcome);
                 case.changes = examples::changes(&sample.expected, &outcome);
-                case.verdict = Some(examples::verdict(&outcome, &case.changes, &[]));
+                case.broken = gone.broken;
+                case.verdict = Some(examples::verdict(&outcome, &case.changes, &case.broken));
                 case.stored = (gone.answers.iter())
                     .map(|one| one.node_id.clone())
                     .collect();

@@ -190,6 +190,31 @@ pub struct Sums {
     pub cost: Option<f64>,
 }
 
+/// Whether the same work was done again on day 8 to 14 after the first result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SecondWeek {
+    Used,
+    /// Used again, but a person had to change each result.
+    Corrected,
+    Unused,
+    /// It is not over yet.
+    Early,
+}
+
+/// How a workflow began in the period. Mirrored by `Beginning`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Beginning {
+    /// Pieces of work until the first one that was finished, with that one.
+    pub tries: u32,
+    /// When the first finished one began. `None`: none was finished yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_week: Option<SecondWeek>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OfWorkflow {
@@ -198,6 +223,10 @@ pub struct OfWorkflow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_hand: Option<u32>,
     pub sums: Sums,
+    /// Counted from all of its work, also from what the list leaves out.
+    /// `None`: it only looked, or its first piece still runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beginning: Option<Beginning>,
 }
 
 /// Mirrored by `Benefit`.
@@ -286,6 +315,46 @@ pub fn sum<'a>(
     sums
 }
 
+/// `pieces` are all of one workflow, newest first.
+fn beginning(pieces: &[&Piece], now: DateTime<Utc>) -> Option<Beginning> {
+    // A look that found nothing new and work that still runs were no tries.
+    let mut tried: Vec<&Piece> = (pieces.iter().rev().copied())
+        .filter(|piece| !matches!(piece.ended, Ended::Nothing | Ended::Open))
+        .collect();
+    tried.sort_by_key(|piece| piece.started_at);
+    let count = |tries: usize| u32::try_from(tries).unwrap_or(u32::MAX);
+    let finished = |piece: &&&Piece| piece.ended == Ended::Finished;
+    let Some(first) = tried.iter().find(finished).map(|piece| piece.started_at) else {
+        return (!tried.is_empty()).then(|| Beginning {
+            tries: count(tried.len()),
+            first: None,
+            second_week: None,
+        });
+    };
+    let tries = tried
+        .iter()
+        .take_while(|piece| piece.ended != Ended::Finished);
+    let day = |number: i64| first + chrono::Duration::days(number);
+    let mut later = (tried.iter().filter(finished))
+        .filter(|piece| piece.started_at >= day(7) && piece.started_at < day(14))
+        .peekable();
+    let again = later.peek().is_some();
+    let second_week = if later.any(|piece| !piece.corrected()) {
+        SecondWeek::Used
+    } else if now < day(14) {
+        SecondWeek::Early
+    } else if again {
+        SecondWeek::Corrected
+    } else {
+        SecondWeek::Unused
+    };
+    Some(Beginning {
+        tries: count(tries.count() + 1),
+        first: Some(first),
+        second_week: Some(second_week),
+    })
+}
+
 pub fn what_it_brought(db: &SqliteDb, request: &Request) -> Result<Benefit, String> {
     if request.from >= request.to {
         return Err("The period has to end after it begins.".into());
@@ -306,6 +375,7 @@ pub fn what_it_brought(db: &SqliteDb, request: &Request) -> Result<Benefit, Stri
             workflow_id: id.to_string(),
             workflow: reader.name_of(id, pieces.first().map(|piece| piece.run_id.as_str())),
             by_hand: by_hand.get(id).copied(),
+            beginning: beginning(&pieces, request.to),
             sums: sum(pieces, &by_hand, &value),
         })
         .collect();

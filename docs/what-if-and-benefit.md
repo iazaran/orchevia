@@ -46,6 +46,9 @@ Each number is a range. In 8 of 10 cases that fit what was seen, the real one li
 give a wide range, and with fewer than 5 finished runs a warning stands above the numbers. **Can go
 either way** means that the change can make it better or worse, as far as your runs tell.
 
+When an AI did not report what a step costs, the costs say **At least**, and a saving stands there only
+when it is sure. For an AI whose price nobody knows, type what you expect. 0 is a price too.
+
 It does not know:
 
 - whether another AI or a rule gives answers that are as good. Compare them on your examples first
@@ -82,7 +85,8 @@ takes. Until then the page says that the number is too high.
 **Money** needs an hourly rate and your currency. Costs of AI come in US dollars. They are only taken
 off when you type what a dollar costs in your currency, because Orchevia does not look up rates.
 
-**Do your workflows last?** looks at all runs that are still kept here, whatever days you chose:
+**Do your workflows last?** looks at all runs that are still kept here, whatever days you chose and
+however many there are:
 
 - after how many tries a workflow gave its first result
 - whether it did the same work again on day 8 to 14 after that, and whether a person had to correct it

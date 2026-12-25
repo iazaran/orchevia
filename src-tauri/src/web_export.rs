@@ -6,6 +6,7 @@
 mod session;
 mod window;
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -60,7 +61,7 @@ struct Live {
 #[derive(Default)]
 pub struct Websites {
     /// One website at a time.
-    turn: tokio::sync::Mutex<()>,
+    turn: Arc<tokio::sync::Mutex<()>>,
     live: Mutex<Option<Live>>,
     stop: tokio::sync::Notify,
 }
@@ -95,6 +96,9 @@ async fn read(app: &AppHandle, export: WebsiteExport) -> std::result::Result<Rea
                 "Another website is open in Orchevia. Close its window and try again.",
             )
         })?;
+    if app.state::<AppState>().db.old_website_sign_ins() != Ok(false) {
+        return Err(Stop::new(Why::Failed, OLD_SIGN_INS));
+    }
     let steps = export.steps.last();
     let gate = Gate::Repeat {
         pages: export.pages.clone(),
@@ -109,18 +113,30 @@ async fn read(app: &AppHandle, export: WebsiteExport) -> std::result::Result<Rea
     repeat(&mut page, &export, Pace::default()).await
 }
 
+const OLD_SIGN_INS: &str = "You restored a backup, and the sign-ins from before could not be removed yet. Close Orchevia, open it again and sign in to the website once more.";
+
 /// Workflows read websites from now on. Also removes sign-ins whose export is
-/// gone, such as after a backup came back.
+/// gone, and all of them after a backup came back: an export in it can have
+/// been signed in to another account.
 pub fn start(app: &AppHandle) {
-    app.manage(Websites::default());
+    let websites = Websites::default();
+    // Nothing is read before the old sign-ins are gone.
+    let turn = Arc::clone(&websites.turn).try_lock_owned();
+    app.manage(websites);
     web_export::set_reader(Arc::new(Windows(app.clone())));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let Ok(saved) = app.state::<AppState>().db.website_exports() else {
-            return;
+        let _turn = turn;
+        let db = Arc::clone(&app.state::<AppState>().db);
+        let old = db.old_website_sign_ins().unwrap_or(true);
+        let kept: Vec<String> = match db.website_exports() {
+            _ if old => Vec::new(),
+            Ok(saved) => saved.into_iter().map(|saved| saved.export.id).collect(),
+            Err(_) => return,
         };
-        let kept: Vec<String> = saved.into_iter().map(|saved| saved.export.id).collect();
-        remove_others(&app, &kept).await;
+        if remove_others(&app, &kept).await && old {
+            let _ = db.forgot_old_website_sign_ins();
+        }
     });
 }
 
@@ -156,40 +172,59 @@ fn unused(names: impl Iterator<Item = String>, kept: &[String]) -> Vec<String> {
         .collect()
 }
 
-async fn remove_others(app: &AppHandle, kept: &[String]) {
+/// Whether all of them are gone.
+async fn remove_others(app: &AppHandle, kept: &[String]) -> bool {
+    #[allow(unused_mut)]
+    let mut gone = true;
     #[cfg(target_os = "macos")]
     if own_store() {
-        for store in app.fetch_data_store_identifiers().await.unwrap_or_default() {
-            let id = uuid::Uuid::from_bytes(store).hyphenated().to_string();
-            if !kept.contains(&id) {
-                let _ = app.remove_data_store(store).await;
+        match app.fetch_data_store_identifiers().await {
+            Ok(stores) => {
+                for store in stores {
+                    let id = uuid::Uuid::from_bytes(store).hyphenated().to_string();
+                    if !kept.contains(&id) {
+                        gone &= app.remove_data_store(store).await.is_ok();
+                    }
+                }
             }
+            Err(_) => gone = false,
         }
     }
-    let Ok(folder) = folder(app) else { return };
-    let Ok(entries) = std::fs::read_dir(&folder) else {
-        return;
+    let Ok(folder) = folder(app) else {
+        return false;
+    };
+    remove_folders(&folder, kept).await && gone
+}
+
+async fn remove_folders(folder: &Path, kept: &[String]) -> bool {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(problem) => return problem.kind() == std::io::ErrorKind::NotFound,
     };
     let names = entries
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok());
+    let mut gone = true;
     for id in unused(names, kept) {
-        remove_folder(app, &id).await;
+        gone &= remove_folder(folder, &id).await;
     }
+    gone
 }
 
 /// A closed window can hold its files for a moment, above all on Windows. What
 /// stays is removed at the next start.
-async fn remove_folder(app: &AppHandle, id: &str) {
-    let Some(own) = folder(app).ok().filter(|_| id_ok(id)).map(|f| f.join(id)) else {
-        return;
-    };
+async fn remove_folder(folder: &Path, id: &str) -> bool {
+    if !id_ok(id) {
+        return false;
+    }
+    let own = folder.join(id);
     for _ in 0..10 {
         if !own.exists() || std::fs::remove_dir_all(&own).is_ok() {
-            return;
+            return true;
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
+    false
 }
 
 /// Remove everything that a website stored for this export.
@@ -203,10 +238,9 @@ async fn forget(app: &AppHandle, id: &str) {
             let _ = app.remove_data_store(*store.as_bytes()).await;
         }
     }
-    let used = folder(app).is_ok_and(|folder| folder.join(id).exists());
-    if !used {
+    let Some(folder) = folder(app).ok().filter(|f| f.join(id).exists()) else {
         return;
-    }
+    };
     // The files alone are not enough: what the website stored stays in the
     // memory of the app until it quits.
     let mut page = Page::new(app, id, "Orchevia", Gate::Nothing, true);
@@ -219,7 +253,7 @@ async fn forget(app: &AppHandle, id: &str) {
     }
     drop(page);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    remove_folder(app, id).await;
+    remove_folder(&folder, id).await;
 }
 
 // -- Commands: the list ----------------------------------------------------------
@@ -329,7 +363,11 @@ pub async fn save_website_table(
         let path = chosen
             .into_path()
             .map_err(|e| format!("Cannot save there: {e}"))?;
-        std::fs::write(&path, table.file()).map_err(|e| format!("Cannot save there: {e}"))?;
+        // An earlier table stays whole when this one cannot be written.
+        orchevia_core::paths::replace(&path, |file| {
+            std::io::Write::write_all(file, table.file().as_bytes())
+        })
+        .map_err(|e| format!("Cannot save there: {e}"))?;
         Ok(Some(path.to_string_lossy().into_owned()))
     })
     .await
@@ -523,6 +561,28 @@ mod tests {
     }
 
     #[test]
+    fn no_sign_in_stays_after_a_backup_came_back() {
+        let id = |end: u32| format!("3f2504e0-4f89-11d3-9a0c-0305e82c33{end:02}");
+        let folder = std::env::temp_dir().join(format!("orchevia-{}", uuid::Uuid::new_v4()));
+        let remove = |kept: &[String]| {
+            let gone = tauri::async_runtime::block_on(remove_folders(&folder, kept));
+            (
+                gone,
+                folder.join(id(1)).exists(),
+                folder.join(id(2)).exists(),
+            )
+        };
+        // Nobody ever signed in.
+        assert_eq!(remove(&[]), (true, false, false));
+        for end in [1, 2] {
+            std::fs::create_dir_all(folder.join(id(end)).join("cookies")).unwrap();
+        }
+        assert_eq!(remove(&[id(1)]), (true, true, false));
+        assert_eq!(remove(&[]), (true, false, false));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn a_file_name_has_no_folder() {
         assert_eq!(file_name("Orders / 2026: ü"), "Orders - 2026- ü.csv");
         assert_eq!(file_name("../../x"), "------x.csv");
@@ -541,6 +601,8 @@ mod tests {
         let told = |text: &str| serde_json::from_str::<web_export::Event>(text).ok();
         assert_eq!(told("{\"type\":\"file\"}"), Some(web_export::Event::File));
         assert_eq!(told("{\"type\":\"bar\"}"), Some(web_export::Event::Bar));
+        let none = told("{\"type\":\"noList\"}");
+        assert_eq!(none, Some(web_export::Event::NoList));
         assert_eq!(told("{\"type\":\"other\"}"), None);
         let stopped = ReadOutcome::Stopped(Stop::new(Why::SignIn, "x"));
         assert_eq!(

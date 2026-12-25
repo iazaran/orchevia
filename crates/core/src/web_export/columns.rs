@@ -441,49 +441,76 @@ pub(super) fn new_columns(export: &WebsiteExport, table: &Table) -> Vec<String> 
         .collect()
 }
 
-/// Which list of the page is the one that was shown.
+fn all_lists(export: &WebsiteExport, lists: &[RawList]) -> Vec<(usize, Table)> {
+    let same_kind =
+        |list: &RawList| list.kind == export.list.kind && list.shape == export.list.shape;
+    let lists = lists.iter().enumerate().filter(|(_, list)| same_kind(list));
+    lists.map(|(at, list)| (at, table_of(list))).collect()
+}
+
+/// How many lists of the page have the columns of the one that was shown.
+pub(super) fn alike(export: &WebsiteExport, lists: &[RawList]) -> usize {
+    let lists = all_lists(export, lists);
+    let fits = lists
+        .iter()
+        .filter(|(_, table)| missing(export, &table.sources).is_empty());
+    fits.count()
+}
+
+/// Which list of the page is the one that was shown. When another one has its
+/// columns too, now or on the day it was shown, only its name can tell, and
+/// without a name only exactly the same columns.
 pub(super) fn which_list(export: &WebsiteExport, lists: &[RawList]) -> Result<usize, Stop> {
     let what = match export.list.kind {
         ListKind::Table => "table",
         ListKind::Cards => "list",
     };
-    let same_kind =
-        |list: &RawList| list.kind == export.list.kind && (list.shape == export.list.shape);
-    let tables: Vec<(usize, Table)> = lists
-        .iter()
-        .enumerate()
-        .filter(|(_, list)| same_kind(list))
-        .map(|(at, list)| (at, table_of(list)))
-        .collect();
-    let mut fits: Vec<&(usize, Table)> = tables
+    let name = &export.list.name;
+    let has_name = |at: usize| super::same_name(&tidy(&lists[at].name), name);
+    let tables = all_lists(export, lists);
+    let fits: Vec<&(usize, Table)> = tables
         .iter()
         .filter(|(_, table)| missing(export, &table.sources).is_empty())
         .collect();
-    let narrow = |fits: &mut Vec<&(usize, Table)>, test: &dyn Fn(&(usize, Table)) -> bool| {
-        if fits.len() > 1 && fits.iter().any(|item| test(item)) {
-            fits.retain(|item| test(item));
+    let mut left = fits.clone();
+    if fits.len() > 1 || export.list.has_double {
+        left.retain(|(at, _)| has_name(*at));
+        if left.len() > 1 || name.is_empty() {
+            let columns = || export.columns.iter().map(|column| &column.source);
+            left.retain(|(_, table)| table.sources.iter().eq(columns()));
         }
-    };
-    let all: Vec<&String> = export.columns.iter().map(|column| &column.source).collect();
-    narrow(&mut fits, &|(_, table)| {
-        table.sources.iter().eq(all.iter().copied())
-    });
-    if !export.list.name.is_empty() {
-        narrow(&mut fits, &|(at, _)| {
-            super::same_name(&tidy(&lists[*at].name), &export.list.name)
-        });
     }
-    match fits.as_slice() {
-        [(at, _)] => Ok(*at),
-        [_, _, ..] => Err(Stop::new(
-            Why::Unclear,
-            format!(
-                "The page has {} of these {what}s now, and they look the same. Orchevia cannot tell which one you want.",
-                fits.len()
-            ),
+    // The one with the name can still be there, with other columns.
+    if !name.is_empty() && !fits.iter().any(|(at, _)| has_name(*at)) {
+        let own = tables.iter().find(|(at, _)| has_name(*at));
+        if let Some(stop) = own.and_then(|(_, table)| compare(export, table).err()) {
+            return Err(stop);
+        }
+    }
+    let unclear = |message: String| Err(Stop::new(Why::Unclear, message));
+    match (left.as_slice(), fits.len()) {
+        ([(at, _)], _) => Ok(*at),
+        ([], 1) => {
+            let own = if name.is_empty() {
+                format!("The {what}")
+            } else {
+                format!("The {what} {}", shown(name))
+            };
+            Err(Stop::new(
+                Why::Changed,
+                format!("{own} is not on the page. Another one has the same columns, and Orchevia does not read that one in its place."),
+            ))
+        }
+        ([], count @ 2..) if !name.is_empty() => unclear(format!(
+            "The page has {count} {what}s with these columns now, and none of them is called {}. Orchevia cannot tell which one you want.",
+            shown(name)
+        )),
+        (left, count @ 1..) => unclear(format!(
+            "The page has {} of these {what}s now, and they look the same. Orchevia cannot tell which one you want.",
+            if left.is_empty() { count } else { left.len() }
         )),
         // The nearest one says best what is different.
-        [] => {
+        (_, 0) => {
             let nearest = tables.iter().max_by_key(|(at, table)| {
                 let known = export.columns.iter().filter(|c| table.sources.contains(&c.source));
                 (known.count(), lists[*at].name == export.list.name)
@@ -675,6 +702,71 @@ mod tests {
             which_list(&export, &[]).unwrap_err().message,
             "The table is not on the page."
         );
+    }
+
+    /// The same list with one more column.
+    fn wider(list: &RawList, name: &str) -> RawList {
+        let mut wider = list.clone();
+        wider.headers.push(name.into());
+        for row in &mut wider.rows {
+            row.push("€ 1".into());
+        }
+        wider
+    }
+
+    #[test]
+    fn a_new_column_never_leads_to_another_table() {
+        let named = |name: &str| RawList {
+            name: name.into(),
+            ..raw(HEAD, ROWS)
+        };
+        let (open, closed) = (named("Open orders"), named("Closed orders"));
+        let shown = export(&open);
+        assert_eq!(which_list(&shown, &[closed.clone(), open.clone()]), Ok(1));
+        // Only the other table still has exactly the same columns.
+        let open = wider(&open, "Tax");
+        assert_eq!(which_list(&shown, &[closed.clone(), open.clone()]), Ok(1));
+        // A count behind the name is still the same name.
+        let counted = RawList {
+            name: "Open orders (3)".into(),
+            ..open.clone()
+        };
+        assert_eq!(which_list(&shown, &[closed.clone(), counted]), Ok(1));
+        // With another heading too, nothing says any more which one it is.
+        let renamed = RawList {
+            name: "To do".into(),
+            ..open.clone()
+        };
+        let stop = which_list(&shown, &[closed.clone(), renamed]).unwrap_err();
+        assert_eq!(stop.why, Why::Unclear);
+        assert!(stop.message.contains("“Open orders”"), "{}", stop.message);
+        // The columns decide between two with the same heading.
+        let both = [open.clone(), named("Open orders")];
+        assert_eq!(which_list(&shown, &both), Ok(1));
+
+        // A table without a heading: the columns point to one that has another.
+        let bare = named("");
+        let shown = export(&bare);
+        assert_eq!(which_list(&shown, &[closed.clone(), bare.clone()]), Ok(1));
+        let stop = which_list(&shown, &[closed, wider(&bare, "Tax")]).unwrap_err();
+        assert_eq!(stop.why, Why::Unclear);
+    }
+
+    #[test]
+    fn a_changed_table_is_not_replaced_by_a_new_one() {
+        let named = |name: &str, head: &[&str]| RawList {
+            name: name.into(),
+            ..raw(head, ROWS)
+        };
+        let shown = export(&named("Open orders", HEAD));
+        let mut head = HEAD.to_vec();
+        head[1] = "Client";
+        let lists = [named("Closed orders", HEAD), named("Open orders", &head)];
+        let stop = which_list(&shown, &lists).unwrap_err();
+        assert_eq!(stop.why, Why::Changed);
+        assert!(stop.message.contains("Client"), "{}", stop.message);
+        // Only its heading changed, and nothing else looks like it.
+        assert_eq!(which_list(&shown, &lists[..1]), Ok(0));
     }
 
     #[test]

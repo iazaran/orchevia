@@ -4,6 +4,7 @@ import { isOnce } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import {
   exampleName,
+  openSteps,
   sameWork,
   stillOpen,
   verdictCounts,
@@ -32,6 +33,8 @@ import { useTouchLabel } from './TouchLabel';
 import './Examples.css';
 
 const FREE = { ask: false, read: false };
+const ASK = { ask: true, read: false };
+const READ = { ask: false, read: true };
 /** Runs to choose from, when a workflow has few examples. */
 const PAST_RUNS = 8;
 
@@ -96,7 +99,9 @@ export function CaseView({
   onAccept?: (() => void) | undefined;
 }): React.JSX.Element {
   const { verdict, now } = one;
-  const untested = now?.untested ?? [];
+  // The comparison with n8n tells it for its own steps.
+  const ofN8n = new Set(one.n8n?.steps.map(({ nodeId }) => nodeId));
+  const untested = (now?.untested ?? []).filter(({ nodeId }) => !ofN8n.has(nodeId));
   const labels = (ids: string[]): string =>
     [...new Set(ids)]
       .map((id) => `“${stepLabel(id, workflow.nodes.find((n) => n.id === id)?.label)}”`)
@@ -138,7 +143,7 @@ export function CaseView({
           {verdict === 'same' && one.n8n === undefined && (
             <p>It comes to the same result and does the same things.</p>
           )}
-          {one.n8n === undefined && untested.length > 0 && (
+          {untested.length > 0 && (
             <ul className="preview-checklist">
               {untested.map((step, at) => (
                 <li key={String(at)}>
@@ -189,14 +194,9 @@ function AskAnew({
   onAsk: () => void;
 }): React.JSX.Element {
   const asked = useMemo(() => {
-    const ids = new Set(
-      trial.cases.flatMap((one) => (one.now?.untested ?? []).map((step) => step.nodeId)),
-    );
     const { workflow } = trial;
-    return {
-      ...workflow,
-      nodes: workflow.nodes.filter((n) => n.type === 'agent' && ids.has(n.id)),
-    };
+    const ids = new Set(Object.values(openSteps(trial, ASK)).flat());
+    return { ...workflow, nodes: workflow.nodes.filter(({ id }) => ids.has(id)) };
   }, [trial]);
   const label = useTouchLabel(asked);
   const who = (label?.touches ?? [])
@@ -250,10 +250,22 @@ export function TrialView({
       .catch((err: unknown) => setError(errorMessage(err)))
       .finally(() => setBusy(false));
   };
-  const allow = (more: Partial<Trial['allowed']>): void =>
+  // The yes is about the steps that the person sees here. One that comes up only
+  // after them is asked about on its own.
+  const allow = (more: typeof ASK): void =>
     doing(async () =>
-      follow(await getBackend().allowTrial(trial.id, { ...trial.allowed, ...more })),
+      follow(
+        await getBackend().allowTrial(trial.id, {
+          ...more,
+          steps: openSteps(trial, more),
+        }),
+      ),
     );
+  const readAnew = new Set(Object.values(openSteps(trial, READ)).flat());
+  const toRead = trial.workflow.nodes
+    .filter(({ id }) => readAnew.has(id))
+    .map(({ id, label }) => `“${stepLabel(id, label)}”`)
+    .join(', ');
   const counts = verdictCounts(trial);
   return (
     <section className="trial" aria-label="Result of the test">
@@ -316,12 +328,7 @@ export function TrialView({
         ))}
       </ul>
       {!running && mayEdit() && open.ask > 0 && (
-        <AskAnew
-          trial={trial}
-          count={open.ask}
-          busy={busy}
-          onAsk={() => allow({ ask: true })}
-        />
+        <AskAnew trial={trial} count={open.ask} busy={busy} onAsk={() => allow(ASK)} />
       )}
       {!running && mayEdit() && open.read > 0 && (
         <div className="trial-more">
@@ -331,15 +338,15 @@ export function TrialView({
               : `${String(open.read)} examples read something else now`}
           </strong>
           <p>
-            Orchevia can open the pages, files and apps of these steps anew. It only reads
-            there.
+            Orchevia can open the pages, files and apps of these steps anew:{' '}
+            <strong dir="auto">{toRead}</strong>. It only reads there.
           </p>
           <div>
             <button
               type="button"
               className="btn"
               disabled={busy}
-              onClick={() => allow({ read: true })}
+              onClick={() => allow(READ)}
             >
               Read them now
             </button>
@@ -705,7 +712,8 @@ export function ExamplesPanel({
       .catch(fail);
   }, [id, fail]);
   useEffect(load, [load]);
-  const used = examples?.filter((one) => one.enabled).length ?? 0;
+  const on = (examples ?? []).filter((one) => one.enabled).map(({ id }) => id);
+  const used = on.length;
   const test = async (): Promise<void> => {
     setStarting(true);
     setError(null);
@@ -797,7 +805,7 @@ export function ExamplesPanel({
       {comparing && (
         <CompareAis
           workflow={definition}
-          examples={used}
+          examples={on}
           onUse={onUse}
           onClose={() => setComparing(false)}
         />

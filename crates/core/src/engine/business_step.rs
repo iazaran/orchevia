@@ -28,7 +28,7 @@ const LOOKS: &[Duration] = if cfg!(test) {
 };
 
 /// What a step keeps about its result beside the text.
-const ABOUT: &str = "app";
+pub(super) const ABOUT: &str = "app";
 /// Before the name of the connection, in what a step would do.
 pub(crate) const WITH_CONNECTION: &str = ", with the connection “";
 
@@ -294,6 +294,31 @@ pub(super) fn plan(
     reply_draft::wait_for(ready, broken).map_err(|trouble| trouble.message)
 }
 
+/// Whether an action asks its app what a name means, before it does anything.
+/// Values that no run could use are a problem here too.
+pub(super) fn asks_first(
+    task: &TaskInput,
+    action: &AppAction,
+    vars: &HashMap<String, String>,
+) -> Result<bool, String> {
+    let (_, deed) = known(action)?;
+    let given = values(task, deed, action, vars)?;
+    let open = |field: &business::catalog::Field, value: &Value| {
+        let text = business::text_of(value);
+        let finds = field.finds.as_ref();
+        !text.trim().is_empty() && finds.is_some_and(|finds| !finds.ids.is(&text))
+    };
+    Ok(deed.fields.iter().any(|field| {
+        let value = given.scope.get(&field.name);
+        let rows = value.as_array().into_iter().flatten();
+        let mut cells = rows.flat_map(|row| {
+            let columns = field.columns.iter();
+            columns.map(move |column| (column, &row[&column.name]))
+        });
+        open(field, value) || cells.any(|(column, value)| open(column, value))
+    }))
+}
+
 /// What a rehearsal shows, without asking the app.
 pub(super) fn would(
     action: &AppAction,
@@ -342,6 +367,21 @@ pub(super) fn note_unknown(node: &Node, answer: &str, metadata: &mut Value) {
         let values = action.gives().into_iter();
         let values = values.map(|name| (name, answer.into())).collect();
         metadata[ABOUT] = about(action, None, values)[ABOUT].take();
+    }
+}
+
+/// Without whose account it was, and of which company.
+pub(super) fn forget_whose(metadata: &mut serde_json::Map<String, Value>) {
+    if let Some(app) = metadata.get_mut(ABOUT).and_then(Value::as_object_mut) {
+        app.remove("account");
+        app.remove("company");
+    }
+}
+
+/// The named values of the answer of then, for the steps after it.
+pub(super) fn note_then(then: &Value, metadata: &mut Value) {
+    if let Some(app) = then.get(ABOUT).filter(|app| app.is_object()) {
+        metadata[ABOUT] = app.clone();
     }
 }
 

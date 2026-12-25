@@ -120,6 +120,87 @@ describe('examples', () => {
     expect(screen.queryByText('1 not tested')).not.toBeInTheDocument();
   });
 
+  it('says yes only for the steps that it shows', async () => {
+    const example = await getBackend().keepExample(runId);
+    const next = flow(profile);
+    const think = next.nodes[1];
+    if (think !== undefined) think.config.prompt = 'Greet {{input.guest}} warmly';
+    next.nodes.push({
+      id: 'page',
+      type: 'http',
+      label: 'Open the page',
+      position: at,
+      config: { http: { url: 'https://example.com/hours' } },
+    });
+    next.edges.push({ id: 'd', source: 'start', target: 'page' });
+    panel(await saved(next));
+    fireEvent.click(await screen.findByRole('button', { name: 'Test on 1 example' }));
+    expect(await screen.findByText('“Open the page”')).toBeInTheDocument();
+    const allow = vi.spyOn(getBackend(), 'allowTrial');
+    click('Read them now');
+    await waitFor(() =>
+      expect(allow).toHaveBeenLastCalledWith(expect.any(String), {
+        ask: false,
+        read: true,
+        steps: { [example.id]: ['page'] },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask the AI for it' }));
+    await waitFor(() =>
+      expect(allow).toHaveBeenLastCalledWith(expect.any(String), {
+        ask: true,
+        read: false,
+        steps: { [example.id]: ['think'] },
+      }),
+    );
+    expect(await screen.findByText(/Done anew: /)).toBeInTheDocument();
+  });
+
+  it('says which other AIs can get the texts of a comparison', async () => {
+    const backend = getBackend();
+    const more = async (name: string): Promise<string> =>
+      (await backend.saveAgentProfile({ ...createDefaultProfile('codex'), name })).id;
+    const [second] = [await more('Second AI'), await more('Third AI')];
+    useAppStore.setState({ profiles: await backend.listAgentProfiles() });
+    const example = await backend.keepExample(runId);
+    const mine = flow(profile);
+    mine.nodes.push({
+      id: 'check',
+      type: 'agent',
+      label: 'Check',
+      position: at,
+      config: { agentProfileId: second, prompt: 'Check {{node.think.output}}' },
+    });
+    mine.edges = [
+      { id: 'a', source: 'start', target: 'think' },
+      { id: 'b', source: 'think', target: 'check' },
+      { id: 'c', source: 'check', target: 'tell' },
+      { id: 'd', source: 'tell', target: 'end' },
+    ];
+    panel(await saved(mine));
+    fireEvent.click(await screen.findByRole('button', { name: 'Compare AIs' }));
+    const box = screen.getByRole('dialog', { name: 'Compare AIs' });
+    fireEvent.change(within(box).getByLabelText('For which step?'), {
+      target: { value: 'think' },
+    });
+    fireEvent.click(within(box).getByRole('checkbox', { name: /^Third AI/ }));
+    expect(within(box).getByText(/These can get your texts, too/)).toHaveTextContent(
+      /too: Second AI/,
+    );
+    expect(within(box).getByText('Up to 2 AI attempts')).toBeInTheDocument();
+    const start = vi.spyOn(backend, 'startTrial');
+    fireEvent.click(within(box).getByRole('button', { name: 'Compare on 1 example' }));
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    for (const [, , ids, allowed] of start.mock.calls) {
+      expect(ids).toEqual([example.id]);
+      expect(allowed).toEqual({
+        ask: true,
+        read: false,
+        steps: { [example.id]: ['think', 'check'] },
+      });
+    }
+  });
+
   it('compares AIs without their names and changes the step only on a click', async () => {
     const backend = getBackend();
     const other = await backend.saveAgentProfile({

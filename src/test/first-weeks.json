@@ -1,0 +1,119 @@
+{
+  "about": "How a workflow began, from its pieces of work. Rust (benefit.rs) and TypeScript (benefit.ts) say the same. Days count from the first piece.",
+  "cases": [
+    {
+      "name": "the second try gave a result",
+      "now": 2,
+      "pieces": [
+        { "day": 0, "ended": "failed" },
+        { "day": 1, "ended": "finished" }
+      ],
+      "tries": 2,
+      "first": 1,
+      "secondWeek": "early"
+    },
+    {
+      "name": "a look with nothing new and work that still runs are no tries",
+      "now": 2,
+      "pieces": [
+        { "day": 0, "ended": "nothing" },
+        { "day": 1, "ended": "finished" },
+        { "day": 2, "ended": "open" }
+      ],
+      "tries": 1,
+      "first": 1,
+      "secondWeek": "early"
+    },
+    {
+      "name": "no result yet",
+      "now": 30,
+      "pieces": [
+        { "day": 0, "ended": "failed" },
+        { "day": 1, "ended": "declined" }
+      ],
+      "tries": 2
+    },
+    {
+      "name": "stopped by a person",
+      "now": 30,
+      "pieces": [{ "day": 0, "ended": "stopped" }],
+      "tries": 1
+    },
+    {
+      "name": "it only looked",
+      "now": 30,
+      "pieces": [
+        { "day": 0, "ended": "nothing" },
+        { "day": 1, "ended": "open" }
+      ]
+    },
+    {
+      "name": "before and after the second week",
+      "now": 30,
+      "pieces": [
+        { "day": 0, "ended": "finished" },
+        { "day": 6.9, "ended": "finished" },
+        { "day": 14, "ended": "finished" }
+      ],
+      "tries": 1,
+      "first": 0,
+      "secondWeek": "unused"
+    },
+    {
+      "name": "on its first day",
+      "now": 8,
+      "pieces": [
+        { "day": 0, "ended": "finished" },
+        { "day": 7, "ended": "finished" }
+      ],
+      "tries": 1,
+      "first": 0,
+      "secondWeek": "used"
+    },
+    {
+      "name": "on its last day",
+      "now": 30,
+      "pieces": [
+        { "day": 0, "ended": "finished" },
+        { "day": 13.9, "ended": "finished" }
+      ],
+      "tries": 1,
+      "first": 0,
+      "secondWeek": "used"
+    },
+    {
+      "name": "corrected, and the week goes on",
+      "now": 9,
+      "pieces": [
+        { "day": 0, "ended": "finished" },
+        { "day": 8, "ended": "finished", "reworded": 1 }
+      ],
+      "tries": 1,
+      "first": 0,
+      "secondWeek": "early"
+    },
+    {
+      "name": "corrected each time",
+      "now": 14,
+      "pieces": [
+        { "day": 0, "ended": "finished" },
+        { "day": 8, "ended": "finished", "reworded": 1 }
+      ],
+      "tries": 1,
+      "first": 0,
+      "secondWeek": "corrected"
+    },
+    {
+      "name": "corrected once",
+      "now": 14,
+      "pieces": [
+        { "day": 0, "ended": "finished" },
+        { "day": 8, "ended": "finished", "rejected": 1 },
+        { "day": 9, "ended": "finished" }
+      ],
+      "tries": 1,
+      "first": 0,
+      "secondWeek": "used"
+    }
+  ]
+}

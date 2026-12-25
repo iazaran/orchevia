@@ -5,8 +5,8 @@
 use super::address::looks_like_sign_in;
 use super::columns::{compare, new_columns, which_list};
 use super::{
-    next_page_fits, page_of, pick, refusal, shown, site_name, table_of, Act, RawList, Reading,
-    Stop, Table, Target, Thing, WebsiteExport, WebsiteStep, Why,
+    next_page_fits, page_of, pick, refusal, shown, site_name, table_of, Act, Effect, RawList,
+    Reading, Stop, Table, Target, Thing, WebsiteExport, WebsiteStep, Why,
 };
 use std::collections::HashSet;
 use std::future::Future;
@@ -33,6 +33,8 @@ pub struct Look {
     pub quiet: Duration,
     /// Counts the changes of this visit.
     pub changes: u64,
+    /// Counts how often a press only hid or showed something.
+    pub views: u64,
     /// It asks for a password or a code.
     pub sign_in: bool,
     /// The page that the window did not open since the last [`Site::press`] or
@@ -44,13 +46,21 @@ pub struct Look {
 pub trait Site: Send {
     fn open(&mut self, address: &str) -> impl Future<Output = Result<(), Stop>> + Send;
     fn look(&mut self) -> impl Future<Output = Result<Look, Stop>> + Send;
-    /// Everything of this kind that a person could see and press.
-    fn things(&mut self, like: &Target) -> impl Future<Output = Result<Vec<Thing>, Stop>> + Send;
+    /// Everything of this kind that a person could see and press. `None`: the
+    /// page did not answer, which says nothing about what is on it.
+    fn things(
+        &mut self,
+        like: &Target,
+    ) -> impl Future<Output = Result<Option<Vec<Thing>>, Stop>> + Send;
     /// Do it with the thing at this place of the last [`Site::things`].
     /// `false`: it is gone or says something else by now.
     fn press(&mut self, at: usize, act: &Act) -> impl Future<Output = Result<bool, Stop>> + Send;
-    /// The lists on the page, each with its first `rows` rows.
-    fn lists(&mut self, rows: usize) -> impl Future<Output = Result<Vec<RawList>, Stop>> + Send;
+    /// The lists on the page, each with its first `rows` rows. `None`: the page
+    /// did not answer.
+    fn lists(
+        &mut self,
+        rows: usize,
+    ) -> impl Future<Output = Result<Option<Vec<RawList>>, Stop>> + Send;
     /// Nothing was found while nobody can see the window. Show it, because
     /// some websites load nothing before. `false`: it was seen already.
     fn show(&mut self) -> impl Future<Output = Result<bool, Stop>> + Send;
@@ -81,6 +91,11 @@ impl Default for Pace {
 }
 
 const SIGN_IN: &str = "The website asks you to sign in again.";
+pub const NO_ANSWER: &str = "The website did not answer in time.";
+
+fn no_answer() -> Stop {
+    Stop::new(Why::Failed, NO_ANSWER)
+}
 
 fn turned_away(address: &str) -> Stop {
     if looks_like_sign_in(address) {
@@ -100,21 +115,31 @@ struct Expected<'a> {
     fits: &'a (dyn Fn(&str) -> bool + Send + Sync),
     /// How a message names it.
     name: String,
-    /// What was there before, and whether a new page has to come. Else the
-    /// page has to change: a list that is loaded again still shows the old
-    /// rows for a while.
-    after: Option<(&'a Look, bool)>,
+    /// What was there before, and the step that has to do what it did while
+    /// showing: a list that is loaded again still shows the old rows for a while.
+    after: Option<(&'a Look, &'a WebsiteStep)>,
 }
 
 /// Wait until the website is on the expected page and settled there.
 async fn arrive<S: Site>(site: &mut S, pace: Pace, to: Expected<'_>) -> Result<(), Stop> {
     let began = Instant::now();
     let mut since: Option<(String, Instant)> = None;
+    // Without another page, one can still be on its way. The showing waited too.
+    let least = match to.after {
+        Some((_, step)) if step.effect != Effect::Page => pace.gone / 2,
+        _ => Duration::ZERO,
+    };
     loop {
         let look = site.look().await?;
         let there = page_of(&look.address).is_some_and(|page| (to.fits)(&page));
-        let new = to.after.is_none_or(|(before, new_page)| {
-            look.visit != before.visit || (!new_page && look.changes > before.changes)
+        let new = to.after.is_none_or(|(before, step)| {
+            let changed = look.changes > before.changes;
+            look.visit != before.visit
+                || match step.effect {
+                    Effect::Page => !step.new_page && changed,
+                    Effect::View => changed || look.views > before.views,
+                    Effect::Field => true,
+                }
         });
         if look.ready && there && new {
             // Some pages never rest.
@@ -125,7 +150,7 @@ async fn arrive<S: Site>(site: &mut S, pace: Pace, to: Expected<'_>) -> Result<(
                     false
                 }
             };
-            if steady || look.quiet >= pace.quiet {
+            if began.elapsed() >= least && (steady || look.quiet >= pace.quiet) {
                 return Ok(());
             }
         }
@@ -276,7 +301,9 @@ struct ToPress<'a>(&'a Target);
 impl<S: Site> Seek<S> for ToPress<'_> {
     type Got = (usize, Thing);
     async fn find(&self, site: &mut S) -> Result<Found<Self::Got>, Stop> {
-        let things = site.things(self.0).await?;
+        let Some(things) = site.things(self.0).await? else {
+            return Ok(Found::Not(no_answer()));
+        };
         Ok(match the_one(self.0, &things) {
             Ok(at) if things[at].disabled => Found::Not(Stop::new(
                 Why::Changed,
@@ -329,9 +356,47 @@ async fn follow_step<S: Site>(
     let to = Expected {
         fits: &fits,
         name: step.to.clone(),
-        after: Some((&before, step.new_page)),
+        after: Some((&before, step)),
     };
-    arrive(site, pace, to).await
+    arrive(site, pace, to).await?;
+    if step.effect == Effect::Field && !keeps(site, pace, &step.target, &step.act).await? {
+        return Err(Stop::new(
+            Why::Changed,
+            format!(
+                "{} went back to something else after Orchevia changed it as you showed.",
+                shown(&step.target.name)
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// What is on the page, for a question that must not be answered with nothing.
+async fn answered<S: Site>(site: &mut S, pace: Pace, like: &Target) -> Result<Vec<Thing>, Stop> {
+    let began = Instant::now();
+    loop {
+        if let Some(things) = site.things(like).await? {
+            return Ok(things);
+        }
+        if began.elapsed() >= pace.most {
+            return Err(no_answer());
+        }
+        tokio::time::sleep(pace.look).await;
+    }
+}
+
+/// Whether a field still says what a step chose in it.
+async fn keeps<S: Site>(
+    site: &mut S,
+    pace: Pace,
+    target: &Target,
+    act: &Act,
+) -> Result<bool, Stop> {
+    if *act == Act::Press {
+        return Ok(false);
+    }
+    let things = answered(site, pace, target).await?;
+    Ok(the_one(target, &things).is_ok_and(|at| things[at].keeps(act)))
 }
 
 fn mark(rows: &[Vec<String>]) -> u64 {
@@ -349,7 +414,9 @@ struct ToRead<'a> {
 impl<S: Site> Seek<S> for ToRead<'_> {
     type Got = (Table, Vec<usize>);
     async fn find(&self, site: &mut S) -> Result<Found<Self::Got>, Stop> {
-        let lists = site.lists(self.export.max_rows as usize + 1).await?;
+        let Some(lists) = site.lists(self.export.max_rows as usize + 1).await? else {
+            return Ok(Found::Not(no_answer()));
+        };
         let found = which_list(self.export, &lists).and_then(|at| {
             let table = table_of(&lists[at]);
             compare(self.export, &table).map(|places| (table, places))
@@ -508,7 +575,7 @@ async fn next_page<'a, S: Site>(
     };
     let began = Instant::now();
     loop {
-        let mut things = site.things(next).await?;
+        let mut things = answered(site, pace, next).await?;
         things.retain(|thing| !thing.disabled);
         match the_one(next, &things) {
             Ok(_) => return Ok(Some(next)),
@@ -525,7 +592,8 @@ async fn next_page<'a, S: Site>(
 pub struct Settled {
     pub look: Look,
     pub new_page: bool,
-    pub changed: bool,
+    /// `None`: nothing at all.
+    pub effect: Option<Effect>,
 }
 
 /// Wait until the page has settled after something was pressed.
@@ -535,16 +603,42 @@ pub async fn settle<S: Site>(site: &mut S, pace: Pace, before: &Look) -> Result<
         tokio::time::sleep(pace.look).await;
         let look = site.look().await?;
         let new_page = look.visit != before.visit;
-        let changed = new_page || look.changes > before.changes;
+        let effect = if new_page || look.changes > before.changes {
+            Some(Effect::Page)
+        } else if look.views > before.views {
+            Some(Effect::View)
+        } else {
+            None
+        };
         let quiet = look.ready && look.quiet >= pace.quiet;
-        // Without any change, one can still be on its way.
-        let wait = if changed { pace.quiet } else { pace.gone / 2 };
+        // Without another page, one can still be on its way.
+        let wait = if effect == Some(Effect::Page) {
+            pace.quiet
+        } else {
+            pace.gone / 2
+        };
         if (quiet && began.elapsed() >= wait) || began.elapsed() >= pace.most {
             return Ok(Settled {
                 look,
                 new_page,
-                changed,
+                effect,
             });
         }
     }
+}
+
+/// [`settle`] after a step that a person showed. A field can change alone, for
+/// a button that comes later.
+pub async fn after_step<S: Site>(
+    site: &mut S,
+    pace: Pace,
+    before: &Look,
+    target: &Target,
+    act: &Act,
+) -> Result<Settled, Stop> {
+    let mut after = settle(site, pace, before).await?;
+    if after.effect.is_none() && keeps(site, pace, target, act).await? {
+        after.effect = Some(Effect::Field);
+    }
+    Ok(after)
 }

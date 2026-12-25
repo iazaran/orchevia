@@ -41,6 +41,11 @@ impl Ai {
         Self { dir }
     }
 
+    pub(crate) fn program(&self) -> String {
+        let program = self.dir.path().join("stand-in/claude");
+        program.to_string_lossy().into_owned()
+    }
+
     pub(crate) fn calls(&self) -> usize {
         std::fs::read_to_string(self.dir.path().join("calls"))
             .unwrap_or_default()
@@ -49,7 +54,7 @@ impl Ai {
     }
 }
 
-fn think(prompt: &str) -> Value {
+pub(crate) fn think(prompt: &str) -> Value {
     step(
         "think",
         "agent",
@@ -57,7 +62,7 @@ fn think(prompt: &str) -> Value {
     )
 }
 
-fn tell(message: &str) -> Value {
+pub(crate) fn tell(message: &str) -> Value {
     step(
         "tell",
         "message",
@@ -65,13 +70,13 @@ fn tell(message: &str) -> Value {
     )
 }
 
-fn inputs(all: &[(&str, &str)]) -> HashMap<String, String> {
+pub(crate) fn inputs(all: &[(&str, &str)]) -> HashMap<String, String> {
     let pairs = all.iter().map(|(k, v)| (k.to_string(), v.to_string()));
     pairs.collect()
 }
 
 /// A saved workflow with these steps and the inputs that it asks for.
-fn saved(bench: &Bench, steps: Vec<Value>, asks: &[&str]) -> Workflow {
+pub(crate) fn saved(bench: &Bench, steps: Vec<Value>, asks: &[&str]) -> Workflow {
     let mut workflow = flow("w", steps);
     workflow.inputs = asks
         .iter()
@@ -82,7 +87,7 @@ fn saved(bench: &Bench, steps: Vec<Value>, asks: &[&str]) -> Workflow {
 }
 
 impl Bench {
-    async fn go(
+    pub(crate) async fn go(
         &self,
         workflow: &Workflow,
         run: &str,
@@ -95,7 +100,12 @@ impl Bench {
     }
 }
 
-async fn tried(bench: &Bench, before: &Workflow, now: &Workflow, allowed: Allowed) -> Trial {
+pub(crate) async fn tried(
+    bench: &Bench,
+    before: &Workflow,
+    now: &Workflow,
+    allowed: Allowed,
+) -> Trial {
     let engine = bench.engine();
     let trial = engine
         .new_trial(Some(before), now, &[], allowed, None)
@@ -103,13 +113,15 @@ async fn tried(bench: &Bench, before: &Workflow, now: &Workflow, allowed: Allowe
     engine.run_trial(&trial.id).await.unwrap()
 }
 
-const FREE: Allowed = Allowed {
+pub(crate) const FREE: Allowed = Allowed {
     ask: false,
     read: false,
+    steps: None,
 };
-const ASK: Allowed = Allowed {
+pub(crate) const ASK: Allowed = Allowed {
     ask: true,
     read: false,
+    steps: None,
 };
 
 #[tokio::test]

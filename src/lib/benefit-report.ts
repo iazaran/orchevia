@@ -380,7 +380,7 @@ export function pilotReport(result: PilotResult, name: string, file: TableFile):
       `Averages: Take “minutes_of_a_person” of the lines “${BY_HAND}”, and of the lines “${OWN_PART}”. Lines that say “${TAKEN_OUT}” do not count.`,
       `Uncertainty of an average: Multiply the standard deviation (STDEV.S in a table program) by Student’s t for 5 percent on each side (${number(DOUBT[1] ?? 0, 3)} for 3 times, ${number(DOUBT[3] ?? 0, 3)} for 5, ${number(DOUBT[8] ?? 0, 3)} for 10), and divide it by the square root of how many times there are. It is at least a tenth of the average and at least half a minute.`,
       'Saved time for one piece of work: The low end by hand without the high end with Orchevia, to the high end by hand without the low end with Orchevia. That is wider than needed, on purpose. Multiply it by the finished pieces for all of them.',
-      'Less time in percent: 1 without the time with Orchevia divided by the time by hand, with the same ends.',
+      'Less time in percent: 1 without the time with Orchevia divided by the time by hand, with the same ends. When the low end by hand is nothing, it counts as 0.1 minutes.',
       ...shownIn(sums, [...COUNTED.work, ...COUNTED.caught, ...COUNTED.people]).map(
         ({ label, check }) => `${label}: ${check}`,
       ),

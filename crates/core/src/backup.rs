@@ -309,6 +309,9 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
         paused += 1;
     }
     State::default().save(&db)?;
+    // The sign-ins at websites on this computer can belong to other lists and accounts.
+    db.set_setting(crate::web_export::OLD_SIGN_INS, "1")
+        .map_err(read)?;
     // What was sent after this backup was made is not in it.
     db.set_setting(crate::actions::RESTORED, &chrono::Utc::now().to_rfc3339())
         .map_err(read)?;
@@ -825,6 +828,24 @@ mod tests {
         let watcher = &restored.list_watchers().unwrap()[0];
         assert!(!watcher.enabled);
         assert_eq!(watcher.repo_dir, elsewhere);
+    }
+
+    #[test]
+    fn a_restored_backup_uses_no_sign_in_of_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "Orders");
+        assert_eq!(db.old_website_sign_ins(), Ok(false));
+        let backup = dir.path().join("My backup.orchevia-backup");
+        save(&path, &backup, VERSION).unwrap();
+        drop(db);
+        prepare(&path, &backup, VERSION).unwrap();
+        confirm(&path).unwrap();
+        assert!(on_start(&path, VERSION).is_empty());
+        // The export of the backup has the id of the one that is signed in now.
+        let db = SqliteDb::open(&path).unwrap();
+        assert_eq!(db.old_website_sign_ins(), Ok(true));
+        db.forgot_old_website_sign_ins().unwrap();
+        assert_eq!(db.old_website_sign_ins(), Ok(false));
     }
 
     #[test]

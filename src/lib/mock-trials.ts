@@ -5,8 +5,11 @@ import {
   exampleName,
   exampleProblem,
   firstLine,
+  isFor,
   MAX_CASES,
   MAX_EXAMPLES,
+  mayDo,
+  openSteps,
   outcomeChanges,
   READ_AGAIN,
   USES_UNTESTED,
@@ -35,13 +38,17 @@ import { currentLanguage } from './language';
 import { brokenIn, checksOn, checksSection, isTested } from './checks';
 import { factCheckOf } from './data-change';
 import { notGiven } from './fact-check';
+import { asksFirst } from './mock-business';
 import { judgeOf } from './mock-checks';
+import { goesTo, targetOf } from './mock-rehearsal';
+import { standsInOf } from './no-answer';
 import {
   ANSWER_USED,
   beside,
   besideChanges,
   besideUntested,
   besideVerdict,
+  sameResult,
   NO_ANSWER,
   ONLY_SHOWN,
   UNFINISHED_USED,
@@ -60,6 +67,7 @@ type Vars = Record<string, string>;
 
 interface Answered extends ShownRow {
   status: string;
+  error?: string;
 }
 
 export interface ShownRow {
@@ -165,6 +173,8 @@ interface Held {
   reason?: string;
   unknown?: boolean;
   untested?: string;
+  /** Why nobody knows yet whether the step could do it. */
+  open?: string;
 }
 const held = (row: StoredNodeResult): Held | undefined =>
   about(row).rehearsed as Held | undefined;
@@ -271,6 +281,28 @@ const has = (then: Outcome, answer: string): boolean =>
     text.includes(answer.trim()),
   );
 
+/** Nobody can allow it in such a test. */
+const LOOKUP_ELSEWHERE =
+  'It first looks up a name in its app, and this test asks no app.';
+const FAILED_TOO = 'It failed then too.';
+
+/** Beside an answer: which AI gave it, with the settings that it had then. */
+export const aiMark = (profile: AgentProfile): { askedAi: string } => ({
+  askedAi: named(JSON.stringify(identity(profile))),
+});
+
+/** With names for all steps that a new test may ask or read (`Allowed::named`). */
+function withSteps(
+  allowed: Allowed,
+  workflow: Workflow,
+  examples: readonly Example[],
+): Allowed {
+  const { ask, read, steps } = allowed;
+  if (steps !== undefined || !(ask || read)) return allowed;
+  const all = workflow.nodes.filter((node) => isFor(allowed, node)).map(({ id }) => id);
+  return { ask, read, steps: Object.fromEntries(examples.map(({ id }) => [id, all])) };
+}
+
 const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -290,8 +322,19 @@ export class MockTrials {
     run: StoredRun,
     node: WorkflowNode,
     rows: StoredNodeResult[],
+    /** The answer of then that it is about. */
+    then?: StoredNodeResult,
   ): string {
-    const first = this.firstQuestion(workflow, run, node, rows);
+    const wrote = then && standsInOf(then)?.by.id;
+    const noted = then && about(then).askedAi;
+    const first = this.firstQuestion(
+      workflow,
+      run,
+      node,
+      rows,
+      wrote,
+      typeof noted === 'string' ? noted : undefined,
+    );
     const setting = opinionOn(node);
     if (setting === null) return first;
     // Other AIs can lead to another answer.
@@ -301,12 +344,15 @@ export class MockTrials {
     );
   }
 
-  /** The same for the AI that writes the answer, whoever checks it. */
+  /** The same for the AI that writes the answer, whoever checks it. `writer` is
+   * not always the one that the step names. */
   firstQuestion(
     workflow: Workflow,
     run: StoredRun,
     node: WorkflowNode,
     rows: StoredNodeResult[],
+    writer?: string,
+    noted?: string,
   ): string {
     const vars = { ...this.host.vars(workflow, run, rows), 'run.id': 'run' };
     const config = Object.fromEntries(
@@ -314,9 +360,9 @@ export class MockTrials {
     );
     const profile =
       node.type === 'agent'
-        ? this.host.profile(node.config.agentProfileId ?? '')
+        ? this.host.profile(writer ?? node.config.agentProfileId ?? '')
         : undefined;
-    const ai = profile && identity(profile);
+    const ai = noted ?? (profile && aiMark(profile).askedAi);
     // An answer can be tested against the other checks as it is.
     const told = checksOn(node).filter((check) => !isTested(check));
     const language =
@@ -351,7 +397,11 @@ export class MockTrials {
     if (!isKept(node.type)) return show(why ?? 'sends');
     const example = this.examples.find(({ id }) => id === trial.exampleId);
     if (example?.fromN8n !== undefined && node.type !== 'data')
-      return this.answerOfN8n(example.fromN8n, node, rows, why, show);
+      return this.answerOfN8n(example.fromN8n, node, rows, why, (reason) =>
+        this.gave(example.fromN8n, node, rows) === null
+          ? this.withLookup(workflow, run, node, rows, show(reason), LOOKUP_ELSEWHERE)
+          : show(reason),
+      );
     const asked = this.question(workflow, run, node, rows);
     const answers = example?.answers ?? [];
     // The questions of a file belong to another computer.
@@ -362,15 +412,34 @@ export class MockTrials {
       trial.portable === true ? one.nodeId === node.id : one.asked === asked,
     )[visit];
     if (why !== null && why !== 'depends' && why !== 'program') {
+      // It did not work then, so the steps after it took the other way.
+      if (found?.result.status === 'failed') return this.stored(found, asked);
       const shown = show(why);
-      if (found === undefined && ['file', 'git', 'github'].includes(node.type))
+      // A step that just confirms what it did says the same as last time, about
+      // the same thing.
+      const target = this.targetOf(workflow, run, node, rows);
+      if (found === undefined && target !== undefined)
         found = [...answers]
           .reverse()
-          .find((one) => one.nodeId === node.id && one.result.status === 'succeeded');
-      if (found === undefined) return shown;
+          .find(
+            (one) =>
+              one.nodeId === node.id &&
+              one.result.status === 'succeeded' &&
+              one.target === target,
+          );
+      if (found === undefined) {
+        const may = mayDo(trial.allowed, 'read', trial.exampleId, node.id);
+        const reason = trial.portable === true ? LOOKUP_ELSEWHERE : READ_AGAIN;
+        return may && trial.portable !== true
+          ? shown
+          : this.withLookup(workflow, run, node, rows, shown, reason);
+      }
       const rehearsed = { ...(shown.about.rehearsed as object), unknown: false };
-      const { recordsKept: kept, invoicesChecked: checked } =
-        found.result.structured ?? {};
+      const {
+        recordsKept: kept,
+        invoicesChecked: checked,
+        app,
+      } = found.result.structured ?? {};
       return {
         ...shown,
         answer: found.result.stdout ?? '',
@@ -378,6 +447,7 @@ export class MockTrials {
           ...shown.about,
           ...(isRecord(kept) && { recordsKept: kept }),
           ...(isRecord(checked) && { invoicesChecked: checked }),
+          ...(isRecord(app) && { app }),
           rehearsed,
           asked,
           stored: true,
@@ -393,21 +463,10 @@ export class MockTrials {
       const broken = judge?.broken(text) ?? [];
       // An answer that the person corrected then may break a check. The AI
       // writes another one with it, which nobody has seen yet.
-      const { checks: _then, ...structured } = found.result.structured ?? {};
       if (broken.length === 0 || (example !== undefined && has(example.expected, text)))
-        return {
-          status: found.result.status,
-          answer: text,
-          about: {
-            ...structured,
-            ...(judge !== null && { checks: judge.mark(broken) }),
-            asked,
-            stored: true,
-            notDispatched: true,
-          },
-        };
+        return this.stored(found, asked, judge?.mark(broken));
     }
-    const left = this.leftOut(run, workflow, node, rows, why, trial.allowed);
+    const left = this.leftOut(run, workflow, node, rows, why, trial);
     if (left === null) return null;
     if (trial.portable !== true || left === USES_UNTESTED) return untested(node, left);
     return untested(
@@ -416,6 +475,61 @@ export class MockTrials {
         ? 'The file has no saved answer of the AI for it.'
         : 'It reads something else, and the file has no saved answer for it.',
     );
+  }
+
+  /** Undefined for a step whose answer says more than that it is done. */
+  private targetOf(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+  ): string | undefined {
+    if (!['file', 'git', 'github'].includes(node.type)) return undefined;
+    try {
+      return targetOf(workflow, node, {
+        ...this.host.vars(workflow, run, rows),
+        // Every run has another one.
+        'run.id': 'run',
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The answer of then, for the same question. */
+  private stored(found: StoredAnswer, asked: string, checks?: unknown): Answered {
+    const { checks: _then, ...structured } = found.result.structured ?? {};
+    const { status } = found.result;
+    return {
+      status,
+      answer: found.result.stdout ?? '',
+      ...(status === 'failed' && {
+        error: `${FAILED_TOO} ${found.problem ?? ''}`.trim(),
+      }),
+      about: {
+        ...structured,
+        ...(checks !== undefined && { checks }),
+        asked,
+        stored: true,
+        notDispatched: true,
+      },
+    };
+  }
+
+  /** A shown step that would ask its app first what a name means. */
+  private withLookup(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+    shown: Answered,
+    why: string,
+  ): Answered {
+    const action = node.config.appAction;
+    if (action === undefined || uses(node, unknownAnswers(workflow, rows))) return shown;
+    if (!asksFirst(action, this.host.vars(workflow, run, rows))) return shown;
+    const rehearsed = { ...(shown.about.rehearsed as object), open: why };
+    return { ...shown, about: { ...shown.about, rehearsed } };
   }
 
   /** A step of an example from n8n. Nothing is asked for it, whatever the person
@@ -445,11 +559,11 @@ export class MockTrials {
 
   /** What n8n got for a step, once: a step that comes again is another question. */
   private gave(
-    from: FromN8n,
+    from: FromN8n | undefined,
     node: WorkflowNode,
     rows: StoredNodeResult[],
   ): string | null {
-    if (rows.some(({ nodeId }) => nodeId === node.id)) return null;
+    if (from === undefined || rows.some(({ nodeId }) => nodeId === node.id)) return null;
     return from.steps.find(({ nodeId }) => nodeId === node.id)?.gave ?? null;
   }
 
@@ -481,7 +595,8 @@ export class MockTrials {
       if (row === undefined || row.status === 'skipped' || row.status === 'cancelled')
         return stopped ? 'stopped' : 'nothing';
       const shown = held(row);
-      if (shown?.untested !== undefined) return { untested: shown.untested };
+      const why = shown?.untested ?? shown?.open;
+      if (why !== undefined) return { untested: why };
       if (about(row).stored === true)
         return {
           untested: missingIn(node) === undefined ? ANSWER_USED : UNFINISHED_USED,
@@ -497,13 +612,17 @@ export class MockTrials {
       return { gave: row.stdout };
     };
     const finals = finalStepIds(workflow);
-    const last = stopped
-      ? undefined
+    const ends = stopped
+      ? []
       : [...rows]
           .reverse()
-          .find((row) => row.status === 'succeeded' && finals.has(row.nodeId))?.nodeId;
-    const seen = beside(from, did, last);
-    const more = besideUntested(seen, outcome.untested ?? []);
+          .filter((row) => row.status === 'succeeded' && finals.has(row.nodeId));
+    // Of several ways that end, the one that n8n ended with counts.
+    const { end } = from;
+    const last =
+      ends.find((row) => end !== undefined && sameResult(end, row.stdout)) ?? ends[0];
+    const seen = beside(from, did, last?.nodeId);
+    const more = besideUntested(seen, outcome);
     if (more.length > 0) outcome.untested = [...(outcome.untested ?? []), ...more];
     return seen;
   }
@@ -514,7 +633,7 @@ export class MockTrials {
     node: WorkflowNode,
     rows: StoredNodeResult[],
     why: ShownReason | null,
-    allowed: Allowed,
+    { allowed, exampleId }: TrialRun,
   ): string | null {
     if (uses(node, unknownAnswers(workflow, rows))) return USES_UNTESTED;
     if (node.type === 'data' && !readsMore(node, run)) return null;
@@ -522,9 +641,9 @@ export class MockTrials {
       return 'It runs another workflow. Test that one with its own examples.';
     if (node.type === 'agent') {
       if (why !== null) return 'This AI cannot be kept from changing things.';
-      return allowed.ask ? null : ASK_AGAIN;
+      return mayDo(allowed, 'ask', exampleId, node.id) ? null : ASK_AGAIN;
     }
-    return allowed.read ? null : READ_AGAIN;
+    return mayDo(allowed, 'read', exampleId, node.id) ? null : READ_AGAIN;
   }
 
   /** Goes through the rows of a run with the values that each step had. */
@@ -558,6 +677,9 @@ export class MockTrials {
         untested.push({ nodeId: node.id, step, why: USES_UNTESTED });
         return;
       }
+      // Its words are known, and whether its app takes them is not.
+      const open = held(row)?.open;
+      if (open !== undefined) untested.push({ nodeId: node.id, step, why: open });
       if (!isAnswer(row) || node.type === 'start' || node.type === 'end') return;
       if (
         isKept(node.type) &&
@@ -575,9 +697,13 @@ export class MockTrials {
           language: _language,
           ...structured
         } = about(row);
+        const target = this.targetOf(workflow, run, node, before);
+        const problem = (row.error ?? '').replace(FAILED_TOO, '').trim();
         answers.push({
           nodeId: node.id,
-          asked: this.question(workflow, run, node, before),
+          asked: this.question(workflow, run, node, before, row),
+          ...(target !== undefined && { target }),
+          ...(row.status === 'failed' && problem !== '' && { problem }),
           result: {
             status: row.status,
             stdout: row.stdout,
@@ -636,7 +762,7 @@ export class MockTrials {
     run: StoredRun,
     node: WorkflowNode,
     before: StoredNodeResult[],
-  ): { what: string; text: string } | null {
+  ): { what: string; text: string; to: string } | null {
     if (['agent', 'approval', 'condition', 'data', 'ticket', 'wait'].includes(node.type))
       return null;
     if (
@@ -655,7 +781,8 @@ export class MockTrials {
       );
       const { what, text } = shown.rehearsed as { what: string; text: string };
       const words = this.host.approved(run.id, node.id);
-      return { what, text: words?.content ?? text };
+      const vars = { ...this.host.vars(workflow, run, before), 'run.id': 'run' };
+      return { what, text: words?.content ?? text, to: goesTo(workflow, node, vars) };
     } catch {
       return null;
     }
@@ -797,7 +924,7 @@ export class MockTrials {
       workflowId: workflow.id,
       workflow: structuredClone(workflow),
       ...(before === null ? {} : { before: structuredClone(before) }),
-      allowed,
+      allowed: withSteps(allowed, workflow, chosen),
       ...(contender === undefined ? {} : { contender: { ...contender } }),
       state: 'running',
       cases: chosen.map((one) => ({
@@ -821,8 +948,18 @@ export class MockTrials {
   allow(id: string, allowed: Allowed): Trial {
     const trial = this.wanted(id);
     if (trial.state === 'running') throw new Error('This test still runs.');
-    trial.allowed = allowed;
+    // Without names it is about what is open now, and nothing else.
+    const steps = { ...trial.allowed.steps };
+    const more = allowed.steps ?? openSteps(trial, allowed);
+    for (const [example, ids] of Object.entries(more))
+      steps[example] = [...new Set([...(steps[example] ?? []), ...ids])];
+    trial.allowed = {
+      ask: trial.allowed.ask || allowed.ask,
+      read: trial.allowed.read || allowed.read,
+      steps,
+    };
     trial.state = 'running';
+    trial.round = (trial.round ?? 0) + 1;
     delete trial.finishedAt;
     for (const one of trial.cases) {
       const open = one.verdict === undefined || (one.now?.untested ?? []).length > 0;
@@ -877,9 +1014,12 @@ export class MockTrials {
   }
 
   private async go(trial: Trial): Promise<void> {
+    const { round } = trial;
+    // The person stopped it and let it go on: then others are at work.
+    const late = (): boolean => trial.round !== round;
     await pause(0);
     for (const one of trial.cases) {
-      if (trial.state !== 'running') break;
+      if (trial.state !== 'running' || late()) break;
       if (one.verdict !== undefined) continue;
       const example = this.examples.find(({ id }) => id === one.exampleId);
       if (example === undefined) {
@@ -888,6 +1028,7 @@ export class MockTrials {
       } else await this.compare(trial, one, example);
       this.host.persist();
     }
+    if (late()) return;
     // `stop` can have changed it meanwhile.
     if (this.trials.find(({ id }) => id === trial.id)?.state === 'running')
       trial.state = 'done';
@@ -908,6 +1049,7 @@ export class MockTrials {
   }
 
   private async compare(trial: Trial, one: TrialCase, example: Example): Promise<void> {
+    const { round } = trial;
     if (trial.before !== undefined && one.was === undefined) {
       const free = { ask: false, read: false };
       const old = await this.through('', trial.before, example, free);
@@ -933,6 +1075,10 @@ export class MockTrials {
       // What n8n did is all that such an example compares with.
       example.fromN8n === undefined ? trial.allowed : { ask: false, read: false },
     );
+    if (trial.round !== round) {
+      if (run !== undefined) this.host.remove(run.id);
+      return;
+    }
     one.now = outcome;
     if (example.fromN8n === undefined) {
       one.changes = outcomeChanges(example.expected, outcome);
@@ -982,8 +1128,8 @@ export class MockTrials {
     outcome: Outcome;
     answers: StoredAnswer[];
     steps: { step: string; how: RoutineHow; why?: string }[];
-    /** A check of the workflow does not accept a saved answer. */
-    refused: boolean;
+    /** The checks of the workflow that a saved answer breaks, by their words. */
+    broken: string[];
   }> {
     this.examples.push(example);
     try {
@@ -1014,6 +1160,7 @@ export class MockTrials {
           );
           const why =
             shown?.untested ??
+            shown?.open ??
             (shown?.reason === 'depends'
               ? USES_UNTESTED
               : missingIn(node) === undefined
@@ -1033,9 +1180,9 @@ export class MockTrials {
           return [{ step: node.id, how }];
         },
       );
-      const refused = this.brokenBy(run).length > 0;
+      const broken = this.brokenBy(run);
       this.host.remove(run.id);
-      return { outcome, answers, steps, refused };
+      return { outcome, answers, steps, broken };
     } finally {
       this.examples = this.examples.filter((one) => one !== example);
       // The run saved everything, with this example in it.

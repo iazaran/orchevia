@@ -131,6 +131,10 @@
  "Create the worktree {0}": [
   0
  ],
+ "Create the worktree {0} with the branch {1}": [
+  0,
+  1
+ ],
  "Decide about {0}": [
   0
  ],

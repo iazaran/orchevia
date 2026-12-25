@@ -4,10 +4,12 @@ import { createDefaultProfile } from './agents';
 import { __setMockBackendForTests, getBackend, type Backend } from './backend';
 import {
   madeWorse,
+  openSteps,
   outcomeChanges,
   stillOpen,
   verdictCounts,
   verdictOf,
+  type Allowed,
   type Change,
   type Outcome,
   type Trial,
@@ -73,7 +75,7 @@ describe('a test on past work in the browser copy', () => {
       },
       { timeout: 10_000 },
     );
-  const tried = async (now: Workflow, allowed = FREE): Promise<Trial> =>
+  const tried = async (now: Workflow, allowed: Allowed = FREE): Promise<Trial> =>
     over((await backend.startTrial(now, workflow, [], allowed)).id);
 
   beforeEach(async () => {
@@ -142,6 +144,111 @@ describe('a test on past work in the browser copy', () => {
     const again = await tried(now);
     expect(again.cases[0]?.stored).toEqual(['think']);
     expect(again.cases[0]?.asked).toEqual([]);
+  });
+
+  it('takes a yes only for the steps that the person saw', async () => {
+    const now = change(1, { prompt: 'Greet {{input.guest}} warmly' });
+    const check = node('check', 'agent', {
+      ...now.nodes[1]?.config,
+      prompt: 'Check {{node.think.output}}',
+    });
+    now.nodes.push(check);
+    now.edges = [
+      { id: 'a', source: 'start', target: 'think' },
+      { id: 'b', source: 'think', target: 'check' },
+      { id: 'c', source: 'check', target: 'tell' },
+      { id: 'd', source: 'tell', target: 'end' },
+    ];
+    const free = await tried(now);
+    const id = free.cases[0]?.exampleId ?? '';
+    expect(openSteps(free, ASK)).toEqual({ [id]: ['think', 'check'] });
+    // A message reads nothing.
+    expect(openSteps(free, { ask: false, read: true })).toEqual({});
+    await backend.allowTrial(free.id, { ...ASK, steps: { [id]: ['think'] } });
+    const half = await over(free.id);
+    expect(half.cases[0]?.asked).toEqual(['think']);
+    expect(half.cases[0]?.verdict).toBe('untested');
+    // It is another question to somebody, so it needs another yes.
+    expect(stillOpen(half)).toEqual({ ask: 1, read: 0 });
+    await backend.allowTrial(free.id, ASK);
+    const whole = await over(free.id);
+    expect(whole.round).toBe(2);
+    expect(whole.cases[0]?.asked).toEqual(['check']);
+    expect(whole.cases[0]?.stored).toEqual(['think']);
+    expect(whole.cases[0]?.verdict).toBe('different');
+    const both = await backend.allowTrial(free.id, ASK);
+    expect(both.state).toBe('running');
+    await expect(backend.allowTrial(free.id, ASK)).rejects.toThrow('still runs');
+    await over(free.id);
+  });
+
+  it('knows an answer of then only by the AI that gave it', async () => {
+    const [profile] = await backend.listAgentProfiles();
+    if (profile === undefined) throw new Error('no AI');
+    await backend.saveAgentProfile({ ...profile, model: 'another-model' });
+    // Its settings were others when the run was made.
+    const other = await tried(workflow);
+    expect(other.cases[0]?.verdict).toBe('untested');
+    expect(stillOpen(other)).toEqual({ ask: 1, read: 0 });
+    await backend.saveAgentProfile(profile);
+    expect((await tried(workflow)).cases[0]?.verdict).toBe('same');
+  });
+
+  it('asks no app for the number of a name before a yes', async () => {
+    const book: Workflow = {
+      ...workflow,
+      id: 'book',
+      nodes: [
+        node('start', 'start'),
+        node('make', 'http', {
+          appAction: {
+            app: 'pennylane',
+            action: 'create-invoice-draft',
+            account: 'Shop',
+            fields: {
+              customer: '{{input.guest}}',
+              date: '2026-12-24',
+              due: '2027-01-23',
+              lines: JSON.stringify([
+                { description: 'Bread', quantity: '2', price: '90', vat: '20 %' },
+              ]),
+            },
+          },
+        }),
+        node('end', 'end'),
+      ],
+      edges: [
+        { id: 'a', source: 'start', target: 'make' },
+        { id: 'b', source: 'make', target: 'end' },
+      ],
+    };
+    await backend.saveAppConnection({
+      app: 'pennylane',
+      name: 'Shop',
+      settings: {},
+      key: 'made-up-key',
+    });
+    await backend.saveWorkflow(book);
+    const { runId } = await backend.runWorkflow('book', { guest: 'Boulangerie Martin' });
+    await vi.waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+    );
+    await backend.keepExample(runId);
+    const start = async (guest: string, allowed = FREE): Promise<Trial> => {
+      const next = structuredClone(book);
+      const fields = next.nodes[1]?.config.appAction?.fields;
+      if (fields !== undefined) fields.customer = guest;
+      return over((await backend.startTrial(next, null, [], allowed)).id);
+    };
+    // The app answered the same question then.
+    expect((await start('{{input.guest}}')).cases[0]?.verdict).toBe('same');
+    const open = await start('Somebody else');
+    expect(open.cases[0]?.verdict).toBe('untested');
+    expect(stillOpen(open)).toEqual({ ask: 0, read: 1 });
+    // What it would do is known all the same.
+    expect(open.cases[0]?.changes[0]?.now).toMatch(/Somebody else/);
+    await backend.allowTrial(open.id, { ask: false, read: true });
+    expect((await over(open.id)).cases[0]?.verdict).toBe('different');
   });
 
   it('says what cannot start, and refuses a test without examples', async () => {

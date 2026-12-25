@@ -22,6 +22,8 @@ export interface Gave {
 export interface FromN8n {
   /** In the order of the workflow. */
   steps: Gave[];
+  /** What the run of n8n ended with, when its file says it. */
+  end?: string;
 }
 
 /** What a step did in the test. */
@@ -54,6 +56,12 @@ export const UNFINISHED_USED =
 export const NO_ANSWER = 'The file of n8n does not say what came out of this step.';
 export const ONLY_SHOWN =
   'It sends or changes something. The test only looked at what it would do.';
+
+const BEYOND = 'The run of n8n has nothing to compare this step with.';
+
+/** Whether two results are the same to a person. */
+export const sameResult = (then: string, now: string): boolean =>
+  textChanges('result', '', then, now).length === 0;
 
 const shorten = (text: string): string => {
   const letters = Array.from(text);
@@ -92,7 +100,7 @@ export function comparedLine(step: Gave, did: Did): ComparedLine {
   if (!step.ran) return made('different', 'n8n did not do this step.', did.gave);
   if (step.gave === undefined) return untested(unknown === '' ? NO_ANSWER : unknown);
   return made(
-    textChanges('result', '', step.gave, did.gave).length === 0 ? 'same' : 'different',
+    sameResult(step.gave, did.gave) ? 'same' : 'different',
     step.gave,
     did.gave,
   );
@@ -105,15 +113,23 @@ export function beside(
   last: string | undefined,
 ): Beside {
   const steps = from.steps.map((step) => comparedLine(step, did(step.nodeId)));
-  const end = steps.find((line) => line.nodeId === last) ?? {
+  const own = steps.find((line) => line.nodeId === last);
+  const nobodyKnows = (why: string): ComparedLine => ({
     nodeId: last ?? '',
     name: '',
-    result: 'untested' as const,
-    why:
-      last === undefined
-        ? 'The test did not come to a result.'
-        : 'The step at the end is not one of n8n.',
-  };
+    result: 'untested',
+    why,
+  });
+  if (last === undefined)
+    return { steps, end: nobodyKnows('The test did not come to a result.') };
+  // Both can end with another step, so the results count.
+  const end =
+    from.end === undefined
+      ? (own ?? nobodyKnows('The step at the end is not one of n8n.'))
+      : comparedLine(
+          { nodeId: last, name: own?.name ?? '', ran: true, gave: from.end },
+          did(last),
+        );
   return { steps, end };
 }
 
@@ -121,7 +137,7 @@ export function beside(
  * nobody could test, and only a test of everything is the same. */
 export function besideVerdict(seen: Beside, outcome: Outcome): Verdict {
   const any = (result: Compared): boolean =>
-    seen.steps.some((line) => line.result === result);
+    [...seen.steps, seen.end].some((line) => line.result === result);
   if ((outcome.problem ?? '') !== '') return 'broken';
   if (any('different')) return 'different';
   return any('untested') || seen.steps.length === 0 || (outcome.untested ?? []).length > 0
@@ -129,16 +145,27 @@ export function besideVerdict(seen: Beside, outcome: Outcome): Verdict {
     : 'same';
 }
 
-export const besideChanges = (seen: Beside): Change[] =>
-  seen.steps
-    .filter((line) => line.result === 'different')
-    .flatMap((line) => textChanges('result', line.name, line.then ?? '', line.now ?? ''));
+/** The differences, step by step, and the one of the end when no step has it. */
+export function besideChanges({ steps, end }: Beside): Change[] {
+  const lines = steps.filter((line) => line.result === 'different');
+  if (end.result === 'different' && !lines.some((line) => line.nodeId === end.nodeId))
+    lines.push({ ...end, name: '' });
+  return lines.flatMap((line) =>
+    textChanges('result', line.name, line.then ?? '', line.now ?? ''),
+  );
+}
 
-/** What nobody could test, for the outcome of the run. */
-export const besideUntested = (seen: Beside, known: readonly Untested[]): Untested[] =>
-  seen.steps
-    .filter(
-      (line) =>
-        line.result === 'untested' && !known.some((one) => one.nodeId === line.nodeId),
-    )
-    .map((line) => ({ nodeId: line.nodeId, step: line.name, why: line.why ?? '' }));
+/** What nobody could test and the outcome of the run does not say yet: steps of
+ * n8n, and what the workflow does outside beyond them. */
+export function besideUntested({ steps }: Beside, outcome: Outcome): Untested[] {
+  const found: Untested[] = [];
+  const add = (one: Untested): void => {
+    const known = [...(outcome.untested ?? []), ...found];
+    if (!known.some(({ nodeId }) => nodeId === one.nodeId)) found.push(one);
+  };
+  for (const { nodeId, name, result, why = '' } of steps)
+    if (result === 'untested') add({ nodeId, step: name, why });
+  for (const { nodeId, step } of outcome.actions)
+    if (!steps.some((line) => line.nodeId === nodeId)) add({ nodeId, step, why: BEYOND });
+  return found;
+}

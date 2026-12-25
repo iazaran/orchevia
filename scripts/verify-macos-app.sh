@@ -202,6 +202,12 @@ if [ ! -s "$database" ] || ! kill -0 "$pid" 2>/dev/null; then
   echo "The app from the DMG did not keep running with its database open." >&2
   exit 1
 fi
+# Then only the window that offers a copy is there, and the app runs on.
+if grep -q 'Failed to open database' "$work/launch.log"; then
+  cat "$work/launch.log" >&2
+  echo "The app from the DMG could not open its database." >&2
+  exit 1
+fi
 stop
 pid=
 echo "Launched from the DMG and opened its database."

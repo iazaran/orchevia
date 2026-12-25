@@ -391,6 +391,96 @@ fn a_list_runs_the_other_workflow_for_each_item() {
     about(found.before.fails.mid, 0.008, 0.015);
 }
 
+/// The engine starts at most so many runs of other workflows for one run.
+#[test]
+fn a_run_ends_where_it_may_not_start_another_one() {
+    let db = database();
+    let child = workflow(
+        "child",
+        json!([{"id": "start", "type": "start"}, command("do"), {"id": "end", "type": "end"}]),
+        json!([["start", "do"], ["do", "end"]]),
+    );
+    db.upsert_workflow(&child).unwrap();
+    let lists = |goes_on: &str| {
+        let each = |id: &str| {
+            json!({"id": id, "type": "workflow",
+                "config": {"workflowId": "child", "forEach": "{{input.list}}", "onItemFailure": goes_on}})
+        };
+        workflow(
+            "w",
+            json!([{"id": "start", "type": "start"}, each("a"), each("b"), each("c"), each("d"), each("e"),
+                {"id": "end", "type": "end"}]),
+            json!([
+                ["start", "a"],
+                ["a", "b"],
+                ["b", "c"],
+                ["c", "d"],
+                ["d", "e"],
+                ["e", "end"]
+            ]),
+        )
+    };
+    let with = |last: f64| {
+        let child = |what: What, value: f64| Assumed {
+            workflow_id: "child".into(),
+            ..typed(what, "do", value, value)
+        };
+        let mut all: Vec<_> = (["a", "b", "c", "d"].into_iter())
+            .map(|step| typed(What::Items, step, 50.0, 50.0))
+            .collect();
+        all.push(typed(What::Items, "e", last, last));
+        all.extend([child(What::Took, SEC), child(What::Fails, 0.0)]);
+        all
+    };
+    for (goes_on, last, fails, work) in [
+        ("stop", 50.0, 1.0, 200.0),
+        ("continue", 50.0, 1.0, 200.0),
+        ("stop", 0.0, 0.0, 200.0),
+    ] {
+        db.upsert_workflow(&lists(goes_on)).unwrap();
+        let before = assume(&db, with(last)).before;
+        exactly(Some(before.fails), fails);
+        exactly(before.work_ms, work * SEC);
+        let places: Vec<_> = (before.fails_at.iter())
+            .map(|one| one.step_id.as_str())
+            .collect();
+        assert_eq!(places, if fails > 0.0 { vec!["e"] } else { vec![] });
+    }
+}
+
+/// How long an answer takes says nothing about how often the AI asks.
+#[test]
+fn an_ai_asks_as_often_as_before_when_the_person_types_how_long_it_waits() {
+    let db = database();
+    let mut wf = with_ai();
+    wf.nodes[1].config.ask_questions = Some(true);
+    let past = Past::of(&db, &wf);
+    for number in 0..40 {
+        past.run(
+            &format!("r{number}"),
+            "succeeded",
+            now() - Duration::hours(number * 11 + 25),
+            &[
+                ("read", "asking", 0, 1_000, paid(0.1)),
+                ("read", "answered", 60_000, 60_000, json!({})),
+                ("read", "succeeded", 60_000, 61_000, paid(0.1)),
+            ],
+        );
+    }
+    let answers = |found: &WhatIf| {
+        let place = |place: &&Waiting| place.kind == PlaceKind::Answer;
+        let place = found.before.waiting.iter().find(place).cloned();
+        place.map(|place| (place.come.mid, place.ms.mid))
+    };
+    let (often, long) = answers(&assume(&db, Vec::new())).unwrap();
+    about(often, 1.0, 0.05);
+    about(long, MIN, 5.0 * SEC);
+    let typed = assume(&db, vec![typed(What::Wait, "read", 5.0 * MIN, 5.0 * MIN)]);
+    let (now_often, now_long) = answers(&typed).unwrap();
+    about(now_often, often, 0.001);
+    about(now_long, 5.0 * MIN * often, SEC);
+}
+
 /// Without a folder of its own: one run after the other.
 fn in_one_folder() -> Workflow {
     let mut wf = line();
@@ -548,6 +638,17 @@ fn invoices(db: &SqliteDb, wf: &Workflow, count: i64) {
             ],
         );
     }
+}
+
+/// One more run, whose AI did not say what it cost.
+fn invoices_without_a_price(db: &SqliteDb, wf: &Workflow) {
+    let about = json!({"agentUsage": {"adapter": "claude"}});
+    Past::of(db, wf).run(
+        "silent",
+        "succeeded",
+        now() - Duration::hours(30),
+        &[("read", "succeeded", 0, 50_000, about)],
+    );
 }
 
 #[test]
@@ -708,9 +809,48 @@ fn another_ai_brings_the_times_and_costs_it_had_here() {
         Some("small")
     );
     // One that never did this step: nobody knows, unless the person types it.
-    let after = change(None, "new").after.unwrap();
+    let found = change(None, "new");
+    let after = found.after.unwrap();
     assert!(after.cost_at_least && after.cost_usd.is_none());
     assert_eq!(after.missing.len(), 2);
+    // So nobody can say that it saves money.
+    let difference = found.difference.unwrap();
+    assert_eq!((difference.cost_usd, difference.month_usd), (None, None));
+    let priced = |low: f64| {
+        let cost_usd = Some(Between { low, high: low });
+        let changes = vec![Change::Ai {
+            step_id: "read".into(),
+            profile_id: "new".into(),
+            took_ms: None,
+            cost_usd,
+        }];
+        ask(
+            &db,
+            Request {
+                changes,
+                ..Request::default()
+            },
+        )
+    };
+    // Nothing is a price too, when the person types it.
+    for (typed, verdict) in [(0.0, Verdict::Less), (3.0, Verdict::More)] {
+        let found = priced(typed);
+        let after = found.after.unwrap();
+        exactly(after.cost_usd, typed);
+        assert!(!after.cost_at_least);
+        let difference = found.difference.unwrap();
+        assert_eq!(difference.cost_usd.unwrap().verdict, verdict);
+    }
+    // A run of now that did not report its cost makes "now" too low, never
+    // too high: only what is less all the same is said.
+    invoices_without_a_price(&db, &wf);
+    for (typed, verdict) in [(0.0, Some(Verdict::Less)), (3.0, None)] {
+        let found = priced(typed);
+        assert!(found.before.cost_at_least && found.before.cost_usd.is_some());
+        let difference = found.difference.unwrap();
+        assert_eq!(difference.cost_usd.map(|cost| cost.verdict), verdict);
+        assert_eq!(difference.month_usd.map(|cost| cost.verdict), verdict);
+    }
     let after = change(
         Some(Between {
             low: 1.0,
@@ -946,7 +1086,7 @@ fn shared() -> (Value, Vec<Value>) {
     let known = |id: &Value| -> Workflow {
         serde_json::from_value(shared["workflows"][id.as_str().unwrap()].clone()).unwrap()
     };
-    for id in ["child", "main", "new", "checked"] {
+    for id in ["child", "main", "new", "checked", "one", "many"] {
         db.upsert_workflow(&known(&json!(id))).unwrap();
     }
     for run in shared["runs"].as_array().unwrap() {

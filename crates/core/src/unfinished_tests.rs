@@ -234,6 +234,7 @@ async fn compared(bench: &Bench, workflow: &Workflow, example: Example) -> crate
     let everything = Allowed {
         ask: true,
         read: true,
+        steps: None,
     };
     let engine = bench.engine();
     let trial = engine

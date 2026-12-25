@@ -55,6 +55,24 @@ test.each(judged)('comes to the same result as the desktop app: $name', (one) =>
   sameNumbers(judgePilot(one.pilot, one.pieces, one.value, one.versions), one.result);
 });
 
+test('never calls more time a saving', () => {
+  const look = (name: string): Judged => {
+    const one = judged.find((other) => other.name === name);
+    if (one === undefined) throw new Error(name);
+    return judgePilot(one.pilot, one.pieces, one.value, one.versions);
+  };
+  // 0.3 minutes and not 0.2: half as long again.
+  const short = look('pieces of work that take seconds');
+  expect(short.lessTime?.mid).toBeCloseTo(-0.5);
+  expect(short.conclusion).toBe('didNotHelp');
+  for (const { name } of judged) {
+    const { lessTime: less } = look(name);
+    if (less === undefined) continue;
+    expect(less.low, name).toBeLessThanOrEqual(less.mid);
+    expect(less.mid, name).toBeLessThanOrEqual(less.high);
+  }
+});
+
 test('says each of the five conclusions', () => {
   const found = Object.fromEntries(
     judged.map((one) => [one.name, one.result.conclusion]),

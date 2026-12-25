@@ -5,7 +5,8 @@
  */
 import type { AgentProfile } from './agents';
 import { isElsewhere, staysHere } from './ai-services';
-import type { Outcome, Trial, TrialCase } from './examples';
+import type { Allowed, Outcome, Trial, TrialCase } from './examples';
+import { aisOf, opinionOn } from './second-opinion';
 import { formatUsd } from './usage';
 import type { Workflow } from './workflow';
 
@@ -34,6 +35,32 @@ export const isLocalAi = (profile: AgentProfile | undefined): boolean =>
   profile.connection !== undefined &&
   staysHere(profile.connection) &&
   !isElsewhere(profile.connection);
+
+/** The other AIs that can get the texts, when these steps get another one: those
+ * of the other steps, and those that check an answer. */
+export const alsoAsked = (workflow: Workflow, steps: readonly string[]): string[] => [
+  ...new Set(
+    workflow.nodes.flatMap((node) =>
+      steps.includes(node.id) ? (opinionOn(node)?.by ?? []) : aisOf(node),
+    ),
+  ),
+];
+
+/** The yes for the AI steps whose AIs may all get the texts. */
+export function mayAsk(
+  workflow: Workflow,
+  examples: readonly string[],
+  mayGet: (profileId: string) => boolean,
+): Allowed {
+  const steps = workflow.nodes
+    .filter((node) => node.type === 'agent' && aisOf(node).every(mayGet))
+    .map(({ id }) => id);
+  return {
+    ask: true,
+    read: false,
+    steps: Object.fromEntries(examples.map((id) => [id, steps])),
+  };
+}
 
 // -- What the person would still change ------------------------------------------
 
@@ -67,12 +94,27 @@ export function wordsToChange(from: string, to: string): number {
   return row.at(-1) ?? 0;
 }
 
-/** Everything of a result that a person reads, as one text. */
-export const readable = ({ text, actions }: Outcome): string =>
-  [...actions.map((one) => (one.text.trim() === '' ? one.what : one.text)), text]
+/** Whether the result says more than the actions do. */
+export const saysMore = ({ text, actions }: Outcome): boolean =>
+  text.trim() !== '' && !actions.some((one) => one.text.trim() === text.trim());
+
+/** Everything that a person would have to correct, as one text: each action as
+ * often as it happens, with where it goes. */
+const wholeOf = (outcome: Outcome): string =>
+  [
+    ...outcome.actions.flatMap(({ what, to, text }) => [what, to ?? '', text]),
+    saysMore(outcome) ? outcome.text : '',
+  ]
     .map((one) => one.trim())
-    .filter((one, at, all) => one !== '' && all.indexOf(one) === at)
+    .filter((one) => one !== '')
     .join('\n\n');
+
+/** Two answers with the same one do the same, in the same order. */
+const keyOf = ({ text, actions }: Outcome): string =>
+  JSON.stringify([
+    ...actions.map((one) => [one.nodeId, one.what, one.to ?? '', one.text.trim()]),
+    text.trim(),
+  ]);
 
 // -- Scores ----------------------------------------------------------------------
 
@@ -82,6 +124,8 @@ export interface Score {
   profileId?: string | undefined;
   /** A fixed rule in the place of an AI. */
   rule: boolean;
+  /** The ids of the examples it was for. */
+  examples: readonly string[];
   total: number;
   /** The same as what the person accepted, or as good. */
   right: number;
@@ -116,6 +160,7 @@ export function scoreOf(trial: Trial): Score {
     name: trial.contender?.name ?? '',
     profileId: trial.contender?.profileId,
     rule: trial.contender?.rule === true,
+    examples: cases.map(({ exampleId }) => exampleId),
     total: cases.length,
     right: count(isRight),
     wrong: count(
@@ -131,7 +176,7 @@ export function scoreOf(trial: Trial): Score {
           total +
           (one.now === undefined
             ? 0
-            : wordsToChange(readable(one.now), readable(one.then))),
+            : wordsToChange(wholeOf(one.now), wholeOf(one.then))),
         0,
       ) / Math.max(1, cases.length),
     costUsd: each(sum((one) => one.work?.costUsd ?? 0)),
@@ -144,8 +189,14 @@ export function scoreOf(trial: Trial): Score {
 export interface Suggestion {
   /** The AI to change to, when that is worth it. */
   take?: Score;
+  /** Nobody can say yet which one is better. */
+  unsure?: true;
   text: string;
 }
+
+const sameExamples = (a: Score, b: Score): boolean =>
+  a.examples.length === b.examples.length &&
+  a.examples.every((id) => b.examples.includes(id));
 
 const share = (less: number, more: number): string =>
   `${String(Math.round((1 - less / more) * 100))} %`;
@@ -165,12 +216,22 @@ export function suggestion(
     return {
       text: `${String(MIN_EXAMPLES)} examples are the least for a suggestion. Add more past runs.`,
     };
-  const good = others.filter(
-    (one) => one.untested === 0 && one.right >= now.right && mustStay(one),
-  );
+  if (now.untested > 0)
+    return {
+      unsure: true,
+      text: 'The AI of today was not tested on every example, so nobody can say which AI is better. Compare them again.',
+    };
+  // What an AI did not do, or did on other examples, says nothing about it.
+  const tested = others.filter((one) => one.untested === 0 && sameExamples(one, now));
+  if (tested.length === 0)
+    return {
+      unsure: true,
+      text: 'No other AI was tested on every example, so nobody can say which AI is better. Compare them again.',
+    };
+  const good = tested.filter((one) => one.right >= now.right && mustStay(one));
   if (good.length === 0)
     return {
-      text: others.some((one) => one.untested === 0 && one.right >= now.right)
+      text: tested.some((one) => one.right >= now.right)
         ? 'An AI that does it as well sends your texts away, and you want to keep them here.'
         : 'No other AI did as well on your examples. Keep the one you have.',
     };
@@ -228,8 +289,8 @@ export function suggestion(
 export interface Unknown {
   exampleId: string;
   example: string;
-  accepted: string;
-  answer: string;
+  accepted: Outcome;
+  answer: Outcome;
   /** Equal answers are judged once. */
   from: { trialId: string; name: string }[];
 }
@@ -247,13 +308,12 @@ export function unknownAnswers(trials: readonly Trial[]): Unknown[] {
   for (const trial of trials)
     for (const one of trial.cases) {
       if (one.verdict !== 'different' || one.judged !== undefined || !one.now) continue;
-      const answer = readable(one.now);
-      const key = `${one.exampleId}\n${answer}`;
+      const key = `${one.exampleId}\n${keyOf(one.now)}`;
       const known = found.get(key) ?? {
         exampleId: one.exampleId,
         example: one.name,
-        accepted: readable(one.then),
-        answer,
+        accepted: one.then,
+        answer: one.now,
         from: [],
       };
       known.from.push({ trialId: trial.id, name: trial.contender?.name ?? '' });

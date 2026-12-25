@@ -13,14 +13,15 @@
 # On each system the check
 #   1. installs the .deb with nothing but the packages it asks for, and looks for
 #      a missing library, the menu entry and its icon
-#   2. starts it as an ordinary person, and expects a window and a database
+#   2. starts it as an ordinary person, and expects the window of the app and the
+#      workflows in its database, read by the app itself
 #   3. removes it, with and without its settings, and expects the data untouched.
-#      Installs it again, also with a damaged database
+#      Installs it again, also with a damaged database, which has its own window
 #   4. starts the AppImage
 #   5. runs the install script against an apt repository signed with a throwaway
 #      key. With the package of an older release it installs that one, adds a
-#      workflow, updates with "apt upgrade", goes back and updates again, and
-#      expects the workflow each time
+#      workflow, updates with "apt upgrade", goes back and updates again. Each
+#      time the app has to open and to read that workflow
 # On a system that is too old, apt has to refuse the package and say why.
 set -euo pipefail
 
@@ -52,11 +53,33 @@ quietly() {
 }
 version_of() { dpkg-query -W -f '${Version}' orchevia 2>/dev/null; }
 
-# start <person> [NAME=value...] <command...>: open the app in that person's home
-# folder, expect a window and a database, then close it.
-start() {
-  local person=$1 home database log=/tmp/launch.log session
+# as_person <person> <command...>: with nothing of root around it.
+as_person() {
+  local person=$1 home
   shift
+  home=$(getent passwd "$person" | cut -d: -f6)
+  setpriv --reuid "$person" --regid "$person" --init-groups \
+    env -i HOME="$home" USER="$person" PATH=/usr/local/bin:/usr/bin:/bin \
+    XDG_RUNTIME_DIR="/run/user/$(id -u "$person")" "$@"
+}
+
+# Whether a window has this title. Its class says "Orchevia" in every case.
+window() { grep -qF "\"$1\":" <<<"$(xwininfo -root -tree)"; }
+app_window=Orchevia
+# The window of src-tauri/src/start_problem.rs.
+problem_window='Orchevia could not open your data'
+# The name of the workflow that the app has to know, once there is one.
+expected=
+
+# start <person> [NAME=value...] <command...>: open the app in that person's home
+# folder, expect its window and that it reads the workflows, then close it.
+start() { open_app "$app_window" "$@"; }
+# The same with a database that nobody can open: a window that says so.
+start_with_damaged_data() { open_app "$problem_window" "$@"; }
+
+open_app() {
+  local title=$1 person=$2 home database log=/tmp/launch.log session
+  shift 2
   # Every person who signs in gets a folder like this one.
   session="/run/user/$(id -u "$person")"
   install -d -m 700 -o "$person" -g "$person" "$session"
@@ -67,18 +90,27 @@ start() {
     XDG_RUNTIME_DIR="$session" dbus-run-session -- env "$@" >"$log" 2>&1 &
   local pid=$! ready=
   for _ in $(seq "$startup"); do
-    if [ -s "$database" ] && xwininfo -root -tree | grep -q '"Orchevia"'; then
+    if [ -s "$database" ] && window "$title"; then
       ready=yes
       break
     fi
+    window "$problem_window" && break
     kill -0 "$pid" 2>/dev/null || break
     sleep 1
   done
   [ -z "$ready" ] || sleep "$settle"
-  if [ -z "$ready" ] || ! kill -0 "$pid" 2>/dev/null; then
+  local problem=
+  if [ "$title" != "$problem_window" ] && window "$problem_window"; then
+    problem="'$*' could not open the person's data."
+  elif [ -z "$ready" ] || ! kill -0 "$pid" 2>/dev/null || ! window "$title"; then
+    problem="'$*' did not open the window \"$title\" and its database, or did not keep running."
+  elif [ "$title" = "$app_window" ]; then
+    works "$person" "$@" || problem="'$*' opens, and does not read the workflows of the person."
+  fi
+  if [ -n "$problem" ]; then
     cat "$log" >&2
     kill -KILL -- "-$pid" 2>/dev/null || true
-    fail "'$*' did not open a window and its database, or did not keep running."
+    fail "$problem"
   fi
   kill -TERM -- "-$pid" 2>/dev/null || true
   for _ in $(seq 10); do
@@ -87,6 +119,18 @@ start() {
   done
   kill -KILL -- "-$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
+}
+
+# works <person> [NAME=value...] <command...>: while the app is open, it names the
+# workflows in the database: the sample of a first start, or the one from before.
+works() {
+  local person=$1 names
+  shift
+  names=$(as_person "$person" env "$@" list 2>/tmp/list.log) || {
+    cat /tmp/list.log >&2
+    return 1
+  }
+  if [ -n "$expected" ]; then grep -qxF "$expected" <<<"$names"; else grep -q '^  id: ' <<<"$names"; fi
 }
 
 # Everything that belongs to the person, as one checksum for each file.
@@ -223,9 +267,9 @@ on_a_clean_system() {
   rm -f "$broken"-*
   head -c 20000 /dev/zero | tr '\0' 'x' >"$broken"
   before=$(sha256sum "$broken")
-  start fresh orchevia
+  start_with_damaged_data fresh orchevia
   [ "$(sha256sum "$broken")" = "$before" ] || fail "the app changed a damaged database."
-  echo "With a damaged database it opens a window and leaves the file alone."
+  echo "With a damaged database it opens a window that says so and leaves the file alone."
 
   quietly "${apt[@]}" remove -y orchevia
   echo "Removing it keeps the person's data, and installing it again opens it."
@@ -265,6 +309,7 @@ on_a_clean_system() {
     INSERT INTO runs (id, workflow_id, status, started_at, finished_at) VALUES
       ('kept-run', 'kept-workflow', 'success', '2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z');
     INSERT INTO settings (key, value) VALUES ('check.kept', 'yes');"
+  expected='My workflow'
   expect_kept "before the update"
 
   repository "$previous" "$new"

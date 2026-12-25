@@ -233,6 +233,8 @@ pub async fn make(
     }
     for answer in &mut new.answers {
         answer.asked.clear();
+        answer.target = None;
+        answer.problem = change(&answer.problem);
         answer.result.stdout = change(&answer.result.stdout);
         let mut more: Value = answer.result.structured.take();
         private::each_text(&mut more, &change);
@@ -243,6 +245,7 @@ pub async fn make(
     for act in &mut new.expected.actions {
         act.what = change(&act.what);
         act.text = change(&act.text);
+        act.to = None;
     }
     let id = new.id.clone();
     db.save_example(new).map_err(say)?;

@@ -174,6 +174,20 @@ function atOnce(workflow: Workflow, first: string, second: string): Workflow {
   const talk = one.config.sessionGroup;
   if (talk !== undefined && talk === two.config.sessionGroup)
     throw new Error('Both steps are parts of one talk with the AI, so they take turns.');
+  // A step goes on as soon as one way leads to it. So what follows both would
+  // go on although one of them failed, when that failure has its own way.
+  const caught = [one, two].find(({ id }) =>
+    workflow.edges.some((edge) => edge.source === id && isFailure(edge)),
+  );
+  if (caught !== undefined)
+    throw new Error(
+      `"${nameOf(caught)}" has its own way for a failure, so these steps stay in this order.`,
+    );
+  // Another workflow can send anything.
+  if (goesOut(two) || isPublicationStep(two))
+    throw new Error(
+      `"${nameOf(two)}" can send or change something outside, so it waits until "${nameOf(one)}" went well.`,
+    );
   const taken = edgeIds(workflow);
   const added: WorkflowEdge[] = [];
   const add = (edge: WorkflowEdge): void => {
@@ -185,10 +199,9 @@ function atOnce(workflow: Workflow, first: string, second: string): Workflow {
     if (edge.target === first)
       add({ ...edge, id: `${edge.id}-${second}`, target: second });
     const there = workflow.edges.some(
-      (other) =>
-        other.source === first && other.target === edge.target && !isFailure(other),
+      (other) => other.source === first && other.target === edge.target,
     );
-    if (edge.source === second && !isFailure(edge) && !there)
+    if (edge.source === second && !there)
       add({ id: `${edge.id}-${first}`, source: first, target: edge.target });
   }
   return {

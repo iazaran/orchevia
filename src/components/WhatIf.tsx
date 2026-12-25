@@ -113,11 +113,12 @@ function Numbers({ found }: { found: Found }): React.JSX.Element {
   const rows = ROWS.filter(
     ({ key }) => usesAi || (key !== 'costUsd' && key !== 'monthUsd'),
   );
-  const value = (side: Side, { key, format, unknown }: Row): string => {
-    const range = side[key];
-    if (range === undefined) return unknown;
-    const isLeast = side.costAtLeast && (key === 'costUsd' || key === 'monthUsd');
-    return isLeast ? `At least ${format(range)}` : format(range);
+  const isLeast = (side: Side | undefined, { key }: Row): boolean =>
+    side?.costAtLeast === true && (key === 'costUsd' || key === 'monthUsd');
+  const value = (side: Side, row: Row): string => {
+    const range = side[row.key];
+    if (range === undefined) return row.unknown;
+    return isLeast(side, row) ? `At least ${row.format(range)}` : row.format(range);
   };
   return (
     <ul className="what-if-numbers">
@@ -142,7 +143,11 @@ function Numbers({ found }: { found: Found }): React.JSX.Element {
             )}
             {shift !== undefined && (
               <span className="what-if-shift" data-verdict={shift.verdict}>
-                {shiftText(shift, row.format)}
+                {shiftText(
+                  shift,
+                  row.format,
+                  isLeast(before, row) || isLeast(after, row),
+                )}
               </span>
             )}
           </li>

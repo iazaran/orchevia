@@ -14,32 +14,50 @@ export function jsonIn(text: string): unknown {
   }
 }
 
-/** One value of a JSON text. The number 1 is not the text "1". */
 interface Field {
-  text: string;
-  isText: boolean;
+  /** `2 › amount` */
+  name: string;
+  value: unknown;
 }
 
-/** Every value of a JSON text with its place, such as `2 › amount`. */
+/** Every value of a JSON text by its place, as it is. The place says whether a
+ * number counts the items of a list or is the name of a field. */
 function fieldsOf(
   value: unknown,
-  place = '',
+  place: readonly (string | number)[] = [],
   into = new Map<string, Field>(),
 ): Map<string, Field> {
-  const below = (name: string): string => (place === '' ? name : `${place} › ${name}`);
   if (Array.isArray(value) && value.length > 0)
-    value.forEach((one, at) => fieldsOf(one, below(String(at + 1)), into));
+    value.forEach((one, at) => fieldsOf(one, [...place, at + 1], into));
   else if (
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
     Object.keys(value).length > 0
   )
-    for (const [name, one] of Object.entries(value)) fieldsOf(one, below(name), into);
-  else if (typeof value === 'string')
-    into.set(place, { text: value.trim(), isText: true });
-  else into.set(place, { text: JSON.stringify(value), isText: false });
+    for (const [name, one] of Object.entries(value))
+      fieldsOf(one, [...place, name], into);
+  else into.set(JSON.stringify(place), { name: place.join(' › '), value });
   return into;
+}
+
+const words = (value: unknown): string =>
+  typeof value === 'string' ? value.trim() : JSON.stringify(value);
+
+/** The yes and no of a program is something else than the word for it. */
+const sameValue = (then: Field, now: Field): boolean =>
+  (typeof then.value === 'string') === (typeof now.value === 'string') &&
+  words(then.value) === words(now.value);
+
+/** Two values in words. Texts have quotes when nobody could tell them apart
+ * without. */
+function told(then?: Field, now?: Field): { then?: string; now?: string } {
+  const [was, is] = [then && words(then.value), now && words(now.value)];
+  const say = was === is ? JSON.stringify : words;
+  return {
+    ...(then !== undefined && { then: say(then.value) }),
+    ...(now !== undefined && { now: say(now.value) }),
+  };
 }
 
 /** Without what nobody sees: line ends, spaces at the end, empty lines around. */
@@ -62,24 +80,21 @@ export function textChanges(
   const [old, fresh] = [jsonIn(then), jsonIn(now)];
   if (old !== undefined && fresh !== undefined) {
     const [a, b] = [fieldsOf(old), fieldsOf(fresh)];
-    const names = [...new Set([...a.keys(), ...b.keys()])];
-    names.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
-    return names.flatMap((field) => {
-      const [was, is] = [a.get(field), b.get(field)];
-      const alike = was?.text === is?.text;
-      if (alike && was?.isText === is?.isText) return [];
-      // With quotes, or nobody sees what differs.
-      const shown = ({ text, isText }: Field): string =>
-        alike && isText ? JSON.stringify(text) : text;
-      return [
-        {
-          part,
-          name: [name, field].filter((one) => one !== '').join(' › '),
-          ...(was !== undefined && { then: shown(was) }),
-          ...(is !== undefined && { now: shown(is) }),
-        },
-      ];
+    // The names of fields come before the numbers of items here, too.
+    const places = [...new Set([...a.keys(), ...b.keys()])].sort().map((place) => {
+      const [was, is] = [a.get(place), b.get(place)];
+      return { field: (was ?? is)?.name ?? '', was, is };
     });
+    places.sort((x, y) => (x.field < y.field ? -1 : x.field > y.field ? 1 : 0));
+    return places
+      .filter(
+        ({ was, is }) => !(was !== undefined && is !== undefined && sameValue(was, is)),
+      )
+      .map(({ field, was, is }) => ({
+        part,
+        name: [name, field].filter((one) => one !== '').join(' › '),
+        ...told(was, is),
+      }));
   }
   return [{ part, name, ...(then !== '' && { then }), ...(now !== '' && { now }) }];
 }

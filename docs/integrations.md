@@ -578,7 +578,9 @@ The report can show whether the workflow does the same as n8n did in a real run.
 asked an AI, the test uses what n8n got. It sends nothing, changes nothing, and asks no service and no AI.
 For each step and for the end result you see **Same**, **Different** with both values, or **Not tested**
 with the reason. A step that only took over the answer of n8n counts as not tested, and so does a step that
-is not finished. When n8n has no answer for such a step, the test ends there.
+is not finished. When n8n has no answer for such a step, the test ends there. The whole is **Same** only
+when every step and the end result are. A step of your own that sends something has nothing in n8n to
+compare it with, so it counts as not tested.
 
 A run that was not over, whose data n8n has hidden, or that does not fit this workflow is refused with the
 reason. A node that ran several times, or that gave files, is left out of the comparison and named. Fields

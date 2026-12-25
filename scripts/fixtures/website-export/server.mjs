@@ -34,7 +34,8 @@ const page = (title, body) => `<!doctype html><html lang="en"><head>
 td,th{border:1px solid #bbb;padding:6px 10px;text-align:left}nav a{margin-right:16px}
 .card{border:1px solid #bbb;padding:12px;margin:8px;display:inline-block;width:180px}
 form{display:inline}</style></head><body>
-<nav><a href="/">Home</a><a href="/orders">Orders</a><a href="/customers">Customers</a></nav>
+<nav><a href="/">Home</a><a href="/orders">Orders</a><a href="/customers">Customers</a>
+<a href="/stock">Stock</a><a href="/news">News</a></nav>
 <h1>${title}</h1>${body}</body></html>`;
 
 /** Changes to the list, by version. 1 is the one that is shown. */
@@ -121,6 +122,47 @@ const customers = () =>
     ).join('')}</div>`,
   );
 
+const PARTS = Array.from({ length: 8 }, (_, i) => ({
+  name: `Part ${String(i + 1)}`,
+  shelf: i % 2 === 0 ? 'A' : 'B',
+  left: i % 3 === 0 ? 0 : i * 4,
+}));
+
+/** Two tables with the same columns. The shelf waits for its button, and "Only missing"
+ * hides rows without asking the website for anything. */
+function stock(url, { newColumn, deafFilter }) {
+  const shelf = url.searchParams.get('shelf') ?? 'all';
+  const rows = PARTS.filter((part) => shelf === 'all' || part.shelf === shelf);
+  const parts = (caption, of, more) =>
+    `<table><caption>${caption}</caption><thead><tr><th>Part</th><th>Shelf</th><th>Left</th>${more ? '<th>Weight</th>' : ''}</tr></thead><tbody>${of
+      .map(
+        (part) =>
+          `<tr data-left="${String(part.left)}"><td>${part.name}</td><td>${part.shelf}</td><td>${String(part.left)}</td>${more ? '<td>2 kg</td>' : ''}</tr>`,
+      )
+      .join('')}</tbody></table>`;
+  const option = (value, text) =>
+    `<option value="${value}"${value === shelf ? ' selected' : ''}>${text}</option>`;
+  return page(
+    'Stock',
+    `<form action="/stock"><label>Shelf <select name="shelf">${option('all', 'All')}${option('A', 'Shelf A')}${option('B', 'Shelf B')}</select></label>
+<button>Apply</button></form>
+<button type="button" id="missing">Only missing</button>
+<script>document.getElementById('missing').onclick = () => {
+if (${String(deafFilter)}) return;
+for (const row of document.querySelectorAll('[data-left]')) row.hidden = row.dataset.left !== '0';
+}</script>
+${parts('In the shop', rows, newColumn)}${parts('Coming soon', PARTS.slice(0, 2), false)}`,
+  );
+}
+
+const news = () =>
+  page(
+    'News',
+    `<article>${['Open on Sunday', 'New parts', 'A longer day']
+      .map((text) => `<p class="item">${text}</p>`)
+      .join('')}</article>`,
+  );
+
 const signIn = (action, problem = '') =>
   page(
     'Sign in',
@@ -147,6 +189,10 @@ export async function startSite(port = 0) {
     slow: false,
     /** The list comes only when somebody can see it. */
     lazy: false,
+    /** One of the two tables of the stock gets a column more. */
+    newColumn: false,
+    /** "Only missing" does nothing any more. */
+    deafFilter: false,
     /** Signs people in on the other website first. */
     elsewhere: false,
   };
@@ -224,6 +270,8 @@ export async function startSite(port = 0) {
       );
     if (url.pathname === '/orders') return send(200, orders(url, state));
     if (url.pathname === '/customers') return send(200, customers());
+    if (url.pathname === '/stock') return send(200, stock(url, state));
+    if (url.pathname === '/news') return send(200, news());
     if (url.pathname === '/orders.csv')
       return send(200, 'a,b\n', {
         'content-type': 'text/csv',

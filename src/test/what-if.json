@@ -1544,15 +1544,8 @@
           }
         },
         "difference": {
-          "costUsd": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
           "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
           "fails": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
-          "monthUsd": {
-            "high": 46.95848452308696,
-            "low": 24.93692420533407,
-            "mid": 35.7269518940645,
-            "verdict": "more"
-          },
           "personHours": {
             "high": 12.792538334074244,
             "low": 6.240103299262683,
@@ -2113,10 +2106,8 @@
           }
         },
         "difference": {
-          "costUsd": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
           "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
           "fails": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
-          "monthUsd": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
           "slowMs": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
           "typicalMs": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
           "waitMs": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" }
@@ -2738,9 +2729,623 @@
           "workflowId": "checked"
         }
       }
+    },
+    {
+      "name": "more runs of other workflows than one run can start",
+      "request": {
+        "assumed": [
+          {
+            "high": 50,
+            "low": 50,
+            "stepId": "first",
+            "what": "items",
+            "workflowId": "many"
+          },
+          {
+            "high": 50,
+            "low": 50,
+            "stepId": "second",
+            "what": "items",
+            "workflowId": "many"
+          },
+          {
+            "high": 50,
+            "low": 50,
+            "stepId": "third",
+            "what": "items",
+            "workflowId": "many"
+          },
+          {
+            "high": 50,
+            "low": 50,
+            "stepId": "fourth",
+            "what": "items",
+            "workflowId": "many"
+          },
+          {
+            "high": 50,
+            "low": 50,
+            "stepId": "fifth",
+            "what": "items",
+            "workflowId": "many"
+          },
+          {
+            "high": 1000,
+            "low": 1000,
+            "stepId": "do",
+            "what": "took",
+            "workflowId": "one"
+          },
+          { "high": 0, "low": 0, "stepId": "do", "what": "fails", "workflowId": "one" }
+        ],
+        "changes": [],
+        "workflowId": "many"
+      },
+      "result": {
+        "before": {
+          "costAtLeast": false,
+          "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "fails": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+          "failsAt": [
+            {
+              "label": "The fifth list",
+              "share": {
+                "high": 0.9999999999999996,
+                "low": 0.9999999999999996,
+                "mid": 0.9999999999999996
+              },
+              "stepId": "fifth",
+              "workflowId": "many"
+            }
+          ],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [],
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "usesAi": false,
+          "waitMs": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "waiting": [],
+          "workMs": { "high": 200000.0, "low": 200000.0, "mid": 200000.0 }
+        },
+        "notes": [],
+        "view": {
+          "days": 0,
+          "enough": false,
+          "failed": 0,
+          "finished": 0,
+          "name": "Five lists",
+          "open": 0,
+          "pieces": 0,
+          "runs": 0,
+          "steps": [
+            {
+              "kind": "workflow",
+              "label": "The first list",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "first",
+              "unknownCosts": 0,
+              "workflowId": "many"
+            },
+            {
+              "kind": "workflow",
+              "label": "The second list",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "second",
+              "unknownCosts": 0,
+              "workflowId": "many"
+            },
+            {
+              "kind": "workflow",
+              "label": "The third list",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "third",
+              "unknownCosts": 0,
+              "workflowId": "many"
+            },
+            {
+              "kind": "workflow",
+              "label": "The fourth list",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "fourth",
+              "unknownCosts": 0,
+              "workflowId": "many"
+            },
+            {
+              "kind": "workflow",
+              "label": "The fifth list",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "fifth",
+              "unknownCosts": 0,
+              "workflowId": "many"
+            },
+            {
+              "kind": "command",
+              "label": "Do it",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "do",
+              "unknownCosts": 0,
+              "within": "One item",
+              "workflowId": "one"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "many"
+        }
+      }
+    },
+    {
+      "name": "how long an answer takes, typed",
+      "request": {
+        "assumed": [
+          {
+            "high": 300000,
+            "low": 300000,
+            "stepId": "look",
+            "what": "wait",
+            "workflowId": "child"
+          }
+        ],
+        "changes": [],
+        "workflowId": "child"
+      },
+      "result": {
+        "before": {
+          "costAtLeast": false,
+          "costUsd": {
+            "high": 0.004482539633091659,
+            "low": 0.00388880847432538,
+            "mid": 0.004234351829012781
+          },
+          "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+          "fails": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
+          "failsAt": [
+            {
+              "label": "Look it up",
+              "share": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [],
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": {
+            "high": 309453.1134828774,
+            "low": 14570.782403896896,
+            "mid": 29398.953346790375
+          },
+          "typicalMs": {
+            "high": 11653.822798364834,
+            "low": 8956.616489715407,
+            "mid": 10521.191029597205
+          },
+          "usesAi": true,
+          "waitMs": { "high": 54000.0, "low": 11400.000000000002, "mid": 27000.0 },
+          "waiting": [
+            {
+              "come": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": { "high": 54000.0, "low": 11400.000000000002, "mid": 27000.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "workMs": {
+            "high": 10597.338017075666,
+            "low": 9589.149153988004,
+            "mid": 10221.808057579321
+          }
+        },
+        "notes": [],
+        "view": {
+          "days": 0,
+          "enough": true,
+          "failed": 2,
+          "finished": 61,
+          "inTurn": "folder",
+          "name": "One line",
+          "open": 0,
+          "pieces": 0,
+          "runs": 63,
+          "since": "2026-11-16T10:26:51Z",
+          "steps": [
+            {
+              "asked": { "of": 63, "yes": 6 },
+              "cost": { "count": 69, "slow": 0.00552, "typical": 0.0044 },
+              "fails": { "of": 63, "yes": 2 },
+              "kind": "agent",
+              "label": "Look it up",
+              "maxAttempts": 1,
+              "older": 0,
+              "profileId": "small",
+              "runIds": ["c26-1", "c26-0", "c25-2", "c25-1", "c25-0"],
+              "runs": 63,
+              "stepId": "look",
+              "took": { "count": 61, "slow": 14000.0, "typical": 10000.0 },
+              "unknownCosts": 0,
+              "wait": { "count": 6, "slow": 600000.0, "typical": 600000.0 },
+              "workflowId": "child"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "child"
+        }
+      }
+    },
+    {
+      "name": "another AI whose price nobody knows",
+      "request": {
+        "assumed": [],
+        "changes": [{ "kind": "ai", "profileId": "other", "stepId": "look" }],
+        "workflowId": "child"
+      },
+      "result": {
+        "after": {
+          "costAtLeast": true,
+          "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+          "fails": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "failsAt": [],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Look it up",
+              "stepId": "look",
+              "what": "took",
+              "workflowId": "child"
+            },
+            {
+              "label": "Look it up",
+              "stepId": "look",
+              "what": "cost",
+              "workflowId": "child"
+            }
+          ],
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": { "high": 659284.6535167935, "low": 0.0, "mid": 24657.328179957036 },
+          "typicalMs": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "usesAi": true,
+          "waitMs": {
+            "high": 109398.31606563553,
+            "low": 20847.45112848707,
+            "mid": 52233.671194946146
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 109398.31606563553,
+                "low": 20847.45112848707,
+                "mid": 52233.671194946146
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "workMs": { "high": 0.0, "low": 0.0, "mid": 0.0 }
+        },
+        "before": {
+          "costAtLeast": false,
+          "costUsd": {
+            "high": 0.004482539633091659,
+            "low": 0.00388880847432538,
+            "mid": 0.004234351829012781
+          },
+          "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+          "fails": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
+          "failsAt": [
+            {
+              "label": "Look it up",
+              "share": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [],
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": {
+            "high": 669459.0570026261,
+            "low": 14570.782403896896,
+            "mid": 39056.281526747196
+          },
+          "typicalMs": {
+            "high": 11653.822798364834,
+            "low": 8956.616489715407,
+            "mid": 10521.191029597205
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 109398.31606563553,
+            "low": 20847.45112848707,
+            "mid": 52233.671194946146
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 109398.31606563553,
+                "low": 20847.45112848707,
+                "mid": 52233.671194946146
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "workMs": {
+            "high": 10597.338017075666,
+            "low": 9589.149153988004,
+            "mid": 10221.808057579321
+          }
+        },
+        "difference": {
+          "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "fails": {
+            "high": 0.0,
+            "low": -0.08199999999999999,
+            "mid": -0.02,
+            "verdict": "unclear"
+          },
+          "slowMs": {
+            "high": -7549.258581819688,
+            "low": -21501.22710807286,
+            "mid": -14473.460397008643,
+            "verdict": "less"
+          },
+          "typicalMs": {
+            "high": -8956.616489715407,
+            "low": -11653.822798364834,
+            "mid": -10521.191029597205,
+            "verdict": "less"
+          },
+          "waitMs": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" }
+        },
+        "notes": [{ "kind": "answersUnknown", "label": "Look it up", "stepId": "look" }],
+        "view": {
+          "days": 0,
+          "enough": true,
+          "failed": 2,
+          "finished": 61,
+          "inTurn": "folder",
+          "name": "One line",
+          "open": 0,
+          "pieces": 0,
+          "runs": 63,
+          "since": "2026-11-16T10:26:51Z",
+          "steps": [
+            {
+              "asked": { "of": 63, "yes": 6 },
+              "cost": { "count": 69, "slow": 0.00552, "typical": 0.0044 },
+              "fails": { "of": 63, "yes": 2 },
+              "kind": "agent",
+              "label": "Look it up",
+              "maxAttempts": 1,
+              "older": 0,
+              "profileId": "small",
+              "runIds": ["c26-1", "c26-0", "c25-2", "c25-1", "c25-0"],
+              "runs": 63,
+              "stepId": "look",
+              "took": { "count": 61, "slow": 14000.0, "typical": 10000.0 },
+              "unknownCosts": 0,
+              "wait": { "count": 6, "slow": 600000.0, "typical": 600000.0 },
+              "workflowId": "child"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "child"
+        }
+      }
+    },
+    {
+      "name": "another AI that costs nothing",
+      "request": {
+        "assumed": [],
+        "changes": [
+          {
+            "costUsd": { "high": 0, "low": 0 },
+            "kind": "ai",
+            "profileId": "other",
+            "stepId": "look",
+            "tookMs": { "high": 2000, "low": 1000 }
+          }
+        ],
+        "workflowId": "child"
+      },
+      "result": {
+        "after": {
+          "costAtLeast": false,
+          "costUsd": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+          "fails": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "failsAt": [],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [],
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": {
+            "high": 661135.4237744863,
+            "low": 1112.2027046978474,
+            "mid": 26590.8690680877
+          },
+          "typicalMs": {
+            "high": 1927.7172815520316,
+            "low": 1095.282659609802,
+            "mid": 1465.865261736326
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 109398.31606563553,
+            "low": 20847.45112848707,
+            "mid": 52233.671194946146
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 109398.31606563553,
+                "low": 20847.45112848707,
+                "mid": 52233.671194946146
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "workMs": {
+            "high": 1927.7172815520316,
+            "low": 1095.282659609802,
+            "mid": 1465.865261736326
+          }
+        },
+        "before": {
+          "costAtLeast": false,
+          "costUsd": {
+            "high": 0.004482539633091659,
+            "low": 0.00388880847432538,
+            "mid": 0.004234351829012781
+          },
+          "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+          "fails": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
+          "failsAt": [
+            {
+              "label": "Look it up",
+              "share": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [],
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": {
+            "high": 669459.0570026261,
+            "low": 14570.782403896896,
+            "mid": 39056.281526747196
+          },
+          "typicalMs": {
+            "high": 11653.822798364834,
+            "low": 8956.616489715407,
+            "mid": 10521.191029597205
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 109398.31606563553,
+            "low": 20847.45112848707,
+            "mid": 52233.671194946146
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 109398.31606563553,
+                "low": 20847.45112848707,
+                "mid": 52233.671194946146
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "workMs": {
+            "high": 10597.338017075666,
+            "low": 9589.149153988004,
+            "mid": 10221.808057579321
+          }
+        },
+        "difference": {
+          "costUsd": {
+            "high": -0.00388880847432538,
+            "low": -0.004482539633091659,
+            "mid": -0.004234351829012781,
+            "verdict": "less"
+          },
+          "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "fails": {
+            "high": 0.0,
+            "low": -0.08199999999999999,
+            "mid": -0.02,
+            "verdict": "unclear"
+          },
+          "slowMs": {
+            "high": -6180.90767261394,
+            "low": -20101.91774462071,
+            "mid": -13240.934381094241,
+            "verdict": "less"
+          },
+          "typicalMs": {
+            "high": -7610.660485980538,
+            "low": -9889.46089979866,
+            "mid": -9053.337254779604,
+            "verdict": "less"
+          },
+          "waitMs": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" }
+        },
+        "notes": [{ "kind": "answersUnknown", "label": "Look it up", "stepId": "look" }],
+        "view": {
+          "days": 0,
+          "enough": true,
+          "failed": 2,
+          "finished": 61,
+          "inTurn": "folder",
+          "name": "One line",
+          "open": 0,
+          "pieces": 0,
+          "runs": 63,
+          "since": "2026-11-16T10:26:51Z",
+          "steps": [
+            {
+              "asked": { "of": 63, "yes": 6 },
+              "cost": { "count": 69, "slow": 0.00552, "typical": 0.0044 },
+              "fails": { "of": 63, "yes": 2 },
+              "kind": "agent",
+              "label": "Look it up",
+              "maxAttempts": 1,
+              "older": 0,
+              "profileId": "small",
+              "runIds": ["c26-1", "c26-0", "c25-2", "c25-1", "c25-0"],
+              "runs": 63,
+              "stepId": "look",
+              "took": { "count": 61, "slow": 14000.0, "typical": 10000.0 },
+              "unknownCosts": 0,
+              "wait": { "count": 6, "slow": 600000.0, "typical": 600000.0 },
+              "workflowId": "child"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "child"
+        }
+      }
     }
   ],
-  "inTurn": { "main": "folder", "new": "folder", "checked": "folder" },
+  "inTurn": { "checked": "folder", "child": "folder", "main": "folder", "new": "folder" },
   "now": "2026-12-24T12:00:00Z",
   "runs": [
     {
@@ -5753,6 +6358,79 @@
       ],
       "schemaVersion": 6
     },
+    "many": {
+      "edges": [
+        { "id": "start-first", "source": "start", "target": "first" },
+        { "id": "first-second", "source": "first", "target": "second" },
+        { "id": "second-third", "source": "second", "target": "third" },
+        { "id": "third-fourth", "source": "third", "target": "fourth" },
+        { "id": "fourth-fifth", "source": "fourth", "target": "fifth" },
+        { "id": "fifth-end", "source": "fifth", "target": "end" }
+      ],
+      "id": "many",
+      "inputs": [{ "name": "list" }],
+      "name": "Five lists",
+      "nodes": [
+        { "config": {}, "id": "start", "position": { "x": 0, "y": 0 }, "type": "start" },
+        {
+          "config": {
+            "forEach": "{{input.list}}",
+            "onItemFailure": "stop",
+            "workflowId": "one"
+          },
+          "id": "first",
+          "label": "The first list",
+          "position": { "x": 0, "y": 0 },
+          "type": "workflow"
+        },
+        {
+          "config": {
+            "forEach": "{{input.list}}",
+            "onItemFailure": "stop",
+            "workflowId": "one"
+          },
+          "id": "second",
+          "label": "The second list",
+          "position": { "x": 0, "y": 0 },
+          "type": "workflow"
+        },
+        {
+          "config": {
+            "forEach": "{{input.list}}",
+            "onItemFailure": "stop",
+            "workflowId": "one"
+          },
+          "id": "third",
+          "label": "The third list",
+          "position": { "x": 0, "y": 0 },
+          "type": "workflow"
+        },
+        {
+          "config": {
+            "forEach": "{{input.list}}",
+            "onItemFailure": "stop",
+            "workflowId": "one"
+          },
+          "id": "fourth",
+          "label": "The fourth list",
+          "position": { "x": 0, "y": 0 },
+          "type": "workflow"
+        },
+        {
+          "config": {
+            "forEach": "{{input.list}}",
+            "onItemFailure": "stop",
+            "workflowId": "one"
+          },
+          "id": "fifth",
+          "label": "The fifth list",
+          "position": { "x": 0, "y": 0 },
+          "type": "workflow"
+        },
+        { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
+      ],
+      "schemaVersion": 6
+    },
     "new": {
       "edges": [
         { "id": "start-a", "source": "start", "target": "a" },
@@ -5781,6 +6459,26 @@
           "id": "ok",
           "position": { "x": 0, "y": 0 },
           "type": "approval"
+        },
+        { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
+      ],
+      "schemaVersion": 6
+    },
+    "one": {
+      "edges": [
+        { "id": "start-do", "source": "start", "target": "do" },
+        { "id": "do-end", "source": "do", "target": "end" }
+      ],
+      "id": "one",
+      "name": "One item",
+      "nodes": [
+        { "config": {}, "id": "start", "position": { "x": 0, "y": 0 }, "type": "start" },
+        {
+          "config": { "executable": "do" },
+          "id": "do",
+          "label": "Do it",
+          "position": { "x": 0, "y": 0 },
+          "type": "command"
         },
         { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
       ],

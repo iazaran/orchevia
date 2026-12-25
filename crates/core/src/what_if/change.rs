@@ -287,6 +287,27 @@ fn at_once(workflow: &mut Workflow, first: &str, second: &str) -> Result<(), Str
     if talk.is_some() && talk == two.config.session_group.as_ref() {
         return Err("Both steps are parts of one talk with the AI, so they take turns.".into());
     }
+    // A step goes on as soon as one way leads to it. So what follows both would
+    // go on although one of them failed, when that failure has its own way.
+    let caught = |id: &str| {
+        (workflow.edges.iter()).any(|edge| {
+            edge.source == id && classify_edge_label(edge.label.as_deref()) == EdgeKind::Failure
+        })
+    };
+    if let Some(node) = [&one, &two].into_iter().find(|node| caught(&node.id)) {
+        return Err(format!(
+            "\"{}\" has its own way for a failure, so these steps stay in this order.",
+            name(node)
+        ));
+    }
+    // Another workflow can send anything.
+    if goes_out(&two) || crate::workflow::publishes(&two) {
+        return Err(format!(
+            "\"{}\" can send or change something outside, so it waits until \"{}\" went well.",
+            name(&two),
+            name(&one)
+        ));
+    }
     let mut taken = edge_ids(workflow);
     let mut new = Vec::new();
     let mut add = |id: String, source: &str, target: &str, label: Option<String>| {
@@ -304,13 +325,9 @@ fn at_once(workflow: &mut Workflow, first: &str, second: &str) -> Result<(), Str
             let id = format!("{}-{second}", edge.id);
             add(id, &edge.source, second, edge.label.clone());
         }
-        let on = classify_edge_label(edge.label.as_deref()) != EdgeKind::Failure;
-        let there = (workflow.edges.iter()).any(|other| {
-            other.source == first
-                && other.target == edge.target
-                && classify_edge_label(other.label.as_deref()) != EdgeKind::Failure
-        });
-        if edge.source == second && on && !there {
+        let there = (workflow.edges.iter())
+            .any(|other| other.source == first && other.target == edge.target);
+        if edge.source == second && !there {
             add(format!("{}-{first}", edge.id), first, &edge.target, None);
         }
     }

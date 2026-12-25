@@ -79,10 +79,10 @@ Choose **From a website where I sign in** under **Add a step**, or **Show a list
 1. Enter the address. The website opens in a window of its own. Sign in there, and close other
    questions, such as the one about cookies. Then press **Start showing**.
 2. Go to your list. Orchevia keeps the links and buttons you press, what you choose in a list of
-   choices, and dates. It does not keep other text, so search first and press **Start showing**
-   when the result is open.
+   choices, and dates, also when nothing changes until you press a button such as Apply. It does
+   not keep other text, so search first and press **Start showing** when the result is open.
 3. Press **This is the list** and point at the table or the list. With the keyboard, use Tab and
-   Enter.
+   Enter. Orchevia reads only the rows that you can see: what a filter hides is left out.
 4. Tick the columns to read, give them names, and check what leads to the next page. It reads 5
    pages and 1,000 rows unless you change that; the most is 50 pages and 5,000 rows.
 
@@ -99,6 +99,10 @@ pages that you showed and further pages of the list.
 
 - a column is gone, has another name, or holds something else, such as dates in place of amounts;
 - something to press is gone, or two things or two lists look the same;
+- the page had another list with the same columns when you showed yours, and none has the name of
+  yours now, or more than one has it;
+- a choice, a date or a filter does not stay as you showed it, or does nothing;
+- a page does not answer in time. Orchevia does not take that for the last page;
 - the next page shows the same rows again;
 - the website leads somewhere else or wants a new sign-in. Press **Sign in again** in **Settings →
   Websites**. You do not have to show the list again.
@@ -107,7 +111,8 @@ A new column does not stop it. You only read about it.
 
 **Your sign-in** stays on this computer, apart from your browser and from every other list, and
 goes when you delete the list. Orchevia never sees or writes down your password. Workflows,
-exports and backups hold only the way to the list. After you restore a backup, sign in again.
+exports and backups hold only the way to the list. A restore of a backup removes the sign-ins that
+are on this computer, so a list never opens with the account of another one. Sign in again after it.
 
 Good to know:
 

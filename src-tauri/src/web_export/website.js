@@ -35,6 +35,10 @@
   let events = [];
   let changes = 0;
   let changed = now();
+  /** Counts how often something was only hidden or shown after a press. */
+  let views = 0;
+  /** What the page said before the last press, while nothing on it changed. */
+  let watched = null;
   let loaded = 0;
   let leaving = 0;
   let found = [];
@@ -116,7 +120,9 @@
   const isShown = (el) => {
     if (typeof el.checkVisibility === 'function')
       return el.checkVisibility({ visibilityProperty: true });
-    return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    return (
+      el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible'
+    );
   };
 
   /** Also what is inside the parts of a page that keep to themselves. */
@@ -126,6 +132,19 @@
       if (el.shadowRoot && el !== host) list.push(...all(selector, el.shadowRoot));
     return list;
   }
+
+  /** What a person can read now. A filter can hide rows without any other change. */
+  const readable = () =>
+    tidy(
+      [
+        document.body,
+        ...all('*').flatMap((el) =>
+          el.shadowRoot && el !== host ? [...el.shadowRoot.children] : [],
+        ),
+      ]
+        .map((el) => el?.innerText)
+        .join(' '),
+    );
 
   const byIds = (el, name) =>
     (el.getAttribute(name) ?? '')
@@ -149,6 +168,7 @@
 
   const BUTTONS = /^(button|submit|image|reset)$/;
   const DATES = /^(date|month|week|datetime-local)$/;
+  const isDate = (text) => /^[\d\s./-]{6,20}$/.test(text) && /\d/.test(text);
   const kindOf = (el) => {
     const tag = el.localName;
     return tag === 'input' ? `input:${el.type}` : tag;
@@ -220,9 +240,19 @@
     return null;
   }
 
+  /** What a list of choices or a date says now. Other texts stay in the page. */
+  function holds(el) {
+    if (el.localName === 'select') return tidy(el.selectedOptions[0]?.text);
+    const dated =
+      el.localName === 'input' &&
+      (DATES.test(el.type) || (/^(text|)$/.test(el.type) && isDate(el.value)));
+    return dated ? el.value : null;
+  }
+
   /** What the core needs to know about a thing. */
   function facts(el) {
     const name = nameOf(el);
+    const secret = isSecret(el);
     const link = el.localName === 'a' || el.localName === 'area';
     const raw = tidy(el.getAttribute('href'));
     const href = link && raw !== '' && !raw.startsWith('#') ? String(el.href) : '';
@@ -258,7 +288,7 @@
       says: says.join(' · '),
       href,
       sends,
-      secret: isSecret(el),
+      secret,
       file: el.localName === 'input' && el.type === 'file',
       download:
         el.hasAttribute('download') ||
@@ -269,6 +299,7 @@
         el.closest('fieldset:disabled, li.disabled, .page-item.disabled') !== null ||
         el.classList.contains('disabled'),
       on: box ? el.checked : pressed === null ? null : pressed === 'true',
+      holds: secret ? null : holds(el),
       next: /\bnext\b/i.test(el.getAttribute('rel') ?? ''),
       this: false,
     };
@@ -290,6 +321,9 @@
     return hand;
   }
 
+  const MAX_THINGS = 5000;
+  const TOO_LONG = {};
+
   /** The things of one kind that can be pressed, or all of them. */
   function things({ tag, name }) {
     const kind = (tag ?? '').split(':')[0];
@@ -309,7 +343,9 @@
     // The links of a menu that opens under the mouse are there all the time.
     if (tag === 'a' && !seen.some((el) => nameOf(el) === name))
       seen = seen.concat(both.filter((el) => !isShown(el) && nameOf(el) === name));
-    found = seen.slice(0, 5000).map((el) => ({ el, facts: facts(el) }));
+    // The one that is looked for could be among those that are left out.
+    if (seen.length > MAX_THINGS && kind !== '') throw TOO_LONG;
+    found = seen.slice(0, MAX_THINGS).map((el) => ({ el, facts: facts(el) }));
     for (const thing of found) thing.facts.this = thing.el === chosen;
     return found.map((thing) => thing.facts);
   }
@@ -350,6 +386,7 @@
     const current = facts(el);
     if (current.name !== before.name || current.href !== before.href) return 'gone';
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    watched = { changes, text: readable(), until: now() + 10_000 };
     pressing = true;
     try {
       if (what.type === 'press') press(el);
@@ -424,9 +461,13 @@
     const isHead = (cell) =>
       real ? cell.localName === 'th' : cell.getAttribute('role') === 'columnheader';
     const wide = (cell) => Math.max(1, Number(cell.colSpan ?? 1) || 1);
+    // What a filter hides is no part of the list. A row can have no box of its
+    // own, and its cells do.
     const all = rows
       .map((row) => ({ row, cells: cellsOf(row) }))
-      .filter((r) => r.cells.length);
+      .filter(
+        ({ row, cells }) => cells.length > 0 && (isShown(row) || cells.some(isShown)),
+      );
     const inHead = ({ row, cells }) =>
       row.parentElement?.localName === 'thead' || cells.every(isHead);
     let split = 0;
@@ -523,33 +564,39 @@
   }
 
   const TABLES = 'table, [role=table], [role=grid], [role=treegrid]';
-  const isList = (el) => {
-    if (el.matches(TABLES)) return true;
-    const group = cardsIn(el, '');
-    return (
-      group !== null && partsOf(group.cards[0]).size >= 1 && !el.closest('nav, table')
-    );
+  /** A table around another one only arranges the page. */
+  const isTable = (el) => el.matches(TABLES) && el.querySelector('table') === null;
+  /** The blocks in it, when a person would call it a list. */
+  const listIn = (el) => {
+    const group = el.childElementCount < 2 ? null : cardsIn(el, '');
+    return group && (group.cards.length >= 3 || partsOf(group.cards[0]).size >= 2)
+      ? group
+      : null;
   };
   /** The list around the mouse. */
   function listAt(el) {
     const table = el.closest(TABLES);
-    if (table) return table;
-    for (let at = el; at && at !== document.body.parentElement; at = at.parentElement) {
-      const group = cardsIn(at, '');
-      if (group && at !== el && group.cards.some((card) => card.contains(el)))
-        if (group.cards.length >= 3 || partsOf(group.cards[0]).size >= 2) return at;
-    }
+    if (table && isTable(table)) return table;
+    for (let at = el.parentElement; at; at = at.parentElement)
+      if (listIn(at)?.cards.some((card) => card.contains(el))) return at;
     return null;
+  }
+  /** Every list that the mouse can point at, for the keyboard. Menus are last. */
+  function everyList() {
+    const seen = all('*').filter((el) => {
+      if (!isShown(el)) return false;
+      if (isTable(el)) return true;
+      const table = el.closest(TABLES);
+      return !(table && isTable(table)) && listIn(el) !== null;
+    });
+    const inMenu = (el) => el.closest('nav, [role=navigation]') !== null;
+    return [...seen.filter((el) => !inMenu(el)), ...seen.filter(inMenu)];
   }
 
   /** All lists of the page, or those that look like the wanted one. */
   function readLists({ kind, shape, most }) {
-    const tables = kind === 'cards' ? [] : all(TABLES).filter(isShown);
-    const boxes =
-      kind === 'table'
-        ? []
-        : all('ul, ol, div, section, main, article, dl, tbody, [role=list], [role=feed]');
-    lists = tables.filter((table) => !table.querySelector('table'));
+    lists =
+      kind === 'cards' ? [] : all(TABLES).filter((el) => isShown(el) && isTable(el));
     const answers = lists.map((el) => ({
       kind: 'table',
       name: titleOf(el),
@@ -557,10 +604,11 @@
       ...readTable(el, most),
       this: el === chosen,
     }));
-    const ownShape =
-      shape || (chosen && !chosen.matches(TABLES) ? cardsIn(chosen, '')?.shape : '');
-    if (ownShape)
-      for (const el of boxes) {
+    const ownShape = shape || (chosen && !isTable(chosen) ? listIn(chosen)?.shape : '');
+    // A shape starts with the name of the element that holds the blocks.
+    const [holder] = (ownShape ?? '').split('>');
+    if (ownShape && kind !== 'table')
+      for (const el of all('*').filter((box) => box.localName === holder)) {
         const group = cardsIn(el, ownShape);
         if (group)
           answers.push({
@@ -621,12 +669,17 @@
     if (!thing || !data) return;
     chosen = thing;
     const isBox = thing.localName === 'input' && /^(checkbox|radio)$/.test(thing.type);
-    // At this moment the box already shows what it will be.
-    const on = event.target === thing ? thing.checked : !thing.checked;
+    // At this moment the box already shows what it will be. A button that stays
+    // pressed does not.
+    const on = isBox
+      ? event.target === thing
+        ? thing.checked
+        : !thing.checked
+      : !data.on || /radio$/.test(data.role);
     say({
       type: 'press',
       thing: { ...data, this: true },
-      act: isBox && mode === 'show' ? { type: 'turn', on } : { type: 'press' },
+      act: data.on !== null && mode === 'show' ? { type: 'turn', on } : { type: 'press' },
     });
   }
 
@@ -671,7 +724,7 @@
         thing: { ...data, this: true },
         act: { type: 'choose', text: tidy(el.selectedOptions[0]?.text) },
       });
-    else if (DATES.test(el.type) || (/^[\d\s./-]{6,20}$/.test(text) && /\d/.test(text)))
+    else if (DATES.test(el.type) || isDate(text))
       say({
         type: 'press',
         thing: { ...data, this: true },
@@ -692,7 +745,10 @@
       ];
       if (event.key === 'Enter' || event.key === ' ') {
         stop(event);
-        if (event.type === 'keydown') pickList();
+        if (event.type === 'keydown') {
+          if (marked) pickList();
+          else moveMark(1);
+        }
       } else if (step !== undefined) {
         stop(event);
         if (event.type === 'keydown') moveMark(event.shiftKey ? -step : step);
@@ -800,10 +856,11 @@
   window.addEventListener('resize', drawMark);
 
   function moveMark(step) {
-    const seen = all(
-      'table, [role=table], [role=grid], [role=treegrid], ul, ol, div, section, main',
-    ).filter((el) => isShown(el) && isList(el));
-    if (seen.length === 0) return;
+    const seen = everyList();
+    if (seen.length === 0) {
+      say({ type: 'noList' });
+      return;
+    }
     const at = seen.indexOf(marked);
     const next = at < 0 ? (step > 0 ? 0 : seen.length - 1) : at + step;
     mark(seen[(next + seen.length) % seen.length]);
@@ -848,6 +905,20 @@
     changed = now();
   });
 
+  /** The page is the same, and a person reads something else on it. */
+  function notice() {
+    if (watched === null) return;
+    if (watched.changes !== changes || now() > watched.until) {
+      watched = null;
+      return;
+    }
+    const text = readable();
+    if (text === watched.text) return;
+    watched.text = text;
+    views += 1;
+    changed = now();
+  }
+
   const isAsking = () =>
     all('input[type=password], input[autocomplete=one-time-code]').some(isShown);
 
@@ -857,6 +928,7 @@
       if (mode !== 'next' && mode !== 'list') mark(null);
       if (mode === 'browse' || mode === 'list') chosen = null;
     }
+    notice();
     draw(line ?? {});
     drawMark();
     const frames = all('iframe, frame, object, embed');
@@ -872,6 +944,7 @@
       ready: done && !gone && document.body !== null,
       quiet: Math.max(0, now() - changed),
       changes,
+      views,
       signIn: isAsking(),
       frames: [
         ...new Set(
@@ -890,8 +963,10 @@
       if (key !== secret || !does[name]) return undefined;
       try {
         const text = stringify({ answer: does[name](value) });
-        return text.length > MAX_TEXT ? stringify({ tooLong: true }) : text;
+        if (text.length > MAX_TEXT) throw TOO_LONG;
+        return text;
       } catch (problem) {
+        if (problem === TOO_LONG) return stringify({ tooLong: true });
         return stringify({ problem: String(problem) });
       }
     },

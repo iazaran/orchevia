@@ -144,6 +144,68 @@ test('says what is missing before it starts a container', (t) => {
   assert.equal(existsSync(join(dir, 'calls')), false);
 });
 
+// The part of the script that runs in a container, with a stand-in for the system: the
+// windows on the screen, the app in a terminal and the person's folder.
+function container(t, { windows, list = 'printf "My workflow\\n  id:     kept\\n"' }) {
+  const dir = mkdtempSync(join(tmpdir(), 'orchevia-install-window-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const data = join(dir, '.local/share/dev.orchevia.app');
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, 'orchevia.db'), 'data');
+  const [checks] = readFileSync(script, 'utf8').split('\ncase "${1:-}" in');
+  const system = `
+export DISPLAY=:1
+install() { :; }
+getent() { echo "person:x:1:1::${dir}:/bin/sh"; }
+setsid() { exec /usr/bin/env setsid sleep 30; }
+xwininfo() { cat <<'WINDOWS'
+${windows.map((title) => `     0x200003 "${title}": ("orchevia" "Orchevia")  1280x800+0+0`).join('\n')}
+WINDOWS
+}
+as_person() { shift 2; ${list}; }
+`;
+  return (what) =>
+    spawnSync('bash', ['-c', `${checks}\n${system}\n${what}\necho passed`], {
+      encoding: 'utf8',
+      env: { ...process.env, VERIFY_STARTUP_SECONDS: '2', VERIFY_SETTLE_SECONDS: '0' },
+    });
+}
+// The script starts the app with setsid, which only Linux provides.
+const linux = { skip: process.platform !== 'linux' };
+
+test('only the app with its workflows counts as started', linux, (t) => {
+  const start = 'start root orchevia';
+  const works = container(t, { windows: ['Orchevia'] })(start);
+  assert.equal(works.status, 0, works.stderr);
+  assert.match(works.stdout, /passed/);
+
+  // The window that says that the data could not be opened is no started app.
+  const recovery = ['Orchevia could not open your data'];
+  const failed = container(t, { windows: recovery })(start);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /could not open the person's data/);
+  // And it has to be there for a damaged database.
+  const damaged = 'start_with_damaged_data root orchevia';
+  assert.equal(container(t, { windows: recovery })(damaged).status, 0);
+  assert.equal(container(t, { windows: ['Orchevia'] })(damaged).status, 1);
+});
+
+test('the app has to read the workflow that was there before', linux, (t) => {
+  const kept = "expected='My workflow'; start root orchevia";
+  const windows = ['Orchevia'];
+  assert.equal(container(t, { windows })(kept).status, 0);
+  for (const list of [
+    'echo "Sample workflow"',
+    'echo "My workflow" && return 4',
+    'return 4',
+    ':',
+  ]) {
+    const result = container(t, { windows, list })(kept);
+    assert.equal(result.status, 1, list);
+    assert.match(result.stderr, /does not read the workflows/, list);
+  }
+});
+
 test('the systems are the ones the README names', () => {
   const systems =
     /VERIFY_SYSTEMS-([^}]+)\}/.exec(readFileSync(script, 'utf8'))?.[1] ?? '';

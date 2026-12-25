@@ -21,9 +21,9 @@ pub use address::{
     QueryValue, Start,
 };
 pub use columns::{kind_of, table_of, ColumnKind, RawList, Table};
-pub use follow::{repeat, settle, Look, Pace, Settled, Site, Way};
+pub use follow::{after_step, repeat, settle, Look, Pace, Settled, Site, Way, NO_ANSWER};
 pub use showing::{Draft, Event, Preview, Showing, ShowingView, Stage};
-pub(crate) use store::{not_here, TABLE};
+pub(crate) use store::{not_here, OLD_SIGN_INS, TABLE};
 pub use store::{ExportInfo, LastRead, SavedExport};
 pub use words::{refusal, NO_FILES};
 
@@ -94,6 +94,27 @@ pub struct WebsiteStep {
     /// Whether the website loaded a new page for it.
     #[serde(default)]
     pub new_page: bool,
+    #[serde(default, skip_serializing_if = "Effect::is_page")]
+    pub effect: Effect,
+}
+
+/// What a step did while showing, and has to do again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Effect {
+    /// Another page, or something else on it.
+    #[default]
+    Page,
+    /// Only what can be seen of the page, such as a filter that hides rows.
+    View,
+    /// Only what the field itself says, for a button that comes later.
+    Field,
+}
+
+impl Effect {
+    fn is_page(&self) -> bool {
+        *self == Self::Page
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -115,6 +136,10 @@ pub struct WebsiteList {
     /// What one block looks like. Empty for a table.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub shape: String,
+    /// Another list on the page had these columns too. Then only one with the
+    /// same name is this one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_double: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -423,10 +448,28 @@ pub struct Thing {
     pub disabled: bool,
     /// A box or a switch, and whether it is on.
     pub on: Option<bool>,
+    /// What a list of choices or a date says now. Never stored.
+    pub holds: Option<String>,
     /// The page itself says that it leads to the next one.
     pub next: bool,
     /// The one that the person pressed.
     pub this: bool,
+}
+
+impl Thing {
+    /// Whether it says what `act` wanted it to say.
+    fn keeps(&self, act: &Act) -> bool {
+        let holds = |wanted: &str| {
+            let now = self.holds.as_deref();
+            now.is_some_and(|now| columns::tidy(now) == columns::tidy(wanted))
+        };
+        match act {
+            Act::Press => false,
+            Act::Choose { text } => holds(text),
+            Act::Date { value } => holds(value),
+            Act::Turn { on } => self.on == Some(*on),
+        }
+    }
 }
 
 /// Two names of the same thing. A number behind it often counts what is new:

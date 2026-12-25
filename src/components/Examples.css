@@ -251,6 +251,12 @@
 .compare-ai input {
   flex: none;
 }
+.compare-act + .compare-act {
+  margin-top: 10px;
+}
+.compare-act strong {
+  overflow-wrap: anywhere;
+}
 .compare-body small {
   display: block;
   color: var(--text-2);

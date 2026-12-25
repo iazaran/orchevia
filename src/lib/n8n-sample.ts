@@ -253,15 +253,14 @@ function sample(
     throw new Error(
       `Nothing in this file can be compared. ${steps[0]?.why ?? 'None of these steps ran.'}`,
     );
-  const last =
-    steps.find(({ name, gave }) => name === about.last && gave !== undefined) ??
-    [...steps].reverse().find(({ gave }) => gave !== undefined);
+  const end = steps.find(({ name }) => name === about.last)?.gave;
+  const last = [...steps].reverse().find(({ gave }) => gave !== undefined)?.gave;
   return {
     name: about.name.slice(0, 200),
     at: about.at,
     inputs,
-    fromN8n: { steps },
-    text: last?.gave ?? '',
+    fromN8n: { steps, ...(end !== undefined && { end }) },
+    text: end ?? last ?? '',
     notes,
   };
 }

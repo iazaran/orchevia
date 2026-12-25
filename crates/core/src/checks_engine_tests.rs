@@ -422,7 +422,10 @@ async fn a_sample_of_a_dry_run_is_tested_too() {
 
 async fn tried(bench: &Bench, before: &Workflow, now: &Workflow, ask: bool) -> Trial {
     let engine = bench.engine();
-    let allowed = Allowed { ask, read: false };
+    let allowed = Allowed {
+        ask,
+        ..Allowed::default()
+    };
     let trial = engine
         .new_trial(Some(before), now, &[], allowed, None)
         .unwrap();

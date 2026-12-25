@@ -895,9 +895,10 @@ async fn a_test_on_past_work_counts_every_question_and_asks_no_person() {
     let allowed = Allowed {
         ask: true,
         read: false,
+        steps: None,
     };
     let trial = engine
-        .new_trial(Some(&before), &now, &[], allowed, None)
+        .new_trial(Some(&before), &now, &[], allowed.clone(), None)
         .unwrap();
     let trial = engine.run_trial(&trial.id).await.unwrap();
     let case = &trial.cases[0];

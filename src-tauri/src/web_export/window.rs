@@ -12,6 +12,7 @@ use orchevia_core::web_export::{
     may_open, site_name, site_of, Act, Event, Look, RawList, Showing, Site, Stop, Target, Thing,
     WebsiteList, Why,
 };
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PermissionResponse};
@@ -126,12 +127,40 @@ struct Looked {
     ready: bool,
     quiet: u64,
     changes: u64,
+    views: u64,
     sign_in: bool,
     frames: Vec<String>,
     events: Vec<Value>,
 }
 
 const CLOSED: &str = "The window with the website was closed.";
+
+/// `None` when nothing came, or something that nobody can read. Both say
+/// nothing about the page, and must never look like an empty one.
+fn read<T: DeserializeOwned>(answer: Option<Value>) -> Option<T> {
+    serde_json::from_value(answer?).ok()
+}
+
+/// What the script gave back: a text in JSON, which is JSON itself.
+fn answer_in(text: &str) -> Result<Option<Value>, Stop> {
+    let inner: Option<Value> = serde_json::from_str::<String>(text)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok());
+    let Some(mut inner) = inner else {
+        return Ok(None);
+    };
+    if inner["tooLong"] == true {
+        return Err(Stop::new(
+            Why::Failed,
+            "This page is too long to read. A filter on the website can make the list shorter.",
+        ));
+    }
+    if let Some(problem) = inner["problem"].as_str() {
+        eprintln!("[orchevia] website window: {problem}");
+        return Ok(None);
+    }
+    Ok(Some(inner["answer"].take()))
+}
 
 impl Page {
     pub(super) fn new(app: &AppHandle, id: &str, title: &str, gate: Gate, hidden: bool) -> Self {
@@ -253,23 +282,7 @@ impl Page {
         let Ok(Ok(text)) = tokio::time::timeout(wait, answer).await else {
             return Ok(None);
         };
-        // A text in JSON, which is JSON itself.
-        let inner: Option<Value> = serde_json::from_str::<String>(&text)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok());
-        let Some(mut inner) = inner else {
-            return Ok(None);
-        };
-        if inner["tooLong"] == true {
-            return Err(Stop::new(
-                Why::Failed,
-                "This page is too long to read. A filter on the website can make the list shorter.",
-            ));
-        }
-        if let Some(problem) = inner["problem"].as_str() {
-            eprintln!("[orchevia] website window: {problem}");
-        }
-        Ok(Some(inner["answer"].take()))
+        answer_in(&text)
     }
 
     /// Whether the website wanted to give a file since the last time.
@@ -373,9 +386,8 @@ impl Site for Page {
             "bar": { "text": say(&self.bar.0), "label": self.bar.1.map(say) },
         });
         let answer = self.ask("look", &ask, ANSWER).await?;
-        let looked: Looked = answer
-            .and_then(|answer| serde_json::from_value(answer).ok())
-            .unwrap_or_default();
+        // Without an answer the page is not ready, and the next look asks again.
+        let looked: Looked = read(answer).unwrap_or_default();
         let events = looked.events.into_iter();
         self.events
             .extend(events.filter_map(|event| serde_json::from_value(event).ok()));
@@ -391,12 +403,13 @@ impl Site for Page {
             ready: looked.ready,
             quiet: Duration::from_millis(looked.quiet),
             changes: looked.changes,
+            views: looked.views,
             sign_in: looked.sign_in,
             turned_away: turned_away.cloned(),
         })
     }
 
-    async fn things(&mut self, like: &Target) -> Result<Vec<Thing>, Stop> {
+    async fn things(&mut self, like: &Target) -> Result<Option<Vec<Thing>>, Stop> {
         let answer = self
             .ask(
                 "things",
@@ -404,9 +417,7 @@ impl Site for Page {
                 LONG_ANSWER,
             )
             .await?;
-        Ok(answer
-            .and_then(|answer| serde_json::from_value(answer).ok())
-            .unwrap_or_default())
+        Ok(read(answer))
     }
 
     async fn press(&mut self, at: usize, act: &Act) -> Result<bool, Stop> {
@@ -431,17 +442,14 @@ impl Site for Page {
         }
     }
 
-    async fn lists(&mut self, rows: usize) -> Result<Vec<RawList>, Stop> {
+    async fn lists(&mut self, rows: usize) -> Result<Option<Vec<RawList>>, Stop> {
         let wanted = self.wanted.as_ref();
         let ask = json!({
             "kind": wanted.map(|list| list.kind),
             "shape": wanted.map_or("", |list| list.shape.as_str()),
             "most": rows,
         });
-        let answer = self.ask("lists", &ask, LONG_ANSWER).await?;
-        Ok(answer
-            .and_then(|answer| serde_json::from_value(answer).ok())
-            .unwrap_or_default())
+        Ok(read(self.ask("lists", &ask, LONG_ANSWER).await?))
     }
 
     async fn show(&mut self) -> Result<bool, Stop> {
@@ -461,4 +469,30 @@ impl Site for Page {
 /// The name of the window: whose website it is, never a title from the page.
 pub(super) fn title(address: &str) -> String {
     format!("{} – Orchevia", site_name(address))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_page_that_answered_can_be_empty() {
+        let given = |text: &str| answer_in(&json!(text).to_string());
+        let things = |text: &str| given(text).map(read::<Vec<Thing>>);
+        assert_eq!(things(r#"{"answer":[]}"#), Ok(Some(Vec::new())));
+        let one = things(r#"{"answer":[{"tag":"a","name":"Next"}]}"#);
+        assert_eq!(one.unwrap().unwrap()[0].target.name, "Next");
+        for nothing in [
+            "",
+            "{",
+            r#"{"problem":"TypeError"}"#,
+            r#"{"answer":null}"#,
+            r#"{"answer":[{"tag":7}]}"#,
+        ] {
+            assert_eq!(things(nothing), Ok(None), "{nothing}");
+        }
+        // The window gives this when there is no script in the page yet.
+        assert_eq!(answer_in("null"), Ok(None));
+        assert!(given(r#"{"tooLong":true}"#).is_err());
+    }
 }

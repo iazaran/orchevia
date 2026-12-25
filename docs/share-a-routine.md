@@ -63,7 +63,8 @@ file. So try it yourself. There are three steps, and you can stop after each one
 1. **Try it on its examples.** It works with the made-up values and the saved answers in the file. It
    asks no AI, opens no page, reads none of your files, sends nothing and saves nothing. You see
    whether the result is the same as at the author. An example that could not be tested to the end
-   never counts as the same.
+   never counts as the same, and neither does an answer that breaks a
+   [check](./execution.md#turn-a-correction-into-a-check-v120) of the workflow.
 2. **Connect your own things.** First it becomes one of your workflows, with nothing on and nothing
    chosen. Then choose an AI for each role, and open the steps that need an app, a folder or a key of
    yours.
@@ -108,7 +109,8 @@ result. It does not mean that your AI writes the same text.
 - After you choose your own AI, the examples in **Examples and tests** are **Not tested** until you let it
   answer them once with **Ask the AI**. Its answer can be another one than at the author.
 - A step that sends an [e-invoice](./e-invoices.md) from a file is always **Not tested**, because that
-  file stays with its author.
+  file stays with its author. So is an app step that first looks up a name, for example a customer, when
+  the file has no saved answer for it.
 - After you choose your own service for messages, or your own connection to an app, its name can show up
   once as a difference in **Examples and tests**. **The new one is right** settles it.
 - In a [paired browser](./connected-workspace.md#choose-what-a-browser-may-do) this needs **Full

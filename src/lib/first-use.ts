@@ -4,12 +4,11 @@
  * person wants it for the next one. Counted on this computer from the runs that
  * are kept here. Nothing is sent. The answer is a setting (Rust `by_hand.rs`).
  */
-import { wasCorrected, type Benefit } from './benefit';
+import type { Beginning, Benefit } from './benefit';
 
 /** Workflow id to yes or no: would you take it for the next real one? */
 export const AGAIN_SETTING = 'work.again';
 export const MAX_AGAIN_BYTES = 64_000;
-const DAY = 86_400_000;
 
 /** Throws what the setting may not hold. */
 export function readAgain(value: string): Record<string, boolean> {
@@ -31,57 +30,16 @@ export function readAgain(value: string): Record<string, boolean> {
   return Object.fromEntries(all);
 }
 
-/** `corrected`: used again, but a person had to change each result. */
-export type SecondWeek = 'used' | 'corrected' | 'unused' | 'early';
-
-export interface Beginning {
+export interface Began extends Beginning {
   workflowId: string;
   workflow: string;
-  /** Pieces of work until the first one that was finished, with that one. */
-  tries: number;
-  /** When the first finished one began. Missing: none was finished yet. */
-  first?: string;
-  secondWeek?: SecondWeek;
 }
 
-/**
- * `found` has to reach back to the beginning. A workflow whose oldest work is
- * not in the list any more is left out, because its first day is not known.
- */
-export function beginnings(found: Benefit, now: number): Beginning[] {
-  return found.workflows.flatMap(({ workflowId, workflow, sums }): Beginning[] => {
-    const own = found.pieces
-      .filter((piece) => piece.workflowId === workflowId)
-      .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
-    const all =
-      sums.finished +
-      sums.nothing +
-      sums.declined +
-      sums.failed +
-      sums.stopped +
-      sums.open;
-    if (own.length < all) return [];
-    // A look that found nothing new and work that still runs were no tries.
-    const tried = own.filter(({ ended }) => ended !== 'nothing' && ended !== 'open');
-    if (tried.length === 0) return [];
-    const at = tried.findIndex(({ ended }) => ended === 'finished');
-    const first = tried[at];
-    if (first === undefined) return [{ workflowId, workflow, tries: tried.length }];
-    const start = Date.parse(first.startedAt);
-    const later = tried.filter(({ ended, startedAt }) => {
-      const days = (Date.parse(startedAt) - start) / DAY;
-      return ended === 'finished' && days >= 7 && days < 14;
-    });
-    const secondWeek: SecondWeek = later.some((piece) => !wasCorrected(piece))
-      ? 'used'
-      : now < start + 14 * DAY
-        ? 'early'
-        : later.length > 0
-          ? 'corrected'
-          : 'unused';
-    return [{ workflowId, workflow, tries: at + 1, first: first.startedAt, secondWeek }];
-  });
-}
+/** How each workflow began. `found` has to reach back to the first run. */
+export const beginnings = ({ workflows }: Benefit): Began[] =>
+  workflows.flatMap(({ workflowId, workflow, beginning }) =>
+    beginning === undefined ? [] : [{ workflowId, workflow, ...beginning }],
+  );
 
 export interface Lasting {
   workflows: number;
@@ -96,7 +54,7 @@ export interface Lasting {
 }
 
 export function lasting(
-  all: readonly Beginning[],
+  all: readonly Began[],
   again: Readonly<Record<string, boolean>>,
 ): Lasting {
   const known = all.filter(

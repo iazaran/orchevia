@@ -2050,7 +2050,8 @@
       "ran": true,
       "gave": "New oven: https://news.example/1\nRye bread: https://news.example/2"
      }
-    ]
+    ],
+    "end": "New oven: https://news.example/1\nRye bread: https://news.example/2"
    },
    "enabled": true,
    "note": "n8n sent 2 messages at “Tell the team”. Their texts are compared as one message."

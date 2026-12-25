@@ -41,6 +41,41 @@ describe('"What if" in the browser copy', () => {
     },
   );
 
+  const asked = (name: string): WhatIfRequest =>
+    shared.cases.find((one) => one.name === name)?.request as unknown as WhatIfRequest;
+  const answer = (request: WhatIfRequest): ReturnType<typeof lookAt> =>
+    lookAt(host, request, new Date(shared.now));
+
+  it('stops where a run may not start another one', () => {
+    const { before } = answer(
+      asked('more runs of other workflows than one run can start'),
+    );
+    expect(before.fails).toEqual({ low: 1, mid: 1, high: 1 });
+    expect(before.failsAt[0]?.stepId).toBe('fifth');
+    // The runs that started took their time.
+    expect(before.workMs?.mid).toBeCloseTo(200_000);
+  });
+
+  it('asks as often as before when the person types how long it waits', () => {
+    const typed = asked('how long an answer takes, typed');
+    const { before } = answer({ ...typed, assumed: [] });
+    const now = answer(typed).before;
+    expect(before.decisions.mid).toBeGreaterThan(0);
+    expect(now.decisions).toEqual(before.decisions);
+    expect(now.waitMs?.high).toBeGreaterThan(0);
+  });
+
+  it('says nothing about a saving when nobody knows a price', () => {
+    const silent = answer(asked('another AI whose price nobody knows'));
+    expect(silent.before.costUsd?.mid).toBeGreaterThan(0);
+    expect(silent.after?.costUsd).toBeUndefined();
+    expect(silent.difference?.costUsd).toBeUndefined();
+    expect(silent.difference?.monthUsd).toBeUndefined();
+    const free = answer(asked('another AI that costs nothing'));
+    expect(free.after?.costUsd).toEqual({ low: 0, mid: 0, high: 0 });
+    expect(free.difference?.costUsd?.verdict).toBe('less');
+  });
+
   it('refuses numbers that make no sense, and a workflow that is gone', () => {
     const request = { workflowId: 'main', changes: [], assumed: [] };
     const look = (more: Partial<WhatIfRequest>): (() => unknown) => {

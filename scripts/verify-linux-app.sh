@@ -100,6 +100,12 @@ launch() {
     echo "The $name did not keep running with its database open." >&2
     exit 1
   fi
+  # Then only the window that offers a copy is there, and the app runs on.
+  if grep -q 'Failed to open database' "$log"; then
+    cat "$log" >&2
+    echo "The $name could not open its database." >&2
+    exit 1
+  fi
   stop
   pid=
   echo "Launched the $name; it opened its database."

@@ -458,7 +458,7 @@ import {
 } from './mock-invoices';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { MAX_SHORTCUTS_BYTES, parseShortcuts, SHORTCUTS_SETTING } from './home-shortcuts';
-import { MockTrials, named, untested } from './mock-trials';
+import { aiMark, MockTrials, named, untested } from './mock-trials';
 import { MockRoutines } from './mock-routines';
 import type {
   MadeRoutine,
@@ -4523,6 +4523,7 @@ class MockBackend implements Backend {
         const row = this.pushResult(runId, nodeId, tested.status, tested.answer);
         row.durationMs = 0;
         row.structuredJson = JSON.stringify(tested.about);
+        if (tested.error !== undefined) row.error = tested.error;
         if (isOpen && tested.status === 'failed') row.error = stoppedText(node);
         await new Promise((resolve) => setTimeout(resolve, 0));
         continue;
@@ -5208,6 +5209,10 @@ class MockBackend implements Backend {
             });
             continue;
           }
+          live.structuredJson = JSON.stringify({
+            ...resultMetadata(live),
+            ...aiMark(profile),
+          });
           this.recordMockFiles(runId, workflow, node, live, profile.name);
           // Other AIs only look at what this one wrote.
           const alone = opinionOn(node) === null;
@@ -5229,7 +5234,7 @@ class MockBackend implements Backend {
             if (last?.nodeId !== nodeId || last.status !== 'succeeded') continue;
             const before = rows.filter((row) => row.id !== live.id);
             const feedback = corrects.map(({ text }) => text.trim()).join('\n\n');
-            const key = this.trials.firstQuestion(workflow, run, node, before);
+            const key = this.trials.firstQuestion(workflow, run, node, before, profileId);
             last.status = 'checked';
             last.structuredJson = JSON.stringify({
               ...resultMetadata(last),
@@ -5308,9 +5313,16 @@ class MockBackend implements Backend {
     if (draftIn(rows, node.id) !== undefined) return true;
     if (corrected) return false;
     const old = draftIn(this.rowsBefore(run), node.id);
-    const mark = old === undefined ? undefined : resultMetadata(old).secondOpinion;
-    const key = this.trials.firstQuestion(workflow, run, node, rows);
-    if (old === undefined || !isRecord(mark) || mark.key !== key) return false;
+    if (old === undefined) return false;
+    const mark = resultMetadata(old).secondOpinion;
+    // Another AI than the step names can have written it.
+    const own = node.config.agentProfileId ?? '';
+    const writer = standsInOf(old)?.by.id ?? own;
+    const first = this.profiles.get(own);
+    const second = first && secondOf(first, [...this.profiles.values()]);
+    if (writer !== own && second?.id !== writer) return false;
+    const key = this.trials.firstQuestion(workflow, run, node, rows, writer);
+    if (!isRecord(mark) || mark.key !== key) return false;
     takeOver(old, (status, stdout) => this.pushResult(run.id, node.id, status, stdout));
     return true;
   }

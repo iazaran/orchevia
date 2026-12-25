@@ -37,6 +37,15 @@ struct Shop {
     pressed: Vec<String>,
     /// Something on every page always moves.
     restless: bool,
+    views: u64,
+    /// Where a press only hides or shows something, by the name of the thing.
+    hides: HashMap<String, String>,
+    /// What the list of choices says.
+    status: String,
+    /// The website sets the list of choices back.
+    forgetful: bool,
+    /// On this page, so many questions for things get no answer.
+    silent: (String, u32),
 }
 
 fn at(path: &str) -> String {
@@ -103,6 +112,7 @@ pub(super) fn export() -> WebsiteExport {
                 target: link("Orders", "/orders").target,
                 to: at("/orders"),
                 new_page: true,
+                effect: Effect::Page,
             },
             WebsiteStep {
                 act: Act::Choose {
@@ -111,6 +121,7 @@ pub(super) fn export() -> WebsiteExport {
                 target: select().target,
                 to: at("/orders"),
                 new_page: false,
+                effect: Effect::Page,
             },
         ],
         list: WebsiteList {
@@ -175,6 +186,11 @@ fn shop() -> Shop {
         turned_away: None,
         pressed: Vec::new(),
         restless: false,
+        views: 0,
+        hides: HashMap::new(),
+        status: "All".into(),
+        forgetful: false,
+        silent: (String::new(), 0),
     }
 }
 
@@ -241,15 +257,25 @@ impl Site for Shop {
                 self.since.elapsed()
             },
             changes: self.changes,
+            views: self.views,
             sign_in: self.here().sign_in,
             turned_away: self.turned_away.clone(),
         })
     }
 
-    async fn things(&mut self, like: &Target) -> Result<Vec<Thing>, Stop> {
+    async fn things(&mut self, like: &Target) -> Result<Option<Vec<Thing>>, Stop> {
+        if self.address == at(&self.silent.0) && self.silent.1 > 0 {
+            self.silent.1 -= 1;
+            return Ok(None);
+        }
         let mut things = self.here().things;
         things.retain(|thing| thing.target.tag == like.tag);
-        Ok(things)
+        for thing in &mut things {
+            if thing.target.tag == "select" {
+                thing.holds = Some(self.status.clone());
+            }
+        }
+        Ok(Some(things))
     }
 
     async fn press(&mut self, at: usize, act: &Act) -> Result<bool, Stop> {
@@ -258,26 +284,44 @@ impl Site for Shop {
             tag: tag.into(),
             ..Target::default()
         };
-        let thing = self.things(&like).await?.remove(at);
-        self.pressed.push(thing.target.name.clone());
+        let thing = self.things(&like).await?.unwrap().remove(at);
+        let name = &thing.target.name;
+        self.pressed.push(name.clone());
         self.turned_away = None;
-        match self.goes.get(&thing.target.name).cloned() {
-            Some(path) => self.go(&format!("{SHOP}{path}"), thing.target.tag == "a"),
-            None => self.go(&thing.href, true),
+        if let Act::Choose { text } = act {
+            self.status.clone_from(text);
+        }
+        if let Some(path) = self.goes.get(name).cloned() {
+            self.go(&format!("{SHOP}{path}"), thing.target.tag == "a");
+        } else if let Some(path) = self.hides.get(name) {
+            self.address = format!("{SHOP}{path}");
+            self.views += 1;
+            self.since = Instant::now();
+        } else if !thing.href.is_empty() {
+            // The button of the filter does what the list of choices says.
+            let filter = if name == "Apply" && self.status == "Open" {
+                "?open"
+            } else {
+                ""
+            };
+            self.go(&format!("{}{filter}", thing.href), true);
+        }
+        if self.forgetful {
+            self.status = "All".into();
         }
         Ok(true)
     }
 
-    async fn lists(&mut self, rows: usize) -> Result<Vec<RawList>, Stop> {
+    async fn lists(&mut self, rows: usize) -> Result<Option<Vec<RawList>>, Stop> {
         let page = self.here();
         if page.shy && !self.seen {
-            return Ok(Vec::new());
+            return Ok(Some(Vec::new()));
         }
         let mut lists = page.lists;
         for list in &mut lists {
             list.rows.truncate(rows);
         }
-        Ok(lists)
+        Ok(Some(lists))
     }
 
     async fn show(&mut self) -> Result<bool, Stop> {
@@ -668,4 +712,196 @@ async fn a_page_that_never_rests_is_read_when_the_list_stays_the_same() {
     shop.restless = true;
     let reading = shop.read().await.unwrap();
     assert_eq!(reading.rows.len(), 23);
+}
+
+#[tokio::test]
+async fn a_page_that_does_not_answer_is_never_the_last_one() {
+    // While Orchevia looks for "Next" on the first page.
+    let mut shop = shop();
+    shop.silent = ("/orders?open".into(), 3);
+    assert_eq!(shop.read().await.unwrap().rows.len(), 23);
+    shop.silent = ("/orders?open".into(), u32::MAX);
+    assert_eq!(shop.stops().await, (Why::Failed, NO_ANSWER.into()));
+    // And while it looks for the way to the list.
+    shop.silent = ("/home".into(), u32::MAX);
+    assert_eq!(shop.stops().await, (Why::Failed, NO_ANSWER.into()));
+}
+
+/// A person does this step while showing.
+async fn show_step(showing: &mut Showing, shop: &mut Shop, thing: &Thing, act: Act) {
+    let things = shop.things(&thing.target).await.unwrap().unwrap();
+    let (at, target) = showing.check(thing, &act, &things).unwrap();
+    let before = shop.look().await.unwrap();
+    assert!(shop.press(at, &act).await.unwrap());
+    let after = after_step(shop, PACE, &before, &target, &act)
+        .await
+        .unwrap();
+    showing.done(target, act, &after);
+}
+
+/// A showing on the page with all orders, and the same website once more.
+async fn showing_of(shop: &mut Shop, steps: &[(Thing, Act)]) -> (Showing, Vec<Effect>) {
+    let mut showing = Showing::new(&shop.export.id, SHOP, None, false).unwrap();
+    let first = showing.begin(&at("/orders")).unwrap();
+    shop.go(&first, true);
+    let look = shop.look().await.unwrap();
+    showing.may_open(&first);
+    showing.began(&Settled {
+        look,
+        new_page: true,
+        effect: Some(Effect::Page),
+    });
+    for (thing, act) in steps {
+        show_step(&mut showing, shop, thing, act.clone()).await;
+    }
+    showing.point_at_list();
+    let mut lists = shop.lists(10).await.unwrap().unwrap();
+    lists[0].this = true;
+    showing.choose(&lists, &[]).unwrap();
+    let export = showing
+        .finish(&Draft {
+            name: "Open orders".into(),
+            columns: table_of(&lists[0]).columns(),
+            max_pages: 5,
+            max_rows: 100,
+            dropped: Vec::new(),
+        })
+        .unwrap();
+    // It is stored as text and read again.
+    let stored = serde_json::to_string(&export).unwrap();
+    shop.export = serde_json::from_str(&stored).unwrap();
+    assert_eq!(shop.export, export);
+    let effects = export.steps.iter().map(|step| step.effect).collect();
+    shop.status = "All".into();
+    shop.pressed.clear();
+    (showing, effects)
+}
+
+fn choose_open() -> (Thing, Act) {
+    let text = "Open".into();
+    (select(), Act::Choose { text })
+}
+
+/// The list of choices does nothing until somebody presses "Apply".
+fn shop_with_a_button() -> Shop {
+    let mut shop = shop();
+    shop.goes.clear();
+    shop.page("/orders").things.push(link("Apply", "/orders"));
+    shop
+}
+
+#[tokio::test]
+async fn a_choice_that_waits_for_a_button_is_kept_and_done_again() {
+    let mut shop = shop_with_a_button();
+    let steps = [choose_open(), (link("Apply", "/orders"), Act::Press)];
+    let (showing, effects) = showing_of(&mut shop, &steps).await;
+    assert_eq!(showing.view().steps.len(), 2, "{:?}", showing.view());
+    assert_eq!(effects, [Effect::Field, Effect::Page]);
+    let reading = shop.read().await.unwrap();
+    assert_eq!(shop.pressed, ["Status", "Apply"]);
+    // The 10 open orders of the first page, and not all orders.
+    assert_eq!(reading.rows.len(), 10);
+
+    // The website sets the choice back before the button is pressed.
+    shop.forgetful = true;
+    shop.status = "All".into();
+    shop.pressed.clear();
+    let (why, message) = shop.stops().await;
+    assert_eq!(why, Why::Changed);
+    assert!(message.contains("“Status” went back"), "{message}");
+    assert_eq!(shop.pressed, ["Status"]);
+}
+
+#[tokio::test]
+async fn a_filter_that_only_hides_rows_is_kept_and_has_to_hide_them_again() {
+    let mut shop = shop();
+    let only = Thing {
+        target: Target {
+            tag: "a".into(),
+            name: "Only open".into(),
+            ..Target::default()
+        },
+        ..Thing::default()
+    };
+    shop.page("/orders").things.push(only.clone());
+    shop.hides.insert("Only open".into(), "/orders?open".into());
+    let (_, effects) = showing_of(&mut shop, &[(only, Act::Press)]).await;
+    assert_eq!(effects, [Effect::View]);
+    assert_eq!(shop.read().await.unwrap().rows.len(), 10);
+    // Now it does nothing any more.
+    shop.hides.clear();
+    let (why, message) = shop.stops().await;
+    assert_eq!(why, Why::Changed);
+    assert!(message.contains("Nothing happened"), "{message}");
+}
+
+#[tokio::test]
+async fn what_comes_late_belongs_to_the_last_step() {
+    let mut shop = shop_with_a_button();
+    let quiet = Thing {
+        target: Target {
+            tag: "a".into(),
+            name: "Slow".into(),
+            ..Target::default()
+        },
+        ..Thing::default()
+    };
+    shop.page("/orders").things.push(quiet.clone());
+    for (thing, act, kept) in [
+        (select(), choose_open().1, 1),
+        // Until then, it looks as if nothing happened.
+        (quiet, Act::Press, 0),
+    ] {
+        let mut showing = Showing::new(&shop.export.id, SHOP, None, false).unwrap();
+        showing.begin(&at("/orders")).unwrap();
+        shop.go(&at("/orders"), true);
+        show_step(&mut showing, &mut shop, &thing, act).await;
+        assert_eq!(showing.view().steps.len(), kept);
+        assert_eq!(showing.view().note.is_none(), kept == 1);
+        showing.went_on(&shop.look().await.unwrap());
+        assert_eq!(showing.view().steps.len(), kept);
+        // The rows of a slow server come now.
+        shop.go(&at("/orders?open"), false);
+        showing.went_on(&shop.look().await.unwrap());
+        assert_eq!(showing.view().steps.len(), 1);
+        assert_eq!(showing.view().note, None);
+        let all = format!("{showing:?}");
+        assert!(all.contains("effect: Page"), "{all}");
+        assert!(!all.contains("effect: Field"), "{all}");
+    }
+}
+
+#[tokio::test]
+async fn a_list_with_a_double_is_found_only_by_its_name() {
+    let mut shop = shop();
+    let mut closed = orders(&HEAD, 40, 42);
+    closed.name = "Closed orders".into();
+    let page = &mut shop.page("/orders").lists;
+    page[0].name = "Open orders".into();
+    page.push(closed);
+    showing_of(&mut shop, &[]).await;
+    assert!(shop.export.list.has_double);
+    assert_eq!(shop.read().await.unwrap().rows.len(), 3);
+    // Today there is no open order, and the website leaves the table out.
+    shop.page("/orders").lists.remove(0);
+    let (why, message) = shop.stops().await;
+    assert_eq!(why, Why::Changed);
+    assert!(
+        message.contains("“Open orders” is not on the page"),
+        "{message}"
+    );
+}
+
+#[test]
+fn an_export_from_before_still_waits_for_another_page() {
+    let mut stored = serde_json::to_value(export()).unwrap();
+    assert_eq!(stored["steps"][0].get("effect"), None);
+    assert_eq!(stored["list"].get("hasDouble"), None);
+    stored["steps"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("newPage");
+    let read: WebsiteExport = serde_json::from_value(stored).unwrap();
+    assert_eq!(read.steps[0].effect, Effect::Page);
+    assert!(!read.list.has_double);
 }

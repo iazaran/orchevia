@@ -342,6 +342,289 @@
           "target": "end"
         }
       ]
+    },
+    "checked": {
+      "schemaVersion": 6,
+      "id": "checked",
+      "name": "Orders",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "one",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 100
+          },
+          "config": {
+            "executable": "check-one"
+          },
+          "label": "Check one"
+        },
+        {
+          "id": "two",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 200
+          },
+          "config": {
+            "executable": "check-two"
+          },
+          "label": "Check two"
+        },
+        {
+          "id": "send",
+          "type": "message",
+          "position": {
+            "x": 0,
+            "y": 300
+          },
+          "config": {
+            "message": "Confirmed",
+            "channel": "inbox"
+          },
+          "label": "Send the confirmation"
+        },
+        {
+          "id": "alarm",
+          "type": "message",
+          "position": {
+            "x": 0,
+            "y": 400
+          },
+          "config": {
+            "message": "It failed",
+            "channel": "inbox"
+          },
+          "label": "Tell what failed"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 500
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-one",
+          "source": "start",
+          "target": "one"
+        },
+        {
+          "id": "one-two",
+          "source": "one",
+          "target": "two"
+        },
+        {
+          "id": "two-send",
+          "source": "two",
+          "target": "send"
+        },
+        {
+          "id": "two-alarm",
+          "source": "two",
+          "target": "alarm",
+          "label": "failure"
+        },
+        {
+          "id": "send-end",
+          "source": "send",
+          "target": "end"
+        },
+        {
+          "id": "alarm-end",
+          "source": "alarm",
+          "target": "end"
+        }
+      ]
+    },
+    "caught": {
+      "schemaVersion": 6,
+      "id": "caught",
+      "name": "Orders",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "one",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 100
+          },
+          "config": {
+            "executable": "check-one"
+          },
+          "label": "Check one"
+        },
+        {
+          "id": "two",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 200
+          },
+          "config": {
+            "executable": "check-two"
+          },
+          "label": "Check two"
+        },
+        {
+          "id": "send",
+          "type": "message",
+          "position": {
+            "x": 0,
+            "y": 300
+          },
+          "config": {
+            "message": "Confirmed",
+            "channel": "inbox"
+          },
+          "label": "Send the confirmation"
+        },
+        {
+          "id": "alarm",
+          "type": "message",
+          "position": {
+            "x": 0,
+            "y": 400
+          },
+          "config": {
+            "message": "It failed",
+            "channel": "inbox"
+          },
+          "label": "Tell what failed"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 500
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-one",
+          "source": "start",
+          "target": "one"
+        },
+        {
+          "id": "one-two",
+          "source": "one",
+          "target": "two"
+        },
+        {
+          "id": "two-send",
+          "source": "two",
+          "target": "send"
+        },
+        {
+          "id": "one-alarm",
+          "source": "one",
+          "target": "alarm",
+          "label": "failure"
+        },
+        {
+          "id": "send-end",
+          "source": "send",
+          "target": "end"
+        },
+        {
+          "id": "alarm-end",
+          "source": "alarm",
+          "target": "end"
+        }
+      ]
+    },
+    "plain": {
+      "schemaVersion": 6,
+      "id": "plain",
+      "name": "Orders",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "check",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 100
+          },
+          "config": {
+            "executable": "check"
+          },
+          "label": "Check it"
+        },
+        {
+          "id": "send",
+          "type": "message",
+          "position": {
+            "x": 0,
+            "y": 200
+          },
+          "config": {
+            "message": "Confirmed",
+            "sendTo": "team"
+          },
+          "label": "Send the confirmation"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 300
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-check",
+          "source": "start",
+          "target": "check"
+        },
+        {
+          "id": "check-send",
+          "source": "check",
+          "target": "send"
+        },
+        {
+          "id": "send-end",
+          "source": "send",
+          "target": "end"
+        }
+      ]
     }
   },
   "cases": [
@@ -710,6 +993,36 @@
         "second": "note"
       },
       "error": "One of these steps is repeated in a loop, so they stay in this order."
+    },
+    {
+      "name": "a second step with a way for its failure",
+      "workflow": "checked",
+      "change": {
+        "kind": "atOnce",
+        "first": "one",
+        "second": "two"
+      },
+      "error": "\"Check two\" has its own way for a failure, so these steps stay in this order."
+    },
+    {
+      "name": "nothing goes out before the step before went well",
+      "workflow": "plain",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "send"
+      },
+      "error": "\"Send the confirmation\" can send or change something outside, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "a first step with a way for its failure",
+      "workflow": "caught",
+      "change": {
+        "kind": "atOnce",
+        "first": "one",
+        "second": "two"
+      },
+      "error": "\"Check one\" has its own way for a failure, so these steps stay in this order."
     }
   ]
 }

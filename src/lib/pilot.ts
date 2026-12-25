@@ -180,7 +180,7 @@ function note(pilot: Pilot, way: Way, minutes: number, typed: boolean, now: Date
     throw new Error('Begin the pilot first.');
   if (timesOf(pilot, way).length >= most)
     throw new Error(`${String(most)} times are enough.`);
-  const least = way === 'byHand' ? 0.1 : 0;
+  const least = way === 'byHand' ? SHORTEST : 0;
   if (!Number.isFinite(minutes) || minutes < least || minutes > MOST_MINUTES)
     throw new Error('Enter the minutes for one piece of work, up to a day.');
   // The moment names it, so no two are the same.
@@ -286,6 +286,8 @@ export const DOUBT = [
 const SHARE_DOUBT = 1.645;
 const LEAST_DOUBT = 0.1;
 const LEAST_MINUTES = 0.5;
+/** Nobody works by hand in no time. The shortest time that can be noted down. */
+const SHORTEST = 0.1;
 
 function measured(times: readonly Timed[]): Measured | undefined {
   const count = times.length;
@@ -373,7 +375,8 @@ export function judgePilot(
       high: byHand.high - part.low,
     };
     const less = (now: number, before: number): number =>
-      1 - now / Math.max(before, LEAST_MINUTES);
+      // Only a low end that reaches zero is moved, never an average.
+      1 - now / Math.max(before, SHORTEST);
     lessTime = {
       low: less(part.high, byHand.low),
       mid: less(part.mid, byHand.mid),

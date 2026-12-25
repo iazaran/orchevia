@@ -45,6 +45,36 @@ pub(crate) fn open_itself(options: &mut OpenOptions, path: &Path) -> io::Result<
     }
 }
 
+/// Write a file that may exist already. The new one is written beside it first,
+/// so a full disk or a crash never leaves the old one half overwritten.
+pub fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    // The file that a link leads to, not the link.
+    let path = if path.is_symlink() {
+        real(path)?
+    } else {
+        path.to_path_buf()
+    };
+    let name = uuid::Uuid::new_v4().simple().to_string();
+    let new = path.with_file_name(format!(".orchevia-{}.tmp", &name[..12]));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&new)?;
+    let written = write(&mut file)
+        .and_then(|()| {
+            // Who may read it stays as it was.
+            #[cfg(unix)]
+            if let Ok(before) = std::fs::metadata(&path) {
+                file.set_permissions(before.permissions())?;
+            }
+            file.sync_all()
+        })
+        .and_then(|()| {
+            drop(file);
+            std::fs::rename(&new, &path)
+        });
+    written.inspect_err(|_| {
+        let _ = std::fs::remove_file(&new);
+    })
+}
+
 /// Give a file another name in one step, and never over something that has
 /// this name already.
 pub(crate) fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
@@ -443,6 +473,37 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_replaced_whole_or_not_at_all() {
+        use std::io::Write;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("orders.csv");
+        replace(&path, |file| file.write_all(b"first")).unwrap();
+        // The disk is full in the middle.
+        let failed = replace(&path, |file| {
+            file.write_all(b"sec")?;
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let own = std::fs::Permissions::from_mode(0o600);
+            std::fs::set_permissions(&path, own).unwrap();
+            let link = folder.path().join("link.csv");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            replace(&link, |file| file.write_all(b"second")).unwrap();
+            assert!(link.is_symlink());
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        #[cfg(not(unix))]
+        replace(&path, |file| file.write_all(b"second")).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+    }
 
     #[test]
     fn names_that_windows_cannot_keep_are_known_everywhere() {

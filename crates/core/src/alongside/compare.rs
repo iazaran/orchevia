@@ -685,6 +685,7 @@ pub(crate) fn expected(item: &Item) -> crate::examples::Outcome {
             step: act.step.clone(),
             what: act.what.clone(),
             text: act.text.clone(),
+            ..Act::default()
         })
     };
     // The end of a workflow without outside steps is its only act.
@@ -756,6 +757,7 @@ pub(crate) fn expected(item: &Item) -> crate::examples::Outcome {
             _ => deed.text,
         },
         what: deed.what,
+        ..Act::default()
     }));
     whole(actions, end)
 }

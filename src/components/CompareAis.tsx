@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react';
-import { profileOptionLabel, profileProviderName } from '../lib/agents';
+import {
+  profileOptionLabel,
+  profileProviderName,
+  type AgentProfile,
+} from '../lib/agents';
 import { getBackend } from '../lib/backend';
 import {
+  alsoAsked,
   isLocalAi,
   MAX_OTHERS,
+  mayAsk,
+  saysMore,
   scoreOf,
   suggestion,
   unknownAnswers,
@@ -12,7 +19,7 @@ import {
 } from '../lib/compare-ais';
 import type { DataChange } from '../lib/data-change';
 import { errorMessage } from '../lib/errors';
-import type { Judged, Trial } from '../lib/examples';
+import type { Allowed, Judged, Outcome, Trial } from '../lib/examples';
 import { ruleSentences, testedBy, withoutAi } from '../lib/less-ai';
 import { lessAi } from '../lib/past-answers';
 import { stepLabel } from '../lib/run-report';
@@ -26,7 +33,6 @@ import { Modal } from './Modal';
 import { Notice } from './Notice';
 import './Examples.css';
 
-const ASK = { ask: true, read: false };
 const ALL = '*';
 const RULE = 'A step without AI';
 const times = (count: number, one: string): string =>
@@ -54,6 +60,10 @@ function lastComparison(trials: readonly Trial[]): Trial[] {
     );
 }
 
+function Names({ of }: { of: readonly string[] }): React.JSX.Element {
+  return <strong dir="auto">{of.join(', ')}</strong>;
+}
+
 function Costs({ score }: { score: Score }): React.JSX.Element {
   const { answers, unknownCosts, costUsd } = score;
   if (answers === 0) return <>No AI asked</>;
@@ -67,6 +77,30 @@ function Costs({ score }: { score: Score }): React.JSX.Element {
             ? `1 of ${String(answers)} answers without a cost`
             : `${String(unknownCosts)} of ${String(answers)} answers without a cost`}
         </small>
+      )}
+    </>
+  );
+}
+
+/** Everything that an answer leads to, in its order. */
+function Whole({ outcome }: { outcome: Outcome }): React.JSX.Element {
+  const { actions, text } = outcome;
+  const more = saysMore(outcome);
+  if (actions.length === 0) return <pre>{more ? text : 'Nothing'}</pre>;
+  return (
+    <>
+      {actions.map((act, at) => (
+        <div key={String(at)} className="compare-act">
+          <strong dir="auto">{act.what}</strong>
+          {(act.to ?? '') !== '' && <small dir="auto">{act.to}</small>}
+          {act.text.trim() !== '' && <pre>{act.text}</pre>}
+        </div>
+      ))}
+      {more && (
+        <div className="compare-act">
+          <strong>The result</strong>
+          <pre>{text}</pre>
+        </div>
       )}
     </>
   );
@@ -95,11 +129,11 @@ function JudgeAnswers({
       <div className="trial-pair">
         <div data-side="then">
           <small>You accepted</small>
-          <pre>{one.accepted === '' ? 'Nothing' : one.accepted}</pre>
+          <Whole outcome={one.accepted} />
         </div>
         <div data-side="now">
           <small>The other answer</small>
-          <pre>{one.answer === '' ? 'Nothing' : one.answer}</pre>
+          <Whole outcome={one.answer} />
         </div>
       </div>
       <div className="example-actions">
@@ -160,9 +194,11 @@ function Scores({
                 {one.untested > 0 && <small>{String(one.untested)} not tested</small>}
               </td>
               <td data-label="Left to correct">
-                {one.edits === 0
-                  ? 'Nothing'
-                  : `About ${times(Math.max(1, Math.round(one.edits)), 'word')} a run`}
+                {one.untested === one.total
+                  ? 'Not known'
+                  : one.edits === 0
+                    ? 'Nothing'
+                    : `About ${times(Math.max(1, Math.round(one.edits)), 'word')} a run`}
               </td>
               <td data-label="Time of a run">{formatDurationMs(one.durationMs)}</td>
               <td data-label="API value of 100 runs">
@@ -184,8 +220,8 @@ export function CompareAis({
   onClose,
 }: {
   workflow: Workflow;
-  /** The number of examples that are on. */
-  examples: number;
+  /** The ids of the examples that are on. */
+  examples: readonly string[];
   /** Put a changed workflow into the editor. Resolves when it is saved. */
   onUse: (workflow: Workflow) => Promise<boolean>;
   onClose: () => void;
@@ -252,14 +288,34 @@ export function CompareAis({
     const found = profiles.find((one) => one.id === id);
     return found === undefined ? 'The AI of today' : profileOptionLabel(found);
   };
+  const profileOf = (id: string): AgentProfile | undefined =>
+    profiles.find((one) => one.id === id);
+  const mayGet = (id: string): boolean => !stay || isLocalAi(profileOf(id));
+  const ask = (now: Workflow): Allowed => mayAsk(now, examples, mayGet);
+  const rest = steps.filter(({ id }) => !which.includes(id));
+  // Another answer is another question for the AIs after it.
+  const more = alsoAsked(workflow, which);
+  const [asked, kept] = [more.filter(mayGet), more.filter((id) => !mayGet(id))];
+  const withoutStep = ruleHere !== null && withRule;
   // One step for each AI and each step it does, to count what is asked.
+  const variants: [string, Workflow, string[]][] = [
+    ...picked.map((ai): [string, Workflow, string[]] => [
+      ai.id,
+      withAi(workflow, which, ai.id),
+      steps.map(({ id }) => id),
+    ]),
+    ...(withoutStep
+      ? [[RULE, workflow, rest.map(({ id }) => id)] as [string, Workflow, string[]]]
+      : []),
+  ];
   const estimate: Workflow = {
     ...workflow,
-    nodes: picked.flatMap((ai) =>
-      withAi(workflow, which, ai.id)
-        .nodes.filter(({ id }) => which.includes(id))
-        .map((node) => ({ ...node, id: `${node.id}-${ai.id}` })),
-    ),
+    nodes: variants.flatMap(([name, now, ids]) => {
+      const may = new Set(Object.values(ask(now).steps ?? {}).flat());
+      return now.nodes
+        .filter(({ id }) => ids.includes(id) && may.has(id))
+        .map((node) => ({ ...node, id: `${node.id}-${name}` }));
+    }),
     edges: [],
   };
   const doing = (work: () => Promise<void>): void => {
@@ -277,31 +333,34 @@ export function CompareAis({
       try {
         const name = today.length === 1 ? nameOf(today[0] ?? '') : 'The AIs of today';
         started.push(
-          await backend.startTrial(workflow, null, [], ASK, {
+          await backend.startTrial(workflow, null, [...examples], ask(workflow), {
             group,
             name,
             steps: which,
           }),
         );
-        for (const ai of picked)
+        for (const ai of picked) {
+          const other = withAi(workflow, which, ai.id);
           started.push(
-            await backend.startTrial(withAi(workflow, which, ai.id), null, [], ASK, {
+            await backend.startTrial(other, null, [...examples], ask(other), {
               group,
               name: profileOptionLabel(ai),
               steps: which,
               profileId: ai.id,
             }),
           );
-        if (ruleHere !== null && withRule)
+        }
+        if (ruleHere !== null && withRule) {
+          const other = withoutAi(workflow, ruleHere.step, ruleHere.change);
           started.push(
-            await backend.startTrial(
-              withoutAi(workflow, ruleHere.step, ruleHere.change),
-              null,
-              [],
-              ASK,
-              { group, name: RULE, steps: which, rule: true },
-            ),
+            await backend.startTrial(other, null, [...examples], ask(other), {
+              group,
+              name: RULE,
+              steps: which,
+              rule: true,
+            }),
           );
+        }
       } finally {
         // What has started already goes on and is shown.
         if (started.length > 0) {
@@ -316,6 +375,10 @@ export function CompareAis({
   const now = scores.find((one) => one.profileId === undefined && !one.rule);
   const toJudge = !running && scores.some((one) => one.toJudge > 0);
   const compared = trials[0]?.contender?.steps ?? [];
+  /** A check came after the comparison, and only an AI step can have one. */
+  const hasCheck = workflow.nodes.some(
+    (node) => compared.includes(node.id) && testedBy(node) !== null,
+  );
   const local = (score: Score): boolean =>
     score.rule ||
     (score.profileId === undefined
@@ -328,7 +391,11 @@ export function CompareAis({
   const advice =
     now === undefined || running
       ? null
-      : suggestion(scores, now, (one) => (!stay || local(one)) && !(one.rule && kept));
+      : suggestion(
+          scores,
+          now,
+          (one) => (!stay || local(one)) && !(one.rule && hasCheck),
+        );
   const labels = (ids: readonly string[]): string =>
     ids
       .map((id) => workflow.nodes.find((node) => node.id === id))
@@ -344,10 +411,6 @@ export function CompareAis({
       ? workflow
       : withoutAi(workflow, did.id, did.config.data);
   };
-  /** A check came after the comparison, and only an AI step can have one. */
-  const kept = workflow.nodes.some(
-    (node) => compared.includes(node.id) && testedBy(node) !== null,
-  );
   const choosing = trials.length === 0 || asking;
   return (
     <Modal label="Compare AIs" onClose={onClose} maxWidth={820}>
@@ -439,10 +502,23 @@ export function CompareAis({
                 </p>
               )}
             </fieldset>
-            {picked.length > 0 && (
+            {variants.length > 0 && (
               <div className="field-hint">
-                For each of the {times(examples, 'example')}:
+                For each of the {times(examples.length, 'example')}:
                 <AttemptEstimate workflow={estimate} test />
+                {asked.length > 0 && (
+                  <p>
+                    Another answer is a new question for the AIs that work with it. These
+                    can get your texts, too: <Names of={asked.map(nameOf)} />.
+                  </p>
+                )}
+                {kept.length > 0 && (
+                  <p>
+                    These AIs of your workflow would send your texts away, so they are not
+                    asked, and what they do stays untested:{' '}
+                    <Names of={kept.map(nameOf)} />.
+                  </p>
+                )}
                 The AI of today is asked only where its earlier answer fits no more.
               </div>
             )}
@@ -488,9 +564,11 @@ export function CompareAis({
                   <div className="trial-more" role="status">
                     <strong>
                       <Icon name={advice.take === undefined ? 'eye' : 'checkCircle'} />{' '}
-                      {advice.take === undefined
-                        ? 'No reason to change'
-                        : `${advice.take.name} would do`}
+                      {advice.unsure === true
+                        ? 'Too early to say'
+                        : advice.take === undefined
+                          ? 'No reason to change'
+                          : `${advice.take.name} would do`}
                     </strong>
                     <p>{advice.text}</p>
                     <p className="field-hint">
@@ -501,7 +579,9 @@ export function CompareAis({
                 )}
                 <div className="example-actions">
                   {scores
-                    .filter((one) => one !== now && one.right > 0 && !(one.rule && kept))
+                    .filter(
+                      (one) => one !== now && one.right > 0 && !(one.rule && hasCheck),
+                    )
                     .sort((one) => (one === advice?.take ? -1 : 0))
                     .map((one) => (
                       <button
@@ -566,10 +646,10 @@ export function CompareAis({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy || (picked.length === 0 && !(ruleHere !== null && withRule))}
+            disabled={busy || (picked.length === 0 && !withoutStep)}
             onClick={start}
           >
-            {busy ? 'Starting…' : `Compare on ${times(examples, 'example')}`}
+            {busy ? 'Starting…' : `Compare on ${times(examples.length, 'example')}`}
           </button>
         )}
       </div>

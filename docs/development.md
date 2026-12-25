@@ -230,7 +230,9 @@ people about a new version.
 the README promises, the way people do, and starts it as an ordinary person. It checks the
 libraries, the menu entry and its icon, removing with the data left alone, a damaged database,
 the AppImage, the install script, and an apt repository with a throwaway key: install the
-last release, add a workflow, update, go back and update again. On Debian 12, apt has to refuse
+last release, add a workflow, update, go back and update again. A start only counts when the
+window of the app opens and `orchevia list` names that workflow. The window that offers a copy
+has its own title, and only the damaged database may bring it. On Debian 12, apt has to refuse
 the package. The release runs it before anything is published. This workflow runs it for pull
 requests that change the packaging, and by hand. It is not part of **CI result**.
 
@@ -284,7 +286,7 @@ inputs run the same build and checks for Apple Silicon in CI
 (`Desktop macOS`). On Linux, `scripts/verify-linux-app.sh` starts the app from
 the unpacked `.deb` (the program its desktop entry names) and the AppImage on an
 Xvfb display, each with an empty home folder, and requires it to open its database
-and keep running. The Linux packaging runner is pinned to Ubuntu 24.04 because
+and keep running. A log that says that the database could not be opened fails both checks. The Linux packaging runner is pinned to Ubuntu 24.04 because
 bundled libraries inherit the runner's glibc requirements. Release installer
 artifacts are kept for one
 day (publication follows within minutes); packaging failure logs and the generated

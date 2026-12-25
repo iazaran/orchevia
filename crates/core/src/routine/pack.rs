@@ -212,14 +212,7 @@ pub(crate) async fn sample(
         fresh: one.fresh,
         more: match one.result.structured {
             Value::Object(all) if all.is_empty() => Value::Null,
-            mut more => {
-                // Whose account it was, and of which company.
-                if let Some(app) = more.get_mut("app").and_then(Value::as_object_mut) {
-                    app.remove("account");
-                    app.remove("company");
-                }
-                texts(more)
-            }
+            more => texts(more),
         },
     });
     // Only values that the workflow still asks for.

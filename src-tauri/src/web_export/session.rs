@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use orchevia_core::web_export::{
-    settle, Act, Event, Pace, Showing, Site, Stage, Stop, Target, Thing, NO_FILES,
+    after_step, settle, Act, Event, Pace, Showing, Site, Stage, Stop, Target, Thing, NO_FILES,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
@@ -17,6 +17,7 @@ use super::window::{locked, Mode, Page};
 const EVERY: Duration = Duration::from_millis(250);
 /// Enough rows to see what a column holds.
 const ROWS: usize = 200;
+const ONCE_MORE: &str = "The website did not answer at that moment. Try it once more.";
 
 /// What a person can do in the dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -122,6 +123,7 @@ impl Session {
             let mut showing = locked(&self.showing);
             if !look.address.is_empty() {
                 showing.looked(&look.address, look.sign_in);
+                showing.went_on(&look);
             }
             let before = showing.view().asks;
             for address in self.page.turned_away() {
@@ -158,6 +160,9 @@ impl Session {
             (Event::Press { thing, act }, Stage::Showing) => self.press(&thing, act).await?,
             (Event::Press { thing, .. }, Stage::Next) => self.next(&thing).await?,
             (Event::List, Stage::Choosing) => self.choose().await?,
+            (Event::NoList, Stage::Choosing) => {
+                self.say("This page has no table or list that Orchevia can read.");
+            }
             // Something of a moment ago that does not matter any more.
             _ => {}
         }
@@ -238,7 +243,10 @@ impl Session {
     }
 
     async fn press(&mut self, thing: &Thing, act: Act) -> Outcome {
-        let things = self.page.things(&thing.target).await?;
+        let Some(things) = self.page.things(&thing.target).await? else {
+            self.say(ONCE_MORE);
+            return Ok(());
+        };
         let checked = locked(&self.showing).check(thing, &act, &things);
         let (at, target) = match checked {
             Ok(found) => found,
@@ -260,7 +268,7 @@ impl Session {
             }
         }
         self.hold();
-        let after = settle(&mut self.page, Pace::default(), &before).await?;
+        let after = after_step(&mut self.page, Pace::default(), &before, &target, &act).await?;
         // A double click is one click.
         self.page.events.clear();
         locked(&self.showing).done(target, act, &after);
@@ -268,7 +276,10 @@ impl Session {
     }
 
     async fn next(&mut self, thing: &Thing) -> Outcome {
-        let things = self.page.things(&thing.target).await?;
+        let Some(things) = self.page.things(&thing.target).await? else {
+            self.say(ONCE_MORE);
+            return Ok(());
+        };
         let set = locked(&self.showing).set_next(thing, &things);
         match set {
             Ok(()) => self.back(),
@@ -280,6 +291,11 @@ impl Session {
     async fn choose(&mut self) -> Outcome {
         let lists = self.page.lists(ROWS).await?;
         let things = self.page.things(&Target::default()).await?;
+        // Without the things, it would look as if there were no next page.
+        let (Some(lists), Some(things)) = (lists, things) else {
+            self.say(ONCE_MORE);
+            return Ok(());
+        };
         let chosen = locked(&self.showing).choose(&lists, &things);
         match chosen {
             Ok(()) => self.back(),

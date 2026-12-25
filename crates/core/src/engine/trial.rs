@@ -64,30 +64,37 @@ fn question(
     task: &TaskInput,
     vars: &HashMap<String, String>,
     rows: &[StoredNodeResult],
+    who: Who<'_>,
 ) -> String {
-    let mut parts = parts_of(db, task, vars, rows);
+    let mut parts = parts_of(db, task, vars, rows, who);
     if let Some(setting) = crate::second_opinion::on(&task.node) {
         // Other AIs can lead to another answer.
-        let by: Vec<_> = setting.by.iter().map(|id| identity(db, id).1).collect();
+        let by: Vec<_> = (setting.by.iter())
+            .map(|id| who.ai(db, id, |then| then.checked_by(id)))
+            .collect();
         parts["opinions"] = serde_json::json!([by, setting.rounds(), setting.when_open()]);
     }
     name_of(&parts)
 }
 
-/// The same for the AI that writes the answer, whoever checks it.
+/// The same for the AI that writes the answer, whoever checks it. `writer` is
+/// not always the one that the step names (`second_choice.rs`).
 pub(super) fn first_question(
     db: &SqliteDb,
     task: &TaskInput,
     vars: &HashMap<String, String>,
     rows: &[StoredNodeResult],
+    writer: &str,
 ) -> String {
-    name_of(&parts_of(db, task, vars, rows))
+    name_of(&parts_of(db, task, vars, rows, Who::By(writer)))
 }
 
-/// An AI without what only says how it is called.
-fn identity(db: &SqliteDb, id: &str) -> (Option<AgentProfile>, serde_json::Value) {
-    let profile = db.get_effective_agent_profile(id).ok().flatten();
-    let mut ai = serde_json::to_value(&profile).unwrap_or_default();
+/// Beside an answer: which AI gave it, with the settings that it had then.
+pub(super) const AI: &str = "askedAi";
+
+/// An AI as a name, without what only says how it is called.
+pub(super) fn mark_of(profile: &AgentProfile) -> String {
+    let mut ai = serde_json::to_value(profile).unwrap_or_default();
     if let Some(all) = ai.as_object_mut() {
         for name in [
             "id",
@@ -100,7 +107,80 @@ fn identity(db: &SqliteDb, id: &str) -> (Option<AgentProfile>, serde_json::Value
             all.remove(name);
         }
     }
-    (profile, ai)
+    name_of(&ai)
+}
+
+/// Whose answer a question is about.
+#[derive(Clone, Copy)]
+enum Who<'a> {
+    /// The AIs of the step as they are set now.
+    Now,
+    /// This one in the place of the first, as it is set now.
+    By(&'a str),
+    /// Those that gave an answer of an earlier run.
+    Then(Then<'a>),
+}
+
+/// An answer, among the rows of its run.
+#[derive(Clone, Copy)]
+struct Then<'a> {
+    row: &'a StoredNodeResult,
+    all: &'a [StoredNodeResult],
+    began: chrono::DateTime<Utc>,
+}
+
+impl Then<'_> {
+    fn noted(&self) -> Option<String> {
+        about(self.row)[AI].as_str().map(Into::into)
+    }
+
+    /// The one of another AI that checked this answer.
+    fn checked_by(&self, id: &str) -> Option<String> {
+        let marks = opinions_before(self.all, self.row).map(about);
+        let mut marks = marks.map(|about| about[crate::second_opinion::KEY].clone());
+        let own = marks.find(|mark| mark["by"] == id && mark[AI].is_string());
+        own.and_then(|mark| mark[AI].as_str().map(Into::into))
+    }
+}
+
+impl<'a> Who<'a> {
+    /// The AI that wrote the answer. Another one than the step names can have
+    /// done it.
+    fn writer(self, node: &Node) -> String {
+        let stood_in = match self {
+            Self::Now => None,
+            Self::By(id) => Some(id.to_string()),
+            Self::Then(then) => {
+                let mark = crate::no_answer::stood_in(&about(then.row));
+                mark.map(|mark| mark.by.id)
+            }
+        };
+        let own = || node.config.agent_profile_id.clone().unwrap_or_default();
+        stood_in.unwrap_or_else(own)
+    }
+
+    fn ai(
+        self,
+        db: &SqliteDb,
+        id: &str,
+        noted: impl Fn(&Then<'a>) -> Option<String>,
+    ) -> serde_json::Value {
+        if let Self::Then(then) = self {
+            if let Some(ai) = noted(&then) {
+                return ai.into();
+            }
+            // A run of before did not note it. Its AI is the one of now only
+            // when nobody changed that one since. The steps of a file name no
+            // AI yet, and its answers count until the person chooses one.
+            let changed = db.agent_profile_changed_at(id).ok().flatten();
+            let known = id.is_empty() || changed.is_some_and(|changed| changed <= then.began);
+            if !known {
+                return serde_json::json!(["unknown", then.row.id]);
+            }
+        }
+        let profile = db.get_effective_agent_profile(id).ok().flatten();
+        profile.map_or(serde_json::Value::Null, |one| mark_of(&one).into())
+    }
 }
 
 fn name_of(parts: &serde_json::Value) -> String {
@@ -116,6 +196,7 @@ fn parts_of(
     task: &TaskInput,
     vars: &HashMap<String, String>,
     rows: &[StoredNodeResult],
+    who: Who<'_>,
 ) -> serde_json::Value {
     let node = &task.node;
     let mut vars = vars.clone();
@@ -129,8 +210,8 @@ fn parts_of(
     let folder = command_working_dir(task).map(str::to_string);
     let mut parts = serde_json::json!({ "kind": node.kind, "config": config, "folder": folder });
     if node.kind == NodeKind::Agent {
-        let id = node.config.agent_profile_id.as_deref().unwrap_or("");
-        let (profile, ai) = identity(db, id);
+        let id = who.writer(node);
+        let profile = db.get_effective_agent_profile(&id).ok().flatten();
         let prompt = node.config.prompt.as_deref().unwrap_or("");
         let prompt = crate::prompt::render_prompt_lenient(prompt, &vars);
         let whole = crate::prompt::compose_agent_context(
@@ -144,7 +225,7 @@ fn parts_of(
             .then_some(task.execution.memory.as_ref())
             .flatten()
             .map(|memory| memory.text.clone());
-        parts["ai"] = ai;
+        parts["ai"] = who.ai(db, &id, Then::noted);
         parts["prompt"] = serde_json::json!(whole.unwrap_or(prompt));
         parts["memory"] = serde_json::json!(memory);
         parts["last"] = serde_json::json!(task.final_step);
@@ -175,7 +256,13 @@ fn parts_of(
             (kept.unwrap_or_default().into_iter())
                 .map(|(id, one)| (id, (one.nodes, one.edges)))
                 .collect();
-        parts["below"] = serde_json::json!([id, below]);
+        let steps = below.values().flat_map(|(steps, _)| steps);
+        let ais: std::collections::BTreeSet<&str> = steps
+            .filter(|step| step.kind == NodeKind::Agent)
+            .filter_map(|step| step.config.agent_profile_id.as_deref())
+            .collect();
+        let ais: Vec<_> = ais.into_iter().map(|id| who.ai(db, id, |_| None)).collect();
+        parts["below"] = serde_json::json!([id, below, ais]);
     }
     parts
 }
@@ -289,12 +376,13 @@ pub(super) fn answer(
         return answer_from_file(db, task, &answers, &rows, reason);
     }
     let vars = rehearse::vars_of(db, task).unwrap_or_default();
-    let asked = question(db, task, &vars, &rows);
+    let asked = question(db, task, &vars, &rows, Who::Now);
     if let Some(from) = example.as_ref().and_then(|one| one.from_n8n.as_ref()) {
         if node.kind != NodeKind::Data {
             return Some(answer_of_n8n(db, task, from, &rows, reason));
         }
     }
+    let target = rehearse::target(db, task, &vars);
     let judge = checking::Judge::of(node, vars);
     let broken = |answer: &Answer| {
         let ok = answer.result.status == "succeeded";
@@ -311,20 +399,26 @@ pub(super) fn answer(
         Some(Reason::Sends | Reason::Changes | Reason::App | Reason::Waits | Reason::Asks)
     );
     if acts {
+        // It did not work then, so the steps after it took the other way.
+        if let Some(failed) = found.filter(|one| one.result.status == "failed") {
+            return Some(stored(db, task, failed, None, &[]));
+        }
         // The answer of then goes with the same words only. A step that just
-        // confirms what it did says the same as last time.
-        let confirms = matches!(node.kind, NodeKind::File | NodeKind::Git | NodeKind::GitHub);
+        // confirms what it did says the same as last time, about the same thing.
         let stand_in = || {
-            (answers.iter()).rfind(|one| one.node_id == node.id && one.result.status == "succeeded")
+            answers.iter().rfind(|one| {
+                let same = one.node_id == node.id && one.target == target;
+                target.is_some() && same && one.result.status == "succeeded"
+            })
         };
-        let found = found.or_else(|| confirms.then(stand_in).flatten());
+        let found = found.or_else(stand_in);
         let found = found.map(|one| (&one.result, asked.as_str()));
-        return Some(rehearse::show_with(
-            db,
-            task,
-            reason.unwrap_or(Reason::Changes),
-            found,
-        ));
+        let look = match trial.allowed.may_read(&trial.example_id, &node.id) {
+            true => rehearse::Look::Now,
+            false => rehearse::Look::Not(READ_AGAIN),
+        };
+        let reason = reason.unwrap_or(Reason::Changes);
+        return Some(rehearse::show_with(db, task, reason, found, look));
     }
     if let Some(found) = found {
         let broken = broken(found);
@@ -341,6 +435,7 @@ pub(super) fn answer(
         .flatten()
         .map(|workflow| crate::rehearsal::unknown_answers(&workflow, &rows))
         .unwrap_or_default();
+    let (example_id, id) = (&trial.example_id, &node.id);
     let why = if uses(node, &unknown) {
         USES_UNTESTED
     } else {
@@ -350,9 +445,9 @@ pub(super) fn answer(
                 "It runs another workflow. Test that one with its own examples."
             }
             (NodeKind::Agent, Some(_)) => "This AI cannot be kept from changing things.",
-            (NodeKind::Agent, None) if trial.allowed.ask => return None,
+            (NodeKind::Agent, None) if trial.allowed.may_ask(example_id, id) => return None,
             (NodeKind::Agent, None) => ASK_AGAIN,
-            _ if trial.allowed.read => return None,
+            _ if trial.allowed.may_read(example_id, id) => return None,
             _ => READ_AGAIN,
         }
     };
@@ -411,9 +506,13 @@ fn answer_from_file(
         if invoice.is_some_and(|path| !path.trim().is_empty()) {
             return Some(rehearse::untested(db, task, INVOICE_ELSEWHERE));
         }
+        if let Some(failed) = found.filter(|one| one.result.status == "failed") {
+            return Some(stored(db, task, failed, None, &[]));
+        }
         let found = found.map(|one| (&one.result, one.asked.as_str()));
         let reason = reason.unwrap_or(Reason::Changes);
-        return Some(rehearse::show_apart(db, task, reason, found));
+        let look = rehearse::Look::Not(LOOKUP_ELSEWHERE);
+        return Some(rehearse::show_with(db, task, reason, found, look));
     }
     if let Some(found) = found {
         // Nobody asks an AI again here, so an answer that breaks a check of the
@@ -470,7 +569,8 @@ fn answer_of_n8n(
                 structured: serde_json::Value::Null,
             });
             let then = result.as_ref().map(|result| (result, "n8n"));
-            rehearse::show_with(db, task, reason, then)
+            let look = rehearse::Look::Not(LOOKUP_ELSEWHERE);
+            rehearse::show_with(db, task, reason, then, look)
         }
         (Some(text), _) => went_on_with(db, task, text),
         (None, _) => {
@@ -534,7 +634,7 @@ fn beside_n8n(
         let about = about(row);
         let held = &about["rehearsed"];
         let missing = crate::unfinished::missing(node).is_some();
-        if let Some(why) = held["untested"].as_str() {
+        if let Some(why) = held["untested"].as_str().or(held["open"].as_str()) {
             Did::Untested(why.into())
         } else if missing && about["stored"] == true {
             Did::Untested(from_n8n::UNFINISHED_USED.into())
@@ -557,11 +657,21 @@ fn beside_n8n(
         }
     };
     let finals = crate::nested::final_steps(workflow);
-    let last = (rows.iter().rev())
-        .find(|row| row.status == "succeeded" && finals.contains(row.node_id.as_str()))
-        .filter(|_| !stopped);
+    let mut ends = (rows.iter().rev())
+        .filter(|row| row.status == "succeeded" && finals.contains(row.node_id.as_str()))
+        .filter(|_| !stopped)
+        .peekable();
+    // Of several ways that end, the one that n8n ended with counts.
+    let last = ends.peek().copied();
+    let last = ends
+        .find(|row| {
+            from.end
+                .as_ref()
+                .is_some_and(|end| from_n8n::same(end, &row.stdout))
+        })
+        .or(last);
     let seen = from_n8n::beside(from, did, last.map(|row| row.node_id.as_str()));
-    let more = from_n8n::untested(&seen, &outcome.untested);
+    let more = from_n8n::untested(&seen, outcome);
     outcome.untested.extend(more);
     seen
 }
@@ -570,10 +680,14 @@ fn beside_n8n(
 pub(crate) const ASK_AGAIN: &str = "The AI is asked something else now.";
 const TABLE_ELSEWHERE: &str = "It first looks into a table, and the file has no answer for that.";
 const INVOICE_ELSEWHERE: &str = "It sends an e-invoice, and that file is not here.";
+/// Nobody can allow it in such a test.
+const LOOKUP_ELSEWHERE: &str = "It first looks up a name in its app, and this test asks no app.";
 const NO_AI_ANSWER: &str = "The file has no saved answer of the AI for it.";
 const NO_OTHER_ANSWER: &str = "It reads something else, and the file has no saved answer for it.";
 pub(super) const USES_UNTESTED: &str = "It uses the result of a step that this test could not try.";
 pub(crate) const READ_AGAIN: &str = "It reads something else now.";
+
+const FAILED_TOO: &str = "It failed then too.";
 
 /// The answer of then, for the same question.
 fn stored(
@@ -599,6 +713,7 @@ fn stored(
     if let Some(judge) = judge.filter(|_| result.status == "succeeded") {
         judge.mark(broken, &mut about);
     }
+    let problem = format!("{FAILED_TOO} {}", found.problem);
     let recorded = db.record_node_result(NewNodeResult {
         stdout: &result.stdout,
         stderr: &result.stderr,
@@ -608,7 +723,7 @@ fn stored(
             &task.node.id,
             &result.status,
             result.exit_code,
-            (result.status == "failed").then_some("It failed then too."),
+            (result.status == "failed").then_some(problem.trim()),
         )
     });
     match recorded {
@@ -681,6 +796,10 @@ pub(super) fn look(
             seen.outcome.untested.push(untested(USES_UNTESTED));
             continue;
         }
+        // Its words are known, and whether its app takes them is not.
+        if let Some(why) = held["open"].as_str() {
+            seen.outcome.untested.push(untested(why));
+        }
         if !is_answer(row) || matches!(node.kind, NodeKind::Start | NodeKind::End) {
             continue;
         }
@@ -726,9 +845,22 @@ pub(super) fn look(
                 }
                 structured[TOOK] = serde_json::json!(took);
             }
+            let who = Who::Then(Then {
+                row,
+                all: &all,
+                began: run.started_at,
+            });
+            let problem = row.error.as_deref().unwrap_or("");
+            let problem = problem.strip_prefix(FAILED_TOO).unwrap_or(problem);
+            let problem = match row.status.as_str() {
+                "failed" => problem.trim().to_string(),
+                _ => String::new(),
+            };
             seen.answers.push(Answer {
                 node_id: node.id.clone(),
-                asked: question(db, &task, &vars, &rows[..at]),
+                asked: question(db, &task, &vars, &rows[..at], who),
+                target: rehearse::target(db, &task, &vars),
+                problem,
                 result: FixtureResult {
                     status: row.status.clone(),
                     stdout: row.stdout.clone(),
@@ -784,16 +916,25 @@ pub(super) fn look(
     Ok(seen)
 }
 
-/// What an answer took that other AIs checked, with everything that was asked for
-/// it. The cost is only known when all of them say it.
-fn with_opinions(all: &[StoredNodeResult], result: &StoredNodeResult) -> (u64, Option<f64>) {
+/// What was asked for a result, in the visit of its step that ends with it.
+fn opinions_before<'a>(
+    all: &'a [StoredNodeResult],
+    result: &'a StoredNodeResult,
+) -> impl Iterator<Item = &'a StoredNodeResult> {
     let own = |row: &&StoredNodeResult| row.node_id == result.node_id && row.id < result.id;
     let before = all.iter().filter(own).rfind(|row| is_answer(row));
     let from = before.map_or(0, |row| row.id);
-    let asked: Vec<_> = (all.iter().filter(own))
-        .filter(|row| row.id > from && row.status == "checked")
+    all.iter().filter(move |row| {
+        let own = row.node_id == result.node_id && row.id < result.id && row.id > from;
+        own && row.status == "checked" && crate::second_opinion::part_of(&about(row)).is_some()
+    })
+}
+
+/// What an answer took that other AIs checked, with everything that was asked for
+/// it. The cost is only known when all of them say it.
+fn with_opinions(all: &[StoredNodeResult], result: &StoredNodeResult) -> (u64, Option<f64>) {
+    let asked: Vec<_> = opinions_before(all, result)
         .map(|row| (row.duration_ms, about(row)))
-        .filter(|(_, about)| crate::second_opinion::part_of(about).is_some())
         .collect();
     let cost = |about: &serde_json::Value| {
         let cost = about["agentUsage"]["reported_cost_usd"].as_f64();
@@ -933,9 +1074,10 @@ impl Engine {
             workflow_id: now.id.clone(),
             workflow: now.clone(),
             before: before.cloned(),
-            allowed,
+            allowed: allowed.named(now, &chosen),
             contender,
             state: TrialState::Running,
+            round: 0,
             cases: chosen.iter().map(Case::of).collect(),
             created_at: Utc::now(),
             finished_at: None,
@@ -948,33 +1090,24 @@ impl Engine {
     /// allows more.
     pub fn allow_trial(&self, trial_id: &str, allowed: Allowed) -> Result<Trial, EngineError> {
         let gone = || EngineError::Validation("This test is gone.".into());
-        let trial = self.db.get_trial(trial_id)?.ok_or_else(gone)?;
-        if trial.state == TrialState::Running {
-            return Err(EngineError::Validation("This test still runs.".into()));
+        let (trial, over) = (self.db.go_on_with_trial(trial_id, allowed)?).ok_or_else(gone)?;
+        for run in over {
+            // The test is on its way, and a run too many does no harm.
+            let _ = self.db.delete_run(&run);
         }
-        for case in trial.cases.iter().filter(|case| case.is_open()) {
-            if let Some(run) = &case.run_id {
-                self.db.delete_run(run)?;
-            }
-        }
-        self.db
-            .change_trial(trial_id, |trial| {
-                trial.allowed = allowed;
-                trial.state = TrialState::Running;
-                trial.finished_at = None;
-                for case in trial.cases.iter_mut().filter(|case| case.is_open()) {
-                    case.verdict = None;
-                    case.run_id = None;
-                    case.now = None;
-                }
-            })?
-            .ok_or_else(gone)
+        Ok(trial)
     }
 
     /// Go through the examples of a trial that have no verdict yet.
     pub async fn run_trial(&self, trial_id: &str) -> Result<Trial, EngineError> {
         let gone = || EngineError::Validation("This test is gone.".into());
         let trial = self.db.get_trial(trial_id)?.ok_or_else(gone)?;
+        self.work_on(&trial).await
+    }
+
+    /// The same for a trial as it was when this worker began.
+    pub(crate) async fn work_on(&self, trial: &Trial) -> Result<Trial, EngineError> {
+        let gone = || EngineError::Validation("This test is gone.".into());
         let open: std::collections::VecDeque<Case> = trial
             .cases
             .iter()
@@ -986,28 +1119,32 @@ impl Engine {
             loop {
                 let next = open.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                 let Some(case) = next else { return };
-                if !self.is_wanted(trial_id) {
+                if !self.is_wanted(trial) {
                     return;
                 }
-                self.try_case(&trial, case).await;
+                self.try_case(trial, case).await;
             }
         };
         let lanes: [_; LANES] = std::array::from_fn(|_| lane());
         let [one, two, three] = lanes;
         tokio::join!(one, two, three);
         self.db
-            .change_trial(trial_id, |trial| {
-                if trial.state == TrialState::Running {
-                    trial.state = TrialState::Done;
+            .change_trial(&trial.id, |now| {
+                // The person stopped it and let it go on: others are at work.
+                if now.round != trial.round {
+                    return;
                 }
-                trial.finished_at = Some(Utc::now());
+                if now.state == TrialState::Running {
+                    now.state = TrialState::Done;
+                }
+                now.finished_at = Some(Utc::now());
             })?
             .ok_or_else(gone)
     }
 
-    fn is_wanted(&self, trial_id: &str) -> bool {
-        let trial = self.db.get_trial(trial_id).ok().flatten();
-        trial.is_some_and(|trial| trial.state == TrialState::Running)
+    fn is_wanted(&self, trial: &Trial) -> bool {
+        let now = self.db.get_trial(&trial.id).ok().flatten();
+        now.is_some_and(|now| now.state == TrialState::Running && now.round == trial.round)
     }
 
     /// Stop a trial. What it found out until now stays.
@@ -1032,11 +1169,18 @@ impl Engine {
             Ok(Some(example)) => self.compare_on(trial, both, &example, case.clone()).await,
             _ => case.failed("This example was deleted."),
         };
-        let _ = self.db.change_trial(&trial.id, |trial| {
-            if let Some(one) = (trial.cases.iter_mut()).find(|c| c.example_id == done.example_id) {
+        let run = done.run_id.clone();
+        let mut late = false;
+        let _ = self.db.change_trial(&trial.id, |now| {
+            late = now.round != trial.round;
+            let one = (now.cases.iter_mut()).find(|c| c.example_id == done.example_id);
+            if let Some(one) = one.filter(|_| !late) {
                 *one = done;
             }
         });
+        if let Some(run) = run.filter(|_| late) {
+            let _ = self.db.delete_run(&run);
+        }
     }
 
     async fn compare_on(
@@ -1070,7 +1214,7 @@ impl Engine {
         // What n8n did is all that such an example compares with.
         let allowed = match example.from_n8n {
             Some(_) => Allowed::default(),
-            None => trial.allowed,
+            None => trial.allowed.of(&example.id),
         };
         let tried = self
             .go_through(Some(&trial.id), both.now, example, allowed)
@@ -1217,6 +1361,7 @@ impl Engine {
             });
             if let Some(all) = answer.result.structured.as_object_mut() {
                 all.retain(|name, _| NEEDED.contains(&name.as_str()));
+                super::business_step::forget_whose(all);
             }
         }
         let project = (workflow.defaults.as_ref())
@@ -1226,7 +1371,7 @@ impl Engine {
         Ok(Gone {
             folder: project.or_else(|| run.execution.workspace.clone()),
             tested: tested(workflow, &rows, &answers),
-            refused: !broken_by(&rows).is_empty(),
+            broken: broken_by(&rows),
             outcome: seen.outcome,
             answers,
         })
@@ -1242,6 +1387,8 @@ const NEEDED: &[&str] = &[
     "ticket",
     "facts",
     "branch",
+    // The named values of an app, such as its number of a customer.
+    super::business_step::ABOUT,
 ];
 
 /// A run with an example and its saved answers, that is gone again.
@@ -1252,8 +1399,8 @@ pub(crate) struct Gone {
     /// The folder that its steps would work in.
     pub folder: Option<String>,
     pub tested: Vec<(String, Tested)>,
-    /// A check of the workflow does not accept a saved answer.
-    pub refused: bool,
+    /// The checks of the workflow that a saved answer breaks, by their words.
+    pub broken: Vec<String>,
 }
 
 /// How a test tried a step. What says less comes later.
@@ -1289,7 +1436,7 @@ fn tested(
         }
         let about = about(row);
         let held = &about["rehearsed"];
-        let how = if let Some(why) = held["untested"].as_str() {
+        let how = if let Some(why) = held["untested"].as_str().or(held["open"].as_str()) {
             Tested::Not(why.into())
         } else if held["reason"] == serde_json::json!(Reason::Depends) {
             Tested::Not(USES_UNTESTED.into())

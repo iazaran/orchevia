@@ -51,9 +51,9 @@ async function open() {
     stdio: ['ignore', 'ignore', 'ignore'],
   });
   main = await webkit(port, 'tauri://');
-  // The first start offers a sample.
+  // The first start asks about the work of the person.
   await until('the app', 60, async () => {
-    if (await sees('See a first result')) await main.press('Skip');
+    if (await sees('What do you do?')) await main.press('Skip');
     return sees('Settings');
   });
   leaveOverview();
@@ -517,6 +517,81 @@ try {
   console.log('  ', people);
   assert.equal(people.rows.length, 5);
   ok('a sign-in on another website and a list of cards work');
+
+  // A choice that waits for its button, a filter that only hides rows, and another table
+  // with the same columns below.
+  site.set({ elsewhere: false });
+  await press('Show a list');
+  await fill('Address of the website', site.address);
+  await press('Open the website');
+  await website();
+  await signIn();
+  await until('the sign-in', 20, async () => (await showing()).signIn === false);
+  await press('Start showing');
+  await ready();
+  await click(link, 'Stock');
+  await steps(1);
+  await click(byName, 'shelf');
+  type('Down');
+  await pause(200);
+  type('Return');
+  await steps(2);
+  await click(() => document.querySelector('form button'));
+  await steps(3);
+  await click(() => document.getElementById('missing'));
+  await steps(4);
+  console.log('  ', (await showing()).steps);
+  await press('This is the list');
+  await wait('Point at the list in the other window');
+  await click(() => document.querySelector('td'));
+  await wait('Columns to read');
+  await fill('Name', 'Missing parts');
+  await press('Save');
+  await wait('Missing parts is saved');
+  const missing = (await invoke('list_website_exports')).find(
+    (it) => it.name === 'Missing parts',
+  );
+  const parts = async () => invoke('run_website_export', { id: missing.id });
+  const wanted = [
+    ['Part 1', 'A', '0'],
+    ['Part 7', 'A', '0'],
+  ];
+  assert.deepEqual((await parts()).reading?.rows, wanted);
+  ok('it chooses and filters again, and leaves out what the filter hides');
+  site.set({ newColumn: true });
+  assert.deepEqual((await parts()).reading?.rows, wanted);
+  ok('a new column does not lead it to the other table');
+  site.set({ newColumn: false, deafFilter: true });
+  const deaf = await parts();
+  assert.ok(deaf.stopped, `it went on: ${JSON.stringify(deaf.reading)}`);
+  console.log('  ', deaf.stopped.message);
+  site.set({ deafFilter: false });
+  ok('it stops when the filter does nothing any more');
+  await invoke('delete_website_export', { id: missing.id });
+
+  // A list in an article, with the keyboard alone.
+  await press('Show a list');
+  await fill('Address of the website', `${site.address}/news`);
+  await press('Open the website');
+  await website();
+  await signIn();
+  await until('the sign-in', 20, async () => (await showing()).signIn === false);
+  await click(link, 'News');
+  await press('Start showing');
+  await ready();
+  await press('This is the list');
+  await wait('Point at the list in the other window');
+  await click(() => document.querySelector('h1'));
+  type('Tab');
+  await pause(400);
+  await picture(web, 'article');
+  type('Return');
+  await wait('Columns to read');
+  await press('Cancel');
+  await wait('Stop showing?');
+  await press('Stop');
+  await until('the end of its sign-in', 20, () => readdirSync(signIns).length === 2);
+  ok('the keyboard finds a list in an article, and a showing that ends leaves nothing');
 
   // Every list has its own sign-in, and deleting one takes it along.
   assert.deepEqual(readdirSync(signIns).sort(), [saved.id, cards.id].sort());

@@ -80,5 +80,111 @@
       { "part": "result", "name": "1 › id", "then": "\"1\"", "now": "1" },
       { "part": "result", "name": "1 › paid", "then": "true", "now": "\"true\"" }
     ]
+  },
+  {
+    "name": "yes and no are something else than the words for them",
+    "then": {
+      "text": "{\"paid\": false, \"count\": 1, \"note\": \" a \"}",
+      "actions": []
+    },
+    "now": {
+      "text": "{\"paid\": \"false\", \"count\": \"1\", \"note\": \"a\"}",
+      "actions": []
+    },
+    "changes": [
+      { "part": "result", "name": "count", "then": "1", "now": "\"1\"" },
+      { "part": "result", "name": "paid", "then": "false", "now": "\"false\"" }
+    ]
+  },
+  {
+    "name": "a list is something else than fields with numbers",
+    "then": { "text": "[\"a\"]", "actions": [] },
+    "now": { "text": "{\"1\": \"a\"}", "actions": [] },
+    "changes": [
+      { "part": "result", "name": "1", "now": "a" },
+      { "part": "result", "name": "1", "then": "a" }
+    ]
+  },
+  {
+    "name": "the same words at another place are a change",
+    "then": {
+      "text": "",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Post",
+          "what": "Comment on pull request 4",
+          "text": "Hi",
+          "to": "acme/shop"
+        },
+        {
+          "nodeId": "b",
+          "step": "Send",
+          "what": "Send to https://example.com",
+          "text": "Hi",
+          "to": ""
+        }
+      ]
+    },
+    "now": {
+      "text": "",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Post",
+          "what": "Comment on pull request 4",
+          "text": "Hi",
+          "to": "acme/bank"
+        },
+        {
+          "nodeId": "b",
+          "step": "Send",
+          "what": "Send to https://example.com",
+          "text": "Hi",
+          "to": "With the key “Work”"
+        }
+      ]
+    },
+    "changes": [
+      {
+        "part": "action",
+        "name": "Comment on pull request 4",
+        "then": "acme/shop",
+        "now": "acme/bank"
+      },
+      {
+        "part": "action",
+        "name": "Send to https://example.com",
+        "then": "Send to https://example.com",
+        "now": "With the key “Work”"
+      }
+    ]
+  },
+  {
+    "name": "an example from before that does not say the place is no change",
+    "then": {
+      "text": "",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Post",
+          "what": "Comment on pull request 4",
+          "text": "Hi"
+        }
+      ]
+    },
+    "now": {
+      "text": "",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Post",
+          "what": "Comment on pull request 4",
+          "text": "Hi",
+          "to": "acme/shop"
+        }
+      ]
+    },
+    "changes": []
   }
 ]

@@ -8,11 +8,11 @@
 //! never fine. The engine part is in `engine/trial.rs`.
 
 use crate::db::{DbError, DbResult, SqliteDb};
-use crate::workflow::Workflow;
+use crate::workflow::{Node, NodeKind, Workflow};
 use chrono::{DateTime, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const TABLES: &str = "CREATE TABLE IF NOT EXISTS examples (
    id TEXT PRIMARY KEY,
@@ -45,6 +45,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_zero(number: &u32) -> bool {
+    *number == 0
+}
+
 /// One thing that a run sent or changed, or would have.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -54,6 +58,10 @@ pub struct Act {
     /// In words for people, with where it goes.
     pub what: String,
     pub text: String,
+    /// What the words do not say: the project, the folder, the key. `None`:
+    /// nobody noted it then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 /// Something that a trial could not find out.
@@ -92,6 +100,12 @@ pub struct Answer {
     /// A test asked it anew: the run of the example did not give it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
+    /// What the step worked on, when it only confirms what it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Why it failed then.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub problem: String,
 }
 
 /// Mirrors `Example` in `src/lib/examples.ts`.
@@ -347,14 +361,88 @@ pub enum TrialState {
     Stopped,
 }
 
+/// The steps of examples, by the id of the example.
+pub type Steps = BTreeMap<String, BTreeSet<String>>;
+
 /// What a trial may do beside taking the answers of then.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Allowed {
     /// Ask the AI anew where the question is another one now.
     pub ask: bool,
     /// Read pages, files and apps anew where the step is another one now.
     pub read: bool,
+    /// The steps that the person saw when they said yes. One that comes up only
+    /// later can give the texts to somebody else, so it needs a yes of its own.
+    /// A new trial without this is about every step of its workflow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Steps>,
+}
+
+impl Allowed {
+    fn covers(&self, example_id: &str, node_id: &str) -> bool {
+        let own = self.steps.as_ref().and_then(|all| all.get(example_id));
+        own.is_some_and(|own| own.contains(node_id))
+    }
+
+    pub(crate) fn may_ask(&self, example_id: &str, node_id: &str) -> bool {
+        self.ask && self.covers(example_id, node_id)
+    }
+
+    pub(crate) fn may_read(&self, example_id: &str, node_id: &str) -> bool {
+        self.read && self.covers(example_id, node_id)
+    }
+
+    /// The part of it that is about one example.
+    pub(crate) fn of(&self, example_id: &str) -> Self {
+        let own = self.steps.as_ref().and_then(|all| all.get(example_id));
+        Self {
+            ask: self.ask,
+            read: self.read,
+            steps: own.map(|own| Steps::from([(example_id.to_string(), own.clone())])),
+        }
+    }
+
+    /// An AI is asked, and what a step has from outside is read.
+    fn is_for(&self, node: &Node) -> bool {
+        match node.kind {
+            NodeKind::Agent => self.ask,
+            NodeKind::Data => {
+                let work = node.config.data.as_ref();
+                self.read && work.is_some_and(|work| work.check().is_some())
+            }
+            NodeKind::Start
+            | NodeKind::End
+            | NodeKind::Approval
+            | NodeKind::Condition
+            | NodeKind::Message
+            | NodeKind::Wait
+            | NodeKind::Workflow => false,
+            _ => self.read,
+        }
+    }
+
+    /// With names for all steps that a new trial may ask or read.
+    pub(crate) fn named(mut self, workflow: &Workflow, examples: &[Example]) -> Self {
+        if self.steps.is_none() && (self.ask || self.read) {
+            let steps = workflow.nodes.iter().filter(|node| self.is_for(node));
+            let steps: BTreeSet<String> = steps.map(|node| node.id.clone()).collect();
+            let all = examples.iter().map(|one| (one.id.clone(), steps.clone()));
+            self.steps = Some(all.collect());
+        }
+        self
+    }
+
+    /// Both together, for a person who allows more than before.
+    fn with(mut self, more: Allowed) -> Self {
+        for (example, steps) in more.steps.into_iter().flatten() {
+            let all = self.steps.get_or_insert_with(Steps::new);
+            all.entry(example).or_default().extend(steps);
+        }
+        self.ask |= more.ask;
+        self.read |= more.read;
+        self
+    }
 }
 
 /// Mirrors `Trial` in `src/lib/examples.ts`.
@@ -372,10 +460,31 @@ pub struct Trial {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contender: Option<Contender>,
     pub state: TrialState,
+    /// How often the person let it go on. A worker of an earlier time stops.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub round: u32,
     pub cases: Vec<Case>,
     pub created_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// The steps of each example that a trial could not try, and that this is for.
+fn open_steps(trial: &Trial, allowed: &Allowed) -> Steps {
+    let mut open = Steps::new();
+    let meant = |id: &str| {
+        let node = trial.workflow.nodes.iter().find(|node| node.id == id);
+        node.is_some_and(|node| allowed.is_for(node))
+    };
+    for case in &trial.cases {
+        let untested = case.now.iter().flat_map(|now| &now.untested);
+        let ids = untested.map(|step| &step.node_id);
+        let steps: BTreeSet<String> = ids.filter(|id| meant(id)).cloned().collect();
+        if !steps.is_empty() {
+            open.insert(case.example_id.clone(), steps);
+        }
+    }
+    open
 }
 
 /// How a run knows that it is part of a trial.
@@ -449,44 +558,70 @@ pub(crate) fn json_in(text: &str) -> Option<serde_json::Value> {
     serde_json::from_str(inner).ok()
 }
 
-/// A value of a JSON text. The text "1" is another one than the number 1.
-#[derive(Debug, Clone, PartialEq)]
-struct Field {
-    says: String,
-    is_text: bool,
+/// The name of a field, or the number of an item. `{"1": …}` and a list with
+/// one item are two things.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Place {
+    Field(String),
+    Item(usize),
 }
 
-/// Every value of a JSON text with its place, such as `2 › amount`.
-fn fields_of(value: &serde_json::Value, place: &str, into: &mut BTreeMap<String, Field>) {
-    let below = |name: String| {
-        if place.is_empty() {
-            name
-        } else {
-            format!("{place} › {name}")
-        }
-    };
+/// Every value of a JSON text by its place, as it is.
+fn fields_of<'a>(
+    value: &'a serde_json::Value,
+    place: &[Place],
+    into: &mut BTreeMap<Vec<Place>, &'a serde_json::Value>,
+) {
+    let below = |step: Place| [place, &[step]].concat();
     match value {
         serde_json::Value::Object(all) if !all.is_empty() => {
             for (name, value) in all {
-                fields_of(value, &below(name.clone()), into);
+                fields_of(value, &below(Place::Field(name.clone())), into);
             }
         }
         serde_json::Value::Array(all) if !all.is_empty() => {
             for (at, value) in all.iter().enumerate() {
-                fields_of(value, &below((at + 1).to_string()), into);
+                fields_of(value, &below(Place::Item(at + 1)), into);
             }
         }
-        serde_json::Value::String(text) => {
-            let says = text.trim().to_string();
-            let is_text = true;
-            into.insert(place.to_string(), Field { says, is_text });
-        }
         other => {
-            let says = other.to_string();
-            let is_text = false;
-            into.insert(place.to_string(), Field { says, is_text });
+            into.insert(place.to_vec(), other);
         }
     }
+}
+
+/// `2 › amount`
+fn name_of(place: &[Place]) -> String {
+    let steps = place.iter().map(|step| match step {
+        Place::Field(name) => name.clone(),
+        Place::Item(number) => number.to_string(),
+    });
+    steps.collect::<Vec<_>>().join(" › ")
+}
+
+/// The yes and no of a program is something else than the word for it.
+fn same_value(then: &serde_json::Value, now: &serde_json::Value) -> bool {
+    match (then.as_str(), now.as_str()) {
+        (Some(then), Some(now)) => then.trim() == now.trim(),
+        _ => then == now,
+    }
+}
+
+/// Two values in words. Texts have quotes when nobody could tell them apart
+/// without.
+fn told(
+    then: Option<&serde_json::Value>,
+    now: Option<&serde_json::Value>,
+) -> (Option<String>, Option<String>) {
+    let words = |value: &serde_json::Value| {
+        let text = value.as_str().map(|text| text.trim().to_string());
+        text.unwrap_or_else(|| value.to_string())
+    };
+    let plain = (then.map(words), now.map(words));
+    if plain.0 == plain.1 {
+        return (then.map(ToString::to_string), now.map(ToString::to_string));
+    }
+    plain
 }
 
 /// Without what nobody sees: line ends, spaces at the end, empty lines around.
@@ -503,23 +638,25 @@ pub(crate) fn text_changes(part: Part, name: &str, then: &str, now: &str) -> Vec
     }
     if let (Some(then), Some(now)) = (json_in(&then), json_in(&now)) {
         let (mut old, mut new) = (BTreeMap::new(), BTreeMap::new());
-        fields_of(&then, "", &mut old);
-        fields_of(&now, "", &mut new);
-        let names: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
-        return names
+        fields_of(&then, &[], &mut old);
+        fields_of(&now, &[], &mut new);
+        let places: BTreeSet<&Vec<Place>> = old.keys().chain(new.keys()).collect();
+        let mut places: Vec<(String, &Vec<Place>)> = (places.into_iter())
+            .map(|place| (name_of(place), place))
+            .collect();
+        places.sort();
+        return places
             .into_iter()
-            .filter(|field| old.get(*field) != new.get(*field))
-            .map(|field| {
-                let (then, now) = (old.get(field), new.get(field));
-                // Only the quotes show this difference.
-                let alike = then.map(|one| &one.says) == now.map(|one| &one.says);
-                let shown = |one: Option<&Field>| {
-                    one.map(|one| match alike && one.is_text {
-                        true => format!("\"{}\"", one.says),
-                        false => one.says.clone(),
-                    })
-                };
-                Change {
+            .filter_map(|(field, place)| {
+                let (then, now) = (old.get(place).copied(), new.get(place).copied());
+                if then
+                    .zip(now)
+                    .is_some_and(|(then, now)| same_value(then, now))
+                {
+                    return None;
+                }
+                let (then, now) = told(then, now);
+                Some(Change {
                     part,
                     name: [name, field.as_str()]
                         .iter()
@@ -527,9 +664,9 @@ pub(crate) fn text_changes(part: Part, name: &str, then: &str, now: &str) -> Vec
                         .copied()
                         .collect::<Vec<_>>()
                         .join(" › "),
-                    then: shown(then),
-                    now: shown(now),
-                }
+                    then,
+                    now,
+                })
             })
             .collect();
     }
@@ -584,6 +721,17 @@ pub fn changes(then: &Outcome, now: &Outcome) -> Vec<Change> {
                 then: Some(old.what.clone()),
                 now: Some(new.what.clone()),
             });
+        } else if let (Some(then), Some(now)) = (&old.to, &new.to) {
+            // The same words, and it goes somewhere else.
+            if then != now {
+                let some = |text: &String| (!text.is_empty()).then(|| text.clone());
+                found.push(Change {
+                    part: Part::Action,
+                    name: old.what.clone(),
+                    then: Some(some(then).unwrap_or_else(|| old.what.clone())),
+                    now: Some(some(now).unwrap_or_else(|| new.what.clone())),
+                });
+            }
         }
         found.extend(text_changes(Part::Action, &new.what, &old.text, &new.text));
     }
@@ -805,8 +953,20 @@ impl SqliteDb {
         id: &str,
         change: impl FnOnce(&mut Trial),
     ) -> DbResult<Option<Trial>> {
+        self.change_trial_if(id, |trial| {
+            change(trial);
+            Ok(())
+        })
+    }
+
+    /// The same, when nothing speaks against it at that moment.
+    fn change_trial_if(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Trial) -> DbResult<()>,
+    ) -> DbResult<Option<Trial>> {
         let mut conn = self.connection()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let text: Option<String> = tx
             .query_row("SELECT definition FROM trials WHERE id = ?1", [id], |row| {
                 row.get(0)
@@ -814,13 +974,46 @@ impl SqliteDb {
             .optional()?;
         let Some(text) = text else { return Ok(None) };
         let mut trial: Trial = read(&text)?;
-        change(&mut trial);
+        change(&mut trial)?;
         tx.execute(
             "UPDATE trials SET definition = ?2, updated_at = ?3 WHERE id = ?1",
             params![id, serde_json::to_string(&trial)?, Utc::now().to_rfc3339()],
         )?;
         tx.commit()?;
         Ok(Some(trial))
+    }
+
+    /// The person allows more for the examples that are still open. Two that
+    /// do it at the same time, here and on a phone, start it once. Returns the
+    /// runs that are over with it, too.
+    pub(crate) fn go_on_with_trial(
+        &self,
+        id: &str,
+        allowed: Allowed,
+    ) -> DbResult<Option<(Trial, Vec<String>)>> {
+        let mut over = Vec::new();
+        let trial = self.change_trial_if(id, |trial| {
+            if trial.state == TrialState::Running {
+                return Err(DbError::Refused("This test still runs.".into()));
+            }
+            // Without names it is about what is open now, and nothing else.
+            let steps = (allowed.steps.clone()).unwrap_or_else(|| open_steps(trial, &allowed));
+            let allowed = Allowed {
+                steps: Some(steps),
+                ..allowed
+            };
+            trial.allowed = std::mem::take(&mut trial.allowed).with(allowed);
+            trial.state = TrialState::Running;
+            trial.round += 1;
+            trial.finished_at = None;
+            for case in trial.cases.iter_mut().filter(|case| case.is_open()) {
+                over.extend(case.run_id.take());
+                case.verdict = None;
+                case.now = None;
+            }
+            Ok(())
+        })?;
+        Ok(trial.map(|trial| (trial, over)))
     }
 
     /// What the person thinks of a difference; `None` takes it back.

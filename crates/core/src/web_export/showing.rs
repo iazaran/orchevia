@@ -5,19 +5,22 @@
 //! works here works then.
 
 use super::address::{looks_like_sign_in, without};
-use super::columns::{is_date, tidy, which_list};
+use super::columns::{alike, is_date, tidy, which_list};
 use super::{
     check, clean_start, page_of, pick, refusal, same_site, shown, site_name, site_of, table_of,
-    typed_address, Act, ListKind, RawList, Settled, Start, Stop, Target, Thing, Way, WebsiteColumn,
-    WebsiteExport, WebsiteList, WebsiteStep, MAX_COLUMNS, MAX_LABEL, MAX_STEPS, USUAL_PAGES,
-    USUAL_ROWS,
+    typed_address, Act, Effect, ListKind, Look, RawList, Settled, Start, Stop, Target, Thing, Way,
+    WebsiteColumn, WebsiteExport, WebsiteList, WebsiteStep, MAX_COLUMNS, MAX_LABEL, MAX_STEPS,
+    USUAL_PAGES, USUAL_ROWS,
 };
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 const MAX_OPENED: usize = 200;
 const MAX_PARTS: usize = 20;
 /// Rows of the list that the person sees before saving.
 const SHOWN_ROWS: usize = 8;
+/// What changes so soon after a step belongs to it, also on a slow website.
+const LATE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +48,8 @@ pub enum Event {
     Typed,
     /// Chose the marked list.
     List,
+    /// Looked for a list with the keyboard, and the page has none.
+    NoList,
     /// The button of the bar in the window.
     Bar,
     /// Wanted to give the website a file. It was not possible.
@@ -115,8 +120,20 @@ pub struct Showing {
     pages: Vec<String>,
     lands: String,
     steps: Vec<WebsiteStep>,
+    /// The last step, while the page did not change for it.
+    pending: Option<Pending>,
     list: WebsiteList,
     next: Option<Target>,
+}
+
+#[derive(Debug, Clone)]
+struct Pending {
+    step: WebsiteStep,
+    /// It is the last one of the steps. Else nothing happened, and it was left out.
+    kept: bool,
+    visit: String,
+    changes: u64,
+    since: Instant,
 }
 
 const SIGN_IN_FIRST: &str = "This page asks you to sign in. Do that first, then press “Start showing” again. Nothing of it was kept.";
@@ -321,6 +338,7 @@ impl Showing {
 
     fn forget(&mut self) {
         self.steps.clear();
+        self.pending = None;
         self.pages.clear();
         self.lands.clear();
         self.next = None;
@@ -450,21 +468,57 @@ impl Showing {
             }
             return;
         }
-        if !after.changed {
+        let step = WebsiteStep {
+            act,
+            target,
+            to: page_of(&after.look.address).unwrap_or_default(),
+            new_page: after.new_page,
+            effect: after.effect.unwrap_or_default(),
+        };
+        self.pending = (after.effect != Some(Effect::Page)).then(|| Pending {
+            step: step.clone(),
+            kept: after.effect.is_some(),
+            visit: after.look.visit.clone(),
+            changes: after.look.changes,
+            since: Instant::now(),
+        });
+        if after.effect.is_none() {
             self.view.note = Some(format!(
                 "Nothing happened after {}, so it was left out.",
-                shown(&target.name)
+                shown(&step.target.name)
             ));
             return;
         }
         self.opened(&after.look.address);
         self.view.note = None;
-        self.steps.push(WebsiteStep {
-            act,
-            target,
-            to: page_of(&after.look.address).unwrap_or_default(),
-            new_page: after.new_page,
-        });
+        self.steps.push(step);
+    }
+
+    /// The page between two steps. When a slow website changes only now, this
+    /// belongs to the last step, and repeating it has to wait for it.
+    pub fn went_on(&mut self, look: &Look) {
+        let watching = matches!(self.view.stage, Stage::Showing | Stage::Choosing);
+        let Some(pending) = self.pending.as_ref().filter(|_| watching && look.ready) else {
+            return;
+        };
+        let new_page = look.visit != pending.visit;
+        if pending.since.elapsed() > LATE {
+            self.pending = None;
+        } else if new_page || look.changes > pending.changes {
+            let Some(mut pending) = self.pending.take() else {
+                return;
+            };
+            if pending.kept {
+                self.steps.pop();
+            } else {
+                self.view.note = None;
+            }
+            pending.step.effect = Effect::Page;
+            pending.step.new_page = new_page;
+            pending.step.to = page_of(&look.address).unwrap_or_default();
+            self.opened(&look.address);
+            self.steps.push(pending.step);
+        }
     }
 
     pub fn typed(&mut self) {
@@ -497,17 +551,25 @@ impl Showing {
             return Err(format!("This list has more than {MAX_COLUMNS} columns."));
         }
         let columns = table.columns();
-        let list = WebsiteList {
+        let mut list = WebsiteList {
             kind: raw.kind,
             name: tidy(&raw.name).chars().take(MAX_LABEL).collect(),
             shape: raw.shape.clone(),
+            has_double: false,
         };
         let as_shown = WebsiteExport {
             list: list.clone(),
             columns: columns.clone(),
             ..WebsiteExport::default()
         };
-        which_list(&as_shown, lists).map_err(|stop: Stop| stop.message)?;
+        let found = which_list(&as_shown, lists).map_err(|stop: Stop| stop.message)?;
+        if !lists[found].this {
+            return Err(
+                "This page has another list like this one, and Orchevia cannot tell them apart."
+                    .into(),
+            );
+        }
+        list.has_double = alike(&as_shown, lists) > 1;
         self.next = self.guess_next(things);
         self.list = list;
         self.view.preview = Some(Preview {
@@ -663,7 +725,7 @@ mod tests {
                 ..Look::default()
             },
             new_page: true,
-            changed: true,
+            effect: Some(Effect::Page),
         }
     }
 
@@ -875,7 +937,7 @@ mod tests {
     fn a_step_without_an_effect_is_left_out() {
         let mut showing = started();
         let after = Settled {
-            changed: false,
+            effect: None,
             new_page: false,
             ..settled(&format!("{SITE}/home"))
         };

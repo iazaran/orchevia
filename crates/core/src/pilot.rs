@@ -256,8 +256,12 @@ impl Pilot {
         if count >= most {
             return refuse(format!("{most} times are enough."));
         }
-        // Nobody works by hand in no time, but with Orchevia that can be.
-        let least = if way == Way::ByHand { 0.1 } else { 0.0 };
+        // With Orchevia, no time at all can be.
+        let least = if way == Way::ByHand {
+            judge::SHORTEST
+        } else {
+            0.0
+        };
         if !minutes.is_finite() || !(least..=MOST_MINUTES).contains(&minutes) {
             return refuse("Enter the minutes for one piece of work, up to a day.");
         }

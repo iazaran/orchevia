@@ -162,13 +162,14 @@ function apart({ low, high, verdict }: Shift): { low: number; high: number } {
 
 type Format = (ends: { low: number; high: number }) => string;
 
-/** What changed in one row. */
-export function shiftText(shift: Shift, format: Format): string {
+/** What changed in one row. `isLeast`: a part of one side is not known. */
+export function shiftText(shift: Shift, format: Format, isLeast = false): string {
+  const amount = format(apart(shift));
   switch (shift.verdict) {
     case 'less':
-      return `Less by ${format(apart(shift))}`;
+      return isLeast ? `Less by at least ${amount}` : `Less by ${amount}`;
     case 'more':
-      return `More by ${format(apart(shift))}`;
+      return isLeast ? `More by at least ${amount}` : `More by ${amount}`;
     case 'same':
       return 'No real difference';
     case 'unclear':

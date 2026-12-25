@@ -21,6 +21,8 @@ const SHARE_DOUBT: f64 = 1.645;
 /// Times are noted down in minutes, and nobody works like a clock.
 const LEAST_DOUBT: f64 = 0.1;
 const LEAST_MINUTES: f64 = 0.5;
+/// Nobody works by hand in no time. The shortest time that can be noted down.
+pub(super) const SHORTEST: f64 = 0.1;
 
 /// The average of times with its range.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -238,7 +240,8 @@ pub fn judge(pilot: &Pilot, pieces: &[Piece], value: &Value, versions: usize) ->
         high: before.minutes.high - now.minutes.low,
     });
     let less_time = both.map(|(before, now)| {
-        let less = |now: f64, before: f64| 1.0 - now / before.max(LEAST_MINUTES);
+        // Only a low end that reaches zero is moved, never an average.
+        let less = |now: f64, before: f64| 1.0 - now / before.max(SHORTEST);
         Range {
             low: less(now.minutes.high, before.minutes.low),
             mid: less(now.minutes.mid, before.minutes.mid),

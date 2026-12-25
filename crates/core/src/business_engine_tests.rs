@@ -18,10 +18,10 @@ const V2: &str = "/api/external/v2";
 const INVOICE: &str = "POST /api/external/v2/customer_invoices";
 const SARL: Option<(&str, &str)> = Some(("55", "Boulangerie SARL"));
 
-type Rows = Arc<Mutex<Vec<Value>>>;
+pub(crate) type Rows = Arc<Mutex<Vec<Value>>>;
 
 /// A Pennylane with 25 open invoices and one customer.
-fn pennylane(bench: &Bench) -> (Stand, Rows) {
+pub(crate) fn pennylane(bench: &Bench) -> (Stand, Rows) {
     let invoices = apps::rows(apps::pennylane_invoices(25));
     let customers = apps::rows(vec![
         json!({"id": 12, "name": "Boulangerie Martin", "emails": ["a@example.com"]}),
@@ -40,7 +40,7 @@ fn pennylane(bench: &Bench) -> (Stand, Rows) {
     (stand, invoices)
 }
 
-fn act(id: &str, app: &str, action: &str, fields: Value) -> Value {
+pub(crate) fn act(id: &str, app: &str, action: &str, fields: Value) -> Value {
     step(
         id,
         "http",
@@ -48,7 +48,7 @@ fn act(id: &str, app: &str, action: &str, fields: Value) -> Value {
     )
 }
 
-fn draft(customer: &str) -> Value {
+pub(crate) fn draft(customer: &str) -> Value {
     act(
         "make",
         "pennylane",

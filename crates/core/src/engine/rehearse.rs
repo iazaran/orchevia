@@ -13,6 +13,14 @@ struct Would {
     text: String,
 }
 
+/// Whether a step that is only shown may ask its app what a name means.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Look {
+    Now,
+    /// Then nobody knows whether the name is known there, and this says why.
+    Not(&'static str),
+}
+
 fn reason_now(db: &SqliteDb, node: &Node, unknown: &HashSet<String>) -> Option<Reason> {
     let profile = (node.kind == NodeKind::Agent)
         .then_some(node.config.agent_profile_id.as_deref())
@@ -133,7 +141,7 @@ pub(super) fn tidy(db: &SqliteDb, run_id: &str) {
 /// Record what the step would have done. It counts as done, so the steps after
 /// it go on.
 pub(super) fn show(db: &SqliteDb, task: &TaskInput, reason: Reason) -> TaskOutcome {
-    show_with(db, task, reason, None)
+    show_with(db, task, reason, None, Look::Now)
 }
 
 /// [`show`], with the answer that the step got then and what it was asked.
@@ -142,26 +150,7 @@ pub(super) fn show_with(
     task: &TaskInput,
     reason: Reason,
     then: Option<(&run_controls::FixtureResult, &str)>,
-) -> TaskOutcome {
-    shown(db, task, reason, then, true)
-}
-
-/// [`show_with`] for the file of somebody else: no app is asked for anything.
-pub(super) fn show_apart(
-    db: &SqliteDb,
-    task: &TaskInput,
-    reason: Reason,
-    then: Option<(&run_controls::FixtureResult, &str)>,
-) -> TaskOutcome {
-    shown(db, task, reason, then, false)
-}
-
-fn shown(
-    db: &SqliteDb,
-    task: &TaskInput,
-    reason: Reason,
-    then: Option<(&run_controls::FixtureResult, &str)>,
-    may_ask: bool,
+    look: Look,
 ) -> TaskOutcome {
     if task.node.kind == NodeKind::Condition {
         return decide(db, task);
@@ -169,6 +158,7 @@ fn shown(
     // The table is known, so later steps read what a real run would tell. A test
     // on past work takes what the step told then: the table has changed since.
     let mut kept = then.and_then(|(result, _)| recording::noted(&result.structured));
+    let mut open = None;
     let would = vars_of(db, task).and_then(|mut vars| {
         if task.node.kind == NodeKind::Command {
             // As the command itself would get them.
@@ -183,14 +173,25 @@ fn shown(
         }
         // A name that the app does not know stops a real run too.
         let action = task.node.config.app_action.as_ref();
-        let known = may_ask && then.is_none() && !uses_unknown(db, task);
+        let known = then.is_none() && !uses_unknown(db, task);
         if let Some(action) = action.filter(|_| known && task.node.kind == NodeKind::Http) {
-            business_step::plan(db, task, action, &vars)?;
+            match look {
+                Look::Now => {
+                    business_step::plan(db, task, action, &vars)?;
+                }
+                Look::Not(why) => {
+                    let asks = business_step::asks_first(task, action, &vars)?;
+                    open = asks.then_some(why);
+                }
+            }
         }
         would(db, task, &vars)
     });
     match would {
-        Ok(would) => record(db, &task.run_id, &task.node, reason, &would, then, kept),
+        Ok(would) => {
+            let noted = Noted { then, kept, open };
+            record(db, &task.run_id, &task.node, reason, &would, noted)
+        }
         // What a real run would stop at too.
         Err(problem) => {
             let row =
@@ -233,7 +234,7 @@ pub(super) fn show_approval(db: &SqliteDb, run_id: &str, node: &Node, question: 
         what: "Ask you before it goes on".into(),
         text: question.into(),
     };
-    record(db, run_id, node, Reason::Asks, &would, None, None);
+    record(db, run_id, node, Reason::Asks, &would, Noted::default());
 }
 
 /// A step that a test on past work could not try, and why.
@@ -294,6 +295,7 @@ pub(super) fn act(
         return None;
     }
     let mut would = would(db, task, &vars).ok()?;
+    let to = goes_to(task, &vars);
     if let crate::exact::Standing::Approved(approved) = crate::exact::standing(before, &node.id) {
         if approved.action.edited {
             would.text = approved.action.content.clone();
@@ -305,8 +307,110 @@ pub(super) fn act(
     Some(crate::examples::Act {
         what: would.what,
         text: would.text,
+        to: Some(to),
         ..crate::examples::Act::default()
     })
+}
+
+/// What a row says beside the words of its step.
+#[derive(Default)]
+struct Noted<'a> {
+    /// The answer of then, and what it was asked.
+    then: Option<(&'a run_controls::FixtureResult, &'a str)>,
+    kept: Option<serde_json::Value>,
+    /// Why nobody knows yet whether the step could do it.
+    open: Option<&'static str>,
+}
+
+/// The values without the number of the run, which is another one each time.
+fn in_any_run(vars: &HashMap<String, String>) -> HashMap<String, String> {
+    let mut vars = vars.clone();
+    vars.insert("run.id".into(), "run".into());
+    vars
+}
+
+/// What a step works on that only confirms what it did. A confirmation of then
+/// says nothing about another file, branch, project or job.
+pub(super) fn target(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Option<String> {
+    use crate::workflow::{GitHubOp, GitOp};
+    let config = &task.node.config;
+    let place = goes_to(task, vars);
+    let vars = &in_any_run(vars);
+    let parts = match task.node.kind {
+        NodeKind::File => {
+            let action = config.file.as_ref()?.action;
+            let (place, _) = steps::file_place(db, task, vars).ok()?;
+            serde_json::json!([action, crate::paths::with_slashes(&place.path)])
+        }
+        NodeKind::Git => {
+            let op = render_git_op(config.git_op.as_ref()?, vars).ok()?;
+            let mut op = apply_git_branch_default(op, task);
+            if let GitOp::Commit { message } = &mut op {
+                message.clear();
+            }
+            serde_json::json!([place, op])
+        }
+        NodeKind::GitHub => {
+            let mut op = exact::github_op(task, vars).ok()?;
+            match &mut op {
+                GitHubOp::CreatePr { title, body, .. } => {
+                    title.clear();
+                    body.clear();
+                }
+                GitHubOp::PostComment { body, .. } | GitHubOp::CommentIssue { body, .. } => {
+                    body.clear();
+                }
+                _ => {}
+            }
+            serde_json::json!([place, op])
+        }
+        _ => return None,
+    };
+    Some(parts.to_string())
+}
+
+/// Where a step sends or changes something, as far as its words do not say it:
+/// the project, the folder, the key and the names beside an address. Two steps
+/// with the same words and another one of these do not do the same.
+pub(super) fn goes_to(task: &TaskInput, vars: &HashMap<String, String>) -> String {
+    let config = &task.node.config;
+    let own = |dir: &Option<String>| {
+        let dir = dir.as_deref().map(str::trim);
+        dir.filter(|dir| !dir.is_empty()).map(str::to_string)
+    };
+    let project = task.workflow_defaults.as_ref();
+    let folder = || {
+        let project = project.and_then(|defaults| own(&defaults.repo_dir));
+        let folder = own(&config.working_dir).or(project).unwrap_or_default();
+        crate::paths::with_slashes(std::path::Path::new(&folder))
+    };
+    match task.node.kind {
+        NodeKind::GitHub => match resolve_repo_root(task) {
+            Ok(root) => crate::github::project_name(&root),
+            Err(_) => folder(),
+        },
+        NodeKind::Git | NodeKind::Command => folder(),
+        NodeKind::Http => {
+            let vars = &in_any_run(vars);
+            let request = config.http.as_ref();
+            let key = request.and_then(|request| request.auth.as_ref());
+            let key = key.map(|auth| format!("With the key “{}”", auth.key().trim()));
+            let headers = request.into_iter().flat_map(|request| &request.headers);
+            let headers = headers.map(|pair| {
+                let value = crate::prompt::render_prompt_lenient(&pair.value, vars);
+                format!("{}: {}", pair.name.trim(), value.trim())
+            });
+            key.into_iter()
+                .chain(headers)
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        _ => String::new(),
+    }
 }
 
 fn record(
@@ -315,9 +419,9 @@ fn record(
     node: &Node,
     reason: Reason,
     would: &Would,
-    then: Option<(&run_controls::FixtureResult, &str)>,
-    kept: Option<serde_json::Value>,
+    noted: Noted<'_>,
 ) -> TaskOutcome {
+    let Noted { then, kept, open } = noted;
     let label = node.label.as_deref().unwrap_or("").trim();
     let label = if label.is_empty() { &node.id } else { label };
     // A message is its own answer, and waiting or asking has none.
@@ -344,9 +448,13 @@ fn record(
     if unknown {
         business_step::note_unknown(node, &answer, &mut about);
     }
-    if let Some((_, asked)) = then {
+    if let Some(why) = open {
+        about["rehearsed"]["open"] = serde_json::json!(why);
+    }
+    if let Some((result, asked)) = then {
         about["asked"] = serde_json::json!(asked);
         about["stored"] = serde_json::json!(true);
+        business_step::note_then(&result.structured, &mut about);
     }
     if let Some(kept) = kept {
         recording::note(&mut about, kept);
@@ -505,7 +613,13 @@ fn git(op: &crate::workflow::GitOp) -> Would {
         }
         Op::Stage { paths } => ("Add files to the next commit".into(), paths.join("\n")),
         Op::Commit { message } => ("Create a commit".into(), message.clone()),
-        Op::WorktreeAdd { path, .. } => (format!("Create the worktree {path}"), String::new()),
+        Op::WorktreeAdd { path, branch } => (
+            match branch.as_deref().map(str::trim) {
+                None | Some("") => format!("Create the worktree {path}"),
+                Some(branch) => format!("Create the worktree {path} with the branch {branch}"),
+            },
+            String::new(),
+        ),
         Op::WorktreeRemove { path } => (format!("Remove the worktree {path}"), String::new()),
         Op::Status | Op::Activity | Op::DiffSummary | Op::WorktreeList | Op::Remotes => {
             ("Read the repository".into(), String::new())
@@ -522,9 +636,12 @@ fn github(op: &crate::workflow::GitHubOp) -> Would {
             body,
             base,
             head,
-            ..
+            draft,
         } => (
-            format!("Open a pull request from {head} into {base}: {title}"),
+            match draft {
+                false => format!("Open a pull request from {head} into {base}: {title}"),
+                true => format!("Open a draft pull request from {head} into {base}: {title}"),
+            },
             body.clone(),
         ),
         Op::PostComment { number, body } => {
@@ -532,9 +649,15 @@ fn github(op: &crate::workflow::GitHubOp) -> Would {
         }
         Op::CommentIssue { number, body } => (format!("Comment on issue {number}"), body.clone()),
         Op::RunWorkflow {
-            workflow, inputs, ..
+            workflow,
+            git_ref,
+            inputs,
+            ..
         } => (
-            format!("Start {workflow} on GitHub"),
+            match git_ref.trim() {
+                "" => format!("Start {workflow} on GitHub"),
+                git_ref => format!("Start {workflow} on GitHub, on {git_ref}"),
+            },
             inputs
                 .iter()
                 .map(|(name, value)| format!("{name}: {value}"))

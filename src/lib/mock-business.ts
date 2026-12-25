@@ -19,6 +19,7 @@ import {
   type AppCompany,
   type AppConnection,
   type AppDeed,
+  type AppField,
   type AppValue,
   type BusinessApp,
   type NewAppConnection,
@@ -185,6 +186,47 @@ export function mockAppWould(
   const account = action.account.trim();
   const place = account === '' ? '' : `, with the connection “${account}”`;
   return { what: `${appActionTitle(action)}${place}`, text: lines.join('\n') };
+}
+
+/** Whether a text is a number of the app and not a name (`Ids::is`). */
+function isAppNumber(ids: NonNullable<AppField['finds']>['ids'], given: string): boolean {
+  const text = given.trim();
+  const digits = /^[0-9]+$/.test(text);
+  const hex = /^[0-9a-fA-F]{32}$/.test(text.replaceAll('-', ''));
+  switch (ids) {
+    case 'number':
+      return digits;
+    case 'uuid':
+      return hex && text.length === 36;
+    case 'hex':
+      return hex;
+    case 'code':
+      return text.includes('_') && /^[A-Z0-9_]+$/.test(text);
+    default:
+      return (digits && text.length >= 10) || /^[A-Za-z0-9\-_=]{30,}$/.test(text);
+  }
+}
+
+/** Whether an action asks its app what a name means, before it does anything
+ * (`asks_first`). */
+export function asksFirst(action: AppAction, vars: Vars): boolean {
+  const deed = knownAction(action)?.deed;
+  if (deed === undefined) return false;
+  const { values } = readAppFields(deed, renderAppFields(deed, action.fields, vars));
+  const open = ({ finds }: AppField, value: unknown): boolean => {
+    const text = value === undefined || value === null ? '' : textOf(value);
+    return text.trim() !== '' && finds !== undefined && !isAppNumber(finds.ids, text);
+  };
+  return deed.fields.some((field) => {
+    const value = values[field.name];
+    const rows = Array.isArray(value) ? (value as Row[]) : [];
+    return (
+      open(field, value) ||
+      rows.some((row) =>
+        (field.columns ?? []).some((column) => open(column, row[column.name])),
+      )
+    );
+  });
 }
 
 /** What a step did, for its result and for the record of what was changed. */

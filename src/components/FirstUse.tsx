@@ -9,7 +9,7 @@ import {
   feedbackText,
   lasting,
   readAgain,
-  type Beginning,
+  type Began,
 } from '../lib/first-use';
 import { formatDate } from '../lib/time';
 import { CopyButton } from './CopyButton';
@@ -17,7 +17,7 @@ import { Notice } from './Notice';
 
 const FIRST = 8;
 
-function told({ first, tries, secondWeek }: Beginning): string {
+function told({ first, tries, secondWeek }: Began): string {
   if (first === undefined)
     return tries === 1
       ? 'One try, and no result yet.'
@@ -37,7 +37,7 @@ function told({ first, tries, secondWeek }: Beginning): string {
 /** Whether workflows last: first result, second week, and a yes for the next one. */
 export function FirstUse({ workflowId }: { workflowId: string }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const [found, setFound] = useState<{ all: Benefit; now: number } | null>(null);
+  const [found, setFound] = useState<Benefit | null>(null);
   const [again, setAgain] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [full, setFull] = useState(false);
@@ -45,19 +45,18 @@ export function FirstUse({ workflowId }: { workflowId: string }): React.JSX.Elem
   useEffect(() => {
     if (!open) return;
     let here = true;
-    const now = Date.now();
     const backend = getBackend();
     Promise.all([
       backend.whatItBrought({
         from: new Date(0).toISOString(),
-        to: new Date(now + 1000).toISOString(),
+        to: new Date(Date.now() + 1000).toISOString(),
         workflowIds: workflowId === '' ? [] : [workflowId],
       }),
       backend.getSetting(AGAIN_SETTING),
     ])
       .then(([all, stored]) => {
         if (!here) return;
-        setFound({ all, now });
+        setFound(all);
         setAgain(stored === null ? {} : readAgain(stored));
         setError(null);
       })
@@ -86,7 +85,7 @@ export function FirstUse({ workflowId }: { workflowId: string }): React.JSX.Elem
       setBusy(false);
     }
   };
-  const all = found === null ? [] : beginnings(found.all, found.now);
+  const all = found === null ? [] : beginnings(found);
   const sums = lasting(all, again);
   const shown = full ? all : all.slice(0, FIRST);
   return (
@@ -153,9 +152,9 @@ export function FirstUse({ workflowId }: { workflowId: string }): React.JSX.Elem
               Show all {all.length} workflows
             </button>
           )}
-          {found.all.workflows.length > all.length && (
+          {found.workflows.length > all.length && (
             <p className="field-hint">
-              Workflows whose first runs are not kept any more, or that only looked, are
+              Workflows that only looked so far, or that still do their first work, are
               left out.
             </p>
           )}
@@ -164,7 +163,7 @@ export function FirstUse({ workflowId }: { workflowId: string }): React.JSX.Elem
             numbers: they have no names, no days and no texts.
           </p>
           <CopyButton
-            text={feedbackText(sums, found.all, version)}
+            text={feedbackText(sums, found, version)}
             label="Copy the numbers"
           />
         </div>

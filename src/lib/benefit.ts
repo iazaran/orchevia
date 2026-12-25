@@ -124,11 +124,27 @@ export interface Sums {
   cost?: number;
 }
 
+/** Whether the same work was done again on day 8 to 14 after the first result.
+ * `corrected`: yes, but a person had to change each result. */
+export type SecondWeek = 'used' | 'corrected' | 'unused' | 'early';
+
+/** How a workflow began in the period. */
+export interface Beginning {
+  /** Pieces of work until the first one that was finished, with that one. */
+  tries: number;
+  /** When the first finished one began. Missing: none was finished yet. */
+  first?: string;
+  secondWeek?: SecondWeek;
+}
+
 export interface OfWorkflow {
   workflowId: string;
   workflow: string;
   byHand?: number;
   sums: Sums;
+  /** Counted from all of its work, also from what the list leaves out. Missing:
+   * it only looked, or its first piece still runs. */
+  beginning?: Beginning;
 }
 
 export interface Benefit {
@@ -215,6 +231,32 @@ export function sumPieces(
 /** The runs given out with the numbers. The numbers count all of them. */
 export const MOST_PIECES = 1_000;
 
+/** `pieces` are all of one workflow, newest first. */
+function beginningOf(pieces: readonly Piece[], now: number): Beginning | undefined {
+  // A look that found nothing new and work that still runs were no tries.
+  const tried = pieces
+    .filter(({ ended }) => ended !== 'nothing' && ended !== 'open')
+    .map((piece) => ({ ...piece, at: Date.parse(piece.startedAt) }))
+    .reverse()
+    .sort((a, b) => a.at - b.at);
+  const index = tried.findIndex(({ ended }) => ended === 'finished');
+  const first = tried[index];
+  if (first === undefined)
+    return tried.length === 0 ? undefined : { tries: tried.length };
+  const day = (number: number): number => first.at + number * 86_400_000;
+  const later = tried.filter(
+    ({ ended, at }) => ended === 'finished' && at >= day(7) && at < day(14),
+  );
+  const secondWeek: SecondWeek = later.some((piece) => !wasCorrected(piece))
+    ? 'used'
+    : now < day(14)
+      ? 'early'
+      : later.length > 0
+        ? 'corrected'
+        : 'unused';
+  return { tries: index + 1, first: first.startedAt, secondWeek };
+}
+
 /** Put a report together from pieces of work, newest first. */
 export function benefitOf(
   { from, to }: BenefitRequest,
@@ -228,11 +270,13 @@ export function benefitOf(
     .map((workflowId): OfWorkflow => {
       const own = pieces.filter((piece) => piece.workflowId === workflowId);
       const each = Object.hasOwn(byHand, workflowId) ? byHand[workflowId] : undefined;
+      const beginning = beginningOf(own, Date.parse(to));
       return {
         workflowId,
         workflow: names(workflowId),
         ...(each !== undefined && { byHand: each }),
         sums: sumPieces(own, byHand, value),
+        ...(beginning && { beginning }),
       };
     })
     .sort(

@@ -16,6 +16,10 @@ pub(crate) const TABLE: &str = "CREATE TABLE IF NOT EXISTS website_exports (
 
 const MAX_EXPORTS: usize = 100;
 
+/// Set when a backup came back. The sign-ins on this computer can then belong
+/// to another account than the exports in it, which have the same ids.
+pub(crate) const OLD_SIGN_INS: &str = "websites.oldSignIns";
+
 /// How the last time went. Never what was read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -189,6 +193,17 @@ impl SqliteDb {
             .execute("DELETE FROM website_exports WHERE id = ?1", [id])
             .map_err(text)?;
         Ok(())
+    }
+
+    /// Whether the sign-ins on this computer are from before a restored backup.
+    /// Nothing is read with them.
+    pub fn old_website_sign_ins(&self) -> Stored<bool> {
+        let old = self.get_setting(OLD_SIGN_INS).map_err(text)?;
+        Ok(old.as_deref() == Some("1"))
+    }
+
+    pub fn forgot_old_website_sign_ins(&self) -> Stored<()> {
+        self.set_setting(OLD_SIGN_INS, "0").map_err(text)
     }
 
     pub fn remember_website_read(&self, id: &str, last: &LastRead) -> Stored<()> {

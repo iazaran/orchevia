@@ -633,13 +633,21 @@ starts no other workflow.
 
 An example keeps what each step answered then. A test uses that answer for as long as the step asks the
 same question, so it is free and does not depend on today's web page. `{{run.date}}` is the day of the
-example. When the change makes a step ask something else, that answer does not count any more. Then the
+example. An answer of an AI belongs to the AI that really wrote it, with the settings that it had then. It
+does not count for another model, also when the second choice of an AI stood in. What failed then fails in
+the test too.
+
+When the change makes a step ask something else, the answer of then does not count any more. Then the
 example is **Not tested** until you decide:
 
 - **Ask the AI** names who gets the texts of the examples and gives the number of AI attempts, with the
   cost range that earlier attempts suggest. The AI can only read. Its new answer is kept in the example,
   so the same question is never paid for twice.
-- **Read them now** opens the changed pages, files and apps anew.
+- **Read them now** opens the changed pages, files and apps of the named steps anew. An app step that
+  first looks up a name, for example a customer, waits for this yes too.
+
+A yes is only about the steps that you see there. When the new answer leads to another step that asks an
+AI or reads something, the test stops there and asks you again.
 
 | Result     | Meaning                                                                          |
 | ---------- | -------------------------------------------------------------------------------- |
@@ -649,7 +657,7 @@ example is **Not tested** until you decide:
 | Not tested | A step could not be tried. It never counts as passed, and it says which and why. |
 
 A workflow that you [brought from n8n](./integrations.md#compare-with-n8n) can have a run of n8n as an
-example. Then the test shows each step beside what n8n did.
+example. Then the test shows each step beside what n8n did, and what both ended with.
 
 Each result also says when an example was different before your change already. A step that runs another
 workflow is not tested here: give that workflow examples of its own. The same goes for an AI program that
@@ -668,15 +676,19 @@ your own work, not with a ranking on the internet.
 
 1. Choose the AI step, or all of them, and up to three other AIs that you have connected. Each one says
    whether your texts go to a service or stay on this computer. Tick **My texts must stay on this
-   computer** to leave the others out, also of the advice.
+   computer** to leave the others out, also of the advice. Another answer can be a new question for the
+   other AIs of the workflow, so they are named there too. With that tick, those that would send your texts
+   away are not asked.
 2. Every AI does the same examples. The AI of today keeps its answers of then. Nothing is sent or changed.
-3. Answers that differ from what you accepted come one after the other, without the name of the AI, and
-   equal ones only once. Say **Better**, **As good** or **Worse**.
+3. Answers that differ from what you accepted come one after the other, without the name of the AI. You
+   see everything that an answer leads to: each thing it would send, where to and how often. Only answers
+   that are equal in all of that come once. Say **Better**, **As good** or **Worse**.
 
 Then a table shows for each AI how many results were right, how much is left to correct, the time and the
 [API value](workflow-costs.md). When an AI does not report what an answer cost, the table says so and the
 advice never calls it cheaper. Orchevia suggests a change only from three examples on, and only to an AI
-that was right at least as often as yours.
+that was right at least as often as yours. Both must have done every example. Until then it says **Too early
+to say**.
 
 ### Does this step need an AI?
 

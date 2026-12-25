@@ -49,7 +49,7 @@ export interface AppField {
   /** A host has to be under this one. */
   under?: string;
   /** The app wants the number of a thing, and people know its name. */
-  finds?: { with: string };
+  finds?: { with: string; ids: 'number' | 'uuid' | 'hex' | 'code' | 'long' };
   choices?: AppChoice[];
   columns?: AppField[];
 }

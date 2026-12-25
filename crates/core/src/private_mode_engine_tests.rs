@@ -737,6 +737,7 @@ async fn a_comparison_of_ais_hides_and_refuses_like_a_run() {
         let ask = Allowed {
             ask: true,
             read: false,
+            steps: None,
         };
         let trial = bench
             .engine()

@@ -4283,27 +4283,10 @@ pub async fn save_text_as(
     let path = chosen
         .into_path()
         .map_err(|e| format!("Cannot save there: {e}"))?;
-    // Written beside the target first, so a full disk never leaves an
-    // earlier report half overwritten.
-    // A fresh, short name that no other file has (created exclusively).
-    let temp = path.with_file_name(format!(
-        ".orchevia-{}.tmp",
-        &Uuid::new_v4().simple().to_string()[..12]
-    ));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .and_then(|mut file| {
-            use std::io::Write;
-            file.write_all(text.as_bytes())?;
-            file.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&temp, &path));
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&temp);
-        return Err(format!("Could not save the file: {e}"));
-    }
+    orchevia_core::paths::replace(&path, |file| {
+        std::io::Write::write_all(file, text.as_bytes())
+    })
+    .map_err(|e| format!("Could not save the file: {e}"))?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 

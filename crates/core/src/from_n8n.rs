@@ -21,12 +21,16 @@ pub(crate) const ONLY_SHOWN: &str =
     "It sends or changes something. The test only looked at what it would do.";
 const STOPPED: &str = "The test stopped before this step.";
 const GONE: &str = "This step is not in the workflow any more.";
+const BEYOND: &str = "The run of n8n has nothing to compare this step with.";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FromN8n {
     /// In the order of the workflow.
     pub steps: Vec<Gave>,
+    /// What the run of n8n ended with, when its file says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
 }
 
 /// One step of n8n, and the step here that stands for it.
@@ -56,6 +60,7 @@ impl FromN8n {
         for step in &mut self.steps {
             step.gave = None;
         }
+        self.end = None;
     }
 }
 
@@ -117,6 +122,11 @@ fn shorten(text: &str) -> String {
     short
 }
 
+/// Whether two results are the same to a person.
+pub(crate) fn same(then: &str, now: &str) -> bool {
+    text_changes(Part::Result, "", then, now).is_empty()
+}
+
 /// One step of both.
 pub(crate) fn line(step: &Gave, did: &Did) -> Line {
     let made = |result, then: Option<&str>, now: Option<&str>, why: &str| Line {
@@ -151,9 +161,7 @@ pub(crate) fn line(step: &Gave, did: &Did) -> Line {
         Did::Gave(now) => match gave {
             None if step.why.is_empty() => untested(NO_ANSWER),
             None => untested(&step.why),
-            Some(then) if text_changes(Part::Result, "", then, now).is_empty() => {
-                made(Compared::Same, Some(then), Some(now), "")
-            }
+            Some(then) if same(then, now) => made(Compared::Same, Some(then), Some(now), ""),
             Some(then) => made(Compared::Different, Some(then), Some(now), ""),
         },
     }
@@ -165,27 +173,43 @@ pub(crate) fn beside(from: &FromN8n, did: impl Fn(&str) -> Did, last: Option<&st
     let steps: Vec<Line> = (from.steps.iter())
         .map(|step| line(step, &did(&step.node_id)))
         .collect();
-    let end = last
-        .and_then(|id| steps.iter().find(|line| line.node_id == id))
-        .cloned()
-        .unwrap_or_else(|| Line {
-            node_id: last.unwrap_or("").into(),
-            name: String::new(),
-            result: Compared::Untested,
-            then: None,
-            now: None,
-            why: match last {
-                Some(_) => "The step at the end is not one of n8n.".into(),
-                None => "The test did not come to a result.".into(),
-            },
-        });
+    let own = last.and_then(|id| steps.iter().find(|line| line.node_id == id));
+    let nobody_knows = |why: &str| Line {
+        node_id: last.unwrap_or("").into(),
+        name: String::new(),
+        result: Compared::Untested,
+        then: None,
+        now: None,
+        why: why.into(),
+    };
+    let end = match (last, &from.end) {
+        (None, _) => nobody_knows("The test did not come to a result."),
+        // Both can end with another step, so the results count.
+        (Some(id), Some(end)) => {
+            let ended = Gave {
+                node_id: id.into(),
+                name: own.map(|line| line.name.clone()).unwrap_or_default(),
+                ran: true,
+                gave: Some(end.clone()),
+                why: String::new(),
+            };
+            line(&ended, &did(id))
+        }
+        (Some(_), None) => match own {
+            Some(own) => own.clone(),
+            None => nobody_knows("The step at the end is not one of n8n."),
+        },
+    };
     Beside { steps, end }
 }
 
 /// What the whole comparison says. One difference counts more than a part that
 /// nobody could test, and only a test of everything is the same.
 pub(crate) fn verdict(beside: &Beside, outcome: &Outcome) -> Verdict {
-    let any = |result| beside.steps.iter().any(|line| line.result == result);
+    let any = |result| {
+        let mut all = beside.steps.iter().chain([&beside.end]);
+        all.any(|line| line.result == result)
+    };
     if !outcome.problem.is_empty() {
         Verdict::Broken
     } else if any(Compared::Different) {
@@ -197,33 +221,45 @@ pub(crate) fn verdict(beside: &Beside, outcome: &Outcome) -> Verdict {
     }
 }
 
-/// The differences, step by step.
+/// The differences, step by step, and the one of the end when no step has it.
 pub(crate) fn changes(beside: &Beside) -> Vec<Change> {
-    let different = (beside.steps.iter()).filter(|line| line.result == Compared::Different);
-    different
-        .flat_map(|line| {
+    let different = |line: &&Line| line.result == Compared::Different;
+    let steps: Vec<&Line> = beside.steps.iter().filter(different).collect();
+    let end = Some(&beside.end).filter(different);
+    let end = end.filter(|end| steps.iter().all(|line| line.node_id != end.node_id));
+    let steps = steps.iter().map(|line| (line.name.as_str(), *line));
+    steps
+        .chain(end.map(|line| ("", line)))
+        .flat_map(|(name, line)| {
             let text = |side: &Option<String>| side.clone().unwrap_or_default();
-            text_changes(
-                Part::Result,
-                &line.name,
-                &text(&line.then),
-                &text(&line.now),
-            )
+            text_changes(Part::Result, name, &text(&line.then), &text(&line.now))
         })
         .collect()
 }
 
-/// What nobody could test, for the outcome of the run. `known` is there already.
-pub(crate) fn untested(beside: &Beside, known: &[Untested]) -> Vec<Untested> {
-    (beside.steps.iter())
+/// What nobody could test and the outcome of the run does not say yet: steps of
+/// n8n, and what the workflow does outside beyond them.
+pub(crate) fn untested(beside: &Beside, outcome: &Outcome) -> Vec<Untested> {
+    let steps = beside.steps.iter();
+    let open = steps
         .filter(|line| line.result == Compared::Untested)
-        .filter(|line| known.iter().all(|one| one.node_id != line.node_id))
-        .map(|line| Untested {
-            node_id: line.node_id.clone(),
-            step: line.name.clone(),
-            why: line.why.clone(),
-        })
-        .collect()
+        .map(|line| (&line.node_id, &line.name, line.why.as_str()));
+    let of_n8n = |id: &String| beside.steps.iter().any(|line| line.node_id == *id);
+    let more = (outcome.actions.iter())
+        .filter(|act| !of_n8n(&act.node_id))
+        .map(|act| (&act.node_id, &act.step, BEYOND));
+    let mut found: Vec<Untested> = Vec::new();
+    for (node_id, step, why) in open.chain(more) {
+        let mut known = outcome.untested.iter().chain(&found);
+        if known.all(|one| one.node_id != *node_id) {
+            found.push(Untested {
+                node_id: node_id.clone(),
+                step: step.clone(),
+                why: why.into(),
+            });
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -262,15 +298,17 @@ mod tests {
         };
         let from = FromN8n {
             steps: vec![step("a", Some("1")), step("b", Some("2")), step("c", None)],
+            end: None,
         };
         let all = |id: &str| Did::Gave(if id == "a" { "1" } else { "2" }.into());
         let seen = beside(&from, all, Some("b"));
         assert_eq!(verdict(&seen, &Outcome::default()), Verdict::Untested);
         assert_eq!(seen.end.result, Compared::Same);
-        assert_eq!(untested(&seen, &[])[0].why, NO_ANSWER);
+        assert_eq!(untested(&seen, &Outcome::default())[0].why, NO_ANSWER);
 
         let two = FromN8n {
             steps: from.steps[..2].to_vec(),
+            end: None,
         };
         let seen = beside(&two, all, Some("b"));
         assert_eq!(verdict(&seen, &Outcome::default()), Verdict::Same);
@@ -287,6 +325,69 @@ mod tests {
         assert_eq!(changes(&seen)[0].name, "B");
 
         let nothing = beside(&FromN8n::default(), all, None);
+        assert_eq!(nothing.end.result, Compared::Untested);
         assert_eq!(verdict(&nothing, &Outcome::default()), Verdict::Untested);
+    }
+
+    #[test]
+    fn what_the_run_ended_with_counts_like_every_step() {
+        let step = |id: &str, gave: &str| Gave {
+            node_id: id.into(),
+            name: id.to_uppercase(),
+            ran: true,
+            gave: Some(gave.into()),
+            why: String::new(),
+        };
+        let from = FromN8n {
+            steps: vec![step("a", "1"), step("b", "2")],
+            end: Some("2".into()),
+        };
+        let did = |id: &str| {
+            let gave = match id {
+                "a" => "1",
+                "b" | "copy" => "2",
+                _ => "3",
+            };
+            Did::Gave(gave.into())
+        };
+        let none = Outcome::default();
+        // The person put a step of their own behind those of n8n.
+        let seen = beside(&from, did, Some("own"));
+        assert_eq!(verdict(&seen, &none), Verdict::Different);
+        let told = changes(&seen);
+        assert_eq!(told.len(), 1);
+        assert_eq!(
+            (told[0].then.as_deref(), told[0].now.as_deref()),
+            (Some("2"), Some("3"))
+        );
+        // It ends with the same, or with another step of n8n.
+        assert_eq!(
+            verdict(&beside(&from, did, Some("copy")), &none),
+            Verdict::Same
+        );
+        let early = beside(&from, did, Some("a"));
+        assert_eq!(verdict(&early, &none), Verdict::Different);
+        // A difference is told once.
+        let other = |_: &str| Did::Gave("1".into());
+        assert_eq!(changes(&beside(&from, other, Some("b"))).len(), 1);
+        // The file does not say what n8n ended with.
+        let silent = FromN8n { end: None, ..from };
+        let seen = beside(&silent, did, Some("own"));
+        assert_eq!(verdict(&seen, &none), Verdict::Untested);
+        assert_eq!(changes(&seen), []);
+
+        // A message that n8n did not send is nothing that both do.
+        let act = |id: &str| crate::examples::Act {
+            node_id: id.into(),
+            step: "Tell".into(),
+            ..Default::default()
+        };
+        let outcome = Outcome {
+            actions: vec![act("b"), act("tell")],
+            ..Outcome::default()
+        };
+        let more = untested(&beside(&silent, did, Some("b")), &outcome);
+        assert_eq!(more.len(), 1);
+        assert_eq!((more[0].node_id.as_str(), &*more[0].why), ("tell", BEYOND));
     }
 }

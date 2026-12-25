@@ -575,7 +575,8 @@ class Known {
     if (type === 'condition' && yes === null) missing.push('yes');
     const approval = type === 'approval';
     const asks = approval || (isAi && config.askQuestions === true);
-    const isAsked = asks && typed('wait') === null && (seen?.asked.of ?? 0) > 0;
+    // How long it takes says nothing about how often it happens.
+    const isAsked = asks && (seen?.asked.of ?? 0) > 0;
     const asked: Share = isAsked && seen ? seen.asked : approval ? [1, 1] : [0, 0];
     let wait = amount('wait', seen?.waits ?? []);
     if (approval && wait === null)
@@ -623,6 +624,7 @@ class Known {
       yes,
       yesAgain: typed('yes') === null ? share('yes', seen?.yesAgain) : null,
       cost,
+      isAi,
       asked,
       wait,
       rejected: seen?.rejected ?? none(),
@@ -747,9 +749,7 @@ function sideOf(
     .map(({ flow, stepId, what }) => ({ ...at(flow, stepId), what }));
   const anyCost = built.process.flows.some((flow, index) =>
     [...flow.steps].some(
-      ([id, { cost }]) =>
-        reached.has(placeKey(index, id)) &&
-        (isSeen(cost) || (isTyped(cost) && cost[1] > 0)),
+      ([id, { cost, isAi }]) => reached.has(placeKey(index, id)) && isAi && cost !== null,
     ),
   );
   const isWorking = known.request.minutes !== undefined;
@@ -812,14 +812,24 @@ function compared(before: Side, after: Side, was: World[], is: World[]): Differe
   const both = (isShown: boolean, of: Value): Shift | undefined =>
     isShown ? shift(was, is, of) : undefined;
   const times = before.typicalMs !== undefined && after.typicalMs !== undefined;
-  const costs = before.costUsd !== undefined || after.costUsd !== undefined;
+  // Without a price of a step, the costs of that side are only the least. So
+  // what is known holds in one direction: a side that is known costs less than
+  // the least of the other one, or nobody can say.
+  const isPriced = before.costUsd !== undefined || after.costUsd !== undefined;
+  const cost = (of: Value): Shift | undefined => {
+    const found = both(isPriced, of);
+    if (!before.costAtLeast && !after.costAtLeast) return found;
+    if (before.costAtLeast && after.costAtLeast) return undefined;
+    const certain = before.costAtLeast ? 'less' : 'more';
+    return found?.verdict === certain ? found : undefined;
+  };
   const people = before.personHours !== undefined && after.personHours !== undefined;
   return present<Difference>({
     typicalMs: both(times, (world) => world.typical),
     slowMs: both(times, (world) => world.slow),
     waitMs: both(times, waited),
-    costUsd: both(costs, (world) => world.cost),
-    monthUsd: both(costs, month),
+    costUsd: cost((world) => world.cost),
+    monthUsd: cost(month),
     fails: both(true, (world) => world.fails),
     decisions: both(true, (world) => world.decisions),
     personHours: both(people, hours),

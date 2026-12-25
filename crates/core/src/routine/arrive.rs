@@ -184,7 +184,7 @@ pub(crate) async fn fit_example(
     let mut now = pack::neutral_outcome(workflow, &here, &gone.outcome);
     now.untested = gone.outcome.untested.clone();
     let changes = examples::changes(&expected, &now);
-    if examples::verdict(&now, &changes, &[]) == examples::Verdict::Same {
+    if examples::verdict(&now, &changes, &gone.broken) == examples::Verdict::Same {
         example.expected = gone.outcome;
     }
     example.answers = gone.answers;

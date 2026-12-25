@@ -98,7 +98,7 @@ pub async fn add(engine: &Engine, workflow_id: &str, template_id: &str) -> Resul
         // person may have chosen another place for the messages, so the result
         // is the one of this workflow.
         if let Ok(gone) = engine.go_free(&workflow, &example, true).await {
-            if gone.refused {
+            if !gone.broken.is_empty() {
                 db.delete_example(&example.id).map_err(say)?;
                 continue;
             }

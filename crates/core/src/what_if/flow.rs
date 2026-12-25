@@ -33,6 +33,8 @@ pub(crate) struct Step {
     pub yes: Share,
     pub yes_again: Share,
     pub cost: Amount,
+    /// An AI does it, so it has a price, also when that is nothing.
+    pub is_ai: bool,
     /// How often it asks a person, and how long that takes.
     pub asked: Share,
     pub wait: Amount,
@@ -49,13 +51,6 @@ pub(crate) struct Step {
     /// Nobody finished it, so work ends here.
     pub unfinished: bool,
     pub approval: bool,
-}
-
-impl Step {
-    /// The person typed what it costs, also that it costs nothing.
-    pub fn cost_typed(&self) -> bool {
-        matches!(self.cost, Amount::Typed(_, high) if high > 0.0)
-    }
 }
 
 pub(crate) struct Flow {
@@ -127,6 +122,8 @@ struct Piece {
     asked: Vec<usize>,
     /// Where it ended early: the flow and the step.
     failed_at: Option<(usize, String)>,
+    /// Runs of other workflows that it started, with those that these started.
+    runs: usize,
 }
 
 /// What came out in one world.
@@ -305,12 +302,18 @@ impl Walk<'_, '_> {
             let mut failed = 0;
             for item in 0..items {
                 let base = key(&[base, step.mark, number, item]);
-                let went = self.go(child, base, depth + 1)?;
-                parts.extend(went.stretches.iter().map(|stretch| Part {
-                    ms: stretch.ms,
-                    waits: stretch.waits,
-                }));
-                if !went.ok {
+                // One more does not start, and that counts as a failure.
+                let mut ok = self.piece.runs < crate::nested::MAX_RUNS;
+                if ok {
+                    self.piece.runs += 1;
+                    let went = self.go(child, base, depth + 1)?;
+                    parts.extend(went.stretches.iter().map(|stretch| Part {
+                        ms: stretch.ms,
+                        waits: stretch.waits,
+                    }));
+                    ok = went.ok;
+                }
+                if !ok {
                     failed += 1;
                     if step.on_item_failure == ItemFailure::Stop {
                         break;

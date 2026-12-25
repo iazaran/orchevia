@@ -184,31 +184,46 @@ describe('steps that need no AI', () => {
 
   it('compares the rule on an example and puts it into the workflow', async () => {
     const backend = getBackend();
-    const { runId } = await backend.runWorkflow('names', { names: lists[0] ?? '' });
-    await vi.waitFor(
-      async () => expect((await backend.getRun(runId))?.status).toBe('succeeded'),
-      { timeout: 10_000 },
-    );
-    const example = await backend.keepExample(runId);
-    const text = sorted(lists[0] ?? '');
-    const actions = example.expected.actions.map((one) => ({ ...one, text }));
-    const expected = { text, actions };
-    await backend.saveExample({ ...example, expected });
+    const examples: string[] = [];
+    // Fewer than three are too few for advice.
+    for (const names of lists.slice(0, 3)) {
+      const { runId } = await backend.runWorkflow('names', { names });
+      await vi.waitFor(
+        async () => expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+        { timeout: 10_000 },
+      );
+      const example = await backend.keepExample(runId);
+      const text = sorted(names);
+      const actions = example.expected.actions.map((one) => ({ ...one, text }));
+      await backend.saveExample({ ...example, expected: { text, actions } });
+      examples.push(example.id);
+    }
     history(sorted);
     const onUse = vi.fn((_: Workflow) => Promise.resolve(true));
     render(
-      <CompareAis workflow={workflow} examples={1} onUse={onUse} onClose={vi.fn()} />,
+      <CompareAis
+        workflow={workflow}
+        examples={examples}
+        onUse={onUse}
+        onClose={vi.fn()}
+      />,
     );
     const rule = await screen.findByRole('checkbox', { name: /^A step without AI/ });
     expect(rule).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Compare on 1 example' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare on 3 examples' }));
     // The AI of the browser preview only repeats its task.
-    const judge = await screen.findByRole(
-      'region',
-      { name: 'Decide about an answer' },
-      { timeout: 5_000 },
-    );
-    fireEvent.click(within(judge).getByRole('button', { name: 'Worse' }));
+    for (let left = examples.length; left > 0; left -= 1) {
+      const judge = await screen.findByRole(
+        'region',
+        { name: 'Decide about an answer' },
+        { timeout: 5_000 },
+      );
+      const text = judge.textContent;
+      fireEvent.click(within(judge).getByRole('button', { name: 'Worse' }));
+      await waitFor(() =>
+        expect(judge.isConnected && judge.textContent === text).toBe(false),
+      );
+    }
     const row = await screen.findByRole('rowheader', { name: /^A step without AI/ });
     expect(row).toHaveTextContent('no AI in this step');
     fireEvent.click(await screen.findByRole('button', { name: 'Use the rule' }));

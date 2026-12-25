@@ -71,7 +71,7 @@ export interface RoutineHost {
     outcome: Outcome;
     answers: StoredAnswer[];
     steps: { step: string; how: RoutineHow; why?: string }[];
-    refused: boolean;
+    broken: string[];
   }>;
   persist(): void;
 }
@@ -571,7 +571,7 @@ export class MockRoutines {
       const { answers, steps } = gone;
       const outcome = named(workflow, gone.outcome);
       const changes = outcomeChanges(example.expected, outcome);
-      const verdict = verdictOf(outcome, changes);
+      const verdict = verdictOf(outcome, changes, gone.broken);
       count.examples++;
       count[verdict]++;
       cases.push({
@@ -580,6 +580,7 @@ export class MockRoutines {
         then: example.expected,
         now: outcome,
         verdict,
+        ...(gone.broken.length > 0 && { broken: gone.broken }),
         changes,
         stored: answers.map(({ nodeId }) => nodeId),
         asked: [],
@@ -629,9 +630,10 @@ export class MockRoutines {
     this.files.set(stored.id, file);
     for (const sample of routine.examples) {
       const example = asExample(sample, stored.id);
-      const { answers, outcome } = await this.host.free(workflow, example, true);
+      const { answers, outcome, broken } = await this.host.free(workflow, example, true);
       const now = named(workflow, outcome);
-      const same = verdictOf(now, outcomeChanges(example.expected, now)) === 'same';
+      const changes = outcomeChanges(example.expected, now);
+      const same = verdictOf(now, changes, broken) === 'same';
       const expected = same ? outcome : example.expected;
       this.host.keep({ ...example, id: '', answers, expected });
     }
@@ -672,9 +674,9 @@ export class MockRoutines {
         const same = here?.[options?.indexOf(example.inputs[name] ?? '') ?? -1];
         if (same !== undefined) example.inputs[name] = same;
       }
-      const { answers, outcome, refused } = await this.host.free(workflow, example, true);
+      const { answers, outcome, broken } = await this.host.free(workflow, example, true);
       // An assistant has limits that its template does not have.
-      if (refused) continue;
+      if (broken.length > 0) continue;
       const expected = (outcome.untested ?? []).length === 0 ? outcome : example.expected;
       this.host.keep({ ...example, id: '', answers, expected });
       added += 1;
