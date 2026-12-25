@@ -591,7 +591,8 @@ fn hides_digits(heading: &str) -> bool {
         match chars[at] {
             // `Orders · 12` has a sign between two words.
             sign if MASKS.contains(sign) => {
-                times > 1 || digits > 3 || is_digit(before) || is_digit(after.first())
+                let count = if sign == '·' { 3 } else { 0 };
+                times > 1 || digits > count || is_digit(before) || is_digit(after.first())
             }
             '…' => true,
             '.' | '#' | '_' | '×' => times > 1,
@@ -1411,6 +1412,7 @@ mod tests {
             ("Giro x 123", "Giro x 456"),
             ("Transfers 1234 to VISAx5678", "Transfers 4321 to VISAx5678"),
             ("Visa • 1234 Total", "Visa • 5678 Total"),
+            ("Checking • 123", "Checking • 456"),
             ("Visa · 1234 Total", "Visa · 5678 Total"),
             ("Giro ????1234", "Giro ????5678"),
             (
