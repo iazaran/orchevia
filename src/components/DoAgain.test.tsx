@@ -4,7 +4,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests } from '../lib/backend';
 import { doTask, isOnce, timeOf } from '../lib/do-once';
-import { scheduleKindOf } from '../lib/repeated-work';
+import { scheduleKindOf, taskWorkflow } from '../lib/repeated-work';
+import { usesArrival } from '../lib/watch-use';
 import type { StoredRun, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { DoAgain } from './DoAgain';
@@ -12,6 +13,7 @@ import { DoAgain } from './DoAgain';
 let backend: ReturnType<typeof __setMockBackendForTests>;
 let run: StoredRun;
 let workflow: Workflow;
+let codex: string;
 beforeEach(async () => {
   localStorage.clear();
   vi.restoreAllMocks();
@@ -21,6 +23,7 @@ beforeEach(async () => {
     ...createDefaultProfile('codex'),
     name: 'My Codex',
   });
+  codex = profile.id;
   vi.spyOn(backend, 'roleMapDefault').mockResolvedValue({ generalPurpose: profile.id });
   const id = await doTask(
     'Read https://shop.example/new and write "a post" about it.',
@@ -58,6 +61,43 @@ it('keeps a task that was done once, under the same id, and lets it repeat', asy
   // Now it is a workflow like the others, with its run.
   expect((await backend.listWorkflows()).map((w) => w.id)).toContain(run.workflowId);
   expect(screen.queryByRole('button', { name: 'Let it repeat' })).toBeNull();
+});
+
+it('waits for new files in the folder of a task that read files', async () => {
+  const files = ['/home/me/Invoices/a.pdf', '/home/me/Invoices/b.PDF'];
+  workflow = taskWorkflow({
+    name: 'Add them up',
+    prompt: 'Add up these invoices.',
+    inputs: [],
+    profileId: codex,
+    id: workflow.id,
+    files,
+  });
+  render(<DoAgain run={run} workflow={workflow} />);
+  const user = userEvent.setup();
+  await user.click(button('Let it repeat'));
+  expect(
+    screen.getByRole('radio', {
+      name: /^When new files come into the folder “Invoices”.*not the ones above/,
+    }),
+  ).toBeChecked();
+  expect(screen.getByText('It read these files last time.')).toBeVisible();
+  await user.click(screen.getByRole('radio', { name: /^Every day at/ }));
+  expect(screen.getByText(/^It reads these files each time/)).toBeVisible();
+  await user.click(screen.getByRole('radio', { name: /^When new files/ }));
+  await user.click(button('Create and set the start'));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('automations'));
+  expect(useAppStore.getState().pendingAutomation).toEqual({
+    kind: 'watcher',
+    workflowId: run.workflowId,
+    preset: { kind: 'folderChanged', repoDir: '/home/me/Invoices', pattern: '*.pdf' },
+  });
+  const kept = (await backend.getWorkflow(run.workflowId))?.definition;
+  // The start brings the files, and nobody is asked for the old ones.
+  expect(kept?.inputs).toEqual([
+    { name: 'filePaths', label: 'Files for it', kind: 'files', required: true },
+  ]);
+  expect(kept && usesArrival(kept, 'folderChanged')).toBe(true);
 });
 
 it('asks at every start for what is different each time', async () => {

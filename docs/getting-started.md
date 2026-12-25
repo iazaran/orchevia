@@ -131,7 +131,9 @@ You do not need a workflow to begin:
 3. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the
    words and press **Ask me for the words I select**. Orchevia then asks for it at every start.
 4. Choose when it starts: every day, every week, when something happens (a new mail, file or page), or
-   only when you start it. The next page has the details filled in.
+   only when you start it. The next page has the details filled in. When the task had files, the first
+   choice is **When new files come into the folder**: it then reads the new files each time, not the
+   ones from before.
 
 A task that you do not keep stays out of your workflows. It is only in **Runs**, until you delete it
 there. A task with several steps, or one that needs your yes in between, is better as a workflow:
@@ -225,7 +227,7 @@ folder, `~/Documents/Orchevia/<Workflow name> (<id>)` (change the root in Settin
 Open **Runs → Files** and choose a tile to preview a result. **Save a copy**
 keeps the complete file wherever you choose. **Open** uses its usual app.
 For more than 12 results, choose **Show all outputs**. When there are no
-outputs, continue straight to **Activity**. Not happy with what a run did? [Undo its file
+outputs, look at the steps of the run. Not happy with what a run did? [Undo its file
 changes](./execution.md#undo-file-changes). **Other changed files** below the
 results lists what else changed in the run's folders while it worked.
 
@@ -456,16 +458,16 @@ would be handled and whether a publishing step could still run. This simulation
 does not run commands or call tools. It explores both condition outcomes and
 leaves approvals and unresolved dependencies for manual review.
 
-**Example routes** lists the steps a run takes with sample answers: when every step
+**Examples of what can happen** lists the steps a run takes with sample answers: when every step
 works, when a step fails, when a review replies something other than PASS or FAIL, and
 when a loop never ends. Check that the order and the ending are what you expect. A
 condition reads what the example did so far, such as a step that failed. When it depends
 on something only a real run has, such as the text of a reply or an input without a
 default, the route stops there and names the steps that may still publish. Drafts with
-more than 60 steps show no example routes; use a dry run for those. A step that runs
+more than 60 steps show no examples; use a dry run for those. A step that runs
 another workflow is one step here, and the review says whether that workflow publishes or
 needs you. Scripts and AI responses may have other effects. You can accept a draft to
-edit it even when it needs work before unattended use.
+edit it, also when something is still open before it can start by itself.
 
 ## Read a workflow as steps, or as a map
 

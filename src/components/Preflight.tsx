@@ -164,6 +164,11 @@ function useSorted(report: PreflightReport | null): Sorted | null {
   return sorted(withAiChecks(report.findings, known));
 }
 
+/** Only the yes of the person is missing, which the form around it asks for. */
+const asksForYes = (groups: Sorted): boolean =>
+  groups.stops.length > 0 &&
+  groups.stops.every(({ code }) => code === 'start-not-allowed');
+
 const look = (groups: Sorted): { icon: IconName; tone: string } =>
   groups.stops.length > 0
     ? { icon: 'alert', tone: 'stops' }
@@ -179,15 +184,22 @@ export function StartCheck(source: PreflightSource): React.JSX.Element {
   const groups = useSorted(report);
   const [hiding, hide] = useHiding(source.workflow.id, () => setTurn(turn + 1));
   const offer = hiding === 'done' ? undefined : groups?.hints.find(isOffer);
+  const yes = source.inForm === true && groups !== null && asksForYes(groups);
   const { icon, tone } =
-    groups === null ? { icon: 'search' as const, tone: 'checking' } : look(groups);
+    groups === null
+      ? { icon: 'search' as const, tone: 'checking' }
+      : yes
+        ? { icon: 'eye' as const, tone: 'yes' }
+        : look(groups);
   return (
     <>
       <div className={`start-check start-check-${tone}`}>
         <span className="start-check-line" role="status" aria-busy={checking}>
           <Icon name={icon} size={16} />
           {groups !== null
-            ? readyLine(groups)
+            ? yes
+              ? 'Look below at what it can touch, and allow it. Nothing else is missing.'
+              : readyLine(groups)
             : error === null
               ? 'Checking what it needs…'
               : 'What it needs could not be checked.'}

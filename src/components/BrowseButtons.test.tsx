@@ -199,6 +199,7 @@ it('takes files with a task on Home, and keeps them for the next time', async ()
   render(<DoAgain run={run} workflow={workflow} />);
   fireEvent.click(button('Let it repeat'));
   fireEvent.click(button('Remove c.pdf'));
+  fireEvent.click(screen.getByRole('radio', { name: /^Every day at/ }));
   fireEvent.click(button('Create and set the start'));
   await waitFor(async () =>
     expect(await backend.getWorkflow(run.workflowId)).not.toBeNull(),

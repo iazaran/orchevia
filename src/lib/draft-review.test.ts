@@ -73,8 +73,10 @@ it('separates local exports from earlier writes, checks the assigned CLI, and te
   );
   expect(first.resources.some((r) => r.name === 'report.md')).toBe(false);
   expect(first.details).toContain('publish reads report.md from draft.');
-  expect(first.risks).toContain('draft has no complete recovery route after failure.');
-  expect(first.details).toContain('draft failure blocks publish.');
+  expect(first.risks).toContain(
+    'When draft fails, the run stops. You can add what to do then.',
+  );
+  expect(first.details).toContain('When draft fails, publish does not start.');
   expect(first.risks.join(' ')).not.toContain('checks codex');
   const changed = reviewAssignments(
     proposal,
@@ -95,21 +97,21 @@ it('distinguishes recovery from a failure path that still publishes or bypasses 
     step('recover', 'command', { executable: 'echo', args: ['report failure'] }),
   );
   p.workflow.edges.push(edge('draft', 'recover', 'on failure'), edge('recover', 'end'));
-  expect(review(p).details).toContain('draft can recover via recover.');
+  expect(review(p).details).toContain('When draft fails, it goes on with recover.');
   p.workflow.edges.push(edge('recover', 'publish'));
-  expect(review(p).risks).toContain('publish can still publish when draft fails.');
+  expect(review(p).risks).toContain('publish can still send something when draft fails.');
   p.workflow.edges.push(edge('start', 'publish'));
-  expect(review(p).risks.join(' ')).toContain('before a single producer');
+  expect(review(p).risks.join(' ')).toContain('before another step has made it');
 });
 it('halts unhandled failures before a join and separates parallel publication', () => {
   const p = fixture();
   p.workflow.nodes.push(step('sibling', 'command', { executable: 'echo' }));
   p.workflow.edges.push(edge('start', 'sibling'), edge('sibling', 'publish'));
-  expect(review(p).risks.join(' ')).not.toContain('publish when draft fails');
-  expect(review(p).details).toContain('draft failure blocks publish.');
+  expect(review(p).risks.join(' ')).not.toContain('send something when draft fails');
+  expect(review(p).details).toContain('When draft fails, publish does not start.');
   p.workflow.edges = p.workflow.edges.filter((e) => e.source !== 'draft');
   expect(review(p).risks).toContain(
-    'publish may already be publishing in parallel when draft fails.',
+    'publish may have sent something already when draft fails at the same time.',
   );
 });
 it('does not treat do-not-push instructions or a CLI without catalog support as blockers', () => {
@@ -125,7 +127,7 @@ it('does not treat do-not-push instructions or a CLI without catalog support as 
   const run = (): ReturnType<typeof reviewDraft> =>
     reviewDraft(p, [...profiles, gemini], [codexTool], [], null, NO_ABILITIES);
   expect(run().publishes).toEqual(['publish']);
-  expect(run().details).toContain('draft can recover via fix.');
+  expect(run().details).toContain('When draft fails, it goes on with fix.');
   expect(run().risks.join(' ')).not.toContain('The program did not list its models');
   gemini.model = 'unknown-version';
   expect(run().risks.join(' ')).toContain('The program did not list its models');
@@ -177,10 +179,12 @@ it('walks example routes: a failed step, an unclear verdict and a loop', () => {
     ],
   ]);
   expect(risks.join(' ')).not.toContain('looks for');
-  expect(risks.join(' ')).not.toContain('reach End');
+  expect(risks.join(' ')).not.toMatch(/reach the end/);
 
   draft.workflow.edges.push(edge('decision', 'end', 'failure'));
-  expect(review(draft).risks.join(' ')).toContain('after a review that is not PASS');
+  expect(review(draft).risks.join(' ')).toContain(
+    'although a check said neither PASS nor FAIL',
+  );
   gate.config.condition!.clauses = [
     { left: 'node.draft.output', op: 'contains', right: 'PASS' },
   ];
@@ -241,7 +245,7 @@ it('lets a condition in an example route read what the example did', () => {
   );
   failed(says);
   expect(review(draft).routes[0]?.outcome).toContain('depends on “gate”');
-  expect(review(draft).risks.join(' ')).not.toContain('reach End');
+  expect(review(draft).risks.join(' ')).not.toMatch(/reach the end/);
 });
 it('repeats a loop for a step that keeps failing', () => {
   const draft = fixture();
@@ -311,8 +315,8 @@ it('retains explicit dependencies, approval and permission risks without executi
     expect.arrayContaining(['input.dat', 'missing-cli']),
   );
   expect(check.details).toContain('draft creates note.docx');
-  expect(check.risks.join(' ')).toContain('permission unverified');
-  expect(check.risks.join(' ')).toContain('needs a person');
+  expect(check.risks.join(' ')).toContain('maybe not allowed yet');
+  expect(check.risks.join(' ')).toContain('waits for a person');
 });
 it('says that a step running a workflow still needs one, and what is not checked', () => {
   const p = fixture();
@@ -349,7 +353,7 @@ it('says that a step running a workflow still needs one, and what is not checked
   ]);
   const found = check();
   expect(found.publishes).toEqual(['publish', 'each']);
-  expect(found.risks).toContain('each runs “leaf”, which needs a person to respond.');
+  expect(found.risks).toContain('each runs “leaf”, which waits for a person.');
   expect(found.routes.find((r) => r.kind === 'works')?.published).toEqual([
     'publish',
     'each',

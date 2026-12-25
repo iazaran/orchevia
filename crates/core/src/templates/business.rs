@@ -7,7 +7,8 @@
 //! goes to a list for a person and never into a sum.
 
 use super::everyday::{
-    answer, event, list, mail_inputs, question, starts_with, tell, write_file, MAIL, NOTHING,
+    answer, event, list, mail_files, mail_inputs, question, starts_with, tell, write_file, MAIL,
+    NOTHING,
 };
 use super::*;
 use crate::checks::{Check, Test};
@@ -1735,7 +1736,7 @@ fn fair_checks() -> Vec<Check> {
 
 fn application_table() -> Template {
     let mut inputs = mail_inputs();
-    inputs.push(input("mailFiles", "Attached files", Some("[]")));
+    inputs.push(mail_files());
     let mut read = facts(
         row(1),
         "Read the application",

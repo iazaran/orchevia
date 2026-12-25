@@ -399,14 +399,14 @@ reference the same files. Keep each filename stable when refreshing a view.
 1. Seed `orchevia.mock-backend.v1` with demo workflows, profiles, MCP setups,
    plan estimates and saved runs. Use fictional paths, links and output. Never
    copy a personal database, sign-in, terminal history or customer data.
-2. In the dark theme, open the real views and dialogs. Capture **Activity** and
-   **Timing** on the same run. Include an approval, parallel reviews, a
+2. In the dark theme, open the real views and dialogs. Capture the steps
+   and **Timing** of the same run. Include an approval, parallel reviews, a
    return to the reviewer and a run with named files. The Generate preview
    uses a sample proposal because the browser backend cannot invoke an AI CLI.
 3. Capture WebP directly with Chrome DevTools `Page.captureScreenshot` at
    1440 × 1000 CSS pixels and 2× device scale. Verify **2880 × 2000** in the
    output. For Generate, capture just the panel and set the website dimensions
-   to its CSS size. For the hero, Activity and schedule editor, capture a
+   to its CSS size. For the hero, the run and the schedule editor, capture a
    second WebP at 1× (1440 × 1000) with the `-1x` suffix for smaller displays.
    Check each caption and alt text against the new image.
 4. Check the page at phone and desktop widths. Scroll to lazy-loaded images,

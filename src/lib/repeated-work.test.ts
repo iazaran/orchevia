@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   askEachTime,
   inputOf,
+  folderOfFiles,
   nameOf,
   partsOf,
   regularStarts,
@@ -256,4 +257,26 @@ describe('a task as a workflow', () => {
       workingDir: '/home/me/hotel',
     });
   });
+});
+
+it('knows the folder and the kind of the files of a task', () => {
+  const folder = (...files: string[]): unknown => folderOfFiles(files);
+  expect(folder('/home/me/In box/a.pdf', '/home/me/In box/b.PDF')).toEqual({
+    path: '/home/me/In box',
+    name: 'In box',
+    pattern: '*.pdf',
+  });
+  expect(folder('C:\\Mail\\a.pdf', 'C:\\Mail\\b.docx')).toEqual({
+    path: 'C:\\Mail',
+    name: 'Mail',
+  });
+  expect(folder('/in/notes')).toEqual({ path: '/in', name: 'in' });
+  for (const files of [
+    [],
+    ['/a.pdf'],
+    ['C:\\a.pdf'],
+    ['a.pdf'],
+    ['/a/x.pdf', '/b/x.pdf'],
+  ])
+    expect(folder(...files)).toBeNull();
 });

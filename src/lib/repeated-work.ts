@@ -354,7 +354,32 @@ export function nameOf(text: string): string {
 
 /** The files that go with a task: an input, so that a later start can take others. */
 const TASK_FILES = 'files';
-const FILES_NOTE = `\n\nFiles that belong to it. Read them first:\n{{input.${TASK_FILES}}}`;
+/** What a start with new files in a folder fills in. */
+const NEW_FILES = 'filePaths';
+const FILES_NOTE = `\n\nFiles that belong to it. Read them first:\n`;
+const filesNote = (name: string): string => `${FILES_NOTE}{{input.${name}}}`;
+
+/** Where the files of a task are when that is one folder, and their kind when it
+ * is one, such as `*.pdf`: the folder in which to wait for new ones. */
+export function folderOfFiles(
+  files: readonly string[],
+): { path: string; name: string; pattern?: string } | null {
+  const parts = files.map((file) => /^(.*)[/\\]([^/\\]+)$/.exec(file.trim()));
+  const path = parts[0]?.[1] ?? '';
+  const name = /[^/\\]+$/.exec(path)?.[0] ?? '';
+  // A drive such as `C:` is no folder to look through.
+  if (name === '' || /^[a-z]:$/i.test(name) || parts.some((part) => part?.[1] !== path))
+    return null;
+  const kinds = new Set(
+    parts.map((part) => /\.([a-z0-9]{1,8})$/i.exec(part?.[2] ?? '')?.[1]?.toLowerCase()),
+  );
+  const [kind] = kinds;
+  return {
+    path,
+    name,
+    ...(kinds.size === 1 && kind !== undefined && { pattern: `*.${kind}` }),
+  };
+}
 
 /** A task that was done once, as `taskWorkflow` got it. */
 export function taskOf(
@@ -364,9 +389,10 @@ export function taskOf(
   if (step === undefined) return null;
   const input = workflow.inputs?.find(({ name }) => name === TASK_FILES);
   const prompt = step.config.prompt ?? '';
-  const whole = input?.kind === 'files' && prompt.endsWith(FILES_NOTE);
+  const note = filesNote(TASK_FILES);
+  const whole = input?.kind === 'files' && prompt.endsWith(note);
   return {
-    prompt: whole ? prompt.slice(0, -FILES_NOTE.length) : prompt,
+    prompt: whole ? prompt.slice(0, -note.length) : prompt,
     files: whole ? inputFiles(input.default ?? '') : [],
     step,
   };
@@ -381,20 +407,22 @@ export function taskWorkflow(task: {
   folder?: string | undefined;
   /** The workflow that did it once and that is kept now. */
   id?: string | undefined;
-  /** Full paths of files that the AI reads first. */
-  files?: readonly string[] | undefined;
+  /** Full paths of files that the AI reads first; `new` when each start brings
+   * its own. */
+  files?: readonly string[] | 'new' | undefined;
 }): Workflow {
   const files = task.files ?? [];
+  const own = files === 'new' ? NEW_FILES : TASK_FILES;
   const inputs: WorkflowInput[] =
     files.length === 0
       ? task.inputs
       : [
           ...task.inputs,
           {
-            name: TASK_FILES,
+            name: own,
             label: 'Files for it',
             kind: 'files',
-            default: listOfFiles(files),
+            ...(files === 'new' ? { required: true } : { default: listOfFiles(files) }),
           },
         ];
   const empty = createEmptyWorkflow(task.name);
@@ -414,7 +442,7 @@ export function taskWorkflow(task: {
         position: { x: 80, y: 200 },
         config: {
           agentProfileId: task.profileId,
-          prompt: files.length === 0 ? task.prompt : task.prompt + FILES_NOTE,
+          prompt: files.length === 0 ? task.prompt : task.prompt + filesNote(own),
           ...(task.folder !== undefined && { workingDir: task.folder }),
         },
       },

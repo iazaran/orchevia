@@ -227,7 +227,9 @@ export function clauseText(workflow: Workflow, clause: ConditionClause): string 
   const words = shown(PLAIN_OPS.find((one) => one.value === op)?.label ?? op);
   const left = clause.left === '' ? '…' : shown(valueName(workflow, clause.left));
   if (op === 'isEmpty' || op === 'isNotEmpty') return `${left} ${words}`;
-  return `${left} ${words} ${clause.right === '' ? '…' : `“${clause.right}”`}`;
+  // Marks around it are part of what is looked for, but nobody needs two pairs.
+  const right = /^"([^"]+)"$/.exec(clause.right)?.[1] ?? clause.right;
+  return `${left} ${words} ${right === '' ? '…' : `“${right}”`}`;
 }
 
 export function conditionText(workflow: Workflow, condition: ConditionConfig): string {

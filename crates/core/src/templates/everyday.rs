@@ -188,6 +188,14 @@ pub(super) fn mail_inputs() -> Vec<WorkflowInput> {
     ]
 }
 
+/// What came with the mail. By hand, somebody chooses the files.
+pub(super) fn mail_files() -> WorkflowInput {
+    WorkflowInput {
+        kind: Some("files".into()),
+        ..input("mailFiles", "Attached files", Some(""))
+    }
+}
+
 pub(super) const MAIL: &str =
     "From: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}";
 
@@ -475,7 +483,7 @@ fn mail_replies() -> Template {
 
 fn mail_invoices() -> Template {
     let mut inputs = mail_inputs();
-    inputs.push(input("mailFiles", "Attached files", Some("[]")));
+    inputs.push(mail_files());
     let mut facts = answer(
         "facts",
         row(1),

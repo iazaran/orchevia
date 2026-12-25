@@ -5,6 +5,7 @@ import { WorkspaceShortcut } from './ConnectedWorkspace';
 import { AssistantsOffer } from './AssistantsOffer';
 import { Icon, type IconName } from './Icon';
 import { formatRelative, formatTime } from '../lib/time';
+import { windowSystem } from '../lib/system';
 import {
   TEMPLATE_DOMAINS,
   templateDomain,
@@ -1249,7 +1250,8 @@ export function HomeView(): React.JSX.Element {
                     Browse templates
                   </button>
                   <span className="field-hint home-shortcut">
-                    A task with several steps? Draft a workflow <kbd>Ctrl/⌘ + Enter</kbd>{' '}
+                    A task with several steps? Draft a workflow{' '}
+                    <kbd>{windowSystem() === 'macos' ? '⌘ + Enter' : 'Ctrl + Enter'}</kbd>{' '}
                     and check it before it runs.
                   </span>
                 </div>

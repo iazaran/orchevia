@@ -299,10 +299,10 @@ you can test them first. If nothing matches, **Draft from this search** starts f
 <tr>
 <td width="50%" valign="top">
 
-**Find the step that needs you.** Open **Activity** to read the latest results.
-Select a step for its log or switch to Timing to compare earlier attempts.
+**Find the step that needs you.** The page of a run shows each step with its
+result. Select one for what it did, or open **Timing** to compare earlier attempts.
 
-<img src="./docs/images/activity.webp" alt="Activity shows step outcomes and durations with links to the run details below." />
+<img src="./docs/images/activity.webp" alt="The page of a run with the result and the time of each step." />
 
 </td>
 <td width="50%" valign="top">

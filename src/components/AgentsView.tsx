@@ -630,7 +630,7 @@ export function AgentsView(): React.JSX.Element {
               )}
               {check !== undefined && <SetupCheckStatusLine state={check} />}
               {check === undefined && !missing && (
-                <span className="status-pill status-paused">Not checked yet</span>
+                <span className="status-pill">Not checked yet</span>
               )}
             </div>
           </div>

@@ -247,3 +247,24 @@ it('shows entries in the language of the person, and their own messages as writt
     setWordsForTests('en', null);
   }
 });
+
+it('counts what waits for the person, also when nothing else is new', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Ask first'));
+  const { runId } = await backend.runWorkflow(stored.id);
+  const run = await backend.getRun(runId);
+  if (run === null) throw new Error('fixture');
+  const paused = { ...run, status: 'paused' as const };
+  useAppStore.setState({
+    notifications: [],
+    view: 'inbox',
+    runs: [paused],
+    activeRuns: [],
+  });
+  const { unmount } = render(<InboxView />);
+  expect(screen.getByText(/^1 waits for you\./)).toBeVisible();
+  unmount();
+  useAppStore.setState({ runs: [run] });
+  render(<InboxView />);
+  expect(screen.getByText(/^Nothing new\./)).toBeVisible();
+});

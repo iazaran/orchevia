@@ -37,6 +37,12 @@
 .start-check-stops .icon {
   color: var(--danger);
 }
+.start-check-yes {
+  border-inline-start-color: var(--accent);
+}
+.start-check-yes .icon {
+  color: var(--accent);
+}
 .start-check-may-stop {
   border-inline-start-color: var(--warning);
 }

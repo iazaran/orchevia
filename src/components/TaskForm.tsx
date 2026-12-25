@@ -3,6 +3,7 @@ import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   askEachTime,
+  folderOfFiles,
   inputOf,
   nameOf,
   partsOf,
@@ -37,7 +38,7 @@ export interface Task {
   profileId?: string | undefined;
 }
 
-type When = 'rhythm' | 'daily' | 'weekly' | 'event' | 'hand';
+type When = 'rhythm' | 'daily' | 'weekly' | 'files' | 'event' | 'hand';
 
 /** The input as it reads in the text of the task. */
 const mark = (name: string): string => `{{input.${name}}}`;
@@ -74,8 +75,16 @@ export function TaskForm({
   const [asked, setAsked] = useState<Changing[]>([]);
   const [profileId, setProfileId] = useState<string | null>(task.profileId ?? null);
   const [usual, setUsual] = useState<string | null>(null);
+  // The same files again are seldom what somebody wants next week.
+  const folder = folderOfFiles(files);
   const [when, setWhen] = useState<When>(
-    task.rhythm !== null ? 'rhythm' : task.once !== undefined ? 'daily' : 'hand',
+    task.rhythm !== null
+      ? 'rhythm'
+      : task.once === undefined
+        ? 'hand'
+        : folder !== null
+          ? 'files'
+          : 'daily',
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +114,8 @@ export function TaskForm({
   const at = task.once?.at ?? { days: ['mon'], hour: 8, minute: 0 };
   const daily: Rhythm = { ...at, days: [...WEEKDAYS] };
   // Nobody is there to ask when it starts by itself.
-  const start: When = changing.length === 0 ? when : 'hand';
+  const possible: When = when === 'files' && folder === null ? 'daily' : when;
+  const start: When = changing.length === 0 ? possible : 'hand';
   const rhythm =
     start === 'rhythm'
       ? task.rhythm
@@ -115,6 +125,15 @@ export function TaskForm({
           ? at
           : null;
   const choices: { value: When; label: string; hint?: string }[] = [
+    ...(folder === null
+      ? []
+      : [
+          {
+            value: 'files' as const,
+            label: `When new files come into the folder “${folder.name}”`,
+            hint: 'Each time it reads the new files, not the ones above.',
+          },
+        ]),
     ...(task.rhythm !== null
       ? [
           {
@@ -166,7 +185,7 @@ export function TaskForm({
       profileId: chosen,
       folder: task.folder,
       id: task.once?.id,
-      files,
+      files: start === 'files' ? 'new' : files,
     });
     void (async () => {
       const stored = await getBackend().saveWorkflow(
@@ -185,8 +204,19 @@ export function TaskForm({
           schedule: scheduleOf(stored.definition, rhythm),
         });
         setView('automations');
-      } else if (start === 'event') {
-        setPendingAutomation({ kind: 'watcher', workflowId: stored.id });
+      } else if (start === 'event' || start === 'files') {
+        setPendingAutomation({
+          kind: 'watcher',
+          workflowId: stored.id,
+          ...(start === 'files' &&
+            folder !== null && {
+              preset: {
+                kind: 'folderChanged' as const,
+                repoDir: folder.path,
+                ...(folder.pattern !== undefined && { pattern: folder.pattern }),
+              },
+            }),
+        });
         setView('automations');
       } else setView('workflows');
     })().catch((err: unknown) => {
@@ -296,8 +326,9 @@ export function TaskForm({
               onRemove={(path) => setFiles(files.filter((one) => one !== path))}
             />
             <span className="field-hint">
-              It reads these files each time. When you start it yourself, you can choose
-              others.
+              {start === 'files'
+                ? 'It read these files last time.'
+                : 'It reads these files each time. When you start it yourself, you can choose others.'}
             </span>
           </div>
         )}
@@ -370,7 +401,7 @@ export function TaskForm({
           disabled={busy || chosen === null}
           onClick={create}
         >
-          {rhythm !== null || start === 'event'
+          {rhythm !== null || start === 'event' || start === 'files'
             ? 'Create and set the start'
             : 'Create workflow'}
         </button>

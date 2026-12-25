@@ -388,8 +388,8 @@ export function App(): React.JSX.Element {
             onClick={() => {
               setPaletteOpen(true);
             }}
-            title="Find a view, workflow, template or action (Ctrl/⌘ + K)"
-            aria-label="Search (Ctrl or Command + K)"
+            title="Find a view, workflow, template or action"
+            aria-label="Search"
             aria-keyshortcuts="Control+K Meta+K"
           >
             <span className="nav-icon" aria-hidden="true">

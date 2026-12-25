@@ -41,14 +41,16 @@ it('drops stale resource replies, reports missing files and flags old exports', 
   const { rerender } = render(
     <DraftChecks preview={draft('source.md')} repoDir="/repo" />,
   );
-  expect(screen.getByText(/Checking prerequisites/)).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Looking at what it needs…');
   rerender(<DraftChecks preview={draft('report.md')} repoDir="/repo" />);
-  await screen.findByText('Not ready for unattended use');
+  await screen.findByText(/^Before it starts by itself: \d+ points? to look at$/);
   await act(async () => {
     deliver();
     await Promise.resolve();
   });
-  expect(screen.getByText('Not ready for unattended use')).toBeVisible();
+  expect(
+    screen.getByText(/^Before it starts by itself: \d+ points? to look at$/),
+  ).toBeVisible();
   expect(
     screen.getAllByText(/the file report.md · it is missing/).length,
   ).toBeGreaterThan(0);
@@ -58,9 +60,13 @@ it('drops stale resource replies, reports missing files and flags old exports', 
       screen.getAllByText(/old-export.json · it is there.*an old copy/).length,
     ).toBeGreaterThan(0),
   );
-  expect(screen.getByText('Not ready for unattended use')).toBeVisible();
+  expect(
+    screen.getByText(/^Before it starts by itself: \d+ points? to look at$/),
+  ).toBeVisible();
   rerender(<DraftChecks preview={draft('ready.md')} repoDir="/repo" />);
-  expect(await screen.findByText('Unattended checks passed')).toBeVisible();
+  expect(
+    await screen.findByText('Nothing stands in the way of a start by itself'),
+  ).toBeVisible();
   expect(check).toHaveBeenCalledTimes(4);
 });
 
@@ -84,8 +90,8 @@ it('lists example routes with the way each one ends', async () => {
     { id: 'b', source: 'build', target: end, label: 'success' },
   ];
   render(<DraftChecks preview={{ ...preview, workflow: steps }} repoDir="/repo" />);
-  await screen.findByText('Not ready for unattended use');
-  const routes = screen.getByText('Example routes').closest('details')!;
+  await screen.findByText(/^Before it starts by itself: \d+ points? to look at$/);
+  const routes = screen.getByText('Examples of what can happen').closest('details')!;
   expect(routes).toHaveTextContent('Every step works. The run reaches End.Build → End');
   expect(routes).toHaveTextContent('“Build” fails. The run stops there as failed.Build');
 });

@@ -137,6 +137,10 @@ describe('a condition in plain words', () => {
     expect(clauseText(workflow, clause('contains', ''))).toBe(
       'Result of “Open the website” has the text …',
     );
+    // One pair of marks is enough.
+    expect(clauseText(workflow, clause('contains', '"supplier"'))).toBe(
+      'Result of “Open the website” has the text “supplier”',
+    );
     expect(
       conditionText(workflow, {
         logic: 'or',

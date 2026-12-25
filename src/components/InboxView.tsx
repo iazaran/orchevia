@@ -39,6 +39,7 @@ export function InboxView(): React.JSX.Element {
     `${runs.map((run) => run.status).join()} ${String(notifications[0]?.id ?? 0)}`,
   );
   const someWait = tables !== null && tables.length > 0;
+  const waiting = asking.size + (tables?.length ?? 0);
   const visible = notifications.filter(
     (n) =>
       (showRead || !n.read) &&
@@ -135,8 +136,14 @@ export function InboxView(): React.JSX.Element {
       <div className="topbar">
         <h1>Inbox</h1>
         <span className="topbar-sub">
-          {unread === 0 ? 'Nothing new.' : `${String(unread)} new.`} What needs you, and
-          what went wrong.
+          {waiting === 0
+            ? unread === 0
+              ? 'Nothing new.'
+              : `${String(unread)} new.`
+            : waiting === 1
+              ? '1 waits for you.'
+              : `${String(waiting)} wait for you.`}{' '}
+          What needs you, and what went wrong.
         </span>
         <div className="topbar-actions">
           <button className="btn" onClick={() => setShowRead(!showRead)}>

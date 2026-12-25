@@ -87,6 +87,31 @@ it('says in one line whether the workflow is ready, and opens the list', async (
   expect(look.mock.calls.at(-1)?.[2]).toBe(true);
 });
 
+it('shows no fault in a form that only waits for the yes of the person', async () => {
+  const yes: Finding = {
+    code: 'start-not-allowed',
+    kind: 'start',
+    severity: 'stops',
+    problem: 'This schedule may not do yet what its workflow does.',
+    fix: 'Open the schedule.',
+    place: 'automation',
+  };
+  const look = vi.spyOn(backend, 'preflight').mockResolvedValue(finds([yes]));
+  const { unmount } = render(<StartCheck workflow={workflow} by={byHand} inForm />);
+  const line = await screen.findByText(/^Look below at what it can touch, and allow it/);
+  expect(line.closest('.start-check')).toHaveClass('start-check-yes');
+  expect(screen.getByRole('button', { name: 'See what is checked' })).toBeVisible();
+  unmount();
+  // Something else is missing too, or the schedule is somewhere else.
+  look.mockResolvedValue(finds([yes, key]));
+  const second = render(<StartCheck workflow={workflow} by={byHand} inForm />);
+  expect(await screen.findByText('2 things to fix first')).toBeVisible();
+  second.unmount();
+  look.mockResolvedValue(finds([yes]));
+  render(<StartCheck workflow={workflow} by={byHand} />);
+  expect(await screen.findByText('1 thing to fix first')).toBeVisible();
+});
+
 it('keeps what only may stop it apart, and says that it can start anyway', async () => {
   vi.spyOn(backend, 'preflight').mockResolvedValue(finds([service, fine]));
   render(<PreflightDialog workflow={workflow} by={byHand} onClose={vi.fn()} />);
