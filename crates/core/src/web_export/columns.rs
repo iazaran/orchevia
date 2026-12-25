@@ -557,28 +557,33 @@ fn words_of(heading: &str) -> Vec<(&str, &str)> {
     words
 }
 
+/// The `xxxx` of a number that a website hides.
+fn is_hidden(word: &str) -> bool {
+    word.chars().all(|c| c.eq_ignore_ascii_case(&'x'))
+}
+
+/// Whether the digits before this word are hidden, whatever stands before them:
+/// `Account ···· 1234`, `Giro Family **** 1234`, `•••• 1234`.
+fn is_masked(words: &[(&str, &str)], at: usize) -> bool {
+    let hides = |dots: &str| words[at].0.contains(dots);
+    let last = at.checked_sub(1).map(|before| words[before].1);
+    ["··", "••", "**", "∙∙", "●●"].into_iter().any(hides)
+        || last.is_some_and(|last| is_hidden(last) && last.len() > 2)
+}
+
 /// Whether the word at this place belongs to a word like `Account`, with
 /// nothing but `ending in` and the like between them. A year can do so too:
 /// some accounts end in 2026.
 fn is_told(words: &[(&str, &str)], at: usize) -> bool {
     let near = |c: char| c.is_whitespace() || ".:°'\"“”„«»*•…-–—".contains(c);
     let gap = words[at].0;
-    let is_hidden = |word: &str| word.chars().all(|c| c.eq_ignore_ascii_case(&'x'));
-    // The digits that a website hides, whatever it says before them:
-    // `Account ···· 1234`, `Giro Family **** 1234`, `•••• 1234`.
-    let hides = ["··", "••", "**", "∙∙", "●●"]
-        .iter()
-        .any(|dots| gap.contains(dots));
-    if hides {
+    if is_masked(words, at) {
         return true;
     }
     let Some(before) = at.checked_sub(1) else {
         return false;
     };
     let last = words[before].1;
-    if is_hidden(last) && last.len() > 2 {
-        return true;
-    }
     if !gap.chars().all(near) {
         return false;
     }
@@ -614,7 +619,8 @@ fn is_told(words: &[(&str, &str)], at: usize) -> bool {
 /// is still the same, or it is another list.
 fn is_name(words: &[(&str, &str)], at: usize) -> bool {
     let (gap, word) = words[at];
-    if gap.contains(['#', '№']) {
+    // `•••• 0012 – May 2026` is no day of May.
+    if gap.contains(['#', '№']) || is_masked(words, at) {
         return true;
     }
     if !is_told(words, at) || is_moment(word) {
@@ -1197,6 +1203,11 @@ mod tests {
             ("Account Personal •••• 1234", "Account Personal •••• 5678"),
             ("•••• 1234 Transactions", "•••• 5678 Transactions"),
             ("xxxx 1234 Transactions", "xxxx 5678 Transactions"),
+            (
+                "•••• 0012 – May 2026 Transactions",
+                "•••• 0013 – May 2026 Transactions",
+            ),
+            ("Card xxxx 0012 May 2026", "Card xxxx 0013 May 2026"),
             ("Family Giro **** 1234", "Family Giro **** 5678"),
             ("Family Giro xxxx 1234", "Family Giro xxxx 5678"),
             (

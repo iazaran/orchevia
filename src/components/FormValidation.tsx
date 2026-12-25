@@ -28,11 +28,16 @@ export function useSubmitValidation(errors: readonly string[]): {
 /** Goes to the first empty answer that `form` needs. In a long form it can be far from
  * the button that names it. */
 export function goToMissing(form: Element | null | undefined): void {
-  const asked = form?.querySelectorAll<HTMLInputElement>('[aria-required="true"]');
-  const missing = Array.from(asked ?? []).find((field) =>
-    field.type === 'checkbox' ? !field.checked : field.value.trim() === '',
+  const asked = form?.querySelectorAll<HTMLInputElement>(
+    '[aria-required="true"], [data-needs]',
   );
-  if (missing === undefined) return;
+  const first = Array.from(asked ?? []).find((field) => {
+    if (field.dataset.needs !== undefined) return true;
+    return field.type === 'checkbox' ? !field.checked : field.value.trim() === '';
+  });
+  const needs = first?.dataset.needs;
+  const missing = needs === undefined ? first : document.getElementById(needs);
+  if (missing === undefined || missing === null) return;
   missing.focus({ preventScroll: true });
   (missing as Partial<Element>).scrollIntoView?.({ block: 'center' });
 }

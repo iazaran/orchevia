@@ -110,6 +110,7 @@ it('says what starts it by itself', () => {
         workflowId: 'letters',
         enabled: true,
         kind: { kind: 'interval', everySecs: 900 },
+        timezone: 'local',
       },
     ] as never,
   });

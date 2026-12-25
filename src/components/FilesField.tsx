@@ -57,6 +57,7 @@ export function FilesField({
   refuse,
   disabled = false,
   describedBy,
+  required = false,
 }: {
   id: string;
   label: string;
@@ -66,6 +67,7 @@ export function FilesField({
   refuse?: ((path: string) => string | null) | undefined;
   disabled?: boolean;
   describedBy?: string | undefined;
+  required?: boolean | undefined;
 }): React.JSX.Element {
   // Where nothing can be picked, the paths are all there is.
   const [writes, setWrites] = useState(!canBrowse());
@@ -75,7 +77,11 @@ export function FilesField({
   const described = describedBy === undefined ? {} : { 'aria-describedby': describedBy };
   const keep = (next: string[]): void => onChange(listOfFiles([...new Set(next)]));
   return (
-    <div className="files-field">
+    <div
+      className="files-field"
+      // A button cannot say itself that it is needed (`goToMissing`).
+      data-needs={required && !writes && files.length === 0 ? id : undefined}
+    >
       {writes ? (
         <textarea
           id={id}
@@ -84,6 +90,7 @@ export function FilesField({
           value={listedFiles(value)?.join('\n') ?? value}
           placeholder="The full path of a file, one in each line"
           disabled={disabled}
+          aria-required={required || undefined}
           spellCheck={false}
           onChange={(e) => {
             written.current = true;

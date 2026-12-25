@@ -6,6 +6,8 @@ import { createEmptyWorkflow } from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import { ConfirmHost } from './ConfirmDialog';
+import { CHANGED_MEANWHILE } from '../lib/save-step';
+import { setUiMode } from '../lib/ui-mode';
 
 it('keeps the full workflow name in the title when switching run modes with no inputs', async () => {
   const name = 'Review ' + 'a very long workflow name '.repeat(8).trim();
@@ -100,6 +102,67 @@ it('asks again when an older computer drops a setting while the window is open',
   // They saw it now.
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() => expect(start).toHaveBeenCalledOnce());
+});
+
+it('tells only once that an older computer dropped a setting', async () => {
+  const { defaults: _none, ...workflow } = createEmptyWorkflow('Letters');
+  const start = vi.fn().mockRejectedValueOnce(new Error(CHANGED_MEANWHILE));
+  const dialog = (language?: string): React.JSX.Element => (
+    <StartRunDialog
+      workflow={
+        language === undefined ? workflow : { ...workflow, defaults: { language } }
+      }
+      onStart={start}
+      onClose={() => undefined}
+    />
+  );
+  const { rerender } = render(dialog('nl'));
+  // The page saves first, and refuses because of what came back.
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  expect(await screen.findByText(CHANGED_MEANWHILE)).toBeVisible();
+  rerender(dialog());
+  start.mockResolvedValue(undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+});
+
+it('begins with the questions in the simple view', async () => {
+  setUiMode('simple');
+  const workflow = createEmptyWorkflow('Letters');
+  workflow.inputs = [{ name: 'guest', required: true }];
+  const dialog = (
+    more: Partial<Parameters<typeof StartRunDialog>[0]>,
+  ): React.JSX.Element => (
+    <StartRunDialog
+      workflow={workflow}
+      onStart={vi.fn()}
+      onClose={() => undefined}
+      {...more}
+    />
+  );
+  const { unmount } = render(dialog({}));
+  await screen.findByRole('dialog');
+  expect(screen.queryByRole('button', { name: /^Dry run/ })).toBeNull();
+  const more = screen.getByText('Memory and limits (optional)').closest('details');
+  expect(more).not.toHaveAttribute('open');
+  expect(more).toContainElement(screen.getByLabelText('Memory (optional)'));
+  expect(more).toContainElement(screen.getByLabelText('AI attempts, at most'));
+  unmount();
+  // What is in use stays in view, and who asks for a dry run gets it.
+  const kept = { ...workflow, defaults: { memory: 'Guests' } };
+  const second = render(dialog({ workflow: kept }));
+  await screen.findByRole('dialog');
+  expect(screen.getByLabelText('Memory (optional)').closest('details')).toHaveAttribute(
+    'open',
+  );
+  second.unmount();
+  render(dialog({ initialMode: 'dry' }));
+  await screen.findByRole('dialog');
+  expect(screen.getByRole('button', { name: /^Dry run/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  setUiMode('advanced');
 });
 
 it('requires declared inputs and reports the saved attempt budget as the default', async () => {

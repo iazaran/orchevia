@@ -455,7 +455,15 @@ export class MockTrials {
     below.sort((one, other) => (one.id < other.id ? -1 : 1));
     const ais = new Set(
       below.flatMap(({ nodes }) =>
-        nodes.flatMap((one) => one.config.agentProfileId ?? []),
+        nodes
+          .filter(({ type }) => type === 'agent')
+          .flatMap((one) => [
+            ...(one.config.agentProfileId === undefined
+              ? []
+              : [one.config.agentProfileId]),
+            // Those that check an answer can change it too.
+            ...(opinionOn(one)?.by ?? []),
+          ]),
       ),
     );
     return named(
@@ -471,17 +479,7 @@ export class MockTrials {
         ...(told.length > 0 ? [checksSection(told)] : []),
         ...(language === undefined ? [] : [{ language }]),
         ...(below.length > 0
-          ? [
-              below.map((one) => [
-                one.id,
-                one.nodes,
-                one.edges,
-                one.inputs,
-                one.defaults,
-                one.limits,
-              ]),
-              [...ais].sort().map((id) => this.markNow(id) ?? null),
-            ]
+          ? [below, [...ais].sort().map((id) => this.markNow(id) ?? null)]
           : []),
       ]),
     );

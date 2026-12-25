@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import { cleanPathInputs, type NodeConfig, type WorkflowInput } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { goToMissing } from './FormValidation';
 import { WorkflowInputFields } from './WorkflowInputFields';
 
 const pick = vi.hoisted(() => vi.fn());
@@ -89,6 +90,16 @@ it('takes one path in each line where nothing can be picked', () => {
   fireEvent.blur(box);
   expect(sent).toBe('["/home/me/a.txt","/home/me/b c.txt"]');
   expect(box).toHaveValue('/home/me/a.txt\n/home/me/b c.txt');
+});
+
+it('is the first empty answer, with a list and with a button', () => {
+  const { container, unmount } = render(<Form />);
+  goToMissing(container);
+  expect(screen.getByLabelText('Letters (required)')).toHaveFocus();
+  unmount();
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  goToMissing(render(<Form />).container);
+  expect(screen.getByRole('button', { name: 'Choose files for Letters' })).toHaveFocus();
 });
 
 it('goes from the list to the paths and back', async () => {

@@ -14,11 +14,11 @@ import {
   type PlanWhen,
 } from '../lib/plan';
 import { stepName } from '../lib/run-report';
-import { scheduleTitle } from '../lib/schedule-text';
 import { statusWords } from '../lib/run-status';
 import { stepDetail } from '../lib/step-detail';
 import { shown } from '../lib/language';
 import { KINDS } from '../lib/watch-kinds';
+import { scheduleWhen } from '../lib/time-zones';
 import { useNow } from '../lib/use-now';
 import {
   shownName,
@@ -357,9 +357,7 @@ export function PlanView({
     .filter((one) => one.workflowId === workflow.id && one.enabled)
     .map((one) => {
       if (one.name.trim() !== workflow.name.trim()) return one.name;
-      return typeof one.kind === 'string'
-        ? shown(KINDS[one.kind].start)
-        : scheduleTitle(one.kind);
+      return 'timezone' in one ? scheduleWhen(one) : shown(KINDS[one.kind].start);
     });
   const isEmpty = plan.numbers.size === 0 && plan.loose.length === 0;
   return (

@@ -36,6 +36,7 @@ import {
 } from '../lib/workflow';
 import { leftOut } from '../lib/older-computer';
 import { CHANGED_MEANWHILE } from '../lib/save-step';
+import { useSimple } from '../lib/ui-mode';
 import { Icon, type IconName } from './Icon';
 import { useAppStore } from '../store';
 import { JsonEditor } from './JsonEditor';
@@ -147,14 +148,19 @@ export function StartRunDialog({
     );
     return { ...seeded, ...Object.fromEntries(entered) };
   });
-  const modes = MODES.filter(
-    (item) => item.id !== 'rehearse' || (!limited && canRehearse(workflow)),
-  );
+  const simple = useSimple();
+  const rehearses = !limited && canRehearse(workflow);
+  const modes = MODES.filter(({ id }) => {
+    if (id === 'rehearse') return rehearses;
+    // For developers, unless somebody asked for it or for a rehearsal.
+    const asked = initialMode === 'dry' || (initialMode === 'rehearse' && !rehearses);
+    return id === 'live' || !simple || asked;
+  });
   const [picksMode, setMode] = useState(initialMode);
   // Never a real run for somebody who asked for a rehearsal.
   const mode =
     modes.find((item) => item.id === picksMode) ??
-    modes.find((item) => item.id === (picksMode === 'rehearse' ? 'dry' : 'real'));
+    modes.find((item) => item.id === (picksMode === 'rehearse' ? 'dry' : 'live'));
   const dryRun = mode?.id === 'dry';
   const rehearsing = mode?.id === 'rehearse';
   const profiles = useAppStore((s) => s.profiles);
@@ -234,8 +240,9 @@ export function StartRunDialog({
     });
   };
   const footer = useRef<HTMLDivElement>(null);
-  // An older computer can drop a setting while this window is open.
-  const [seen, setSeen] = useState(workflow);
+  // An older computer can drop a setting while this window is open. Whoever was told
+  // of a change takes the workflow as it is now.
+  const [seen, setSeen] = useState<Workflow | null>(workflow);
   const submit = (): void => {
     if (busy) return;
     setBusy(true);
@@ -243,10 +250,8 @@ export function StartRunDialog({
     setSetupIssues([]);
     let isMissing = false;
     void (async () => {
-      if (leftOut(seen, workflow)) {
-        setSeen(workflow);
-        throw new Error(CHANGED_MEANWHILE);
-      }
+      if (seen !== null && leftOut(seen, workflow)) throw new Error(CHANGED_MEANWHILE);
+      setSeen(workflow);
       // Pressing Start is when unfinished steps are named, each with a way to it.
       const blocking = limited
         ? []
@@ -293,7 +298,11 @@ export function StartRunDialog({
       await onStart(values, options);
       onClose();
     })()
-      .catch((e: unknown) => setError(errorMessage(e)))
+      .catch((e: unknown) => {
+        const message = errorMessage(e);
+        if (message === CHANGED_MEANWHILE) setSeen(null);
+        setError(message);
+      })
       .finally(() => {
         setBusy(false);
         // The fields can be used again after the next drawing.
@@ -305,28 +314,63 @@ export function StartRunDialog({
     value === undefined
       ? `${label}: none is saved`
       : `${label}: ${String(value)} is saved`;
+  const memoryField = !dryRun && !motif && (
+    <div className="field">
+      <label className="field-label" htmlFor="start-run-memory">
+        Memory (optional)
+      </label>
+      <input
+        id="start-run-memory"
+        className="input"
+        list="start-run-memories"
+        value={memory}
+        placeholder="None"
+        disabled={busy}
+        aria-describedby="start-run-memory-hint"
+        onChange={(e) => {
+          setMemory(e.target.value);
+        }}
+      />
+      <datalist id="start-run-memories">
+        {memories.map((m) => (
+          <option key={m.id} value={m.name} />
+        ))}
+      </datalist>
+      <span className="field-hint" id="start-run-memory-hint">
+        {memoryHint(
+          workflow,
+          memory,
+          cleanPathInputs(workflow, inputs),
+          memories,
+          rehearsing,
+        )}
+      </span>
+    </div>
+  );
   const fields = (
     <div className="modal-body">
-      <div className="start-mode" role="group" aria-label="How to run it">
-        {modes.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="choice-card"
-            aria-pressed={item === mode}
-            disabled={busy}
-            onClick={() => setMode(item.id)}
-          >
-            <span className="choice-card-icon">
-              <Icon name={item.icon} />
-            </span>
-            <span className="choice-card-text">
-              <strong>{item.label}</strong>
-              <span>{item.hint}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+      {modes.length > 1 && (
+        <div className="start-mode" role="group" aria-label="How to run it">
+          {modes.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="choice-card"
+              aria-pressed={item === mode}
+              disabled={busy}
+              onClick={() => setMode(item.id)}
+            >
+              <span className="choice-card-icon">
+                <Icon name={item.icon} />
+              </span>
+              <span className="choice-card-text">
+                <strong>{item.label}</strong>
+                <span>{item.hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       {rehearsing && <RehearsalPlan steps={plan} />}
       {!limited && !dryRun && (
         <>
@@ -366,39 +410,7 @@ export function StartRunDialog({
         setInput={setInput}
         busy={busy}
       />
-      {!dryRun && !motif && (
-        <div className="field">
-          <label className="field-label" htmlFor="start-run-memory">
-            Memory (optional)
-          </label>
-          <input
-            id="start-run-memory"
-            className="input"
-            list="start-run-memories"
-            value={memory}
-            placeholder="None"
-            disabled={busy}
-            aria-describedby="start-run-memory-hint"
-            onChange={(e) => {
-              setMemory(e.target.value);
-            }}
-          />
-          <datalist id="start-run-memories">
-            {memories.map((m) => (
-              <option key={m.id} value={m.name} />
-            ))}
-          </datalist>
-          <span className="field-hint" id="start-run-memory-hint">
-            {memoryHint(
-              workflow,
-              memory,
-              cleanPathInputs(workflow, inputs),
-              memories,
-              rehearsing,
-            )}
-          </span>
-        </div>
-      )}
+      {!simple && memoryField}
       {dryRun ? (
         <div className="field">
           <label className="field-label" htmlFor="run-fixtures">
@@ -418,8 +430,15 @@ export function StartRunDialog({
           </p>
         </div>
       ) : (
-        <details className="field start-run-limits">
-          <summary className="field-label">Limits for this run</summary>
+        // What is in use is in view in both views.
+        <details
+          className="field start-run-limits"
+          open={simple && workflow.defaults?.memory !== undefined ? true : undefined}
+        >
+          <summary className="field-label">
+            {simple && !motif ? 'Memory and limits (optional)' : 'Limits for this run'}
+          </summary>
+          {simple && memoryField}
           <p className="field-hint">
             They count for this run only. What you leave empty stays as it is saved in the
             workflow.

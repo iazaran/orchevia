@@ -797,8 +797,9 @@ async fn a_started_workflow_with_another_usual_answer_is_another_one() {
     let mut writes = untouched(&table);
     writes["config"]["file"]["text"] =
         json!(r#"[{"supplier": "Pine", "number": "{{input.number}}"}]"#);
-    let below = |number: &str| {
+    let named = |name: &str, number: &str| {
         let mut below = flow("below", vec![writes.clone()]);
+        below.name = name.into();
         below.inputs = vec![WorkflowInput {
             name: "number".into(),
             default: Some(number.into()),
@@ -806,6 +807,7 @@ async fn a_started_workflow_with_another_usual_answer_is_another_one() {
         }];
         bench.db.upsert_workflow(&below).unwrap();
     };
+    let below = |number: &str| named("Below", number);
     below("7");
     let mut keep = untouched(&table);
     keep["config"]["file"]["text"] = json!(r#"[{"supplier": "Pine", "number": "8"}]"#);
@@ -833,9 +835,15 @@ async fn a_started_workflow_with_another_usual_answer_is_another_one() {
     let now = steps(json!({"onItemFailure": "continue"}));
     let trial = tried(&bench, &before, &now, READ).await;
     assert_eq!(ids(&trial), ["starts", "keep"], "{trial:#?}");
-    below("9");
+    // Its steps can write its name.
+    for (name, number) in [("Below", "9"), ("Another name", "7")] {
+        named(name, number);
+        let trial = tried(&bench, &before, &before, READ).await;
+        assert_eq!(ids(&trial), ["starts", "keep"], "{trial:#?}");
+    }
+    below("7");
     let trial = tried(&bench, &before, &before, READ).await;
-    assert_eq!(ids(&trial), ["starts", "keep"], "{trial:#?}");
+    assert_eq!(ids(&trial), Vec::<String>::new(), "{trial:#?}");
 }
 
 #[tokio::test]

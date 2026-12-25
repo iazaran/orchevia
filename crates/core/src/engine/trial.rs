@@ -258,23 +258,16 @@ fn parts_of(
         let below: std::collections::BTreeMap<_, _> =
             (kept.unwrap_or_default().into_iter()).collect();
         let steps = below.values().flat_map(|one| &one.nodes);
-        let ais: std::collections::BTreeSet<&str> = steps
+        let ais: std::collections::BTreeSet<String> = steps
             .filter(|step| step.kind == NodeKind::Agent)
-            .filter_map(|step| step.config.agent_profile_id.as_deref())
-            .collect();
-        let ais: Vec<_> = ais.into_iter().map(|id| who.ai(db, id, |_| None)).collect();
-        let below: Vec<_> = (below.iter())
-            .map(|(id, one)| {
-                serde_json::json!([
-                    id,
-                    one.nodes,
-                    one.edges,
-                    one.inputs,
-                    one.defaults,
-                    one.limits
-                ])
+            .flat_map(|step| {
+                // Those that check an answer can change it too.
+                let checks = crate::second_opinion::on(step).map(|setting| setting.by.clone());
+                let own = step.config.agent_profile_id.clone();
+                own.into_iter().chain(checks.unwrap_or_default())
             })
             .collect();
+        let ais: Vec<_> = ais.iter().map(|id| who.ai(db, id, |_| None)).collect();
         parts["below"] = serde_json::json!([id, below, ais]);
     }
     parts

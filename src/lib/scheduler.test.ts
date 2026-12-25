@@ -397,12 +397,12 @@ describe('automation inputs', () => {
     const legacy = await backend.saveSchedule(schedule);
     expect(legacy.inputs).toBeUndefined();
     await expect(backend.saveSchedule({ ...legacy, enabled: true })).rejects.toThrow(
-      /tone.*required/,
+      '“tone” needs an answer.',
     );
-    await expect(backend.fireScheduleNow('s')).rejects.toThrow(/tone.*required/);
+    await expect(backend.fireScheduleNow('s')).rejects.toThrow('“tone” needs an answer.');
     await backend.saveWatcher(watcher);
     await expect(backend.saveWatcher({ ...watcher, enabled: true })).rejects.toThrow(
-      /tone.*required/,
+      '“tone” needs an answer.',
     );
     expect(await backend.listRuns()).toHaveLength(0);
   });

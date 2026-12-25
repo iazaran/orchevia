@@ -156,6 +156,7 @@ export function WorkflowInputFields({
                 value={value}
                 disabled={busy}
                 describedBy={described['aria-describedby']}
+                required={input.required}
                 refuse={refuse}
                 onChange={(next) => setInput(input.name, next)}
               />

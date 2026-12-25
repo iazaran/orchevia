@@ -131,6 +131,45 @@ it('shows repository validation before allowing an enabled watcher save', async 
   expect((await backend.listWatchers())[0]?.enabled).toBe(false);
 });
 
+it('goes to the empty address of a new watcher', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  useAppStore.setState({ schedules: [], watchers: [], notifications: [] });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  const [add] = screen.getAllByRole('button', { name: '+ New watcher' });
+  await user.click(add as HTMLElement);
+  await user.click(screen.getByRole('button', { name: /^A page changes/ }));
+  const save = screen.getByRole('button', { name: 'Save watcher' });
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Enter the address');
+  expect(screen.getByLabelText('Address of the page')).toHaveFocus();
+});
+
+it('asks for an answer with the name of something that every object has', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Letters');
+  workflow.id = 'wf';
+  workflow.inputs = [{ name: 'constructor', required: true, label: 'Who builds it' }];
+  useAppStore.setState({
+    workflows: [await backend.saveWorkflow(workflow)],
+    schedules: [],
+    watchers: [],
+    notifications: [],
+  });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  const [add] = screen.getAllByRole('button', { name: '+ New schedule' });
+  await user.click(add as HTMLElement);
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '“Who builds it” needs an answer.',
+  );
+});
+
 it('waits for Save before naming a missing schedule field', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();

@@ -312,10 +312,10 @@ describe('files that a test would have to open', () => {
         node.config.file.text = JSON.stringify([{ supplier: number }]);
       return node;
     };
-    const below = async (number: string): Promise<void> => {
+    const below = async (number: string, name = 'Below'): Promise<void> => {
       const inputs = [{ name: 'number', default: number }];
       const steps = chain([own('{{input.number}}')]);
-      await backend.saveWorkflow({ ...steps, inputs, id: 'below', name: 'Below' });
+      await backend.saveWorkflow({ ...steps, inputs, id: 'below', name });
     };
     await below('7');
     const steps = (more: WorkflowNode['config'] = {}): Workflow =>
@@ -331,6 +331,32 @@ describe('files that a test would have to open', () => {
     expect(await ids(steps({ onItemFailure: 'continue' }))).toEqual(['starts', 'keep']);
     await below('9');
     expect(await ids(steps())).toEqual(['starts', 'keep']);
+    // Its steps can write its name.
+    await below('7', 'Another name');
+    expect(await ids(steps())).toEqual(['starts', 'keep']);
+    await below('7');
+    expect(await ids(steps())).toEqual([]);
+  });
+
+  it('goes on after a step whose path cannot be used', async () => {
+    const own = keep('/work/first.csv');
+    if (own.config.file !== undefined)
+      own.config.file.text = JSON.stringify([{ supplier: 'Pine' }]);
+    const before = chain([own, tell('Done')], ['folder']);
+    await backend.keepExample(await ran(before, { folder: '/work/' }));
+    const now = structuredClone(before);
+    const file = now.nodes[1]?.config.file;
+    if (file === undefined) throw new Error('no file');
+    // A folder is no table, and only a run can tell that it is one.
+    file.path = '{{input.folder}}';
+    now.nodes.push(step('sorry', 'message', { message: 'No table', sendTo: 'inbox' }));
+    now.edges.push(
+      { id: 'else', source: 'keep', target: 'sorry', label: 'failure' },
+      { id: 'after', source: 'sorry', target: 'end' },
+    );
+    const found = only(await tried(now, READ));
+    expect(found.now?.actions.map(({ nodeId }) => nodeId)).toEqual(['sorry']);
+    expect(found.verdict).toBe('different');
   });
 
   it('lets a workflow that writes nowhere stand anywhere', async () => {
@@ -595,6 +621,16 @@ describe('a yes is about the AIs that the person saw', () => {
     }
     await backend.saveAgentProfile({ ...writer, name: 'Ada', defaultTimeoutSecs: 5 });
     expect(only(await tried(before)).verdict).toBe('same');
+  });
+
+  it('knows an answer of a started workflow by the AI that checks it', async () => {
+    const below = chain([think('Greet Noor', { secondOpinion: { by: ['second'] } })]);
+    await backend.saveWorkflow({ ...below, id: 'below', name: 'Below' });
+    const above = chain([step('starts', 'workflow', { workflowId: 'below' })]);
+    await backend.keepExample(await ran(above));
+    expect(only(await tried(above)).verdict).toBe('same');
+    await ai('second', 'of-somebody-else');
+    expect(only(await tried(above)).verdict).toBe('untested');
   });
 
   it('knows an answer by the AI that checked it then', async () => {

@@ -8,7 +8,6 @@ import {
   parseKeepAwake,
   type KeepAwake,
 } from '../lib/keep-awake';
-import { scheduleTitle } from '../lib/schedule-text';
 import {
   newScheduleId,
   oneTimeCompleted,
@@ -21,7 +20,7 @@ import {
 } from '../lib/scheduler';
 import { readLocal, writeLocal } from '../lib/storage';
 import { formatTime } from '../lib/time';
-import { zoneNote } from '../lib/time-zones';
+import { scheduleWhen } from '../lib/time-zones';
 import type { DesktopInfo } from '../lib/updates';
 import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
 import { tellsOnly } from '../lib/lookout';
@@ -916,7 +915,7 @@ function ScheduleCard({
   onDelete: () => void;
 }): React.JSX.Element {
   const current = useAppStore((state) => state.automationsCurrent);
-  const when = `${scheduleTitle(s.kind)}${shown(zoneNote(s.kind, s.timezone))}`;
+  const when = scheduleWhen(s);
   return (
     <div
       className="tool-card profile-card has-dismiss automation-card"

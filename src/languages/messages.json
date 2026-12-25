@@ -5640,6 +5640,7 @@
 "Memories": {"in":["src/components/RunMemoryView.tsx"],"as":["aria-label"]},
 "Memory": {"in":["src/components/CommandPalette.tsx","src/components/RememberRun.tsx","src/components/SettingsView.tsx","src/lib/page-help.ts"],"as":["label","title"]},
 "Memory (optional)": {"in":["src/components/NodeInspector.tsx","src/components/RunControls.tsx"],"as":["label"]},
+"Memory and limits (optional)": {"in":["src/components/RunControls.tsx"],"as":["summary"]},
 "Memory size against its budget": {"in":["src/components/RunMemoryView.tsx"],"as":["aria-label"]},
 "Memory: {0}": {"in":["src/components/RememberRun.tsx"],"as":["button"],"with":["memory.name"],"names":[0]},
 "Menus\n\nDecision: the prices stay as they are until summer.\n\n- Owner unknown: call the printer about the menus, day unknown\n\nI wrote meeting-summary.md and follow-up-email.md.": {"in":["crates/core/src/templates/business_samples.rs"],"as":["case"]},

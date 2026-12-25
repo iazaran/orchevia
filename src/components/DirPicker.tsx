@@ -273,6 +273,7 @@ export function DirPicker({
   pick = 'folder',
   fromPicked,
   disabled = false,
+  required = false,
 }: {
   id: string;
   label: string;
@@ -287,6 +288,7 @@ export function DirPicker({
   /** Rewrite a picked path before it is stored (e.g. relative to a folder). */
   fromPicked?: (path: string) => string;
   disabled?: boolean;
+  required?: boolean;
 }): React.JSX.Element {
   // Callers store the path trimmed; keep a typed space (`My Repo`) visible.
   const [shown, setDraft] = useDraftText(value, (text) => text.trim());
@@ -304,6 +306,7 @@ export function DirPicker({
           placeholder={placeholder ?? examplePath(example, system)}
           value={shown}
           disabled={disabled}
+          aria-required={required || undefined}
           onChange={(e) => {
             setDraft(e.target.value);
             onChange(e.target.value);

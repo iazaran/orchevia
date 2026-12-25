@@ -116,6 +116,7 @@ export function TextField({
   onBlur,
   placeholder,
   hint,
+  required = false,
 }: {
   id: string;
   label: string;
@@ -124,6 +125,8 @@ export function TextField({
   onBlur?: () => void;
   placeholder?: string;
   hint?: React.ReactNode;
+  /** Save goes there while it is empty. */
+  required?: boolean;
 }): React.JSX.Element {
   return (
     <div className="field">
@@ -135,6 +138,7 @@ export function TextField({
         className="input"
         value={value ?? ''}
         placeholder={placeholder}
+        aria-required={required || undefined}
         spellCheck={false}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
@@ -156,6 +160,7 @@ export function WebFields({
     <div className="automation-fields">
       <TextField
         id="watch-address"
+        required
         label={entry ? 'Address of the site or channel' : 'Address of the page'}
         value={form.address}
         placeholder={entry ? 'https://blog.example.com' : 'https://example.com/prices'}
@@ -250,6 +255,7 @@ export function MailFields({
       <div className="automation-fields">
         <TextField
           id="watch-mail-user"
+          required
           label="Your email address"
           value={box.user}
           placeholder="ana@gmail.com"
@@ -275,6 +281,7 @@ export function MailFields({
         {showHost && (
           <TextField
             id="watch-mail-host"
+            required
             label="Server for incoming mail"
             value={box.host}
             placeholder="imap.example.com"
@@ -456,6 +463,7 @@ export function PlaceFields({
         label={folder ? 'Folder to watch' : 'Folder of the repository'}
         example={folder ? 'folder' : 'repo'}
         value={form.repoDir}
+        required
         onChange={(repoDir) => set({ repoDir })}
       />
       {shared && <p className="field-hint">{SAME_FOLDER}</p>}
@@ -496,6 +504,7 @@ export function PlaceFields({
             id="watch-pr"
             className="input"
             type="number"
+            aria-required={form.kind === 'reviewRequested' ? undefined : true}
             placeholder={
               form.kind === 'reviewRequested' ? 'blank = all requested reviews' : '123'
             }
@@ -983,6 +992,7 @@ export function WatcherEditor({
         {workflow !== undefined && <ArrivalNotice form={form} workflow={workflow} />}
         <TextField
           id="watch-name"
+          required
           label="Name"
           value={form.name}
           onChange={(name) => set({ name })}
@@ -1065,11 +1075,7 @@ export function WatcherEditor({
           className="btn btn-primary"
           disabled={checkingScope || nested.waiting || saving}
           onClick={(e) =>
-            // Its own problems come first, and they are at the top.
-            validation.attempt(
-              save,
-              errors.length === 0 ? e.currentTarget.closest('.modal-card') : null,
-            )
+            validation.attempt(save, e.currentTarget.closest('.modal-card'))
           }
         >
           {saving ? 'Saving…' : 'Save watcher'}

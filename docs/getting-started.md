@@ -493,7 +493,8 @@ every setting. Your workflows do exactly the same in both, a setting that is in
 use is always named, and search finds every page. The choice is for this device.
 
 In **Simple**, look for **Show all** in a menu, **More** in Settings, **More
-settings** in a step and **Show the steps for developers** when you add one.
+settings** in a step, **Memory and limits** when you start a workflow and **Show the
+steps for developers** when you add one. A dry run is in **Advanced**.
 A computer on which nobody made a workflow or ran one begins with **Simple**. If you
 already work with Orchevia, you keep **Advanced** until you change it.
 

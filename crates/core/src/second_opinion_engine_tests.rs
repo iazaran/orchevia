@@ -926,6 +926,40 @@ async fn a_test_on_past_work_counts_every_question_and_asks_no_person() {
     assert_eq!((writer.asked().len(), second.asked().len()), (4, 3));
 }
 
+/// The AI that checks belongs to a workflow that a step starts.
+#[tokio::test]
+async fn an_answer_of_a_started_workflow_counts_while_its_checker_is_the_same() {
+    let bench = Bench::new();
+    let _writer = Ai::new(&bench.db, "writer", &[RIGHT]);
+    let _second = Ai::new(&bench.db, "second", &[&fine()]);
+    let mut below = answers(&bench.db, by(&["second"]), json!({}));
+    below.id = "below".into();
+    bench.db.upsert_workflow(&below).unwrap();
+    let inputs = json!({"mail": MAIL, "prices": PRICES});
+    let starts = json!({"workflowId": "below", "workflowInputs": inputs});
+    let above = flow("above", vec![step("starts", "workflow", starts)]);
+    assert_eq!(crate::workflow::validate_workflow(&above), []);
+    bench.db.upsert_workflow(&above).unwrap();
+    let run = bench.go(&above, "r1", &HashMap::new()).await;
+    assert_eq!(run, RunStatus::Succeeded);
+    bench.engine().keep_example("r1").unwrap();
+    let engine = bench.engine();
+    for (model, verdict) in [
+        (None, Verdict::Same),
+        (Some("of-somebody-else"), Verdict::Untested),
+    ] {
+        let mut profile = bench.db.get_agent_profile("second").unwrap().unwrap();
+        if profile.model.as_deref() != model {
+            profile.model = model.map(Into::into);
+            bench.db.upsert_agent_profile(&profile).unwrap();
+        }
+        let trial = engine.new_trial(None, &above, &[], Allowed::default(), None);
+        let trial = engine.run_trial(&trial.unwrap()).await.unwrap();
+        let case = &trial.cases[0];
+        assert_eq!(case.verdict, Some(verdict), "{case:#?}");
+    }
+}
+
 /// The writer needs a while, and the AI that checks is another one by then.
 #[tokio::test]
 async fn a_yes_for_a_test_ends_when_the_ai_that_checks_changes() {

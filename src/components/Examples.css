@@ -59,10 +59,8 @@
 }
 .example-name {
   display: block;
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .example-body {
   display: grid;
@@ -162,8 +160,6 @@
 .trial-case > summary .example-name {
   flex: 1 1 120px;
   min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
 }
 .trial-changes {
   display: grid;

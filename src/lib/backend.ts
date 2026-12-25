@@ -4590,7 +4590,7 @@ class MockBackend implements Backend {
             answer: '',
             about: { notDispatched: true },
           })
-        : this.trials.answer(workflow, run, node, results, why);
+        : this.testedAnswer(workflow, run, node, results, why);
       if (tested !== null) {
         const row = this.pushResult(runId, nodeId, tested.status, tested.answer);
         row.durationMs = 0;
@@ -10610,6 +10610,18 @@ class MockBackend implements Backend {
     } catch {
       // The step itself says what its address lacks.
       return null;
+    }
+  }
+
+  /** The answer in a test on past work. */
+  private testedAnswer(
+    ...step: Parameters<MockTrials['answer']>
+  ): ReturnType<MockTrials['answer']> {
+    try {
+      return this.trials.answer(...step);
+    } catch (error) {
+      // What a real run would stop at too (`rehearse::show`).
+      return { status: 'failed', answer: '', about: {}, error: errorMessage(error) };
     }
   }
 

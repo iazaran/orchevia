@@ -267,7 +267,10 @@ function formProblems(
     (input) =>
       input.required &&
       !Object.hasOwn(fromStart, input.name) &&
-      (given[input.name] ?? input.default ?? '').trim() === '',
+      // A name such as `constructor` is on every object.
+      (
+        (Object.hasOwn(given, input.name) ? given[input.name] : input.default) ?? ''
+      ).trim() === '',
   );
   if (missing !== undefined) return [`“${shownName(missing)}” needs an answer.`];
   try {

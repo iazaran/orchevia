@@ -1,5 +1,8 @@
 import { pairedBrowser } from './backend';
+import { shown } from './language';
+import { scheduleTitle } from './schedule-text';
 import { computerTimeZone, validTimezone } from './schedule-times';
+import type { Schedule } from './scheduler';
 
 /** Every zone name the browser knows, or only this computer's in an old one. */
 export function timeZoneNames(): string[] {
@@ -62,3 +65,10 @@ export function timeZoneFromText(text: string): string | undefined {
   const places = names.filter((zone) => zone.toLowerCase().endsWith(`/${name}`));
   return places.length === 1 ? places[0] : undefined;
 }
+
+/** "Every day at 9:00 AM (Asia/Tokyo)". */
+export const scheduleWhen = ({
+  kind,
+  timezone,
+}: Pick<Schedule, 'kind' | 'timezone'>): string =>
+  `${scheduleTitle(kind)}${shown(zoneNote(kind, timezone))}`;
