@@ -1997,8 +1997,8 @@
             "extendOnOutput": false,
             "mcpTool": "fetch",
             "mcpArgs": {
-              "max_length": "20000",
-              "url": "{{input.url}}"
+              "url": "{{input.url}}",
+              "max_length": "20000"
             }
           },
           "label": "Fetch the page"

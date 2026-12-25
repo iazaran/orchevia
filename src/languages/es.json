@@ -702,7 +702,7 @@
   "A task for {0}": "Una tarea para {0}",
   "A task needs an AI, and Orchevia found none here that is signed in. You can use the plan that you have for Claude or ChatGPT, a key, or a free model on your computer.": "Una tarea necesita una IA y Orchevia no ha encontrado aquí ninguna con sesión iniciada. Puedes usar el plan que tengas de Claude o ChatGPT, una clave o un modelo gratuito en tu ordenador.",
   "A task that nobody took": "Una tarea que nadie asumió",
-  "A task with several steps? Draft a workflow {0} and check it before it runs.": "¿Una tarea con varios pasos? Redacta un flujo {0} y revísalo antes de que se ejecute.",
+  "A task with several steps? Draft a workflow ({0}) and check it before it runs.": "¿Una tarea con varios pasos? Redacta un flujo ({0}) y revísalo antes de que se ejecute.",
   "A team can keep its workflows in {0} inside a project, for example in Git.": "Un equipo puede guardar sus flujos en {0} dentro de un proyecto, por ejemplo en Git.",
   "A template starts again and again, not at one moment.": "Una plantilla se inicia una y otra vez, no en un solo momento.",
   "A test compares the workflow with past work that you kept ({0}). Nothing is sent or changed, and it asks an AI only when you allow it.": "Una prueba compara el flujo con trabajo anterior que guardaste ({0}). No se envía ni se cambia nada, y solo pregunta a una IA si lo permites.",

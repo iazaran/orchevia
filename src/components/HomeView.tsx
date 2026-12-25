@@ -1259,12 +1259,12 @@ export function HomeView(): React.JSX.Element {
                     Browse templates
                   </button>
                   <span className="field-hint home-shortcut">
-                    A task with several steps? Draft a workflow{' '}
+                    A task with several steps? Draft a workflow (
                     <kbd>
                       {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
                       {shown('Enter')}
-                    </kbd>{' '}
-                    and check it before it runs.
+                    </kbd>
+                    ) and check it before it runs.
                   </span>
                 </div>
                 {goal.trim() !== '' && agent !== undefined && (

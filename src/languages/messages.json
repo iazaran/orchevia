@@ -702,7 +702,7 @@
 "A task for {0}": {"in":["src/components/AssistantTask.tsx"],"as":["h2","label"],"with":["kind.name"]},
 "A task needs an AI, and Orchevia found none here that is signed in. You can use the plan that you have for Claude or ChatGPT, a key, or a free model on your computer.": {"in":["src/components/FirstTask.tsx"],"as":["p"]},
 "A task that nobody took": {"in":["crates/core/src/templates/business_samples.rs"],"as":["case"]},
-"A task with several steps? Draft a workflow {0} and check it before it runs.": {"in":["src/components/HomeView.tsx"],"as":["span"],"with":["<kbd>"]},
+"A task with several steps? Draft a workflow ({0}) and check it before it runs.": {"in":["src/components/HomeView.tsx"],"as":["span"],"with":["<kbd>"]},
 "A team can keep its workflows in {0} inside a project, for example in Git.": {"in":["src/components/ProjectFiles.tsx"],"as":["p"],"with":["<code>.orchevia/workflows</code>"]},
 "A template starts again and again, not at one moment.": {"in":["src/lib/template-start.ts"],"as":["return"]},
 "A test compares the workflow with past work that you kept ({0}). Nothing is sent or changed, and it asks an AI only when you allow it.": {"in":["src/components/Preflight.tsx"],"as":["p"],"with":["examples"]},

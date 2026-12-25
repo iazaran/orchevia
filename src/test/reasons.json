@@ -136,6 +136,13 @@
       "is": false
     },
     {
+      "name": "a reason with another reason in it",
+      "text": "“prijs” is niet duidelijk: ‘munt’ ontbreekt.",
+      "condition": "== \"“prijs” is not clear: “munt” is missing.\"",
+      "language": "nl",
+      "is": true
+    },
+    {
       "name": "what is wrong with a value, in another language than the results",
       "text": "‘amount’ ontbreekt.",
       "condition": "== \"« amount » est manquant.\"",

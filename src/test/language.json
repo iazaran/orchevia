@@ -24,6 +24,8 @@
     "1 needs a look": "1 sollte geprüft werden",
     "{0} needs {1}": "{0} braucht {1}",
     "{0} of {1}": "{0} von {1}",
+    "“{0}” is missing.": "„{0}“ fehlt.",
+    "{0} is not clear: {1}.": "{0} ist nicht klar: {1}.",
     "{0} so far": "bisher {0}",
     "It is not over yet. This is known so far.": "Er ist noch nicht zu Ende. Das weiß man bisher.",
     "The step '{0}' stopped. Look at it.": "Der Schritt „{0}“ hielt an. Sehen Sie ihn an."
@@ -73,6 +75,8 @@
     ],
     ["Saved. This is part of the sum.", "Gespeichert. This is part of the sum."],
     ["the agent needs the agent.", "the agent braucht der Agent."],
+    ["“a” is not clear: “c” is missing.", "“a” ist nicht klar: „c“ fehlt."],
+    ["“a” is not clear: “12 or 13”.", "“a” ist nicht klar: “12 or 13”."],
     [
       "It is not over yet. This is known so far. 3 added.",
       "Er ist noch nicht zu Ende. Das weiß man bisher. 3 hinzugefügt."

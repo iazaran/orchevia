@@ -459,7 +459,12 @@ function filled(list: List, { is, parts }: Fit, depth: number): string {
       is.names.includes(at) ||
       (/[“‘„«"'`]\s?$/.test(fixed[at] ?? '') &&
         /^\s?[”’“»"'`]/.test(fixed[at + 1] ?? ''));
-    return given || depth >= DEEPEST ? part : (look(list, part, depth + 1) ?? part);
+    if (given || depth >= DEEPEST) return part;
+    const found = look(list, part, depth + 1);
+    if (found !== null || !fixed[at + 1]?.startsWith('.')) return found ?? part;
+    // `X is not clear: “Y” is missing.` has the full stop of both messages.
+    const whole = look(list, `${part}.`, depth + 1);
+    return whole?.endsWith('.') === true ? whole.slice(0, -1) : part;
   });
 }
 

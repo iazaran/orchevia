@@ -272,8 +272,15 @@ impl Words {
                     let after = pattern.parts.get(at + 1).map_or("", |one| one.trim_start());
                     let quoted = before.ends_with(OPENING) && after.starts_with(CLOSING);
                     let given = quoted || pattern.names.contains(&at);
+                    let look = |text: &str| self.look(text, depth + 1, false);
+                    // `X is not clear: “Y” is missing.` has the full stop of both messages.
+                    let with_stop = || {
+                        let stop = after.starts_with('.');
+                        let whole = stop.then(|| look(&format!("{part}."))).flatten()?;
+                        whole.strip_suffix('.').map(String::from)
+                    };
                     let known = (!given && depth < DEEPEST)
-                        .then(|| self.look(part, depth + 1, false))
+                        .then(|| look(part).or_else(with_stop))
                         .flatten();
                     out.push_str(known.as_deref().unwrap_or(part));
                 }

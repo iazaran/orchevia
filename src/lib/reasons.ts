@@ -71,8 +71,14 @@ function inEnglish(text: string, language: Language, depth = 0): string | null {
       .map((one, at) => {
         const number = english.numbers[at];
         if (number === undefined) return one;
-        const inner = found[numbers.indexOf(number)] ?? '';
-        return one + (inEnglish(inner, language, depth + 1) ?? inner);
+        const place = numbers.indexOf(number);
+        const inner = found[place] ?? '';
+        const known = inEnglish(inner, language, depth + 1);
+        if (known !== null || !fixed[place + 1]?.startsWith('.'))
+          return one + (known ?? inner);
+        // The full stop at the end is also the one of the reason in it.
+        const whole = inEnglish(`${inner}.`, language, depth + 1);
+        return one + (whole?.endsWith('.') === true ? whole.slice(0, -1) : inner);
       })
       .join('');
   }

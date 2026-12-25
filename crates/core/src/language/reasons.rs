@@ -84,7 +84,13 @@ fn in_english(text: &str, language: Language, depth: usize) -> Option<String> {
                 Piece::Number(at) => {
                     let place = numbers.iter().position(|number| *number == at)?;
                     let inner = found.get(place)?;
-                    let known = in_english(inner, language, depth + 1);
+                    // The full stop at the end is also the one of the reason in it.
+                    let with_stop = || {
+                        parts.get(place + 1).filter(|next| next.starts_with('.'))?;
+                        let whole = in_english(&format!("{inner}."), language, depth + 1)?;
+                        whole.strip_suffix('.').map(String::from)
+                    };
+                    let known = in_english(inner, language, depth + 1).or_else(with_stop);
                     english.push_str(known.as_deref().unwrap_or(inner));
                 }
             }
