@@ -302,6 +302,7 @@ pnpm tauri build --bundles deb,appimage
 bash scripts/verify-linux-app.sh target/release/bundle
 
 # Install, remove, update and go back on clean systems (needs Docker or Podman)
+# "latest" is the newest release before this version that has its files
 bash scripts/verify-linux-install.sh target/release/bundle latest
 
 # macOS signature and launch check
