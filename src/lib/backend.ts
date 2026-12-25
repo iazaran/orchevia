@@ -9964,7 +9964,7 @@ class MockBackend implements Backend {
       if (!isRecord(about) && !failed) return false;
       const kept = isRecord(about) ? about : {};
       const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
-      const here = this.mockFilePlace(workflow, run, node, vars);
+      const here = this.knownFilePlace(workflow, run, node, vars) ?? '';
       const places = [here, ...(typeof kept.place === 'string' ? [kept.place] : [])];
       // A list of workflows can fail after the first of them wrote there.
       const has = (id: string, status: string, told: Record<string, unknown>): boolean =>
@@ -10553,12 +10553,10 @@ class MockBackend implements Backend {
         .flatMap(({ nodes }) => nodes)
         .some(({ config }) => config.file !== undefined && writesFile(config.file));
     const work = node.type === 'file' ? node.config.file : undefined;
+    if (work === undefined || !writesFile(work)) return false;
     const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
-    return (
-      work !== undefined &&
-      writesFile(work) &&
-      this.mockFilePlace(workflow, run, node, vars) === places[0]
-    );
+    const there = this.knownFilePlace(workflow, run, node, vars);
+    return there === null || there === places[0];
   }
 
   /** The same for the workflows that a step started. A run that is gone took with it what
@@ -10567,21 +10565,23 @@ class MockBackend implements Backend {
     if (nested === undefined) return false;
     const progress = asProgress(nested);
     if (progress === null) return true;
-    const runOf = (id: string | undefined): StoredRun | undefined =>
-      this.runs.find((one) => one.id === id);
-    const isOf = (id: string | undefined, run: string): boolean =>
-      id !== undefined &&
-      (id === run || isOf(runOf(id)?.execution?.nested?.parentRunId, run));
+    const runs = new Map(this.runs.map((one) => [one.id, one]));
+    // The runs that wrote there, with those that started them.
+    const writers = new Set<string>();
+    for (const { kind, target, runId } of this.outside) {
+      if (kind !== 'file' || target !== place) continue;
+      let next: string | undefined = runId;
+      while (next !== undefined && !writers.has(next)) {
+        writers.add(next);
+        next = runs.get(next)?.execution?.nested?.parentRunId;
+      }
+    }
     // What was taken over from an earlier run was in the table before this one.
     return progress.results.some(
       ({ runId, reused }) =>
         runId !== undefined &&
         reused !== true &&
-        (runOf(runId) === undefined ||
-          this.outside.some(
-            (one) =>
-              one.kind === 'file' && one.target === place && isOf(one.runId, runId),
-          )),
+        (writers.has(runId) || !runs.has(runId)),
     );
   }
 
@@ -10609,6 +10609,17 @@ class MockBackend implements Backend {
       return addressActs(webRequestAddress(config.http, vars)) ? 'sends' : null;
     } catch {
       // The step itself says what its address lacks.
+      return null;
+    }
+  }
+
+  /** `mockFilePlace`, or null when a value of the run makes no path. */
+  private knownFilePlace(
+    ...step: Parameters<MockBackend['mockFilePlace']>
+  ): string | null {
+    try {
+      return this.mockFilePlace(...step);
+    } catch {
       return null;
     }
   }

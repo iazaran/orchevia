@@ -352,11 +352,11 @@ export function resolveRunInputs(
     }
     const value = Object.hasOwn(values, input.name) ? (values[input.name] ?? '') : '';
     if (input.required && !value.trim())
-      throw new Error(`Workflow input '${input.name}' is required.`);
+      throw new Error(`“${shownName(input)}” needs an answer.`);
     const count = inputPathKind(input) === 'files' ? inputFiles(value).length : 0;
     if (!dryRun && count > MAX_INPUT_FILES)
       throw new Error(
-        `Workflow input '${input.name}' names ${String(count)} files, and ${String(MAX_INPUT_FILES)} is the most. Use an input that asks for a folder instead.`,
+        `“${shownName(input)}” names ${String(count)} files, and ${String(MAX_INPUT_FILES)} is the most. Use an input that asks for a folder instead.`,
       );
     const problem = inputChoiceProblem(input, value);
     if (problem !== null) throw new Error(problem);
@@ -408,13 +408,17 @@ export function inputSettingsProblem(input: WorkflowInput): string | null {
   return null;
 }
 
+/** What people call an input: its label, or its name when it has none. */
+export const shownName = (input: Pick<WorkflowInput, 'name' | 'label'>): string =>
+  input.label?.trim() || input.name;
+
 /** A value outside an input's choices, as the message a run start shows. */
 export function inputChoiceProblem(input: WorkflowInput, value: string): string | null {
   const options = input.options ?? [];
   const trimmed = value.trim();
   if (options.length === 0 || trimmed === '') return null;
   if (options.some((o) => o.trim() === trimmed)) return null;
-  return `Workflow input '${input.name}' must be one of: ${options.map((o) => o.trim()).join(', ')}.`;
+  return `“${shownName(input)}” must be one of: ${options.map((o) => o.trim()).join(', ')}.`;
 }
 
 export interface NodeConfig {

@@ -1624,13 +1624,13 @@ it('mock rejects blank required project commands before creating a run', async (
   workflow.inputs = [{ name: 'testCommand', required: true }];
   await backend.saveWorkflow(workflow);
   await expect(backend.runWorkflow(workflow.id, { testCommand: '  ' })).rejects.toThrow(
-    /required/,
+    /needs an answer/,
   );
   expect(await backend.listRuns()).toEqual([]);
   workflow.inputs[0]!.default = 'printf REAL_TEST';
   await backend.saveWorkflow(workflow);
   await expect(backend.runWorkflow(workflow.id, { testCommand: '  ' })).rejects.toThrow(
-    /required/,
+    /needs an answer/,
   );
   expect(await backend.listRuns()).toEqual([]);
 });
@@ -1821,7 +1821,7 @@ it('refuses a required file input that is blank once cleaned', async () => {
   workflow.inputs = [{ name: 'doc', kind: 'file', required: true }];
   await backend.saveWorkflow(workflow);
   await expect(backend.runWorkflow(workflow.id, { doc: "''" })).rejects.toThrow(
-    "Workflow input 'doc' is required.",
+    '“doc” needs an answer.',
   );
 });
 

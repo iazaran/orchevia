@@ -33,7 +33,8 @@ function shownRun(text, newest) {
 export function moves(me) {
   const known = new Set();
   const run = async () => {
-    const [newest] = await me.ask('list_runs', { limit: 1 });
+    // A phone has its run in the address, and shows its number.
+    const [newest] = (await me.ask?.('list_runs', { limit: 1 })) ?? [];
     return shownRun(await me.text(), newest?.id);
   };
   const wait = async (what, seconds, check) =>

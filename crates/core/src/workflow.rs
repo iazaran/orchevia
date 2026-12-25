@@ -121,6 +121,14 @@ pub fn file_list(files: &[String]) -> String {
 }
 
 impl WorkflowInput {
+    /// What people call it: its label, or its name when it has none.
+    pub fn shown_name(&self) -> &str {
+        let label = self.label.as_deref().map(str::trim);
+        label
+            .filter(|label| !label.is_empty())
+            .unwrap_or(&self.name)
+    }
+
     /// `file`, `files` or `folder` when the input names paths on this computer.
     pub fn path_kind(&self) -> Option<&str> {
         self.kind
@@ -309,8 +317,8 @@ pub fn input_choice_problem(input: &WorkflowInput, value: &str) -> Option<String
         return None;
     }
     Some(format!(
-        "Workflow input '{}' must be one of: {}.",
-        input.name,
+        "“{}” must be one of: {}.",
+        input.shown_name(),
         input
             .options
             .iter()

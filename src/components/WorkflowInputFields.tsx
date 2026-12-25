@@ -69,10 +69,12 @@ export function WorkflowInputFields({
           (input.multiline === true ||
             expanded[input.name] === true ||
             value.length > 80);
-        const described: { 'aria-describedby'?: string } =
-          input.description !== undefined && input.description.trim() !== ''
+        const described: { 'aria-describedby'?: string; 'aria-required'?: true } = {
+          ...(input.description !== undefined && input.description.trim() !== ''
             ? { 'aria-describedby': hintId }
-            : {};
+            : {}),
+          ...(input.required === true && { 'aria-required': true }),
+        };
         return (
           <div className="field" key={input.name}>
             <div className="field-label-row">

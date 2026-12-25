@@ -540,7 +540,8 @@ body:has(.app-shell.sidebar-collapsed) {
   transform: translateY(1px);
 }
 
-.btn .icon {
+/* An icon keeps its size next to a long text. */
+.icon {
   flex: none;
 }
 
@@ -3728,6 +3729,13 @@ details[open] > .gen-summary::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .profile-facts dd {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 .profile-facts dd.profile-fact-risk {

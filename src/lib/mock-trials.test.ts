@@ -305,6 +305,34 @@ describe('files that a test would have to open', () => {
     expect(whys(await tried(before, READ)).map(([id]) => id)).toEqual(['starts', 'keep']);
   });
 
+  it('knows a started workflow with another usual answer as another one', async () => {
+    const own = (number: string): WorkflowNode => {
+      const node = keep('/work/first.csv');
+      if (node.config.file !== undefined)
+        node.config.file.text = JSON.stringify([{ supplier: number }]);
+      return node;
+    };
+    const below = async (number: string): Promise<void> => {
+      const inputs = [{ name: 'number', default: number }];
+      const steps = chain([own('{{input.number}}')]);
+      await backend.saveWorkflow({ ...steps, inputs, id: 'below', name: 'Below' });
+    };
+    await below('7');
+    const steps = (more: WorkflowNode['config'] = {}): Workflow =>
+      chain([
+        step('starts', 'workflow', { workflowId: 'below', ...more }),
+        own('8'),
+        tell('Done'),
+      ]);
+    await backend.keepExample(await ran(steps()));
+    const ids = async (now: Workflow): Promise<string[]> =>
+      whys(await tried(now, READ)).map(([id]) => id);
+    expect(await ids(steps())).toEqual([]);
+    expect(await ids(steps({ onItemFailure: 'continue' }))).toEqual(['starts', 'keep']);
+    await below('9');
+    expect(await ids(steps())).toEqual(['starts', 'keep']);
+  });
+
   it('lets a workflow that writes nowhere stand anywhere', async () => {
     const own = keep('/work/first.csv');
     if (own.config.file !== undefined)

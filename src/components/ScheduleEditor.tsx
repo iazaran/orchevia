@@ -17,6 +17,7 @@ import {
 import {
   fromLocalInputValue,
   newScheduleId,
+  automationTriggerInputs,
   resolveAutomationInputs,
   scheduleKindProblem,
   scheduleTrustError,
@@ -24,7 +25,7 @@ import {
   type Schedule,
   type ScheduleKind,
 } from '../lib/scheduler';
-import { pathInputProblem, type Workflow } from '../lib/workflow';
+import { pathInputProblem, shownName, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import {
   AutomationInputs,
@@ -145,6 +146,7 @@ export function ScheduleEditor({
             <input
               id="sched-name"
               className="input"
+              aria-required
               value={form.name}
               onChange={(e) => set({ name: e.target.value })}
             />
@@ -207,6 +209,7 @@ export function ScheduleEditor({
             <label className="check-row">
               <input
                 type="checkbox"
+                aria-required={form.enabled}
                 checked={form.trusted}
                 onChange={(e) => set({ trusted: e.target.checked })}
               />
@@ -231,7 +234,9 @@ export function ScheduleEditor({
         <button
           className="btn btn-primary"
           disabled={nested.waiting || saving}
-          onClick={() => validation.attempt(save)}
+          onClick={(e) =>
+            validation.attempt(save, e.currentTarget.closest('.modal-card'))
+          }
         >
           {saving ? 'Saving…' : 'Save schedule'}
         </button>
@@ -256,6 +261,15 @@ function formProblems(
   const path = pathInputProblem(workflow, withOverrides(form, workflow).inputs ?? {});
   if (path !== null) return [path];
   if (!form.enabled) return [];
+  const given = withOverrides(form, workflow).inputs ?? {};
+  const fromStart = automationTriggerInputs(workflow, form);
+  const missing = workflow.inputs?.find(
+    (input) =>
+      input.required &&
+      !Object.hasOwn(fromStart, input.name) &&
+      (given[input.name] ?? input.default ?? '').trim() === '',
+  );
+  if (missing !== undefined) return [`“${shownName(missing)}” needs an answer.`];
   try {
     resolveAutomationInputs(workflow, form);
   } catch (err) {

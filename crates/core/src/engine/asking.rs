@@ -213,7 +213,7 @@ pub fn preview(
             from_last |= old.is_some();
             old.or_else(|| filled(input.default.as_ref()))
         });
-        let label = input.label.as_deref().unwrap_or(&input.name);
+        let label = input.shown_name();
         values.insert(
             input.name.clone(),
             value.unwrap_or_else(|| format!("{NO_VALUE}“{label}”)")),

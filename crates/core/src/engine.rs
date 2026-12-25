@@ -1638,14 +1638,14 @@ impl Engine {
                     Some(problem)
                 } else if count > crate::workflow::MAX_INPUT_FILES {
                     Some(format!(
-                        "Workflow input '{}' names {count} files, and {} is the most. Use an input that asks for a folder instead.",
-                        input.name,
+                        "“{}” names {count} files, and {} is the most. Use an input that asks for a folder instead.",
+                        input.shown_name(),
                         crate::workflow::MAX_INPUT_FILES
                     ))
                 } else {
                     paths
                         .iter()
-                        .find_map(|path| input_path_problem(&input.name, kind, path))
+                        .find_map(|path| input_path_problem(input.shown_name(), kind, path))
                 };
                 if let Some(message) = problem {
                     issues.push(crate::workflow::ValidationIssue {
@@ -1665,7 +1665,7 @@ impl Engine {
             {
                 issues.push(crate::workflow::ValidationIssue {
                     code: "input-required".to_string(),
-                    message: format!("Workflow input '{}' is required.", input.name),
+                    message: format!("“{}” needs an answer.", input.shown_name()),
                     severity: ValidationSeverity::Error,
                     node_id: None,
                     edge_id: None,
@@ -6128,25 +6128,25 @@ fn input_path_problem(name: &str, kind: &str, value: &str) -> Option<String> {
     if !path.is_absolute() {
         // `C:notes.txt` and `\work` depend on where Orchevia itself is.
         return (!crate::paths::is_relative(path)).then(|| {
-            format!("Workflow input '{name}' needs a full path on Windows. Start it with the drive, such as C:\\work\\notes.txt: {value}")
+            format!("“{name}” needs a full path on Windows. Start it with the drive, such as C:\\work\\notes.txt: {value}")
         });
     }
     let folder = kind == "folder";
     if !path.exists() {
         let kind = if folder { "folder" } else { "file" };
         return Some(format!(
-            "Workflow input '{name}' names a {kind} that is not there: {value}"
+            "“{name}” names a {kind} that is not there: {value}"
         ));
     }
     if folder && !path.is_dir() {
         return Some(format!(
-            "Workflow input '{name}' asks for a folder, but {value} is a file."
+            "“{name}” asks for a folder, but {value} is a file."
         ));
     }
     if !folder && !path.is_file() {
         let asked = if kind == "files" { "files" } else { "a file" };
         return Some(format!(
-            "Workflow input '{name}' asks for {asked}, but {value} is a folder."
+            "“{name}” asks for {asked}, but {value} is a folder."
         ));
     }
     None
@@ -10998,7 +10998,7 @@ mod tests {
         let err = engine.start_run(&wf, "tone-bad", &inputs).unwrap_err();
         assert!(
             err.to_string()
-                .contains("Workflow input 'tone' must be one of: Friendly, Formal."),
+                .contains("“tone” must be one of: Friendly, Formal."),
             "{err}"
         );
         inputs.insert("tone".into(), " Formal ".into());
@@ -11043,20 +11043,12 @@ mod tests {
         let err = start("path-missing", &missing.to_string_lossy(), &folder).unwrap_err();
         let missing = crate::paths::with_slashes(&missing);
         assert!(
-            err.contains(&format!(
-                "Workflow input 'doc' names a file that is not there: {missing}"
-            )),
+            err.contains(&format!("“doc” names a file that is not there: {missing}")),
             "{err}"
         );
         let err = start("path-swapped", &folder, &doc.to_string_lossy()).unwrap_err();
-        assert!(
-            err.contains("Workflow input 'doc' asks for a file, but"),
-            "{err}"
-        );
-        assert!(
-            err.contains("Workflow input 'out' asks for a folder, but"),
-            "{err}"
-        );
+        assert!(err.contains("“doc” asks for a file, but"), "{err}");
+        assert!(err.contains("“out” asks for a folder, but"), "{err}");
         // A pasted file manager URI or quoted path is stored as the plain path.
         let written = crate::paths::with_slashes(&doc).replace(' ', "%20");
         let uri = format!("file:///{}", written.trim_start_matches('/'));

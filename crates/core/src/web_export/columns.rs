@@ -562,17 +562,21 @@ fn words_of(heading: &str) -> Vec<(&str, &str)> {
 /// some accounts end in 2026.
 fn is_told(words: &[(&str, &str)], at: usize) -> bool {
     let near = |c: char| c.is_whitespace() || ".:°'\"“”„«»*•…-–—".contains(c);
-    let Some(before) = at.checked_sub(1) else {
-        return false;
-    };
-    let (gap, (_, last)) = (words[at].0, words[before]);
+    let gap = words[at].0;
     let is_hidden = |word: &str| word.chars().all(|c| c.eq_ignore_ascii_case(&'x'));
     // The digits that a website hides, whatever it says before them:
-    // `Account ···· 1234`, `Giro Family **** 1234`.
+    // `Account ···· 1234`, `Giro Family **** 1234`, `•••• 1234`.
     let hides = ["··", "••", "**", "∙∙", "●●"]
         .iter()
         .any(|dots| gap.contains(dots));
-    if hides || (is_hidden(last) && last.len() > 2) {
+    if hides {
+        return true;
+    }
+    let Some(before) = at.checked_sub(1) else {
+        return false;
+    };
+    let last = words[before].1;
+    if is_hidden(last) && last.len() > 2 {
         return true;
     }
     if !gap.chars().all(near) {
@@ -1191,6 +1195,8 @@ mod tests {
             ("Account •••• 1234", "Account •••• 5678"),
             // Whatever stands before the hidden digits.
             ("Account Personal •••• 1234", "Account Personal •••• 5678"),
+            ("•••• 1234 Transactions", "•••• 5678 Transactions"),
+            ("xxxx 1234 Transactions", "xxxx 5678 Transactions"),
             ("Family Giro **** 1234", "Family Giro **** 5678"),
             ("Family Giro xxxx 1234", "Family Giro xxxx 5678"),
             (

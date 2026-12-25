@@ -2992,6 +2992,14 @@ impl SqliteDb {
 
     /// Whether there is such a run, or why it must stay. Asked before its
     /// worktrees are removed: a run that stays keeps them.
+    /// The run that started this one.
+    pub(crate) fn run_above(&self, id: &str) -> Option<String> {
+        let conn = self.connection().ok()?;
+        let above = "SELECT parent_run_id FROM runs WHERE id = ?1";
+        let above = conn.query_row(above, params![id], |row| row.get(0));
+        above.optional().ok().flatten().flatten()
+    }
+
     pub fn may_delete_run(&self, id: &str) -> DbResult<bool> {
         Self::may_delete_run_in(&*self.connection()?, id)
     }

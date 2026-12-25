@@ -156,7 +156,6 @@ const MANNERS = new Set([
   'maxSubagents',
   'maxToolCalls',
   'maxVisits',
-  'onItemFailure',
   'onlyReads',
   'publishes',
   'retry',
@@ -473,7 +472,14 @@ export class MockTrials {
         ...(language === undefined ? [] : [{ language }]),
         ...(below.length > 0
           ? [
-              below.map(({ id, nodes, edges }) => [id, nodes, edges]),
+              below.map((one) => [
+                one.id,
+                one.nodes,
+                one.edges,
+                one.inputs,
+                one.defaults,
+                one.limits,
+              ]),
               [...ais].sort().map((id) => this.markNow(id) ?? null),
             ]
           : []),

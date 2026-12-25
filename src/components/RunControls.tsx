@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { decimals, shown, t } from '../lib/language';
 import { Modal } from './Modal';
 import { MoreSettings } from './MoreSettings';
@@ -32,11 +32,15 @@ import {
   type ValidationIssue,
   type Workflow,
   type WorkflowLimits,
+  shownName,
 } from '../lib/workflow';
+import { leftOut } from '../lib/older-computer';
+import { CHANGED_MEANWHILE } from '../lib/save-step';
 import { Icon, type IconName } from './Icon';
 import { useAppStore } from '../store';
 import { JsonEditor } from './JsonEditor';
 import { WorkflowInputFields } from './WorkflowInputFields';
+import { FormError, goToMissing } from './FormValidation';
 import { StartCheck } from './Preflight';
 import { TouchDetails } from './TouchLabel';
 import { memoryNameKey, resolveRunMemoryName, type Memory } from '../lib/run-memory';
@@ -222,18 +226,27 @@ export function StartRunDialog({
   const [busy, setBusy] = useState(false);
   const saved = resolveLimits(workflow.limits, {});
   const setInput = (name: string, value: string): void => {
+    setError(null);
     setInputs((current) => {
       const next = { ...current, [name]: value };
       onInputsChange?.(next);
       return next;
     });
   };
+  const footer = useRef<HTMLDivElement>(null);
+  // An older computer can drop a setting while this window is open.
+  const [seen, setSeen] = useState(workflow);
   const submit = (): void => {
     if (busy) return;
     setBusy(true);
     setError(null);
     setSetupIssues([]);
+    let isMissing = false;
     void (async () => {
+      if (leftOut(seen, workflow)) {
+        setSeen(workflow);
+        throw new Error(CHANGED_MEANWHILE);
+      }
       // Pressing Start is when unfinished steps are named, each with a way to it.
       const blocking = limited
         ? []
@@ -247,8 +260,8 @@ export function StartRunDialog({
       // Paths are sent as paths: no quotes, no file:// (the run does the same).
       const values = cleanPathInputs(workflow, inputs);
       for (const input of workflow.inputs ?? []) {
-        if (input.required && !values[input.name]?.trim())
-          throw new Error(`Input '${input.name}' is required.`);
+        isMissing = input.required === true && !values[input.name]?.trim();
+        if (isMissing) throw new Error(`“${shownName(input)}” needs an answer.`);
         const choice = inputChoiceProblem(input, values[input.name] ?? '');
         if (choice !== null) throw new Error(choice);
       }
@@ -281,7 +294,12 @@ export function StartRunDialog({
       onClose();
     })()
       .catch((e: unknown) => setError(errorMessage(e)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        setBusy(false);
+        // The fields can be used again after the next drawing.
+        if (isMissing)
+          setTimeout(() => goToMissing(footer.current?.closest('.modal-card')));
+      });
   };
   const limitHint = (label: string, value: number | undefined): string =>
     value === undefined
@@ -551,11 +569,6 @@ export function StartRunDialog({
         />
       )}
       {!dryRun && !rehearsing && <TouchDetails workflow={workflow} />}
-      {error && (
-        <Notice inline variant="error" onDismiss={() => setError(null)}>
-          {error}
-        </Notice>
-      )}
     </div>
   );
   return (
@@ -571,7 +584,8 @@ export function StartRunDialog({
         <span title={workflowName}>{title}</span>
       </h2>
       {fields}
-      <div className="modal-footer">
+      <div className="modal-footer" ref={footer}>
+        <FormError error={error} />
         <button className="btn" onClick={onClose} disabled={busy}>
           Cancel
         </button>

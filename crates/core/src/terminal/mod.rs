@@ -747,6 +747,18 @@ fn prepare_inputs(
             .flatten();
         inputs.insert(name.clone(), nearby.unwrap_or_else(|| value.clone()));
     }
+    // The window shows the field. Here people need its name.
+    let missing = workflow.inputs.iter().find(|input| {
+        let value = inputs.get(&input.name).map_or("", String::as_str);
+        input.required && value.trim().is_empty()
+    });
+    if let Some(input) = missing {
+        return Err(format!(
+            "“{}” needs an answer. Add it like this: --input {}=…",
+            input.shown_name(),
+            input.name
+        ));
+    }
     Ok(inputs)
 }
 

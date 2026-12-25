@@ -34,7 +34,6 @@ const MANNERS: &[&str] = &[
     "maxSubagents",
     "maxToolCalls",
     "maxVisits",
-    "onItemFailure",
     "onlyReads",
     "publishes",
     "retry",
@@ -256,16 +255,26 @@ fn parts_of(
             .first_run(&task.run_id)
             .and_then(|first| db.nested_definitions(&first));
         // With those below it: a change anywhere can change what comes out.
-        let below: std::collections::BTreeMap<String, (Vec<Node>, Vec<crate::workflow::Edge>)> =
-            (kept.unwrap_or_default().into_iter())
-                .map(|(id, one)| (id, (one.nodes, one.edges)))
-                .collect();
-        let steps = below.values().flat_map(|(steps, _)| steps);
+        let below: std::collections::BTreeMap<_, _> =
+            (kept.unwrap_or_default().into_iter()).collect();
+        let steps = below.values().flat_map(|one| &one.nodes);
         let ais: std::collections::BTreeSet<&str> = steps
             .filter(|step| step.kind == NodeKind::Agent)
             .filter_map(|step| step.config.agent_profile_id.as_deref())
             .collect();
         let ais: Vec<_> = ais.into_iter().map(|id| who.ai(db, id, |_| None)).collect();
+        let below: Vec<_> = (below.iter())
+            .map(|(id, one)| {
+                serde_json::json!([
+                    id,
+                    one.nodes,
+                    one.edges,
+                    one.inputs,
+                    one.defaults,
+                    one.limits
+                ])
+            })
+            .collect();
         parts["below"] = serde_json::json!([id, below, ais]);
     }
     parts

@@ -240,6 +240,7 @@ const TO_A_PROGRAM = {
     'DATE_WORDS',
     'NAMING',
     'ENDING',
+    'LAST',
     'JOINING',
     'COUNTED',
   ],

@@ -787,6 +787,57 @@ async fn a_workflow_that_a_step_starts_can_write_in_the_table_too() {
     assert_eq!((whys[0].0, whys[1]), ("starts", ("keep", SHARED)));
 }
 
+/// Its steps are the same. What it starts with, and what a failure does, are not.
+#[tokio::test]
+async fn a_started_workflow_with_another_usual_answer_is_another_one() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = crate::paths::real(dir.path()).unwrap().join("kept.csv");
+    let table = crate::paths::with_slashes(&file);
+    let mut writes = untouched(&table);
+    writes["config"]["file"]["text"] =
+        json!(r#"[{"supplier": "Pine", "number": "{{input.number}}"}]"#);
+    let below = |number: &str| {
+        let mut below = flow("below", vec![writes.clone()]);
+        below.inputs = vec![WorkflowInput {
+            name: "number".into(),
+            default: Some(number.into()),
+            ..WorkflowInput::default()
+        }];
+        bench.db.upsert_workflow(&below).unwrap();
+    };
+    below("7");
+    let mut keep = untouched(&table);
+    keep["config"]["file"]["text"] = json!(r#"[{"supplier": "Pine", "number": "8"}]"#);
+    let steps = |more: Value| {
+        let mut starts = json!({"workflowId": "below"});
+        starts
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let starts = step("starts", "workflow", starts);
+        saved(&bench, vec![starts, keep.clone(), tell("Done")], &[])
+    };
+    let before = steps(json!({}));
+    let run = bench.go(&before, "real", &HashMap::new()).await;
+    assert_eq!(run, RunStatus::Succeeded);
+    bench.engine().keep_example("real").unwrap();
+    let ids = |trial: &Trial| {
+        let whys = whys(&trial.cases[0]);
+        whys.iter()
+            .map(|(id, _)| (*id).to_string())
+            .collect::<Vec<_>>()
+    };
+    let trial = tried(&bench, &before, &before, READ).await;
+    assert_eq!(ids(&trial), Vec::<String>::new(), "{trial:#?}");
+    let now = steps(json!({"onItemFailure": "continue"}));
+    let trial = tried(&bench, &before, &now, READ).await;
+    assert_eq!(ids(&trial), ["starts", "keep"], "{trial:#?}");
+    below("9");
+    let trial = tried(&bench, &before, &before, READ).await;
+    assert_eq!(ids(&trial), ["starts", "keep"], "{trial:#?}");
+}
+
 #[tokio::test]
 async fn a_workflow_that_writes_nowhere_can_stand_anywhere() {
     let bench = Bench::new();

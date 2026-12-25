@@ -14,10 +14,14 @@ import {
   type PlanWhen,
 } from '../lib/plan';
 import { stepName } from '../lib/run-report';
+import { scheduleTitle } from '../lib/schedule-text';
 import { statusWords } from '../lib/run-status';
 import { stepDetail } from '../lib/step-detail';
+import { shown } from '../lib/language';
+import { KINDS } from '../lib/watch-kinds';
 import { useNow } from '../lib/use-now';
 import {
+  shownName,
   stepMeta,
   type ValidationIssue,
   type Workflow,
@@ -347,12 +351,16 @@ export function PlanView({
   }
 
   const start = plan.start === null ? undefined : nodes.get(plan.start);
-  const inputs = (workflow.inputs ?? []).map(
-    (input) => input.label?.trim() || input.name,
-  );
-  const alone = [...schedules, ...watchers].filter(
-    (one) => one.workflowId === workflow.id && one.enabled,
-  );
+  const inputs = (workflow.inputs ?? []).map(shownName);
+  // Its own name, or when it starts if that is only the name of the workflow again.
+  const alone = [...schedules, ...watchers]
+    .filter((one) => one.workflowId === workflow.id && one.enabled)
+    .map((one) => {
+      if (one.name.trim() !== workflow.name.trim()) return one.name;
+      return typeof one.kind === 'string'
+        ? shown(KINDS[one.kind].start)
+        : scheduleTitle(one.kind);
+    });
   const isEmpty = plan.numbers.size === 0 && plan.loose.length === 0;
   return (
     <div className="plan-view" ref={list} role="group" aria-label="Workflow steps">
@@ -371,7 +379,7 @@ export function PlanView({
               <strong>
                 {alone.length === 0
                   ? 'Starts when you press Run'
-                  : `Starts by itself: ${alone.map(({ name }) => name).join(', ')}`}
+                  : `Starts by itself: ${alone.join(', ')}`}
               </strong>
               {inputs.length > 0 && (
                 <span className="plan-detail">It asks for: {inputs.join(', ')}</span>

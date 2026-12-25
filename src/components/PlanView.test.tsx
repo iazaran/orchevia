@@ -104,10 +104,19 @@ it('says what starts it by itself', () => {
       { name: 'Every morning', workflowId: 'letters', enabled: true },
       { name: 'Off', workflowId: 'letters', enabled: false },
       { name: 'Another', workflowId: 'x', enabled: true },
+      // Its name says nothing new, so it says when.
+      {
+        name: 'Letters',
+        workflowId: 'letters',
+        enabled: true,
+        kind: { kind: 'interval', everySecs: 900 },
+      },
     ] as never,
   });
   show();
-  expect(screen.getByText('Starts by itself: Every morning')).toBeInTheDocument();
+  expect(
+    screen.getByText('Starts by itself: Every morning, Every 15 minutes'),
+  ).toBeInTheDocument();
 });
 
 it('adds a step between two lines and behind both answers', async () => {

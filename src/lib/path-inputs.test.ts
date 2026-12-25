@@ -85,7 +85,7 @@ ${one}`,
       200,
     );
     expect(() => resolveRunInputs(inputs, values(201))).toThrow(
-      "Workflow input 'letters' names 201 files, and 200 is the most.",
+      '“letters” names 201 files, and 200 is the most.',
     );
     // A dry run reads nothing.
     expect(resolveRunInputs(inputs, values(201), true)).toBeDefined();

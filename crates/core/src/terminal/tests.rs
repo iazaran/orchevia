@@ -424,17 +424,19 @@ async fn the_open_app_does_the_run_and_the_command_watches() {
     home.save(
         "quick",
         "Quick",
-        json!([{"name":"who","required":true}]),
+        json!([{"name":"who","label":"Who is it for?","required":true}]),
         &[("s", shell("echo hi {{input.who}}"))],
     );
     let done = home.call(&["run", "quick", "--input", "who=you"]).await;
     assert_eq!((done.code, done.out.as_str()), (SUCCEEDED, "hi you\n"));
     assert!(app.list_runs(1).unwrap()[0].id.starts_with("run-app-"));
 
-    // The app refuses with the same words as in its window.
     let refused = home.call(&["run", "quick"]).await;
     assert_eq!(refused.code, NOT_STARTED);
-    assert_eq!(refused.err, "Workflow input 'who' is required.\n");
+    assert_eq!(
+        refused.err,
+        "“Who is it for?” needs an answer. Add it like this: --input who=…\n"
+    );
 
     let started = home
         .call(&["run", "quick", "--no-wait", "--input", "who=x"])

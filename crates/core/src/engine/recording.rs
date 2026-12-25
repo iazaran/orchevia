@@ -95,8 +95,9 @@ impl Since {
         // The step saw rows that a test does not write.
         let example = db.example(&trial.example_id).ok().flatten();
         let mut answers = example.iter().flat_map(|example| &example.answers);
+        let writers = Writers::of(db, &lines);
         if is_written_before(db, task, place)
-            || answers.any(|one| is_written_inside(db, &lines, &one.result.structured["nested"]))
+            || answers.any(|one| writers.are_in(&one.result.structured["nested"]))
         {
             return Err(TABLE_SHARED);
         }
@@ -157,8 +158,8 @@ struct Shared<'a> {
     here: &'a str,
     /// What the run of then called it, maybe on another computer.
     then: &'a str,
-    /// What went into it since the run of then.
-    lines: &'a [Action],
+    /// Of what went into it since the run of then.
+    writers: Writers<'a>,
 }
 
 impl<'a> Shared<'a> {
@@ -175,14 +176,14 @@ impl<'a> Shared<'a> {
             task,
             here,
             then,
-            lines,
+            writers: Writers::of(db, lines),
         })
     }
 
     /// Whether the step with this result put rows into it, or can have done so.
     fn has(&self, id: &str, about: &serde_json::Value) -> bool {
         if about["nested"].is_object() {
-            return is_written_inside(self.db, self.lines, &about["nested"]);
+            return self.writers.are_in(&about["nested"]);
         }
         let kept = noted(about);
         let of_kept = |name: &str| {
@@ -292,28 +293,48 @@ pub(super) fn is_after_others(
     (!same).then_some(TABLE_SHARED)
 }
 
-/// The same for the workflows that a step started. A run that is gone took with
-/// it what it did, so it can have written there too.
-fn is_written_inside(db: &SqliteDb, lines: &[Action], nested: &serde_json::Value) -> bool {
-    if nested.is_null() {
-        return false;
+/// The runs that wrote these lines, with those that started them.
+struct Writers<'a> {
+    db: &'a SqliteDb,
+    lines: &'a [Action],
+    /// Only looked up when a step started other workflows.
+    runs: std::cell::OnceCell<HashSet<String>>,
+}
+
+impl<'a> Writers<'a> {
+    fn of(db: &'a SqliteDb, lines: &'a [Action]) -> Self {
+        let runs = std::cell::OnceCell::new();
+        Self { db, lines, runs }
     }
-    let Ok(progress) = serde_json::from_value::<crate::nested::Progress>(nested.clone()) else {
-        return true;
-    };
-    let above = |id: &str| {
-        let found = db.get_run(id).ok().flatten();
-        found.and_then(|run| run.execution.nested.map(|origin| origin.parent_run_id))
-    };
-    let is_of = |id: &str, run: &str| {
-        id == run || std::iter::successors(above(id), |id| above(id)).any(|id| id == run)
-    };
-    // What was taken over from an earlier run was in the table before this one.
-    let own = progress.results.iter().filter(|one| !one.reused);
-    (own.filter_map(|one| one.run_id.as_deref())).any(|run| {
-        let is_there = matches!(db.get_run(run), Ok(Some(_)));
-        !is_there || lines.iter().any(|line| is_of(&line.run_id, run))
-    })
+
+    fn runs(&self) -> &HashSet<String> {
+        self.runs.get_or_init(|| {
+            let mut runs = HashSet::new();
+            for line in self.lines {
+                let mut next = Some(line.run_id.clone());
+                while let Some(run) = next.filter(|run| !runs.contains(run)) {
+                    next = self.db.run_above(&run);
+                    runs.insert(run);
+                }
+            }
+            runs
+        })
+    }
+
+    /// Whether they are among the workflows that a step started. A run that is gone took
+    /// with it what it did, so it can have written there too.
+    fn are_in(&self, nested: &serde_json::Value) -> bool {
+        if nested.is_null() {
+            return false;
+        }
+        let Ok(progress) = serde_json::from_value::<crate::nested::Progress>(nested.clone()) else {
+            return true;
+        };
+        // What was taken over from an earlier run was in the table before this one.
+        let own = progress.results.iter().filter(|one| !one.reused);
+        (own.filter_map(|one| one.run_id.as_deref()))
+            .any(|run| self.runs().contains(run) || !matches!(self.db.get_run(run), Ok(Some(_))))
+    }
 }
 
 /// Why a test on past work cannot tell what the table held then, if it cannot.

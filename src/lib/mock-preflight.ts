@@ -42,6 +42,7 @@ import {
   type ValidationIssue,
   type Workflow,
   type WorkflowNode,
+  shownName,
 } from './workflow';
 
 export interface PreflightHost {
@@ -533,7 +534,7 @@ function startProblems(
   const given = automation?.inputs ?? (by.kind === 'person' ? by.inputs : {});
   for (const input of workflow.inputs ?? []) {
     if (Object.hasOwn(later, input.name)) continue;
-    const label = input.label?.trim() || input.name;
+    const label = shownName(input);
     const own = Object.hasOwn(given, input.name)
       ? { [input.name]: given[input.name] ?? '' }
       : {};
@@ -562,10 +563,7 @@ function startProblems(
         code: 'input-invalid',
         kind: 'input',
         severity: 'stops',
-        problem: errorMessage(error).replace(
-          `Workflow input '${input.name}'`,
-          `“${label}”`,
-        ),
+        problem: errorMessage(error),
         fix:
           by.kind === 'person'
             ? `Give “${label}” another value in the start form.`

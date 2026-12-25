@@ -122,7 +122,9 @@ function use(does, name, value, near) {
   found.focus();
   found.select();
   document.execCommand(value === '' ? 'delete' : 'insertText', false, value);
-  if (found.value !== value)
+  // The simple view shows `[Input: The mail]` for `{{input.theMail}}`.
+  const bare = (text) => text.replace(/\{\{[^}]*\}\}|\[[^\]]*\]/g, '[]');
+  if (found.value !== value && bare(found.value) !== bare(value))
     return { problem: `“${name}” took “${found.value.slice(0, 80)}”` };
   return { done: true };
 }

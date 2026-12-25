@@ -78,6 +78,30 @@ it('rejects malformed fixture JSON before submission', async () => {
   expect(start).not.toHaveBeenCalled();
 });
 
+it('asks again when an older computer drops a setting while the window is open', async () => {
+  const { defaults: _none, ...workflow } = createEmptyWorkflow('Letters');
+  const start = vi.fn().mockResolvedValue(undefined);
+  const dialog = (language?: string): React.JSX.Element => (
+    <StartRunDialog
+      workflow={
+        language === undefined ? workflow : { ...workflow, defaults: { language } }
+      }
+      onStart={start}
+      onClose={() => undefined}
+    />
+  );
+  const { rerender } = render(dialog('nl'));
+  rerender(dialog());
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  expect(
+    await screen.findByText(/^The workflow changed in the meantime\./),
+  ).toBeVisible();
+  expect(start).not.toHaveBeenCalled();
+  // They saw it now.
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+});
+
 it('requires declared inputs and reports the saved attempt budget as the default', async () => {
   const workflow = createEmptyWorkflow('Live limits');
   workflow.inputs = [{ name: 'ticket', required: true }];
@@ -94,12 +118,15 @@ it('requires declared inputs and reports the saved attempt budget as the default
   // Required input blocks the start.
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() =>
-    expect(screen.getByText("Input 'ticket' is required.")).toBeInTheDocument(),
+    expect(screen.getByText('“ticket” needs an answer.')).toBeInTheDocument(),
   );
   expect(start).not.toHaveBeenCalled();
+  // It goes to the empty field, and the message leaves with the first letter.
+  await waitFor(() => expect(screen.getByLabelText('ticket (required)')).toHaveFocus());
   fireEvent.change(screen.getByLabelText('ticket (required)'), {
     target: { value: 'DEV-1' },
   });
+  expect(screen.queryByText('“ticket” needs an answer.')).toBeNull();
   // The saved budget is visible as the inherited placeholder.
   expect(screen.getByLabelText('AI attempts, at most')).toHaveAttribute(
     'placeholder',
@@ -669,7 +696,7 @@ it('names the choices when a remembered value is no longer one of them', async (
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   expect(
-    await screen.findByText("Workflow input 'size' must be one of: Small, Large."),
+    await screen.findByText('“size” must be one of: Small, Large.'),
   ).toBeInTheDocument();
   expect(start).not.toHaveBeenCalled();
 });
@@ -805,7 +832,7 @@ it.each([
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
     expect(
-      await screen.findByText("Input '" + field + "' is required."),
+      await screen.findByText('“' + field + '” needs an answer.'),
     ).toBeInTheDocument();
     expect(submit).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(field + ' (required)'), { target: { value } });

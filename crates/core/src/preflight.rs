@@ -512,10 +512,7 @@ impl<'a> Look<'a> {
         issue: &ValidationIssue,
         place: Place,
     ) {
-        let label = input.label.as_deref().map(str::trim);
-        let label = label
-            .filter(|label| !label.is_empty())
-            .unwrap_or(&input.name);
+        let label = input.shown_name();
         let itself = self.by.itself();
         let (code, problem) = match issue.code.as_str() {
             // The form marks its empty fields itself.
@@ -531,11 +528,7 @@ impl<'a> Look<'a> {
                     "input-path-missing" => "input-path-missing",
                     _ => "input-invalid",
                 },
-                (issue.message).replacen(
-                    &format!("Workflow input '{}'", input.name),
-                    &format!("“{label}”"),
-                    1,
-                ),
+                issue.message.clone(),
             ),
         };
         let fix = if itself {

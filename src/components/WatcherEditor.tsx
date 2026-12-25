@@ -1064,7 +1064,13 @@ export function WatcherEditor({
         <button
           className="btn btn-primary"
           disabled={checkingScope || nested.waiting || saving}
-          onClick={() => validation.attempt(save)}
+          onClick={(e) =>
+            // Its own problems come first, and they are at the top.
+            validation.attempt(
+              save,
+              errors.length === 0 ? e.currentTarget.closest('.modal-card') : null,
+            )
+          }
         >
           {saving ? 'Saving…' : 'Save watcher'}
         </button>

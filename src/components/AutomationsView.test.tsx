@@ -493,6 +493,8 @@ it('takes the time along, and asks once for what is more than reading', async ()
   expect(screen.getByLabelText('Name')).toHaveValue('Sends');
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Tick “It may do this');
+  // It goes to what is missing.
+  expect(screen.getByRole('checkbox', asked)).toHaveFocus();
   await user.click(screen.getByRole('checkbox', asked));
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -664,7 +666,9 @@ it('edits declared inputs, clears them on a workflow change and saves only overr
   expect(screen.getByLabelText('topic (required)')).toHaveValue('');
   await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(/topic.*required/);
+  expect(await screen.findByRole('alert')).toHaveTextContent('“topic” needs an answer.');
+  // It goes to the empty field.
+  expect(screen.getByLabelText('topic (required)')).toHaveFocus();
   await user.type(screen.getByLabelText('topic (required)'), 'Release');
   await user.selectOptions(screen.getByLabelText('tone'), 'Long');
   // A name that an older computer would take for another one, switched off or not.
