@@ -1351,6 +1351,19 @@ impl<'a> Sheet<'a> {
         self.table.line(&cells)
     }
 
+    /// The values of an entry as this table writes them, with their names. One
+    /// that cannot be read stands there as it came.
+    pub fn in_words(&self, entry: &Entry, values: &[Option<Value>]) -> String {
+        let parts: Vec<String> = (self.work.fields.iter().zip(values).enumerate())
+            .filter_map(|(at, (field, value))| {
+                let written = value.as_ref().map(|value| self.written(at, value));
+                let text = written.or_else(|| came(entry, &field.name))?;
+                Some(format!("{}: {text}", field.name.trim()))
+            })
+            .collect();
+        parts.join(" · ")
+    }
+
     /// A row of the table with the values of an entry that are different.
     pub fn changed_line(&self, row: usize, values: &[Option<Value>]) -> String {
         let cells: Vec<(usize, String)> = (values.iter().enumerate())

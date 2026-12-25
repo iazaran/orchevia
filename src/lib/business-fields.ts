@@ -413,6 +413,11 @@ export function renderAppFields(
     if ('error' in made) throw new Error(`${field?.label ?? name}: ${made.error}`);
     out[name] = made.rendered;
   }
+  // A test on past work takes the day of then for today.
+  const day = vars['run.date'];
+  for (const { name, default: usual = '' } of deed.fields)
+    if (day !== undefined && usual.includes('{today}') && (out[name] ?? '').trim() === '')
+      out[name] = usual.replaceAll('{today}', day);
   return out;
 }
 

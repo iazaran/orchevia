@@ -736,6 +736,9 @@ export interface Sheet {
   has: (key: string) => boolean;
   judge: (cases: readonly RecordCase[], today: string) => Judged[];
   newLine: (values: readonly (Value | null)[]) => string;
+  /** The values of an entry as this table writes them, with their names. One that cannot
+   * be read stands there as it came. */
+  inWords: (entry: Entry, values: readonly (Value | null)[]) => string;
   changedLine: (row: number, values: readonly (Value | null)[]) => string;
 }
 
@@ -936,6 +939,14 @@ export function openSheet(path: string, content: string | null, work: RecordWork
       });
       return lineOf(table, cells);
     },
+    inWords: (entry, values) =>
+      work.fields
+        .flatMap(({ name }, at) => {
+          const value = values[at] ?? null;
+          const text = value === null ? cameFor(entry, name) : written(at, value);
+          return text === '' ? [] : [`${name.trim()}: ${text}`];
+        })
+        .join(' · '),
     changedLine: (row, values) => {
       const cells = new Map<number, string>();
       values.forEach((value, at) => {

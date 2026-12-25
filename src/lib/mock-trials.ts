@@ -49,6 +49,7 @@ import { notGiven } from './fact-check';
 import { asksFirst } from './mock-business';
 import { judgeOf, mailsOfRun } from './mock-checks';
 import { keepsRecords, makesInvoice } from './file-step';
+import { recordsDid } from './mock-records';
 import { goesTo, targetOf, unknownApp, unknownParts } from './mock-rehearsal';
 import { standsInOf } from './no-answer';
 import {
@@ -107,13 +108,13 @@ export interface TrialHost {
     /** What a table has now does not matter for past work. */
     past?: boolean,
   ): ShownRow;
-  /** Whether anybody can tell what the table of a step held then. */
-  knowsTable(
+  /** Why nobody can tell what the table of a step held then (`unknown_table`). */
+  unknownTable(
     workflow: Workflow,
     run: StoredRun,
     node: WorkflowNode,
     rows: StoredNodeResult[],
-  ): boolean;
+  ): 'changed' | 'shared' | null;
   /** The words that a person approved for a step. */
   approved(runId: string, nodeId: string): { content: string } | null;
   start(
@@ -293,8 +294,12 @@ const TABLE_ELSEWHERE =
 const INVOICE_ELSEWHERE = 'It sends an e-invoice, and that file is not here.';
 const NOT_SEEN =
   'Orchevia cannot tell which settings of the AI you saw, so it did not ask it. Load the page again and say yes once more.';
-const TABLE_SINCE =
-  'Its table was changed since that run, so nobody can tell what it would have done then.';
+const UNKNOWN_TABLE = {
+  changed:
+    'Its table was changed since that run, so nobody can tell what it would have done then.',
+  shared:
+    'Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.',
+};
 const NO_TABLE = 'It first looks into a table, and this test opens none.';
 const NO_INVOICE = 'It sends an e-invoice, and this test does not open that file.';
 
@@ -326,6 +331,11 @@ export function neededOf(structured: Record<string, unknown>): Record<string, un
   const all = Object.entries(structured).filter(([name]) => names.includes(name));
   return Object.fromEntries(
     all.map(([name, value]) => {
+      if (name === 'recordsKept' && isRecord(value)) {
+        // The values of the table stay with the person.
+        const { stores: _stores, ...kept } = value;
+        return [name, kept];
+      }
       if (name !== 'app' || !isRecord(value)) return [name, value];
       // Without whose account it was, and of which company.
       const { account: _account, company: _company, ...app } = value;
@@ -523,9 +533,9 @@ export class MockTrials {
   ): Answered | null {
     const trial = run.execution?.trial;
     if (trial === undefined || node.type === 'start' || node.type === 'end') return null;
-    const show = (reason: ShownReason): Answered => ({
+    const show = (reason: ShownReason, past = false): Answered => ({
       status: node.type === 'approval' ? 'approved' : 'succeeded',
-      ...this.host.shown(workflow, run, node, rows, reason),
+      ...this.host.shown(workflow, run, node, rows, reason, past),
     });
     if (node.type === 'condition') return why === null ? null : show(why);
     const example = this.examples.find(({ id }) => id === trial.exampleId);
@@ -576,11 +586,14 @@ export class MockTrials {
         return untested(node, INVOICE_ELSEWHERE);
       if (opens !== null)
         return untested(node, trial.portable === true ? TABLE_ELSEWHERE : READ_AGAIN);
-      const looks =
-        keepsRecords(node) && !isRecord(found?.result.structured?.recordsKept);
-      if (looks && !this.host.knowsTable(workflow, run, node, rows))
-        return untested(node, TABLE_SINCE);
-      const shown = show(why);
+      const told = isRecord(found?.result.structured?.recordsKept);
+      const unknown =
+        keepsRecords(node) && !told
+          ? this.host.unknownTable(workflow, run, node, rows)
+          : null;
+      if (unknown !== null) return untested(node, UNKNOWN_TABLE[unknown]);
+      // What the step told then counts, whatever became of its table.
+      const shown = show(why, told);
       if (found === undefined) {
         const reason = trial.portable === true ? LOOKUP_ELSEWHERE : READ_AGAIN;
         return may && trial.portable !== true
@@ -893,12 +906,15 @@ export class MockTrials {
       if (over || row.status !== 'succeeded' || missingIn(node) !== undefined) return;
       const act = this.act(workflow, run, node, before);
       if (act === null) return;
-      // Two steps with the same entries can do something else with them.
       const kept = about(row).recordsKept;
-      if (isRecord(kept) && typeof kept.summary === 'string') act.to = kept.summary;
       if (corrections.has(row.id))
         actions = actions.filter(({ nodeId }) => nodeId !== node.id);
-      actions.push({ nodeId: node.id, step, ...act });
+      actions.push({
+        nodeId: node.id,
+        step,
+        ...act,
+        ...(isRecord(kept) && { stored: recordsDid(kept) }),
+      });
     });
     const outcome: Outcome = {
       text: reportResult(workflow, rows)?.stdout ?? '',

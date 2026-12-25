@@ -35,7 +35,8 @@
         "key": "A-1"
       },
       "recordsKept": {
-        "summary": "1 added."
+        "summary": "1 added.",
+        "stores": "Supplier: Pine"
       },
       "invoicesChecked": {
         "problems": 0

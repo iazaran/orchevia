@@ -110,6 +110,7 @@ impl Places {
             act.text = self.plain(&act.text);
             // The project, the folder and the key are those of one computer.
             act.to = None;
+            act.stored = None;
         }
         outcome
     }

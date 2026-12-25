@@ -1484,6 +1484,7 @@ pub(crate) fn keep_needed(structured: &mut serde_json::Value) {
         all.retain(|name, _| NEEDED.contains(&name.as_str()));
         super::business_step::forget_whose(all);
     }
+    super::recording::forget_values(structured);
 }
 
 /// A run with an example and its saved answers, that is gone again.

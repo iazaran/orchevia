@@ -765,6 +765,31 @@ async fn a_comparison_of_ais_hides_and_refuses_like_a_run() {
     assert_eq!(cloud.got().len(), 3);
 }
 
+/// A connected AI is told which day it is. In a test on past work that is the
+/// day of the example.
+#[tokio::test]
+async fn an_ai_that_a_test_asks_takes_the_day_of_then() {
+    use crate::examples::tests::{tried, ASK};
+    let bench = Bench::new();
+    let cloud = Cloud::saying("Two are late");
+    cloud.outside(&bench, "ai", json!({}));
+    let asks = |prompt: &str| flow("w", vec![think("first", prompt)]);
+    let before = asks("Which are late? {{input.list}}");
+    bench.run(&before, "r", "Order 7", json!({})).await;
+    let mut example = bench.engine().keep_example("r").unwrap();
+    example = bench.db.example(&example.id).unwrap().unwrap();
+    (example.at, example.zone) = ("2026-12-01T08:00:00Z".parse().unwrap(), Some(0));
+    bench.db.save_example(example).unwrap();
+    let trial = tried(&bench, &before, &asks("Late: {{input.list}}"), ASK).await;
+    assert_eq!(trial.cases[0].asked, ["first"], "{trial:#?}");
+    let asked: Vec<String> = (cloud.got().iter())
+        .map(|one| texts(one).remove(0))
+        .collect();
+    let day = "Today is Tuesday, 1 December 2026.";
+    let then: Vec<bool> = asked.iter().map(|text| text.contains(day)).collect();
+    assert_eq!(then, [false, true], "{asked:#?}");
+}
+
 /// A program that keeps what it gets, writes a file and changes another one.
 #[cfg(unix)]
 fn program(bench: &Bench, dir: &std::path::Path) {

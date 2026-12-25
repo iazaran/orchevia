@@ -73,6 +73,8 @@ interface Would {
   text: string;
   /** What it would tell about the records of a table. */
   counts?: RecordCounts;
+  /** The values of the records (`stores`). */
+  stores?: string;
 }
 
 function git(op: GitOp, vars: Vars, branch: string): Would {
@@ -218,6 +220,7 @@ function would(
             .filter((part) => part !== '')
             .join('\n\n'),
           counts: found.counts,
+          stores: found.stores,
         };
       const does = {
         read: 'Read',
@@ -405,7 +408,7 @@ export function mockShownStep(
       about: { branch: way, rehearsed: { reason, what, text: '', unknown: false } },
     };
   }
-  const { what, text, counts } = would(workflow, node, vars, places);
+  const { what, text, counts, stores } = would(workflow, node, vars, places);
   const unknown = !['message', 'wait', 'approval'].includes(node.type);
   return {
     answer: unknown
@@ -423,7 +426,7 @@ export function mockShownStep(
       },
       notDispatched: true,
       // The table is known, so later steps read what a real run would tell.
-      ...(counts !== undefined && { recordsKept: keptAbout(counts, '') }),
+      ...(counts !== undefined && { recordsKept: keptAbout(counts, '', stores) }),
       ...unknownApp(node),
     },
   };

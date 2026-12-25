@@ -143,6 +143,12 @@ pub(super) struct Said {
 }
 
 impl Said {
+    /// The day of the example, in a test on past work.
+    pub fn day(&self) -> Option<chrono::NaiveDate> {
+        let run = self.db.get_run(&self.run_id).ok().flatten()?;
+        run.execution.trial.map(|trial| trial.date())
+    }
+
     /// `part`: `task`, or the tool whose answer it is.
     pub fn note(&self, part: &str, text: &str) {
         let _ = self.db.note_sent(&self.run_id, self.result_id, part, text);

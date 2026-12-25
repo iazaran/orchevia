@@ -16,6 +16,11 @@ use std::path::{Path, PathBuf};
 /// Where the numbers of such a step are kept, for the app and for the values
 /// that later steps use.
 const KEPT: &str = "recordsKept";
+const STORES: &str = "stores";
+
+const TABLE_SINCE: &str =
+    "Its table was changed since that run, so nobody can tell what it would have done then.";
+const TABLE_SHARED: &str = "Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.";
 
 const LOST: &str = "The amounts name their currency, and the table has no field for it, so it is not kept. Add a field of the type currency to the step.";
 
@@ -70,20 +75,40 @@ fn intent(sheet: &Sheet<'_>, one: &Judged, place: &str) -> Intent {
 #[derive(Default)]
 struct Since {
     at: Option<DateTime<Utc>>,
+    /// The day that such a test takes for today.
+    day: Option<chrono::NaiveDate>,
     /// The rows that came from this app since then, also after a person looked
     /// at them.
     rows: Vec<String>,
 }
 
 impl Since {
-    /// `None`: nobody can tell any more what the table held then.
-    fn of(db: &SqliteDb, task: &TaskInput, place: &str) -> Option<Self> {
+    /// Or why nobody can tell any more what the table held then.
+    fn of(db: &SqliteDb, task: &TaskInput, place: &str) -> Result<Self, &'static str> {
         let Some(trial) = &task.execution.trial else {
-            return Some(Self::default());
+            return Ok(Self::default());
         };
         let run = trial.from_run.as_deref();
-        let lines = db.lines_since(place, run, trial.at).ok()?;
-        if let Some(run) = run {
+        let lines = db.lines_since(place, run, trial.at);
+        let lines = lines.map_err(|_| TABLE_SINCE)?;
+        // The step saw rows that a test does not write.
+        if is_written_before(db, task, place) || is_written_inside(db, &lines, run) {
+            return Err(TABLE_SHARED);
+        }
+        Ok(Self {
+            at: Some(trial.at),
+            day: Some(trial.date()),
+            rows: Self::rows(db, trial, place, lines).ok_or(TABLE_SINCE)?,
+        })
+    }
+
+    fn rows(
+        db: &SqliteDb,
+        trial: &crate::examples::TrialRun,
+        place: &str,
+        lines: Vec<Action>,
+    ) -> Option<Vec<String>> {
+        if let Some(run) = trial.from_run.as_deref() {
             let is_there = db.get_run(run).ok()?.is_some();
             let example = db.example(&trial.example_id).ok().flatten()?;
             let kept = example.answers.iter();
@@ -114,24 +139,74 @@ impl Since {
                 LineState::Pending | LineState::Uncertain | LineState::Again => return None,
             }
         }
-        Some(Self {
-            at: Some(trial.at),
-            rows,
-        })
+        Some(rows)
     }
 }
 
-/// Whether a test on past work can tell what the table held then.
-pub(super) fn knows_table(db: &SqliteDb, task: &TaskInput, place: &Place) -> bool {
-    // What is wrong with the table itself is said when it is read.
-    let Ok(path) = crate::file_step::table_of(place) else {
+/// Whether a step before this one in a test on past work writes in the table.
+/// The test only says so, and the table does not have those rows.
+fn is_written_before(db: &SqliteDb, task: &TaskInput, place: &str) -> bool {
+    let rows = db.list_node_results(&task.run_id);
+    let workflow = db.get_run_workflow(&task.run_id).ok().flatten();
+    let (Ok(rows), Some(workflow)) = (rows, workflow) else {
         return true;
     };
-    let since = Since::of(db, task, &crate::paths::with_slashes(&path));
+    let vars = rehearse::vars_of(db, task).unwrap_or_default();
+    let is_here = |row: &StoredNodeResult| {
+        let node = workflow.nodes.iter().find(|node| node.id == row.node_id);
+        let writes = |node: &&Node| {
+            let work = node.config.file.as_ref();
+            node.kind == NodeKind::File && work.is_some_and(FileWork::writes)
+        };
+        let Some(node) = node.filter(writes) else {
+            return false;
+        };
+        let about = serde_json::from_str(&row.structured_json).unwrap_or_default();
+        let kept = noted(&about).unwrap_or_default();
+        if kept["added"] == 0 {
+            return false;
+        }
+        match kept["place"].as_str() {
+            Some(known) if !known.is_empty() => known == place,
+            _ => steps::file_place(db, &task.for_node(node), &vars)
+                .and_then(|(place, _)| crate::file_step::table_of(&place))
+                .map_or(true, |path| crate::paths::with_slashes(&path) == place),
+        }
+    };
+    (rows.iter().filter(|row| row.status == "succeeded")).any(is_here)
+}
+
+/// The same for a workflow that a step of the run started then.
+fn is_written_inside(db: &SqliteDb, lines: &[Action], run: Option<&str>) -> bool {
+    let above = |id: &str| {
+        let found = db.get_run(id).ok().flatten();
+        found.and_then(|run| run.execution.nested.map(|origin| origin.parent_run_id))
+    };
+    let others: HashSet<&str> = (lines.iter().map(|line| line.run_id.as_str()))
+        .filter(|id| Some(*id) != run)
+        .collect();
+    run.is_some_and(|run| {
+        (others.into_iter())
+            .any(|id| std::iter::successors(above(id), |id| above(id)).any(|id| id == run))
+    })
+}
+
+/// Why a test on past work cannot tell what the table held then, if it cannot.
+pub(super) fn unknown_table(
+    db: &SqliteDb,
+    task: &TaskInput,
+    place: &Place,
+) -> Option<&'static str> {
+    // What is wrong with the table itself is said when it is read.
+    let path = crate::file_step::table_of(place).ok()?;
+    let since = match Since::of(db, task, &crate::paths::with_slashes(&path)) {
+        Ok(since) => since,
+        Err(why) => return Some(why),
+    };
     let work = task.node.config.file.as_ref();
     let names = work.and_then(|work| work.records.as_ref().map(RecordWork::names));
-    let table = Table::read(&path, &names.unwrap_or_default());
-    since.is_some_and(|since| table.map_or(true, |mut table| table.leave_out(&since.rows)))
+    let mut table = Table::read(&path, &names.unwrap_or_default()).ok()?;
+    (!table.leave_out(&since.rows)).then_some(TABLE_SINCE)
 }
 
 /// The entries beside the table as it is at this moment.
@@ -176,7 +251,8 @@ fn look<'w>(
             accepted: false,
         })
         .collect();
-    let judged = sheet.judge(&cases, chrono::Local::now().date_naive());
+    let today = || chrono::Local::now().date_naive();
+    let judged = sheet.judge(&cases, since.day.unwrap_or_else(today));
     let lines = db.sent_before(&step.run_id, &step.node_id).map_err(read)?;
     let mut ours: HashSet<&str> = (lines.iter())
         .filter(|line| line.target == place)
@@ -232,6 +308,20 @@ impl Looked<'_> {
         self.added().map(line).collect()
     }
 
+    /// The values of the new rows, and then of the entries that wait. The
+    /// numbers alone do not say that a day or an amount was read in another way.
+    fn stores(&self, entries: &[Entry]) -> String {
+        let words = |all: &[Fate]| -> Vec<String> {
+            (self.judged.iter().zip(entries).zip(&self.fates))
+                .filter(|(_, fate)| all.contains(fate))
+                .map(|((one, entry), _)| self.sheet.in_words(entry, &one.values))
+                .collect()
+        };
+        let mut lines = words(&[Fate::Write, Fate::Written]);
+        lines.extend(words(&[Fate::Wait]));
+        lines.join("\n")
+    }
+
     /// What a yes stands for: these rows, and no others.
     fn revision(&self) -> String {
         let rows = self.rows();
@@ -283,7 +373,7 @@ pub(super) fn preview(
     let work = work.records.clone().unwrap_or_default();
     let entries = crate::records::entries(&work, text)?;
     let path = crate::file_step::table_of(place)?;
-    let since = Since::of(db, task, &crate::paths::with_slashes(&path)).unwrap_or_default();
+    let since = Since::of(db, task, &crate::paths::with_slashes(&path))?;
     let looked = look(db, &Step::of(task), &path, &work, &entries, &since)?;
     let rows = looked.rows();
     let counts = looked.counts();
@@ -311,7 +401,7 @@ pub(super) fn preview(
         revision: looked.revision(),
         notes,
         // Nothing waits after a rehearsal, so there is no table to look at.
-        kept: about(&counts, ""),
+        kept: about(&counts, "", &looked.stores(&entries)),
     })
 }
 
@@ -412,17 +502,35 @@ pub(super) fn keep(
             note,
             wrote: (counts.added > 0).then_some(path),
             rows: Some(counts.added),
-            kept: Some(about(&counts, &shown)),
+            kept: Some(about(&counts, &shown, &looked.stores(&entries))),
         });
     }
     Err(record_review::BUSY.into())
 }
 
-fn about(counts: &Counts, place: &str) -> serde_json::Value {
+/// `stores`: the values, to compare them with those of a test on past work.
+fn about(counts: &Counts, place: &str, stores: &str) -> serde_json::Value {
     let mut about = serde_json::to_value(counts).unwrap_or_default();
     about["summary"] = serde_json::json!(counts.sentence());
     about["place"] = serde_json::json!(place);
+    if !stores.is_empty() {
+        about[STORES] = serde_json::json!(stores);
+    }
     about
+}
+
+/// What became of the entries, in words and with their values.
+pub(super) fn did(kept: &serde_json::Value) -> String {
+    let parts = [&kept["summary"], &kept[STORES]].map(|part| part.as_str().unwrap_or(""));
+    let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+    parts.join("\n\n")
+}
+
+/// Leave the values out, for an example that goes to somebody else.
+pub(super) fn forget_values(about: &mut serde_json::Value) {
+    if let Some(kept) = about.get_mut(KEPT).and_then(|kept| kept.as_object_mut()) {
+        kept.remove(STORES);
+    }
 }
 
 /// Put it with what the app knows about a result.
@@ -451,7 +559,7 @@ pub(super) fn note_sample(node: &Node, stdout: &str, about: &mut serde_json::Val
         to_review: number("toReview"),
         decided_before: number("decidedBefore"),
     };
-    note(about, self::about(&counts, ""));
+    note(about, self::about(&counts, "", ""));
 }
 
 /// `node.X.summary`, `node.X.added` and `node.X.toReview`.

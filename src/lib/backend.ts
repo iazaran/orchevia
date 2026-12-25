@@ -684,6 +684,7 @@ import {
   numberedPath,
   RECORD_VALUES,
   tooLong,
+  writesFile,
 } from './file-step';
 import { inResults, languageOfResults, linesInResults } from './answer-language';
 import {
@@ -2747,10 +2748,11 @@ function mockStepCommand(
   runId: string,
   node: Workflow['nodes'][number],
   inputs: Record<string, string>,
+  day = localDay(Date.now()),
 ): string {
   const vars: Record<string, string> = {
     'run.id': runId,
-    'run.date': localDay(Date.now()),
+    'run.date': day,
     'workflow.id': workflow.id,
     'workflow.name': workflow.name,
   };
@@ -9943,12 +9945,15 @@ class MockBackend implements Backend {
       const { answer, about } = this.shownStep(workflow, run, node, rows, why, past);
       return { answer, about: { ...about } };
     },
-    knowsTable: (workflow, run, node, rows) => {
+    unknownTable: (workflow, run, node, rows) => {
       const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
       const place = this.mockFilePlace(workflow, run, node, vars);
+      if (this.isTableShared(workflow, run, place, rows, vars)) return 'shared';
       const since = this.tableSince(run, place);
       const work = node.config.file?.records ?? { fields: [] };
-      return since !== null && (!since || this.records.knows(place, work, since));
+      const isKnown =
+        since !== null && (!since || this.records.knows(place, work, since));
+      return isKnown ? null : 'changed';
     },
     approved: (runId, nodeId) => {
       const rows = this.results.get(runId) ?? [];
@@ -10414,7 +10419,9 @@ class MockBackend implements Backend {
     const since = past ? null : this.tableSince(run, place);
     return mockShownStep(workflow, node, why, vars, {
       command:
-        node.type === 'command' ? mockStepCommand(workflow, run.id, node, inputs) : '',
+        node.type === 'command'
+          ? mockStepCommand(workflow, run.id, node, inputs, vars['run.date'])
+          : '',
       app: this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
       mailboxes: this.outlook.accounts(),
       file: place,
@@ -10456,7 +10463,42 @@ class MockBackend implements Backend {
     }
     const written = lines.filter(({ state }) => state !== 'failed');
     if (written.some(({ state }) => state !== 'confirmed')) return null;
-    return { at: example.at, rows: written.map(({ content }) => content) };
+    const rows = written.map(({ content }) => content);
+    return { at: example.at, day: exampleDay(trial), rows };
+  }
+
+  /** Whether another step of a test on past work writes in the same table: one before
+   * this one, or one in a workflow that the run of then started. The test only says so,
+   * and the table does not have those rows (`is_written_before`). */
+  private isTableShared(
+    workflow: Workflow,
+    run: StoredRun,
+    place: string,
+    rows: StoredNodeResult[],
+    vars: Record<string, string>,
+  ): boolean {
+    const isHere = (row: StoredNodeResult): boolean => {
+      const node = workflow.nodes.find(({ id }) => id === row.nodeId);
+      const work = node?.type === 'file' ? node.config.file : undefined;
+      if (node === undefined || work === undefined || !writesFile(work)) return false;
+      const { recordsKept: kept } = resultMetadata(row);
+      const about = isRecord(kept) ? kept : {};
+      if (about.added === 0) return false;
+      const known = typeof about.place === 'string' ? about.place : '';
+      return (known || this.mockFilePlace(workflow, run, node, vars)) === place;
+    };
+    if (rows.some((row) => row.status === 'succeeded' && isHere(row))) return true;
+    const trial = run.execution?.trial;
+    const example = this.trials.examples.find(({ id }) => id === trial?.exampleId);
+    const then = example?.runId;
+    const isInside = (id: string | undefined): boolean => {
+      const above = this.runs.find((one) => one.id === id)?.execution?.nested;
+      const parent = above?.parentRunId;
+      return parent !== undefined && (parent === then || isInside(parent));
+    };
+    return this.outside.some(
+      (one) => one.kind === 'file' && one.target === place && isInside(one.runId),
+    );
   }
 
   /** Why a rehearsal only shows this step after `rows` (`rehearse::reason`). */
@@ -10760,7 +10802,7 @@ class MockBackend implements Backend {
     row.structuredJson = JSON.stringify({
       file: { wrote: kept.counts.added > 0 ? place : null, rows: kept.counts.added },
       ...(kept.counts.added > 0 && { outputFolder: place.slice(0, at) }),
-      recordsKept: keptAbout(kept.counts, place),
+      recordsKept: keptAbout(kept.counts, place, kept.stores),
     });
   }
 

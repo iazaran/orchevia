@@ -482,7 +482,7 @@ fn is_date_word(word: &str) -> bool {
 /// one of each, as `Orders 12` counts them. In the five languages of the app.
 const NAMING: &str = "account customer client project order contract invoice quote supplier vendor
 member case ticket policy branch store
-konto kunde projekt auftrag bestellung vertrag rechnung angebot lieferant mitglied mandant akte
+konto kontos kunde projekt auftrag bestellung vertrag rechnung angebot lieferant mitglied mandant akte
 filiale
 compte projet commande contrat facture fournisseur dossier adhérent magasin agence
 rekening klant cliënt bestelling opdracht factuur offerte leverancier lid polis winkel filiaal
@@ -491,12 +491,12 @@ tienda sucursal
 no nr n nº num núm number numéro numero número nummer id ref réf reference référence referenz
 referentie referencia";
 
-/// `Kundennummer`, `Konto-Nr.` and `klantnr.` are such words too.
+/// `Kundennummer`, `Konto-Nr.`, `klantnr.` and `Girokonto` are such words too.
 fn is_naming(word: &str) -> bool {
     let word = word.to_lowercase();
     let last = word.rsplit(['-', '/', '.']).next().unwrap_or(&word);
-    let joined = last.ends_with("nummer") || last.ends_with("nr");
-    joined || NAMING.split_whitespace().any(|one| one == last)
+    let ends = ["nummer", "nr", "konto", "rekening"];
+    ends.iter().any(|end| last.ends_with(end)) || NAMING.split_whitespace().any(|one| one == last)
 }
 
 /// `14:30`, `24/12/2026`, `24.12.26` and `2026-12-24`.
@@ -530,8 +530,19 @@ fn words_of(heading: &str) -> Vec<(&str, &str)> {
     words
 }
 
+/// Four or more digits together that are no year: `1234`, but not `1,204`.
+fn is_long(word: &str) -> bool {
+    let parts = word.split(|c: char| !c.is_ascii_digit());
+    parts.filter(|digits| digits.len() >= 4).any(|digits| {
+        !digits
+            .parse()
+            .is_ok_and(|n: u64| (1900..=2199).contains(&n))
+    })
+}
+
 /// Whether the number at this place is the name of something, such as the 123 of
-/// `Account 123 orders`. Tomorrow it is still the same, or it is another list.
+/// `Account 123 orders` and the 1234 of `Account ending in 1234`. Tomorrow it
+/// is still the same, or it is another list.
 fn is_name(words: &[(&str, &str)], at: usize) -> bool {
     let (gap, word) = words[at];
     if gap.contains(['#', '№']) {
@@ -539,7 +550,17 @@ fn is_name(words: &[(&str, &str)], at: usize) -> bool {
     }
     let direct = |c: char| c.is_whitespace() || ".:°'\"“”„«»".contains(c);
     let after = at.checked_sub(1).map(|before| words[before].1);
-    if !after.is_some_and(is_naming) || !gap.chars().all(direct) || is_moment(word) {
+    let is_direct = after.is_some_and(is_naming) && gap.chars().all(direct);
+    let between = [
+        "of", "to", "von", "bis", "sur", "à", "de", "a", "van", "tot",
+    ];
+    let is_between = |word: &str| between.contains(&word.to_lowercase().as_str());
+    // `Account 5678 – 1204 orders`, `Account 5678: 1204 orders` and `1 of 1204`.
+    let counts = gap.contains(['(', '[', '|', '·'])
+        || (after.is_some_and(is_count) && !gap.trim().is_empty())
+        || (after.is_some_and(is_between) && at > 1 && is_count(words[at - 2].1));
+    let is_far = is_long(word) && !counts && words[..at].iter().any(|(_, word)| is_naming(word));
+    if !(is_direct || is_far) || is_moment(word) {
         return false;
     }
     let number = |word: &str| {
@@ -556,13 +577,8 @@ fn is_name(words: &[(&str, &str)], at: usize) -> bool {
     let goes_to = |word: &str| {
         is_count(word) && !(1900..=2199).contains(&number(word)) && number(word) >= own
     };
-    let between = [
-        "of", "to", "von", "bis", "sur", "à", "de", "a", "van", "tot",
-    ];
     let is_part = match (next(1), next(2)) {
-        (Some((_, word)), Some((_, end))) if between.contains(&word.to_lowercase().as_str()) => {
-            goes_to(end)
-        }
+        (Some((_, word)), Some((_, end))) if is_between(word) => goes_to(end),
         (Some((gap, end)), _) => ["–", "—"].contains(&gap) && goes_to(end),
         _ => false,
     };
@@ -1000,7 +1016,25 @@ mod tests {
             ("Order 1–10 of 23", "Order 11–20 of 24"),
             ("Order 1-10 of 23", "Order 11-20 of 24"),
             ("Kunden 12", "Kunden 7"),
+            ("Customer (1204)", "Customer (1310)"),
+            (
+                "Customer list: 1,204 entries",
+                "Customer list: 1,310 entries",
+            ),
+            ("Order overview 2026", "Order overview 2027"),
+            ("Order overview 12/2026", "Order overview 1/2027"),
+            ("Order list 1 of 1204", "Order list 2 of 1310"),
+            (
+                "Order list 1001–1050 of 2300",
+                "Order list 1051–1100 of 2310",
+            ),
             // The name stays, and the count beside it changes.
+            ("Account 5678 – 1204 orders", "Account 5678 – 1310 orders"),
+            ("Account 5678: 1204 orders", "Account 5678: 1310 orders"),
+            (
+                "Account ending in 5678 (1204)",
+                "Account ending in 5678 (1310)",
+            ),
             ("Account 123 orders (12)", "Account 123 orders (7)"),
             ("Account 123: 12 orders", "Account 123: 7 orders"),
             ("Project 7, December 2026", "Project 7, January 2027"),
@@ -1038,6 +1072,34 @@ mod tests {
             ("Bestellingen van klant 12", "Bestellingen van klant 13"),
             ("Pedidos del cliente 12", "Pedidos del cliente 13"),
             ("Cuenta núm. 12", "Cuenta núm. 13"),
+            // A long number also says it with other words in between.
+            (
+                "Transactions for account ending in 1234",
+                "Transactions for account ending in 5678",
+            ),
+            (
+                "Orders (account ending in 1234)",
+                "Orders (account ending in 5678)",
+            ),
+            (
+                "Customer 12, account ending in 1234",
+                "Customer 12, account ending in 5678",
+            ),
+            ("Account •••• 1234", "Account •••• 5678"),
+            ("Account BE68 5390 0754 7034", "Account BE68 5390 0754 7035"),
+            ("Umsätze für Girokonto 1234", "Umsätze für Girokonto 5678"),
+            (
+                "Umsätze des Kontos mit Endziffern 1234",
+                "Umsätze des Kontos mit Endziffern 5678",
+            ),
+            ("Kunde Muster GmbH, 10234", "Kunde Muster GmbH, 10235"),
+            (
+                "Compte se terminant par 1234",
+                "Compte se terminant par 5678",
+            ),
+            ("Rekening eindigend op 1234", "Rekening eindigend op 5678"),
+            ("Spaarrekening op 1234", "Spaarrekening op 5678"),
+            ("Cuenta terminada en 1234", "Cuenta terminada en 5678"),
         ] {
             let stop = found(shown, now).unwrap_err();
             assert_eq!(stop.why, Why::Changed, "{shown} and {now}");

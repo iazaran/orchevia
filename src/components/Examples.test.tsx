@@ -3,7 +3,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
-import type { Trial } from '../lib/examples';
+import { withText, type Trial } from '../lib/examples';
 import { useQuietTest } from '../lib/useTrial';
 import type { StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -336,6 +336,14 @@ describe('examples', () => {
       expect(screen.queryByRole('button', { name: /^Test on/ })).not.toBeInTheDocument(),
     );
     expect((await getBackend().listExamples('greet'))[0]?.enabled).toBe(false);
+  });
+
+  it('forget the values of a table when the text is changed', () => {
+    const act = { nodeId: 'a', step: 'Keep', what: 'Keep', text: 'Pine', to: 'x' };
+    expect(withText({ ...act, stored: '1 added.' }, 'Oak')).toEqual({
+      ...act,
+      text: 'Oak',
+    });
   });
 
   it('are kept from the page of a run', async () => {

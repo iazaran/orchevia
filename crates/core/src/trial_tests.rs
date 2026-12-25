@@ -508,8 +508,8 @@ impl Kept {
         let run = one.bench.go(&one.before, "real", &given).await;
         assert_eq!(run, RunStatus::Succeeded);
         let example = one.bench.engine().keep_example("real").unwrap();
-        let did = example.expected.actions[0].to.as_deref();
-        assert_eq!(did, Some("1 added."));
+        let did = example.expected.actions[0].stored.as_deref();
+        assert_eq!(did, Some("1 added.\n\nSupplier: Pine · Number: 7"));
         one
     }
 
@@ -551,12 +551,16 @@ async fn a_changed_records_step_never_takes_the_result_of_the_old_one() {
     assert_eq!(read.verdict, Some(Verdict::Different), "{read:#?}");
     let (then, now) = (&read.then, read.now.as_ref().unwrap());
     assert_eq!(now.untested, []);
-    assert_eq!(now.actions[0].to.as_deref(), Some("1 needs a look."));
+    let (added, waits) = (
+        "1 added.\n\nSupplier: Pine · Number: 7",
+        "1 needs a look.\n\nSupplier: Pine · Number: 7",
+    );
+    assert_eq!(now.actions[0].stored.as_deref(), Some(waits));
     // The entries are the same, so only that is told.
     assert_eq!(now.actions[0].text, then.actions[0].text);
     let told = &read.changes[0];
-    assert_eq!(told.then.as_deref(), Some("1 added."), "{told:#?}");
-    assert_eq!(told.now.as_deref(), Some("1 needs a look."), "{told:#?}");
+    assert_eq!(told.then.as_deref(), Some(added), "{told:#?}");
+    assert_eq!(told.now.as_deref(), Some(waits), "{told:#?}");
     assert!(now.text.contains("1 needs a look"), "{now:#?}");
     assert!(!now.text.contains("1 added"), "{now:#?}");
 
@@ -595,6 +599,133 @@ async fn a_table_that_changed_since_the_run_is_not_guessed() {
     kept.bench.db.delete_run("real").unwrap();
     let (_, read) = kept.tried(&ask).await;
     assert_eq!(whys(&read)[0], ("keep", SINCE));
+}
+
+/// Steps that keep suppliers with a day, and what a run of them gave.
+async fn dated(bench: &Bench, table: &str, day: &str) -> (Workflow, impl Fn(Value) -> Workflow) {
+    let table = table.to_string();
+    let with = move |more: Value| {
+        let mut keep = step(
+            "keep",
+            "file",
+            json!({"file": {"action": "record", "path": table, "text": "{{input.list}}",
+            "records": {"dates": "dayFirst", "fields": [
+                {"name": "Supplier", "type": "text", "key": true},
+                {"name": "Date", "type": "date"},
+            ]}}}),
+        );
+        for (name, value) in more.as_object().unwrap() {
+            keep["config"]["file"]["records"][name] = value.clone();
+        }
+        let mut workflow = flow("w", vec![keep, tell("{{node.keep.summary}}")]);
+        workflow.inputs = vec![serde_json::from_value(json!({"name": "list"})).unwrap()];
+        workflow
+    };
+    let before = with(json!({}));
+    bench.db.upsert_workflow(&before).unwrap();
+    let list = json!([{"supplier": "Pine", "date": day}]).to_string();
+    let run = bench.go(&before, "real", &inputs(&[("list", &list)])).await;
+    assert_eq!(run, RunStatus::Succeeded);
+    bench.engine().keep_example("real").unwrap();
+    (before, with)
+}
+
+#[tokio::test]
+async fn a_day_that_is_read_in_another_way_is_not_the_same() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = crate::paths::real(dir.path()).unwrap().join("kept.csv");
+    let table = crate::paths::with_slashes(&file);
+    let (before, with) = dated(&bench, &table, "03/04/2026").await;
+    let rows = std::fs::read_to_string(&file).unwrap();
+    assert!(rows.contains("2026-04-03"), "{rows}");
+
+    let now = with(json!({"dates": "monthFirst"}));
+    let trial = tried(&bench, &before, &now, READ).await;
+    let case = &trial.cases[0];
+    // The entry and the numbers are the same, and the table gets another day.
+    assert_eq!(case.now.as_ref().unwrap().text, case.then.text);
+    assert_eq!(case.verdict, Some(Verdict::Different), "{case:#?}");
+    let [told] = case.changes.as_slice() else {
+        panic!("{case:#?}");
+    };
+    let day = |text: &Option<String>, day: &str| text.as_ref().unwrap().contains(day);
+    assert!(day(&told.then, "Date: 2026-04-03"), "{told:?}");
+    assert!(day(&told.now, "Date: 2026-03-04"), "{told:?}");
+
+    // Another setting that changes nothing for these entries stays the same.
+    let same = with(json!({"decimals": "comma"}));
+    let trial = tried(&bench, &before, &same, READ).await;
+    assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
+}
+
+#[tokio::test]
+async fn a_limit_of_today_is_the_day_of_the_example() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = crate::paths::real(dir.path()).unwrap().join("kept.csv");
+    let table = crate::paths::with_slashes(&file);
+    let (before, with) = dated(&bench, &table, "2026-12-02").await;
+    let mut example = bench.db.examples_of("w").unwrap().remove(0);
+    let now = with(json!({"fields": [
+        {"name": "Supplier", "type": "text", "key": true},
+        {"name": "Date", "type": "date", "max": "today"},
+    ]}));
+    for (at, summary) in [
+        ("2026-12-01T08:00:00Z", "1 needs a look."),
+        // It is the 2nd already where the example comes from.
+        ("2026-12-01T20:00:00Z", "1 added."),
+        ("2026-12-03T08:00:00Z", "1 added."),
+    ] {
+        (example.at, example.zone) = (at.parse().unwrap(), Some(300));
+        bench.db.save_example(example.clone()).unwrap();
+        let trial = tried(&bench, &before, &now, READ).await;
+        let case = &trial.cases[0];
+        let text = &case.now.as_ref().unwrap().text;
+        assert_eq!(text, summary, "{at}: {case:#?}");
+    }
+}
+
+#[tokio::test]
+async fn rows_of_an_earlier_step_are_not_forgotten() {
+    const SHARED: &str = "Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.";
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = crate::paths::real(dir.path()).unwrap();
+    let table = |name: &str| crate::paths::with_slashes(&root.join(name));
+    let steps = |first: &str, ask: bool| {
+        let mut one = untouched(&table(first));
+        one["id"] = json!("first");
+        let mut two = untouched(&table("kept.csv"));
+        two["config"]["file"]["records"]["ask"] = json!(ask);
+        let said = tell("{{node.first.summary}} {{node.keep.summary}}");
+        saved(&bench, vec![one, two, said], &["list"])
+    };
+    let before = steps("kept.csv", false);
+    let given = inputs(&[("list", r#"[{"supplier": "Pine", "number": "7"}]"#)]);
+    assert_eq!(
+        bench.go(&before, "real", &given).await,
+        RunStatus::Succeeded
+    );
+    let kept = bench.engine().keep_example("real").unwrap();
+    let did = |at: usize| kept.expected.actions[at].stored.clone().unwrap();
+    assert!(did(0).starts_with("1 added."), "{}", did(0));
+    assert_eq!(did(1), "1 was already there.");
+
+    let trial = tried(&bench, &before, &before, FREE).await;
+    assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
+    // It would find the row of the first step, which a test does not write.
+    let now = steps("kept.csv", true);
+    let trial = tried(&bench, &before, &now, READ).await;
+    let case = &trial.cases[0];
+    assert_eq!(case.verdict, Some(Verdict::Untested), "{case:#?}");
+    assert_eq!(whys(case)[0], ("keep", SHARED));
+    // Another table of the first step is no reason.
+    let now = steps("other.csv", true);
+    let trial = tried(&bench, &before, &now, READ).await;
+    let now = trial.cases[0].now.as_ref().unwrap();
+    assert_eq!(now.untested, [], "{now:#?}");
+    assert!(now.text.contains("1 needs a look"), "{now:#?}");
 }
 
 #[tokio::test]

@@ -58,10 +58,14 @@ pub struct Act {
     /// In words for people, with where it goes.
     pub what: String,
     pub text: String,
-    /// What the words do not say: the project, the folder, the key, or what
-    /// became of the records. `None`: nobody noted it then.
+    /// What the words do not say: the project, the folder, the key. `None`:
+    /// nobody noted it then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// What became of the records in `text`, with the values that the table
+    /// gets. `None`: it keeps none, or a person wrote another text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stored: Option<String>,
 }
 
 /// Something that a trial could not find out.
@@ -599,6 +603,11 @@ impl TrialRun {
         day_in(self.at, self.zone)
     }
 
+    /// The same as a date.
+    pub(crate) fn date(&self) -> chrono::NaiveDate {
+        date_in(self.at, self.zone)
+    }
+
     /// The language that it takes for the one of the app.
     pub(crate) fn language(&self) -> Option<crate::language::Language> {
         crate::language::Language::parse(self.language.as_deref()?).ok()
@@ -607,15 +616,16 @@ impl TrialRun {
 
 /// The date of a moment, in a time zone or in the one of this computer.
 pub(crate) fn day_in(at: DateTime<Utc>, zone: Option<i32>) -> String {
+    date_in(at, zone).format("%Y-%m-%d").to_string()
+}
+
+fn date_in(at: DateTime<Utc>, zone: Option<i32>) -> chrono::NaiveDate {
     let zone = zone
         .and_then(|minutes| minutes.checked_mul(60))
         .and_then(chrono::FixedOffset::east_opt);
     match zone {
-        Some(zone) => at.with_timezone(&zone).format("%Y-%m-%d").to_string(),
-        None => at
-            .with_timezone(&chrono::Local)
-            .format("%Y-%m-%d")
-            .to_string(),
+        Some(zone) => at.with_timezone(&zone).date_naive(),
+        None => at.with_timezone(&chrono::Local).date_naive(),
     }
 }
 
@@ -818,7 +828,19 @@ pub fn changes(then: &Outcome, now: &Outcome) -> Vec<Change> {
                 });
             }
         }
-        found.extend(text_changes(Part::Action, &new.what, &old.text, &new.text));
+        let texts = text_changes(Part::Action, &new.what, &old.text, &new.text);
+        // Two steps with the same entries can store something else.
+        if let (true, Some(then), Some(now)) = (texts.is_empty(), &old.stored, &new.stored) {
+            if then != now {
+                found.push(Change {
+                    part: Part::Action,
+                    name: new.what.clone(),
+                    then: Some(then.clone()),
+                    now: Some(now.clone()),
+                });
+            }
+        }
+        found.extend(texts);
     }
     found.extend(left.into_iter().map(|act| Change {
         part: Part::Action,

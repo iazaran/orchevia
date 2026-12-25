@@ -1607,7 +1607,8 @@
                 "nodeId": "n",
                 "step": "Keep",
                 "what": "Keep records in /orders.csv",
-                "text": "[{\"Supplier\":\"Anna Example\",\"Amount\":1250,\"Date\":\"2027-03-01\"}]"
+                "text": "[{\"Supplier\":\"Anna Example\",\"Amount\":1250,\"Date\":\"2027-03-01\"}]",
+                "stored": "1 added.\n\nSupplier: Anna Example · Amount: 1250 · Date: 2027-03-01"
               }
             }
           ],

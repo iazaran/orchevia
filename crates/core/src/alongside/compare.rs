@@ -743,6 +743,10 @@ pub(crate) fn expected(item: &Item) -> crate::examples::Outcome {
         if deed.kind == DeedKind::File && !old.is_empty() && !act.adds {
             kept.what = kept.what.replace(old, new);
         }
+        if kept.text != theirs {
+            // Those are the values of the text before.
+            kept.stored = None;
+        }
         kept.text = theirs;
         actions.push(kept);
     }

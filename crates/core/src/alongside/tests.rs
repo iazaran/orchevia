@@ -1345,6 +1345,8 @@ printf '{"type":"result","is_error":false,"total_cost_usd":0.5,"result":"%s"}\n'
         text,
         json!({"Supplier": "Ben Example", "Amount": "90,00 €"})
     );
+    // What Orchevia would have put into the table is not what they expect.
+    assert_eq!(kept.expected.actions[0].stored, None);
     let written = std::fs::read_to_string(desk.path("out/invoices.csv")).unwrap();
     assert!(
         written.ends_with("Ben Example;90,00 €\n"),

@@ -424,7 +424,10 @@ export class MockRoutines {
       );
       const { untested: _untested, ...expected } = structuredClone(example.expected);
       // The project, the folder and the key are those of one computer.
-      for (const act of expected.actions) delete act.to;
+      for (const act of expected.actions) {
+        delete act.to;
+        delete act.stored;
+      }
       for (const act of expected.actions)
         for (const [from, to] of names)
           if (act.what.endsWith(from)) act.what = act.what.slice(0, -from.length) + to;
@@ -739,7 +742,10 @@ export class MockRoutines {
       apart: false,
     };
     // The project, the folder and the key are those of one computer.
-    for (const act of next.expected.actions) delete act.to;
+    for (const act of next.expected.actions) {
+      delete act.to;
+      delete act.stored;
+    }
     const { answers } = await this.host.free(workflow, next, true);
     return this.host.keep({ ...next, id: '', answers });
   }

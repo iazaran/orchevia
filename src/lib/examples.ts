@@ -19,6 +19,14 @@ export interface Act {
   /** What the words do not say: the project, the folder, the key. Absent when
    * nobody noted it. */
   to?: string;
+  /** What became of the records in `text`, with the values that the table gets. Absent
+   * when it keeps none, or when a person wrote another text. */
+  stored?: string;
+}
+
+/** The act with another text. What a table got for the one before says nothing about it. */
+export function withText({ stored: _stored, ...act }: Act, text: string): Act {
+  return { ...act, text };
 }
 
 /** Something that a test could not find out. */
@@ -286,7 +294,14 @@ export function outcomeChanges(then: Outcome, now: Outcome): Change[] {
         then: old.to === '' ? old.what : old.to,
         now: fresh.to === '' ? fresh.what : fresh.to,
       });
-    found.push(...textChanges('action', fresh.what, old.text, fresh.text));
+    const texts = textChanges('action', fresh.what, old.text, fresh.text);
+    // Two steps with the same entries can store something else.
+    const { stored: before } = old;
+    const { stored: after } = fresh;
+    if (texts.length === 0 && before !== undefined && after !== undefined)
+      if (before !== after)
+        found.push({ part: 'action', name: fresh.what, then: before, now: after });
+    found.push(...texts);
   }
   for (const act of left) found.push({ part: 'action', name: act.what, now: whole(act) });
   // What was sent is compared already, so the same text is not told twice.

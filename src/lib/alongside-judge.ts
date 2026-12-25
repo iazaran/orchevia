@@ -544,6 +544,8 @@ export function expected(item: AlongsideItem): Outcome {
     const [old, fresh] = [nameIn(act.place ?? ''), nameIn(deed.place ?? '')];
     if (deed.kind === 'file' && old !== '' && act.adds !== true)
       one.what = one.what.replaceAll(old, () => fresh);
+    // Those are the values of the text before.
+    if (one.text !== theirs) delete one.stored;
     actions.push({ ...one, text: theirs });
   }
   actions.push(...news);

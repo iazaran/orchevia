@@ -1293,6 +1293,7 @@
   "Another run was starting.": "Une autre exécution démarrait.",
   "Another run works in this folder. Try again when it has ended.": "Une autre exécution travaille dans ce dossier. Réessayez quand elle sera terminée.",
   "Another step may save words of a mail there, and anybody can write one. It can cancel or change something, and it confirms nothing. When you mean another place, write its whole path in both steps.": "Une autre étape y enregistre peut-être les mots d’un e-mail, et n’importe qui peut en écrire un. Il peut annuler ou modifier quelque chose, mais il ne confirme rien. Si vous parlez d’un autre emplacement, écrivez son chemin complet dans les deux étapes.",
+  "Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.": "Une autre étape du workflow écrit dans le même tableau, personne ne peut donc dire ce que celle-ci aurait fait à ce moment-là.",
   "Another word to change": "Un autre mot à changer",
   "Another workflow fails": "Un autre workflow échoue",
   "Another workflow is done": "Un autre workflow est terminé",

@@ -10,6 +10,8 @@ import {
   type TrialCase,
 } from './examples';
 import answers from '../test/shared-answers.json';
+import { mockAppWould } from './mock-business';
+import { MockRecords } from './mock-records';
 import { neededOf } from './mock-trials';
 import type { PretendAis } from './mock-opinions';
 import type { Workflow, WorkflowDefaults, WorkflowNode } from './workflow';
@@ -136,7 +138,7 @@ describe('files that a test would have to open', () => {
   it('never takes the result of a records step for a changed one', async () => {
     const before = chain(steps('/work/first.csv'), ['list']);
     const kept = await backend.keepExample(await ran(before, given));
-    expect(kept.expected.actions[0]?.to).toBe('1 added.');
+    expect(kept.expected.actions[0]?.stored).toBe('1 added.\n\nSupplier: Pine');
     expect(only(await tried(before)).verdict).toBe('same');
 
     const open = await tried(changed({ ask: true }));
@@ -146,7 +148,7 @@ describe('files that a test would have to open', () => {
     expect(now.verdict).toBe('different');
     expect(now.now?.untested ?? []).toEqual([]);
     expect(now.now?.text).toContain('1 needs a look');
-    expect(now.now?.actions[0]?.to).toBe('1 needs a look.');
+    expect(now.now?.actions[0]?.stored).toBe('1 needs a look.\n\nSupplier: Pine');
 
     // The row of its own run is not in the table of then.
     const another = await allowed(await tried(changed({ decimals: 'comma' })), READ);
@@ -168,6 +170,105 @@ describe('files that a test would have to open', () => {
       'keep',
       'Its table was changed since that run, so nobody can tell what it would have done then.',
     ]);
+  });
+
+  /** The same with a day, which can be read in two ways. */
+  const dated = (records: object): Workflow => {
+    const now = chain(steps('/work/first.csv'), ['list']);
+    const work = now.nodes[1]?.config.file;
+    if (work?.records !== undefined)
+      work.records = {
+        fields: [...work.records.fields, { name: 'Date', type: 'date' }],
+        dates: 'dayFirst',
+        ...records,
+      };
+    return now;
+  };
+
+  it('tells a day that the table would get in another way', async () => {
+    const list = '[{"supplier": "Pine", "date": "03/04/2026"}]';
+    await backend.keepExample(await ran(dated({}), { list }));
+    const open = await tried(dated({ dates: 'monthFirst' }));
+    const now = only(await allowed(open, READ));
+    expect(now.now?.text).toBe(now.then.text);
+    expect(now.verdict).toBe('different');
+    expect(now.changes).toEqual([
+      expect.objectContaining({
+        then: '1 added.\n\nSupplier: Pine · Date: 2026-04-03',
+        now: '1 added.\n\nSupplier: Pine · Date: 2026-03-04',
+      }),
+    ]);
+  });
+
+  it('takes the day of the example for a limit of today', async () => {
+    const list = '[{"supplier": "Pine", "date": "2026-12-02"}]';
+    const { id } = await backend.keepExample(await ran(dated({}), { list }));
+    const kept = (await backend.listExamples('w')).find((one) => one.id === id);
+    if (kept === undefined) throw new Error('no example');
+    const late = dated({
+      fields: [
+        { name: 'Supplier', type: 'text', key: true },
+        { name: 'Date', type: 'date', max: 'today' },
+      ],
+    });
+    for (const [at, text] of [
+      ['2026-12-01T08:00:00Z', '1 needs a look.'],
+      ['2026-12-01T20:00:00Z', '1 added.'],
+    ] as const) {
+      await backend.saveExample({ ...kept, at, zone: 300 });
+      const now = only(await allowed(await tried(late), READ));
+      expect([at, now.now?.text]).toEqual([at, text]);
+    }
+  });
+
+  it('does not forget the rows of an earlier step', async () => {
+    const both = (first: string, ask: boolean): Workflow => {
+      const [one, two] = [keep(first), keep('/work/first.csv')];
+      const work = two.config.file?.records;
+      if (work !== undefined && ask) work.ask = true;
+      const said = tell('{{node.first.summary}} {{node.keep.summary}}');
+      return chain([{ ...one, id: 'first' }, two, said], ['list']);
+    };
+    const before = both('/work/first.csv', false);
+    const kept = await backend.keepExample(await ran(before, given));
+    expect(kept.expected.actions[1]?.stored).toBe('1 was already there.');
+    expect(only(await tried(before)).verdict).toBe('same');
+    const open = await allowed(await tried(both('/work/first.csv', true)), READ);
+    expect(only(open).verdict).toBe('untested');
+    expect(whys(open)[0]).toEqual([
+      'keep',
+      'Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.',
+    ]);
+    const other = await allowed(await tried(both('/work/other.csv', true)), READ);
+    expect(whys(other)).toEqual([]);
+    expect(only(other).now?.text).toContain('1 needs a look');
+  });
+
+  it('takes the saved answer without a look at the table', async () => {
+    const workflow = chain(steps('/work/first.csv'), ['list']);
+    await ran(workflow, given);
+    // This one finds the row of the first run.
+    await backend.keepExample(await ran(workflow, given));
+    const read = vi.spyOn(MockRecords.prototype, 'preview').mockImplementation(() => {
+      throw new Error('“first.csv” has no column “Supplier”.');
+    });
+    const same = only(await tried(workflow));
+    expect([same.changes, same.verdict]).toEqual([[], 'same']);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
+  it('shows a command and an app with the day of the example', async () => {
+    const workflow = chain([
+      step('run', 'command', { executable: 'report', args: ['{{run.date}}'] }),
+    ]);
+    await backend.saveWorkflow(workflow);
+    await backend.saveExample({ ...example(), zone: 0 });
+    const acts = only(await tried(workflow)).now?.actions ?? [];
+    expect(acts[0]?.text).toContain('2026-12-01');
+    const action = { app: 'calendar', action: 'list-events', account: '', fields: {} };
+    const { text } = mockAppWould(action, { 'run.date': '2026-12-01' });
+    expect(text.match(/2026-12-01/g)).toHaveLength(2);
   });
 
   it('tells nothing about an e-invoice of other data', async () => {

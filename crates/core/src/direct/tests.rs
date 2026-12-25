@@ -111,7 +111,7 @@ async fn step(
     let args = arguments(connection, "tiny", None, false).unwrap();
     let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
     let stop = Arc::new(AtomicBool::new(false));
-    let code = work(args, "Do it".into(), folder, None, listener, stop).await;
+    let code = work(args, "Do it".into(), folder, None, None, listener, stop).await;
     let raw = out.lock().unwrap().clone();
     let mut output = crate::agent_output::AgentOutput::new(crate::agents::AdapterKind::Direct);
     output.push(&raw);
@@ -528,6 +528,7 @@ fn an_unknown_price_is_never_zero_and_takes_nothing_away() {
             uncounted: false,
             key: None,
             veil: None,
+            day: None,
             at_work: false,
         };
         for cost in costs {

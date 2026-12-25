@@ -10,6 +10,7 @@ import {
   sameWork,
   stillOpen,
   verdictCounts,
+  withText,
   type Change,
   type Example,
   type Trial,
@@ -564,7 +565,7 @@ function ExampleCard({
                     // A run often ends with the words that it sent.
                     ...(draft.expected.text === act.text && { text: e.target.value }),
                     actions: draft.expected.actions.map((one, i) =>
-                      i === at ? { ...one, text: e.target.value } : one,
+                      i === at ? withText(one, e.target.value) : one,
                     ),
                   })
                 }

@@ -8,9 +8,6 @@ use std::path::Path;
 /// The longest text of a step that was only shown.
 const MAX_SHOWN_CHARS: usize = 8_000;
 
-const TABLE_SINCE: &str =
-    "Its table was changed since that run, so nobody can tell what it would have done then.";
-
 /// One line that says what a step would do, and the text it would do it with.
 struct Would {
     what: String,
@@ -191,8 +188,8 @@ pub(super) fn show_with(
     // on past work takes what the step told then: the table has changed since.
     let mut kept = then.and_then(|(result, _)| recording::noted(&result.structured));
     let looks = kept.is_none() && crate::file_step::keeps_records(&task.node);
-    if looks && !steps::knows_table(db, task) {
-        return untested(db, task, TABLE_SINCE);
+    if let Some(why) = looks.then(|| steps::unknown_table(db, task)).flatten() {
+        return untested(db, task, why);
     }
     let mut told = None;
     let mut open = None;
@@ -346,11 +343,6 @@ pub(super) fn act(
         Some((what, text)) => Would { what, text },
         None => would(db, task, &vars).ok()?,
     };
-    // Two steps with the same entries can do something else with them.
-    let to = match recording::noted(&about) {
-        Some(kept) => kept["summary"].as_str().unwrap_or("").to_string(),
-        None => goes_to(db, task, &vars),
-    };
     if let crate::exact::Standing::Approved(approved) = crate::exact::standing(before, &node.id) {
         if approved.action.edited {
             would.text = approved.action.content.clone();
@@ -362,7 +354,8 @@ pub(super) fn act(
     Some(crate::examples::Act {
         what: would.what,
         text: would.text,
-        to: Some(to),
+        to: Some(goes_to(db, task, &vars)),
+        stored: recording::noted(&about).map(|kept| recording::did(&kept)),
         ..crate::examples::Act::default()
     })
 }

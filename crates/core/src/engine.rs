@@ -9691,6 +9691,7 @@ async fn run_command_with_output(
         let stop = Arc::new(AtomicBool::new(false));
         let heard = Arc::clone(&capture);
         let veil = asking.as_ref().and_then(|said| said.to.veil.clone());
+        let day = asking.as_ref().and_then(asking::Said::day);
         let listener: crate::direct::Listener = Arc::new(move |said| {
             use crate::direct::Said;
             if let (Said::Sent(part, text), Some(asking)) = (&said, &asking) {
@@ -9709,6 +9710,7 @@ async fn run_command_with_output(
             stdin.unwrap_or_default().to_string(),
             working_dir.map(str::to_string),
             veil,
+            day,
             listener,
             Arc::clone(&stop),
         );

@@ -87,6 +87,8 @@ export interface MockTables {
 /** What a table did not have at the time of an example (`Since`). */
 export interface TableSince {
   at: string;
+  /** The day that such a test takes for today. */
+  day: string;
   /** The rows that came from this app since then. */
   rows: readonly string[];
 }
@@ -146,15 +148,33 @@ function countsOf({ fates }: Looked): RecordCounts {
   };
 }
 
-/** What the app and later steps know about the entries of a step (`about`). */
+/** The values of the new rows, and then of the entries that wait (`stores`). */
+function storesOf({ sheet, judged, fates, entries }: Looked): string {
+  const words = (fate: Fate): string[] =>
+    judged.flatMap((one, at) =>
+      fates[at] === fate ? [sheet.inWords(entries[at] ?? [], one.values)] : [],
+    );
+  return [...words('write'), ...words('wait')].join('\n');
+}
+
+/** What the app and later steps know about the entries of a step (`about`). `stores`:
+ * the values, to compare them with those of a test on past work. */
 export const keptAbout = (
   counts: RecordCounts,
   place: string,
-): RecordCounts & { summary: string; place: string } => ({
+  stores = '',
+): RecordCounts & { summary: string; place: string; stores?: string } => ({
   ...counts,
   summary: countsText(counts),
   place,
+  ...(stores !== '' && { stores }),
 });
+
+/** What became of the entries, in words and with their values (`did`). */
+export const recordsDid = (kept: Record<string, unknown>): string =>
+  [kept.summary, kept.stores]
+    .filter((part): part is string => typeof part === 'string' && part !== '')
+    .join('\n\n');
 
 /** The same for a sample result in a dry run (`note_sample`). */
 export function sampleKept(
@@ -191,6 +211,7 @@ export interface RecordPreview {
   notes: string[];
   revision: string;
   counts: RecordCounts;
+  stores: string;
 }
 
 function whyChanged(now: RecordEntry): string {
@@ -393,7 +414,7 @@ export class MockRecords {
     );
     const judged = sheet.judge(
       entries.map((entry, at) => ({ entry, typed: typed[at] ?? {} })),
-      today(),
+      since?.day ?? today(),
     );
     const waits = new Set<string>();
     const fates: Fate[] = [];
@@ -465,6 +486,7 @@ export class MockRecords {
       ],
       revision: textHash(JSON.stringify(rows)),
       counts,
+      stores: storesOf(looked),
     };
   }
 
@@ -479,6 +501,7 @@ export class MockRecords {
     text: string;
     note: string;
     counts: RecordCounts;
+    stores: string;
     /** The title of the notice, when somebody has to look. */
     notice: string | null;
   } {
@@ -529,6 +552,7 @@ export class MockRecords {
       text: this.result(looked, name, counts),
       note: losesCurrency(work, entries) ? CURRENCY_LOST : '',
       counts,
+      stores: storesOf(looked),
       notice:
         fresh === 0
           ? null

@@ -246,6 +246,7 @@ pub async fn make(
         act.what = change(&act.what);
         act.text = change(&act.text);
         act.to = None;
+        act.stored = None;
     }
     let id = new.id.clone();
     db.save_example(new).map_err(say)?;

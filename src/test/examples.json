@@ -186,5 +186,102 @@
       ]
     },
     "changes": []
+  },
+  {
+    "name": "the same entries with another value in the table are a change",
+    "then": {
+      "text": "1 added.",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Keep",
+          "what": "Keep records in kept.csv",
+          "text": "03/04/2026",
+          "stored": "1 added.\n\nDate: 2026-04-03"
+        }
+      ]
+    },
+    "now": {
+      "text": "1 added.",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Keep",
+          "what": "Keep records in kept.csv",
+          "text": "03/04/2026",
+          "stored": "1 added.\n\nDate: 2026-03-04"
+        }
+      ]
+    },
+    "changes": [
+      {
+        "part": "action",
+        "name": "Keep records in kept.csv",
+        "then": "1 added.\n\nDate: 2026-04-03",
+        "now": "1 added.\n\nDate: 2026-03-04"
+      }
+    ]
+  },
+  {
+    "name": "other entries are told once",
+    "then": {
+      "text": "1 added.",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Keep",
+          "what": "Keep records in kept.csv",
+          "text": "Pine",
+          "stored": "1 added.\n\nName: Pine"
+        }
+      ]
+    },
+    "now": {
+      "text": "1 added.",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Keep",
+          "what": "Keep records in kept.csv",
+          "text": "Oak",
+          "stored": "1 added.\n\nName: Oak"
+        }
+      ]
+    },
+    "changes": [
+      {
+        "part": "action",
+        "name": "Keep records in kept.csv",
+        "then": "Pine",
+        "now": "Oak"
+      }
+    ]
+  },
+  {
+    "name": "a text that a person wrote says nothing about the values in the table",
+    "then": {
+      "text": "1 added.",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Keep",
+          "what": "Keep records in kept.csv",
+          "text": "Pine"
+        }
+      ]
+    },
+    "now": {
+      "text": "1 added.",
+      "actions": [
+        {
+          "nodeId": "a",
+          "step": "Keep",
+          "what": "Keep records in kept.csv",
+          "text": "Pine",
+          "stored": "1 added.\n\nName: Pine"
+        }
+      ]
+    },
+    "changes": []
   }
 ]
