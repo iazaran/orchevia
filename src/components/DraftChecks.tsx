@@ -96,7 +96,7 @@ export function DraftChecks({
           ? `${item.step} needs the file ${item.name}`
           : `${item.step} needs ${item.name}`,
       STATUS[status],
-      ...(oldExport ? ['look whether this copy is a new one'] : []),
+      ...(oldExport ? ['it may be an old copy'] : []),
       ...(item.inferred ? ['found in the text of the step'] : []),
     ].join(' · ');
     if (!pending && (status !== 'found' || oldExport)) risks.push(message);

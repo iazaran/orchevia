@@ -1582,8 +1582,6 @@ impl SqliteDb {
         self.create_run_with_nested(id, workflow, inputs, execution, &crate::nested::Tree::new())
     }
 
-    /// [`Self::create_run_with_execution`] with the workflows below it, and
-    /// linked to the step that starts it when `execution.nested` names one.
     /// A workflow as a run keeps it: a step whose AI is an agent of another
     /// system says that it changes things there. So it gets a line under "Sent
     /// and changed", and is never repeated without a decision.
@@ -1613,6 +1611,8 @@ impl SqliteDb {
             .collect()
     }
 
+    /// [`Self::create_run_with_execution`] with the workflows below it, and
+    /// linked to the step that starts it when `execution.nested` names one.
     pub(crate) fn create_run_with_nested(
         &self,
         id: &str,

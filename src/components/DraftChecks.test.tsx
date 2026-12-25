@@ -55,7 +55,7 @@ it('drops stale resource replies, reports missing files and flags old exports', 
   rerender(<DraftChecks preview={draft('old-export.json')} repoDir="/repo" />);
   await waitFor(() =>
     expect(
-      screen.getAllByText(/old-export.json · it is there.*a new one/).length,
+      screen.getAllByText(/old-export.json · it is there.*an old copy/).length,
     ).toBeGreaterThan(0),
   );
   expect(screen.getByText('Not ready for unattended use')).toBeVisible();

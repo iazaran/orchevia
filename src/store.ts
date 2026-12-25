@@ -219,7 +219,6 @@ interface AppState {
   /** The step of setup that opens first. */
   wizardFrom: number;
   setWizardOpen: (open: boolean, from?: number) => void;
-  /** Whether the keyboard shortcuts sheet is open (?, Search, Settings). */
   /** The dialog that looks for work the person repeats. */
   repeatsOpen: boolean;
   setRepeatsOpen: (open: boolean) => void;
@@ -243,6 +242,7 @@ interface AppState {
   /** What the open page is for and how it works. */
   helpOpen: boolean;
   setHelpOpen: (open: boolean) => void;
+  /** Whether the keyboard shortcuts sheet is open (?, Search, Settings). */
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
   /** A memory the Memory page shows when it opens (from Runs or a run's chip). */

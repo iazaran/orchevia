@@ -159,7 +159,6 @@ impl Toolbox {
         toolbox
     }
 
-    /// The folder, when files may be used at all.
     /// Hide private values in everything that the tools answer. Pictures and
     /// PDF files stay closed: nothing can be hidden in them.
     pub fn hide(&mut self, veil: &Veil) {
@@ -201,6 +200,7 @@ impl Toolbox {
         }
     }
 
+    /// The folder, when files may be used at all.
     pub fn folder(&self) -> Option<&Path> {
         self.files.as_ref().map(|files| files.folder.as_path())
     }

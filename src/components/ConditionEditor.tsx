@@ -101,7 +101,7 @@ export function ConditionEditor({
               {index > 0 && (
                 <select
                   className="input clause-logic"
-                  aria-label={`Must both be true, or is one enough? Check${which}`}
+                  aria-label={`Check${which}: “and” needs both, “or” needs only one of them`}
                   value={condition.logic}
                   onChange={(e) =>
                     save({ ...condition, logic: e.target.value === 'or' ? 'or' : 'and' })
