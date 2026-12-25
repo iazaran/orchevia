@@ -345,8 +345,11 @@ fn version_key(line: &str) -> Option<([u64; 3], bool)> {
 }
 
 /// Where the desktop apps of OpenAI keep their own Codex. Only on the system
-/// that has these folders: elsewhere anybody could make them.
-const BUNDLED_CODEX: &[&str] = if cfg!(target_os = "macos") {
+/// that has these folders: elsewhere anybody could make them. A test must not
+/// find the program, and the account, of whoever runs it.
+const BUNDLED_CODEX: &[&str] = if cfg!(test) {
+    &[]
+} else if cfg!(target_os = "macos") {
     &[
         "/Applications/ChatGPT.app/Contents/Resources",
         "/Applications/Codex.app/Contents/Resources",

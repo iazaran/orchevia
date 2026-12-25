@@ -614,10 +614,7 @@ async fn ask_the_app(
             }
             RequestState::Refused(reason) => {
                 db.forget_run_request(&id)?;
-                let reason = reason
-                    .strip_prefix("validation failed: ")
-                    .unwrap_or(&reason);
-                return Ok(Asked::Refused(reason.to_string()));
+                return Ok(Asked::Refused(reason));
             }
             RequestState::Waiting if !open || asked.elapsed() > APP_TAKES => {
                 // Only a request that is certainly gone may run here.

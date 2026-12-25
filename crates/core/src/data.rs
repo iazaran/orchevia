@@ -1865,14 +1865,15 @@ mod tests {
         .unwrap();
         let vars = HashMap::from([("input.table".to_string(), "Due,Sum\n,soon".to_string())]);
         let shown = |language| run_in(&change, &vars, &|_| false, language).unwrap().text;
+        let own = "“due” is missing. “sum” is not clear: “soon”.";
         assert_eq!(
             shown(None),
-            "“due” is missing. “sum” is not clear: “soon”. Nothing fits."
+            format!("{own} This one is not clear itself: {own}")
         );
         assert_eq!(shown(Some(Language::English)), shown(None));
         let dutch = shown(Some(Language::Dutch));
         assert!(dutch.starts_with("‘due’ ontbreekt."), "{dutch}");
-        assert!(dutch.ends_with("Niets past."), "{dutch}");
+        assert!(!dutch.contains("not clear"), "{dutch}");
     }
 
     #[test]

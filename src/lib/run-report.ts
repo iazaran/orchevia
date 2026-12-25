@@ -473,6 +473,16 @@ export function stepLabel(nodeId: string, label: string | undefined): string {
   return label ?? GUARD_LABELS[nodeId] ?? nodeId;
 }
 
+/** Whether a round of corrections only looks again at something that changed. */
+export const looksAgain = (row: StoredNodeResult): boolean => {
+  const round = resultMetadata(row).feedbackRound;
+  return isRecord(round) && round.reason === 'newVersion';
+};
+
+/** The name of a row in a run. */
+export const rowLabel = (row: StoredNodeResult, label: string | undefined): string =>
+  looksAgain(row) ? 'Check of the new version' : stepLabel(row.nodeId, label);
+
 /** A step status in words; the engine's own names read as they are. */
 export function stepStatusText(status: string): string {
   switch (status) {

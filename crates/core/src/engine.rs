@@ -67,7 +67,7 @@ pub(crate) use steps::{missing_setup, wait_text};
 pub enum EngineError {
     #[error("database error: {0}")]
     Db(String),
-    #[error("validation failed: {0}")]
+    #[error("{0}")]
     Validation(String),
     #[error("unknown workflow: {0}")]
     UnknownWorkflow(String),

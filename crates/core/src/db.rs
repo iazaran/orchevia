@@ -4057,6 +4057,18 @@ impl SqliteDb {
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        // A question that somebody answered, wherever they did, asks nothing any
+        // more. A run that waits again has a newer one.
+        conn.execute(
+            "UPDATE notifications SET read = 1
+             WHERE read = 0 AND kind = 'approval' AND run_id IS NOT NULL
+               AND (NOT EXISTS (SELECT 1 FROM runs
+                      WHERE runs.id = notifications.run_id AND runs.status = 'paused')
+                 OR EXISTS (SELECT 1 FROM notifications AS newer
+                      WHERE newer.kind = 'approval' AND newer.run_id = notifications.run_id
+                        AND newer.id > notifications.id))",
+            [],
+        )?;
         let sql = if unread_only {
             "SELECT id, kind, title, body, run_id, created_at, read FROM notifications WHERE read = 0 ORDER BY id DESC LIMIT ?1"
         } else {
@@ -5436,7 +5448,7 @@ mod automation_tests {
 
     #[test]
     fn notifications_push_list_and_read() {
-        let db = SqliteDb::open_in_memory().expect("open");
+        let db = db_with_run(RunStatus::Paused);
         db.push_notification("approval", "T", "B", Some("run-1"))
             .expect("push");
         db.push_notification("info", "T2", "B2", None)
@@ -5445,6 +5457,26 @@ mod automation_tests {
         assert_eq!(db.list_notifications(10, true).expect("unread").len(), 2);
         db.mark_all_notifications_read().expect("read");
         assert!(db.list_notifications(10, true).expect("unread").is_empty());
+    }
+
+    #[test]
+    fn a_question_that_was_answered_is_no_news_any_more() {
+        let db = db_with_run(RunStatus::Paused);
+        let unread = || -> Vec<String> {
+            let items = db.list_notifications(10, true).expect("list");
+            items.into_iter().map(|item| item.title).collect()
+        };
+        for title in ["First", "Second"] {
+            db.push_notification("approval", title, "", Some("run-1"))
+                .expect("push");
+        }
+        db.push_notification("failure", "Broken", "", Some("run-1"))
+            .expect("push");
+        // The run asks once at a time.
+        assert_eq!(unread(), ["Broken", "Second"]);
+        db.finish_run("run-1", RunStatus::Running).expect("answer");
+        assert_eq!(unread(), ["Broken"]);
+        assert_eq!(db.list_notifications(10, false).expect("list").len(), 3);
     }
 
     #[test]

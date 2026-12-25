@@ -209,7 +209,9 @@
       "id": "D1",
       "job": "d",
       "name": "A booking that it has not seen",
-      "do": ["Show the three examples, then give it the booking of Noor."],
+      "do": [
+        "Show the three examples, then give it noor.txt, which is written like them."
+      ],
       "passes": [
         "Welcome, Noor. We look forward to seeing you on 11 May. Check-in starts at 15:00.",
         "Nothing is sent."

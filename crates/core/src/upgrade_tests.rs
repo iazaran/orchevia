@@ -38,7 +38,8 @@ fn write(folder: &Path, sql: &str) -> PathBuf {
 
 /// The app as it starts.
 fn start(path: &Path) -> Arc<SqliteDb> {
-    let process = Arc::new(Process::app(path, Duration::ZERO).unwrap());
+    // A program that another test starts holds the lock for a moment.
+    let process = Arc::new(Process::app(path, Duration::from_secs(10)).unwrap());
     let version = updates::current_version();
     let (db, notes) = open_for_app(path, Some(process), version, Duration::ZERO).unwrap();
     assert_eq!(notes, Vec::<String>::new());

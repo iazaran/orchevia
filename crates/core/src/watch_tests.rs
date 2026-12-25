@@ -496,6 +496,71 @@ async fn a_crash_right_after_the_start_never_repeats_the_event() {
     assert!(bench.started().is_empty());
 }
 
+/// Pausing in the moment of a start is no failure, and the file still waits.
+#[tokio::test]
+async fn pausing_a_watcher_while_it_starts_a_run_is_quiet() {
+    struct Pauses(Arc<SqliteDb>);
+    impl RunStarter for Pauses {
+        fn start_workflow_run(&self, id: &str, inputs: &Inputs) -> Result<String, String> {
+            let mut watcher = self.0.get_watcher("w").expect("read").expect("watcher");
+            watcher.enabled = false;
+            self.0.upsert_watcher(&watcher).expect("pause");
+            let workflow = self.0.get_workflow(id).expect("read").expect("workflow");
+            validate_dispatch_inputs(&self.0, &workflow.definition, inputs)?;
+            Ok("run-1".into())
+        }
+    }
+    let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});
+    bench.check().await;
+    bench.drop_file("a.txt", "a");
+    bench.check().await;
+    let pauses: Arc<dyn RunStarter> = Arc::new(Pauses(Arc::clone(&bench.db)));
+    let said = bench.check_with(pauses).await;
+    assert!(!said.starts_with("error"), "{said}");
+    assert!(bench.inbox().is_empty(), "{:?}", bench.inbox());
+    let mut watcher = bench.watcher();
+    assert!(!watcher.enabled);
+    watcher.enabled = true;
+    bench.db.upsert_watcher(&watcher).expect("resume");
+    bench.check().await;
+    assert_eq!(bench.started().len(), 1);
+}
+
+#[test]
+fn a_find_has_a_short_name_for_a_message() {
+    let named = |kind: &str, name: &str, value: &str| {
+        found(&Inputs::from([
+            ("watcherKind".to_string(), kind.to_string()),
+            (name.to_string(), value.to_string()),
+        ]))
+    };
+    for (name, value, wanted) in [
+        ("mailSubject", "Is there\nparking?", "Is there, parking？"),
+        (
+            "fileNames",
+            "a.txt\nb.txt (new version)",
+            "a.txt, b.txt (new version)",
+        ),
+        (
+            "filePath",
+            "/home/ada/Scans/März 'neu'.pdf",
+            "März ’neu’.pdf",
+        ),
+        (
+            "pageUrl",
+            "https://example.org/prices",
+            "https://example.org/prices",
+        ),
+    ] {
+        assert_eq!(named("x", name, value).as_deref(), Some(wanted));
+    }
+    assert_eq!(named("x", "mailSubject", " "), None);
+    assert_eq!(
+        found(&Inputs::from([("mailSubject".into(), "Hi".into())])),
+        None
+    );
+}
+
 #[tokio::test]
 async fn unsafe_file_names_are_refused_visibly_and_once() {
     let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});

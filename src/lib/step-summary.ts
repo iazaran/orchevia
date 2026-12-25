@@ -555,6 +555,7 @@ function executionLabels(
     const before = results.slice(0, index < 0 ? results.length : index);
     let since = 0;
     let round: number | null = null;
+    let looksAgain = false;
     for (const [at, r] of before.entries()) {
       const plan = r.nodeId === '__feedback' ? metadataOf(r).feedbackRound : undefined;
       if (!isRecord(plan)) continue;
@@ -562,12 +563,18 @@ function executionLabels(
       if (!affected.includes(row.nodeId)) continue;
       since = at + 1;
       round = typeof plan.round === 'number' ? plan.round : null;
+      looksAgain = plan.reason === 'newVersion';
     }
     const finished = (r: StoredNodeResult): boolean =>
       r.nodeId === row.nodeId &&
       ['succeeded', 'failed', 'approved', 'rejected'].includes(r.status);
     const rerun = round !== null && before.slice(0, since).some(finished);
-    if (rerun) labels.push(`Rerun after feedback (round ${String(round)})`);
+    if (rerun)
+      labels.push(
+        looksAgain
+          ? 'Again, with the new version'
+          : `Rerun after feedback (round ${String(round)})`,
+      );
     const earlier = before.slice(since).filter(finished).length;
     if (earlier > 0) labels.push(`Visit ${String(earlier + 1)}`);
   }

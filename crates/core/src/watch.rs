@@ -81,6 +81,19 @@ pub fn outside_text(text: &str) -> String {
     clean.trim().to_string()
 }
 
+/// What a watcher found, short enough for a message: the subject of a mail, the
+/// title of an entry or the names of files.
+pub(crate) fn found(inputs: &std::collections::HashMap<String, String>) -> Option<String> {
+    inputs.get("watcherKind")?;
+    let of = |name: &str| inputs.get(name).map(String::as_str);
+    let file = || of("filePath").and_then(|path| path.rsplit(['/', '\\']).next());
+    let text = (["mailSubject", "entryTitle", "fileNames"].into_iter())
+        .find_map(of)
+        .or_else(file)
+        .or_else(|| of("pageUrl"))?;
+    Some(plain_line(&text.replace('\n', ", "), 120)).filter(|text| !text.is_empty())
+}
+
 /// The same on one line for a command: characters that a shell or a program
 /// would read as more than text become ones that look like them. The result
 /// is always a [`safe_value`], or empty.

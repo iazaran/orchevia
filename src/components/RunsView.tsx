@@ -68,6 +68,8 @@ import {
   runReport,
   sharedReportText,
   stepCounts,
+  looksAgain,
+  rowLabel,
   stepLabel,
   stepStatusText,
   waitsBelow,
@@ -98,7 +100,11 @@ import { isOnce } from '../lib/do-once';
 import { statusWords } from '../lib/run-status';
 import { errorMessage } from '../lib/errors';
 import { endingOf } from '../lib/failure-help';
-import { countAgentAttempts, reportedSpend } from '../lib/run-controls';
+import {
+  countAgentAttempts,
+  reportedSpend,
+  supersededByCorrections,
+} from '../lib/run-controls';
 import {
   allowedRounds,
   answersOf,
@@ -922,6 +928,8 @@ export function RunsView(): React.JSX.Element {
     if (!isBookkeeping(row) && !isQuestionRow(row.status))
       lastWorkingResult.set(row.nodeId, row.id);
   }
+  // A later round asks again for these, so an open question before it is old.
+  const askedAgain = supersededByCorrections(results);
   // Runs from before snapshots fall back to today's workflow, which may no
   // longer hold every step they ran: count those by their recorded rows.
   const countingWorkflow =
@@ -2316,13 +2324,17 @@ export function RunsView(): React.JSX.Element {
                     // A paused approval row stays in the history after its
                     // decision (a later row for the same step).
                     const decided =
-                      r.status === 'paused' && lastResult.get(r.nodeId) !== r.id;
+                      r.status === 'paused' &&
+                      (lastResult.get(r.nodeId) !== r.id ||
+                        (askedAgain.get(r.nodeId) ?? 0) > r.id);
                     const held = waitsBelow(r, activeRun.status === 'paused');
                     const shownStatus = decided
                       ? 'waited'
                       : held
                         ? 'waiting'
-                        : stepStatusText(r.status);
+                        : looksAgain(r)
+                          ? 'started'
+                          : stepStatusText(r.status);
                     // A question round and its answers read as a list, not a log.
                     const askedRound = r.status === ASKING ? roundOf(r) : null;
                     const opinions = opinionsIn(r);
@@ -2484,7 +2496,7 @@ export function RunsView(): React.JSX.Element {
                             {index + 1}
                           </span>
                           <strong className="run-step-title" title={r.nodeId}>
-                            {stepLabel(r.nodeId, node?.label)}
+                            {rowLabel(r, node?.label)}
                           </strong>
                           <span
                             className={`status-pill status-${decided ? 'cancelled' : held ? 'paused' : r.status}`}

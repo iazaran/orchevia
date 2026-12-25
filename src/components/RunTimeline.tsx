@@ -7,9 +7,15 @@ import {
   type Workflow,
 } from '../lib/workflow';
 import { heldBy } from '../lib/nested';
-import { reportedSpend, timelineEntries } from '../lib/run-controls';
+import {
+  reportedSpend,
+  supersededByCorrections,
+  timelineEntries,
+} from '../lib/run-controls';
 import { CLI_COST_EXPLANATION, formatDurationMs } from '../lib/usage';
 import {
+  looksAgain,
+  rowLabel,
   stepLabel,
   stepStatusText,
   timelineBarStatus,
@@ -52,6 +58,7 @@ export function RunTimeline({
   const live = run.status === 'running' || run.status === 'paused';
   const latest = new Map<string, number>();
   for (const entry of entries) latest.set(entry.nodeId, entry.id);
+  const askedAgain = supersededByCorrections(results);
   const active: string[] = [];
   const held = new Set(
     results
@@ -72,13 +79,17 @@ export function RunTimeline({
     const row = results[index];
     const node = nodes.get(entry.nodeId);
     const meta = node && NODE_KIND_META[node.type];
-    const label = stepLabel(entry.nodeId, node?.label);
+    const label = row ? rowLabel(row, node?.label) : stepLabel(entry.nodeId, node?.label);
     const status =
-      entry.status === 'paused' && latest.get(entry.nodeId) !== entry.id
+      entry.status === 'paused' &&
+      (latest.get(entry.nodeId) !== entry.id ||
+        (askedAgain.get(entry.nodeId) ?? 0) > entry.id)
         ? 'waited'
         : held.has(entry.id)
           ? 'waiting'
-          : stepStatusText(entry.status);
+          : row && looksAgain(row)
+            ? 'started'
+            : stepStatusText(entry.status);
     const time = entry.reused
       ? 'Taken from the run before'
       : entry.durationMs === null

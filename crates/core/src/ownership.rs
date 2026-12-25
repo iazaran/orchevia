@@ -391,8 +391,27 @@ fn close_runs(db: &SqliteDb, unowned: bool) {
     });
     for run_id in closed {
         let _ = crate::run_memory::record_interrupted_run(db, &run_id);
+        if let Ok(Some(run)) = db.get_run(&run_id) {
+            tell_about(db, &run);
+        }
     }
     let _ = db.close_trials();
+}
+
+/// What a watcher found is known from the start of its run on, so nothing else
+/// would tell that nobody finished it.
+fn tell_about(db: &SqliteDb, run: &crate::db::StoredRun) {
+    // The run that started it tells, and a rehearsal leaves nothing undone.
+    if run.execution.nested.is_some() || run.execution.options.practice() {
+        return;
+    }
+    let workflow = db.get_run_workflow(&run.id).ok().flatten();
+    let event = crate::notify::NotifyEvent::CutShort {
+        run_id: run.id.clone(),
+        workflow: workflow.map_or_else(|| run.workflow_id.clone(), |workflow| workflow.name),
+        about: crate::watch::found(&run.inputs),
+    };
+    crate::notify::emit_event(db, &event);
 }
 
 #[cfg(all(test, any(unix, windows)))]
@@ -514,6 +533,61 @@ mod tests {
         close_stopped_runs(&app);
         assert_eq!(status(&app, "run-1"), RunStatus::Running);
         assert_eq!(status(&app, "old"), RunStatus::Failed);
+    }
+
+    /// What a watcher found counts as known when its run starts.
+    #[test]
+    fn a_run_that_was_cut_short_is_told_with_what_it_worked_on() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        let workflow = crate::workflow::sample_workflow();
+        first.upsert_workflow(&workflow).expect("workflow");
+        let text = |values: [(&str, &str); 2]| {
+            values
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .into()
+        };
+        let mail = text([("watcherKind", "newMail"), ("mailSubject", "Late arrival")]);
+        for (id, inputs) in [("mail", &mail), ("hand", &HashMap::new())] {
+            first
+                .create_run_with_workflow(id, &workflow, inputs)
+                .expect("run");
+        }
+        let rehearsal = crate::run_controls::RunExecution {
+            options: crate::run_controls::RunOptions {
+                rehearsal: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        first
+            .create_run_with_execution("rehearsal", &workflow, &mail, &rehearsal)
+            .expect("run");
+        assert!(first
+            .list_notifications(10, false)
+            .expect("read")
+            .is_empty());
+        drop(first);
+        let again = app(&path);
+        let mut told: Vec<_> = (again.list_notifications(10, true).expect("read"))
+            .into_iter()
+            .map(|note| (note.run_id.unwrap_or_default(), note.kind, note.body))
+            .collect();
+        told.sort();
+        let name = &workflow.name;
+        let says = |id: &str, about: &str| {
+            let body = format!(
+                "'{name}' stopped in the middle, because Orchevia closed. {about}Open it to go on."
+            );
+            (id.to_string(), "failure".to_string(), body)
+        };
+        let wanted = [
+            says("hand", ""),
+            says("mail", "It was working on 'Late arrival'. "),
+        ];
+        assert_eq!(told, wanted);
+        close_stopped_runs(&again);
+        assert_eq!(again.list_notifications(10, true).expect("read").len(), 2);
     }
 
     #[test]

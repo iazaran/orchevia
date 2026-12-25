@@ -95,6 +95,13 @@ pub enum NotifyEvent {
         watcher: String,
         detail: String,
     },
+    /// Orchevia ended, or was ended, while the run was working.
+    CutShort {
+        run_id: String,
+        workflow: String,
+        /// What started it, such as the subject of a mail.
+        about: Option<String>,
+    },
     /// The monthly budget for AI steps is nearly or fully used.
     Budget {
         reached: bool,
@@ -109,7 +116,7 @@ pub enum NotifyEvent {
 pub fn should_notify(prefs: &NotificationPrefs, event: &NotifyEvent) -> bool {
     match event {
         NotifyEvent::ApprovalNeeded { .. } => prefs.on_approval,
-        NotifyEvent::WorkflowFailed { .. } => prefs.on_failure,
+        NotifyEvent::WorkflowFailed { .. } | NotifyEvent::CutShort { .. } => prefs.on_failure,
         // Keep accepting the legacy preference without reviving success alerts.
         NotifyEvent::WorkflowSucceeded { .. } => false,
         NotifyEvent::ActionableFindings { .. } => prefs.on_actionable_findings,
@@ -155,6 +162,18 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
         } => (
             "A workflow failed".to_string(),
             format!("'{workflow}' failed."),
+            Some(run_id.clone()),
+        ),
+        NotifyEvent::CutShort {
+            run_id,
+            workflow,
+            about,
+        } => (
+            "A workflow was interrupted".to_string(),
+            match about {
+                Some(about) => format!("'{workflow}' stopped in the middle, because Orchevia closed. It was working on '{about}'. Open it to go on."),
+                None => format!("'{workflow}' stopped in the middle, because Orchevia closed. Open it to go on."),
+            },
             Some(run_id.clone()),
         ),
         NotifyEvent::WorkflowSucceeded {
@@ -447,11 +466,31 @@ pub(crate) fn show_on_screen(db: &crate::db::SqliteDb, title: &str, body: &str) 
 
 type Forwarder = Box<dyn Fn(Outgoing) + Send + Sync>;
 static FORWARDER: std::sync::OnceLock<Forwarder> = std::sync::OnceLock::new();
+/// What the start of the app told before it could send anything on.
+static EARLY: std::sync::Mutex<Vec<Outgoing>> = std::sync::Mutex::new(Vec::new());
+const MAX_EARLY: usize = 20;
+
+fn send_on(message: Outgoing) {
+    // Under the lock, so that none falls between two looks.
+    let mut early = EARLY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(forward) = FORWARDER.get() {
+        drop(early);
+        forward(message);
+    } else if early.len() < MAX_EARLY {
+        early.push(message);
+    }
+}
 
 /// The app sends events on, because only it has a network client and the
 /// credential store. It must return at once. Only the first call counts.
 pub fn set_forwarder(forward: impl Fn(Outgoing) + Send + Sync + 'static) {
+    let mut early = EARLY.lock().unwrap_or_else(|e| e.into_inner());
     let _ = FORWARDER.set(Box::new(forward));
+    let waiting = std::mem::take(&mut *early);
+    drop(early);
+    if let Some(forward) = FORWARDER.get() {
+        waiting.into_iter().for_each(forward);
+    }
 }
 
 /// Whether an alert may go to the services of the person. Its words can come
@@ -471,8 +510,8 @@ pub fn announce(
 ) {
     // The Inbox keeps English and shows it in the language of its reader.
     let (title, body) = (say(title), say(body));
-    if let Some(forward) = FORWARDER.get().filter(|_| may_leave(db, run_id)) {
-        forward(Outgoing {
+    if may_leave(db, run_id) {
+        send_on(Outgoing {
             kind: kind.to_string(),
             title: title.clone(),
             body: body.clone(),
@@ -498,7 +537,7 @@ pub fn emit_event(db: &crate::db::SqliteDb, event: &NotifyEvent) {
 fn kind_label(event: &NotifyEvent) -> String {
     match event {
         NotifyEvent::ApprovalNeeded { .. } => "approval".to_string(),
-        NotifyEvent::WorkflowFailed { .. } => "failure".to_string(),
+        NotifyEvent::WorkflowFailed { .. } | NotifyEvent::CutShort { .. } => "failure".to_string(),
         NotifyEvent::WorkflowSucceeded { .. } => "success".to_string(),
         NotifyEvent::ActionableFindings { .. } => "findings".to_string(),
         NotifyEvent::FeedbackNeedsAction { .. } => "feedback".to_string(),

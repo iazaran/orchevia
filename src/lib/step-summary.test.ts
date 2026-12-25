@@ -10,6 +10,7 @@ import {
   stepPurpose,
   summarizeStep,
 } from './step-summary';
+import { rowLabel } from './run-report';
 import type { StoredNodeResult, WorkflowNode } from './workflow';
 
 function row(overrides: Partial<StoredNodeResult> = {}): StoredNodeResult {
@@ -267,6 +268,20 @@ describe('summarizeStep', () => {
     expect(
       summarizeStep(after[5] as StoredNodeResult, agent, { results: after }).labels,
     ).toEqual(['Rerun after feedback (round 1)', 'Visit 2']);
+    // Nobody gave feedback: something that it read had changed.
+    const news = {
+      ...round,
+      structuredJson:
+        '{"feedbackRound":{"round":0,"affected":["impl"],"reason":"newVersion"}}',
+    };
+    const again = [...history, news, row({ id: 5 })];
+    expect(
+      summarizeStep(again[4] as StoredNodeResult, agent, { results: again }).labels,
+    ).toEqual(['Again, with the new version']);
+    expect([rowLabel(round, undefined), rowLabel(news, undefined)]).toEqual([
+      'Feedback round',
+      'Check of the new version',
+    ]);
     expect(
       summarizeStep(
         row({

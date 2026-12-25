@@ -441,7 +441,7 @@ async fn what_a_service_did_before_its_answer_broke_off_still_counts() {
     let counted = json!({"choices": [],
         "usage": {"prompt_tokens": 800, "completion_tokens": 100, "cost": 0.5}});
     for usage in [json!({}), json!({"prompt_tokens": 3})] {
-        let mut reader = read(Protocol::Chat, &[counted.clone()]);
+        let mut reader = read(Protocol::Chat, std::slice::from_ref(&counted));
         let failed = json!({"error": {"message": "Down"}, "usage": usage});
         reader.event(&failed).unwrap_err();
         let used = reader.so_far().unwrap().used;

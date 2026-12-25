@@ -802,6 +802,9 @@ impl Scheduler {
                         Some("waiting: a run is still open in its workspace folder".into());
                     self.record_watcher(&before, &watcher);
                 }
+                // The person paused or changed it while it looked. What it was
+                // about to start waits for the next check.
+                Err(_) if self.changed_since(&before) => {}
                 Err(e) => {
                     // Back off: push next check out instead of hammering.
                     watcher.last_checked_at = Some(now);
@@ -1097,14 +1100,20 @@ impl Scheduler {
     }
 
     pub(crate) fn watcher_current(&self, watcher: &Watcher) -> Result<bool, String> {
-        let current = self
-            .db
-            .get_watcher(&watcher.id)
-            .map_err(|e| e.to_string())?;
         // Looking at GitHub takes a while: the budget may be used up since.
+        Ok(self.is_as_it_was(watcher)?
+            && !crate::budget::holds(&self.db, &watcher.workflow_id, Utc::now()))
+    }
+
+    fn is_as_it_was(&self, watcher: &Watcher) -> Result<bool, String> {
+        let current = (self.db.get_watcher(&watcher.id)).map_err(|e| e.to_string())?;
         Ok(current.is_some_and(|current| {
             current.enabled && current.same_scope(watcher) && current.inputs == watcher.inputs
-        }) && !crate::budget::holds(&self.db, &watcher.workflow_id, Utc::now()))
+        }))
+    }
+
+    fn changed_since(&self, watcher: &Watcher) -> bool {
+        matches!(self.is_as_it_was(watcher), Ok(false))
     }
 
     pub(crate) fn start_watcher(
@@ -2555,7 +2564,8 @@ fi
         let mut workflow = sample_workflow();
         workflow.nodes[0].kind = crate::workflow::NodeKind::Agent;
         db.upsert_workflow(&workflow).unwrap();
-        let now = Utc::now();
+        // A budget is for one month, and this looks a week ahead.
+        let now = chrono::Datelike::with_day(&Utc::now(), 2).unwrap();
         db.create_run("spent", &workflow.id, &HashMap::new())
             .unwrap();
         db.finish_run("spent", crate::db::RunStatus::Succeeded)
@@ -2663,7 +2673,7 @@ fi
                 _inputs: &HashMap<String, String>,
             ) -> Result<String, String> {
                 Err(format!(
-                    "validation failed: 'Due' {}. Let it finish.",
+                    "'Due' {}. Let it finish.",
                     crate::engine::WORKSPACE_BUSY
                 ))
             }

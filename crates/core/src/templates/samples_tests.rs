@@ -426,7 +426,10 @@ async fn a_payment_is_sure_only_for_a_clear_invoice_in_the_same_currency() {
     )
     .await;
     let sure = part(&text, "Sure:", "Look at these yourself:");
-    assert_eq!(sure, "- 2026-12-11, 80 EUR: INV-125, Lea Moreau", "{text}");
+    assert_eq!(
+        sure, "- 11 December 2026, 80 EUR: INV-125, Lea Moreau",
+        "{text}"
+    );
     let look = part(&text, "Look at these yourself:", "No open invoice");
     assert!(
         look.contains("100 USD, “INV-123”. Only a part fits"),

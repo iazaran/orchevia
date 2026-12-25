@@ -161,3 +161,45 @@ it('leads with parallel work and retains skipped steps and previous tries in Tim
     '#run-actions',
   );
 });
+
+it('says that a question is old once its steps are checked again', () => {
+  const run: StoredRun = {
+    id: 'r',
+    workflowId: 'w',
+    status: 'running',
+    startedAt: '2026-12-12T01:00:00Z',
+  };
+  const workflow: Workflow = {
+    schemaVersion: 6,
+    id: 'w',
+    name: 'W',
+    edges: [],
+    nodes: [],
+  };
+  const row = (id: number, nodeId: string, status: string, about = '{}') => ({
+    id,
+    nodeId,
+    runId: 'r',
+    stdout: '',
+    stderr: '',
+    status,
+    startedAt: run.startedAt,
+    attempt: 1,
+    structuredJson: about,
+  });
+  const round = { round: 0, roots: ['read'], affected: ['ask'], reason: 'newVersion' };
+  render(
+    <RunTimeline
+      run={run}
+      workflow={workflow}
+      results={[
+        row(1, 'ask', 'paused'),
+        row(2, '__feedback', 'correcting', JSON.stringify({ feedbackRound: round })),
+        row(3, 'read', 'running'),
+      ]}
+    />,
+  );
+  expect(screen.getByText('waited')).toBeInTheDocument();
+  expect(screen.getByText('Check of the new version')).toBeInTheDocument();
+  expect(screen.getByText('started')).toBeInTheDocument();
+});
