@@ -30,6 +30,9 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **Help** on every page says what it is for and shows you where things are.
 - **Five languages** ([guide](./docs/languages.md)) for the pages, messages, alerts, ready-made
   workflows and their results. The translations were not yet checked by native speakers.
+- **Each result in the right language** ([guide](./docs/languages.md#language-of-the-results)). A reply is
+  in the language of the mail that it answers, and what is for you is in yours. Tables can have their
+  column names in any of the five.
 - **On a phone** the pages are at the bottom, with their names, and a workflow opens as steps.
 - **Browse** is there wherever a file or a folder is asked for, so no path has to be typed.
 
@@ -167,6 +170,8 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - What strangers wrote (mails, pages, titles) reaches an AI only as marked data, and a command only
   as one plain line of text. Scripts and programs that would read it as code are refused.
 - An AI may read a file that you chose for a run, and that file only.
+- A step that may have sent or changed something is not simply tried again after a failure. Orchevia
+  looks first, or asks you. `git push` is repeated only with the same commits.
 - n8n import makes real steps of web requests, feeds, waits, lists and chat messages.
 - New schedules start switched on at 8:00 and catch up once when the computer was off.
 - Lines on the map go around the steps, and all steps have one width.
