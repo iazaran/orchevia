@@ -24,6 +24,7 @@ import {
   pickProblems,
   PROBLEMS,
   pickValues,
+  type FieldOf,
   type Picks,
 } from './pick';
 import {
@@ -39,6 +40,7 @@ import {
   type How,
   type Match,
 } from './rows';
+import { decimalText, plainDecimal, unmistaken } from './values';
 
 export type ReadAs = 'auto' | 'json' | 'csv' | 'lines' | 'text';
 export type WriteAs = 'auto' | 'csv' | 'table' | 'lines';
@@ -599,14 +601,17 @@ export function runDataChange(
   let itemsOut = itemsIn;
   const handled: Handled = { seen, keys: null, done: [], language };
   let head = namesAlone(raw, change.read ?? 'auto', value);
+  let own: ReadonlySet<string> = new Set();
   change.changes.forEach((op, index) => {
     try {
       if (head !== null && op.op === 'pick') {
-        const missing = missingNames(op, fieldsOf(head));
+        const missing = missingNames(op, fieldsOf(head, language !== undefined));
         if (missing !== '') throw new Error(missing);
       }
       // After another change the fields can have other names.
       if (!KEEPS_FIELDS.has(op.op)) head = null;
+      if (op.op === 'text') value = sayOwn(value, own, language);
+      own = ownAfter(op, Array.isArray(value), own);
       value = apply(value, op, vars, handled);
     } catch (error) {
       throw new Error(`Change ${String(index + 1)}: ${(error as Error).message}`, {
@@ -617,6 +622,7 @@ export function runDataChange(
     // Items written as one text are still that many items.
     if (op.op !== 'text') itemsOut = count(value);
   });
+  value = sayOwn(value, own, language);
   // Plain lines stay plain lines, for people and for the next step.
   const how = change.write ?? 'auto';
   const plain =
@@ -632,6 +638,88 @@ export function runDataChange(
     itemsOut,
     fresh: handled.done,
   };
+}
+
+/** The name that a field has afterwards. */
+const nameOf = ({ from, to }: FieldPick): string => to?.trim() || from.trim();
+
+/** The parts of a path, none when it is no path. */
+const partsOf = (path: string): string[] =>
+  pathProblem(path) === null ? pathParts(path) : [];
+
+/**
+ * The fields with sentences that this step itself wrote, after one more change
+ * (`own_after`). The changes compare them in plain English, whatever the
+ * language of the results is. An empty name is the whole value.
+ */
+function ownAfter(
+  op: DataOp,
+  isList: boolean,
+  own: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const without = (names: string[], ...more: string[]): Set<string> =>
+    new Set([...[...own].filter((name) => !names.includes(name)), ...more]);
+  switch (op.op) {
+    case 'pick':
+      return without(
+        op.values.map(({ name }) => name.trim()),
+        PROBLEMS,
+      );
+    case 'match':
+      return without((op.take ?? []).map(nameOf), WHY);
+    case 'days':
+    case 'calc':
+      return without([op.to.trim()]);
+    case 'fields': {
+      const now = new Set<string>();
+      for (const field of op.fields) {
+        const parts = partsOf(field.from);
+        const isOwn =
+          own.has(field.from.trim()) || (parts.length === 1 && own.has(parts[0] ?? ''));
+        if (isOwn) now.add(nameOf(field));
+        else now.delete(nameOf(field));
+      }
+      return now;
+    }
+    case 'take': {
+      // In a list, the number of the item comes first.
+      const [name, ...deeper] = partsOf(op.path).slice(isList ? 1 : 0);
+      if (name === undefined) return own;
+      return new Set(own.has(name) && deeper.length === 0 ? [''] : []);
+    }
+    case 'total':
+      return new Set(
+        [...own].filter((name) => name !== '' && name === (op.by ?? '').trim()),
+      );
+    case 'text':
+    case 'check':
+      return new Set();
+    case 'keep':
+    case 'sort':
+    case 'first':
+    case 'unique':
+    case 'new':
+      return own;
+  }
+}
+
+/** These fields of each item for people (`say_own`). */
+function sayOwn(
+  value: Value,
+  own: ReadonlySet<string>,
+  language: Language | undefined,
+): Value {
+  if (own.size === 0 || language === undefined) return value;
+  if (Array.isArray(value)) return value.map((item) => sayOwn(item, own, language));
+  if (typeof value === 'string') return own.has('') ? inResults(value, language) : value;
+  if (!(value instanceof Row)) return value;
+  const row = new Row();
+  for (const [name, field] of value.fields)
+    row.fields.set(
+      name,
+      own.has(name) && typeof field === 'string' ? inResults(field, language) : field,
+    );
+  return row;
 }
 
 function list(value: Value): Value[] {
@@ -733,14 +821,23 @@ function pickItems(
   return picked.map((at) => items[at] ?? null);
 }
 
-/** Reads a field of a record. */
-function fieldsOf(record: Row): (path: string) => string | string[] | undefined {
+/** Reads a field of a record. `byOtherNames`: a column can also have its name in
+ * another language, such as `Klant` for `Customer`. Only a workflow with a
+ * language of the results reads them. */
+function fieldsOf(record: Row, byOtherNames: boolean): FieldOf {
+  const alsoCalled = (wanted: string): { column: string; text: string }[] =>
+    (byOtherNames ? [...record.fields] : [])
+      .filter(([name]) => name.trim() !== wanted.trim() && isSameColumn(wanted, name))
+      .map(([column, value]) => ({ column, text: textOf(value) }));
   return (path) => {
     const found = lookUp(record, path);
-    if (found !== undefined) return textOf(found);
-    // The column `Klant` for `Customer`. Two that differ are not clear.
-    const same = [...record.fields].filter(([name]) => isSameColumn(path, name));
-    return same.length === 0 ? undefined : same.map(([, value]) => textOf(value));
+    const others = alsoCalled(path);
+    // Two that differ are not clear.
+    if (found === undefined)
+      return others.length === 0 ? undefined : others.map(({ text }) => text);
+    const text = textOf(found);
+    if (text.trim() !== '') return text;
+    return others.find((other) => other.text.trim() !== '') ?? text;
   };
 }
 
@@ -749,7 +846,7 @@ function pickedFrom(
   item: Value,
   picks: Picks,
   inList: boolean,
-  language: Language | undefined,
+  byOtherNames: boolean,
 ): Row {
   const row = new Row();
   if (item instanceof Row)
@@ -758,11 +855,11 @@ function pickedFrom(
   const { values, problems } = pickValues(
     textOf(item),
     picks,
-    item instanceof Row ? fieldsOf(item) : undefined,
+    item instanceof Row ? fieldsOf(item, byOtherNames) : undefined,
   );
   if (picks.strict === true && problems.length > 0) throw new Error(problems.join(' '));
   for (const [name, text] of values) row.fields.set(name, text);
-  row.fields.set(PROBLEMS, inResults(problems.join(' '), language));
+  row.fields.set(PROBLEMS, problems.join(' '));
   return row;
 }
 
@@ -787,12 +884,7 @@ const problemsOf = (item: Value): string =>
 const each = (value: Value, change: (item: Value) => Value): Value =>
   value instanceof Row ? change(value) : list(value).map(change);
 
-function withEntries(
-  items: Value[],
-  op: Match,
-  vars: Record<string, string>,
-  language: Language | undefined,
-): Value[] {
+function withEntries(items: Value[], op: Match, vars: Record<string, string>): Value[] {
   const others = list(read(strict(op.with, vars), op.read ?? 'auto').value);
   if (others.length > MAX_ITEMS)
     throw new Error(`a list can have up to ${String(MAX_ITEMS)} items.`);
@@ -806,12 +898,12 @@ function withEntries(
     const one = found[at];
     const entry = one?.entry ?? null;
     return withFields(item, [
-      ...(op.take ?? []).map(({ from, to }): [string, Value] => [
-        to?.trim() || from.trim(),
-        (entry === null ? undefined : lookUp(others[entry] ?? null, from)) ?? '',
+      ...(op.take ?? []).map((field): [string, Value] => [
+        nameOf(field),
+        (entry === null ? undefined : lookUp(others[entry] ?? null, field.from)) ?? '',
       ]),
       [MATCH, one?.match ?? 'none'],
-      [WHY, inResults(one?.why ?? '', language)],
+      [WHY, one?.why ?? ''],
     ]);
   });
 }
@@ -843,8 +935,8 @@ function apply(
     }
     case 'pick':
       return Array.isArray(value)
-        ? value.map((item) => pickedFrom(item, op, true, handled.language))
-        : pickedFrom(value, op, false, handled.language);
+        ? value.map((item) => pickedFrom(item, op, true, handled.language !== undefined))
+        : pickedFrom(value, op, false, handled.language !== undefined);
     case 'keep':
     case 'sort':
     case 'first':
@@ -855,10 +947,7 @@ function apply(
       const pick = (item: Value): Row => {
         const row = new Row();
         for (const field of op.fields)
-          row.fields.set(
-            field.to?.trim() || field.from.trim(),
-            lookUp(item, field.from) ?? null,
-          );
+          row.fields.set(nameOf(field), lookUp(item, field.from) ?? null);
         return row;
       };
       return value instanceof Row ? pick(value) : list(value).map(pick);
@@ -875,7 +964,7 @@ function apply(
         return withFields(item, [[op.to, calculated(left, op.how, right, op.places)]]);
       });
     case 'match':
-      return withEntries(list(value), op, vars, handled.language);
+      return withEntries(list(value), op, vars);
     case 'total': {
       const items = list(value);
       const by = (op.by ?? '').trim();
@@ -913,10 +1002,15 @@ function apply(
       // `item` is the whole one, in a list of plain values.
       const local = new Set(op.local?.map((field) => field.trim()));
       const part = (item: Value, path: string): string => {
-        const text = textOf(lookUp(item, path) ?? null);
-        return handled.language !== undefined && local.has(path || 'item')
-          ? localForm(text, handled.language)
-          : text;
+        const found = lookUp(item, path) ?? null;
+        const text = textOf(found);
+        if (handled.language === undefined || !local.has(path || 'item')) return text;
+        // The point of a number in JSON is always one of decimals.
+        const number = typeof found === 'number' ? plainDecimal(text) : null;
+        return localForm(
+          number === null ? text : decimalText(unmistaken(number)),
+          handled.language,
+        );
       };
       const line = (item: Value, index = 0): string => {
         for (const name of names)

@@ -161,6 +161,10 @@ else comes from the result of an earlier step, as JSON or as a table with one ro
 - The step works out the sums and the VAT. When your data has a sum too and it is different, nothing is
   saved and you read both numbers. In a table with one row for each line, a sum can stand in one row or in
   all of them.
+- An amount of VAT in your data, such as `vatAmount` or a column `Montant TVA`, is compared with
+  the VAT that the step works out. It is never read as the rate. A bare `VAT` with a number over
+  30 and no percent sign looks like an amount, so the step asks you to give it a clear name.
+- When your data has two lists of lines that differ, nothing is saved, and the step names both.
 - An amount with another currency than the invoice, such as a price of `50 USD` in an invoice in euros, is
   not taken over. The step names it and saves nothing.
 - It says what is missing. It never makes up a number, a date or a rate.

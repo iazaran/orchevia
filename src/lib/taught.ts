@@ -5,7 +5,7 @@
  * compared with the text. Nothing is sent: the answer goes to the Inbox.
  */
 import { AUTOMATIC } from './answer-language';
-import { languagesIn } from './answer-language-prompt';
+import { hasLanguage, languagesIn } from './answer-language-prompt';
 import type { DataChange } from './data-change';
 import type { Act, Example, Outcome } from './examples';
 import { jsonFields, reasonText, wordForms, type Learned, type Lesson } from './learn';
@@ -246,13 +246,20 @@ export function taughtLanguage(lessons: readonly Lesson[]): Language | undefined
     const [answer, ...more] = output === null ? [] : languagesIn(output);
     return answer === undefined || more.length > 0
       ? []
-      : [{ answer, text: languagesIn(input) }];
+      : [
+          {
+            answer,
+            text: languagesIn(input),
+            // A few words say too little to decide for every later text.
+            isLong: hasLanguage(input) && output !== null && hasLanguage(output),
+          },
+        ];
   });
   const [first] = spoken;
   if (first === undefined || spoken.some(({ answer }) => answer !== first.answer))
     return undefined;
   const translates = spoken.some(
-    ({ text }) => text.length > 0 && !text.includes(first.answer),
+    ({ text, isLong }) => isLong && text.length > 0 && !text.includes(first.answer),
   );
   return translates ? first.answer : undefined;
 }

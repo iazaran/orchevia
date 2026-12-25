@@ -1,12 +1,16 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import german from '../languages/de.json';
+import french from '../languages/fr.json';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setWordsForTests } from '../lib/language';
 import {
   createEmptyWorkflow,
   type NodeConfig,
   type NodeKind,
+  type WorkflowDefaults,
   type WorkflowNode,
 } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -32,9 +36,16 @@ const EDITORS = {
 beforeEach(() => {
   localStorage.clear();
 });
+afterEach(() => {
+  setWordsForTests('en', null);
+});
 
 /** The editor of one step after a web step, and what it stores. */
-function open(kind: keyof typeof EDITORS, config: NodeConfig = {}): { now: NodeConfig } {
+function open(
+  kind: keyof typeof EDITORS,
+  config: NodeConfig = {},
+  defaults?: WorkflowDefaults,
+): { now: NodeConfig } {
   const stored = { now: config };
   const Editor = EDITORS[kind];
   function Host(): React.JSX.Element {
@@ -53,6 +64,7 @@ function open(kind: keyof typeof EDITORS, config: NodeConfig = {}): { now: NodeC
         workflow={{
           ...base,
           id: `wf-${kind}`,
+          ...(defaults !== undefined && { defaults }),
           nodes: [step('news', 'http', { http: { url: 'https://a.example' } }), node],
         }}
         node={node}
@@ -185,6 +197,38 @@ it('works on a list with a preview and no technical words to type', async () => 
     'As a table to read',
   );
   expect(screen.getByText(/\| Cake \| 12 \|/)).toBeVisible();
+});
+
+it('shows a list in the language of the results, not in the one of the app', async () => {
+  __setMockBackendForTests();
+  setWordsForTests('fr', french);
+  const says = german['Nothing fits.'];
+  expect(says).not.toBe(french['Nothing fits.']);
+  open(
+    'data',
+    {
+      data: {
+        source: 'n\nx\nz',
+        read: 'csv',
+        changes: [
+          {
+            op: 'match',
+            with: 'n,i\nx,1',
+            read: 'csv',
+            pairs: [{ own: 'n', other: 'n' }],
+          },
+          { op: 'keep', field: 'why', test: 'is', value: 'Nothing fits.' },
+        ],
+      },
+    },
+    { language: 'de' },
+  );
+  // Until its words are here, it says so.
+  const later =
+    'The words of Orchevia are in English here. A run writes them in Deutsch.';
+  expect(screen.getByText(new RegExp(later))).toBeVisible();
+  expect(await screen.findByText(new RegExp(says))).toBeVisible();
+  expect(screen.queryByText(new RegExp(later))).toBeNull();
 });
 
 it('counts days, works out a sum and compares with another list', async () => {

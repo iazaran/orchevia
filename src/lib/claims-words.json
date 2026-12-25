@@ -95,8 +95,8 @@
     "refund": {
       "en": "refund*, reimburs*, money back",
       "fr": "rembours*",
-      "nl": "terugbetal*, terugbetaal*, restitutie*, geld terug, bedrag terug, euro terug, eur terug, terugstort*",
-      "de": "erstatt*, ruckerstatt*, zuruckerstatt*, geld zuruck, betrag zuruck, euro zuruck, eur zuruck, ruckzahlung*",
+      "nl": "terugbetal*, terugbetaal*, restitutie*, geld terug, bedrag terug, terugstort*",
+      "de": "erstatt*, ruckerstatt*, zuruckerstatt*, geld zuruck, betrag zuruck, ruckzahlung*",
       "es": "reembols*, devolucion*, devolver*, devolveremos"
     },
     "shipping": {
@@ -119,6 +119,39 @@
       "nl": "ontvangen, aangemaakt, bijgewerkt, geboekt op",
       "de": "gesendet, erhalten, erstellt, aktualisiert, gebucht am",
       "es": "enviado el, enviada el, recibido, recibida, creado, creada, impreso, actualizado, reservado el"
+    }
+  },
+  "backs": {
+    "back": {
+      "en": "back",
+      "nl": "terug",
+      "de": "zuruck",
+      "es": "de vuelta"
+    },
+    "trip": {
+      "en": "there and back",
+      "nl": "heen en terug, heen terug",
+      "de": "hin und zuruck, hin zuruck",
+      "es": "ida y vuelta, ida vuelta"
+    },
+    "gives": {
+      "en": "pay, pays, paying, paid, give, gives, giving, given, get, gets, getting, receive, receives, send, sends, sending, transfer, transfers",
+      "nl": "betaal, betaalt, betalen, krijg, krijgt, krijgen, geef, geeft, geven, stort, storten, boek, boekt, boeken, ontvang, ontvangt, ontvangen, stuur, sturen",
+      "de": "zahle, zahlen, zahlt, bezahlen, bekomme, bekommen, bekommt, bekommst, erhalte, erhalten, erhalt, erhaltst, gebe, geben, gibt, uberweise, uberweisen, uberweist, schicke, schicken, buche, buchen, bucht, kriege, kriegen, kriegt",
+      "es": "recibe, recibes, recibira, recibiras, damos, daremos, tendra, tendras"
+    },
+    "keeps": {
+      "en": "hold, holds, holding, held, keep, keeps, keeping, kept, put, puts, putting, set, sets, setting, come, comes, coming",
+      "nl": "leg, legt, leggen, legden, gelegd, hou, houd, houdt, houden, hield, zet, zetten, kom, komt, komen",
+      "de": "lege, legen, legt, legst, gelegt, halte, halten, halt, hielten, gehalten, behalte, behalten, behalt, stelle, stellen, stellt, gestellt, komme, kommen, kommt, greife, greifen",
+      "es": "apartamos, apartado, guardamos, guardado"
+    },
+    "returns": {
+      "en": "pay back, pays back, paying back, paid back, pay you back, paying you back, give back, give you back, giving you back, get back, gets back",
+      "fr": "vous rendons, vous rendrons, vous rendrai, vous rends, allons vous rendre, vais vous rendre, pouvons vous rendre, peux vous rendre, vous restituons, vous restituerons, vous restituer, vous reversons, vous reverserons, vous reverser",
+      "nl": "terugkrijg*, teruggeven, teruggegeven, terugboek*, teruggeboekt, teruggestort",
+      "de": "zuruckzahl*, zuruckzuzahlen, zuruckgezahlt, zuruckbekomm*, zuruckerhalt*, zuruckuberw*, zuruckgeben, zuruckgebucht",
+      "es": "devolvemos, devuelvo, devuelve, devuelven, devuelto, devueltos, reintegr*"
     }
   },
   "things": {

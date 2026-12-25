@@ -32,6 +32,9 @@ pub(super) struct Token {
     pub quoted: bool,
 }
 
+/// So many tokens away, a word says nothing about an amount any more.
+const MOST_BACK: usize = 24;
+
 /// Phrases of one kind in a text, in their order.
 #[derive(Debug, Default)]
 pub(super) struct Marks {
@@ -58,6 +61,15 @@ impl Marks {
         }
         starts.push(hits.len());
         Marks { hits, starts }
+    }
+
+    /// Other hits in the place of these, in any order.
+    fn replace(&mut self, mut hits: Vec<Hit>) {
+        hits.sort_by_key(|hit| hit.from);
+        for (at, start) in self.starts.iter_mut().enumerate() {
+            *start = hits.partition_point(|hit| hit.from < at);
+        }
+        self.hits = hits;
     }
 
     /// The hits that begin in these tokens.
@@ -547,6 +559,7 @@ impl Text {
             find(&words.currencies),
             find(&words.days),
         );
+        let backs = find(&words.backs);
         let hard = vec![false; tokens.len()];
         let mut read = Text {
             chars,
@@ -563,7 +576,91 @@ impl Text {
             day_first: None,
         };
         read.day_first = read.order();
+        read.money_back(&backs);
         read
+    }
+
+    /// Whether a sentence, or a cell, ends at this token.
+    fn ends(&self, at: usize) -> bool {
+        let Some(token) = self.token(at) else {
+            return true;
+        };
+        // Not the sign inside `40.50`.
+        token.kind == Kind::Sign
+            && ".!?;:|\t".contains(token.sign)
+            && self.after(at, &['.', ':']).is_none()
+    }
+
+    /// An amount of money goes back in many ways: `40 € zurück`, `EUR 40 terug`,
+    /// `nous vous rendons 40 €`. Setting it aside (`wir legen 40 € zurück`) is
+    /// none.
+    fn money_back(&mut self, backs: &Marks) {
+        let all: Vec<Hit> = (backs.hits.iter())
+            .filter(|hit| matches!(hit.name, "back" | "returns"))
+            .copied()
+            .collect();
+        if all.is_empty() {
+            return;
+        }
+        let mut prices = self.values();
+        prices.retain(|one| one.base == Base::Price);
+        let (mut gone, mut added): (Vec<Hit>, Vec<Hit>) = (Vec::new(), Vec::new());
+        for hit in all {
+            let mut from = hit.from;
+            while from > 0 && hit.from - from < MOST_BACK && !self.ends(from - 1) {
+                from -= 1;
+            }
+            let mut to = hit.to + 1;
+            while to < self.tokens.len() && to - hit.to < MOST_BACK && !self.ends(to) {
+                to += 1;
+            }
+            // The amount before the word, and else the one behind it.
+            let mut inside = prices.iter().filter(|one| one.from >= from && one.to < to);
+            let before = inside.clone().rfind(|one| one.to < hit.from);
+            let price = before.or_else(|| inside.next());
+            let mut is_back = hit.name == "returns";
+            if hit.name == "back" {
+                // The verb stands before the word, or right behind it.
+                let behind = backs.within(hit.to + 1, hit.to + 2);
+                let verb = (behind.iter().chain(backs.within(from, hit.from)))
+                    .rfind(|one| matches!(one.name, "gives" | "keeps"))
+                    .map(|one| one.name);
+                if verb == Some("keeps") {
+                    let aside = self.topics.within(from, hit.from).iter();
+                    gone.extend(aside.filter(|one| one.name == "refund" && one.to == hit.to));
+                    continue;
+                }
+                // `Wir zahlen Ihnen 40 € gern zurück`: the word closes the part.
+                let next = self.word(hit.to + 1);
+                let closes = next.is_none_or(|next| Words::get().joins(next));
+                let comma = |from: usize| (from..hit.from).any(|at| self.sign(at) == Some(','));
+                is_back = before.is_some_and(|price| {
+                    price.to + 1 == hit.from
+                        || (verb == Some("gives") && closes && !comma(price.to + 1))
+                });
+            }
+            let Some(price) = price.filter(|_| is_back) else {
+                continue;
+            };
+            let known = (self.topics.within(from, hit.to + 1).iter())
+                .any(|one| one.name == "refund" && one.to >= hit.from);
+            if !known {
+                added.push(Hit {
+                    from: price.from.min(hit.from),
+                    to: price.to.max(hit.to),
+                    name: "refund",
+                });
+            }
+        }
+        if gone.is_empty() && added.is_empty() {
+            return;
+        }
+        let mut hits: Vec<Hit> = (self.topics.hits.iter())
+            .filter(|hit| !gone.contains(hit))
+            .copied()
+            .collect();
+        hits.append(&mut added);
+        self.topics.replace(hits);
     }
 
     pub fn token(&self, at: usize) -> Option<&Token> {

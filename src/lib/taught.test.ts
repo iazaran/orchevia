@@ -213,4 +213,25 @@ describe('with an AI', () => {
     expect(taughtByAi('Notes', each, 'someone').defaults?.language).toBe('automatic');
     expect(taughtTask(each)).toContain('Write in the language that the examples show.');
   });
+
+  it('stays on Automatic when the examples are too short to show a language', () => {
+    const answer = 'We begin again tomorrow. Thank you for your message to us.';
+    for (const input of [
+      // `over` is a Dutch word, and this is no Dutch.
+      'Start over',
+      'Over to you',
+      // Dutch and French, and still too little to decide for every later text.
+      'Kan dat morgen?',
+      'Merci !',
+    ]) {
+      const lessons = [{ input, output: answer }];
+      expect([input, taughtLanguage(lessons)]).toEqual([input, undefined]);
+      const made = taughtByAi('Notes', lessons, 'someone');
+      expect(made.defaults?.language).toBe('automatic');
+      expect(made.nodes.some(({ config }) => config.language !== undefined)).toBe(false);
+    }
+    const long = 'Goedemorgen, is er morgen nog plaats voor vier personen?';
+    expect(taughtLanguage([{ input: long, output: 'Yes.' }])).toBeUndefined();
+    expect(taughtLanguage([{ input: long, output: answer }])).toBe('en');
+  });
 });

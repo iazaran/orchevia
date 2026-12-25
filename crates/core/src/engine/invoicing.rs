@@ -25,6 +25,7 @@ pub(super) struct Found {
     /// The table with the invoices of before.
     earlier: Option<PathBuf>,
     rules: einvoice::Rules,
+    names: einvoice::Names,
 }
 
 /// What came out.
@@ -40,6 +41,14 @@ fn work_of(node: &Node) -> (FileWork, InvoiceWork) {
     let work = node.config.file.clone().unwrap_or_default();
     let invoice = work.invoice.clone().unwrap_or_default();
     (work, invoice)
+}
+
+/// How the columns of a table beside the invoices can be called.
+fn names_of(task: &TaskInput) -> einvoice::Names {
+    let defaults = task.workflow_defaults.as_ref();
+    let language =
+        crate::answer_language::of_results(defaults, || crate::language::Language::English);
+    einvoice::Names::for_results(language.is_some())
 }
 
 /// Only such a file can be an e-invoice.
@@ -185,6 +194,7 @@ pub(super) fn find(
         expected,
         earlier,
         rules: invoice.rules,
+        names: names_of(task),
     })
 }
 
@@ -208,6 +218,7 @@ impl Found {
             rules: self.rules,
             expected: &self.expected,
             before: before.as_deref(),
+            names: self.names,
         };
         let mut sources = Vec::new();
         let mut missing = None;
@@ -245,7 +256,7 @@ impl Found {
 /// The new e-invoice of a step, from its data.
 pub(super) fn make(task: &TaskInput, data: &str) -> Result<Made, String> {
     let (_, invoice) = work_of(&task.node);
-    einvoice::make(invoice.form, data, &invoice.own)
+    einvoice::make(invoice.form, data, &invoice.own, names_of(task))
 }
 
 /// What a step that made an invoice tells.

@@ -12,7 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 
 const FRENCH: &str =
     "Bonjour, je voudrais réserver une chambre pour deux personnes le 3 mars. Est-ce possible ?";
-const FOR_DUTCH: &str = "- Write what the person who runs this workflow reads in Dutch:";
+const FOR_DUTCH: &str = "- Write what the person who runs this workflow reads in Dutch, or in the language of the instructions above when these are neither in Dutch nor in English:";
 const IN_FRENCH: &str = "Orchevia recognized French in the texts of this step.";
 
 /// What an AI that looks at the answer is told.
@@ -161,7 +161,8 @@ async fn a_hotel_with_a_dutch_app_answers_a_guest_in_french() {
         .set_setting(crate::language::SETTING, "system:de")
         .unwrap();
     go(&bench, &workflow, "r2", "Zimmer 12, 3.3.2026", json!({})).await;
-    assert!(ai.asked()[0].contains("When a message has no clear language, use German."));
+    let question = &ai.asked()[0];
+    assert!(question.contains("reads in German"), "{question}");
     assert_eq!(
         asked_for(&bench.row("r2", "reply")),
         json!({"wanted": "automatic", "app": "de", "unclear": true})
@@ -254,6 +255,69 @@ async fn an_ai_that_looks_at_the_answer_explains_in_the_language_of_the_app() {
     let question = &second.asked()[0];
     assert!(!question.contains("Dutch"));
     assert!(!question.contains(LOOKS));
+}
+
+/// An app in English is no exception: a reply in French, and reasons in English.
+#[tokio::test]
+async fn an_ai_that_looks_at_a_french_answer_explains_itself_in_english() {
+    let bench = bench("en");
+    let fine = "I looked at it.\n\n```orchevia-opinion\n{\"points\": []}\n```";
+    let _writer = Ai::new(&bench, "writer", &["Bonjour, oui."], json!({}));
+    let second = Ai::new(&bench, "second", &[fine], json!({}));
+    let look = json!({"secondOpinion": {"by": ["second"]}});
+    let workflow = replies(&bench, automatic(), look);
+    go(&bench, &workflow, "r1", FRENCH, json!({})).await;
+    let question = &second.asked()[0];
+    assert!(question.contains("in English"), "{question}");
+    // Only the words that can take the place of others are in its language.
+    assert_eq!(question.matches("in the language of the answer").count(), 1);
+}
+
+#[tokio::test]
+async fn an_example_keeps_the_language_of_its_run() {
+    let bench = bench("nl");
+    let folder = tempfile::tempdir().unwrap();
+    let workflow = reports(&bench, folder.path(), automatic());
+    let mail = "We booked 5 nights";
+    assert_eq!(
+        go(&bench, &workflow, "r1", mail, json!({})).await,
+        RunStatus::Succeeded
+    );
+    let speaks = |code: &str| {
+        let key = crate::language::SETTING;
+        bench.db.set_setting(key, code).unwrap();
+    };
+    // Whoever keeps it later can have another language in the app by then.
+    speaks("de");
+    let example = bench.engine().keep_example("r1").unwrap();
+    assert_eq!(example.language.as_deref(), Some("nl"));
+    let expected = serde_json::to_string(&example.expected).unwrap();
+    assert!(expected.contains("feit gecontroleerd"), "{expected}");
+    // A run from now on speaks German.
+    go(&bench, &workflow, "r2", mail, json!({})).await;
+    let run = bench.db.get_run("r2").unwrap().unwrap();
+    assert_eq!(run.execution.language.as_deref(), Some("de"));
+    let sent = bench.db.list_notifications(1, false).unwrap();
+    assert!(!sent[0].body.contains("feit gecontroleerd"));
+}
+
+#[tokio::test]
+async fn a_run_goes_on_in_the_language_that_it_began_with() {
+    let bench = bench("nl");
+    let ai = Ai::new(&bench, "writer", &["Hallo."], json!({}));
+    let workflow = replies(&bench, automatic(), json!({}));
+    let inputs = HashMap::from([("mailText".to_string(), "OK".to_string())]);
+    let engine = bench.engine();
+    engine
+        .start_run_with_options(&workflow, "r1", &inputs, &RunOptions::default())
+        .unwrap();
+    bench
+        .db
+        .set_setting(crate::language::SETTING, "de")
+        .unwrap();
+    engine.execute(workflow.clone(), "r1".into()).await;
+    assert!(ai.asked()[0].contains("reads in Dutch"));
+    assert_eq!(asked_for(&bench.row("r1", "reply"))["app"], "nl");
 }
 
 #[tokio::test]

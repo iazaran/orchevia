@@ -19,6 +19,84 @@
     ["person", "Jan Janssens"]
   ],
   "confirmedByAll": ["free", "availability", "price", "date", "time"],
+  "refunds": {
+    "en": {
+      "told": [
+        "We will pay you €40 back.",
+        "You will get 40 EUR back.",
+        "You get $40 back.",
+        "We will pay you back €40.",
+        "You receive 40 euros back."
+      ],
+      "none": [
+        "We set €40 aside for you.",
+        "We hold 40 euros back until you leave.",
+        "The bus costs €40 there and back.",
+        "The room costs €40. We will write back."
+      ]
+    },
+    "fr": {
+      "told": [
+        "Nous vous rendons 40 €.",
+        "Nous vous rendrons 40 EUR.",
+        "Nous vous remboursons 40 €.",
+        "Nous allons vous rendre € 40."
+      ],
+      "none": [
+        "Nous mettons 40 € de côté pour vous.",
+        "Vous pouvez vous rendre à la réception et payer 40 €.",
+        "Le trajet coûte 40 € aller-retour."
+      ]
+    },
+    "nl": {
+      "told": [
+        "Wij betalen u 40 € terug.",
+        "Wij betalen u € 40 terug.",
+        "U krijgt 40 EUR terug.",
+        "U krijgt EUR 40 van ons terug.",
+        "Wij hebben u 40 euro teruggestort."
+      ],
+      "none": [
+        "Wij leggen 40 € opzij.",
+        "Wij leggen 40 euro terug.",
+        "De rit kost 40 € heen en terug.",
+        "De kamer kost 40 €, wij schrijven u terug."
+      ]
+    },
+    "de": {
+      "told": [
+        "Wir zahlen Ihnen 40 € zurück.",
+        "Wir zahlen Ihnen € 40,50 zurück.",
+        "Sie bekommen EUR 40 zurück.",
+        "Sie bekommen 40,00 EUR zurück.",
+        "Wir zahlen Ihnen 40 € gern zurück.",
+        "Wir überweisen Ihnen 40 CHF zurück.",
+        "Wir haben Ihnen 40 € zurückgezahlt."
+      ],
+      "none": [
+        "Wir legen 40 Euro zurück.",
+        "Wir legen 40 € für Sie zurück.",
+        "Wir legen das Geld zurück.",
+        "Wir halten 40 EUR zurück.",
+        "Die Fahrt kostet 40 € hin und zurück.",
+        "Das Zimmer kostet 40 €, wir schreiben zurück.",
+        "Zahlen Sie 40 €, wenn Sie zurück sind."
+      ]
+    },
+    "es": {
+      "told": [
+        "Le devolvemos 40 €.",
+        "Le devolveremos 40 EUR.",
+        "Recibirá 40 € de vuelta.",
+        "Le devolvemos € 40."
+      ],
+      "none": [
+        "Apartamos 40 € para usted.",
+        "El viaje cuesta 40 € ida y vuelta.",
+        "Le devolvemos la llamada mañana."
+      ]
+    }
+  },
   "drafts": [
     {
       "language": "en",

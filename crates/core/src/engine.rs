@@ -683,8 +683,8 @@ impl Recovery {
         let node = self.workflow.nodes.iter().find(|node| node.id == node_id)?;
         let run = &self.source;
         let names = (&*run.workflow_id, &*self.workflow.name, &*run.id);
-        let language = told_in(db, run, &self.workflow);
-        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, language);
+        let told = told_in(db, run, &self.workflow);
+        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, told);
         checking::Judge::of(node, vars, &crate::theirs::Theirs::of(&self.workflow))
     }
 
@@ -1217,6 +1217,8 @@ impl Engine {
             nested,
             trial: None,
             alongside: source.execution.alongside.clone(),
+            // What it takes over is written in this one.
+            language: source.execution.language.clone(),
             child_pause: None,
             file: source.execution.file.clone(),
             // A new run: its own cutoff and rounds. Unhandled feedback of
@@ -5098,13 +5100,16 @@ impl TaskInput {
     }
 }
 
-/// The language of the app for a run: a test on past work goes back to then.
+/// The language of the app for a run: the one of its start, and a test on past
+/// work goes back to then.
 fn app_language(
     db: &SqliteDb,
     run: &crate::run_controls::RunExecution,
 ) -> crate::language::Language {
+    use crate::language::Language;
     let then = run.trial.as_ref().and_then(|trial| trial.language());
-    then.unwrap_or_else(|| crate::language::Language::of(db))
+    let start = || Language::parse(run.language.as_deref()?).ok();
+    then.or_else(start).unwrap_or_else(|| Language::of(db))
 }
 
 /// Why this step must not start with the choice of what may leave this

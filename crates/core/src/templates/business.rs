@@ -355,10 +355,9 @@ fn payment_reminders() -> Template {
                     need("invoice", "Invoice", Shape::Text),
                     need("customer", "Customer", Shape::Text),
                     note("email", "Email", "To: "),
-                    Need {
-                        write: Writing::AsIs,
-                        ..need("amount", "Amount", Shape::Number)
-                    },
+                    // 1.234 can be 1234, so such a row needs a look.
+                    need("amount", "Amount", Shape::Money),
+                    currency(),
                     need("due", "Due", Shape::Date),
                     done("paid", "Paid", PAID),
                 ]),

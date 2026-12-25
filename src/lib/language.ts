@@ -4,7 +4,14 @@
  * The build puts the calls of `t` and `shown` into the components
  * (`scripts/languages/compile.mjs`). How it works: `docs/languages.md`.
  */
-import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createElement,
+  Fragment,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { readLocal, writeLocal } from './storage';
 import { readDatesAs } from './time';
 
@@ -65,19 +72,31 @@ interface State {
   /** False only while the first list loads, so that no English flashes by. */
   ready: boolean;
 }
+/** The words of one language, with what was already looked up in them. */
+interface List {
+  words: Map<string, string>;
+  names: Names;
+  patterns: Patterns | null;
+  known: Map<string, string>;
+}
+const listOf = (words: Words, names: Names): List => ({
+  words: new Map(Object.entries(words)),
+  names,
+  patterns: null,
+  known: new Map(),
+});
+
 let state: State | null = null;
-let words: Map<string, string> | null = null;
-let names: Names = {};
-let patterns: Patterns | null = null;
-let known = new Map<string, string>();
+/** The one of the app. `null`: English, or it is not here yet. */
+let own: List | null = null;
+/** Those of results in another language than the app. */
+const others = new Map<Language, List>();
 let region = '';
 let asked = 0;
 const listeners = new Set<() => void>();
 
-function speak(language: Language, list: Words | null, choice: LanguageChoice): void {
-  words = list === null ? null : new Map(Object.entries(list));
-  patterns = null;
-  known = new Map();
+function speak(language: Language, list: List | null, choice: LanguageChoice): void {
+  own = list;
   region = '';
   state = { choice, language, ready: true };
   document.documentElement.lang = language;
@@ -92,19 +111,17 @@ export async function setLanguage(choice: LanguageChoice): Promise<void> {
   await load(choice);
 }
 
+/** `undefined`: it cannot be loaded. */
+const fetched = (language: Exclude<Language, 'en'>): Promise<List | undefined> =>
+  Promise.all([LISTS[language](), NAMES()]).then(
+    ([file, given]) => listOf(file.default, given.default),
+    () => undefined,
+  );
+
 async function load(choice: LanguageChoice): Promise<void> {
   const language = choice === 'system' ? systemLanguage() : choice;
   const mine = ++asked;
-  const list =
-    language === 'en'
-      ? null
-      : await Promise.all([LISTS[language](), NAMES()]).then(
-          ([file, given]) => {
-            names = given.default;
-            return file.default;
-          },
-          () => undefined,
-        );
+  const list = language === 'en' ? null : await fetched(language);
   if (mine !== asked) return;
   // Without its list, the app stays as it is and says so nowhere: it is readable.
   if (list === undefined) speak('en', null, choice);
@@ -118,8 +135,43 @@ export function setWordsForTests(
   given: Names = {},
 ): void {
   asked++;
-  names = given;
-  speak(language, list, language);
+  others.clear();
+  speak(language, list === null ? null : listOf(list, given), language);
+}
+
+/** The words of any language here. `null`: not loaded. */
+const listFor = (language: Language): List | null =>
+  language === snapshot().language ? own : (others.get(language) ?? null);
+
+/** Whether a text can be written in this language now. English always can. */
+export const hasWordsOf = (language: Language): boolean =>
+  language === 'en' || listFor(language) !== null;
+
+/** Fetch the words of a language that the app does not speak, for results in it.
+ * It says whether they are here. */
+export async function loadWordsOf(language: Language): Promise<boolean> {
+  if (language === 'en' || hasWordsOf(language)) return true;
+  const list = await fetched(language);
+  if (list !== undefined) others.set(language, list);
+  return list !== undefined;
+}
+
+/** The same for a component. It is drawn again when they are here. */
+export function useWordsOf(language: Language): boolean {
+  useLanguage();
+  const [, setTries] = useState(0);
+  const isHere = hasWordsOf(language);
+  useEffect(() => {
+    if (isHere) return;
+    let isShown = true;
+    void loadWordsOf(language).then(() => {
+      if (isShown) setTries((tries) => tries + 1);
+    });
+    return () => {
+      isShown = false;
+    };
+  }, [language, isHere]);
+  return isHere;
 }
 
 function snapshot(): State {
@@ -188,7 +240,7 @@ function within(text: string, find: (bare: string) => string | null): string {
 }
 
 const translated = (message: string): string =>
-  words?.get(message) ?? within(message, (bare) => words?.get(bare) ?? null);
+  own?.words.get(message) ?? within(message, (bare) => own?.words.get(bare) ?? null);
 
 const asText = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -213,7 +265,7 @@ export function t(
     if (args.length === 0) return text;
     const out = text.replace(NUMBERS, (_, at: string) => asText(args[Number(at)]));
     // It is ready, so `shown` must not look for words of the app in its names.
-    if (words !== null) remember(out, out);
+    if (own !== null) remember(own, out, out);
     return out;
   }
   const top: ReactNode[] = [];
@@ -273,7 +325,7 @@ interface Patterns {
   others: Pattern[];
 }
 
-function buildPatterns(list: Map<string, string>): Patterns {
+function buildPatterns({ words: list, names }: List): Patterns {
   const all: { pattern: Pattern; found: Set<string> }[] = [];
   const often = new Map<string, number>();
   for (const [message, text] of list) {
@@ -340,15 +392,16 @@ const isBetter = (one: Pattern, than: Pattern): boolean =>
     ? one.parts.join('').length > than.parts.join('').length
     : one.weight > than.weight;
 
-function look(text: string, depth: number, alone = false): string | null {
-  const exact = words?.get(text);
+function look(list: List, text: string, depth: number, alone = false): string | null {
+  const { words } = list;
+  const exact = words.get(text);
   if (exact !== undefined) return exact;
   // `1 needs a look.` is a message with a full stop, not one about `a look.`.
   const bare = text.endsWith('.') ? text.slice(0, -1) : null;
-  const ended = bare === null ? undefined : words?.get(bare);
+  const ended = bare === null ? undefined : words.get(bare);
   if (ended !== undefined) return `${ended}.`;
-  if (words === null || text.length > LONGEST || !/\p{L}/u.test(text)) return null;
-  patterns ??= buildPatterns(words);
+  if (text.length > LONGEST || !/\p{L}/u.test(text)) return null;
+  const patterns = (list.patterns ??= buildPatterns(list));
   const best: { is: Pattern | null; parts: string[] } = { is: null, parts: [] };
   const attempt = (one: Pattern): void => {
     if (best.is !== null && !isBetter(one, best.is)) return;
@@ -370,12 +423,12 @@ function look(text: string, depth: number, alone = false): string | null {
   // `A failed. B failed` is two messages, not one about `A failed. B`.
   const { is, parts } = best;
   if (is === null || parts.some((part) => /[.!?:]["”’)]? |\n| · |, /.test(part))) {
-    const pieces = inPieces(text, depth, is === null);
+    const pieces = inPieces(list, text, depth, is === null);
     if (pieces !== null) return pieces;
   }
   // The end of a list of messages has a full stop of its own.
   if (is === null) {
-    const inner = bare === null ? null : look(bare, depth, alone);
+    const inner = bare === null ? null : look(list, bare, depth, alone);
     return inner === null ? null : `${inner}.`;
   }
   const { parts: fixed, text: target } = is;
@@ -387,16 +440,21 @@ function look(text: string, depth: number, alone = false): string | null {
       is.names.includes(at) ||
       (/[“‘„«"'`]\s?$/.test(fixed[at] ?? '') &&
         /^\s?[”’“»"'`]/.test(fixed[at + 1] ?? ''));
-    return given || depth >= DEEPEST ? part : (look(part, depth + 1) ?? part);
+    return given || depth >= DEEPEST ? part : (look(list, part, depth + 1) ?? part);
   });
 }
 
 /** Several messages in one text: lines, sentences, parts with a dot between, lists. */
-function inPieces(text: string, depth: number, partly: boolean): string | null {
+function inPieces(
+  words: List,
+  text: string,
+  depth: number,
+  partly: boolean,
+): string | null {
   if (depth >= DEEPEST) return null;
   const every = (pieces: string[], between: string[]): string | null => {
     const found = pieces.map((piece) =>
-      /\p{L}/u.test(piece) ? look(piece, depth + 1, true) : piece,
+      /\p{L}/u.test(piece) ? look(words, piece, depth + 1, true) : piece,
     );
     if (found.every((one, at) => one === null || one === pieces[at])) return null;
     if (!partly && found.includes(null)) return null;
@@ -423,14 +481,14 @@ function inPieces(text: string, depth: number, partly: boolean): string | null {
     : null;
 }
 
-function shownText(text: string): string {
-  const before = known.get(text);
+function shownText(list: List, text: string): string {
+  const before = list.known.get(text);
   if (before !== undefined) return before;
-  const out = within(text, (bare) => look(bare, 0, true));
-  remember(text, out);
+  const out = within(text, (bare) => look(list, bare, 0, true));
+  remember(list, text, out);
   return out;
 }
-function remember(text: string, out: string): void {
+function remember({ known }: List, text: string, out: string): void {
   if (known.size >= 4000) known.clear();
   known.set(text, out);
 }
@@ -440,19 +498,26 @@ function remember(text: string, out: string): void {
  * message with its parts, else the text as it is. Never for texts of people.
  */
 export function shown<T>(value: T): T {
-  if (words === null) return value;
-  if (typeof value === 'string') return shownText(value) as T;
+  if (own === null) return value;
+  if (typeof value === 'string') return shownText(own, value) as T;
   if (Array.isArray(value) && value.some((one) => typeof one === 'string'))
     return value.map((one: unknown) => shown(one)) as T;
   return value;
 }
 
+/** `shown` in any language (`Language::say`). Without its words, the text stays
+ * as it is, see `loadWordsOf`. */
+export function shownIn(language: Language, text: string): string {
+  const list = listFor(language);
+  return list === null ? text : shownText(list, text);
+}
+
 /** The translation of a whole text of the app, and of nothing less. */
 export const shownWhole = (text: string): string =>
-  words === null ? text : within(text, (bare) => words?.get(bare) ?? null);
+  own === null ? text : within(text, (bare) => own?.words.get(bare) ?? null);
 /** A text of a person that goes the way of the texts of the app. */
 export function asWritten(text: string): string {
-  if (words !== null) remember(text, text);
+  if (own !== null) remember(own, text, text);
   return text;
 }
 
@@ -464,7 +529,7 @@ export const entryWords = (kind: string, text: string): string =>
 const READ = ['title', 'placeholder', 'alt', 'label', 'aria-label', 'aria-description'];
 /** The same for attributes that a component passes on. */
 export function shownProps<T extends object>(props: T): T {
-  if (words === null) return props;
+  if (own === null) return props;
   const out = { ...props } as Record<string, unknown>;
   for (const name of READ)
     if (typeof out[name] === 'string') out[name] = shown(out[name]);

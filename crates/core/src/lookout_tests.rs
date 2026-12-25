@@ -820,6 +820,28 @@ async fn other_kinds_start_from_now_as_before() {
     assert!(resume(&app.db, "gone", true).await.is_err());
 }
 
+#[test]
+fn places_of_the_same_moment_have_one_order() {
+    let db = SqliteDb::open_in_memory().unwrap();
+    let looked_at = Utc::now();
+    for (kind, at) in [
+        (PlaceKind::Folder, "/p/b"),
+        (PlaceKind::Folder, "/p/a"),
+        (PlaceKind::Feed, "https://example.com/feed"),
+    ] {
+        let row = Row {
+            memory: Memory::default(),
+            watcher_id: None,
+            looked_at,
+        };
+        let conn = db.connection().unwrap();
+        save_row(&conn, &Place::new(kind, at).unwrap(), &row).unwrap();
+    }
+    let all = list(&db).unwrap();
+    let places: Vec<&str> = all.iter().map(|one| &*one.place).collect();
+    assert_eq!(places, ["https://example.com/feed", "/p/a", "/p/b"]);
+}
+
 #[tokio::test]
 async fn places_are_listed_until_they_are_forgotten() {
     let app = App::new();

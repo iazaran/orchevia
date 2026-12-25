@@ -13,6 +13,8 @@ struct Listed {
     #[serde(default)]
     topics: Groups,
     #[serde(default)]
+    backs: Groups,
+    #[serde(default)]
     things: Groups,
     #[serde(default)]
     signs: Groups,
@@ -168,6 +170,8 @@ impl Phrases {
 #[derive(Debug, Default)]
 pub(super) struct Words {
     pub topics: Phrases,
+    /// How an amount goes back to somebody.
+    pub backs: Phrases,
     pub things: Phrases,
     pub signs: Phrases,
     pub units: Phrases,
@@ -225,6 +229,7 @@ impl Words {
                 .collect();
             Words {
                 topics: Phrases::new(listed.topics),
+                backs: Phrases::new(listed.backs),
                 things: Phrases::new(listed.things),
                 signs: Phrases::new(listed.signs),
                 units: Phrases::new(listed.units),
@@ -346,6 +351,7 @@ mod tests {
         assert_eq!(listed.weekdays.len(), 7);
         for groups in [
             &listed.topics,
+            &listed.backs,
             &listed.things,
             &listed.signs,
             &listed.units,

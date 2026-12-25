@@ -12,6 +12,7 @@ import {
   productOf,
   quoted,
   sumOf,
+  unmistaken,
   withPlaces,
   type Money,
 } from './values';
@@ -77,9 +78,12 @@ const sameCurrency = (a: Money, b: Money): boolean =>
 
 /** With this many decimals, or as many as it has. */
 const written = (money: Money, places: number | undefined): string =>
-  plainMoney(
-    places === undefined ? money : { ...money, amount: withPlaces(money.amount, places) },
-  );
+  plainMoney({
+    ...money,
+    amount: unmistaken(
+      places === undefined ? money.amount : withPlaces(money.amount, places),
+    ),
+  });
 
 /** One number out of two, exact. Nothing when one of them is none, and nothing
  * for two currencies. An amount keeps its currency: `2 × 10 EUR`. */

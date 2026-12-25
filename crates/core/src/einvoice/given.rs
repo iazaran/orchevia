@@ -36,15 +36,63 @@ struct Beside {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct Row {
     words: Vec<(String, Word)>,
-    lists: Vec<(String, Vec<Row>)>,
+    lists: Vec<List>,
     /// The names that have no value here.
     empty: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct List {
+    key: String,
+    /// Its name as the person wrote it.
+    name: String,
+    rows: Vec<Row>,
+}
+
+impl List {
+    fn is_called(&self, names: &str) -> bool {
+        names.split(' ').any(|name| name == self.key)
+    }
+}
+
+/// Which names of columns count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Names {
+    #[default]
+    English,
+    /// Also `Klant` and `Factura`.
+    InEveryLanguage,
+}
+
+impl Names {
+    /// Only a workflow with a language of the results knows the other names. One
+    /// from before reads exactly what it always read.
+    pub fn for_results(has_language: bool) -> Self {
+        match has_language {
+            true => Self::InEveryLanguage,
+            false => Self::English,
+        }
+    }
+
+    pub(super) fn english(self, key: String) -> String {
+        match self {
+            Self::English => key,
+            Self::InEveryLanguage => super::names::english(key),
+        }
+    }
+
+    pub(super) fn unit(self, word: &str) -> &str {
+        match self {
+            Self::English => word,
+            Self::InEveryLanguage => super::names::unit(word),
+        }
+    }
+}
+
 impl Row {
-    fn put(&mut self, before: &str, name: &str, value: Json) {
+    fn put(&mut self, names: Names, before: &str, name: &str, value: Json) {
         // `customer.address.city` is the city of the customer.
-        let own = super::names::english(column_key(name));
+        let own = names.english(column_key(name));
         let key = if own == "address" {
             before.to_string()
         } else {
@@ -53,13 +101,15 @@ impl Row {
         match value {
             Json::Record(fields) => {
                 for (name, value) in fields {
-                    self.put(&key, &name, value);
+                    self.put(names, &key, &name, value);
                 }
             }
             Json::List(items) => {
-                let rows: Vec<Self> = items.into_iter().filter_map(row_of).collect();
+                let rows = items.into_iter().filter_map(|item| row_of(names, item));
+                let rows: Vec<Self> = rows.collect();
                 if !rows.is_empty() {
-                    self.lists.push((key, rows));
+                    let name = name.trim().to_string();
+                    self.lists.push(List { key, name, rows });
                 }
             }
             value => {
@@ -142,12 +192,49 @@ impl Row {
         self.has(names) || (self.empty.iter()).any(|key| names.split(' ').any(|name| name == key))
     }
 
-    /// The entries of the list with one of these names.
+    /// The entries of the list with one of these names. [`Self::one_list`] has
+    /// told before when there are two.
     pub fn list(&self, names: &str) -> &[Self] {
-        let mut found = self.lists.iter();
-        found
-            .find(|(key, _)| names.split(' ').any(|name| name == key))
-            .map_or(&[], |(_, rows)| rows)
+        let mut lists = self.lists.iter();
+        let first = lists.find(|list| list.is_called(names));
+        first.map_or(&[], |list| &list.rows)
+    }
+
+    /// Two lists for the same, such as `lines` and `lignes`, that differ are an
+    /// error: nobody knows which one counts, or whether it is both.
+    pub fn one_list(&self, names: &str) -> Result<(), String> {
+        let mut all = self.lists.iter().filter(|list| list.is_called(names));
+        let Some(first) = all.next() else {
+            return Ok(());
+        };
+        let says = |list: &List| -> Vec<Said> { list.rows.iter().map(Self::says).collect() };
+        match all.find(|other| says(other) != says(first)) {
+            None => Ok(()),
+            Some(other) if values::alike(&other.name) == values::alike(&first.name) => {
+                Err(format!(
+                    "The list {} is there twice, and the two are not the same.",
+                    quoted(&first.name)
+                ))
+            }
+            Some(other) => Err(format!(
+                "{} and {} are two lists for the same, and they differ. Give only one of them.",
+                quoted(&first.name),
+                quoted(&other.name)
+            )),
+        }
+    }
+
+    /// What it says, whatever its names look like.
+    fn says(&self) -> Said {
+        let mut words: Vec<(String, String)> = (self.words.iter())
+            .map(|(key, word)| (key.clone(), values::alike(&word.text)))
+            .collect();
+        words.sort();
+        let mut lists: Vec<(String, Vec<Said>)> = (self.lists.iter())
+            .map(|list| (list.key.clone(), list.rows.iter().map(Self::says).collect()))
+            .collect();
+        lists.sort();
+        Said { words, lists }
     }
 
     /// The names that none of these lists has, for a sentence.
@@ -187,13 +274,19 @@ pub(super) fn two_values(a: &Word, b: &Word) -> String {
     }
 }
 
-fn row_of(value: Json) -> Option<Row> {
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Said {
+    words: Vec<(String, String)>,
+    lists: Vec<(String, Vec<Said>)>,
+}
+
+fn row_of(names: Names, value: Json) -> Option<Row> {
     let Json::Record(fields) = value else {
         return None;
     };
     let mut row = Row::default();
     for (name, value) in fields {
-        row.put("", &name, value);
+        row.put(names, "", &name, value);
     }
     row.put_currencies(true);
     Some(row)
@@ -201,7 +294,7 @@ fn row_of(value: Json) -> Option<Row> {
 
 /// The entries of a text. `lines`: the names of a list that belongs to an entry
 /// and is not itself a list of entries.
-pub(super) fn rows(text: &str, lines: &str) -> Result<Vec<Row>, String> {
+pub(super) fn rows(text: &str, lines: &str, names: Names) -> Result<Vec<Row>, String> {
     let text = text.trim_start_matches('\u{feff}').trim();
     if text.is_empty() {
         return Ok(Vec::new());
@@ -217,9 +310,9 @@ pub(super) fn rows(text: &str, lines: &str) -> Result<Vec<Row>, String> {
         let mut table = crate::data::cells_of(inner, sign)
             .into_iter()
             .filter(|row| row.iter().any(|cell| !cell.trim().is_empty()));
-        let names = table.next().unwrap_or_default();
+        let columns = table.next().unwrap_or_default();
         for cells in table {
-            let more = cells.iter().skip(names.len());
+            let more = cells.iter().skip(columns.len());
             if more.clone().any(|cell| !cell.trim().is_empty()) {
                 return Err(format!(
                     "The line {} has more cells than the first line has names.",
@@ -227,25 +320,27 @@ pub(super) fn rows(text: &str, lines: &str) -> Result<Vec<Row>, String> {
                 ));
             }
             let mut row = Row::default();
-            for (name, cell) in names.iter().zip(cells) {
-                row.put("", name, Json::Text(cell));
+            for (name, cell) in columns.iter().zip(cells) {
+                row.put(names, "", name, Json::Text(cell));
             }
             all.push(row);
         }
     }
     for value in json {
         match value {
-            Json::List(items) => all.extend(items.into_iter().filter_map(row_of)),
+            Json::List(items) => {
+                all.extend(items.into_iter().filter_map(|item| row_of(names, item)));
+            }
             value => {
-                let Some(mut row) = row_of(value) else {
+                let Some(mut row) = row_of(names, value) else {
                     continue;
                 };
                 // `{"orders": […]}` holds a list of entries.
                 let is_list = row.words.is_empty()
                     && row.lists.len() == 1
-                    && !lines.split(' ').any(|name| name == row.lists[0].0);
+                    && !lines.split(' ').any(|name| name == row.lists[0].key);
                 if is_list {
-                    all.extend(row.lists.pop().map(|(_, rows)| rows).unwrap_or_default());
+                    all.extend(row.lists.pop().map(|list| list.rows).unwrap_or_default());
                 } else {
                     all.push(row);
                 }
@@ -253,6 +348,7 @@ pub(super) fn rows(text: &str, lines: &str) -> Result<Vec<Row>, String> {
         }
     }
     all.retain(|row| !row.words.is_empty() || !row.lists.is_empty());
+    all.iter().try_for_each(|row| row.one_list(lines))?;
     for row in &mut all {
         row.put_currencies(false);
     }
@@ -276,7 +372,7 @@ pub(super) fn style_of(rows: &[Row], amounts: &[&str], days: &[&str]) -> Style {
     };
     let mut open: Vec<&Row> = rows.iter().collect();
     while let Some(row) = open.pop() {
-        open.extend(row.lists.iter().flat_map(|(_, rows)| rows));
+        open.extend(row.lists.iter().flat_map(|list| &list.rows));
         for (key, word) in row.words.iter().filter(|(_, word)| !word.is_number) {
             if is_in(amounts, key) {
                 let sign = values::decimals_of(&word.text);

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from './agents';
 import { __setMockBackendForTests, type Backend } from './backend';
 import { proofGroups } from './evidence';
+import { loadWordsOf } from './language';
 import { resultMetadata } from './run-controls';
 import type { StoredNodeResult, Workflow } from './workflow';
 
@@ -48,6 +49,8 @@ async function go(
 
 beforeEach(async () => {
   localStorage.clear();
+  // A run waits for the words of its language, and a stopped clock does not.
+  await loadWordsOf('nl');
   vi.useFakeTimers();
   backend = __setMockBackendForTests();
   await backend.saveAgentProfile({
@@ -64,7 +67,7 @@ afterEach(() => {
 describe('the language of the results in the browser copy', () => {
   it('is said in the question, in the row and on the page of the run', async () => {
     const [runId, row] = await go(workflow({ language: 'automatic' }), FRENCH);
-    expect(row?.stdout).toContain('reads in Dutch:');
+    expect(row?.stdout).toContain('reads in Dutch, or in the language of');
     expect(row?.stdout).toContain('Orchevia recognized French in the texts');
     expect(row && resultMetadata(row).language).toEqual({
       wanted: 'automatic',

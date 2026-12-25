@@ -156,6 +156,7 @@ pub fn calc(
 /// With this many decimals, or as many as it has.
 fn written(money: Money, places: Option<u32>) -> String {
     let amount = places.map_or(money.amount, |places| money.amount.with_places(places));
+    let amount = amount.unmistaken();
     Money { amount, ..money }.plain()
 }
 
@@ -369,14 +370,10 @@ pub fn matched(rows: Vec<Value>, others: &[Value], how: &Match) -> Result<Vec<Va
         let mut fields = fields_of(row);
         for field in &how.take {
             let value = entry.map(|entry| look_up(entry, &field.from)).transpose()?;
-            let name = match field.to.trim() {
-                "" => field.from.trim(),
-                name => name,
-            };
             let value = value.flatten().cloned();
             put(
                 &mut fields,
-                name,
+                field.name(),
                 value.unwrap_or(Value::Text(String::new())),
             );
         }

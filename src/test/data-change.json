@@ -1041,6 +1041,7 @@
     {
       "name": "finds the columns of a template under their names in another language",
       "input": "Factuur;Klant;Bedrag;Vervaldatum\n2026-1;Bakkerij Peeters;12,50;3/12/2026",
+      "language": "en",
       "change": {
         "read": "csv",
         "changes": [
@@ -1093,6 +1094,7 @@
     {
       "name": "says that two columns could be meant, and takes the one with the exact name",
       "input": "Naam,Klant,Totaal,Amount\nLiving room,Ada,5,6",
+      "language": "en",
       "change": {
         "read": "csv",
         "changes": [
@@ -1334,6 +1336,396 @@
         ]
       },
       "output": "1.234,50 EUR"
+    },
+    {
+      "name": "a workflow from before reads only the names that it says",
+      "input": "Invoice,Number,Klant\n,17,Ada",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "invoice",
+                "from": {
+                  "place": "field",
+                  "path": "Invoice"
+                }
+              },
+              {
+                "name": "customer",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                },
+                "optional": true
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.invoice}}|{{item.customer}}|{{item.problems}}"
+          }
+        ]
+      },
+      "output": "||“invoice” is missing."
+    },
+    {
+      "name": "the exact name wins over another one, and when it is empty somebody has to look",
+      "input": "Id,Amount,Totaal\na,100,150\nb,,150\nc,100,\nd,,\ne,150,150",
+      "language": "en",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "money",
+                "write": "plain",
+                "optional": true
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.amount}} {{item.problems}}"
+          }
+        ]
+      },
+      "output": "a: 100 \nb:  “amount” is not clear: “Amount” is empty, and “Totaal” is “150”.\nc: 100 \nd:  \ne: 150 "
+    },
+    {
+      "name": "the same for a needed value and for text",
+      "input": "Customer,Klant,Amount,Bedrag\n,Ada,,7",
+      "language": "en",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "customer",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "money",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.customer}}|{{item.amount}}|{{item.problems}}"
+          }
+        ]
+      },
+      "output": "||“customer” is not clear: “Customer” is empty, and “Klant” is “Ada”. “amount” is not clear: “Amount” is empty, and “Bedrag” is “7”."
+    },
+    {
+      "name": "an empty mark for paid means open, unless another column says that it is paid",
+      "input": "Id,Paid,Betaald\na,,\nb,,ja\nc,,nee\nd,x,",
+      "language": "en",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "paid",
+                "from": {
+                  "place": "field",
+                  "path": "Paid"
+                },
+                "shape": "done",
+                "optional": true
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.paid}} {{item.problems}}"
+          }
+        ]
+      },
+      "output": "a: no \nb:  “paid” is not clear: “Paid” is empty, and “Betaald” is “ja”.\nc: no \nd: yes "
+    },
+    {
+      "name": "an amount that can mean two things needs a look before it is written for people",
+      "input": "Id,Bedrag\na,1.234\nb,\"1.234,50\"\nc,12",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "money",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.amount}}",
+            "local": ["amount"]
+          }
+        ]
+      },
+      "output": "a: \nb: 1.234,50\nc: 12"
+    },
+    {
+      "name": "three decimals that are read for sure stay three decimals",
+      "input": "Id;Bedrag\na;1,234\nb;12.345,678\nc;1,5",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "decimals": "comma",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "number",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.amount}}",
+            "local": ["amount"]
+          }
+        ]
+      },
+      "output": "a: 1,234\nb: 12.345,678\nc: 1,5"
+    },
+    {
+      "name": "a text that nobody read keeps an amount that can mean two things",
+      "input": "[{\"a\": \"1.234\", \"b\": 1.234, \"c\": \"1.2340\"}]",
+      "language": "nl",
+      "change": {
+        "changes": [
+          {
+            "op": "text",
+            "template": "{{item.a}} {{item.b}} {{item.c}}",
+            "local": ["a", "b", "c"]
+          }
+        ]
+      },
+      "output": "1.234 1,234 1,234"
+    },
+    {
+      "name": "what the steps compare stays in English until the step writes it",
+      "input": "n\nx\nz",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "n,i\nx,1",
+            "read": "csv",
+            "pairs": [
+              {
+                "own": "n",
+                "other": "n"
+              }
+            ]
+          },
+          {
+            "op": "keep",
+            "field": "why",
+            "test": "is",
+            "value": "Nothing fits."
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "n"
+              },
+              {
+                "from": "why"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "n,why\nz,Niets past."
+    },
+    {
+      "name": "a reason under another name is written in the language too",
+      "input": "n\nx\nz",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "n,i\nx,1",
+            "read": "csv",
+            "pairs": [
+              {
+                "own": "n",
+                "other": "n"
+              }
+            ]
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "n"
+              },
+              {
+                "from": "why",
+                "to": "reason"
+              }
+            ]
+          },
+          {
+            "op": "keep",
+            "field": "reason",
+            "test": "contains",
+            "value": "Nothing"
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "n,reason\nz,Niets past."
+    },
+    {
+      "name": "words of the list that look like a reason are not translated",
+      "input": "n,note\nz,Nothing fits.",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "n,i\nx,1",
+            "read": "csv",
+            "pairs": [
+              {
+                "own": "n",
+                "other": "n"
+              }
+            ]
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "note"
+              },
+              {
+                "from": "why"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "note,why\nNothing fits.,Niets past."
+    },
+    {
+      "name": "a problem that a step looks for is still found in Dutch",
+      "input": "Id,Amount\na,abc\nb,5",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "number",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "keep",
+            "field": "problems",
+            "test": "contains",
+            "value": "is not"
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}"
+          }
+        ]
+      },
+      "output": "a"
     },
     {
       "name": "an amount keeps its currency",
@@ -1628,6 +2020,7 @@
     {
       "name": "a column with its name in another language is there, also when it is empty",
       "input": "Factuurnummer,Klant\nINV-1,Ada\nINV-2,",
+      "language": "en",
       "change": {
         "read": "csv",
         "changes": [
@@ -1682,6 +2075,7 @@
     },
     {
       "name": "a table without rows that has all columns is empty",
+      "language": "en",
       "input": "Factuurnummer,Customer\n",
       "change": {
         "read": "csv",

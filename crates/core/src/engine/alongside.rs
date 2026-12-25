@@ -1074,6 +1074,7 @@ impl Engine {
             Some(Ok(found)) => Some(Kept {
                 answers: found.answers.clone(),
                 memory: run.execution.memory.clone(),
+                language: run.execution.language.clone(),
             }),
             _ => None,
         };

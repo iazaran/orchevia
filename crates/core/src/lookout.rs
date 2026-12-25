@@ -413,7 +413,7 @@ fn save_row(conn: &rusqlite::Connection, place: &Place, row: &Row) -> DbResult<(
     conn.execute(
         "DELETE FROM lookouts WHERE watcher_id IS NULL AND rowid NOT IN
            (SELECT rowid FROM lookouts WHERE watcher_id IS NULL
-            ORDER BY looked_at DESC LIMIT ?1)",
+            ORDER BY looked_at DESC, kind, place LIMIT ?1)",
         params![MAX_PLACES],
     )?;
     Ok(())
@@ -751,7 +751,8 @@ pub fn list(db: &SqliteDb) -> Result<Vec<Lookout>, String> {
     let rows: Vec<(String, String, Option<String>, String)> = (|| -> DbResult<_> {
         let conn = db.connection()?;
         let mut query = conn.prepare(
-            "SELECT kind, place, watcher_id, looked_at FROM lookouts ORDER BY looked_at DESC",
+            "SELECT kind, place, watcher_id, looked_at FROM lookouts
+             ORDER BY looked_at DESC, kind, place",
         )?;
         let rows = query.query_map([], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))

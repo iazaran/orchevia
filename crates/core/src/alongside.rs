@@ -609,6 +609,8 @@ impl Item {
 pub(crate) struct Kept {
     pub answers: Vec<Answer>,
     pub memory: Option<crate::run_memory::RunMemory>,
+    /// The one of the app when the suggestion was made.
+    pub language: Option<String>,
 }
 
 // -- What the person sees ------------------------------------------------------------
@@ -1060,7 +1062,8 @@ impl SqliteDb {
             inputs: item.inputs.clone(),
             at: item.at,
             zone: Some(crate::examples::zone_here(item.at)),
-            language: Some(crate::language::Language::of(self).code().into()),
+            language: (kept.language)
+                .or_else(|| Some(crate::language::Language::of(self).code().into())),
             answers: kept.answers,
             stored: Vec::new(),
             memory: kept.memory,

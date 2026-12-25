@@ -679,8 +679,10 @@ import {
 import { inResults, languageOfResults, linesInResults } from './answer-language';
 import {
   currentLanguage,
+  hasWordsOf,
   isLanguage,
   LANGUAGE_SETTING,
+  loadWordsOf,
   parseLanguageSetting,
   type Language,
 } from './language';
@@ -1319,8 +1321,14 @@ export interface Backend {
     file: string | null,
     rules: InvoiceRules,
   ): Promise<TriedInvoice>;
-  /** Make an e-invoice from sample data in the editor. Nothing is saved. */
-  tryNewInvoice(text: string, invoice: InvoiceWork): Promise<TriedNew>;
+  /** Make an e-invoice from sample data in the editor. Nothing is saved.
+   * `hasLanguage`: the workflow has a language of the results, so its columns can
+   * have names in every language. */
+  tryNewInvoice(
+    text: string,
+    invoice: InvoiceWork,
+    hasLanguage: boolean,
+  ): Promise<TriedNew>;
   /** How many items a step with "Only new items" remembers. */
   seenItems(workflowId: string, nodeId: string): Promise<number>;
   /** Let every item count as new again; returns how many it remembered. */
@@ -2481,8 +2489,12 @@ class TauriBackend implements Backend {
   ): Promise<TriedInvoice> {
     return this.invoke('try_invoice', { name, text, file, rules });
   }
-  tryNewInvoice(text: string, invoice: InvoiceWork): Promise<TriedNew> {
-    return this.invoke('try_new_invoice', { text, invoice });
+  tryNewInvoice(
+    text: string,
+    invoice: InvoiceWork,
+    hasLanguage: boolean,
+  ): Promise<TriedNew> {
+    return this.invoke('try_new_invoice', { text, invoice, hasLanguage });
   }
   seenItems(workflowId: string, nodeId: string): Promise<number> {
     return this.invoke('seen_items', { workflowId, nodeId });
@@ -3688,6 +3700,7 @@ class MockBackend implements Backend {
         ...(file === undefined ? {} : { file }),
         ...(past === undefined ? {} : { trial: past.trial }),
         ...(alongside === undefined ? {} : { alongside }),
+        language: this.languageAtStart(nested?.origin.parentRunId),
       },
       status: 'running',
       startedAt: new Date().toISOString(),
@@ -3706,6 +3719,15 @@ class MockBackend implements Backend {
     this.persist();
     void this.simulate(snapshot, runId);
     return runId;
+  }
+
+  /** The one of the run above, else the one of the app now (`with_language`). */
+  private languageAtStart(above: string | undefined): string {
+    const parent = this.runs.find((run) => run.id === above);
+    const now = this.settings.has(LANGUAGE_SETTING)
+      ? appLanguage(this.settings)
+      : currentLanguage().language;
+    return parent?.execution?.language ?? now;
   }
 
   /** The first run above this one, or the run itself. */
@@ -4383,6 +4405,11 @@ class MockBackend implements Backend {
 
   private async simulate(workflow: Workflow, runId: string): Promise<void> {
     try {
+      const told = languageOfMockResults(
+        workflow,
+        this.runs.find((run) => run.id === runId),
+      );
+      if (told !== undefined && !hasWordsOf(told)) await loadWordsOf(told);
       await this.simulateInner(workflow, runId);
     } catch (error) {
       const run = this.runs.find((r) => r.id === runId);
@@ -5107,10 +5134,7 @@ class MockBackend implements Backend {
             node,
             vars,
             rows.filter((row) => row.id !== live.id),
-            // A test on past work writes in the language of then.
-            isLanguage(run?.execution?.trial?.language)
-              ? run.execution.trial.language
-              : appLanguage(this.settings),
+            languageOfApp(run) ?? appLanguage(this.settings),
             run && this.mockOrigins(workflow, run),
           );
           if (language !== null) {
@@ -5967,6 +5991,8 @@ class MockBackend implements Backend {
       ...(workspace === undefined ? {} : { workspace }),
       ...(worktree === undefined ? {} : { worktree }),
       ...(nested === undefined ? {} : { nested: nested.origin }),
+      // What it takes over is written in this one.
+      language: source.execution?.language ?? this.languageAtStart(undefined),
       // A file, or a task that was done once, stays what it is.
       ...(source.execution?.file === undefined
         ? {}
@@ -11540,9 +11566,17 @@ function languageOfMockResults(
   workflow: Workflow,
   run: StoredRun | undefined,
 ): Language | undefined {
-  const then = run?.execution?.trial?.language;
-  const app = isLanguage(then) ? then : currentLanguage().language;
-  return languageOfResults(workflow.defaults, app);
+  return languageOfResults(
+    workflow.defaults,
+    languageOfApp(run) ?? currentLanguage().language,
+  );
+}
+
+/** The one of its start, and a test on past work goes back to then
+ * (`app_language`). */
+function languageOfApp(run: StoredRun | undefined): Language | undefined {
+  const { trial, language } = run?.execution ?? {};
+  return [trial?.language, language].find(isLanguage);
 }
 
 function mockVariables(

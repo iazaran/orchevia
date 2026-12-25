@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests } from './backend';
 import {
   beforeLine,
@@ -170,6 +170,16 @@ describe('the preview', () => {
       'Look at it once first',
     );
     await expect(backend.missedByWatcher('gone')).rejects.toThrow('was deleted');
+  });
+
+  it('lists places of the same moment in one order', async () => {
+    const now = vi.spyOn(Date.prototype, 'toISOString');
+    now.mockReturnValue('2026-03-12T10:00:00.000Z');
+    for (const path of ['/home/b', '/home/a', '/home/c'])
+      await backend.lookForNew('folder', path);
+    now.mockRestore();
+    const places = (await backend.listLookouts()).map(({ place }) => place);
+    expect(places).toEqual(['/home/a', '/home/b', '/home/c']);
   });
 
   it('keeps what it knows after a reload', async () => {

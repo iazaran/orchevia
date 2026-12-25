@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import fixture from '../test/data-change.json';
-import type { Language } from './language';
+import { loadWordsOf, type Language } from './language';
 import {
   looksLikeTable,
   dataChangeProblems,
@@ -26,6 +26,9 @@ interface Case {
 }
 
 describe('Change data', () => {
+  // The app speaks English here, and the results are in another language.
+  beforeAll(() => loadWordsOf('nl'));
+
   for (const test of fixture.cases as unknown as Case[]) {
     it(test.name, () => {
       const change = { ...test.change, source: '{{node.a.output}}' };

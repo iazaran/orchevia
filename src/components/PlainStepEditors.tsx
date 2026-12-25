@@ -20,7 +20,7 @@ import {
   type WriteAs,
 } from '../lib/data-change';
 import { errorMessage } from '../lib/errors';
-import { currentLanguage } from '../lib/language';
+import { currentLanguage, LANGUAGES, useWordsOf } from '../lib/language';
 import { SEND_VALUES } from '../lib/invoice-step';
 import { fixedHost } from '../lib/keys';
 import { messageTarget, siteOf } from '../lib/plain-steps';
@@ -970,17 +970,15 @@ function ChangesEditor({
     set({ changes: list });
   };
 
+  const language = languageOfResults(workflow.defaults, currentLanguage().language);
+  const hasWords = useWordsOf(language ?? 'en');
+  const spoken = LANGUAGES.find(({ id: code }) => code === language)?.name ?? '';
   const problems = dataChangeProblems(change);
   let preview: Changed | null = null;
   let failed: string | null = null;
   if (change.source.trim() !== '' && problems.length === 0) {
     try {
-      preview = runDataChange(
-        change,
-        vars,
-        undefined,
-        languageOfResults(workflow.defaults, currentLanguage().language),
-      );
+      preview = runDataChange(change, vars, undefined, language);
     } catch (err) {
       failed = errorMessage(err);
     }
@@ -1513,6 +1511,8 @@ function ChangesEditor({
                 `${String(preview.itemsIn)} in, ${String(preview.itemsOut)} out. `}
               {change.changes.some((op) => op.op === 'new') &&
                 'Every item counts as new here. A run leaves out those it had before. '}
+              {!hasWords &&
+                `The words of Orchevia are in English here. A run writes them in ${spoken}. `}
               Nothing is saved here.
             </span>
             <pre className="step-sample" tabIndex={0}>

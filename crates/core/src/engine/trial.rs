@@ -1006,7 +1006,7 @@ impl Engine {
             inputs: run.inputs.clone().into_iter().collect(),
             at: run.started_at,
             zone: Some(examples::zone_here(run.started_at)),
-            language: Some(crate::language::Language::of(&self.db).code().into()),
+            language: Some(super::app_language(&self.db, &run.execution).code().into()),
             answers: seen.answers,
             stored: Vec::new(),
             memory: run.execution.memory.clone(),

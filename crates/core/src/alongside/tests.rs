@@ -1019,6 +1019,11 @@ async fn a_look_at_one_place_does_not_hide_the_trouble_with_the_other() {
 #[tokio::test]
 async fn their_version_becomes_an_example_that_a_test_understands() {
     let desk = Desk::new();
+    let speaks = |code: &str| {
+        let key = crate::language::SETTING;
+        desk.db().set_setting(key, code).unwrap();
+    };
+    speaks("nl");
     let workflow = desk.letters();
     let id = desk
         .start(desk.folder_plan(json!({"folder": desk.text("out")})))
@@ -1046,10 +1051,13 @@ async fn their_version_becomes_an_example_that_a_test_understands() {
         .db()
         .keep_alongside_example(&id, &item("anna.pdf"))
         .unwrap();
+    // The suggestion was made in Dutch, and nobody writes it again.
+    speaks("de");
     let ben = desk
         .db()
         .keep_alongside_example(&id, &item("ben.pdf"))
         .unwrap();
+    assert_eq!(ben.language.as_deref(), Some("nl"));
     let twice = desk
         .db()
         .keep_alongside_example(&id, &item("ben.pdf"))

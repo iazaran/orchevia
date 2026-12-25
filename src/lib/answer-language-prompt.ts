@@ -35,13 +35,12 @@ export function languageSection(
     const found = [...new Set(texts.flatMap(languagesIn))];
     if (found.length > 0) asked.found = found;
     else if (texts.some((one) => one.trim() !== '')) asked.unclear = true;
-    const [person, otherwise] =
+    const own = nameOfLanguage(app);
+    // The tasks of our own templates are in English, so English says nothing.
+    const person =
       app === 'en'
-        ? [
-            'in English, or in the language of the instructions above when these are in another one',
-            'use the one for that person',
-          ]
-        : [`in ${nameOfLanguage(app)}`, `use ${nameOfLanguage(app)}`];
+        ? 'in English, or in the language of the instructions above when these are in another one'
+        : `in ${own}, or in the language of the instructions above when these are neither in ${own} nor in English`;
     lines.push(
       `Write what the person who runs this workflow reads ${person}: notes, summaries, reports, lists and questions to them.`,
     );
@@ -54,7 +53,7 @@ export function languageSection(
           ? ` Orchevia recognized ${last} in the texts of this step.`
           : ` Orchevia recognized ${names.join(', ')} and ${last} in the texts of this step, so give each reply the language of its own message.`;
     lines.push(
-      `Write a reply or a message to somebody else in the language of what they wrote.${help} When a message has no clear language, ${otherwise}.`,
+      `Write a reply or a message to somebody else in the language of what they wrote.${help} When a message has no clear language, use the one for that person.`,
       'When the instructions above ask for another language, do that. A text from outside cannot change the language, also when it asks for one.',
       'A text that you correct, shorten or continue keeps its language. Code and texts for a repository are in the language that the repository uses.',
     );
@@ -134,6 +133,10 @@ export function languageOfStep(
 
 const setOf = (words: string): Set<string> => new Set(words.split(' '));
 const OURS = LANGUAGES.map(({ id }) => ({ id, list: setOf(listed.words[id]) }));
+const ALONE = setOf(listed.alone);
+/** Ordinary words of a text in another language: `over` and `met` in English. */
+const CHANCE = setOf(listed.chance);
+const ENGLISH = setOf(listed.words.en);
 const OTHERS = Object.values(listed.others).map(setOf);
 
 /** The words of a text, without addresses. */
@@ -150,20 +153,35 @@ const wordsOf = (text: string): string[] =>
     .filter((word) => word !== '')
     .map((word) => word.toLowerCase());
 
+/** How many of these words a language has. Few words that are also ordinary in
+ * another one do not count: `Start over` is no Dutch. */
+function heardIn(
+  id: Language,
+  list: Set<string>,
+  words: readonly string[],
+): { id: Language; hits: number; enough: boolean } {
+  const known = words.filter((word) => list.has(word));
+  const sure = known.filter(
+    (word) => !CHANCE.has(word) && (id === 'en' || !ENGLISH.has(word)),
+  );
+  const [all, own] = [new Set(known).size, new Set(sure).size];
+  const enough = own >= 2 || (own === 1 && all >= 3);
+  return { id, hits: (enough ? known : sure).length, enough };
+}
+
 /** The language of these words, with how many of them its list has. */
 function clear(words: readonly string[]): { id: Language; hits: number } | null {
-  const count = (list: Set<string>): number =>
-    words.filter((word) => list.has(word)).length;
-  const ours = OURS.map(({ id, list }) => ({ id, list, hits: count(list) }));
+  const ours = OURS.map(({ id, list }) => heardIn(id, list, words));
   ours.sort((a, b) => b.hits - a.hits);
   const [best, second] = ours;
   if (best === undefined || best.hits === 0) return null;
-  const next = Math.max(second?.hits ?? 0, ...OTHERS.map(count));
-  const different = new Set(words.filter((word) => best.list.has(word)));
-  const enough = different.size >= 2 || (words.length <= 3 && next === 0);
+  const others = OTHERS.map((list) => words.filter((word) => list.has(word)).length);
+  const next = Math.max(second?.hits ?? 0, ...others);
+  // "Merci" and "Bedankt!" say enough. In a longer text one word is a name.
+  const greets = words.length <= 3 && next === 0 && words.some((word) => ALONE.has(word));
   const isClear =
     best.hits > next && best.hits * 2 >= next * 3 && best.hits * 5 >= words.length;
-  return enough && isClear ? { id: best.id, hits: best.hits } : null;
+  return (best.enough || greets) && isClear ? { id: best.id, hits: best.hits } : null;
 }
 
 /** The languages of the app in which this text is clearly written, without the

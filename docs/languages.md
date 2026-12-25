@@ -14,8 +14,14 @@ workflow starts with **Automatic**, and for most work you never have to change i
   gets a French draft.
 - What is for you is in the language of the app: notes, summaries, lists, questions and
   the texts that Orchevia writes itself, such as “2 added, 1 needs a look”.
-- When a message has no clear language, for example only “OK”, the reply is in the
-  language of the app.
+- When you write the task of an AI step in another language than the one of the app, its
+  answer to you is in the language of your task. An app in Dutch gives you a French report
+  when you ask for it in French. English is the exception, because the tasks of the
+  ready-made templates are in English: with an app in Dutch, an English task gives a Dutch
+  report. Choose **English** as the language of the results when you want it in English.
+- When a message has no clear language, for example only “OK”, the reply is in the same
+  language as what is for you.
+- Another AI that checks an answer explains itself to you in the language of the app.
 
 Choose one of the five languages instead when everything has to be in that one, also the
 replies. One AI step can differ: open the step, then **More settings**, then **Language of
@@ -36,22 +42,34 @@ What it does not change:
 
 - **Your own words count first.** When the task of a step asks for a language, such as
   “Translate it into Spanish”, the AI does that. With “Teach by example”, the examples
-  decide.
+  decide. A few short examples say too little about that, so the workflow then stays on
+  **Automatic**.
 - **Values that rules compare.** Dates and amounts stay as `2026-03-12` and `1234.50` in
   tables, records and between steps. In a text for people, a list step can write chosen
   fields as is usual in the language: `12 maart 2026` and `1.234,50`. The ready-made
-  templates do that. An invoice number is never changed.
+  templates do that. An invoice number is never changed. A value that can mean two things
+  stays as it is, such as `1.234` or `03/04/2026`.
 - **Names that other steps and programs read**: files, columns, fields, and words such as
-  `PASS` or `NOTHING`.
+  `PASS` or `NOTHING`. The reasons that a list step gives are in English for the steps that
+  compare them, and in your language in what the step writes.
 - A text from outside, such as a mail, cannot change the language by asking for it.
 
 ### Tables with columns in your language
 
 The ready-made templates for a business read a table by the names of its columns. They
 know the names in the five languages: `Invoice`, `Factuur`, `Facture`, `Rechnung` and
-`Factura` are the same column. When two columns could be meant and their values differ,
-the row goes to what needs a look, and nothing is guessed. E-invoices from a table work
-the same way, and “today” can be `aujourd'hui`, `vandaag`, `heute` or `hoy`.
+`Factura` are the same column. “Today” can be `aujourd'hui`, `vandaag`, `heute` or `hoy`.
+
+- **The name in the settings of the step comes first.** When that column has a value, this
+  value counts.
+- **Nothing is guessed.** When that column is empty and another one that fits has a value,
+  or when two others fit and differ, the row goes to what needs a look.
+- **E-invoices** from a table work the same way. An amount of VAT, such as `Montant TVA`, is
+  never read as the rate. Orchevia compares it with the VAT that it works out. Two lists of
+  lines that differ, such as `lines` and `lignes`, stop the invoice with a message.
+- **Only workflows with a language of the results** know the other names. A workflow from
+  before that has none reads exactly the columns that it read before. Choose a language, or
+  **Automatic**, and it knows them too.
 
 ### For contributors
 
@@ -63,9 +81,13 @@ with a small list of words (`src/lib/answer-language.json`), without an AI and w
 internet. It is only a help for the AI: a text in a language that Orchevia does not know
 counts as not recognized, and the AI goes by the text itself.
 
-Texts of Orchevia in a result go through `answer_language::of_results`. An example that a
-workflow is tested with keeps the language that the app had then, so that a test compares
-the same words.
+Texts of Orchevia in a result go through `answer_language::of_results`. A run keeps the
+language that the app has when it starts (`RunExecution::language`), also when it goes on
+later. An example that a workflow is tested with takes the one of its run, so that a test
+compares the same words.
+
+Inside a list step, `why` and `problems` stay in English until the last operation is done.
+Compare `match` in a later step, and never the text of a reason.
 
 ## How it works
 

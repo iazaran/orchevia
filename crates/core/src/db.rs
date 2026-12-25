@@ -1628,6 +1628,22 @@ impl SqliteDb {
             .collect()
     }
 
+    /// A run keeps the language that the app speaks when it starts. One that a
+    /// step of another run starts takes the one of that run.
+    fn with_language(&self, execution: &RunExecution) -> DbResult<RunExecution> {
+        let mut execution = execution.clone();
+        if execution.language.is_none() {
+            let above = match &execution.nested {
+                Some(origin) => self.get_run(&origin.parent_run_id)?,
+                None => None,
+            };
+            let above = above.and_then(|run| run.execution.language);
+            let now = || crate::language::Language::of(self).code().into();
+            execution.language = Some(above.unwrap_or_else(now));
+        }
+        Ok(execution)
+    }
+
     /// [`Self::create_run_with_execution`] with the workflows below it, and
     /// linked to the step that starts it when `execution.nested` names one.
     pub(crate) fn create_run_with_nested(
@@ -1638,6 +1654,7 @@ impl SqliteDb {
         execution: &RunExecution,
         nested: &crate::nested::Tree,
     ) -> DbResult<StoredRun> {
+        let execution = &self.with_language(execution)?;
         if execution.alongside.is_some() && !execution.options.rehearsal {
             return Err(DbError::Refused(crate::alongside::ONLY_DRAFTS.into()));
         }
@@ -2479,6 +2496,7 @@ impl SqliteDb {
         let workflow = &self.as_kept(workflow)?;
         let below = below.map(|tree| self.tree_as_kept(tree)).transpose()?;
         let below = below.as_ref();
+        let execution = &self.with_language(execution)?;
         let mut conn = self
             .conn
             .lock()

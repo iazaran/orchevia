@@ -4,7 +4,7 @@
 
 use super::check::{line_place, total, Weight};
 use super::codes::{self, known};
-use super::given::{self, Row, Word, CURRENCY};
+use super::given::{self, Names, Row, Word, CURRENCY};
 use super::model::{
     plain_account, Account, Address, Contact, Day, Delivery, Earlier, Extra, Figure, Id, Invoice,
     Line, Party, Payment, Syntax, Totals, VatPart,
@@ -98,6 +98,8 @@ const UNIT: &str = "unit unitcode uom unitofmeasure";
 const PRICE: &str = "price unitprice netprice priceperunit itemprice priceamount pricevalue unitpriceamount unitpricevalue";
 const PER: &str = "per priceper pricequantity";
 const RATE: &str = "vatrate vat vatpercent vatpercentage taxrate tax";
+/// Nobody can tell from these names alone which one it is.
+const RATE_OR_AMOUNT: &str = "vat tax";
 const HEAD_RATE: &str = "vatrate vatpercent vatpercentage taxrate";
 const VAT_KIND: &str = "vatkind vatcategory vatcode taxcategory";
 const VAT_REASON: &str = "vatreason exemptionreason";
@@ -285,6 +287,8 @@ struct Data {
     /// What the step itself says.
     own: Row,
     style: Style,
+    /// Which names of columns, kinds and units it can have.
+    names: Names,
     /// The currency of the invoice, once it is read.
     currency: Option<String>,
 }
@@ -326,6 +330,7 @@ impl Data {
             rows: heads.cloned().collect(),
             own: Row::default(),
             style: self.style,
+            names: self.names,
             currency: self.currency.clone(),
         }
     }
@@ -369,6 +374,11 @@ fn names_of(who: &str, what: &str) -> String {
         }
     }
     all.join(" ")
+}
+
+/// Whether the name says that it is a rate.
+fn row_says_rate(row: &Row) -> bool {
+    !row.has(RATE_OR_AMOUNT)
 }
 
 /// Whether a row is about one thing that is sold.
@@ -452,13 +462,24 @@ struct Maker {
     problems: Problems,
 }
 
-pub fn make(form: Form, text: &str, own: &BTreeMap<String, String>) -> Result<Made, String> {
-    let rows = given::rows(text, LINES)?;
+pub fn make(
+    form: Form,
+    text: &str,
+    own: &BTreeMap<String, String>,
+    names: Names,
+) -> Result<Made, String> {
+    let rows = given::rows(text, LINES, names)?;
+    for row in &rows {
+        row.one_list(DISCOUNTS)?;
+        row.one_list(CHARGES)?;
+    }
     if rows.is_empty() {
         return Err("There is no data for the invoice. Give it as JSON, or as a table whose first line has the names of the columns.".into());
     }
     let own = serde_json::to_string(own).unwrap_or_default();
-    let own = given::rows(&own, "")?.pop().unwrap_or_default();
+    let own = given::rows(&own, "", Names::English)?
+        .pop()
+        .unwrap_or_default();
     let mut numbers: Vec<String> = Vec::new();
     for row in &rows {
         if let Some(word) = row.get(NUMBER)? {
@@ -480,6 +501,7 @@ pub fn make(form: Form, text: &str, own: &BTreeMap<String, String>) -> Result<Ma
             rows,
             own,
             style,
+            names,
             currency: None,
         },
         problems: Problems::default(),
@@ -582,6 +604,7 @@ impl Maker {
             LINE_DISCOUNT,
             LINE_NET,
             CURRENCY,
+            VAT_OF_ALL,
             "line",
         ];
         let mut found: Vec<String> = Vec::new();
@@ -676,7 +699,7 @@ impl Maker {
         let Some(text) = self.data.text(KIND, &mut self.problems) else {
             return ("380".into(), false);
         };
-        let key = super::names::english(crate::data::column_key(&text));
+        let key = self.data.names.english(crate::data::column_key(&text));
         match key.as_str() {
             "invoice" => ("380".into(), false),
             "creditnote" | "credit" => ("381".into(), true),
@@ -752,21 +775,26 @@ impl Maker {
     }
 
     fn lines(&mut self, invoice: &mut Invoice) {
-        let rows: Vec<Row> = (self.data.rows.iter())
+        // With whether its sums can only be about itself.
+        let rows: Vec<(Row, bool)> = (self.data.rows.iter())
             .flat_map(|row| {
-                let own = is_line(row).then_some(row);
-                own.into_iter().chain(row.list(LINES))
+                let own = is_line(row).then_some((row, false));
+                let inside = row.list(LINES).iter().map(|row| (row, true));
+                own.into_iter().chain(inside)
             })
-            .cloned()
+            .map(|(row, is_inside)| (row.clone(), is_inside))
             .collect();
         if rows.is_empty() {
             self.problems.add("There are no lines. Give a list called “lines”, each with a name, a quantity, a price and a VAT rate.");
             return;
         }
         let mut vats: Vec<Vat> = Vec::new();
-        for (at, row) in rows.iter().enumerate() {
+        for (at, (row, is_inside)) in rows.iter().enumerate() {
             let before = self.problems.0.len();
             let (line, vat) = self.line(at, row);
+            if *is_inside {
+                self.compare_vat(row, &line);
+            }
             // Say where it is.
             let place = line_place(at, &line);
             for why in &mut self.problems.0[before..] {
@@ -815,7 +843,7 @@ impl Maker {
         };
         let (quantity, price) = (number(QUANTITY, false), number(PRICE, true));
         let ((per, _), (stated, _)) = (number(PER, false), number(LINE_NET, true));
-        let code = super::names::unit(unit.as_deref().unwrap_or(""));
+        let code = self.data.names.unit(unit.as_deref().unwrap_or(""));
         let code = (UNITS.iter())
             .find(|(name, _)| alike(name) == alike(code))
             .map(|(_, code)| (*code).to_string())
@@ -884,6 +912,26 @@ impl Maker {
         (line, vat)
     }
 
+    /// The amount of VAT that a line of a list says beside its rate.
+    fn compare_vat(&mut self, row: &Row, line: &Line) {
+        let problems = &mut self.problems;
+        let Some(word) = problems.take(row.get(VAT_OF_ALL)) else {
+            return;
+        };
+        let stated = problems.take(self.data.money(word));
+        let right = (line.rate.as_ref()).and_then(|_| LineSum::Vat.value(line));
+        if let (Some(stated), Some(right)) = (stated, right) {
+            if stated != right {
+                problems.add(format!(
+                    "“{}” is {} in the data, and the rate gives {}.",
+                    word.name,
+                    stated.as_money(),
+                    right.as_money()
+                ));
+            }
+        }
+    }
+
     /// The VAT of a line, or what the data says for all of them.
     fn vat(&mut self, row: &Row) -> Vat {
         let style = self.data.style;
@@ -891,7 +939,19 @@ impl Maker {
         let problems = &mut self.problems;
         let own = problems.take(row.get(RATE)).cloned();
         let word = own.or_else(|| problems.take(heads.word(HEAD_RATE)));
-        let rate = word.and_then(|word| problems.take(word.without_percent().number(style)));
+        let mut rate = None;
+        if let Some(word) = word {
+            rate = problems.take(word.without_percent().number(style));
+            // No country has such a rate, so it is the amount.
+            let is_much = rate.is_some_and(|rate| rate > Decimal::whole_number(30));
+            if is_much && !word.is_percent() && !row_says_rate(row) {
+                problems.add(format!(
+                    "“{}” is {}. That looks like an amount of VAT. Call it “vatAmount”, and give the rate as “vatRate”.",
+                    word.name,
+                    quoted(&word.text)
+                ));
+            }
+        }
         let kind = problems.take(row.get(VAT_KIND)).cloned();
         let kind = kind.or_else(|| problems.take(heads.word(VAT_KIND)));
         let reason = problems.take(row.get(VAT_REASON)).cloned();

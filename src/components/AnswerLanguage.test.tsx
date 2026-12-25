@@ -69,7 +69,7 @@ it('has one setting for a workflow, also in the Simple view', async () => {
   const choice = screen.getByRole('combobox', { name: 'Language of the results' });
   expect(choice).toHaveValue('automatic');
   expect(choice).toHaveAccessibleDescription(
-    'A reply is in the language of the message that it answers. What is for you is in the language of the app: English.',
+    'A reply is in the language of the message that it answers. What is for you is in the language of the app: English. When you write a task in another language, its answer is in the language of the task.',
   );
   expect(
     within(choice)
@@ -82,6 +82,16 @@ it('has one setting for a workflow, also in the Simple view', async () => {
   );
   await waitFor(async () => expect((await saved(id))?.defaults?.language).toBe('nl'));
   await expectNoAxeViolations(document.body);
+});
+
+it('says the same about a task in another language in every app', async () => {
+  setWordsForTests('nl', {});
+  await open(null, { language: 'automatic' });
+  expect(
+    screen.getByRole('combobox', { name: 'Language of the results' }),
+  ).toHaveAccessibleDescription(
+    'A reply is in the language of the message that it answers. What is for you is in the language of the app: Nederlands. When you write a task in another language than this one or English, its answer is in the language of the task.',
+  );
 });
 
 it('says that a workflow from before has no choice, and leaves it so', async () => {

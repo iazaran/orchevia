@@ -1,7 +1,8 @@
 //! A date and a number as people write them in a language. Only a value that
 //! has one meaning gets another form: `2027-03-03`, `1234.50` and `1234.50 EUR`,
-//! also a sum in more than one currency. Everything else stays as it is, such as `03/04/2027`. The browser twin is
-//! `src/lib/local-form.ts`; `src/test/local-form.json` pins both.
+//! also a sum in more than one currency. Everything else stays as it is, such as
+//! `03/04/2027` and `1.234`, which is 1234 in a table from Berlin. The browser
+//! twin is `src/lib/local-form.ts`; `src/test/local-form.json` pins both.
 
 use crate::language::Language;
 use chrono::{Datelike as _, NaiveDate};
@@ -150,6 +151,15 @@ fn number(text: &str, language: Language) -> Option<String> {
     if odd || !digits(whole) || !part.is_none_or(digits) {
         return None;
     }
+    let part = match part {
+        // `1.234`: the point can stand between thousands.
+        Some(part) if part.len() == 3 && whole.len() <= 3 && whole != "0" => return None,
+        // `Decimal::unmistaken` put the last zero there.
+        Some(part) if part.len() == 4 && whole.len() <= 3 && whole != "0" => {
+            Some(part.strip_suffix('0').unwrap_or(part))
+        }
+        part => part,
+    };
     let (group, point) = match language {
         Language::English => (',', '.'),
         // It keeps the number on one line.

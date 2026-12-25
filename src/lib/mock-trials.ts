@@ -827,7 +827,7 @@ export class MockTrials {
       inputs: { ...inputs },
       at: run.startedAt,
       zone: -day.getTimezoneOffset(),
-      language: currentLanguage().language,
+      language: run.execution?.language ?? currentLanguage().language,
       answers,
       ...(run.execution?.memory === undefined ? {} : { memory: run.execution.memory }),
       expected: outcome,

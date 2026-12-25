@@ -318,10 +318,13 @@ describe('working alongside in the browser copy', () => {
   });
 
   it('keeps their version as an example, and only with an answer', async () => {
+    await backend.setSetting('ui.language', 'nl');
     const { observation } = await begin();
     backend.alongside.arrive('letters', { name: 'a.pdf' });
     const [item] = await over(observation.id);
     const itemId = item?.id ?? '';
+    // The suggestion was made in Dutch, and nobody writes it again.
+    await backend.setSetting('ui.language', 'de');
     await expect(backend.keepAlongsideExample(observation.id, itemId)).rejects.toThrow(
       'Say first what you did',
     );
@@ -329,6 +332,7 @@ describe('working alongside in the browser copy', () => {
     const answered = await backend.answerAlongside(observation.id, itemId, say);
     expect(answered.verdict).toBe('different');
     const example = await backend.keepAlongsideExample(observation.id, itemId);
+    expect(example.language).toBe('nl');
     expect(example.expected.actions[0]).toMatchObject({
       nodeId: 'save',
       text: 'My letter',

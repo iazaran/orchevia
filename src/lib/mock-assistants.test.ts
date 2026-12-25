@@ -1,12 +1,13 @@
 /** The assistants of the browser copy. The desktop app tests the same in
  * `crates/core/src/assistants_tests.rs`. */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from './agents';
 import { ASSISTANTS, suggestedColumns, type AssistantView } from './assistants';
 import { __setMockBackendForTests } from './backend';
 import type { Trial } from './examples';
 import type { Schedule } from './scheduler';
-import type { Workflow } from './workflow';
+import { setWordsForTests } from './language';
+import type { Workflow, WorkflowNode } from './workflow';
 
 /** A busy computer needs longer than the second that is usual. */
 const WAIT = { timeout: 10_000 };
@@ -20,6 +21,9 @@ beforeEach(async () => {
   localStorage.clear();
   backend = __setMockBackendForTests();
   writer = (await backend.saveAgentProfile(createDefaultProfile('claude'))).id;
+});
+afterEach(() => {
+  setWordsForTests('en', null);
 });
 
 const setUp = (id: string, jobs: string[], profile = writer): Promise<AssistantView> =>
@@ -319,6 +323,33 @@ it('does a task once, with its limits, and keeps no workflow for it', async () =
     name: 'Front desk: Write a sign for the pool',
   });
   expect(view?.jobs).toHaveLength(1);
+});
+
+it('writes the fixed texts of a task in the language of the app, and no other', async () => {
+  setWordsForTests('nl', {
+    'Your task': 'Je opdracht',
+    'Check the facts in it': 'De feiten nakijken',
+    'Show me the draft': 'Laat me het concept zien',
+    'Check this first: {0}': 'Kijk dit eerst na: {0}',
+    'Front desk': 'Receptie',
+    'Write a sign': 'Dit mag nergens staan',
+  });
+  await setUp('front-desk', ['arrivals']);
+  await setUp('front-desk', []);
+  const { runId } = await backend.giveAssistantTask('front-desk', 'Write a sign', []);
+  const workflow = await backend.getRunWorkflow(runId);
+  // The rest of the name is what the person wrote.
+  expect(workflow?.name).toBe('Receptie: Write a sign');
+  const step = (id: string): WorkflowNode | undefined =>
+    workflow?.nodes.find((node) => node.id === id);
+  expect(step('check')?.label).toBe('De feiten nakijken');
+  expect(step('tell')?.label).toBe('Laat me het concept zien');
+  expect(step('look')?.config.subject).toBe('Kijk dit eerst na: {{workflow.name}}');
+  const checks = step('check')?.config.data?.changes[0];
+  expect(checks).toMatchObject({ sources: [{ name: 'Je opdracht' }, {}, {}] });
+  expect(workflow?.inputs?.[0]?.label).toBe('Je opdracht');
+  // What an AI reads stays as it was written and tried.
+  expect(step('draft')?.config.prompt).toContain('You help in a small business.');
 });
 
 it('is still there after a restart of the preview', async () => {

@@ -135,9 +135,16 @@ pub fn try_invoice(
 }
 
 /// Make an e-invoice from sample data in the editor. Nothing is saved.
+/// `has_language`: the workflow has a language of the results, so its columns
+/// can have names in every language. An older browser does not say it.
 #[tauri::command]
-pub fn try_new_invoice(text: String, invoice: einvoice::InvoiceWork) -> Result<einvoice::TriedNew> {
-    einvoice::try_making(&text, &invoice)
+pub fn try_new_invoice(
+    text: String,
+    invoice: einvoice::InvoiceWork,
+    has_language: Option<bool>,
+) -> Result<einvoice::TriedNew> {
+    let names = einvoice::Names::for_results(has_language.unwrap_or(false));
+    einvoice::try_making(&text, &invoice, names)
 }
 
 /// How many items a step with **Only new items** remembers.

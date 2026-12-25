@@ -188,6 +188,16 @@ pub struct FieldPick {
     pub to: String,
 }
 
+impl FieldPick {
+    /// The name that it has afterwards.
+    pub(crate) fn name(&self) -> &str {
+        match self.to.trim() {
+            "" => self.from.trim(),
+            name => name,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DataTest {
@@ -1101,7 +1111,8 @@ pub fn run(
 
 /// Apply every change. `vars` are the run's variables and `seen` says whether
 /// an earlier run let an item through already. What Orchevia itself writes for
-/// people is in the `language` of the results, plain English without one.
+/// people is in the `language` of the results, plain English without one. Only
+/// with one, a column can have its name in another language.
 pub fn run_in(
     change: &DataChange,
     vars: &HashMap<String, String>,
@@ -1136,21 +1147,19 @@ pub fn run_in(
         language,
     };
     let mut head = names_alone(&source, change.read, &value);
+    let mut own: Vec<String> = Vec::new();
     for (index, op) in change.changes.iter().enumerate() {
         let named = |problem: String| format!("Change {}: {problem}", index + 1);
         if let (Some(head), DataOp::Pick(picks)) = (&head, op) {
-            crate::pick::check_names(head, picks).map_err(named)?;
+            crate::pick::check_names(head, picks, language.is_some()).map_err(named)?;
         }
         // After another change the fields can have other names.
         head = head.filter(|_| op.keeps_fields());
-        value = apply(value, op, vars, &mut handled).map_err(named)?;
-        if let Some(language) = language {
-            match op {
-                DataOp::Pick(_) => say_in(&mut value, crate::pick::PROBLEMS, language),
-                DataOp::Match(_) => say_in(&mut value, crate::rows::WHY, language),
-                _ => {}
-            }
+        if let (Some(language), DataOp::Text { .. }) = (language, op) {
+            say_own(&mut value, &own, language);
         }
+        own = own_after(op, matches!(value, Value::List(_)), own);
+        value = apply(value, op, vars, &mut handled).map_err(named)?;
         // The list often sits inside of what a service answers.
         if items_in.is_none() {
             items_in = count(&value);
@@ -1159,6 +1168,9 @@ pub fn run_in(
         if !matches!(op, DataOp::Text { .. }) {
             items_out = count(&value);
         }
+    }
+    if let Some(language) = language {
+        say_own(&mut value, &own, language);
     }
     // Plain lines stay plain lines, for people and for the next step.
     let texts = matches!(&value, Value::List(items) if items.iter().all(|item| matches!(item, Value::Text(_))));
@@ -1179,21 +1191,86 @@ pub fn run_in(
     })
 }
 
-/// The sentences that a change just wrote into a field of each item.
-fn say_in(value: &mut Value, field: &str, language: Language) {
+/// The fields with sentences that this step itself wrote, after one more change.
+/// The changes compare them in plain English, whatever the language of the
+/// results is. An empty name is the whole value.
+fn own_after(op: &DataOp, is_list: bool, mut own: Vec<String>) -> Vec<String> {
+    let mut put = |name: &str, is_own: bool| {
+        own.retain(|known| known != name);
+        if is_own {
+            own.push(name.to_string());
+        }
+    };
+    match op {
+        DataOp::Pick(picks) => {
+            for pick in &picks.values {
+                put(pick.name.trim(), false);
+            }
+            put(crate::pick::PROBLEMS, true);
+        }
+        DataOp::Match(how) => {
+            for field in &how.take {
+                put(field.name(), false);
+            }
+            put(crate::rows::WHY, true);
+        }
+        DataOp::Days { to, .. } | DataOp::Calc { to, .. } => put(to.trim(), false),
+        DataOp::Fields { fields } => {
+            let mut now: Vec<String> = Vec::new();
+            for field in fields {
+                now.retain(|name| name != field.name());
+                if is_one_of(&own, &field.from) {
+                    now.push(field.name().to_string());
+                }
+            }
+            return now;
+        }
+        DataOp::Take { path } => {
+            let parts = path_parts(path).unwrap_or_default();
+            // In a list, the number of the item comes first.
+            return match parts.get(usize::from(is_list)..).unwrap_or_default() {
+                [] => own,
+                [name] if own.contains(name) => vec![String::new()],
+                _ => Vec::new(),
+            };
+        }
+        DataOp::Total { by, .. } => own.retain(|name| !name.is_empty() && name == by.trim()),
+        DataOp::Text { .. } | DataOp::Check(_) => own.clear(),
+        DataOp::Keep { .. }
+        | DataOp::Sort { .. }
+        | DataOp::First { .. }
+        | DataOp::Unique { .. }
+        | DataOp::New { .. } => {}
+    }
+    own
+}
+
+/// Whether a path is one of these fields of an item.
+fn is_one_of(names: &[String], path: &str) -> bool {
+    let is_name = |name: &String| name == path.trim();
+    names.iter().any(is_name)
+        || matches!(path_parts(path).as_deref(), Ok([name]) if names.contains(name))
+}
+
+/// Write these fields of each item for people. An empty name is a whole text.
+fn say_own(value: &mut Value, own: &[String], language: Language) {
+    if own.is_empty() {
+        return;
+    }
     match value {
         Value::List(items) => {
             for item in items {
-                say_in(item, field, language);
+                say_own(item, own, language);
             }
         }
         Value::Record(fields) => {
             for (name, value) in fields {
-                if let (true, Value::Text(text)) = (name == field, value) {
+                if let (true, Value::Text(text)) = (own.contains(name), value) {
                     *text = language.say(text);
                 }
             }
         }
+        Value::Text(text) if own.iter().any(String::is_empty) => *text = language.say(text),
         _ => {}
     }
 }
@@ -1394,10 +1471,7 @@ fn apply(
                 let mut picked: Vec<(String, Value)> = Vec::new();
                 for field in fields {
                     let found = look_up(item, &field.from)?.cloned().unwrap_or(Value::Null);
-                    let name = match field.to.trim() {
-                        "" => field.from.trim(),
-                        name => name,
-                    };
+                    let name = field.name();
                     match picked.iter_mut().find(|(key, _)| key == name) {
                         Some(field) => field.1 = found,
                         None => picked.push((name.to_string(), found)),
@@ -1417,10 +1491,10 @@ fn apply(
         DataOp::Pick(picks) => match value {
             Value::List(items) => items
                 .iter()
-                .map(|item| crate::pick::of(item, picks, true))
+                .map(|item| crate::pick::of(item, picks, true, handled.language.is_some()))
                 .collect::<Result<_, _>>()
                 .map(Value::List),
-            one => crate::pick::of(&one, picks, false),
+            one => crate::pick::of(&one, picks, false, handled.language.is_some()),
         },
         DataOp::Keep { .. }
         | DataOp::Sort { .. }
@@ -1522,9 +1596,16 @@ fn apply(
                     }
                     let path = name.strip_prefix("item").unwrap_or("");
                     let path = path.strip_prefix('.').unwrap_or(path);
-                    let text = look_up(item, path)?.map(Value::text).unwrap_or_default();
-                    let text = match handled.language {
-                        Some(language) if for_people(path) => forms::local(&text, language),
+                    let found = look_up(item, path)?;
+                    let text = found.map(Value::text).unwrap_or_default();
+                    let text = match (handled.language, found) {
+                        // The point of a number in JSON is always one of decimals.
+                        (Some(language), Some(Value::Number(_))) if for_people(path) => {
+                            let number = crate::values::Decimal::plain(&text);
+                            let clear = number.map(|one| one.unmistaken().to_string());
+                            forms::local(&clear.unwrap_or(text), language)
+                        }
+                        (Some(language), _) if for_people(path) => forms::local(&text, language),
                         _ => text,
                     };
                     own.insert(name.clone(), text);
@@ -1897,12 +1978,13 @@ mod tests {
             ],
         }))
         .unwrap();
-        let vars = HashMap::from([("input.table".to_string(), "Due,Sum\n,soon".to_string())]);
+        let table = "Due,Sum\n,soon\n2026-12-01,5";
+        let vars = HashMap::from([("input.table".to_string(), table.to_string())]);
         let shown = |language| run_in(&change, &vars, &|_| false, language).unwrap().text;
-        let own = "“due” is missing. “sum” is not clear: “soon”.";
         assert_eq!(
             shown(None),
-            format!("{own} This one is not clear itself: {own}")
+            "“due” is missing. “sum” is not clear: “soon”. This one is not clear itself: \
+             “due” is missing. “sum” is not clear: “soon”.\n Nothing fits."
         );
         assert_eq!(shown(Some(Language::English)), shown(None));
         let dutch = shown(Some(Language::Dutch));

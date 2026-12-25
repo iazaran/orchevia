@@ -92,6 +92,8 @@ export interface RunExecution {
   trial?: TrialRun;
   /** It only prepares a suggestion for this item (`alongside.ts`). */
   alongside?: AlongsideRun;
+  /** The language of the app when it started (v1.2.0). */
+  language?: string;
   recoveryChoices?: Record<string, RecoveryChoice>;
   spendPause?: SpendPause;
   resolvedLimits?: ResolvedLimits;

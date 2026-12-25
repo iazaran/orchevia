@@ -1061,7 +1061,7 @@ pub(crate) fn prompt(parts: Parts) -> Prompt {
         saw_more,
         language,
     } = parts;
-    let person = language.and_then(crate::answer_language::Spoken::to_person);
+    let person = language.map(crate::answer_language::Spoken::to_person);
     // Reasons are for the person, also when the answer is for somebody else.
     let spoken = |text: &str| match person {
         Some(name) => text

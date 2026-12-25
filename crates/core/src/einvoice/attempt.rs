@@ -3,7 +3,7 @@
 
 use super::report::{check_all, told, Source, Task, Told};
 use super::step::InvoiceWork;
-use super::{make, Rules};
+use super::{make, Names, Rules};
 use serde::Serialize;
 
 /// The invoice that comes with the app. Everything in it is invented.
@@ -64,11 +64,11 @@ pub fn try_reading(
 }
 
 /// Makes an invoice and saves nothing.
-pub fn try_making(text: &str, work: &InvoiceWork) -> Result<TriedNew, String> {
+pub fn try_making(text: &str, work: &InvoiceWork, names: Names) -> Result<TriedNew, String> {
     if let Some(problem) = work.own_problems().into_iter().next() {
         return Err(problem);
     }
-    let made = make(work.form, text, &work.own)?;
+    let made = make(work.form, text, &work.own, names)?;
     Ok(TriedNew {
         title: made.invoice.title(),
         xml: made.xml,
@@ -92,7 +92,7 @@ mod tests {
             own: serde_json::from_value(example["own"].clone()).unwrap(),
             ..InvoiceWork::default()
         };
-        let made = try_making(&example["data"].to_string(), &work).unwrap();
+        let made = try_making(&example["data"].to_string(), &work, Names::English).unwrap();
         assert_eq!(made.notes, Vec::<String>::new());
         let sample = try_reading("", " ", None, Rules::Peppol).unwrap();
         assert_eq!(sample.told.problems, 0, "{:?}", sample.told);
@@ -131,13 +131,16 @@ mod tests {
 
     #[test]
     fn data_with_a_mistake_makes_nothing() {
-        let error = try_making("{\"number\": 1}", &InvoiceWork::default()).unwrap_err();
+        let error =
+            try_making("{\"number\": 1}", &InvoiceWork::default(), Names::English).unwrap_err();
         assert!(error.starts_with("The invoice was not made:"), "{error}");
         let own = [("color".to_string(), "red".to_string())];
         let work = InvoiceWork {
             own: own.into(),
             ..InvoiceWork::default()
         };
-        assert!(try_making("{}", &work).unwrap_err().contains("color"));
+        assert!(try_making("{}", &work, Names::English)
+            .unwrap_err()
+            .contains("color"));
     }
 }

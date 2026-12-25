@@ -98,6 +98,13 @@ export function productOf(a: Decimal, b: Decimal): Decimal | null {
   return size(short.units) < 10n ** 28n ? short : null;
 }
 
+/** `1.234` gets one more zero (`Decimal::unmistaken`): in a later step nobody
+ * could tell it from the 1234 of a table that writes points between thousands. */
+export function unmistaken(one: Decimal): Decimal {
+  const whole = (one.units < 0n ? -one.units : one.units) / 1000n;
+  return one.places === 3 && whole >= 1n && whole < 1000n ? withPlaces(one, 4) : one;
+}
+
 export function decimalText({ units, places }: Decimal): string {
   const digits = String(units < 0n ? -units : units).padStart(places + 1, '0');
   const whole = digits.slice(0, digits.length - places);

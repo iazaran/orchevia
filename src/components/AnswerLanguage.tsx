@@ -21,11 +21,15 @@ const own = (language: AnswerLanguage | undefined): string =>
 function explained(language: AnswerLanguage | undefined): string {
   if (language === undefined)
     return 'Each AI decides by itself, and Orchevia writes in English, as before.';
-  if (language === AUTOMATIC)
+  if (language === AUTOMATIC) {
     // A paired browser can have another language than the computer.
-    return pairedBrowser() === null
-      ? `A reply is in the language of the message that it answers. What is for you is in the language of the app: ${own(currentLanguage().language)}.`
-      : 'A reply is in the language of the message that it answers. What is for you is in the language of the app on the computer.';
+    if (pairedBrowser() !== null)
+      return 'A reply is in the language of the message that it answers. What is for you is in the language of the app on the computer. When you write a task in another language than that one or English, its answer is in the language of the task.';
+    const app = currentLanguage().language;
+    return app === 'en'
+      ? 'A reply is in the language of the message that it answers. What is for you is in the language of the app: English. When you write a task in another language, its answer is in the language of the task.'
+      : `A reply is in the language of the message that it answers. What is for you is in the language of the app: ${own(app)}. When you write a task in another language than this one or English, its answer is in the language of the task.`;
+  }
   return `Everything that people read is in ${own(language)}, also a reply to a message in another language.`;
 }
 
@@ -157,7 +161,8 @@ export function LocalFields({
       ))}
       <span className="field-hint">
         2026-03-12 and 1234.50 are then written as is usual in the language of the
-        results. Leave it off for numbers of invoices and orders.
+        results. What can mean two things, such as 1.234 or 03/04/2026, stays as it is.
+        Leave it off for numbers of invoices and orders.
       </span>
     </fieldset>
   );

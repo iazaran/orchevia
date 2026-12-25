@@ -67,3 +67,13 @@ describe.each(shared.drafts.map((draft) => [draft.language, draft] as const))(
     });
   },
 );
+
+describe.each(Object.entries(shared.refunds))('money in %s', (_, { told, none }) => {
+  it.each(told)('goes back: %s', (text) => {
+    expect(broken('refund', text)).toBe(1);
+  });
+
+  it.each(none)('does not go back: %s', (text) => {
+    expect(broken('refund', text)).toBe(0);
+  });
+});

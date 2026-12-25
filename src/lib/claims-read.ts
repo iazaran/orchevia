@@ -112,6 +112,7 @@ for (const [plain, letters] of Object.entries(list.folds)) {
 
 export const words = {
   topics: new Phrases(list.topics),
+  backs: new Phrases(list.backs),
   things: new Phrases(list.things),
   signs: new Phrases(list.signs),
   units: new Phrases(list.units),
@@ -203,6 +204,9 @@ export interface Token {
   quoted: boolean;
 }
 
+/** So many tokens away, a word says nothing about an amount any more. */
+const MOST_BACK = 24;
+
 /** Phrases of one kind in a text, in their order. */
 export class Marks {
   private hits: Hit[] = [];
@@ -220,6 +224,20 @@ export class Marks {
       else end = at + length;
     });
     this.starts.push(this.hits.length);
+  }
+
+  /** Other hits in the place of these, in any order. */
+  replace(hits: Hit[]): void {
+    this.hits = hits.slice().sort((a, b) => a.from - b.from);
+    let next = 0;
+    this.starts = this.starts.map((_, at) => {
+      while ((this.hits[next]?.from ?? Infinity) < at) next += 1;
+      return next;
+    });
+  }
+
+  all(): readonly Hit[] {
+    return this.hits;
   }
 
   /** The hits that begin in these tokens. */
@@ -672,6 +690,79 @@ export class Text {
     this.days = find(words.days);
     this.hard = this.tokens.map(() => false);
     this.dayFirst = this.order();
+    this.moneyBack(find(words.backs));
+  }
+
+  /** Whether a sentence, or a cell, ends at this token. */
+  private ends(at: number): boolean {
+    const token = this.token(at);
+    if (!token) return true;
+    // Not the sign inside `40.50`.
+    return (
+      token.kind === 'sign' && '.!?;:|\t'.includes(token.sign) && !this.after(at, '.:')
+    );
+  }
+
+  /**
+   * An amount of money goes back in many ways: `40 € zurück`, `EUR 40 terug`,
+   * `nous vous rendons 40 €`. Setting it aside (`wir legen 40 € zurück`) is none.
+   */
+  private moneyBack(backs: Marks): void {
+    const all = backs.all().filter(({ name }) => name === 'back' || name === 'returns');
+    if (all.length === 0) return;
+    const prices = this.values().filter(({ base }) => base === 'price');
+    const gone = new Set<Hit>();
+    const added: Hit[] = [];
+    for (const hit of all) {
+      let from = hit.from;
+      while (from > 0 && hit.from - from < MOST_BACK && !this.ends(from - 1)) from -= 1;
+      let to = hit.to + 1;
+      while (to < this.tokens.length && to - hit.to < MOST_BACK && !this.ends(to))
+        to += 1;
+      // The amount before the word, and else the one behind it.
+      const inside = prices.filter((one) => one.from >= from && one.to < to);
+      const before = inside.filter((one) => one.to < hit.from).pop();
+      const price = before ?? inside[0];
+      let isBack = hit.name === 'returns';
+      if (hit.name === 'back') {
+        // The verb stands before the word, or right behind it.
+        const verbs = [
+          ...backs.within(hit.to + 1, hit.to + 2),
+          ...backs.within(from, hit.from),
+        ].filter(({ name }) => name === 'gives' || name === 'keeps');
+        const verb = verbs[verbs.length - 1]?.name;
+        if (verb === 'keeps') {
+          for (const other of this.topics.within(from, hit.from))
+            if (other.name === 'refund' && other.to === hit.to) gone.add(other);
+          continue;
+        }
+        // `Wir zahlen Ihnen 40 € gern zurück`: the word closes the part.
+        const next = this.word(hit.to + 1);
+        const closes = next === null || words.joins.has(next);
+        isBack =
+          before !== undefined &&
+          (before.to + 1 === hit.from ||
+            (verb === 'gives' && closes && !this.comma(before.to + 1, hit.from)));
+      }
+      if (!isBack || price === undefined) continue;
+      const known = this.topics
+        .within(from, hit.to + 1)
+        .some((other) => other.name === 'refund' && other.to >= hit.from);
+      if (known) continue;
+      added.push({
+        from: Math.min(price.from, hit.from),
+        to: Math.max(price.to, hit.to),
+        name: 'refund',
+      });
+    }
+    if (gone.size === 0 && added.length === 0) return;
+    const kept = this.topics.all().filter((hit) => !gone.has(hit));
+    this.topics.replace([...kept, ...added]);
+  }
+
+  private comma(from: number, to: number): boolean {
+    for (let at = from; at < to; at += 1) if (this.sign(at) === ',') return true;
+    return false;
   }
 
   token(at: number): Token | null {

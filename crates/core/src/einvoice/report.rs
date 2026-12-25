@@ -4,7 +4,7 @@
 use super::check::{Finding, Weight};
 use super::compare::{Before, Expected};
 use super::model::{Figure, Invoice};
-use super::{open, Rules};
+use super::{open, Names, Rules};
 use crate::data::Value as Json;
 use crate::values::{decimals_of, Decimals};
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,8 @@ pub struct Task<'a> {
     pub expected: &'a str,
     /// The table with the earlier invoices.
     pub before: Option<&'a str>,
+    /// How the columns of both can be called.
+    pub names: Names,
 }
 
 #[derive(Debug, Default)]
@@ -79,8 +81,8 @@ pub fn check_all(
     files: impl IntoIterator<Item = (Source, Result<Vec<u8>, String>)>,
     task: &Task<'_>,
 ) -> Result<Report, String> {
-    let expected = Expected::read(task.expected)?;
-    let mut before = Before::read(task.before.unwrap_or(""))?;
+    let expected = Expected::read(task.expected, task.names)?;
+    let mut before = Before::read(task.before.unwrap_or(""), task.names)?;
     let mut report = Report::default();
     report.notes.extend(before.problem.take());
     for (source, bytes) in files {

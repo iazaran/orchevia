@@ -191,6 +191,18 @@ impl Decimal {
         units.map_or(short, |units| Self { units, places })
     }
 
+    /// `1.234` gets one more zero: in a later step it would be a text again, and
+    /// nobody could tell it from the 1234 of a table that writes points between
+    /// thousands.
+    pub fn unmistaken(self) -> Self {
+        let whole = self.units.unsigned_abs() / 1000;
+        if self.places == 3 && (1..1000).contains(&whole) {
+            self.with_places(4)
+        } else {
+            self
+        }
+    }
+
     /// How many decimals it was written with.
     pub fn places(self) -> u32 {
         self.places

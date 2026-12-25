@@ -5,6 +5,15 @@ use super::*;
 use std::collections::BTreeMap;
 
 fn report(files: &[(&str, &str)], expected: &str, before: Option<&str>) -> Report {
+    report_with(files, expected, before, Names::English)
+}
+
+fn report_with(
+    files: &[(&str, &str)],
+    expected: &str,
+    before: Option<&str>,
+    names: Names,
+) -> Report {
     let files = files
         .iter()
         .map(|(name, xml)| (Source::from(*name), Ok(xml.as_bytes().to_vec())));
@@ -12,6 +21,7 @@ fn report(files: &[(&str, &str)], expected: &str, before: Option<&str>) -> Repor
         rules: Rules::Auto,
         expected,
         before,
+        names,
     };
     check_all(files, &task).unwrap()
 }
@@ -52,6 +62,10 @@ fn an_invoice_that_fits_its_order_says_nothing() {
 
 #[test]
 fn an_order_can_have_its_columns_in_the_languages_of_the_app() {
+    let against = |expected: &str| {
+        let files = [("a.xml", UBL)];
+        says(&report_with(&files, expected, None, Names::InEveryLanguage))
+    };
     for names in [
         "N° de commande;Fournisseur;Article;Quantité;Prix unitaire",
         "Bestelnummer;Leverancier;Artikel;Aantal;Eenheidsprijs",
@@ -80,11 +94,54 @@ fn an_order_can_have_its_columns_in_the_languages_of_the_app() {
         &Task {
             rules: Rules::Auto,
             expected: twice,
-            before: None,
+            names: Names::InEveryLanguage,
+            ..Task::default()
         },
     );
     let problem = format!("{:?}", found.err());
     assert!(problem.contains("Give only one of them"), "{problem}");
+}
+
+#[test]
+fn a_workflow_without_a_language_reads_only_the_english_names() {
+    let all = |table: &str, names: Names| {
+        let task = Task {
+            expected: table,
+            names,
+            ..Task::default()
+        };
+        let file = (Source::from("a.xml"), Ok(UBL.as_bytes().to_vec()));
+        check_all([file], &task)
+    };
+    // As before: nothing in this table has a name that it knows.
+    let dutch = "Bestelnummer;Artikel;Aantal;Eenheidsprijs\nPO-2026-88;Flyers A5;1000;0,45\n";
+    let problem = all(dutch, Names::English).unwrap_err();
+    assert!(
+        problem.contains("has no name that Orchevia knows"),
+        "{problem}"
+    );
+    assert!(all(dutch, Names::InEveryLanguage).is_ok());
+    // A column that it never read does not contradict one that it reads.
+    let both = r#"{"order": "PO-2026-88", "Bestelnummer": "K-17", "net": 836.25}"#;
+    assert!(all(both, Names::English).is_ok());
+    let problem = all(both, Names::InEveryLanguage).unwrap_err();
+    assert!(problem.contains("Give only one of them"), "{problem}");
+    // The same for a new invoice, for its kind and for its units.
+    let made = |old: &str, new: &str, names: Names| {
+        make(Form::Peppol, &changed(NEW, &[(old, new)]), &own(), names)
+    };
+    let paid = (r#""paid": 100"#, r#""paid": 100, "Betaald": 50"#);
+    let as_before = made(paid.0, paid.1, Names::English).unwrap();
+    assert_eq!(value(&as_before.invoice.totals.paid), "100.00");
+    assert!(as_before.notes[0].contains("“Betaald”"));
+    assert!(made(paid.0, paid.1, Names::InEveryLanguage).is_err());
+    let unit = (
+        r#""lines": ["#,
+        r#""lines": [{"name": "Box", "quantity": 1, "price": 1, "vatRate": 21, "unit": "Stück"},"#,
+    );
+    assert!(made(unit.0, unit.1, Names::InEveryLanguage).is_ok());
+    let problem = made(unit.0, unit.1, Names::English).unwrap_err();
+    assert!(problem.contains("“Stück” is not a unit"), "{problem}");
 }
 
 #[test]
@@ -730,7 +787,7 @@ fn value(figure: &Option<model::Figure>) -> String {
 #[test]
 fn a_new_invoice_is_worked_out_and_passes_its_own_check() {
     for (form, called) in [(Form::Peppol, "Peppol BIS Billing 3.0"), (Form::Cii, "CII")] {
-        let made = make(form, NEW, &own()).unwrap();
+        let made = make(form, NEW, &own(), Names::English).unwrap();
         assert_eq!(made.notes, Vec::<String>::new(), "{called}");
         let opened = open(made.xml.as_bytes()).unwrap();
         assert_eq!(opened.form(), called);
@@ -771,7 +828,7 @@ fn a_table_with_lines_makes_the_same_invoice() {
     let table = "Number;Date;Due;Order;Customer;Customer VAT;Customer Peppol;Customer country;Name;Quantity;Price;VAT\n\
         7;04.01.2027;31.01.2027;PO-9;Atelier Noord BV;BE0777712346;0208:0777712346;BE;Flyers A5;1.500;0,45;21%\n\
         7;04.01.2027;31.01.2027;PO-9;Atelier Noord BV;BE0777712346;0208:0777712346;BE;Book;2;10,00;6%\n";
-    let made = make(Form::Peppol, table, &own()).unwrap();
+    let made = make(Form::Peppol, table, &own(), Names::English).unwrap();
     let one = &made.invoice;
     assert_eq!(value(&one.totals.net), "695.00");
     assert_eq!(value(&one.totals.gross), "837.95");
@@ -785,18 +842,19 @@ fn a_table_with_lines_makes_the_same_invoice() {
         "N.º de factura;Fecha;Vencimiento;Pedido;Cliente;IVA del cliente;Cliente Peppol;País del cliente;Descripción;Cantidad;Precio unitario;IVA",
     ] {
         let (_, lines) = table.split_once('\n').unwrap();
-        let made = make(Form::Peppol, &format!("{names}\n{lines}"), &own()).unwrap();
+        let table = format!("{names}\n{lines}");
+        let made = make(Form::Peppol, &table, &own(), Names::InEveryLanguage).unwrap();
         assert_eq!(made.xml, english, "{names}");
     }
     // A blank rate is not taken from the line above.
     let blank = changed(table, &[(";6%", ";")]);
     assert_eq!(
-        make(Form::Peppol, &blank, &own()).unwrap_err(),
+        make(Form::Peppol, &blank, &own(), Names::English).unwrap_err(),
         "The invoice was not made:\n- Line 2, Book: The VAT rate is missing. The data can give it as “vatRate”."
     );
     let two = changed(table, &[("\n7;04", "\n8;04")]);
     assert_eq!(
-        make(Form::Peppol, &two, &own()).unwrap_err(),
+        make(Form::Peppol, &two, &own(), Names::English).unwrap_err(),
         "The data is for 2 invoices, and a step makes one. Let a step repeat this for each of them."
     );
 }
@@ -804,7 +862,7 @@ fn a_table_with_lines_makes_the_same_invoice() {
 #[test]
 fn everything_that_is_missing_is_said_at_once() {
     let little = r#"{"lines": [{"name": "Work", "quantity": 1, "price": 10, "vatRate": 21}]}"#;
-    let problem = make(Form::Peppol, little, &BTreeMap::new()).unwrap_err();
+    let problem = make(Form::Peppol, little, &BTreeMap::new(), Names::English).unwrap_err();
     for name in [
         "number",
         "date",
@@ -823,7 +881,7 @@ fn everything_that_is_missing_is_said_at_once() {
     }
     let bad = |line: &str| {
         let data = changed(NEW, &[(r#""lines": ["#, &format!(r#""lines": [{line},"#))]);
-        make(Form::Peppol, &data, &own()).unwrap_err()
+        make(Form::Peppol, &data, &own(), Names::English).unwrap_err()
     };
     for (line, says) in [
         (
@@ -869,7 +927,7 @@ fn sums_that_do_not_fit_stop_a_new_invoice() {
             NEW,
             &[(r#""paid": 100"#, &format!(r#""paid": 100, {text}"#))],
         );
-        make(Form::Peppol, &data, &own())
+        make(Form::Peppol, &data, &own(), Names::English)
     };
     assert!(
         with(r#""total": 1008.84, "net": 833.75, "vatAmount": 175.09, "toPay": 908.84"#).is_ok()
@@ -897,7 +955,7 @@ fn sums_that_do_not_fit_stop_a_new_invoice() {
 fn an_amount_in_another_currency_is_never_taken_as_it_is() {
     let with = |old: &str, new: &str| {
         let data = changed(NEW, &[(old, new)]);
-        make(Form::Peppol, &data, &own())
+        make(Form::Peppol, &data, &own(), Names::English)
     };
     for (old, new, says) in [
         (
@@ -1009,7 +1067,7 @@ fn an_amount_in_another_currency_is_never_taken_as_it_is() {
             r#""price": {"amount": 64.999, "currency": "eur"}"#,
         ),
     ];
-    let made = make(Form::Peppol, &changed(NEW, &named), &own()).unwrap();
+    let made = make(Form::Peppol, &changed(NEW, &named), &own(), Names::English).unwrap();
     assert_eq!(value(&made.invoice.totals.gross), "1008.84");
     assert_eq!(made.notes, Vec::<String>::new());
     let named = [
@@ -1020,7 +1078,7 @@ fn an_amount_in_another_currency_is_never_taken_as_it_is() {
             r#""price": 64.999, "currency": "EUR""#,
         ),
     ];
-    let made = make(Form::Peppol, &changed(NEW, &named), &own()).unwrap();
+    let made = make(Form::Peppol, &changed(NEW, &named), &own(), Names::English).unwrap();
     assert_eq!(value(&made.invoice.totals.gross), "1008.84");
     assert_eq!(made.notes, Vec::<String>::new());
 }
@@ -1034,7 +1092,8 @@ fn sums_in_a_table_with_lines_have_to_fit_too() {
         for row in rows {
             table.push_str(&format!("7,2027-01-04,2027-01-31,PO-9,Atelier Noord BV,BE0777712346,0208:0777712346,BE,{row}\n"));
         }
-        make(Form::Peppol, &table, &own()).map(|made| value(&made.invoice.totals.gross))
+        make(Form::Peppol, &table, &own(), Names::English)
+            .map(|made| value(&made.invoice.totals.gross))
     };
     let work = "Work,2,50,21%";
     let one = |names: &str, sums: &str| made(names, &[&format!("{work},{sums}")]);
@@ -1067,8 +1126,118 @@ fn sums_in_a_table_with_lines_have_to_fit_too() {
 }
 
 #[test]
+fn an_amount_of_vat_is_never_its_rate() {
+    let heads = "7;04.01.2027;31.01.2027;PO-9;Atelier Noord BV;BE0777712346;0208:0777712346;BE";
+    let made = |columns: &str, lines: &[&str]| {
+        let mut table = format!(
+            "Number;Date;Due;Order;Customer;Customer VAT;Customer Peppol;Customer country;Name;Quantity;Price;{columns}\n"
+        );
+        for line in lines {
+            table.push_str(&format!("{heads};{line}\n"));
+        }
+        make(Form::Peppol, &table, &own(), Names::InEveryLanguage)
+    };
+    for amount in [
+        "VAT amount",
+        "Montant TVA",
+        "Montant de la TVA",
+        "BTW-bedrag",
+        "MwSt-Betrag",
+        "Umsatzsteuerbetrag",
+        "Importe IVA",
+        "Cuota de IVA",
+    ] {
+        // Alone, it is no rate of 42%. Which one it is, a person says.
+        let problem = made(amount, &["Work;2;100;42"]).unwrap_err();
+        assert!(
+            problem.contains("The VAT rate is missing."),
+            "{amount}: {problem}"
+        );
+        // Beside the rate, both have to say the same.
+        let both = format!("VAT rate;{amount}");
+        let one = made(&both, &["Work;2;100;21%;42"]).unwrap();
+        assert_eq!(value(&one.invoice.totals.gross), "242.00", "{amount}");
+        assert_eq!(one.notes, Vec::<String>::new(), "{amount}");
+        let problem = made(&both, &["Work;2;100;21%;40"]).unwrap_err();
+        assert!(
+            problem.contains(&format!("“{amount}” is 40.00")),
+            "{problem}"
+        );
+    }
+    // A name that can be both has no such rate, so it is the amount.
+    let problem = made("BTW", &["Work;2;100;42"]).unwrap_err();
+    assert!(
+        problem.contains("“BTW” is “42”. That looks like an amount of VAT."),
+        "{problem}"
+    );
+    assert!(made("BTW", &["Work;2;100;21"]).is_ok());
+}
+
+#[test]
+fn the_amount_of_vat_of_a_line_in_a_list_is_checked() {
+    let with = |vat: &str| {
+        let line = format!(
+            r#""lines": [{{"name": "Work", "quantity": 2, "price": 100, "vatRate": 21, {vat}}},"#
+        );
+        let data = changed(NEW, &[(r#""lines": ["#, &line)]);
+        make(Form::Peppol, &data, &own(), Names::InEveryLanguage)
+    };
+    let fine = with(r#""Montant TVA": 42"#).unwrap();
+    assert_eq!(fine.notes, Vec::<String>::new());
+    assert_eq!(
+        with(r#""Montant TVA": 40"#).unwrap_err(),
+        "The invoice was not made:\n- Line 1, Work: “Montant TVA” is 40.00 in the data, and the rate gives 42.00."
+    );
+}
+
+#[test]
+fn two_lists_of_lines_that_differ_are_told() {
+    let line = |name: &str| {
+        format!(r#"[{{"name": "{name}", "quantity": 1, "price": 10, "vatRate": 21}}]"#)
+    };
+    let with = |more: &str| {
+        let data = changed(NEW, &[(r#""lines": ["#, &format!(r#"{more}, "lines": ["#))]);
+        make(Form::Peppol, &data, &own(), Names::InEveryLanguage)
+    };
+    assert_eq!(
+        with(&format!(r#""lignes": {}"#, line("Travail"))).unwrap_err(),
+        "“lignes” and “lines” are two lists for the same, and they differ. Give only one of them."
+    );
+    // Also English names, and in what an invoice is compared with.
+    assert!(with(&format!(r#""items": {}"#, line("Work")))
+        .unwrap_err()
+        .contains("two lists for the same"));
+    let order = format!(
+        r#"{{"order": "PO-2026-88", "lines": {}, "regels": {}}}"#,
+        line("Flyers A5"),
+        line("Posters A2")
+    );
+    let task = |names: Names| Task {
+        expected: &order,
+        names,
+        ..Task::default()
+    };
+    let problem = check_all([], &task(Names::InEveryLanguage)).unwrap_err();
+    assert!(problem.contains("“lines” and “regels”"), "{problem}");
+    // It never read the other one.
+    assert!(check_all([], &task(Names::English)).is_ok());
+    // The same list under two names is one list.
+    let same = format!(
+        r#"{{"order": "PO-2026-88", "lines": {}, "regels": {}}}"#,
+        line("Flyers A5"),
+        line("Flyers A5").replace("\"quantity\"", "\"Aantal\"")
+    );
+    let task = Task {
+        expected: &same,
+        names: Names::InEveryLanguage,
+        ..Task::default()
+    };
+    assert!(check_all([], &task).is_ok());
+}
+
+#[test]
 fn a_cell_with_brackets_is_a_cell() {
-    let rows = given::rows("Item,Tags\nA,[]\nB,paid\n", "").unwrap();
+    let rows = given::rows("Item,Tags\nA,[]\nB,paid\n", "", Names::English).unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].get("tags").unwrap().unwrap().text, "[]");
 }
@@ -1099,14 +1268,20 @@ fn no_vat_needs_its_reason() {
         ),
     ] {
         for form in [Form::Peppol, Form::Cii] {
-            let made = make(form, &line(vat), &own()).unwrap();
+            let made = make(form, &line(vat), &own(), Names::English).unwrap();
             let part = &made.invoice.vat[0];
             assert_eq!(part.category.as_deref(), Some(category));
             assert_eq!(part.reason_code.as_deref(), reason);
             assert_eq!(value(&made.invoice.totals.gross), "29.97");
         }
     }
-    let problem = make(Form::Peppol, &line(r#""vatKind": "exempt""#), &own()).unwrap_err();
+    let problem = make(
+        Form::Peppol,
+        &line(r#""vatKind": "exempt""#),
+        &own(),
+        Names::English,
+    )
+    .unwrap_err();
     assert!(problem.contains("as “vatReason”"), "{problem}");
 }
 
@@ -1120,7 +1295,7 @@ fn a_new_credit_note_names_its_invoice() {
         )],
     );
     for form in [Form::Peppol, Form::Cii] {
-        let made = make(form, &data, &own()).unwrap();
+        let made = make(form, &data, &own(), Names::English).unwrap();
         assert!(made.invoice.is_credit());
         assert_eq!(made.invoice.earlier[0].number.as_deref(), Some("2026-0417"));
         assert_eq!(made.xml.contains("<CreditNote "), form == Form::Peppol);
@@ -1130,7 +1305,7 @@ fn a_new_credit_note_names_its_invoice() {
 #[test]
 fn several_rates_need_one_for_the_shipping() {
     let data = changed(NEW, &[(r#""vatRate": "21%""#, r#""vatRate": 6"#)]);
-    let problem = make(Form::Peppol, &data, &own()).unwrap_err();
+    let problem = make(Form::Peppol, &data, &own(), Names::English).unwrap_err();
     assert!(
         problem.contains("nothing says which one “Shipping” has"),
         "{problem}"
@@ -1142,7 +1317,7 @@ fn several_rates_need_one_for_the_shipping() {
             r#""charges": [{"amount": 12.5, "reason": "Shipping", "vatRate": 6}], "discounts": [{"amount": "5%", "reason": "Regular customer", "vatRate": 21}]"#,
         )],
     );
-    let made = make(Form::Peppol, &data, &own()).unwrap();
+    let made = make(Form::Peppol, &data, &own(), Names::English).unwrap();
     let one = &made.invoice;
     // 5% of 821.25, from the part with 21%.
     assert_eq!(value(&one.totals.allowances), "41.06");
@@ -1168,7 +1343,7 @@ fn write_examples() {
         ("credit.xml", Form::Peppol, &credit),
         ("cii.xml", Form::Cii, NEW),
     ] {
-        let made = make(form, data, &own()).unwrap();
+        let made = make(form, data, &own(), Names::English).unwrap();
         std::fs::write(std::path::Path::new(&folder).join(name), made.xml).unwrap();
     }
 }

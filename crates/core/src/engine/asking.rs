@@ -670,7 +670,7 @@ pub(super) fn check_question(check: Check<'_>, to: &Addressee) -> Result<String,
         latest_result: &latest,
         written_on: (written_on.as_ref()).map(|(id, result)| (id.as_str(), result.as_str())),
         items: &items,
-        language: language.and_then(Spoken::to_person),
+        language: language.map(Spoken::to_person),
     });
     if rehearsal {
         text.push_str(crate::rehearsal::NOTE);

@@ -71,6 +71,11 @@ pub struct RunExecution {
     /// Such a run only rehearses, whatever its options say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alongside: Option<crate::alongside::AlongsideRun>,
+    /// The language of the app when the run started (v1.2.0): another choice
+    /// in between does not change the half of a result. Absent in a run of an
+    /// earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default)]
     pub recovery_choices: HashMap<String, RecoveryChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -436,7 +436,9 @@ Three changes of a Data step work on every item, without AI:
 
 - `days` counts the days from the day of the run until the date in `field`. `since: true` counts the
   days since then. The date has to look like `2026-12-31`.
-- `calc` takes `how`: `plus`, `minus` or `times`. `places` rounds to 0 to 6 decimals.
+- `calc` takes `how`: `plus`, `minus` or `times`. `places` rounds to 0 to 6 decimals. A result with
+  three decimals, such as 1.234, is written as `1.2340`, so that no later step takes it for 1234. `pick`
+  does the same.
 - `match` compares each item with the list `with`. `how` of a pair is `same` (default), `amount`,
   `inside` (the own value stands inside of the other one) or `has` (the other way round). Each item gets
   `match`: `sure` when everything fits exactly one entry, `unclear` when only a part fits or several
@@ -451,9 +453,11 @@ Three changes of a Data step work on every item, without AI:
 - `total` takes `places` too, and `text` takes `empty`: the text when the list has no items.
 - `text` takes `local`: the fields with a date or a number that the text shows as people write them, in
   the [language of the results](#the-language-of-the-results-v120), such as `["due", "amount"]`. Only
-  `2026-12-31` and plain numbers change. `item` is the whole item of a list without fields.
-- `pick` finds a field by its name. For a column that the ready-made templates know, such as `Customer`,
-  a table may name it in one of the five languages.
+  `2026-12-31` and plain numbers change. `1.234` stays, because it can mean two amounts. `item` is the
+  whole item of a list without fields.
+- `pick` finds a field by its name. In a workflow with a language of the results, a table may name a
+  column that the ready-made templates know, such as `Customer`, in one of the five languages. The exact
+  name comes first. When it is empty and another column that fits has a value, `problems` says so.
 
 ### Script files
 

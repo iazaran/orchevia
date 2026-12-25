@@ -15,6 +15,7 @@ import {
   type TriedInvoice,
   type TriedNew,
 } from '../lib/invoice-step';
+import { isAnswerLanguage } from '../lib/answer-language';
 import type { Workflow } from '../lib/workflow';
 import { DirPicker, isDesktop } from './DirPicker';
 import { InsertValue } from './InsertValue';
@@ -318,7 +319,12 @@ export function MakeSettings({
           counts.
         </p>
       </details>
-      <TryMaking work={work} text={text} vars={vars} />
+      <TryMaking
+        work={work}
+        text={text}
+        vars={vars}
+        hasLanguage={isAnswerLanguage(workflow.defaults?.language)}
+      />
     </div>
   );
 }
@@ -327,10 +333,12 @@ function TryMaking({
   work,
   text,
   vars,
+  hasLanguage,
 }: {
   work: InvoiceWork;
   text: string;
   vars: Readonly<Record<string, string>>;
+  hasLanguage: boolean;
 }): React.JSX.Element {
   const id = useId();
   const rendered = renderPromptStrict(text, vars);
@@ -344,7 +352,7 @@ function TryMaking({
     setBusy(true);
     setError(null);
     try {
-      setMade(await getBackend().tryNewInvoice(data, own));
+      setMade(await getBackend().tryNewInvoice(data, own, hasLanguage));
     } catch (err) {
       setMade(null);
       setError(errorMessage(err));

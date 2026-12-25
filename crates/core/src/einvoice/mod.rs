@@ -30,6 +30,7 @@ pub(crate) mod tests;
 
 pub use attempt::{try_making, try_reading, TriedInvoice, TriedNew};
 pub use check::{Finding, Weight};
+pub use given::Names;
 pub use make::{make, Form, Made, OWN};
 pub use model::{Invoice, Syntax};
 pub use report::{check_all, told, Checked, Report, Source, Task, Told, Verdict};

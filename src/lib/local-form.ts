@@ -43,7 +43,14 @@ function localNumber(text: string, language: Language): string | null {
   // `007` is a name and no amount.
   const found = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/.exec(text);
   if (found === null) return null;
-  const [, minus = '', whole = '', part] = found;
+  const [, minus = '', whole = '', written] = found;
+  let part = written;
+  if (part !== undefined && whole.length <= 3 && whole !== '0') {
+    // `1.234`: the point can stand between thousands.
+    if (part.length === 3) return null;
+    // `unmistaken` put the last zero there.
+    if (part.length === 4) part = part.replace(/0$/, '');
+  }
   const [group, point] = SIGNS[language];
   const grouped = whole.replace(/\B(?=(?:[0-9]{3})+$)/g, group);
   return `${minus}${grouped}${part === undefined ? '' : `${point}${part}`}`;

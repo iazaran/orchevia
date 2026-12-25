@@ -611,7 +611,7 @@ async fn the_columns_of_the_person_are_chosen_once() {
     let said = bench.db.list_notifications(10, false).unwrap();
     let said = format!("{said:?}");
     assert!(
-        said.contains("R-1: 1.250,50") && said.contains("Kind regards, Ana"),
+        said.contains("R-1: 1,250.50, ") && said.contains("Kind regards, Ana"),
         "{said}"
     );
     assert!(!said.contains("R-2"));

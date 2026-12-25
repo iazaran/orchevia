@@ -426,6 +426,7 @@ async fn a_payment_is_sure_only_for_a_clear_invoice_in_the_same_currency() {
     )
     .await;
     let sure = part(&text, "Sure:", "Look at these yourself:");
+    // The app speaks English here, so its dates and amounts are written so.
     assert_eq!(
         sure, "- 11 December 2026, 80 EUR: INV-125, Lea Moreau",
         "{text}"
@@ -454,6 +455,69 @@ async fn a_renamed_column_makes_no_reminder_for_a_paid_invoice() {
         text.contains("INV-1 Ada Lind: “paid” is missing: nothing here is called “Paid”."),
         "{text}"
     );
+}
+
+/// `1.234` can be 1234. In front of a customer it would be 1,000 times too small.
+#[tokio::test]
+async fn a_reminder_never_shows_an_amount_that_can_mean_two_things() {
+    let table = "Invoice,Customer,Email,Amount,Due,Paid\nINV-1,Ada Lind,ada@example.test,1.234,2026-01-05,\nINV-2,Tom Becker,tom@example.test,\"1.234,50\",2026-01-05,\n";
+    let text = said("payment-reminders", &[("Table.csv", table)]).await;
+    let drafts = part(&text, "Late:", "What needs a look:");
+    assert!(!drafts.contains("INV-1"), "{text}");
+    assert!(drafts.contains("INV-2: 1,234.50, "), "{text}");
+    let look = text.split_once("What needs a look:").unwrap().1;
+    assert!(
+        look.contains("INV-1 Ada Lind: “amount” is not clear"),
+        "{text}"
+    );
+}
+
+/// The reasons of a list step are for people and in their language. Steps that
+/// need them compare `match`, or ask whether there is one at all. And a text for
+/// people has only amounts and dates that somebody read for sure.
+#[test]
+fn no_template_compares_a_reason_or_writes_an_amount_that_nobody_read() {
+    use crate::data::{DataOp, DataTest};
+    use crate::pick::{Shape, Writing};
+    let mut picked = 0;
+    for template in crate::templates::builtin_templates() {
+        for node in &template.workflow.nodes {
+            let Some(data) = &node.config.data else {
+                continue;
+            };
+            let at = format!("{}, {}", template.id, node.id);
+            for op in &data.changes {
+                match op {
+                    DataOp::Keep { field, test, .. } if ["why", "problems"].contains(&&**field) => {
+                        let asks = matches!(test, DataTest::Empty | DataTest::NotEmpty);
+                        assert!(asks, "{at} compares “{field}”");
+                    }
+                    DataOp::Match(found) => {
+                        let mut names =
+                            found.pairs.iter().flat_map(|pair| [&pair.own, &pair.other]);
+                        assert!(
+                            !names.any(|name| name == "why" || name == "problems"),
+                            "{at}"
+                        );
+                    }
+                    DataOp::Pick(picks) => {
+                        for pick in &picks.values {
+                            let is_read =
+                                matches!(pick.shape, Shape::Number | Shape::Money | Shape::Date);
+                            picked += usize::from(is_read);
+                            assert!(
+                                !is_read || pick.write == Writing::Plain,
+                                "{at}: {}",
+                                pick.name
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(picked > 10);
 }
 
 /// Writes the examples again after a change of a template.

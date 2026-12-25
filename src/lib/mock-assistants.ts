@@ -640,12 +640,11 @@ export class MockAssistants {
     if (files.length > MAX_FILES)
       throw new Error(`Give at most ${String(MAX_FILES)} files.`);
     this.checkProfile(own.profile);
-    const workflow = structuredClone(TASK_WORKFLOW);
+    let workflow = structuredClone(TASK_WORKFLOW);
     workflow.id = `wf-${crypto.randomUUID()}`;
     const first = Array.from((text.split('\n')[0] ?? '').trim())
       .slice(0, 60)
       .join('');
-    workflow.name = `${shown(kind.name)}: ${first}`;
     for (const { type, config } of workflow.nodes) {
       if (type === 'agent') {
         config.agentProfileId = own.profile;
@@ -666,6 +665,8 @@ export class MockAssistants {
       }
     }
     addChecks(workflow, kind, '{{input.about}}');
+    // The rest of the name is from the person.
+    workflow = { ...inYourWords(workflow), name: `${shown(kind.name)}: ${first}` };
     const link = { assistant: id, job: TASK_JOB, workflowId: workflow.id };
     this.links.push(link);
     try {

@@ -478,7 +478,11 @@ fn result(
     let values = |at: usize, one: &Judged| {
         let value = |(field, value): (&String, &Option<crate::values::Value>)| {
             let came = || crate::records::came(&entries[at], field);
-            let told = value.as_ref().map(ToString::to_string).or_else(came);
+            let text = |value: &crate::values::Value| match value {
+                crate::values::Value::Amount(amount) => amount.unmistaken().to_string(),
+                value => value.to_string(),
+            };
+            let told = value.as_ref().map(text).or_else(came);
             (field.clone(), told.map_or(Json::Null, Json::Text))
         };
         Json::Record(names.iter().zip(&one.values).map(value).collect())

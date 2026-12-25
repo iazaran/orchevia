@@ -120,6 +120,8 @@ interface Stored {
   /** The oldest first. */
   items: AlongsideItem[];
   answers: Record<string, StoredAnswer[]>;
+  /** The one of the app when each suggestion was made. */
+  languages?: Record<string, string>;
   /** What the person said yes to open. Without another yes it is no more. */
   opens?: string[];
   toldStage?: Observation['stage'];
@@ -867,6 +869,8 @@ export class MockAlongside {
       item.suggestion = this.suggestion(workflow, run, outcome, seen.acts);
       item.state = 'ready';
       one.answers[item.id] = answers;
+      const { language } = run.execution ?? {};
+      if (language !== undefined) (one.languages ??= {})[item.id] = language;
       this.host.remove(runId);
     } catch (error) {
       item.state = 'failed';
@@ -1046,7 +1050,7 @@ export class MockAlongside {
   }
 
   keep(wanted: string, itemId: string): Example {
-    const { seen, items, answers } = this.find(wanted);
+    const { seen, items, answers, languages } = this.find(wanted);
     const item = items.find((one) => one.id === itemId);
     if (item === undefined) throw new Error(ITEM_GONE);
     const { verdict } = this.view(item, seen);
@@ -1066,7 +1070,7 @@ export class MockAlongside {
       inputs: { ...item.inputs },
       at: item.at,
       zone: -new Date(item.at).getTimezoneOffset(),
-      language: currentLanguage().language,
+      language: languages?.[item.id] ?? currentLanguage().language,
       answers: structuredClone(answers[item.id] ?? []),
       expected: expected(item),
       enabled: true,

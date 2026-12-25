@@ -3,7 +3,7 @@
 //! values. Which of them is right, a person decides.
 
 use super::check::{line_place, total, Finding, Weight};
-use super::given::{self, Row, Word, CURRENCY};
+use super::given::{self, Names, Row, Word, CURRENCY};
 use super::model::{plain_account, value, Figure, Invoice, Line, Party};
 use crate::values::{alike, quoted, Decimal, Style};
 use chrono::NaiveDate;
@@ -59,8 +59,8 @@ fn is_line(row: &Row) -> bool {
 
 impl Expected {
     /// `None`: nobody said what they expect.
-    pub fn read(text: &str) -> Result<Option<Self>, String> {
-        let rows = given::rows(text, LINES)?;
+    pub fn read(text: &str, names: Names) -> Result<Option<Self>, String> {
+        let rows = given::rows(text, LINES, names)?;
         if rows.is_empty() {
             return if text.trim().is_empty() || is_empty_list(text) {
                 Ok(None)
@@ -864,8 +864,8 @@ struct Known {
 }
 
 impl Before {
-    pub fn read(text: &str) -> Result<Self, String> {
-        let rows = given::rows(text, LINES)?;
+    pub fn read(text: &str, names: Names) -> Result<Self, String> {
+        let rows = given::rows(text, LINES, names)?;
         let mut before = Self::default();
         if rows.is_empty() {
             return Ok(before);

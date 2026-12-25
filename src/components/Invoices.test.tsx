@@ -17,6 +17,7 @@ import {
   type NodeConfig,
   type NodeKind,
   type StoredNodeResult,
+  type WorkflowDefaults,
   type WorkflowNode,
 } from '../lib/workflow';
 import { expectNoAxeViolations } from '../test/axe';
@@ -36,7 +37,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function open(type: NodeKind, config: NodeConfig): { now: NodeConfig } {
+function open(
+  type: NodeKind,
+  config: NodeConfig,
+  defaults: WorkflowDefaults = { language: 'automatic' },
+): { now: NodeConfig } {
   const stored = { now: config };
   const Editor = type === 'file' ? FileStepEditor : WebStepEditor;
   function Host(): React.JSX.Element {
@@ -53,6 +58,7 @@ function open(type: NodeKind, config: NodeConfig): { now: NodeConfig } {
       <Editor
         workflow={{
           ...createEmptyWorkflow('Bills'),
+          defaults,
           id: 'wf',
           nodes: [step('orders', 'http', { http: { url: 'https://a.example' } }), node],
         }}
@@ -162,11 +168,24 @@ describe('making an e-invoice', () => {
       invoice: { form: 'cii', own: { supplier: 'Studio Vega' } },
     });
     await user.click(screen.getByText('Try it with sample data'));
+    const tried = vi.spyOn(backend, 'tryNewInvoice');
     await user.click(screen.getByRole('button', { name: 'Show an example' }));
     expect(await screen.findByText(made.made.title)).toBeVisible();
+    expect(tried.mock.lastCall?.[2]).toBe(true);
     // The example does not end up in the step.
     expect(stored.now.file?.invoice?.own).toEqual({ supplier: 'Studio Vega' });
     await expectNoAxeViolations();
+  });
+
+  it('tries a workflow from before with the names that it reads in a run', async () => {
+    const user = userEvent.setup();
+    const file = { action: 'makeInvoice', path: 'Invoice.xml', text: '' } as const;
+    open('file', { file }, {});
+    const tried = vi.spyOn(backend, 'tryNewInvoice');
+    await user.click(screen.getByText('Try it with sample data'));
+    await user.click(screen.getByRole('button', { name: 'Show an example' }));
+    expect(await screen.findByText(made.made.title)).toBeVisible();
+    expect(tried.mock.lastCall?.[2]).toBe(false);
   });
 });
 

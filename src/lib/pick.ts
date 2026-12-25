@@ -14,6 +14,7 @@ import {
   readDate,
   readDone,
   decimalText,
+  unmistaken,
   shownCurrency,
   type ValueStyle,
 } from './values';
@@ -280,9 +281,20 @@ export function plainPath(path: string): string {
   }
 }
 
+/** Another column that fits and has a value, while the own one is empty. */
+export interface Elsewhere {
+  column: string;
+  text: string;
+}
+
 /** Reads a field of an item: the text of it, or nothing. A column can have
  * another name, and more than one column can fit. */
-export type FieldOf = (path: string) => string | readonly string[] | undefined;
+export type FieldOf = (
+  path: string,
+) => string | readonly string[] | Elsewhere | undefined;
+
+const isElsewhere = (found: ReturnType<FieldOf>): found is Elsewhere =>
+  typeof found === 'object' && 'column' in found;
 
 /** Everything that can be the value. */
 export function placesIn(text: string, from: Place, fieldOf: FieldOf): string[] {
@@ -307,11 +319,13 @@ export function placesIn(text: string, from: Place, fieldOf: FieldOf): string[] 
     }
   };
   if (from.place === 'after') return after(text, from.text);
-  if (from.place === 'field')
-    return [fieldOf(from.path) ?? []]
+  if (from.place === 'field') {
+    const found = fieldOf(from.path) ?? [];
+    return (isElsewhere(found) ? [] : [found])
       .flat()
       .map((value) => value.trim())
       .filter((value) => value !== '');
+  }
   const found = one();
   return found === undefined || found === '' ? [] : [found];
 }
@@ -327,13 +341,17 @@ export function plainForm(shape: Shape, text: string, style: ValueStyle = {}): F
     const found = readAmount(text, style);
     if ('unclear' in found)
       return { why: found.unclear.may.length > 0 ? found.unclear.why : '' };
-    return found.value === null ? { why: '' } : { form: decimalText(found.value.amount) };
+    return found.value === null
+      ? { why: '' }
+      : { form: decimalText(unmistaken(found.value.amount)) };
   }
   if (shape === 'money') {
     const found = readAmount(text, style);
     if ('unclear' in found)
       return { why: found.unclear.may.length > 0 ? found.unclear.why : '' };
-    return found.value === null ? { why: '' } : { form: plainMoney(found.value) };
+    if (found.value === null) return { why: '' };
+    const { amount, currencies } = found.value;
+    return { form: plainMoney({ amount: unmistaken(amount), currencies }) };
   }
   if (shape === 'currency') {
     const name = shownCurrency(currenciesOf(text));
@@ -481,6 +499,25 @@ export const missingNames = (picks: Picks, fieldOf: FieldOf): string =>
     .filter((problem) => problem !== null)
     .join(' ');
 
+/** The own column is empty and another one has a value: nobody can tell which
+ * one counts. */
+function elsewhere(
+  pick: Pick,
+  style: ValueStyle,
+  fieldOf: FieldOf | undefined,
+): string | null {
+  if (pick.from.place !== 'field') return null;
+  const found = fieldOf?.(pick.from.path);
+  if (!isElsewhere(found)) return null;
+  const text = found.text.trim();
+  if (pick.shape === 'done') {
+    // An empty cell already says that it is not done.
+    const says = settlePick(pick, [text], style);
+    if (!('text' in says) || says.text !== 'yes') return null;
+  }
+  return `${quoted(pick.name)} is not clear: ${quoted(plainPath(pick.from.path))} is empty, and ${quoted(found.column)} is ${quoted(text)}.`;
+}
+
 /** The values of one item, and what is wrong with them. */
 export function pickValues(
   text: string,
@@ -496,6 +533,12 @@ export function pickValues(
     if (gone !== null) {
       // A column that has another name now says nothing about its values.
       picked.problems.push(gone);
+      own.push({ pick, text: '' });
+      continue;
+    }
+    const other = elsewhere(pick, picks, fieldOf);
+    if (other !== null) {
+      picked.problems.push(other);
       own.push({ pick, text: '' });
       continue;
     }

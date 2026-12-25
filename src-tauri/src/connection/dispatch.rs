@@ -382,7 +382,11 @@ pub(super) async fn dispatch(
             arg!("file"),
             arg!("rules"),
         )?),
-        "try_new_invoice" => encode(crate::keys::try_new_invoice(arg!("text"), arg!("invoice"))?),
+        "try_new_invoice" => encode(crate::keys::try_new_invoice(
+            arg!("text"),
+            arg!("invoice"),
+            arg!("hasLanguage"),
+        )?),
         "seen_items" => encode(crate::keys::seen_items(
             state,
             arg!("workflowId"),

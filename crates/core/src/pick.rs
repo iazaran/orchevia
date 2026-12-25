@@ -394,13 +394,13 @@ fn between(text: &str, after: &str, before: &str) -> Option<String> {
 }
 
 /// The field that has to be there and is not. An empty one is there.
-fn gone<'a>(item: &Value, pick: &'a Pick) -> Result<Option<&'a str>, String> {
+fn gone<'a>(item: &Item<'_>, pick: &'a Pick) -> Result<Option<&'a str>, String> {
     let Place::Field { path } = &pick.from else {
         return Ok(None);
     };
     let gone = (pick.expected || !pick.optional)
-        && look_up(item, path)?.is_none()
-        && also_called(item, path).next().is_none();
+        && look_up(item.value, path)?.is_none()
+        && item.also_called(path).next().is_none();
     Ok(gone.then_some(path.as_str()))
 }
 
@@ -413,10 +413,14 @@ fn says_gone(pick: &Pick, path: &str) -> String {
 }
 
 /// The columns that a table without rows does not have. No row can say so.
-pub(crate) fn check_names(head: &Value, picks: &Picks) -> Result<(), String> {
+pub(crate) fn check_names(head: &Value, picks: &Picks, by_other_names: bool) -> Result<(), String> {
+    let item = Item {
+        value: head,
+        by_other_names,
+    };
     let mut problems = Vec::new();
     for pick in &picks.values {
-        if let Some(path) = gone(head, pick)? {
+        if let Some(path) = gone(&item, pick)? {
             problems.push(says_gone(pick, path));
         }
     }
@@ -424,6 +428,31 @@ pub(crate) fn check_names(head: &Value, picks: &Picks) -> Result<(), String> {
         true => Ok(()),
         false => Err(problems.join(" ")),
     }
+}
+
+/// Another column that fits and has a value, while the one that the settings
+/// name is there and empty. Nobody can tell which one counts.
+fn elsewhere(item: &Item<'_>, pick: &Pick, style: Style) -> Result<Option<String>, String> {
+    let Place::Field { path } = &pick.from else {
+        return Ok(None);
+    };
+    if !look_up(item.value, path)?.is_some_and(|own| own.text().trim().is_empty()) {
+        return Ok(None);
+    }
+    let mut others = (item.also_called(path)).map(|(name, value)| (name, value.text()));
+    let Some((name, text)) = others.find(|(_, text)| !text.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let text = text.trim().to_string();
+    let [column, name, shown] = [&crate::data::plain_path(path), name, &text].map(values::quoted);
+    // An empty cell already says that it is not done.
+    if pick.shape == Shape::Done && settle(pick, &[text], style).as_deref() != Ok("yes") {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "{} is not clear: {column} is empty, and {name} is {shown}.",
+        values::quoted(&pick.name)
+    )))
 }
 
 /// The amounts of an item get the currency that a field beside them names.
@@ -461,9 +490,36 @@ fn name_currency(picked: &mut [(&Pick, String)], problems: &mut Vec<String>) {
     }
 }
 
+/// What the values are taken from.
+struct Item<'a> {
+    value: &'a Value,
+    /// Whether a column counts under its name in another language too. Only a
+    /// workflow with a language of the results reads them.
+    by_other_names: bool,
+}
+
+impl<'a> Item<'a> {
+    /// The other fields that can be the one that a template calls `wanted`:
+    /// the column `Klant` for `Customer`.
+    fn also_called<'b>(&self, wanted: &'b str) -> impl Iterator<Item = (&'a str, &'a Value)> + 'b
+    where
+        'a: 'b,
+    {
+        let fields = match self.value {
+            Value::Record(fields) if self.by_other_names => fields.as_slice(),
+            _ => &[],
+        };
+        (fields.iter())
+            .filter(move |(name, _)| {
+                name.trim() != wanted.trim() && crate::column_names::is_same(wanted, name)
+            })
+            .map(|(name, value)| (name.as_str(), value))
+    }
+}
+
 /// Everything that can be the value.
-fn find(item: &Value, place: &Place) -> Result<Vec<String>, String> {
-    let text = item.text();
+fn find(item: &Item<'_>, place: &Place) -> Result<Vec<String>, String> {
+    let text = item.value.text();
     let found = match place {
         Place::After { text: label } => return Ok(after(&text, label)),
         Place::Part { number, by, line } => {
@@ -478,32 +534,18 @@ fn find(item: &Value, place: &Place) -> Result<Vec<String>, String> {
         Place::Line { number } => {
             at(&lines(&text), *number).map(|line| tidy(&line.iter().collect::<String>()))
         }
-        Place::Field { path } => match look_up(item, path)? {
+        Place::Field { path } => match look_up(item.value, path)? {
             Some(value) => Some(value.text().trim().to_string()),
-            None => return Ok(in_other_words(item, path)),
+            // Two that differ are not clear.
+            None => {
+                let others = item.also_called(path);
+                let texts = others.map(|(_, value)| value.text().trim().to_string());
+                return Ok(texts.filter(|text| !text.is_empty()).collect());
+            }
         },
         Place::All => Some(text.trim().to_string()),
     };
     Ok(found.into_iter().filter(|text| !text.is_empty()).collect())
-}
-
-/// The column `Klant` for `Customer`. Two that differ are not clear.
-fn in_other_words(item: &Value, wanted: &str) -> Vec<String> {
-    also_called(item, wanted)
-        .map(|value| value.text().trim().to_string())
-        .filter(|text| !text.is_empty())
-        .collect()
-}
-
-/// The fields with another name for the same.
-fn also_called<'a>(item: &'a Value, wanted: &'a str) -> impl Iterator<Item = &'a Value> {
-    let fields = match item {
-        Value::Record(fields) => fields.as_slice(),
-        _ => &[],
-    };
-    (fields.iter())
-        .filter(move |(name, _)| crate::column_names::is_same(wanted, name))
-        .map(|(_, value)| value)
 }
 
 // -- Shapes ----------------------------------------------------------------------
@@ -514,12 +556,15 @@ fn plain(shape: Shape, text: &str, style: Style) -> Result<Option<String>, Strin
     match shape {
         Shape::Text => Ok(None),
         Shape::Number => match values::amount(text, style) {
-            Ok(Some(money)) => Ok(Some(money.amount.to_string())),
+            Ok(Some(money)) => Ok(Some(money.amount.unmistaken().to_string())),
             Err(unclear) if !unclear.may.is_empty() => Err(unclear.why),
             _ => Err(String::new()),
         },
         Shape::Money => match values::amount(text, style) {
-            Ok(Some(money)) => Ok(Some(money.plain())),
+            Ok(Some(mut money)) => {
+                money.amount = money.amount.unmistaken();
+                Ok(Some(money.plain()))
+            }
             Err(unclear) if !unclear.may.is_empty() => Err(unclear.why),
             _ => Err(String::new()),
         },
@@ -614,8 +659,14 @@ fn settle(pick: &Pick, found: &[String], style: Style) -> Result<String, String>
     }
 }
 
-/// The values of one item, as the fields of a record.
-pub fn of(item: &Value, picks: &Picks, in_list: bool) -> Result<Value, String> {
+/// The values of one item, as the fields of a record. `by_other_names`: a
+/// column can also have its name in another language.
+pub fn of(
+    item: &Value,
+    picks: &Picks,
+    in_list: bool,
+    by_other_names: bool,
+) -> Result<Value, String> {
     let style = Style {
         decimals: picks.decimals,
         dates: picks.dates,
@@ -635,14 +686,23 @@ pub fn of(item: &Value, picks: &Picks, in_list: bool) -> Result<Value, String> {
     let mut problems = Vec::new();
     let mut known: HashSet<String> = HashSet::new();
     let mut picked: Vec<(&Pick, String)> = Vec::new();
+    let from = Item {
+        value: item,
+        by_other_names,
+    };
     for pick in &picks.values {
-        if let Some(path) = gone(item, pick)? {
+        if let Some(path) = gone(&from, pick)? {
             // A column that has another name now says nothing about its values.
             problems.push(says_gone(pick, path));
             picked.push((pick, String::new()));
             continue;
         }
-        let found = find(item, &pick.from)?;
+        if let Some(problem) = elsewhere(&from, pick, style)? {
+            problems.push(problem);
+            picked.push((pick, String::new()));
+            continue;
+        }
+        let found = find(&from, &pick.from)?;
         for text in &found {
             known.extend(words_of(text).iter().map(|word| values::alike(word)));
         }
@@ -778,7 +838,7 @@ mod tests {
             serde_json::from_str(include_str!("../../../src/test/pick.json")).unwrap();
         for case in fixture.cases {
             let Value::Record(found) =
-                of(&Value::Text(case.text), &case.picks, false).expect(&case.name)
+                of(&Value::Text(case.text), &case.picks, false, false).expect(&case.name)
             else {
                 panic!("{}", case.name)
             };

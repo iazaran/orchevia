@@ -3,7 +3,7 @@
  * Twin of `answer_language.rs`, which says how it works. The words for the AI
  * are in `answer-language-prompt.ts`; `src/test/answer-language.json` pins all.
  */
-import { currentLanguage, isLanguage, shown, type Language } from './language';
+import { isLanguage, shownIn, type Language } from './language';
 import { isRecord } from './run-controls';
 import type { Workflow, WorkflowDefaults, WorkflowNode } from './workflow';
 
@@ -41,11 +41,12 @@ export function languageOfResults(
 }
 
 /**
- * A text of Orchevia in the results. The browser has the words of one language
- * only, the one of the app, so a text in another one stays English here.
+ * A text of Orchevia in the results, in their language, whatever the app
+ * speaks. Its words have to be here: `loadWordsOf` before a run, `useWordsOf`
+ * in a component.
  */
 export const inResults = (text: string, language: Language | undefined): string =>
-  language !== undefined && language === currentLanguage().language ? shown(text) : text;
+  language === undefined ? text : shownIn(language, text);
 
 /** The same for a report, line by line (`lines_in`). */
 export const linesInResults = (text: string, language: Language | undefined): string =>

@@ -91,6 +91,21 @@ fn a_promise_breaks_a_rule_until_something_confirms_it() {
 }
 
 #[test]
+fn money_that_goes_back_is_a_refund_and_money_set_aside_is_none() {
+    let shared = shared();
+    let all = shared["refunds"].as_object().unwrap();
+    assert_eq!(all.len(), 5);
+    for (language, texts) in all {
+        for (part, wanted) in [("told", 1), ("none", 0)] {
+            for one in texts[part].as_array().unwrap() {
+                let found = breaks("refund", text(one), "");
+                assert_eq!(found, wanted, "{language}: {one}");
+            }
+        }
+    }
+}
+
+#[test]
 fn private_words_are_found_in_each_language() {
     let shared = shared();
     for draft in shared["drafts"].as_array().unwrap() {

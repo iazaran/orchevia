@@ -331,6 +331,64 @@
       ]
     },
     {
+      "text": "Hola, Lucía Ortega.\nBuenas tardes, Mateo Ruiz\nQuería reservar.\nHola, Inés (de Madrid)\r\nBuenos días, Pablo Vega\r\nGracias.",
+      "found": [
+        ["person", "Lucía Ortega"],
+        ["person", "Mateo Ruiz"],
+        ["person", "Inés"],
+        ["person", "Pablo Vega"]
+      ]
+    },
+    {
+      "text": "Hello, Anna Peeters.\nHi Tom; thanks.\nHey Emma?\nGood morning, Lily\r\nDear John Baker\r\nHi Sara - see below.",
+      "found": [
+        ["person", "Anna Peeters"],
+        ["person", "Tom"],
+        ["person", "Emma"],
+        ["person", "Lily"],
+        ["person", "John Baker"],
+        ["person", "Sara"]
+      ]
+    },
+    {
+      "text": "Bonjour, Camille Durand.\nBonsoir, Léa\nSalut Hugo ; merci.\nChère Inès…",
+      "found": [
+        ["person", "Camille Durand"],
+        ["person", "Léa"],
+        ["person", "Hugo"],
+        ["person", "Inès"]
+      ]
+    },
+    {
+      "text": "Hallo, Daan de Vries.\nGoedemorgen, Sanne\nHoi Bram; bedankt.\nBeste Koen (kamer 4)",
+      "found": [
+        ["person", "Daan de Vries"],
+        ["person", "Sanne"],
+        ["person", "Bram"],
+        ["person", "Koen"]
+      ]
+    },
+    {
+      "text": "Guten Tag, Klaus Beispiel.\nMoin, Jonas\nLiebe Greta – danke.\nGuten Morgen, Herr Weber?",
+      "found": [
+        ["person", "Klaus Beispiel"],
+        ["person", "Jonas"],
+        ["person", "Greta"],
+        ["person", "Weber"]
+      ]
+    },
+    {
+      "text": "Un saludo,\nLucía Ortega.\n\nKind regards,\nTom Baker.\r\nThanks.\nInvoice: 12",
+      "found": [
+        ["person", "Lucía Ortega"],
+        ["person", "Tom Baker"]
+      ]
+    },
+    {
+      "text": "Hello, Question: when? Hallo, Frage: wann? Hallo, Vraag: wanneer? Hola, Pregunta: ¿cuándo? Bonjour, Question : quand ? Hello, Thanks. Hola, necesito una habitación. Hi, I need a room.",
+      "found": []
+    },
+    {
       "text": "Hola Mateo, buenos días a todos. Estimados señores: Gracias, equipo.",
       "found": [["person", "Mateo"]]
     },

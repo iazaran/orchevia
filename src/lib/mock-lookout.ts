@@ -156,7 +156,12 @@ export class MockLookouts {
               },
             ],
       )
-      .sort((a, b) => b.lookedAt.localeCompare(a.lookedAt));
+      .sort(
+        (a, b) =>
+          b.lookedAt.localeCompare(a.lookedAt) ||
+          // Two at the same moment keep one order.
+          (`${a.kind} ${a.place}` < `${b.kind} ${b.place}` ? -1 : 1),
+      );
   }
 
   forget(kind: PlaceKind, text: string): void {

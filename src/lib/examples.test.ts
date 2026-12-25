@@ -130,6 +130,54 @@ describe('a test on past work in the browser copy', () => {
     expect(example?.expected.actions[0]?.text).toMatch(/ Bye\.$/);
   });
 
+  it('keeps the language that its run began with', async () => {
+    const report = structuredClone(workflow);
+    report.id = 'report';
+    report.defaults = { language: 'automatic' };
+    report.nodes = [
+      node('start', 'start'),
+      node('match', 'data', {
+        data: {
+          source: 'n\nz',
+          read: 'csv',
+          changes: [
+            {
+              op: 'match',
+              with: 'n,i\nx,1',
+              read: 'csv',
+              pairs: [{ own: 'n', other: 'n' }],
+            },
+            { op: 'text', template: '{{item.why}}' },
+          ],
+        },
+      }),
+      node('tell', 'message', { message: '{{node.match.output}}', sendTo: 'inbox' }),
+      node('end', 'end'),
+    ];
+    report.edges = [
+      { id: 'a', source: 'start', target: 'match' },
+      { id: 'b', source: 'match', target: 'tell' },
+      { id: 'c', source: 'tell', target: 'end' },
+    ];
+    await backend.saveWorkflow(report);
+    await backend.setSetting('ui.language', 'nl');
+    const { runId } = await backend.runWorkflow('report', { guest: 'Noor' });
+    await vi.waitFor(
+      async () => expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+      { timeout: 5_000 },
+    );
+    // The app speaks German by the time that somebody keeps it.
+    await backend.setSetting('ui.language', 'de');
+    const example = await backend.keepExample(runId);
+    expect(example.language).toBe('nl');
+    expect(example.expected.actions[0]?.text).toBe('Niets past.');
+    const [same] = (await over((await backend.startTrial(report, null, [], FREE)).id))
+      .cases;
+    expect(same?.verdict).toBe('same');
+    const later = await backend.runWorkflow('report', { guest: 'Ada' });
+    expect((await backend.getRun(later.runId))?.execution?.language).toBe('de');
+  });
+
   it('asks an AI only after a yes, and only once for the same question', async () => {
     const now = change(1, { prompt: 'Greet {{input.guest}} warmly' });
     const free = await tried(now);

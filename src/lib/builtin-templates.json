@@ -8363,7 +8363,18 @@
                         "place": "field",
                         "path": "Amount"
                       },
-                      "shape": "number"
+                      "shape": "money",
+                      "write": "plain"
+                    },
+                    {
+                      "name": "currency",
+                      "from": {
+                        "place": "field",
+                        "path": "Currency"
+                      },
+                      "shape": "currency",
+                      "write": "plain",
+                      "optional": true
                     },
                     {
                       "name": "due",

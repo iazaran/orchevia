@@ -38,7 +38,7 @@ import type {
 } from './record-review';
 import { columnKey } from './table-file';
 import { textHash } from './text-hash';
-import { alike, readAmount, valueText } from './values';
+import { alike, decimalText, readAmount, unmistaken, valueText } from './values';
 import type { WorkflowNode } from './workflow';
 
 /** The step that keeps the records. */
@@ -486,7 +486,13 @@ export class MockRecords {
         names.map((field, column) => {
           const value = one.values[column] ?? null;
           const came = cameFor(looked.entries[at] ?? [], field);
-          return [field, value === null ? came || null : valueText(value)];
+          if (value === null) return [field, came || null];
+          return [
+            field,
+            value.kind === 'amount'
+              ? decimalText(unmistaken(value.number))
+              : valueText(value),
+          ];
         }),
       );
     const all = looked.judged.map((one, at) => ({ one, at, fate: looked.fates[at] }));
