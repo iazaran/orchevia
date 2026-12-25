@@ -185,10 +185,13 @@ export async function reviewCases({
     await me.press(PAGES.runs);
     await me.press(`${TEMPLATES.review} failed`);
     await me.sees(RUN.mayBeThere);
+    // The comment is there, so there is nothing left to ask.
+    const broken = await go.run();
     await me.press(RUN.goOn);
-    await go.waitsFor(ASK);
-    await me.press(RUN.approve);
-    assert.equal((await go.over()).state, 'succeeded');
+    const after = await go.over(broken.id);
+    assert.equal(after.state, 'succeeded');
+    const rows = await me.ask('get_run_results', { runId: after.id });
+    assert.ok(!rows.some(({ status }) => status === 'paused'), 'it asked once more');
     assert.deepEqual(await texts(), [...before, WORDS], 'there is a second comment');
     assert.equal(ais.posts().length, posts + 1, 'it posted again');
     await me.press(PAGES.inbox);

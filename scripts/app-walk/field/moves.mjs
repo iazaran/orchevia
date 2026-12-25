@@ -72,12 +72,16 @@ export function moves(me) {
         );
       });
     },
-    /** The end, with the last steps on the page: they come a moment later. */
-    over: () =>
+    /**
+     * The end, with the last steps on the page: they come a moment later. `earlier` is the
+     * run that this one goes on from.
+     */
+    over: (earlier) =>
       wait(
         'the end of the run',
         120,
-        ({ state, says }) =>
+        ({ id, state, says }) =>
+          id !== earlier &&
           ['succeeded', 'failed', 'cancelled'].includes(state) &&
           !says.includes(RUN.updating),
       ),
