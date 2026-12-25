@@ -520,6 +520,9 @@ async fn pausing_a_watcher_while_it_starts_a_run_is_quiet() {
     assert!(bench.inbox().is_empty(), "{:?}", bench.inbox());
     assert!(!bench.watcher().enabled);
     bench.save(|watcher| watcher.enabled = true);
+    // The first check notes what is there, the next one starts what waited.
+    bench.check().await;
+    assert!(bench.started().is_empty());
     bench.check().await;
     bench.finished_long_ago("run-1");
     bench.check().await;
@@ -552,10 +555,13 @@ async fn a_file_that_waited_before_a_pause_still_starts_a_run() {
     std::fs::remove_file(bench.path("gone.txt")).expect("remove");
     bench.drop_file("during.txt", "1");
     bench.save(|watcher| watcher.enabled = true);
-    for run in 1..=6 {
+    // One check notes what is there, and then each run ends before the next.
+    let mut ended = 0;
+    for _ in 0..8 {
         bench.check().await;
-        if bench.started().len() >= run {
-            bench.finished_long_ago(&format!("run-{run}"));
+        if bench.started().len() > ended {
+            ended += 1;
+            bench.finished_long_ago(&format!("run-{ended}"));
         }
     }
     let mut names: Vec<String> = (bench.values("filePath").iter())

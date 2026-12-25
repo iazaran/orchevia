@@ -1997,8 +1997,8 @@
             "extendOnOutput": false,
             "mcpTool": "fetch",
             "mcpArgs": {
-              "url": "{{input.url}}",
-              "max_length": "20000"
+              "max_length": "20000",
+              "url": "{{input.url}}"
             }
           },
           "label": "Fetch the page"
@@ -2206,8 +2206,8 @@
             "extendOnOutput": false,
             "mcpTool": "conversations_history",
             "mcpArgs": {
-              "channel_id": "{{input.channel}}",
-              "limit": "{{input.period}}"
+              "limit": "{{input.period}}",
+              "channel_id": "{{input.channel}}"
             }
           },
           "label": "Read the channel"
@@ -6943,8 +6943,9 @@
         {
           "name": "mailFiles",
           "label": "Attached files",
-          "default": "[]",
-          "required": false
+          "default": "",
+          "required": false,
+          "kind": "files"
         }
       ],
       "defaults": {
@@ -8532,7 +8533,7 @@
               "changes": [
                 {
                   "op": "text",
-                  "template": "{{item.email}}\nInvoice {{item.invoice}}, {{item.late}} days late\n\n{{input.greeting}} {{item.customer}},\n\n{{input.words}}\n\n{{item.invoice}}: {{item.amount}}, {{item.due}}\n\n{{input.sign}}\n\n---\n",
+                  "template": "{{item.email}}\nInvoice {{item.invoice}} (days late: {{item.late}})\n\n{{input.greeting}} {{item.customer}},\n\n{{input.words}}\n\n{{item.invoice}}: {{item.amount}}, {{item.due}}\n\n{{input.sign}}\n\n---\n",
                   "empty": "No invoice is late.",
                   "local": ["amount", "due"]
                 }
@@ -9535,7 +9536,7 @@
                 },
                 {
                   "op": "text",
-                  "template": "- {{item.name}}: cancel or change it by {{item.decide}}, in {{item.left}} days{{item.who}}",
+                  "template": "- {{item.name}}: cancel or change it by {{item.decide}} (days left: {{item.left}}){{item.who}}",
                   "empty": "Nothing.",
                   "local": ["decide", "end"]
                 }
@@ -9586,7 +9587,7 @@
                 },
                 {
                   "op": "text",
-                  "template": "- {{item.name}}: ends on {{item.end}}, in {{item.left}} days{{item.who}}",
+                  "template": "- {{item.name}}: ends on {{item.end}} (days left: {{item.left}}){{item.who}}",
                   "empty": "Nothing.",
                   "local": ["decide", "end"]
                 }
@@ -11402,7 +11403,7 @@
                 },
                 {
                   "op": "text",
-                  "template": "- {{item.name}}, {{item.waits}} days{{item.about}}{{item.contact}}",
+                  "template": "- {{item.name}} (days waiting: {{item.waits}}){{item.about}}{{item.contact}}",
                   "empty": "Nobody."
                 }
               ]
@@ -12554,7 +12555,7 @@
                 },
                 {
                   "op": "text",
-                  "template": "- {{item.order}}{{item.who}}: expected on {{item.day}}, {{item.late}} days late{{item.note}}",
+                  "template": "- {{item.order}}{{item.who}}: expected on {{item.day}} (days late: {{item.late}}){{item.note}}",
                   "empty": "Nothing.",
                   "local": ["day"]
                 }
@@ -13593,8 +13594,9 @@
         {
           "name": "mailFiles",
           "label": "Attached files",
-          "default": "[]",
-          "required": false
+          "default": "",
+          "required": false,
+          "kind": "files"
         }
       ],
       "defaults": {

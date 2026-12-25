@@ -55,7 +55,7 @@
       "day": "2026-12-14",
       "language": "en",
       "inputs": {
-        "mailFiles": "[]",
+        "mailFiles": "",
         "mailFrom": "Tom Becker <tom@example.test>",
         "mailSubject": "Job",
         "mailText": "Do you still look for somebody for the shop? I am free from January. Tom Becker"
@@ -105,7 +105,7 @@
       "day": "2026-12-14",
       "language": "en",
       "inputs": {
-        "mailFiles": "[]",
+        "mailFiles": "",
         "mailFrom": "Job Fair <info@job-fair.example>",
         "mailSubject": "Your place at the job fair",
         "mailText": "Book your stand for March."
@@ -417,19 +417,19 @@
         }
       ],
       "expected": {
-        "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md",
+        "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026 (days left: 17). Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027 (days left: 32). Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Ends soon 2026-12-14.md",
-            "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”."
+            "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026 (days left: 17). Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027 (days left: 32). Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “What ends soon” to your Inbox",
-            "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md"
+            "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026 (days left: 17). Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027 (days left: 32). Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md"
           }
         ]
       }
@@ -842,19 +842,19 @@
         }
       ],
       "expected": {
-        "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md",
+        "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026 (days late: 5). Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Deliveries 2026-12-14.md",
-            "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”."
+            "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026 (days late: 5). Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “Late deliveries” to your Inbox",
-            "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md"
+            "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026 (days late: 5). Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md"
           }
         ]
       }
@@ -979,7 +979,7 @@
       "day": "2026-12-14",
       "language": "en",
       "inputs": {
-        "mailFiles": "[\"harbor-7.pdf\", \"harbor-7 (forwarded).pdf\", \"pine-7.pdf\", \"harbor-8.pdf\", \"pine-9.pdf\", \"harbor-7 (revised).pdf\"]",
+        "mailFiles": "[\"harbor-7.pdf\",\"harbor-7 (forwarded).pdf\",\"pine-7.pdf\",\"harbor-8.pdf\",\"pine-9.pdf\",\"harbor-7 (revised).pdf\"]",
         "mailFrom": "Marta Lind <marta@blue-harbor.example>",
         "mailSubject": "Invoices of December",
         "mailText": "Hello, here are the invoices of this month. One of them is a corrected one. Marta"
@@ -1029,7 +1029,7 @@
       "day": "2026-12-14",
       "language": "en",
       "inputs": {
-        "mailFiles": "[]",
+        "mailFiles": "",
         "mailFrom": "Olive Press <office@olive-press.example>",
         "mailSubject": "Invoice 2026-31",
         "mailText": "Invoice 2026-31 of 03/04/2026: 86.40 EUR. Thank you for your order."
@@ -1079,7 +1079,7 @@
       "day": "2026-12-14",
       "language": "en",
       "inputs": {
-        "mailFiles": "[]",
+        "mailFiles": "",
         "mailFrom": "Pine Studio <hello@pine-studio.example>",
         "mailSubject": "Our invoice address changes",
         "mailText": "From January on, please write to our new address: Mill Lane 4."
@@ -1368,19 +1368,19 @@
         }
       ],
       "expected": {
-        "text": "Who waits:\n- Blue Harbor, 10 days: Bikes for a team. office@blue-harbor.example\n- Noor Haddad, 3 days: Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing.\n\nThe whole list: the folder of the run/Open answers 2026-12-14.md",
+        "text": "Who waits:\n- Blue Harbor (days waiting: 10): Bikes for a team. office@blue-harbor.example\n- Noor Haddad (days waiting: 3): Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing.\n\nThe whole list: the folder of the run/Open answers 2026-12-14.md",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Open answers 2026-12-14.md",
-            "text": "Who waits:\n- Blue Harbor, 10 days: Bikes for a team. office@blue-harbor.example\n- Noor Haddad, 3 days: Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing."
+            "text": "Who waits:\n- Blue Harbor (days waiting: 10): Bikes for a team. office@blue-harbor.example\n- Noor Haddad (days waiting: 3): Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “Who waits for an answer” to your Inbox",
-            "text": "Who waits:\n- Blue Harbor, 10 days: Bikes for a team. office@blue-harbor.example\n- Noor Haddad, 3 days: Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing.\n\nThe whole list: the folder of the run/Open answers 2026-12-14.md"
+            "text": "Who waits:\n- Blue Harbor (days waiting: 10): Bikes for a team. office@blue-harbor.example\n- Noor Haddad (days waiting: 3): Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing.\n\nThe whole list: the folder of the run/Open answers 2026-12-14.md"
           }
         ]
       }
@@ -1507,19 +1507,19 @@
         }
       ],
       "expected": {
-        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
-            "text": "Late: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+            "text": "Late: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
           },
           {
             "nodeId": "tell",
             "step": "Show me the drafts",
             "what": "Send “Reminders for unpaid invoices” to your Inbox",
-            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
           }
         ]
       }
