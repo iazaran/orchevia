@@ -1075,6 +1075,40 @@ async fn an_answer_below_that_was_kept_is_not_one_of_now() {
     }
 }
 
+/// The first of two items stays, two workflows further down.
+#[tokio::test]
+async fn an_item_that_was_kept_far_below_is_not_one_of_now() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let writer = Ai::new(&bench.db, "writer", &[RIGHT, RIGHT, RIGHT]);
+    let ask = json!({"agentProfileId": "writer", "prompt": "Greet Noor"});
+    let there = dir.path().join("{{input.mail}}").display().to_string();
+    let look = json!({"executable": "test", "args": ["-e", there]});
+    let steps = vec![step("one", "agent", ask), step("last", "command", look)];
+    let mut lowest = flow("lowest", steps);
+    let input = json!({"name": "mail", "required": true});
+    lowest.inputs = vec![serde_json::from_value(input).unwrap()];
+    bench.db.upsert_workflow(&lowest).unwrap();
+    let each = json!({
+        "workflowId": "lowest", "forEach": "[\"a\", \"b\"]",
+        "workflowInputs": {"mail": "{{item}}"},
+    });
+    let between = flow("between", vec![step("each", "workflow", each)]);
+    bench.db.upsert_workflow(&between).unwrap();
+    let starts = json!({"workflowId": "between"});
+    let above = flow("above", vec![step("starts", "workflow", starts)]);
+    bench.db.upsert_workflow(&above).unwrap();
+    std::fs::write(dir.path().join("a"), "").unwrap();
+    let run = bench.go(&above, "r1", &HashMap::new()).await;
+    assert_eq!((run, writer.asked().len()), (RunStatus::Failed, 2));
+    let mut other = bench.db.get_agent_profile("writer").unwrap().unwrap();
+    other.model = Some("another".into());
+    bench.db.upsert_agent_profile(&other).unwrap();
+    std::fs::write(dir.path().join("b"), "").unwrap();
+    goes_on(&bench, "starts").await;
+    assert_eq!(verdict(&bench, &above, "r2").await, Verdict::Untested);
+}
+
 /// Another model for a while, and at the end the first one again.
 #[tokio::test]
 async fn an_answer_below_from_a_change_that_was_taken_back_is_not_one_of_now() {

@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{DbResult, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
 use crate::earlier::{did_something, history, way_of, works_on_new_results, Way};
-use crate::engine::trial::{answered_below, asked_below, AI};
+use crate::engine::trial::{answered_below, asked_below, AI, MIXED};
 use crate::engine::{Engine, EngineError, WORKSPACE_BUSY};
 use crate::ownership::Process;
 use crate::run_controls::{self, FixtureResult, ResolvedLimits, RunExecution, RunOptions};
@@ -1936,7 +1936,7 @@ fn close(
         let began = (open.row.started_at, began);
         answered_below(db, step.run_id, began, &open.progress.results)
     });
-    let ais = ais.unwrap_or_else(|| format!("mixed {}", open.row.id));
+    let ais = ais.unwrap_or_else(|| format!("{MIXED} {}", open.row.id));
     metadata[AI] = serde_json::json!(ais);
     db.finish_node_result(
         open.row.id,

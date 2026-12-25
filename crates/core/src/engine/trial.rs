@@ -90,6 +90,9 @@ pub(super) fn first_question(
 
 /// Beside an answer: which AI gave it, with the settings that it had then.
 pub(crate) const AI: &str = "askedAi";
+/// How the note of a started workflow begins when its answers are not all of the
+/// AIs as they are set now.
+pub(crate) const MIXED: &str = "mixed";
 
 /// An AI as a name, without what only says how it is called.
 pub(crate) fn mark_of(profile: &AgentProfile) -> String {
@@ -332,7 +335,12 @@ pub(crate) fn answered_below(
     };
     let is_own = |run: &str| {
         let rows = db.list_node_results(run).unwrap_or_default();
-        !rows.is_empty() && rows.iter().all(|row| about(row)["reusedFrom"].is_null())
+        let is_new = |row: &StoredNodeResult| {
+            let about = about(row);
+            let mixed = about[AI].as_str().is_some_and(|ais| ais.starts_with(MIXED));
+            about["reusedFrom"].is_null() && !mixed
+        };
+        !rows.is_empty() && rows.iter().all(is_new)
     };
     let same = ais_of(db, &below).iter().all(is_old)
         && (items.iter()).all(|item| !item.reused && item.run_id.as_deref().is_none_or(is_own));

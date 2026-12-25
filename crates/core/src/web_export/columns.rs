@@ -559,14 +559,14 @@ fn unmasked(heading: &str) -> String {
         } else {
             0
         };
-        // `…1234`, and also `1234 … 5678` and `. . . 1234`.
+        // `…1234` and `1234…`, and also `1234 … 5678` and `. . . 1234`.
         let gap = |c: &&char| c.is_whitespace();
         let next = rest[dots..].iter().find(|c| !gap(c));
         let between = out.trim_end().ends_with(|c: char| c.is_ascii_digit());
         let spaced = rest[..=last].iter().any(|c| c.is_whitespace());
-        let near = between || spaced || rest.get(dots) == next;
-        let hides =
-            dots > usize::from(sign == '.') && next.is_some_and(char::is_ascii_digit) && near;
+        let near = spaced || rest.get(dots) == next;
+        let is_before = next.is_some_and(char::is_ascii_digit) && near;
+        let hides = dots > usize::from(sign == '.') && (between || is_before);
         let (text, len) = match MASKS.contains(sign) && last > 0 {
             true => (" xxxx ", last + 1),
             // `Order 1…10 of 23` is `Order 1–10 of 23`.
@@ -1292,6 +1292,8 @@ mod tests {
             ("Transactions 1234 … 5678", "Transactions 1234 … 9012"),
             ("Transactions 1234 ... 5678", "Transactions 1234 ... 9012"),
             ("Transactions . . . 1234", "Transactions . . . 5678"),
+            ("Transactions 1234 . . .", "Transactions 5678 . . ."),
+            ("Transactions 1234…", "Transactions 5678…"),
             (
                 "Transactions 1234 . . . 5678",
                 "Transactions 1234 . . . 9012",
