@@ -23,7 +23,7 @@ const DELETED: &str = "usage.budgetDeleted";
 /// Two runs can end at the same moment: one of them tells.
 static TELLING: Mutex<()> = Mutex::new(());
 const MAX_USD: f64 = 100_000.0;
-const WARN_PERCENT: u32 = 80;
+pub(crate) const WARN_PERCENT: u32 = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -68,7 +68,7 @@ fn month(now: DateTime<Utc>) -> String {
 }
 
 /// Providers whose steps have no price of their own.
-fn covered(db: &SqliteDb) -> Vec<String> {
+pub(crate) fn covered(db: &SqliteDb) -> Vec<String> {
     let plans = db.get_setting("usage.plans").ok().flatten();
     let plans: serde_json::Map<String, serde_json::Value> = plans
         .and_then(|text| serde_json::from_str(&text).ok())

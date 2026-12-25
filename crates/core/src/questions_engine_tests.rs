@@ -81,6 +81,8 @@ sed "s/\"type\":\"result\"/\"type\":\"result\",\"session_id\":\"$sid\"/" "$dir/$
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).expect("chmod");
     let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
     db.upsert_agent_profile(&AgentProfile {
+        connection: None,
+        second_choice: None,
         id: "fake".into(),
         name: "Fake Claude".into(),
         adapter: AdapterKind::Claude,
@@ -532,4 +534,33 @@ async fn a_step_in_a_session_group_resumes_its_session_after_the_answers() {
     assert_eq!(sessions[0]["id"], sessions[1]["id"]);
     let argv = std::fs::read_to_string(h.dir.path().join("argv.log")).expect("argv");
     assert!(argv.contains("--resume\n00000000-0000-4000-8000-000000000001"));
+}
+
+/// What is certain about a run (`evidence.rs`).
+#[tokio::test]
+async fn the_evidence_keeps_the_answers_of_the_person() {
+    use crate::evidence::{of_run, DecisionKind, OpenKind};
+    let h = harness();
+    let wf = writing_workflow(true, None, "0");
+    start(&h, &wf, "q-proof").await.expect("run");
+    let found = of_run(&h.db, "q-proof").unwrap();
+    assert!(found.open.iter().any(|one| one.kind == OpenKind::Questions));
+    let asked = asking_row(&h, "q-proof");
+    let answers = [
+        answer("tone", &["Friendly"], ""),
+        answer("channels", &[], ""),
+    ];
+    let answered = h.engine.answer_questions("q-proof", asked.id, &answers);
+    answered.await.expect("answer");
+    let found = of_run(&h.db, "q-proof").unwrap();
+    let [decision] = &found.decisions[..] else {
+        panic!("{:#?}", found.decisions);
+    };
+    assert_eq!(decision.kind, DecisionKind::Answered);
+    assert_eq!(decision.step, "Write post");
+    let said: Vec<&str> = (decision.answers.iter())
+        .map(|one| one.answer.as_str())
+        .collect();
+    assert_eq!(said, ["Friendly", ""]);
+    assert_eq!(found.open, []);
 }

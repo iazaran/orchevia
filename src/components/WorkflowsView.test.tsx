@@ -9,6 +9,7 @@ import {
   createEmptyWorkflow,
   SETUP_ISSUE_CODES,
   type ValidationIssue,
+  type Workflow,
   type WorkflowNode,
 } from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
@@ -67,7 +68,9 @@ it('waits for the first look at the installed tools before generating', async ()
   await user.click(screen.getByRole('button', { name: /Generate/ }));
   const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
   expect(dialog.getByText('Checking which AI tools are installed…')).toBeVisible();
-  expect(dialog.queryByText('AI tool not found.')).toBeNull();
+  expect(
+    dialog.queryByText('The program of this AI is not on this computer.'),
+  ).toBeNull();
   expect(dialog.getByRole('button', { name: '✦ Generate' })).toBeDisabled();
   // The same goes for a helper that exists already.
   const helper = {
@@ -108,7 +111,7 @@ it('binds newly created role profiles before accepting a generated workflow', as
     unavailable: [],
     riskLabels: [],
     riskyNodes: [],
-    blocking: ["Role 'implementation' has no Agent Profile mapping."],
+    blocking: ["No AI does the work 'implementation' yet."],
     repairs: [],
     setupNeeded: [],
     unmappedRoles: ['implementation'],
@@ -134,18 +137,16 @@ it('binds newly created role profiles before accepting a generated workflow', as
       { name: '✦ Generate' },
     ),
   );
-  const steps = await screen.findByText('Proposed steps (3)');
+  const steps = await screen.findByText('Steps (1)');
   expect(steps.closest('details')).toHaveAttribute('open');
   await user.click(steps);
   expect(steps.closest('details')).not.toHaveAttribute('open');
-  const exactDraft = screen.getByText('Exact draft (JSON)');
+  const exactDraft = screen.getByText('The exact draft (JSON)');
   expect(exactDraft.closest('details')).not.toHaveAttribute('open');
   await user.click(exactDraft);
   expect(screen.getByText(/"prompt": "Implement the goal"/)).toBeVisible();
   expect(await backend.getWorkflow(workflow.id)).toBeNull();
-  await user.click(
-    await screen.findByRole('button', { name: 'Create 1 profile & accept' }),
-  );
+  await user.click(await screen.findByRole('button', { name: 'Add one AI and use it' }));
   await waitFor(() =>
     expect(screen.queryByRole('dialog', { name: 'Generate workflow' })).toBeNull(),
   );
@@ -210,17 +211,21 @@ it('keeps repair reachable, shows progress and caps repair attempts', async () =
     'Draft a plan',
   );
   await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
-  const repair = await within(dialog).findByRole('button', { name: 'Ask AI to fix it' });
-  const details = within(dialog).getByRole('region', { name: 'Proposal details' });
+  const repair = await within(dialog).findByRole('button', {
+    name: 'Ask the AI to fix it',
+  });
+  const details = within(dialog).getByRole('region', { name: 'About the draft' });
   expect(details).not.toContainElement(repair);
-  expect(within(dialog).getByRole('button', { name: 'Accept & edit' })).toBeDisabled();
+  expect(within(dialog).getByRole('button', { name: 'Use this draft' })).toBeDisabled();
   await user.type(
-    within(details).getByLabelText('Repair hint (sent with the blocking items)'),
+    within(details).getByLabelText(
+      'What should be different? (goes to the AI with the problems)',
+    ),
     'Use echo',
   );
   await user.click(repair);
   expect(within(dialog).getByText(/Drafting your workflow/)).toBeVisible();
-  expect(within(dialog).queryByRole('button', { name: 'Accept & edit' })).toBeNull();
+  expect(within(dialog).queryByRole('button', { name: 'Use this draft' })).toBeNull();
   expect(generate).toHaveBeenLastCalledWith(
     generator.id,
     expect.stringMatching(/A command is incomplete\.[\s\S]*User guidance: Use echo/),
@@ -233,18 +238,18 @@ it('keeps repair reachable, shows progress and caps repair attempts', async () =
     await repaired;
   });
   expect(
-    await within(dialog).findByRole('button', { name: 'Accept & edit' }),
+    await within(dialog).findByRole('button', { name: 'Use this draft' }),
   ).toBeEnabled();
   await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
   for (const name of [
-    'Ask AI to fix it',
-    'Ask AI to fix (round 2/3)',
-    'Ask AI to fix (round 3/3)',
+    'Ask the AI to fix it',
+    'Ask the AI to fix it (try 2 of 3)',
+    'Ask the AI to fix it (try 3 of 3)',
   ]) {
     await user.click(await within(dialog).findByRole('button', { name }));
   }
   expect(
-    await within(dialog).findByRole('button', { name: 'Repair limit reached' }),
+    await within(dialog).findByRole('button', { name: 'No more tries' }),
   ).toBeDisabled();
   expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeEnabled();
   expect(await backend.getWorkflow(workflow.id)).toBeNull();
@@ -322,8 +327,10 @@ it('keeps malformed JSON in the editor without saving a crashing shape', async (
   expect(await screen.findByText(/Invalid args/)).toBeInTheDocument();
   expect(screen.getByLabelText('Workflow JSON')).toBeInTheDocument();
   expect(save).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Dismiss message' }));
-  await waitFor(() => expect(screen.queryByText(/Invalid args/)).toBeNull());
+  // It stands in the window, where the text is that it is about.
+  expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(
+    'Invalid args',
+  );
   await user.click(screen.getByRole('button', { name: 'Save JSON' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Invalid args');
   expect(save).not.toHaveBeenCalled();
@@ -485,12 +492,12 @@ it('shows only applicable accepted project memory before generation', async () =
   render(<WorkflowsView />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /Generate/ }));
-  await user.type(screen.getByLabelText('Repository directory'), '/project');
+  await user.type(screen.getByLabelText('Folder of the project'), '/project');
   await waitFor(() => expect(screen.getByText(/make current/)).toBeInTheDocument());
   expect(screen.queryByText(/make other/)).toBeNull();
 });
 
-it('reviews local CLI assistance before replacing the current workflow and never runs it', async () => {
+it('reviews the help of an AI before replacing the current workflow and never runs it', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
   const original = createEmptyWorkflow('Existing workflow');
@@ -533,36 +540,36 @@ it('reviews local CLI assistance before replacing the current workflow and never
     screen.getByLabelText('What should change? (optional)'),
     'Keep approvals and simplify labels',
   );
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  await user.click(screen.getByRole('button', { name: 'Show the changes' }));
   const heading = await screen.findByRole('heading', {
-    name: 'Proposed: Reviewed improvement',
+    name: 'Draft: Reviewed improvement',
   });
   expect(heading).toHaveFocus();
   const request = screen.getByLabelText('What should change? (optional)');
   expect(request).not.toBeVisible();
-  const region = screen.getByRole('region', { name: 'Proposal details' });
-  const apply = screen.getByRole('button', { name: 'Apply reviewed changes' });
+  const region = screen.getByRole('region', { name: 'About the draft' });
+  const apply = screen.getByRole('button', { name: 'Make these changes' });
   expect(region).not.toContainElement(apply);
   expect(
     within(region)
-      .getByText(/Proposed steps/)
+      .getByText(/^Steps \(/)
       .closest('details'),
   ).not.toHaveAttribute('open');
   const changes = screen.getByRole('region', { name: 'Changes to this workflow' });
   expect(
     within(changes).getByText('Rename the workflow to “Reviewed improvement”'),
   ).toBeVisible();
-  const exactChanges = within(changes).getByText('Exact changes (JSON)');
+  const exactChanges = within(changes).getByText('The exact changes (JSON)');
   expect(exactChanges.closest('details')).not.toHaveAttribute('open');
   await user.click(exactChanges);
   expect(within(changes).getByText(/"before": "Existing workflow"/)).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Edit request' }));
+  await user.click(screen.getByRole('button', { name: 'Change what you wrote' }));
   expect(request).toBeVisible();
   expect(request).toHaveFocus();
   expect(request).toHaveValue('Keep approvals and simplify labels');
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  await user.click(screen.getByRole('button', { name: 'Show the changes' }));
   expect(
-    await screen.findByRole('heading', { name: 'Proposed: Reviewed improvement' }),
+    await screen.findByRole('heading', { name: 'Draft: Reviewed improvement' }),
   ).toHaveFocus();
   expect((await backend.getWorkflow(stored.id))?.name).toBe('Existing workflow');
   expect(generate).toHaveBeenCalledWith(
@@ -582,16 +589,114 @@ it('reviews local CLI assistance before replacing the current workflow and never
       ],
     }),
   );
-  await user.click(screen.getByRole('button', { name: 'Apply reviewed changes' }));
+  await user.click(screen.getByRole('button', { name: 'Make these changes' }));
   expect(await screen.findAllByText(/changed since this proposal/)).not.toHaveLength(0);
   expect((await backend.getWorkflow(stored.id))?.name).toBe('Existing workflow');
   act(() => useAppStore.setState({ workflows: [stored] }));
-  await user.click(screen.getByRole('button', { name: 'Apply reviewed changes' }));
+  await user.click(screen.getByRole('button', { name: 'Make these changes' }));
   await waitFor(async () =>
     expect((await backend.getWorkflow(stored.id))?.name).toBe('Reviewed improvement'),
   );
   expect(await backend.listWorkflows()).toHaveLength(initialWorkflowCount);
   expect(run).not.toHaveBeenCalled();
+});
+
+it('repairs a workflow after a failed run and goes on with that run', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const waysOn = vi.spyOn(backend, 'waysOn').mockResolvedValue({
+    again: [],
+    changed: [{ id: 'tell', name: 'Tell the team' }],
+  });
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Morning prices'));
+  // Nobody can hold this one to reading, so it is not offered.
+  const other = await backend.saveAgentProfile({
+    ...createDefaultProfile('gemini'),
+    name: 'Gemini',
+  });
+  const profile = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    role: 'workflowAssistance',
+  });
+  const proposal = (workflow: Workflow): GenerationPreview => ({
+    generationId: 'repair',
+    proposalName: workflow.name,
+    explanation: 'The page has another address since Monday. I changed it.',
+    workflow,
+    issues: [],
+    unavailable: [],
+    riskLabels: [],
+    riskyNodes: [],
+    blocking: [],
+    repairs: [],
+    setupNeeded: [],
+    unmappedRoles: [],
+  });
+  const generate = vi
+    .spyOn(backend, 'generateWorkflow')
+    .mockResolvedValueOnce(proposal(structuredClone(stored.definition)))
+    .mockResolvedValueOnce(
+      proposal({ ...structuredClone(stored.definition), name: 'Repaired prices' }),
+    );
+  const goOn = vi.spyOn(backend, 'goOnWithRun').mockResolvedValue({ runId: 'next' });
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [other, profile],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    view: 'workflows',
+    pendingIntent: { kind: 'repair', workflowId: stored.id, runId: 'failed-run' },
+  });
+  render(
+    <>
+      <WorkflowsView />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  const picker = await screen.findByLabelText('Who drafts it');
+  const options = within(picker).getAllByRole('option');
+  expect(options.map((option) => option.textContent).join()).not.toMatch(/Gemini/);
+  await user.type(
+    await screen.findByLabelText('What do you know about it? (optional)'),
+    'The site moved',
+  );
+  await user.click(screen.getByRole('button', { name: 'Suggest a repair' }));
+  expect(generate).toHaveBeenCalledWith(
+    profile.id,
+    'Repair this workflow so that the failed run works next time.\n\nWhat the person knows about it: The site moved',
+    {},
+    { workflowId: stored.id, mode: 'repair', runId: 'failed-run' },
+    expect.any(Object),
+  );
+  // An AI that finds nothing to change only says what to do.
+  expect(await screen.findByText(/a changed workflow would not help/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Apply/ })).toBeNull();
+  // Without a change, too, nothing is done twice without a word.
+  waysOn.mockResolvedValueOnce({ again: [{ id: 'pay', name: 'Order it' }] });
+  await user.click(screen.getByRole('button', { name: /^Go on/ }));
+  const first = await screen.findByRole('alertdialog');
+  expect(first).toHaveTextContent('“Order it” is done again');
+  await user.click(within(first).getByRole('button', { name: 'Not now' }));
+  expect(goOn).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Apply and go on with the run' }),
+  );
+  const question = await screen.findByRole('alertdialog', {
+    name: 'Do finished steps again?',
+  });
+  expect(question).toHaveTextContent('“Tell the team” is done again');
+  expect(goOn).not.toHaveBeenCalled();
+  await user.click(within(question).getByRole('button', { name: 'Go on' }));
+  const version = (await backend.getWorkflow(stored.id))?.updatedAt;
+  await waitFor(() =>
+    expect(goOn).toHaveBeenCalledWith('failed-run', true, expect.any(String), version),
+  );
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Repaired prices');
+  expect(useAppStore.getState().view).toBe('runs');
 });
 
 it('rechecks the assistance base after delayed missing-profile creation', async () => {
@@ -620,7 +725,7 @@ it('rechecks the assistance base after delayed missing-profile creation', async 
     unavailable: [],
     riskLabels: [],
     riskyNodes: [],
-    blocking: ["Role 'planning' has no Agent Profile mapping."],
+    blocking: ["No AI does the work 'planning' yet."],
     repairs: [],
     setupNeeded: [],
     unmappedRoles: ['planning'],
@@ -636,8 +741,8 @@ it('rechecks the assistance base after delayed missing-profile creation', async 
   render(<WorkflowsView />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '✦ Refine' }));
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
-  await screen.findByRole('button', { name: 'Create 1 profile & accept' });
+  await user.click(screen.getByRole('button', { name: 'Show the changes' }));
+  await screen.findByRole('button', { name: 'Add one AI and use it' });
   const saveProfile = backend.saveAgentProfile.bind(backend);
   let completeProfile: (() => Promise<void>) | undefined;
   const delayed = vi.spyOn(backend, 'saveAgentProfile').mockImplementationOnce(
@@ -646,7 +751,7 @@ it('rechecks the assistance base after delayed missing-profile creation', async 
         completeProfile = async () => resolve(await saveProfile(profile));
       }),
   );
-  await user.click(screen.getByRole('button', { name: 'Create 1 profile & accept' }));
+  await user.click(screen.getByRole('button', { name: 'Add one AI and use it' }));
   await waitFor(() => expect(delayed).toHaveBeenCalledOnce());
   const edited = {
     ...stored,
@@ -832,7 +937,7 @@ it('ignores the answer for a JSON editor that was closed again', async () => {
     await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
   };
   await open();
-  await user.click(screen.getByRole('button', { name: 'Close JSON editor' }));
+  await user.click(screen.getByRole('button', { name: 'Close the text' }));
   const newer = await backend.saveWorkflow({
     ...stored.definition,
     name: 'Saved elsewhere',
@@ -925,17 +1030,17 @@ it('lists the setup a saved template will ask for, without blocking the save', a
     config: { gitOp: { op: 'commit', message: 'x' } },
   });
   expect(issues.map((i) => i.code)).toEqual(['git-dir-required']);
-  const list = await screen.findByRole('list', { name: 'Setup the template needs' });
+  const list = await screen.findByRole('list', { name: 'What the template needs' });
   expect(list).toHaveTextContent(issues[0]?.message ?? 'missing');
   expect(
     screen.queryByRole('list', {
-      name: 'Problems to fix before the template can be used',
+      name: 'What to fix before the template can be used',
     }),
   ).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save template' }));
   await waitFor(async () => expect((await backend.listTemplates()).user).toHaveLength(1));
   expect(
-    await screen.findByText(/Using it will first ask for 1 setup item\./),
+    await screen.findByText(/Who uses it is first asked for 1 thing to set up\./),
   ).toBeInTheDocument();
 });
 
@@ -949,14 +1054,14 @@ it('says which problems Use template will refuse, apart from setup', async () =>
   });
   expect(issues.every((i) => !SETUP_ISSUE_CODES.includes(i.code))).toBe(true);
   const list = await screen.findByRole('list', {
-    name: 'Problems to fix before the template can be used',
+    name: 'What to fix before the template can be used',
   });
   for (const issue of issues) expect(list).toHaveTextContent(issue.message);
-  expect(screen.queryByRole('list', { name: 'Setup the template needs' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'What the template needs' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save template' }));
   await waitFor(async () => expect((await backend.listTemplates()).user).toHaveLength(1));
   expect(
-    await screen.findByText(/Use template refuses it until 1 problem is fixed/),
+    await screen.findByText(/It can be used once 1 problem is fixed/),
   ).toBeInTheDocument();
 });
 
@@ -979,7 +1084,7 @@ it('opens the generator with a goal from Home, without the last repository', asy
   expect(screen.getByLabelText('Describe what you want to do')).toHaveValue(
     'Write a launch email for our new plan',
   );
-  expect(screen.getByLabelText('Repository directory')).toHaveValue('');
+  expect(screen.getByLabelText('Folder of the project')).toHaveValue('');
   expect(screen.queryByText(/1 declared/)).toBeNull();
   // The request is done once.
   expect(useAppStore.getState().pendingIntent).toBeNull();
@@ -1003,6 +1108,72 @@ it('starts the selected workflow when Home asks to run it', async () => {
     await screen.findByRole('dialog', { name: 'Start run · Weekly' }),
   ).toBeInTheDocument();
   expect(useAppStore.getState().pendingIntent).toBeNull();
+});
+
+it('opens a rehearsal for a step that is not tried by itself', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Weekly'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    pendingIntent: { kind: 'rehearse' },
+  });
+  render(<WorkflowsView />);
+  expect(
+    await screen.findByRole('dialog', { name: 'Rehearse · Weekly' }),
+  ).toBeInTheDocument();
+  expect(useAppStore.getState().pendingIntent).toBeNull();
+});
+
+it('names one thing to finish and opens its step when a run cannot start', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const empty = createEmptyWorkflow('Not ready');
+  const [start, end] = empty.nodes;
+  if (!start || !end) throw new Error('fixture');
+  const stored = await backend.saveWorkflow({
+    ...empty,
+    nodes: [
+      start,
+      {
+        id: 'ask',
+        type: 'workflow',
+        position: { x: 0, y: 0 },
+        label: 'Others',
+        config: {},
+      },
+      { id: 'app', type: 'mcp', position: { x: 0, y: 0 }, label: 'My app', config: {} },
+      end,
+    ],
+    edges: [
+      { id: 'e1', source: start.id, target: 'ask' },
+      { id: 'e2', source: 'ask', target: 'app' },
+      { id: 'e3', source: 'app', target: end.id },
+    ],
+  });
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: null,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    pendingIntent: null,
+  });
+  const run = vi.spyOn(backend, 'runWorkflow');
+  render(<WorkflowsView />);
+  await userEvent.setup().click(screen.getByRole('button', { name: '▶ Run' }));
+  await waitFor(() => expect(useAppStore.getState().selectedNodeId).toBe('ask'));
+  const said = await screen.findByText(/^Others: Choose the workflow this step runs\./);
+  expect(said).toHaveTextContent('After that, 2 more things to finish.');
+  expect(said).not.toHaveTextContent('My app');
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('handles a palette request while Workflows is already open', async () => {
@@ -1095,7 +1266,7 @@ it('uses the selected AI to draft and refine workflows', async () => {
   await waitFor(() => expect(picker).toHaveValue(`profile:${codex.id}`));
   // …and the one picked is the one that drafts.
   await user.selectOptions(picker, `profile:${claude.id}`);
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  await user.click(screen.getByRole('button', { name: 'Show the changes' }));
   await waitFor(() => expect(generate).toHaveBeenCalled());
   expect((generate.mock.calls[0] as unknown[] | undefined)?.[0]).toBe(claude.id);
 });
@@ -1127,7 +1298,7 @@ it('sets up a profile on a CLI picked without one, and remembers the pick', asyn
   expect(picker).toHaveValue(`profile:${claude.id}`);
   expect(within(picker).getByRole('option', { name: 'Codex' })).toBeInTheDocument();
   expect(
-    within(picker).getByRole('option', { name: 'Gemini CLI — not installed' }),
+    within(picker).getByRole('option', { name: 'Gemini CLI (not on this computer)' }),
   ).toBeInTheDocument();
   await user.selectOptions(picker, 'new:codex');
   await user.type(screen.getByLabelText('Describe what you want to do'), 'Plan my week');
@@ -1223,11 +1394,11 @@ async function reviewPersonalDraft(): Promise<{
     ...emptyPreview(wf),
     unmappedRoles: ['researcher', 'writer'],
     blocking: [
-      "Role 'researcher' has no Agent Profile mapping.",
-      "Role 'writer' has no Agent Profile mapping.",
+      "No AI does the work 'researcher' yet.",
+      "No AI does the work 'writer' yet.",
     ],
     mcpTools: { tickets: ['jira_get_issue'], search: ['search_pages'] },
-    setupNeeded: ['Connect ticket', 'Connect files'],
+    setupNeeded: ['Read: Connect ticket', 'Browse: Connect files'],
     issues: [
       {
         code: 'ticket-server-required',
@@ -1278,8 +1449,8 @@ it('reviews the actual custom helper and the only app with a tool before saving'
   expect(helper).toHaveValue(drafter.id);
   await user.selectOptions(helper, writer.id);
   expect(screen.getByText('Customer emails in French')).toBeVisible();
-  expect(screen.getByText(/Full access ·/)).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Reset choice for Write' }));
+  expect(screen.getByText(/It may do everything on this computer/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Undo the choice for Write' }));
   expect(helper).toHaveValue(drafter.id);
   await user.selectOptions(helper, writer.id);
   const app = screen.getByLabelText('App for Read');
@@ -1289,14 +1460,14 @@ it('reviews the actual custom helper and the only app with a tool before saving'
   expect(screen.getByLabelText('App for Browse')).toBeDisabled();
   // The person can still leave it for later.
   await user.selectOptions(app, '');
-  expect(screen.getByText('Connect ticket')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Reset choice for Read' }));
+  expect(screen.getByText('Read: Connect ticket')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Undo the choice for Read' }));
   expect(app).toHaveValue(tracker.id);
-  expect(screen.queryByText('Connect ticket')).toBeNull();
-  expect(screen.getByText('Connect files')).toBeVisible();
-  await user.click(screen.getByText('Exact draft (JSON)'));
+  expect(screen.queryByText('Read: Connect ticket')).toBeNull();
+  expect(screen.getByText('Browse: Connect files')).toBeVisible();
+  await user.click(screen.getByText('The exact draft (JSON)'));
   expect(screen.getByText(/"mcpServerId": "tickets"/)).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
+  await user.click(screen.getByRole('button', { name: 'Use this draft' }));
   await waitFor(() =>
     expect(screen.queryByRole('dialog', { name: 'Generate workflow' })).toBeNull(),
   );
@@ -1315,7 +1486,7 @@ it('rejects an app changed since discovery and allows deferring setup without re
   const { backend, user, tracker, wf } = await reviewPersonalDraft();
   await user.selectOptions(screen.getByLabelText('App for Read'), tracker.id);
   await backend.saveMcpServer({ ...tracker, enabled: false });
-  const accept = screen.getByRole('button', { name: 'Accept & edit' });
+  const accept = screen.getByRole('button', { name: 'Use this draft' });
   await user.click(accept);
   expect((await screen.findAllByText(/A selected app changed/)).length).toBeGreaterThan(
     0,
@@ -1413,13 +1584,13 @@ it('cleans up temporary role profiles after a failed save and retries without du
       { name: '✦ Generate' },
     ),
   );
-  const accept = await screen.findByRole('button', { name: 'Create 1 profile & accept' });
+  const accept = await screen.findByRole('button', { name: 'Add one AI and use it' });
   const updated = await backend.saveAgentProfile({
     ...writer,
     name: 'Changed while reviewing',
   });
   await user.click(accept);
-  await screen.findByText(/selected helper changed for “Verify”/);
+  await screen.findByText(/AI changed for “Verify”/);
   expect(await backend.listAgentProfiles()).toEqual([updated]);
   expect(useAppStore.getState().profiles).toEqual([updated]);
   await user.click(accept);
@@ -1445,8 +1616,8 @@ it('compares apps to discovery even after a store refresh and can check a skippe
   act(() => {
     useAppStore.setState({ mcpServers: [changed] });
   });
-  expect(screen.getByRole('button', { name: 'Accept & edit' })).toBeDisabled();
-  await user.click(screen.getByRole('button', { name: 'Reset choice for Read' }));
+  expect(screen.getByRole('button', { name: 'Use this draft' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Undo the choice for Read' }));
   await user.click(screen.getByText(/Apps still to check/));
   expect(list).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Check Work Jira' }));
@@ -1458,7 +1629,7 @@ it('compares apps to discovery even after a store refresh and can check a skippe
   expect(screen.queryByText(/Could not check Work Jira/)).toBeNull();
   expect(list).toHaveBeenCalledTimes(2);
   await user.selectOptions(pick, tracker.id);
-  expect(screen.getByRole('button', { name: 'Accept & edit' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Use this draft' })).toBeEnabled();
 });
 
 async function draftFixture(): Promise<{
@@ -1510,11 +1681,11 @@ it('starts unrelated goals without saved inputs, refinement text, folders or bra
   const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
   const goal = within(dialog).getByLabelText('Describe what you want to do');
   expect(goal).toHaveValue('');
-  expect(screen.getByLabelText('Repository directory')).toHaveValue('');
+  expect(screen.getByLabelText('Folder of the project')).toHaveValue('');
   expect(screen.getByLabelText('Branch (optional)')).toHaveValue('');
   await user.type(goal, 'My new task');
   await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
-  await screen.findByText('Proposed steps (2)');
+  await screen.findByText('Steps (0)');
   expect(generate).toHaveBeenCalledWith(
     expect.any(String),
     'My new task',
@@ -1536,17 +1707,17 @@ it('drops a late branch result after changing folders or typing a branch', async
   render(<WorkflowsView />);
   await user.click(screen.getByRole('button', { name: '✦ Generate' }));
   await user.click(screen.getByText(/More options: a folder/));
-  const folder = screen.getByLabelText('Repository directory');
+  const folder = screen.getByLabelText('Folder of the project');
   const branch = screen.getByLabelText('Branch (optional)');
   await user.type(folder, '/alpha');
-  await user.click(screen.getByRole('button', { name: 'Detect current' }));
+  await user.click(screen.getByRole('button', { name: 'Take the current one' }));
   await user.type(branch, 'typed');
   await act(async () => {
     finish('late');
     await Promise.resolve();
   });
   expect(branch).toHaveValue('typed');
-  await user.click(screen.getByRole('button', { name: 'Detect current' }));
+  await user.click(screen.getByRole('button', { name: 'Take the current one' }));
   await user.clear(folder);
   await act(async () => {
     finish('alpha');
@@ -1573,8 +1744,8 @@ it('counts the entire request before creating profiles and keeps invalid input f
   await user.click(goal);
   await user.paste('x'.repeat(11980));
   await user.click(screen.getByText(/More options: a folder/));
-  await user.click(screen.getByRole('button', { name: 'Inputs… (optional)' }));
-  const list = screen.getByLabelText(/Workflow inputs \(one per line/);
+  await user.click(screen.getByRole('button', { name: 'What it asks (optional)' }));
+  const list = screen.getByLabelText(/One per line: NAME/);
   await user.type(list, 'invalid name');
   await user.click(submit);
   expect(save).not.toHaveBeenCalled();
@@ -1582,7 +1753,7 @@ it('counts the entire request before creating profiles and keeps invalid input f
   await user.clear(list);
   await user.type(list, 'topic');
   await user.click(submit);
-  expect(dialog).toHaveTextContent(/12,000 characters/);
+  expect(dialog).toHaveTextContent(/This is too long/);
   expect(save).not.toHaveBeenCalled();
   expect(generate).not.toHaveBeenCalled();
   await user.clear(goal);
@@ -1619,21 +1790,21 @@ it('shows new assignments and explicitly flags a changed full-access helper when
     .mockResolvedValue(emptyPreview(altered));
   render(<WorkflowsView />);
   await user.click(screen.getByRole('button', { name: '✦ Refine' }));
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
+  await user.click(screen.getByRole('button', { name: 'Show the changes' }));
   expect(await screen.findByText('No changes proposed.')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Apply reviewed changes' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Make these changes' })).toBeDisabled();
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByLabelText('AI helper for Check')).toBeVisible();
   expect(screen.getByText(/Local planner → Editor/)).toBeVisible();
-  expect(screen.getByText(/Full access ·/)).toBeVisible();
+  expect(screen.getByText(/It may do everything on this computer/)).toBeVisible();
 });
 
 it('does not accept a draft whose selected helper was removed after preview', async () => {
   const { backend, user, writer, wf } = await reviewPersonalDraft();
   await user.selectOptions(screen.getByLabelText('AI helper for Write'), writer.id);
   await backend.deleteAgentProfile(writer.id);
-  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
-  expect(await screen.findByText(/selected helper changed/i)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Use this draft' }));
+  expect(await screen.findByText(/the AI changed for/i)).toBeVisible();
   expect(await backend.getWorkflow(wf.id)).toBeNull();
 });
 
@@ -1652,22 +1823,24 @@ it('keeps the preview and remaining repair attempts when the request is too long
     'Do this',
   );
   await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
-  const repair = await within(dialog).findByRole('button', { name: 'Ask AI to fix it' });
-  const hint = within(dialog).getByLabelText(/Repair hint/);
+  const repair = await within(dialog).findByRole('button', {
+    name: 'Ask the AI to fix it',
+  });
+  const hint = within(dialog).getByLabelText(/What should be different\?/);
   await user.click(hint);
   await user.paste('x'.repeat(12000));
   await user.click(repair);
-  expect(within(dialog).getByText(/12,000 characters/)).toBeVisible();
+  expect(within(dialog).getByText(/characters too long/)).toBeVisible();
   expect(hint).toHaveValue('x'.repeat(12000));
-  expect(repair).toHaveTextContent('Ask AI to fix it');
+  expect(repair).toHaveTextContent('Ask the AI to fix it');
   expect(generate).toHaveBeenCalledOnce();
 });
 
 it('rechecks a default helper even without touching the selections', async () => {
   const { backend, user, drafter, wf } = await reviewPersonalDraft();
   await backend.saveAgentProfile({ ...drafter, extraArgs: ['run', 'different'] });
-  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
-  expect(await screen.findByText(/selected helper changed/i)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Use this draft' }));
+  expect(await screen.findByText(/the AI changed for/i)).toBeVisible();
   expect(await backend.getWorkflow(wf.id)).toBeNull();
   expect(
     useAppStore.getState().profiles.find((p) => p.id === drafter.id)?.extraArgs,
@@ -1687,9 +1860,9 @@ it('shows the full repair budget even if the blocking messages alone exceed it',
   await user.click(input);
   await user.paste('x'.repeat(11980));
   await user.click(dialog.getByRole('button', { name: '✦ Generate' }));
-  expect(await dialog.findByText(/Edit request to shorten/)).toBeVisible();
-  expect(dialog.getByRole('button', { name: 'Ask AI to fix it' })).toBeDisabled();
-  await user.click(dialog.getByRole('button', { name: 'Edit request' }));
+  expect(await dialog.findByText(/Go back and shorten what you wrote/)).toBeVisible();
+  expect(dialog.getByRole('button', { name: 'Ask the AI to fix it' })).toBeDisabled();
+  await user.click(dialog.getByRole('button', { name: 'Change what you wrote' }));
   expect(input).toHaveValue('x'.repeat(11980));
   expect(generate).toHaveBeenCalledOnce();
 });
@@ -1713,15 +1886,11 @@ it('never auto-creates a profile for an existing step left without a helper by a
   });
   render(<WorkflowsView />);
   await user.click(screen.getByRole('button', { name: '✦ Refine' }));
-  await user.click(screen.getByRole('button', { name: 'Preview changes' }));
-  expect(
-    await screen.findByText(/Choose a helper for this step on the canvas/),
-  ).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Apply reviewed changes' })).toBeEnabled();
-  await user.click(screen.getByRole('button', { name: 'Apply reviewed changes' }));
-  await waitFor(() =>
-    expect(screen.queryByText(/Choose a helper for this step on the canvas/)).toBeNull(),
-  );
+  await user.click(screen.getByRole('button', { name: 'Show the changes' }));
+  expect(await screen.findByText(/Choose an AI in this step/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Make these changes' })).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'Make these changes' }));
+  await waitFor(() => expect(screen.queryByText(/Choose an AI in this step/)).toBeNull());
   expect(await backend.listAgentProfiles()).toHaveLength(1);
 });
 
@@ -1782,11 +1951,11 @@ it('keeps the request during a six-minute silent wait, cancellation and retry', 
       vi.advanceTimersByTime(359000);
     });
     expect(dialog.getByText(/360s/)).toBeVisible();
-    expect(dialog.getByText(/no recent output/)).toBeVisible();
+    expect(dialog.getByText(/nothing came for a while/)).toBeVisible();
     act(() => {
       control?.onProgress('output');
     });
-    expect(dialog.getByText('Last CLI output 0s ago')).toBeVisible();
+    expect(dialog.getByText('Last answer 0s ago')).toBeVisible();
     const stop = dialog.getByRole('button', { name: 'Cancel generation' });
     expect(stop.closest('.modal-footer')).not.toBeNull();
     await act(async () => {
@@ -1795,14 +1964,14 @@ it('keeps the request during a six-minute silent wait, cancellation and retry', 
     });
     expect(cancel).toHaveBeenCalledWith(control?.requestId);
     expect(goal).toHaveValue('Summarize the report');
-    expect(dialog.getByText(/Your request is ready to retry/)).toBeVisible();
+    expect(dialog.getByText(/What you wrote is still here/)).toBeVisible();
     await act(async () => {
       dialog.getByRole('button', { name: '✦ Generate' }).click();
       await Promise.resolve();
     });
     act(() => control?.onProgress('model'));
     expect(generate.mock.calls[1]?.[4]?.requestId).not.toBe(control?.requestId);
-    expect(dialog.getByText(/Proposed: Ready after retry/)).toBeVisible();
+    expect(dialog.getByText(/Draft: Ready after retry/)).toBeVisible();
     expect(dialog.getByText(/Retry 1/)).toBeInTheDocument();
     expect(dialog.getByText(/359000 ms/)).toBeInTheDocument();
   } finally {
@@ -1838,11 +2007,11 @@ it('labels live workflows by ID even with matching names and removes a stale bad
   render(<WorkflowsView />);
   const list = within(screen.getByLabelText('Workflow list'));
   expect(list.getByRole('button', { name: /Same name Running \+1/ })).toBeInTheDocument();
-  expect(list.getByRole('button', { name: /Same name Paused/ })).toBeInTheDocument();
+  expect(list.getByRole('button', { name: /Same name Waiting/ })).toBeInTheDocument();
   act(() => {
     useAppStore.setState({ activeRuns: [], runs: [] });
   });
-  expect(list.queryByText(/Running|Paused/)).toBeNull();
+  expect(list.queryByText(/Running|Waiting/)).toBeNull();
 });
 
 it('starts an input-free workflow once with one click and keeps options in More', async () => {
@@ -1905,14 +2074,14 @@ it('keeps the workflow picker, run controls and inspector accessible on narrow s
       'New workflow',
       'Generate',
       'Refine',
-      'Dry run',
+      'Rehearse',
       'Run options…',
     ]) {
       expect(screen.getByRole('menuitem', { name })).toBeEnabled();
     }
     await user.keyboard('{Escape}');
     act(() => useAppStore.getState().selectWorkflow(first.id));
-    expect(screen.getByRole('radio', { name: 'Graph' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Steps' })).toBeChecked();
     act(() => {
       media.matches = false;
       media.dispatchEvent(new Event('change'));
@@ -1983,7 +2152,7 @@ it('suggests the saved workflow a drafted step names and says what it still need
   const generate = vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
     ...emptyPreview(wf),
     stepWorkflows: { report: 'weekly report' },
-    setupNeeded: ['Choose the workflow this step runs.'],
+    setupNeeded: ['Report: Choose the workflow this step runs.'],
     issues: [
       {
         code: 'nested-workflow-required',
@@ -2031,12 +2200,12 @@ it('suggests the saved workflow a drafted step names and says what it still need
     ...cleanUp,
     inputs: [{ name: 'folder', required: true }],
   });
-  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
+  await user.click(screen.getByRole('button', { name: 'Use this draft' }));
   expect(
     await screen.findByText(/The workflow to run changed for “Report”/),
   ).toBeVisible();
   expect(await backend.getWorkflow(wf.id)).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Accept & edit' }));
+  await user.click(screen.getByRole('button', { name: 'Use this draft' }));
   await waitFor(async () =>
     expect(
       (await backend.getWorkflow(wf.id))?.definition.nodes.find((n) => n.id === 'report')
@@ -2084,3 +2253,43 @@ it('follows a run on the canvas and stops looking once it ended', async () => {
     useAppStore.setState({ overlayRunId: null, overlayWorkflow: null, runs: [] });
   }
 });
+
+it.each(['before', 'after'])(
+  'opens a rehearsal and the examples when they are asked for %s the page is open',
+  async (when) => {
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Try me');
+    workflow.nodes.splice(1, 0, {
+      id: 'get',
+      type: 'http',
+      position: { x: 0, y: 0 },
+      config: { http: { method: 'get', url: 'https://example.com' } },
+    });
+    await backend.saveWorkflow(workflow);
+    const stored = await backend.getWorkflow(workflow.id);
+    if (stored === null) throw new Error('Not saved');
+    useAppStore.setState({
+      workflows: [stored],
+      activeWorkflowId: workflow.id,
+      selectedNodeId: null,
+      overlayRunId: null,
+      overlayWorkflow: null,
+      pendingIntent: null,
+    });
+    const ask = (kind: 'rehearse' | 'examples'): (() => void) => {
+      if (when === 'before') useAppStore.setState({ pendingIntent: { kind } });
+      const { unmount } = render(<WorkflowsView />);
+      if (when === 'after') act(() => useAppStore.getState().setPendingIntent({ kind }));
+      return unmount;
+    };
+    const unmount = ask('rehearse');
+    expect(await screen.findByRole('dialog', { name: /^Rehearse/ })).toBeVisible();
+    expect(useAppStore.getState().pendingIntent).toBeNull();
+    unmount();
+    ask('examples');
+    expect(
+      await screen.findByRole('complementary', { name: 'Examples and tests' }),
+    ).toBeVisible();
+    expect(useAppStore.getState().pendingIntent).toBeNull();
+  },
+);

@@ -1711,7 +1711,7 @@
         {
           "code": "nested-workflow-invalid",
           "nodeId": "one",
-          "message": "'Leaf' is not ready to run: Command node requires an executable or a script file."
+          "message": "'Leaf' is not ready to run: c: Enter the command to run, or choose a script file."
         }
       ]
     },

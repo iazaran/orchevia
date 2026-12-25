@@ -223,7 +223,7 @@ pub(super) fn missing_unix_tool(exe: &str) -> Option<String> {
     UNIX_TOOLS.contains(&name.as_str()).then(|| {
         format!(
             "'{name}' is part of Git for Windows, which was not found. Install it from \
-             https://gitforwindows.org, then choose Re-detect in Settings → Tools & folders."
+             https://gitforwindows.org, then choose Look again in Settings → Tools & folders."
         )
     })
 }

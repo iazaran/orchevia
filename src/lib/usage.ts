@@ -8,6 +8,7 @@
  * - usage hints the CLI itself printed (tokens/cost/duration patterns).
  */
 
+import { decimals, locale } from './language';
 import { BUDGET_SETTING, parseBudget } from './budget';
 import {
   ADAPTER_KINDS,
@@ -24,7 +25,7 @@ import {
 
 /** CLI estimates cannot reconcile a subscription bill or measure remaining quota. */
 export const CLI_COST_EXPLANATION =
-  "API value is what pay-as-you-go API pricing would charge for the same tokens, as the CLI reports it. On a monthly plan you pay the plan fee instead: enter it in Usage & costs to see your cost. Remaining quota is on your provider's usage page.";
+  "API value is what the same work would cost with a key and pay-as-you-go prices, as the AI reports it. On a monthly plan you pay the plan fee instead: enter it in Usage & costs to see your cost. Remaining quota is on your provider's usage page.";
 
 /** Patterns CLIs commonly print (tokens, cost, elapsed). Display-only. */
 const HINT_PATTERNS: RegExp[] = [
@@ -163,8 +164,10 @@ export function measuredUsage(
   const reasoning = count('reasoning_output_tokens');
   const tools = count('observed_tool_calls');
   const subs = count('observed_subagents');
+  // Claude and AI services report three input counts that share nothing.
+  const disjoint = adapter === 'claude' || adapter === 'direct';
   return {
-    inputTokens: (input ?? 0) + (adapter === 'claude' ? (read ?? 0) + (created ?? 0) : 0),
+    inputTokens: (input ?? 0) + (disjoint ? (read ?? 0) + (created ?? 0) : 0),
     outputTokens: output ?? 0,
     cachedInputTokens: cached ?? 0,
     cacheReadInputTokens: read ?? 0,
@@ -175,7 +178,7 @@ export function measuredUsage(
     coverage: {
       inputTokens: Number(
         input !== undefined &&
-          (adapter !== 'claude' || (read !== undefined && created !== undefined)),
+          (!disjoint || (read !== undefined && created !== undefined)),
       ),
       outputTokens: Number(output !== undefined),
       cachedInputTokens: Number(cached !== undefined),
@@ -605,14 +608,14 @@ export function planCostGap(cost: PlanCost): string | null {
     .reduce((sum, line) => sum + line.agentAttempts, 0);
   if (unattributed > 0)
     gaps.push(
-      `${unattributed.toLocaleString('en-US')} attempt${unattributed === 1 ? '' : 's'} with no attributable plan`,
+      `${unattributed.toLocaleString(locale())} attempt${unattributed === 1 ? '' : 's'} with no attributable plan`,
     );
   const unreported = cost.lines
     .filter((line) => line.plan?.billing === 'api')
     .reduce((sum, line) => sum + line.unknownUsdAttempts, 0);
   if (unreported > 0)
     gaps.push(
-      `${unreported.toLocaleString('en-US')} pay-per-use attempt${unreported === 1 ? '' : 's'} reported no dollar figure`,
+      `${unreported.toLocaleString(locale())} pay-per-use attempt${unreported === 1 ? '' : 's'} reported no dollar figure`,
     );
   return gaps.length === 0 ? null : gaps.join(' · ');
 }
@@ -623,7 +626,7 @@ export function planCostGap(cost: PlanCost): string | null {
  */
 export function formatUsd(value: number): string {
   if (value > 0 && value < 0.005) return '< USD 0.01';
-  return `USD ${value.toFixed(2)}`;
+  return `USD ${decimals(value, 2)}`;
 }
 
 /** Exact reported precision for tooltips and detail rows. */
@@ -637,6 +640,11 @@ export function formatDurationMs(ms: number): string {
   const secs = Math.round(ms / 1000);
   if (secs < 60) return `${String(secs)}s`;
   const mins = Math.floor(secs / 60);
+  // Seconds say nothing any more after an hour.
+  if (mins >= 60) {
+    const over = mins % 60;
+    return `${String(Math.floor(mins / 60))}h${over === 0 ? '' : ` ${String(over)}m`}`;
+  }
   const rest = secs % 60;
   return rest === 0 ? `${String(mins)}m` : `${String(mins)}m ${String(rest)}s`;
 }

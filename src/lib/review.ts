@@ -1,6 +1,7 @@
 /** Browser-preview mirror of review.rs. The desktop reads visits from SQLite. */
 import type { FindingHistory, GroupedFinding, ReviewFinding } from './scheduler';
 import { findingFields, normalizeSeverity } from './severity';
+import { textHash } from './text-hash';
 import type { StoredNodeResult, Workflow } from './workflow';
 
 interface ReviewVisit {
@@ -29,11 +30,7 @@ function fingerprint(finding: Omit<ReviewFinding, 'fingerprint'>): string {
     normalize(title),
     normalize(head),
   ].join('|');
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(key)) {
-    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
-  }
-  return hash.toString(16).padStart(16, '0');
+  return textHash(key);
 }
 
 function lineNumber(raw: string | undefined): number | undefined {

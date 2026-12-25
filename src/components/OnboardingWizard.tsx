@@ -17,7 +17,9 @@ import {
   presetToolId,
   installIsCommand,
   profileFromPreset,
+  serviceProfile,
   type AdapterKind,
+  type AgentProfile,
   type WellKnownRole,
 } from '../lib/agents';
 import {
@@ -49,12 +51,17 @@ import {
   type WorkSignals,
 } from '../lib/personal';
 import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
+import { AI_SERVICES, aiService, type LocalAi } from '../lib/ai-services';
+import { AiServiceEditor } from './AiServiceFields';
 import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { completeOnboarding } from '../lib/onboarding';
+import { findable, locale, shown } from '../lib/language';
+import { inYourWords, madeFrom } from '../lib/your-words';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
+import { LanguageSelect } from './LanguageSelect';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { SetupCheckPanel } from './SetupCheck';
@@ -77,6 +84,9 @@ const STEPS = [
 ] as const;
 
 type StepName = (typeof STEPS)[number];
+/** The steps that open by themselves, for who only wants that. */
+export const WORK_STEP = STEPS.indexOf('Your work');
+export const AI_STEP = STEPS.indexOf('Your AI');
 
 /** Each step's question, the heading people read first. */
 const STEP_TITLES: Record<StepName, string> = {
@@ -93,7 +103,7 @@ type OnMessage = (text: string, variant?: 'info' | 'error') => void;
 
 /** Render `code` spans inside help strings. */
 function rich(text: string): React.ReactNode {
-  const parts = text.split('`');
+  const parts = shown(text).split('`');
   return parts.map((part, i) =>
     i % 2 === 1 ? <code key={i}>{part}</code> : <span key={i}>{part}</span>,
   );
@@ -242,7 +252,7 @@ function WorkStep({
                 <p className="field-hint">
                   Read{' '}
                   {found
-                    .map((s) => `${s.items.toLocaleString()} from ${s.name}`)
+                    .map((s) => `${s.items.toLocaleString(locale())} from ${s.name}`)
                     .join(', ')}
                   .{' '}
                   {topics.length > 0
@@ -342,6 +352,100 @@ function WorkStep({
 
 // ------------------------------------------------------------------ Your AI
 
+/** An AI service with a key, or a model that already runs here. */
+function ConnectAi(): React.JSX.Element {
+  const profiles = useAppStore((s) => s.profiles);
+  const refreshProfiles = useAppStore((s) => s.refreshProfiles);
+  const [local, setLocal] = useState<LocalAi[]>([]);
+  const [editing, setEditing] = useState<AgentProfile | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let shown = true;
+    void getBackend()
+      .findLocalAi()
+      // A browser can be paired with an older computer.
+      .catch(() => [])
+      .then((found) => {
+        if (shown) setLocal(found);
+      });
+    return () => {
+      shown = false;
+    };
+  }, []);
+  const connected = profiles.filter((p) => p.adapter === 'direct');
+  const start = (id: string, model?: string): void => {
+    const service = aiService(id) ?? AI_SERVICES[0];
+    if (service === undefined) return;
+    setError(null);
+    setEditing({ ...serviceProfile(service, profiles), model });
+  };
+  const save = (profile: AgentProfile): void => {
+    setSaving(true);
+    void getBackend()
+      .saveAgentProfile(profile)
+      .then(() => refreshProfiles())
+      .then(() => setEditing(null))
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setSaving(false));
+  };
+  return (
+    <section className="wizard-block" aria-labelledby="setup-connect-title">
+      <h3 id="setup-connect-title">Or connect an AI and install nothing</h3>
+      <p className="field-hint">
+        Orchevia can talk to an AI service by itself. You need a key from the service, and
+        you pay it for what you use. An AI that runs on this computer, such as Ollama or
+        LM Studio, needs no key and costs nothing.
+      </p>
+      <div className="wizard-row">
+        <button type="button" className="btn" onClick={() => start('')}>
+          Connect with a key
+        </button>
+        {local.map((found) => (
+          <button
+            key={found.service}
+            type="button"
+            className="btn"
+            onClick={() => start(found.service, found.models[0]?.id)}
+          >
+            Use {found.name} on this computer, free
+          </button>
+        ))}
+      </div>
+      {connected.length > 0 && (
+        <ul className="helper-chips">
+          {connected.map((profile) => (
+            <li key={profile.id} className="is-have">
+              <Icon name="check" size={14} />
+              {profile.name}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing !== null && (
+        <Modal
+          label="Connect an AI"
+          closeLabel="Close"
+          closeDisabled={saving}
+          onClose={() => setEditing(null)}
+        >
+          {error !== null && (
+            <Notice inline variant="error">
+              {error}
+            </Notice>
+          )}
+          <AiServiceEditor
+            initial={editing}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={save}
+          />
+        </Modal>
+      )}
+    </section>
+  );
+}
+
 function AiStep({
   chosen,
   onChange,
@@ -358,6 +462,7 @@ function AiStep({
   const search = query.trim().toLowerCase();
   const [checking, setChecking] = useState(false);
   const [explain, setExplain] = useState(false);
+  const connected = useAppStore((s) => s.profiles.some((p) => p.adapter === 'direct'));
   const installed = (toolId: string): boolean =>
     tools.some((t) => t.id === toolId && t.installed);
 
@@ -395,7 +500,7 @@ function AiStep({
         sub.adapter,
         sub.preset,
         cli.toolId,
-        sub.plans,
+        findable(sub.plans),
         sub.adapter ? ADAPTERS[sub.adapter].executable : undefined,
       ].some((v) => v?.toLowerCase().includes(search));
     return (
@@ -409,9 +514,9 @@ function AiStep({
     <>
       <div className="wizard-explain">
         <p>
-          Choose a tool to see how to install it. Orchevia uses a small program on your
-          computer called a <strong>CLI</strong>. Found tools are selected for you. You
-          can change this or skip ahead.
+          Choose a tool to see how to install it. Orchevia uses a small program of the AI
+          on your computer. What is found here is selected for you. You can change this or
+          skip ahead.
         </p>
         <button
           type="button"
@@ -466,7 +571,7 @@ function AiStep({
       </div>
       {visible.length === 0 && (
         <p className="field-hint">
-          No match. Add your own tool in Settings → AI agents → Custom CLI.
+          No match. You can add any other program later, under Settings, AI agents.
         </p>
       )}
       <div className="choice-grid choice-grid-compact" role="group" aria-label="AI tools">
@@ -494,7 +599,9 @@ function AiStep({
         })}
       </div>
 
-      {chosen.length === 0 && (
+      <ConnectAi />
+
+      {chosen.length === 0 && !connected && (
         <p className="field-hint">
           No AI yet? You can try the First Workflow on the Ready step and add a tool later
           in Settings → AI agents.
@@ -532,7 +639,8 @@ function AiStep({
               </div>
               {ready ? (
                 <p className="field-hint">
-                  Found on this computer. Access hasn’t been checked. {rich(cli.signIn)}
+                  Found on this computer. Whether you are signed in shows when it first
+                  works. {rich(cli.signIn)}
                 </p>
               ) : (
                 <ol className="wizard-steps wizard-steps-big">
@@ -695,6 +803,9 @@ function SetupStep({
           // identifies the tool without claiming a pinned path was detected.
           const custom = p.adapter === 'custom' ? profilePreset(p) : undefined;
           const id = custom ? presetToolId(custom) : p.adapter;
+          // Nothing has to be installed for it, but a tool that the person
+          // prefers comes first.
+          if (p.adapter === 'direct') return !preferred;
           return (
             selectedIds.has(id) &&
             (!installed(id) || profileInstalled(p, tools) !== false)
@@ -756,20 +867,18 @@ function SetupStep({
       const problems: string[] = [];
       // Pressing again (or after an error) never adds a second copy.
       const existing = await backend.listWorkflows();
-      const have = new Set(existing.map((w) => w.name));
       // A template that works on a repository gets the folder the person
       // chose here; without one it lists it as a setup item.
       const repo = repoDir.trim();
       const addedHere = new Set(result?.workflows.map((w) => w.id) ?? []);
       let foldersSet = 0;
       for (const template of picked) {
-        if (have.has(template.name)) {
+        const stored = madeFrom(template, existing);
+        if (stored !== undefined) {
           // Set up again after choosing the folder: give it to the code
           // workflows this setup added without one.
-          const stored = existing.find((w) => w.name === template.name);
           if (
             repo !== '' &&
-            stored !== undefined &&
             addedHere.has(stored.id) &&
             templateNeedsRepository(template) &&
             (stored.definition.defaults?.repoDir ?? '').trim() === ''
@@ -781,7 +890,7 @@ function SetupStep({
               });
               foldersSet += 1;
             } catch (err) {
-              problems.push(`${template.name}: ${errorMessage(err)}`);
+              problems.push(`${shown(template.name)}: ${errorMessage(err)}`);
             }
           }
           continue;
@@ -795,10 +904,10 @@ function SetupStep({
                   defaults: { ...preview.workflow.defaults, repoDir: repo },
                 }
               : preview.workflow;
-          const stored = await backend.saveWorkflow(wf);
+          const stored = await backend.saveWorkflow(inYourWords(wf));
           workflows.push({ id: stored.id, name: stored.name });
         } catch (err) {
-          problems.push(`${template.name}: ${errorMessage(err)}`);
+          problems.push(`${shown(template.name)}: ${errorMessage(err)}`);
         }
       }
       await backend.setSetting(
@@ -807,7 +916,10 @@ function SetupStep({
       );
       await refreshWorkflows();
       onResult({
-        drafter: toolIds.size > 0 ? roleMap.workflowGenerator : undefined,
+        drafter:
+          toolIds.size > 0 || chosen.some((p) => p.adapter === 'direct')
+            ? roleMap.workflowGenerator
+            : undefined,
         profiles: made.map((p) => p.name),
         workflows,
         problems,
@@ -899,7 +1011,7 @@ function SetupStep({
             No new AI helpers will be created.{' '}
             {profiles.length === 0
               ? 'Try the First Workflow on Ready, or choose an AI to run steps that need one.'
-              : 'Your existing profiles are still available.'}{' '}
+              : 'The AIs that you have stay as they are.'}{' '}
             <button
               className="btn btn-inline btn-ghost"
               type="button"
@@ -911,10 +1023,10 @@ function SetupStep({
           </p>
         ) : (
           <p className="field-hint">
-            Create profiles for your work on <strong>{runsOn}</strong>.{' '}
+            AI helpers for your work, with <strong>{runsOn}</strong>.{' '}
             {newHelpers.length === 0
-              ? 'These profiles are already set up.'
-              : `${String(newHelpers.length)} new profile${newHelpers.length === 1 ? '' : 's'}.`}{' '}
+              ? 'These helpers are here already.'
+              : `${String(newHelpers.length)} new ${newHelpers.length === 1 ? 'helper' : 'helpers'}.`}{' '}
             Change models in Settings → AI agents.
             {needsInstall && (
               <>
@@ -972,7 +1084,7 @@ function SetupStep({
         <section className="wizard-block" aria-labelledby="setup-ready-title">
           <h3 id="setup-ready-title">Ready-made workflows</h3>
           <p className="field-hint">
-            Add these now. Review required tools and inputs before running.
+            Choose the ones you want. Nothing runs before you start it.
           </p>
           <div className="pick-list">
             {offered.map((template) => (
@@ -985,7 +1097,7 @@ function SetupStep({
                   }}
                 />
                 <span>
-                  <strong>{template.name}</strong>
+                  <strong>{shown(template.name)}</strong>
                   <span className="field-hint">
                     {template.description}
                     {templateNeedsRepository(template) &&
@@ -1184,7 +1296,7 @@ function ConnectStep({
   const save = (server: McpServerConfig): void => {
     const errors = validateMcpServer(server);
     if (errors.length > 0) {
-      onMessage(errors[0] ?? 'Invalid server.', 'error');
+      onMessage(errors[0] ?? 'This app cannot be saved like this.', 'error');
       return;
     }
     void getBackend()
@@ -1192,9 +1304,7 @@ function ConnectStep({
       .then(() => refreshIntegrations())
       .then(() => {
         setEditing(null);
-        onMessage(
-          `Saved '${server.name}'. Choose Check server to start it and list its tools.`,
-        );
+        onMessage(`Saved '${server.name}'. Choose Check this app to see what it can do.`);
       })
       .catch((err: unknown) => {
         onMessage(errorMessage(err), 'error');
@@ -1348,7 +1458,7 @@ function ConnectStep({
         ) : mcpServers.length === 0 ? (
           <div className="empty-inline">
             None yet. {String(MCP_PRESETS.length)} ready-made setups wait under Connect an
-            app, here or later in Settings → Apps (MCP).
+            app, here or later in Settings → Apps.
           </div>
         ) : (
           <div className="tool-grid">
@@ -1429,7 +1539,7 @@ function ReadyStep({
     void (async () => {
       try {
         const preview = await getBackend().instantiateTemplate('first-workflow', true);
-        const stored = await getBackend().saveWorkflow(preview.workflow);
+        const stored = await getBackend().saveWorkflow(inYourWords(preview.workflow));
         await refreshWorkflows();
         if (!(await onDone())) return;
         selectWorkflow(stored.id);
@@ -1598,7 +1708,7 @@ export function OnboardingWizard({
   const workflows = useAppStore((s) => s.workflows);
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
   const githubState = useAppStore((s) => s.githubState);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(() => useAppStore.getState().wizardFrom);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const [profile, setProfile] = useState<PersonalProfile>(EMPTY_PROFILE);
   const [tasksTouched, setTasksTouched] = useState(false);
@@ -1676,13 +1786,12 @@ export function OnboardingWizard({
   const recs = useMemo(() => recommendFor(profile, textOnly), [profile, textOnly]);
   const [textTemplates, setTextTemplates] = useState<string[] | null>(null);
   const [textIdeas, setTextIdeas] = useState<string[] | null>(null);
-  const names = new Set(workflows.map((w) => w.name));
   const templates =
     (textOnly ? textTemplates : pickedTemplates) ??
     recs.templates
       .filter((id) => {
         const template = builtinTemplates.find((t) => t.id === id);
-        return template !== undefined && !names.has(template.name);
+        return template !== undefined && madeFrom(template, workflows) === undefined;
       })
       .slice(0, 4);
   const ideas = (textOnly ? textIdeas : pickedIdeas) ?? recs.ideas;
@@ -1795,8 +1904,8 @@ export function OnboardingWizard({
       message: helpersOnly
         ? 'Nothing is set up on this step yet. Creating your AI helpers is recommended: you can use them in a template or a new draft. Change them any time in Settings → AI agents.'
         : api.newHelpers === 0
-          ? 'Add the workflows you picked for review. You can connect any missing AI tools before running them.'
-          : 'Add your AI helpers and the workflows you picked for review.',
+          ? 'This adds the workflows that you picked. You can connect a missing AI before you run them.'
+          : 'This adds your AI helpers and the workflows that you picked.',
       confirmLabel: helpersOnly ? 'Create my AI helpers' : 'Set it up',
       cancelLabel: 'Skip for now',
     });
@@ -1840,7 +1949,11 @@ export function OnboardingWizard({
           Finish setup
         </button>
       )}
-      <button className="btn btn-ghost" style={{ marginLeft: 'auto' }} onClick={finish}>
+      <button
+        className="btn btn-ghost"
+        style={{ marginInlineStart: 'auto' }}
+        onClick={finish}
+      >
         Skip setup
       </button>
     </div>
@@ -1856,7 +1969,7 @@ export function OnboardingWizard({
             >
               <button
                 type="button"
-                aria-label={`Step ${String(i + 1)}: ${name}`}
+                aria-label={`Step ${String(i + 1)}: ${shown(name)}`}
                 aria-current={i === step ? 'step' : undefined}
                 onClick={() => {
                   if (current === 'Your setup' && i > step) void leaveSetup(i);
@@ -1867,7 +1980,7 @@ export function OnboardingWizard({
                   {i < step ? <Icon name="check" size={12} /> : String(i + 1)}
                 </span>
                 <span className="wizard-progress-text" aria-hidden="true">
-                  {name}
+                  {shown(name)}
                 </span>
               </button>
             </li>
@@ -1927,6 +2040,11 @@ export function OnboardingWizard({
           <div className="modal-body" key={current}>
             {current === 'Welcome' && (
               <>
+                <LanguageSelect
+                  onError={(error) => {
+                    setMessage(errorMessage(error), 'error');
+                  }}
+                />
                 <p className="wizard-lead">
                   Turn a task you repeat into a workflow you can run again. Start with a
                   local example or choose AI helpers for your work.

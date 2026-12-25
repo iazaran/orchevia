@@ -1,0 +1,45 @@
+.files-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.files-picked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  list-style: none;
+}
+.files-picked > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 12px 6px;
+}
+.files-picked > li + li {
+  border-top: 1px solid var(--border-soft);
+}
+.files-picked > li > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The end of a folder says more than its beginning, so nothing is cut. */
+.files-picked small {
+  direction: ltr;
+  unicode-bidi: plaintext;
+}
+.pick-many {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 12px;
+  overflow-wrap: anywhere;
+}

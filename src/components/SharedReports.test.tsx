@@ -259,7 +259,7 @@ it.each([
   const user = userEvent.setup();
   render(<RunsView />);
   if (!run.offered) {
-    await screen.findByRole('button', { name: 'Approve & continue' });
+    await screen.findByRole('button', { name: 'Cancel run' });
     expect(screen.queryByRole('button', { name: 'Share report link' })).toBeNull();
     return;
   }

@@ -1,4 +1,10 @@
+import { areChecks } from './checks';
+import { plainStepShape } from './plain-step-shape';
 import { WELL_KNOWN_ROLES, roleFromProfileName, type AgentProfile } from './agents';
+import { keepChoice, MAY_LEAVE } from './private-mode';
+import { PRIVATE_KINDS } from './private-text';
+import { keepMarks } from './rehearsal';
+import { isSecondOpinion } from './second-opinion';
 import {
   CURRENT_SCHEMA_VERSION,
   newId,
@@ -58,6 +64,9 @@ const configKeys = [
   'mcpTool',
   'mcpArgs',
   'publishes',
+  'exact',
+  'onlyReads',
+  'staysLocal',
   'includeMemory',
   'askQuestions',
   'maxQuestionRounds',
@@ -65,7 +74,28 @@ const configKeys = [
   'workflowInputs',
   'forEach',
   'onItemFailure',
+  'http',
+  'website',
+  'appAction',
+  'data',
+  'waitSecs',
+  'file',
+  'subject',
+  'sendTo',
+  'draft',
+  'unfinished',
+  'checks',
+  'secondOpinion',
+  'language',
 ];
+/** The step with other names for the AIs that check its answer. */
+function withCheckers(config: NodeConfig, named: (by: string) => string): NodeConfig {
+  const { secondOpinion } = config;
+  return secondOpinion === undefined
+    ? config
+    : { ...config, secondOpinion: { ...secondOpinion, by: secondOpinion.by.map(named) } };
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -125,6 +155,10 @@ function configShape(value: unknown, raw = false): void {
     'workflowId',
     'forEach',
     'onItemFailure',
+    'subject',
+    'sendTo',
+    'unfinished',
+    'language',
   ])
     stringField(config, key);
   const failure = config.onItemFailure;
@@ -139,12 +173,22 @@ function configShape(value: unknown, raw = false): void {
   uintField(config, 'maxToolCalls', false, 4294967295);
   uintField(config, 'maxSubagents', false, 4294967295);
   uintField(config, 'timeoutSecs');
+  uintField(config, 'waitSecs');
+  plainStepShape(config);
   uintField(config, 'maxVisits', false, 4294967295);
   boolField(config, 'extendOnOutput');
   boolField(config, 'publishes');
+  boolField(config, 'exact');
+  boolField(config, 'onlyReads');
+  boolField(config, 'staysLocal');
   boolField(config, 'includeMemory');
   boolField(config, 'askQuestions');
   uintField(config, 'maxQuestionRounds', false, 4294967295);
+  if (config.checks !== undefined && !areChecks(config.checks))
+    throw new Error('Invalid checks: expected rules with a test.');
+  if (config.secondOpinion === null) Reflect.deleteProperty(config, 'secondOpinion');
+  if (config.secondOpinion !== undefined && !isSecondOpinion(config.secondOpinion))
+    throw new Error('Invalid secondOpinion: expected the AIs that check the answer.');
   for (const key of [
     'retry',
     'condition',
@@ -288,6 +332,30 @@ function configShape(value: unknown, raw = false): void {
       if (typeof value !== 'string')
         throw new Error('Invalid workflow input: expected a string.');
 }
+/** What may leave this computer. A choice that this version does not know is
+ * refused, and never read as a weaker one. */
+function privacyShape(limits: Record<string, unknown>): void {
+  if (limits.privacy === null) delete limits.privacy;
+  if (limits.privacy === undefined) return;
+  const privacy = objectShape(limits.privacy, 'privacy');
+  for (const key of Object.keys(privacy))
+    if (!['mayLeave', 'shown', 'openFiles'].includes(key))
+      throw new Error(`Unknown privacy field '${key}'.`);
+  if (!Object.hasOwn(MAY_LEAVE, String(privacy.mayLeave)))
+    throw new Error(
+      "Invalid privacy: 'mayLeave' must be 'everything', 'hide' or 'local'.",
+    );
+  boolField(privacy, 'openFiles');
+  const shown: unknown = privacy.shown;
+  if (
+    shown !== undefined &&
+    !(
+      Array.isArray(shown) &&
+      shown.every((kind) => (PRIVATE_KINDS as readonly unknown[]).includes(kind))
+    )
+  )
+    throw new Error("Invalid privacy: 'shown' must be a list of kinds of private data.");
+}
 function workflowFieldsShape(value: Record<string, unknown>): void {
   if (value.defaults === null) delete value.defaults;
   if (value.defaults !== undefined) {
@@ -296,23 +364,35 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     stringField(defaults, 'branch');
     stringField(defaults, 'memory');
     boolField(defaults, 'worktree');
+    stringField(defaults, 'language');
   }
   if (value.limits === null) delete value.limits;
   if (value.limits !== undefined) {
     const limits = objectShape(value.limits, 'limits');
     for (const key of Object.keys(limits))
       if (
-        !['maxAgentAttempts', 'maxToolCalls', 'maxSubagents', 'spendLimitUsd'].includes(
-          key,
-        )
+        ![
+          'maxAgentAttempts',
+          'maxToolCalls',
+          'maxSubagents',
+          'spendLimitUsd',
+          'maxCorrectionRounds',
+          'privacy',
+        ].includes(key)
       )
         throw new Error(`Unknown limits field '${key}'.`);
-    for (const key of ['maxAgentAttempts', 'maxToolCalls', 'maxSubagents'] as const)
+    for (const key of [
+      'maxAgentAttempts',
+      'maxToolCalls',
+      'maxSubagents',
+      'maxCorrectionRounds',
+    ] as const)
       uintField(limits, key, false, 4294967295);
     if (limits.spendLimitUsd === null) delete limits.spendLimitUsd;
     const spend: unknown = limits.spendLimitUsd;
     if (spend !== undefined && (typeof spend !== 'number' || !Number.isFinite(spend)))
       throw new Error("Invalid limits: 'spendLimitUsd' must be a finite number.");
+    privacyShape(limits);
   }
   if (value.inputs !== undefined) {
     if (!Array.isArray(value.inputs))
@@ -396,9 +476,7 @@ export function remapConfigReferences(
 export function findProfileByName(name: string, profiles: AgentProfile[]): string | null {
   const matches = profiles.filter((p) => p.name === name.trim());
   if (matches.length > 1)
-    throw new Error(
-      `Agent Profile name '${name}' is ambiguous. Rename duplicate profiles.`,
-    );
+    throw new Error(`More than one AI is named '${name}'. Give each one its own name.`);
   return matches[0]?.id ?? null;
 }
 export function encodeDocument(
@@ -434,7 +512,7 @@ export function encodeDocument(
         : profiles.find((p) => p.id === agentProfileId);
     if (agentProfileId !== undefined && profile === undefined)
       throw new Error(
-        `Agent Profile '${agentProfileId}' is missing. Use Advanced JSON or configure it in Settings → AI agents.`,
+        `The AI '${agentProfileId}' is not there. Add it in Settings → AI agents, or use Advanced JSON.`,
       );
     const role = agentRole ?? profile?.role;
     return {
@@ -443,7 +521,11 @@ export function encodeDocument(
       ...(node.label === undefined ? {} : { label: node.label }),
       ...(role === undefined ? {} : { role }),
       ...(profile === undefined ? {} : { profileName: profile.name }),
-      config: remapConfigReferences(config, aliases),
+      // Names work on another computer too.
+      config: remapConfigReferences(
+        withCheckers(config, (id) => profiles.find((p) => p.id === id)?.name ?? id),
+        aliases,
+      ),
     };
   });
   const doc: DeveloperWorkflow = {
@@ -466,12 +548,21 @@ export function encodeDocument(
     nodeIds: Object.fromEntries(Object.entries(aliases).map(([id, key]) => [key, id])),
   };
 }
-export function decodeDocument(
+export const decodeDocument = (
   json: string,
   profiles: AgentProfile[],
   roles: Record<string, string>,
   base?: Workflow,
   nodeIds: Record<string, string> = {},
+): Workflow =>
+  keepChoice(keepMarks(readDocument(json, profiles, roles, base, nodeIds), base), base);
+
+function readDocument(
+  json: string,
+  profiles: AgentProfile[],
+  roles: Record<string, string>,
+  base: Workflow | undefined,
+  nodeIds: Record<string, string>,
 ): Workflow {
   const value: unknown = JSON.parse(json);
   if (value === null || typeof value !== 'object')
@@ -560,7 +651,11 @@ export function decodeDocument(
     stringField(shape, 'role');
     stringField(shape, 'profileName');
     configShape(n.config);
-    const config = remapConfigReferences(n.config, ids);
+    // An AI that this computer does not have stays, and the step says so.
+    const config = withCheckers(
+      remapConfigReferences(n.config, ids),
+      (name) => findProfileByName(name, profiles) ?? name,
+    );
     if (n.type !== 'agent' && (n.role !== undefined || n.profileName !== undefined))
       throw new Error('Profile/role selection is only valid on Agent nodes.');
     // A named helper wins. One this computer does not have falls back to the

@@ -1,0 +1,59 @@
+{
+  "note": "Names of picked files that cannot be used. `keeps`: the path stays the same as text, in a field, a list and a run (path_name_problem in Rust, pickedNameProblem in picked-names.ts). `rule`: Claude Code can be allowed to read it and nothing else (rule_sign in Rust, ruleSign in picked-names.ts); `at` is the part of the path to rename.",
+  "keeps": [
+    { "path": "/home/me/Letters/report, new (1).txt", "ok": true },
+    { "path": "/home/me/My folder /report.txt", "ok": true },
+    { "path": "/home/me/résumé [x]*.txt", "ok": true },
+    {
+      "path": "/home/me/report.txt ",
+      "ok": false,
+      "says": "The name “report.txt ” begins or ends with a space. Rename it, then choose it again."
+    },
+    { "path": "/home/me/Letters /", "ok": true },
+    {
+      "path": "/home/me/Letters\u00a0",
+      "ok": false,
+      "says": "The name “Letters\u00a0” begins or ends with a space. Rename it, then choose it again."
+    },
+    {
+      "path": " notes.txt",
+      "ok": false,
+      "says": "The name “ notes.txt” begins or ends with a space. Rename it, then choose it again."
+    },
+    {
+      "path": " notes/plan.txt",
+      "ok": false,
+      "says": "The name “ notes” begins or ends with a space. Rename it, then choose it again."
+    },
+    {
+      "path": "/home/me/two\nlines.txt",
+      "ok": false,
+      "says": "The name “two lines.txt” has a hidden character in it, such as a line break. Rename it, then choose it again."
+    },
+    {
+      "path": "/home/me/two\r\nlines/a.txt",
+      "ok": false,
+      "says": "The name “two lines” has a hidden character in it, such as a line break. Rename it, then choose it again."
+    },
+    {
+      "path": "/home/me/tab\there.txt",
+      "ok": false,
+      "says": "The name “tab here.txt” has a hidden character in it, such as a line break. Rename it, then choose it again."
+    }
+  ],
+  "rules": [
+    { "path": "/home/me/list, new (1).txt", "sign": null },
+    { "path": "/home/me/a & b #2 100%.txt", "sign": null },
+    { "path": "/home/me/*.txt", "sign": "*", "at": "*.txt" },
+    { "path": "/home/me/a?.txt", "sign": "?", "at": "a?.txt" },
+    { "path": "/home/me/[id]/page.tsx", "sign": "[", "at": "[id]" },
+    { "path": "/home/me/a].txt", "sign": "]", "at": "a].txt" },
+    { "path": "/home/me/{a,b}.txt", "sign": "{", "at": "{a,b}.txt" },
+    { "path": "/home/me/a}.txt", "sign": "}", "at": "a}.txt" },
+    { "path": "/home/me/a\\b.txt", "sign": "\\", "at": "a\\b.txt" },
+    { "path": "/home/me/smile :).txt", "sign": ")", "at": "smile :).txt" },
+    { "path": "/home/me/open (.txt", "sign": "(", "at": "open (.txt" },
+    { "path": "/home/me/open (/a.txt", "sign": "(", "at": "open (" },
+    { "path": "/home/me/:)/(.txt", "sign": ")", "at": ":)" }
+  ]
+}

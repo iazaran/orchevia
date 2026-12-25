@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  fromN8n,
-  isN8nWorkflow,
-  shellQuote,
-  shellWords,
-  toN8n,
-  type N8nNode,
-} from './n8n';
+import { toN8n, type N8nNode } from './n8n';
+import { isN8nWorkflow } from './n8n-file';
+import { fromN8n } from './n8n-import';
+import { shellQuote, shellWords } from './n8n-shell';
 import { decodeDocument, type DeveloperNode } from './workflow-document';
 import { validateWorkflowLocal, type Workflow, type WorkflowNode } from './workflow';
 import type { AgentProfile } from './agents';
@@ -123,6 +119,31 @@ function runAsN8n(
   });
   return shellWords(evaluated);
 }
+
+describe('a step that is not finished', () => {
+  const [start, , tests] = workflow.nodes;
+  it('never becomes a command that n8n would run', () => {
+    const { workflow: made, notes } = toN8n({
+      ...workflow,
+      nodes: [
+        start as WorkflowNode,
+        {
+          ...(tests as WorkflowNode),
+          config: { args: ['rm', '-r', 'old'], unfinished: 'Read this command first.' },
+        },
+      ],
+      edges: [{ id: 'a', source: 'start', target: 'tests' }],
+    });
+    const node = made.nodes.find((one) => one.name === 'Run tests');
+    expect(node).toMatchObject({
+      type: 'n8n-nodes-base.noOp',
+      parameters: {},
+      notes:
+        'This step is not finished. Read this command first. The command was: rm -r old',
+    });
+    expect(notes.join(' ')).toContain('“Run tests” is not finished.');
+  });
+});
 
 describe('toN8n', () => {
   const { workflow: out, notes } = toN8n(workflow, [codex]);
@@ -267,6 +288,8 @@ describe('toN8n', () => {
     );
     const back = fromN8n(JSON.parse(JSON.stringify(exported))).document;
     expect(back.nodes.find((n) => n.label === 'Echo')?.config.args).toEqual([
+      'echo',
+
       '{{node.say_hi.output}}',
     ]);
   });
@@ -364,14 +387,16 @@ describe('fromN8n', () => {
     });
     expect(byLabel('Run tests')).toMatchObject({
       type: 'command',
-      config: { executable: 'npm', args: ['test'], workingDir: '/repo' },
+      // A command of a file waits until the person has read it.
+      config: { args: ['npm', 'test'], workingDir: '/repo' },
     });
+    expect(byLabel('Run tests')?.config.executable).toBeUndefined();
+    expect(byLabel('Run tests')?.config.unfinished).toMatch(/“Use this command”/);
     // Quoted values come back as one argument, not shell text.
     expect(byLabel('Commit')).toMatchObject({
       type: 'command',
       config: {
-        executable: 'git',
-        args: ['commit', '-m', 'feat: {{input.task}}'],
+        args: ['git', 'commit', '-m', 'feat: {{input.task}}'],
         workingDir: '/repo',
       },
     });
@@ -472,7 +497,7 @@ describe('fromN8n', () => {
     expect(document.name).toBe('Webhook triage');
     expect(document.nodes.map((n) => `${n.key}:${n.type}`)).toEqual([
       'start:start',
-      'fetch_page:command',
+      'fetch_page:http',
       'ai_agent:agent',
       'is_urgent:condition',
       'shape:command',
@@ -480,10 +505,11 @@ describe('fromN8n', () => {
       'end:end',
     ]);
     // An unconverted node stops the run instead of disappearing.
-    expect(document.nodes[4]?.config.args?.[1]).toMatch(/Replace this step.*exit 1$/);
+    expect(document.nodes[4]?.config).toEqual({
+      unfinished: expect.stringContaining('does not have the n8n node “Code”') as string,
+    });
     expect(document.nodes[1]?.config).toEqual({
-      executable: 'curl',
-      args: ['-sS', '-X', 'POST', '{{input.url}}'],
+      http: { url: '{{input.url}}', keep: 'raw', method: 'post' },
     });
     expect(document.nodes[2]?.config.prompt).toBe('Summarize {{node.fetch_page.output}}');
     expect(document.nodes[3]?.config.condition).toEqual({
@@ -506,9 +532,9 @@ describe('fromN8n', () => {
       'ask>end',
     ]);
     const text = notes.join('\n');
-    expect(text).toMatch(/Code node "Shape" became a step that stops the run/);
-    expect(text).toMatch(/Trigger "Webhook"/);
-    expect(text).toMatch(/AI nodes became Agent steps/);
+    expect(text).toMatch(/“Shape”: Orchevia does not have the n8n node “Code”/);
+    expect(text).toMatch(/“Webhook”: It waits for calls from the internet/);
+    expect(text).toMatch(/“AI Agent”: Read the task and choose the AI for this step/);
     const decoded = decodeDocument(JSON.stringify(document), [], {
       implementation: 'p1',
     });
@@ -530,7 +556,9 @@ describe('fromN8n', () => {
       connections: { Go: { main: [[{ node: 'Ask', type: 'main', index: 0 }]] } },
     });
     expect(document.nodes[1]?.config.message).toBe('Approve by [[ $now.toISO() ]]');
-    expect(notes.join(' ')).toMatch(/kept as plain text/);
+    expect(notes.join(' ')).toMatch(
+      /cannot follow this n8n expression: {{ \$now.toISO\(\) }}/,
+    );
   });
 
   const n8nNode = (
@@ -559,20 +587,18 @@ describe('fromN8n', () => {
     // A flag's value is never taken for the prompt.
     expect(importCommand("claude -p --allowedTools Bash 'do thing'")).toMatchObject({
       type: 'command',
-      config: {
-        executable: 'claude',
-        args: ['-p', '--allowedTools', 'Bash', 'do thing'],
-      },
+      config: { args: ['claude', '-p', '--allowedTools', 'Bash', 'do thing'] },
     });
     expect(importCommand("codex exec --sandbox workspace-write 'fix it'")?.type).toBe(
       'command',
     );
     // Globs, operators and unquoted values keep their shell.
     expect(importCommand('claude -p fix *.ts')?.config.args).toEqual([
+      'sh',
       '-c',
       'claude -p fix *.ts',
     ]);
-    expect(importCommand('npm test && npm run lint')?.config.executable).toBe('sh');
+    expect(importCommand('npm test && npm run lint')?.config.args?.[0]).toBe('sh');
   });
 
   it('keeps a shell for multi-line commands, env prefixes and builtins', () => {
@@ -584,20 +610,21 @@ describe('fromN8n', () => {
       '. ./env.sh',
       'time npm test',
     ])
-      expect(importCommand(command)?.config, command).toEqual({
-        executable: 'sh',
-        args: ['-c', command],
+      expect(importCommand(command)?.config, command).toMatchObject({
+        args: ['sh', '-c', command],
       });
     // A line continuation is one command.
-    expect(importCommand('npm run \\\nbuild')?.config).toEqual({
-      executable: 'npm',
-      args: ['run', 'build'],
+    expect(importCommand('npm run \\\nbuild')?.config).toMatchObject({
+      args: ['npm', 'run', 'build'],
     });
   });
 
   it('stops instead of running a command whose expression was not converted', () => {
     const step = importCommand('=echo {{ $json.a > 5 ? "x" : "y" }}');
-    expect(step?.config.args?.[1]).toMatch(/^printf .*Replace this step.*exit 1$/);
+    // There is not even a command that somebody could allow.
+    expect(step?.config).toEqual({
+      unfinished: expect.stringContaining('{{ $json.a > 5 ? "x" : "y" }}') as string,
+    });
   });
 
   it('round-trips prompts with apostrophes and shell characters', () => {
@@ -690,6 +717,11 @@ describe('fromN8n', () => {
                 rightValue: '={{ $("Cfg").item.json.when }}',
                 operator: { operation: 'equals' },
               },
+              {
+                leftValue: '={{ $json.when }}',
+                rightValue: 'today',
+                operator: { operation: 'equals' },
+              },
             ],
           },
         }),
@@ -699,7 +731,7 @@ describe('fromN8n', () => {
     expect(document.inputs).toEqual([{ name: 'when', label: 'when', required: true }]);
     const text = notes.join(' ');
     expect(text).toMatch(/"Cfg" computes when with an n8n expression/);
-    expect(text).toMatch(/compares with the n8n expression/);
+    expect(text).toMatch(/Orchevia compares only with a fixed text/);
   });
 
   it('refuses JSON that is not an n8n workflow', () => {
@@ -776,4 +808,77 @@ it('exports CI and issue GitHub steps as gh commands', () => {
   expect(command('Build apps')).toContain('gh run download "$id" -D artifacts');
   expect(command('Wait for CI')).toContain('gh pr checks 12 --watch --fail-fast');
   expect(command('Read issue')).toContain('gh issue view 7');
+});
+
+it('leaves keys and passwords out of the workflow, and says so', () => {
+  const { document, notes, report } = fromN8n({
+    name: 'Orders',
+    nodes: [
+      { name: 'Start', type: 'n8n-nodes-base.manualTrigger', parameters: {} },
+      {
+        name: 'Values',
+        type: 'n8n-nodes-base.set',
+        parameters: {
+          assignments: {
+            assignments: [
+              { name: 'shop', value: 'main' },
+              { name: 'apiKey', value: 'secret-in-a-value' },
+            ],
+          },
+        },
+      },
+      {
+        name: 'Orders',
+        type: 'n8n-nodes-base.httpRequest',
+        parameters: {
+          method: 'POST',
+          url: '=https://me:secret-in-front@shop.example/{{ $json.shop }}?api%5Fkey=secret-in-query&page=1',
+          sendHeaders: true,
+          headerParameters: {
+            parameters: [
+              { name: 'X-Author', value: 'me' },
+              { name: 'X-Api-Key', value: '={{ $json.apiKey }}' },
+            ],
+          },
+          sendBody: true,
+          specifyBody: 'json',
+          jsonBody:
+            '{"password": 12345, "max_tokens": 5, "in": {"key": "secret-in-body"}}',
+        },
+      },
+    ],
+    connections: {
+      Start: { main: [[{ node: 'Values', type: 'main', index: 0 }]] },
+      Values: { main: [[{ node: 'Orders', type: 'main', index: 0 }]] },
+    },
+  });
+  expect(JSON.stringify(document)).not.toContain('secret-in');
+  expect(document.nodes.find((n) => n.label === 'Orders')?.config.http).toEqual({
+    method: 'post',
+    url: 'https://shop.example/{{input.shop}}?page=1',
+    headers: [{ name: 'X-Author', value: 'me' }],
+    body: {
+      type: 'json',
+      text: JSON.stringify({ password: '', max_tokens: 5, in: { key: '' } }, null, 2),
+    },
+    keep: 'raw',
+  });
+  expect(notes.join(' ')).toContain('looks like a key or password');
+  expect(notes.join(' ')).toContain('Save the key in Settings under Keys');
+  expect(JSON.stringify(report)).not.toContain('secret-in');
+});
+
+it.each([
+  [1, {}, 3600],
+  [1, { amount: 2 }, 7200],
+  [1.1, { amount: 2 }, 2],
+  [1.1, { unit: 'minutes' }, 300],
+])('reads a Wait node of version %s with %o', (typeVersion, parameters, secs) => {
+  const { document } = fromN8n({
+    name: 'Pause',
+    nodes: [{ name: 'Rest', type: 'n8n-nodes-base.wait', typeVersion, parameters }],
+    connections: {},
+  });
+  const step = document.nodes.find((n) => n.label === 'Rest');
+  expect(step?.config.waitSecs ?? null).toBe(secs);
 });

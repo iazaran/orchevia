@@ -1,9 +1,12 @@
 //! Constrained MCP integration (Milestone 4).
 //!
-//! Users register local MCP servers (command + args, no secrets stored — the
-//! child inherits Orchevia's environment). Orchevia speaks minimal JSON-RPC
+//! Users register local MCP servers (command + args). The child inherits
+//! Orchevia's environment and gets the saved keys that its variables name;
+//! no secret is stored with the server. Orchevia speaks minimal JSON-RPC
 //! over stdio: `initialize` → `notifications/initialized` → `tools/list` →
-//! `tools/call`, one request at a time. Timeouts and cancellation kill the
+//! `tools/call`, one request at a time. A server that knows only the versions
+//! without a handshake (2026-07-28 on) gets `server/discover` instead, and
+//! every request names the version. Timeouts and cancellation kill the
 //! child; every invocation records server/tool provenance in run history.
 //!
 //! Imported workflows never auto-invoke MCP tools: execution is explicit, and
@@ -12,7 +15,7 @@
 use crate::awake::awake_time;
 use crate::process::{CommandSpec, ProcessGroup, TERMINATE_GRACE};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::{
@@ -31,6 +34,17 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     #[serde(default = "enabled_default")]
     pub enabled: bool,
+    /// Environment variables that get the value of a saved key (v1.2.0):
+    /// variable to key name. The value stays in the credential store.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<String, String>,
+}
+
+/// Mirrored by `variableNameOk` in `src/lib/keys.ts`.
+fn variable_name_ok(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.len() <= 100
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn enabled_default() -> bool {
@@ -53,6 +67,11 @@ impl McpServerConfig {
             if arg.contains('\0') || arg.contains('\n') {
                 errors.push(format!("MCP arg '{arg}' contains invalid characters."));
             }
+        }
+        for variable in self.keys.keys().filter(|name| !variable_name_ok(name)) {
+            errors.push(format!(
+                "'{variable}' is not a variable name. Use letters, digits and '_'."
+            ));
         }
         errors
     }
@@ -115,8 +134,8 @@ pub fn read_tools(
         group,
         pipes,
         stderr_log,
-    } = spawn_server(config)?;
-    let result = run_bounded(&mut child, &group, pipes, timeout, cancel, |pipes| {
+    } = spawn_server(config, timeout, cancel)?;
+    let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, |pipes| {
         pipes.initialize()?;
         pipes.list_tools()
     });
@@ -140,6 +159,19 @@ pub fn call_tool(
     timeout: Duration,
     cancel: &Arc<AtomicBool>,
 ) -> Result<McpCallResult, String> {
+    call_tool_and_tell(config, tool, arguments, timeout, cancel, &Arc::default())
+}
+
+/// The same. `asked` turns true right before the app gets the call: from then
+/// on it may have done it, also when no answer comes.
+pub(crate) fn call_tool_and_tell(
+    config: &McpServerConfig,
+    tool: &str,
+    arguments: &serde_json::Value,
+    timeout: Duration,
+    cancel: &Arc<AtomicBool>,
+    asked: &Arc<AtomicBool>,
+) -> Result<McpCallResult, String> {
     if tool.trim().is_empty() {
         return Err("MCP tool name must not be empty.".to_string());
     }
@@ -151,13 +183,14 @@ pub fn call_tool(
         group,
         pipes,
         stderr_log,
-    } = spawn_server(config)?;
+    } = spawn_server(config, timeout, cancel)?;
     let tool_owned = tool.to_string();
     let tool_name = tool_owned.clone();
     let args_owned = arguments.clone();
+    let asked = Arc::clone(asked);
     let server_id = config.id.clone();
     let server_name = config.name.clone();
-    let result = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
+    let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
         pipes.initialize()?;
         // The tool's own input schema says which values are numbers, lists
         // or objects; a server that cannot list its tools gets text.
@@ -167,6 +200,7 @@ pub fn call_tool(
             .find(|t| t.name == tool_owned)
             .and_then(|t| t.input_schema.as_ref());
         let args = coerce_arguments(&args_owned, schema);
+        asked.store(true, Ordering::SeqCst);
         pipes.call_tool(&tool_owned, &args)
     });
     shutdown(child, group);
@@ -321,11 +355,11 @@ pub fn call_first_listed(
         group,
         pipes,
         stderr_log,
-    } = spawn_server(config)?;
+    } = spawn_server(config, timeout, cancel)?;
     let wanted: Vec<String> = candidates.iter().map(|c| (*c).to_string()).collect();
     let fallback = fallback.map(str::to_string);
     let server_name = config.name.clone();
-    let result = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
+    let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
         pipes.initialize()?;
         let listed = pipes.list_tools().unwrap_or_default();
         let picked = wanted
@@ -368,13 +402,26 @@ pub fn call_first_listed(
 /// stderr is drained on a background thread into shared memory (capped tail)
 /// so failures can quote the real cause — e.g. a missing env var — instead of
 /// reporting a bare EOF.
-fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
+fn spawn_server(
+    config: &McpServerConfig,
+    timeout: Duration,
+    cancel: &Arc<AtomicBool>,
+) -> Result<SpawnedServer, String> {
     if !config.enabled {
         return Err(format!("MCP server '{}' is disabled.", config.name));
     }
     let exe = crate::tools::require_executable(&config.command)
         .map_err(|message| format!("Failed to spawn MCP server '{}': {message}", config.command))?;
     let mut cmd = crate::process::command(&exe, &config.args);
+    let mut secrets = Vec::new();
+    let began = awake_time();
+    for (variable, name) in &config.keys {
+        let left = timeout.saturating_sub(awake_time() - began);
+        let key = crate::keys::read_within(name, left, cancel)
+            .map_err(|e| format!("'{}': {e}", config.name))?;
+        cmd.env(variable, &key.value);
+        secrets.push(key.value);
+    }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -391,6 +438,7 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
     let stderr_log: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
     std::thread::spawn({
         let log = Arc::clone(&stderr_log);
+        let secrets = secrets.clone();
         move || {
             use std::io::Read;
             let mut handle = stderr;
@@ -398,7 +446,7 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
             // Best effort: the child may be killed mid-read; whatever we got
             // is still more useful than nothing.
             let _ = handle.read_to_end(&mut buf);
-            let text = String::from_utf8_lossy(&buf).into_owned();
+            let text = crate::keys::hide(&String::from_utf8_lossy(&buf), &secrets);
             // Keep the tail — tracebacks and config errors land at the end.
             // Char-boundary safe: walk back at most TAIL_CHARS chars.
             const TAIL_CHARS: usize = 2000;
@@ -427,6 +475,8 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
             stdin,
             stdout: BufReader::new(stdout),
             next_id: 1,
+            stateless: false,
+            secrets,
         },
         stderr_log,
     })
@@ -437,6 +487,83 @@ struct SpawnedServer {
     group: ProcessGroup,
     pipes: McpPipes,
     stderr_log: Arc<Mutex<String>>,
+}
+
+/// One server that stays open for several calls: an AI service chooses its
+/// tools one after the other (v1.2.0). Dropping it stops the server.
+pub struct Session {
+    config: McpServerConfig,
+    /// The process and its group. Taken when the session ends.
+    running: Option<(Child, ProcessGroup)>,
+    /// `None` after a call that did not end well.
+    pipes: Option<McpPipes>,
+    stderr_log: Arc<Mutex<String>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Session {
+    pub fn open(
+        config: &McpServerConfig,
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Self, String> {
+        let spawned = spawn_server(config, timeout, cancel)?;
+        let mut session = Self {
+            config: config.clone(),
+            running: Some((spawned.child, spawned.group)),
+            pipes: Some(spawned.pipes),
+            stderr_log: spawned.stderr_log,
+            cancel: Arc::clone(cancel),
+        };
+        session.exchange(timeout, McpPipes::initialize)?;
+        Ok(session)
+    }
+
+    pub fn tools(&mut self, timeout: Duration) -> Result<Vec<McpToolInfo>, String> {
+        self.exchange(timeout, McpPipes::list_tools)
+    }
+
+    /// Whether the tool failed, and what it answered.
+    pub fn call(
+        &mut self,
+        tool: &str,
+        arguments: &serde_json::Value,
+        timeout: Duration,
+    ) -> Result<(bool, String), String> {
+        let (tool, arguments) = (tool.to_string(), arguments.clone());
+        self.exchange(timeout, move |pipes| pipes.call_tool(&tool, &arguments))
+    }
+
+    fn exchange<T: Send + 'static>(
+        &mut self,
+        timeout: Duration,
+        f: impl FnOnce(&mut McpPipes) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let name = &self.config.name;
+        let (Some((child, group)), Some(pipes)) = (&mut self.running, self.pipes.take()) else {
+            return Err(format!("'{name}' stopped."));
+        };
+        let (result, pipes) = run_bounded(child, group, pipes, timeout, &self.cancel, f);
+        self.pipes = pipes;
+        // The answer of a service that refuses is not the end of the server.
+        result.map_err(|e| match e.starts_with(REFUSED) {
+            true => e,
+            false => format!(
+                "'{name}': {e} Server stderr: {}",
+                stderr_tail_wait(&self.stderr_log)
+            ),
+        })
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // The server ends by itself when nobody writes to it any more.
+        self.pipes = None;
+        if let Some((child, group)) = self.running.take() {
+            shutdown(child, group);
+        }
+    }
 }
 
 /// Read the drained stderr tail, waiting briefly for the drain thread: it may
@@ -456,7 +583,8 @@ fn stderr_tail_wait(log: &Arc<Mutex<String>>) -> String {
 /// Run `f` on a detached worker thread while the calling thread enforces
 /// `timeout` and cooperative cancellation; the server's process group is
 /// stopped on expiry/cancel. The worker is never joined: a descendant that
-/// still holds the server's stdout cannot keep this call from returning.
+/// still holds the server's stdout cannot keep this call from returning. The
+/// pipes come back when the server can be used again.
 fn run_bounded<T: Send + 'static>(
     child: &mut Child,
     group: &ProcessGroup,
@@ -464,35 +592,38 @@ fn run_bounded<T: Send + 'static>(
     timeout: Duration,
     cancel: &Arc<AtomicBool>,
     f: impl FnOnce(&mut McpPipes) -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
+) -> (Result<T, String>, Option<McpPipes>) {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("orchevia-mcp".into())
         .spawn(move || {
             let mut owned = pipes;
             let result = f(&mut owned);
-            let _ = tx.send(result);
-        })
-        .map_err(|e| format!("MCP worker failed to start: {e}"))?;
+            let _ = tx.send((result, owned));
+        });
+    if let Err(e) = worker {
+        return (Err(format!("MCP worker failed to start: {e}")), None);
+    }
     let began = awake_time();
     loop {
         match rx.recv_timeout(Duration::from_millis(25)) {
-            Ok(result) => return result,
+            Ok((result, pipes)) => return (result, Some(pipes)),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 if cancel.load(Ordering::SeqCst) {
                     stop_server(child, group);
-                    return Err("Cancelled.".to_string());
+                    return (Err("Cancelled.".to_string()), None);
                 }
                 if awake_time() - began >= timeout {
                     stop_server(child, group);
-                    return Err(format!(
+                    let problem = format!(
                         "MCP exchange exceeded {}s and was killed.",
                         timeout.as_secs()
-                    ));
+                    );
+                    return (Err(problem), None);
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err("MCP worker vanished.".to_string());
+                return (Err("MCP worker vanished.".to_string()), None);
             }
         }
     }
@@ -519,10 +650,25 @@ fn shutdown(mut child: Child, mut group: ProcessGroup) {
     group.release();
 }
 
+/// The first version without a handshake.
+const STATELESS_VERSION: &str = "2026-07-28";
+
+/// How an error begins that the server itself answered.
+const REFUSED: &str = "MCP error:";
+
+fn client_info() -> serde_json::Value {
+    serde_json::json!({"name": "orchevia", "version": env!("CARGO_PKG_VERSION")})
+}
+
 struct McpPipes {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: i64,
+    /// The server speaks a version without a handshake: every request says
+    /// which one, and who asks.
+    stateless: bool,
+    /// Values of saved keys, kept out of answers and errors.
+    secrets: Vec<String>,
 }
 
 impl McpPipes {
@@ -553,10 +699,17 @@ impl McpPipes {
     fn request(
         &mut self,
         method: &str,
-        params: serde_json::Value,
+        mut params: serde_json::Value,
     ) -> Result<serde_json::Value, String> {
         let id = self.next_id;
         self.next_id += 1;
+        if self.stateless {
+            params["_meta"] = serde_json::json!({
+                "io.modelcontextprotocol/protocolVersion": STATELESS_VERSION,
+                "io.modelcontextprotocol/clientCapabilities": {},
+                "io.modelcontextprotocol/clientInfo": client_info(),
+            });
+        }
         self.send(&serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -567,31 +720,75 @@ impl McpPipes {
             let msg = self.recv()?;
             // Skip notifications / other ids; match our response id.
             if msg.get("id").and_then(|v| v.as_i64()) == Some(id) {
-                if let Some(error) = msg.get("error") {
-                    return Err(format!("MCP error: {error}"));
+                let part = |name: &str| {
+                    let part = msg.get(name).cloned();
+                    part.map(|part| crate::keys::hide_json(part, &self.secrets))
+                };
+                if let Some(error) = part("error") {
+                    return Err(format!("{REFUSED} {error}"));
                 }
-                return msg
-                    .get("result")
-                    .cloned()
-                    .ok_or_else(|| "MCP response has no result.".to_string());
+                let mut result = part("result").ok_or("MCP response has no result.")?;
+                // Whether a tool failed must not depend on the words in a key.
+                let failed = msg["result"].get("isError").cloned();
+                if let (Some(failed), Some(fields)) = (failed, result.as_object_mut()) {
+                    fields.insert("isError".into(), failed);
+                }
+                return Ok(result);
             }
         }
     }
 
+    /// Older versions begin with a handshake, 2026-07-28 has none. The
+    /// handshake comes first: some older servers stop when anything else
+    /// does, and a newer one has to refuse it with an error.
     fn initialize(&mut self) -> Result<(), String> {
-        let _ = self.request(
+        let greeted = self.request(
             "initialize",
             serde_json::json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "orchevia", "version": env!("CARGO_PKG_VERSION")},
+                "clientInfo": client_info(),
             }),
-        )?;
-        self.send(&serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-        }))?;
-        Ok(())
+        );
+        match greeted {
+            Ok(_) => self.send(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/initialized",
+            })),
+            Err(refused) if refused.starts_with(REFUSED) => self.discover(refused),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `refused` is what the server said to the handshake. It is the answer
+    /// too when the server does not know this question either.
+    fn discover(&mut self, refused: String) -> Result<(), String> {
+        self.stateless = true;
+        let found = match self.request("server/discover", serde_json::json!({})) {
+            Ok(found) => found,
+            Err(e) if e.starts_with(REFUSED) => {
+                return Err(match e.contains("-32022") {
+                    true => format!(
+                        "The server speaks a version of MCP that Orchevia does not know. {e}"
+                    ),
+                    false => refused,
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        let versions: Vec<&str> = found["supportedVersions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        if versions.contains(&STATELESS_VERSION) {
+            return Ok(());
+        }
+        Err(format!(
+            "The server speaks a version of MCP that Orchevia does not know: {}.",
+            versions.join(", ")
+        ))
     }
 
     fn list_tools(&mut self) -> Result<Vec<McpToolInfo>, String> {
@@ -645,6 +842,11 @@ impl McpPipes {
             "tools/call",
             serde_json::json!({"name": tool, "arguments": arguments}),
         )?;
+        // A newer server can ask back before it does something. Orchevia
+        // says with every request that it cannot answer.
+        if result["resultType"] == "input_required" {
+            return Err("The app asks for more before it does this, and a step cannot answer. Give the step what it needs, or use another tool.".into());
+        }
         let is_error = result
             .get("isError")
             .and_then(|v| v.as_bool())
@@ -949,10 +1151,10 @@ fn check_exchange(
         group,
         pipes,
         stderr_log,
-    } = spawn_server(config).map_err(|e| ("start", e, String::new()))?;
+    } = spawn_server(config, timeout, cancel).map_err(|e| ("start", e, String::new()))?;
     let phase = Arc::new(Mutex::new("initialize"));
     let reached = Arc::clone(&phase);
-    let result = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
+    let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
         pipes.initialize()?;
         if let Ok(mut current) = reached.lock() {
             *current = "list";
@@ -1037,6 +1239,7 @@ done
                 command: script.to_string_lossy().into_owned(),
                 args: vec![],
                 enabled: true,
+                keys: Default::default(),
             },
         )
     }
@@ -1060,6 +1263,7 @@ done
             command: script.to_string_lossy().into_owned(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         }
     }
 
@@ -1143,6 +1347,81 @@ done"#,
         .expect("fallback");
         assert_eq!(fallback.tool, "jira_get_issue");
         assert_eq!(fallback.text, "called");
+    }
+
+    /// A server of 2026-07-28 or later: no handshake, and every request has to
+    /// name the version.
+    fn stateless_config(dir: &tempfile::TempDir, versions: &str) -> McpServerConfig {
+        script_config(
+            dir,
+            "stateless",
+            &r#"while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$0.log"
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$n" ;;
+    *'"io.modelcontextprotocol/protocolVersion":"2026-07-28"'*)
+      case "$line" in
+        *'"method":"server/discover"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","supportedVersions":[VERSIONS],"capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"private"}}\n' "$n" ;;
+        *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","tools":[{"name":"look_up","inputSchema":{"type":"object"}},{"name":"ask_back","inputSchema":{"type":"object"}}]}}\n' "$n" ;;
+        *'"name":"ask_back"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"input_required","inputRequests":{}}}\n' "$n" ;;
+        *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","content":[{"type":"text","text":"found"}]}}\n' "$n" ;;
+      esac ;;
+    *) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"No version"}}\n' "$n" ;;
+  esac
+done"#
+                .replace("VERSIONS", versions),
+        )
+    }
+
+    #[test]
+    fn a_server_without_a_handshake_works_too() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = stateless_config(&dir, r#""2026-07-28""#);
+        let wait = Duration::from_secs(10);
+        let report = check_server(&config, &["look_up".into()], wait, &cancel_flag());
+        assert_eq!(report.status, "passed", "{report:#?}");
+        let none = serde_json::json!({});
+        let found = call_tool(&config, "look_up", &none, wait, &cancel_flag()).expect("call");
+        assert_eq!((found.is_error, found.text.as_str()), (false, "found"));
+        // The handshake comes first, as some older servers stop without it.
+        let log = std::fs::read_to_string(format!("{}.log", config.command)).expect("log");
+        let methods: Vec<String> = log
+            .lines()
+            .take(3)
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("json"))
+            .map(|request| request["method"].as_str().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(methods, ["initialize", "server/discover", "tools/list"]);
+        // A tool that asks back did not do anything: that is not an empty answer.
+        let asks = call_tool(&config, "ask_back", &none, wait, &cancel_flag());
+        assert!(asks.expect_err("asks").contains("asks for more"));
+    }
+
+    #[test]
+    fn a_server_of_an_unknown_version_says_which_it_speaks() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = stateless_config(&dir, r#""2031-01-01""#);
+        let wait = Duration::from_secs(10);
+        let error = list_tools(&config, wait, &cancel_flag()).expect_err("unknown");
+        assert!(
+            error.contains("that Orchevia does not know: 2031-01-01."),
+            "{error}"
+        );
+        // An older server that refuses for its own reason is quoted with it.
+        let refuses = script_config(
+            &dir,
+            "refuses",
+            r#"while IFS= read -r line; do
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Sign in first"}}\n' "$n" ;;
+    *) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$n" ;;
+  esac
+done"#,
+        );
+        let error = list_tools(&refuses, wait, &cancel_flag()).expect_err("refused");
+        assert!(error.contains("Sign in first"), "{error}");
     }
 
     #[test]
@@ -1355,6 +1634,7 @@ done"#,
             command: "no-such-mcp-server-v020".into(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         let report = check_server(&missing, &[], Duration::from_secs(1), &cancel_flag());
         assert_eq!(report.items[0].status, "failed");
@@ -1398,6 +1678,7 @@ done"#,
             command: "".into(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         assert!(!bad.validate().is_empty());
     }
@@ -1458,6 +1739,7 @@ done"#,
                 command: script.to_string_lossy().into_owned(),
                 args: vec![],
                 enabled: true,
+                keys: Default::default(),
             },
         )
     }
@@ -1500,6 +1782,7 @@ done
                 command: script.to_string_lossy().into_owned(),
                 args: vec![],
                 enabled: true,
+                keys: Default::default(),
             },
         )
     }
@@ -1539,6 +1822,7 @@ done
             command: "orchevia-definitely-missing-mcp-xyz".into(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         assert!(!server_command_available(&config));
         assert!(list_tools(&config, Duration::from_secs(5), &cancel_flag()).is_err());
@@ -1577,6 +1861,7 @@ done
             command: script.to_string_lossy().into_owned(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         let started = std::time::Instant::now();
         let err = list_tools(&config, Duration::from_millis(500), &cancel_flag()).unwrap_err();

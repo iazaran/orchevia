@@ -12,9 +12,9 @@ tried on real computers yet. Please
    this file has no Windows preview: take the newest one that has it. The app itself
    tells you about an update only when it has this file.
 2. Open the file. It installs Orchevia for you only and needs no administrator.
-3. The installer is not signed with a certificate, so Windows may show
-   **Windows protected your PC**. Check the download first, as below. If you trust it,
-   choose **More info**, then **Run anyway**.
+3. Windows may show **Windows protected your PC**, because the installer is not signed with
+   a certificate. The release notes tell you when a release is signed. Check the download
+   first, as below. If you trust it, choose **More info**, then **Run anyway**.
 4. Install [Git for Windows](https://gitforwindows.org). Git steps need it, and
    so do steps that call `bash`, `sh` or tools such as `grep`. Many templates have one.
 
@@ -30,11 +30,18 @@ Get-Content .\Orchevia-windows-x86_64-setup.exe.sha256
 Orchevia shows its window with Microsoft Edge WebView2. Windows 11 has it. If it is
 missing, the installer downloads it from Microsoft.
 
-**Update:** Orchevia tells you about a new version, but does not install it by itself on
-Windows. Quit Orchevia, then open the new installer.
+**Update:** Orchevia tells you about a new version. From 1.2.0 it can install it too: choose
+**Install and restart** under **Settings → General → Updates**. Orchevia downloads the
+installer, checks its signature, closes, and opens again when the installer is done. The
+button is there when the release has a signed update for Windows. Otherwise, and in older
+versions, quit Orchevia and open the new installer. Your workflows and runs stay in both
+cases. A run that works must finish first. A run that waits for you still waits afterwards.
 
 **Remove:** use **Settings → Apps → Installed apps** in Windows. Your workflows and runs
-stay in `%APPDATA%\dev.orchevia.app`. Delete that folder too if you do not want them.
+stay in `%APPDATA%\dev.orchevia.app`, unless you choose **Delete the application data** in
+the window that removes the app.
+
+When something goes wrong, read [Install and recover](./install-and-recover.md).
 
 ## What you can use
 
@@ -59,7 +66,7 @@ that nobody has tried on a real computer yet.
 - **PowerShell scripts.** Windows does not run `.ps1` files until you allow it, and the
   step then says that running scripts is disabled. Microsoft explains
   [how to allow it](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies).
-- **Paths.** You can type `C:\work\notes` or `C:/work/notes`. A file or folder input
+- **Paths.** You can type `C:\work\notes` or `C:/work/notes`. An input for a file, for several files or for a folder
   reaches a workflow as `C:/work/notes`, because a shell reads `\` in another way. A
   workflow that names a folder of another system, such as `/home/me/project`, cannot run
   until you choose a folder of this computer. A path without its drive, such as
@@ -129,6 +136,8 @@ removes the app. Nobody has checked these by hand yet:
 - a real AI tool, its sign-in and its permissions
 - real connected apps, a connected phone, and alerts to other services
 - how notifications, the tray icon and start at sign-in look and behave
+- **Install and restart** from one published version to the next: 1.2.0 is the first version
+  that has it. The Windows workflow only runs the installer the way the app starts it
 - sleep, a laptop on battery, several screens and a screen reader
 - computers with an antivirus program that blocks new programs
 

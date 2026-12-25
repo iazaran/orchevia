@@ -1,3 +1,4 @@
+import { shown } from '../lib/language';
 import { shortcutRows } from '../lib/shortcuts';
 import { Modal } from './Modal';
 
@@ -26,7 +27,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }): React.JSX
                     {row.keys.map((key, index) => (
                       <span key={key}>
                         {index > 0 && <span className="shortcut-plus">+</span>}
-                        <kbd>{key}</kbd>
+                        <kbd>{shown(key)}</kbd>
                       </span>
                     ))}
                   </dd>

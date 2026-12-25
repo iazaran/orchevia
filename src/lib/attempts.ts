@@ -1,9 +1,13 @@
 import { renderPromptStrict, type AdapterKind, type AgentProfile } from './agents';
+import { checksOn, isTested } from './checks';
+import { actsByItself } from './exact-steps';
 import { listItems, type WorkflowLookup } from './nested';
+import { secondOf } from './no-answer';
 import { allowedRounds } from './questions';
 import { estimateRangeUsd } from './run-controls';
+import { opinionAttempts, opinionOn } from './second-opinion';
 import type { UsageSummary } from './usage';
-import type { NodeConfig, Workflow } from './workflow';
+import type { NodeConfig, Workflow, WorkflowNode } from './workflow';
 
 /** Reported costs needed before a range says anything. */
 export const MIN_COST_SAMPLES = 3;
@@ -11,14 +15,40 @@ export const MIN_COST_SAMPLES = 3;
 const visitsOf = (config: NodeConfig): number =>
   Math.min(Math.max(config.maxVisits ?? 1, 1), 100);
 
-/** The most AI attempts one step can make: each visit may retry, and each
+/** The most attempts of the AI of one step: each visit may retry, and each
  * round of questions is one more attempt. */
-export function stepAttempts(config: NodeConfig): number {
+export function stepAttempts(config: NodeConfig, writesAgain = false): number {
   const visits = visitsOf(config);
-  const tries = Math.max(config.retry?.maxAttempts ?? 1, 1);
+  const tries = Math.max(config.retry?.maxAttempts ?? 1, 1) + (writesAgain ? 1 : 0);
   const rounds =
     config.askQuestions === true ? allowedRounds(config.maxQuestionRounds) : 0;
   return visits * tries * (1 + rounds);
+}
+
+/** An answer that breaks a check of the person is written once more, unless the
+ * step sends or changes something by itself. */
+const writesAgain = (node: WorkflowNode): boolean =>
+  checksOn(node).some(isTested) && !actsByItself(node);
+
+/** The most attempts of one step for each AI: its own, the second choice of that
+ * one, and those that check its answer. `either` are the ones that the first AI
+ * makes when this one does not. */
+export function attemptsOf(
+  node: WorkflowNode,
+  second?: AgentProfile,
+): { id: string | null; most: number; either?: number }[] {
+  const { config } = node;
+  const visits = visitsOf(config);
+  const opinions = opinionAttempts(node, actsByItself(node));
+  const own = stepAttempts(config, writesAgain(node));
+  const replies = visits * opinions.writer;
+  return [
+    { id: config.agentProfileId ?? null, most: own + replies },
+    ...(second === undefined
+      ? []
+      : [{ id: second.id, most: own + replies, either: replies }]),
+    ...(opinionOn(node)?.by ?? []).map((id) => ({ id, most: visits * opinions.each })),
+  ];
 }
 
 /** AI steps of one workflow that share a model, so earlier costs of one say
@@ -36,6 +66,11 @@ export interface AttemptCount {
   below: boolean;
   /** A list whose items only the run knows: it counts as one item here. */
   openList: boolean;
+  /** An AI has a second choice, whose attempts are counted too. */
+  seconds?: true;
+  /** What all of them make together. The first AI or its second choice answers
+   * the other AIs, so this is less than the sum of the groups then. */
+  most: number;
 }
 
 /** The items a step goes through, or null when only the run knows. */
@@ -60,7 +95,7 @@ export function countAttempts(
   inputs: Readonly<Record<string, string>> = {},
 ): AttemptCount {
   const groups = new Map<string, AttemptGroup>();
-  const count: AttemptCount = { groups: [], below: false, openList: false };
+  const count: AttemptCount = { groups: [], below: false, openList: false, most: 0 };
   const add = (
     current: Workflow,
     /** A value that only the run knows is null. */
@@ -71,20 +106,34 @@ export function countAttempts(
     const vars: Record<string, string> = { 'workflow.name': current.name };
     for (const [name, value] of given)
       if (value !== null && value.trim() !== '') vars[`input.${name}`] = value;
-    for (const { type, config } of current.nodes) {
+    for (const node of current.nodes) {
+      const { type, config } = node;
       if (type === 'agent') {
-        const profile = profiles.find((p) => p.id === config.agentProfileId);
-        const name = profile?.model?.trim() ?? '';
-        const known =
-          profile !== undefined && profile.adapter !== 'custom' && name !== '';
-        const key = JSON.stringify([current.id, known ? [profile.adapter, name] : null]);
-        const group = groups.get(key) ?? {
-          workflowId: current.id,
-          attempts: 0,
-          ...(known ? { model: { adapter: profile.adapter, name } } : {}),
-        };
-        group.attempts += times * stepAttempts(config);
-        groups.set(key, group);
+        const first = profiles.find((p) => p.id === config.agentProfileId);
+        // A conversation is known to the first one only.
+        const second =
+          first === undefined || config.sessionGroup !== undefined
+            ? undefined
+            : secondOf(first, profiles);
+        if (second !== undefined) count.seconds = true;
+        for (const { id, most, either = 0 } of attemptsOf(node, second)) {
+          count.most += times * (most - either);
+          const profile = profiles.find((p) => p.id === id);
+          const name = profile?.model?.trim() ?? '';
+          const known =
+            profile !== undefined && profile.adapter !== 'custom' && name !== '';
+          const key = JSON.stringify([
+            current.id,
+            known ? [profile.adapter, name] : null,
+          ]);
+          const group = groups.get(key) ?? {
+            workflowId: current.id,
+            attempts: 0,
+            ...(known ? { model: { adapter: profile.adapter, name } } : {}),
+          };
+          group.attempts += times * most;
+          groups.set(key, group);
+        }
       }
       if (type !== 'workflow') continue;
       const id = (config.workflowId ?? '').trim();
@@ -101,11 +150,10 @@ export function countAttempts(
         values.set(name, 'error' in value ? null : value.rendered);
       }
       const before = groups.size;
-      const attempts = [...groups.values()].reduce((sum, g) => sum + g.attempts, 0);
+      const attempts = count.most;
       add(target, values, times * visitsOf(config) * (items ?? 1), [...above, id]);
-      const added = [...groups.values()].reduce((sum, g) => sum + g.attempts, 0);
       // A workflow without AI steps changes nothing about the number.
-      if (groups.size === before && added === attempts) continue;
+      if (groups.size === before && count.most === attempts) continue;
       count.below = true;
       if (items === null) count.openList = true;
     }

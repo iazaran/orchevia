@@ -28,7 +28,7 @@ it('loads disabled knowledge and makes re-enabling it explicit', async () => {
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.selectOptions(screen.getByLabelText('Saved repositories'), '/project');
+  await user.selectOptions(screen.getByLabelText('Saved projects'), '/project');
   expect(await screen.findByLabelText('Test command')).toHaveValue('make test');
   // Loading a disabled value is not a change; enabling it is explicit.
   await waitFor(() =>
@@ -66,9 +66,9 @@ it('opens a saved repository playbook and keeps suggested values out of its edit
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.selectOptions(screen.getByLabelText('Saved repositories'), '/project');
-  await screen.findByText(/No saved project knowledge/);
-  expect(screen.getByLabelText('Playbook repository')).toHaveValue('/project');
+  await user.selectOptions(screen.getByLabelText('Saved projects'), '/project');
+  await screen.findByText(/knows nothing about this project yet/);
+  expect(screen.getByLabelText('Folder of the project')).toHaveValue('/project');
   expect(screen.getByLabelText('Test command')).toHaveValue('');
 });
 
@@ -83,9 +83,9 @@ it('edits a project command with evidence and a reusable template reference', as
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText('Playbook repository'), '/project');
+  await user.type(screen.getByLabelText('Folder of the project'), '/project');
   await user.type(screen.getByLabelText('Test command'), 'make test');
-  await user.type(screen.getByLabelText('Evidence note'), 'Team instructions');
+  await user.type(screen.getByLabelText('Where you know this from'), 'Team instructions');
   await user.click(screen.getByRole('button', { name: 'Save playbook' }));
   await waitFor(() => expect(screen.getByText(/Saved Test command/)).toBeInTheDocument());
   expect((await backend.getProjectMemoryContext('/project')).text).toContain(
@@ -107,10 +107,7 @@ it('edits a project command with evidence and a reusable template reference', as
     name: 'Reusable pattern',
   });
   act(() => useAppStore.setState({ userTemplates: [saved] }));
-  await user.selectOptions(
-    screen.getByLabelText('Reusable workflow template'),
-    'pattern',
-  );
+  await user.selectOptions(screen.getByLabelText('Template to start from'), 'pattern');
   await user.click(screen.getByRole('button', { name: 'Save playbook' }));
   await waitFor(async () =>
     expect((await backend.getProjectMemoryContext('/project')).text).toContain('pattern'),
@@ -131,9 +128,9 @@ it('lists matching reviewer roles first for each repository', async () => {
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.selectOptions(screen.getByLabelText('Saved repositories'), '/project');
-  const quickSelect = await screen.findByLabelText('Preferred quick reviewer');
-  const thoroughSelect = screen.getByLabelText('Preferred thorough reviewer');
+  await user.selectOptions(screen.getByLabelText('Saved projects'), '/project');
+  const quickSelect = await screen.findByLabelText('Preferred AI: Quick reviewer');
+  const thoroughSelect = screen.getByLabelText('Preferred AI: Thorough reviewer');
   expect(within(quickSelect).getAllByRole('option')[1]).toHaveValue(quick.name);
   expect(within(thoroughSelect).getAllByRole('option')[1]).toHaveValue(thorough.name);
 });
@@ -165,14 +162,14 @@ it('sets an explicit global reviewer default and rejects a suggestion', async ()
   render(<MemoryView />);
   const user = userEvent.setup();
   await user.selectOptions(
-    screen.getByLabelText('Default thorough reviewer'),
+    screen.getByLabelText('Used first for: Thorough reviewer'),
     profile.id,
   );
   await waitFor(async () =>
     expect((await backend.roleMapDefault()).deepReview).toBe(profile.id),
   );
-  await user.selectOptions(screen.getByLabelText('AI helper role'), 'writer');
-  await user.selectOptions(screen.getByLabelText('Default writer'), profile.id);
+  await user.selectOptions(screen.getByLabelText('Kind of work'), 'writer');
+  await user.selectOptions(screen.getByLabelText('Used first for: Writer'), profile.id);
   await waitFor(async () =>
     expect((await backend.roleMapDefault()).writer).toBe(profile.id),
   );
@@ -211,14 +208,14 @@ it('accepts, edits, disables and deletes inspectable preferences', async () => {
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Accept' }));
-  await user.click(screen.getByText(/^Saved preferences/));
+  await user.click(screen.getByText(/^What it learned/));
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument(),
   );
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   await user.clear(screen.getByLabelText('Value'));
   await user.type(screen.getByLabelText('Value'), 'make check');
-  await user.click(screen.getByRole('button', { name: 'Save preference' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(async () =>
     expect((await backend.listPreferences())[0]?.value).toBe('make check'),
   );
@@ -254,10 +251,10 @@ it('ignores a playbook load that completes after the repository changes', async 
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText('Playbook repository'), '/a');
-  await user.click(screen.getByRole('button', { name: 'Load playbook' }));
-  await user.clear(screen.getByLabelText('Playbook repository'));
-  await user.type(screen.getByLabelText('Playbook repository'), '/b');
+  await user.type(screen.getByLabelText('Folder of the project'), '/a');
+  await user.click(screen.getByRole('button', { name: 'Open' }));
+  await user.clear(screen.getByLabelText('Folder of the project'));
+  await user.type(screen.getByLabelText('Folder of the project'), '/b');
   await act(async () => {
     release();
     await Promise.resolve();
@@ -289,9 +286,9 @@ it('fills empty fields from detected commands and saves them with their source',
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText('Playbook repository'), '/project');
+  await user.type(screen.getByLabelText('Folder of the project'), '/project');
   await user.type(screen.getByLabelText('Lint command'), 'make lint');
-  await user.click(screen.getByRole('button', { name: '✦ Detect commands' }));
+  await user.click(screen.getByRole('button', { name: '✦ Look for the commands' }));
   await screen.findByText(/Found 2 suggestions in package.json/);
   // Empty fields are filled; a typed value stays, with the suggestion offered.
   expect(screen.getByLabelText('Test command')).toHaveValue('pnpm test');
@@ -328,7 +325,7 @@ it('clears a saved command when its field is emptied', async () => {
     </>,
   );
   const user = userEvent.setup();
-  await user.selectOptions(screen.getByLabelText('Saved repositories'), '/project');
+  await user.selectOptions(screen.getByLabelText('Saved projects'), '/project');
   await waitFor(() => expect(screen.getByLabelText('Build command')).toHaveValue('make'));
   await user.clear(screen.getByLabelText('Build command'));
   await user.click(screen.getByRole('button', { name: 'Save playbook' }));
@@ -370,8 +367,8 @@ it('loads the saved playbook before detecting, so detection never overwrites it'
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText('Playbook repository'), '/project');
-  await user.click(screen.getByRole('button', { name: '✦ Detect commands' }));
+  await user.type(screen.getByLabelText('Folder of the project'), '/project');
+  await user.click(screen.getByRole('button', { name: '✦ Look for the commands' }));
   await screen.findByText(/Found 2 suggestions/);
   expect(screen.getByLabelText('Test command')).toHaveValue('pnpm test:ci');
   expect(screen.getByLabelText('Build command')).toHaveValue('pnpm run build');
@@ -394,7 +391,7 @@ it('keeps a disabled value disabled when another field is saved', async () => {
   });
   render(<MemoryView />);
   const user = userEvent.setup();
-  await user.selectOptions(screen.getByLabelText('Saved repositories'), '/project');
+  await user.selectOptions(screen.getByLabelText('Saved projects'), '/project');
   await screen.findByRole('button', { name: 'Enable again' });
   await user.type(screen.getByLabelText('Lint command'), 'make lint');
   await user.click(screen.getByRole('button', { name: 'Save playbook' }));
@@ -424,25 +421,25 @@ it('asks before switching repositories drops unsaved playbook edits', async () =
     </>,
   );
   const user = userEvent.setup();
-  await user.selectOptions(screen.getByLabelText('Saved repositories'), '/project');
+  await user.selectOptions(screen.getByLabelText('Saved projects'), '/project');
   const test = await screen.findByLabelText('Test command');
   await waitFor(() => expect(test).toHaveValue('make test'));
   await user.clear(test);
   await user.type(test, 'make check');
   // Typing in the path would drop the edit: keep it.
-  await user.type(screen.getByLabelText('Playbook repository'), 'x');
+  await user.type(screen.getByLabelText('Folder of the project'), 'x');
   await user.click(await screen.findByRole('button', { name: 'Cancel' }));
   expect(screen.getByLabelText('Test command')).toHaveValue('make check');
-  expect(screen.getByLabelText('Playbook repository')).toHaveValue('/project');
-  // Load playbook replaces the fields too: it asks first.
-  await user.click(screen.getByRole('button', { name: 'Load playbook' }));
+  expect(screen.getByLabelText('Folder of the project')).toHaveValue('/project');
+  // Open replaces the fields too: it asks first.
+  await user.click(screen.getByRole('button', { name: 'Open' }));
   await user.click(await screen.findByRole('button', { name: 'Cancel' }));
   expect(screen.getByLabelText('Test command')).toHaveValue('make check');
   // Discarding switches and clears the form.
-  await user.type(screen.getByLabelText('Playbook repository'), 'x');
-  await user.click(await screen.findByRole('button', { name: 'Discard and switch' }));
+  await user.type(screen.getByLabelText('Folder of the project'), 'x');
+  await user.click(await screen.findByRole('button', { name: 'Leave' }));
   await waitFor(() =>
-    expect(screen.getByLabelText('Playbook repository')).toHaveValue('/projectx'),
+    expect(screen.getByLabelText('Folder of the project')).toHaveValue('/projectx'),
   );
   expect(screen.getByLabelText('Test command')).toHaveValue('');
 });

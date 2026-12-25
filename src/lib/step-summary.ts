@@ -3,8 +3,20 @@
 // summaries printed by the runner, tool inputs and results the CLI reported
 // (`agentDigest`), finding blocks and stored decisions. Text the agent wrote
 // about itself is returned separately so the page can label it.
-import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
+import { exactIn } from './exact';
+import { fileText } from './file-step';
+import { standingOf } from './standing';
+import { dataChangeText, waitText, webStepText } from './plain-steps';
+import { missingIn } from './unfinished';
+import {
+  inputInWords,
+  programName,
+  type StoredNodeResult,
+  type WorkflowNode,
+} from './workflow';
+import { opinionLine, partLabel } from './opinion-words';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
+import { opinionPart, opinionsIn } from './second-opinion';
 
 export interface DigestFile {
   path: string;
@@ -317,10 +329,13 @@ function plural(n: number, word: string): string {
   return `${String(n)} ${word}${n === 1 ? '' : 's'}`;
 }
 
+/** The text with the answers of the start in it. What was left empty, and what
+ * came from another step, is a gap: its code says nothing to a person. */
 function inputsRendered(text: string, inputs: Record<string, string>): string {
-  return text.replace(/\{\{\s*input\.([\w-]+)\s*\}\}/g, (whole, name: string) => {
-    const value = Object.hasOwn(inputs, name) ? inputs[name] : undefined;
-    return value === undefined || value.trim() === '' ? whole : shorten(value, 60);
+  return text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, name: string) => {
+    const input = /^input\.([\w-]+)$/.exec(name)?.[1] ?? '';
+    const value = Object.hasOwn(inputs, input) ? (inputs[input] ?? '') : '';
+    return value.trim() === '' ? '…' : shorten(inputInWords(value), 60);
   });
 }
 
@@ -331,6 +346,7 @@ export function stepPurpose(
 ): string {
   if (node === undefined) return '';
   const config = node.config;
+  if (missingIn(node) !== undefined) return 'Not finished yet';
   switch (node.type) {
     case 'agent': {
       const first =
@@ -408,6 +424,19 @@ export function stepPurpose(
       return config.forEach === undefined
         ? 'Runs another workflow'
         : 'Runs another workflow for each item of a list';
+    case 'http':
+      return webStepText(config);
+    case 'data':
+      return dataChangeText(config.data);
+    case 'file':
+      return fileText(config.file);
+    case 'wait':
+      return `Waits ${waitText(config.waitSecs ?? 0)}`.trim();
+    case 'message':
+      return (
+        shorten(inputsRendered(config.message ?? '', inputs), 160) ||
+        (config.draft === undefined ? 'Sends a message' : 'Writes a reply draft')
+      );
     case 'approval':
       return shorten(config.message ?? '', 160) || 'Waits for your approval';
     case 'condition':
@@ -496,7 +525,13 @@ function executionLabels(
   metadata: Record<string, unknown>,
 ): string[] {
   const labels: string[] = [];
-  if (row.status === 'checked') labels.push('Feedback check');
+  const part = opinionPart(row);
+  if (row.status === 'checked')
+    labels.push(
+      part === null
+        ? 'Feedback check'
+        : partLabel(part.part, part.name ?? '', part.round).label,
+    );
   const correction = metadata.correction;
   if (isRecord(correction)) {
     const ids = Array.isArray(correction.feedbackIds)
@@ -528,19 +563,29 @@ function executionLabels(
     const before = results.slice(0, index < 0 ? results.length : index);
     let since = 0;
     let round: number | null = null;
+    let looksAgain = false;
     for (const [at, r] of before.entries()) {
       const plan = r.nodeId === '__feedback' ? metadataOf(r).feedbackRound : undefined;
       if (!isRecord(plan)) continue;
-      const affected = Array.isArray(plan.affected) ? plan.affected : [];
-      if (!affected.includes(row.nodeId)) continue;
+      const news = plan.reason === 'newVersion';
+      // The steps that read the new version are its roots. A root of feedback
+      // is the correction, which says so itself.
+      const again = [plan.affected, news ? plan.roots : []];
+      if (!again.some((ids) => Array.isArray(ids) && ids.includes(row.nodeId))) continue;
       since = at + 1;
       round = typeof plan.round === 'number' ? plan.round : null;
+      looksAgain = news;
     }
     const finished = (r: StoredNodeResult): boolean =>
       r.nodeId === row.nodeId &&
       ['succeeded', 'failed', 'approved', 'rejected'].includes(r.status);
     const rerun = round !== null && before.slice(0, since).some(finished);
-    if (rerun) labels.push(`Rerun after feedback (round ${String(round)})`);
+    if (rerun)
+      labels.push(
+        looksAgain
+          ? 'Again, with the new version'
+          : `Rerun after feedback (round ${String(round)})`,
+      );
     const earlier = before.slice(since).filter(finished).length;
     if (earlier > 0) labels.push(`Visit ${String(earlier + 1)}`);
   }
@@ -635,14 +680,27 @@ export function summarizeStep(
       facts.push({ kind: 'outcome', text: `Took the ${branch} branch`, tone: 'neutral' });
   }
   // A question round (v0.5.3): what the step asked, then what came back.
+  const opinions = opinionsIn(row);
+  // The result shows them in full below.
+  if (opinions !== null && row.status === 'asking') {
+    const { text, tone } = opinionLine(opinions);
+    facts.push({ kind: 'outcome', text, tone });
+  }
+  const part = opinionPart(row);
   const asked = row.status === 'asking' ? roundOf(row) : null;
-  if (asked !== null)
+  if (asked !== null && opinions === null)
     facts.push({
       kind: 'outcome',
       text: `Asked you ${plural(asked.items.length, 'question')} before starting (round ${String(asked.round)})`,
       tone: 'warn',
     });
-  if (row.status === 'answered') {
+  const about = (options.results ?? []).find(
+    ({ id }) => id === metadata.questionsResultId,
+  );
+  const decided = about !== undefined && opinionPart(about) !== null;
+  if (row.status === 'answered' && decided)
+    facts.push({ kind: 'outcome', text: 'You decided what counts', tone: 'ok' });
+  else if (row.status === 'answered') {
     const answers = answersOf(row) ?? [];
     const given = answers.filter((a) => !isSkippedAnswer(a)).length;
     facts.push({
@@ -655,11 +713,30 @@ export function summarizeStep(
     });
   }
   if (row.status === 'approved' || row.status === 'rejected') {
+    const standing = standingOf(row);
     facts.push({
       kind: 'outcome',
-      text: row.status === 'approved' ? 'Approved' : 'Rejected',
+      text:
+        standing !== null
+          ? 'Went on by itself, as you agreed'
+          : metadata.sent === true
+            ? 'Nobody had to answer: an earlier try did this already'
+            : row.status === 'approved'
+              ? 'Approved'
+              : 'Rejected',
       tone: row.status === 'approved' ? 'ok' : 'bad',
     });
+    for (const { words, note } of (exactIn(row)?.actions ?? [])
+      .flatMap((action) => action.checks ?? [])
+      .flatMap((check) => check.allowed ?? []))
+      facts.push({
+        kind: 'outcome',
+        text:
+          words === ''
+            ? `Allowed without a check of every fact: ${note}`
+            : `Allowed “${words}” without a source: ${note}`,
+        tone: 'warn',
+      });
   }
   const check = metadata.feedbackCheck;
   if (isRecord(check)) {
@@ -695,7 +772,7 @@ export function summarizeStep(
   if (metadata.incomplete === true)
     facts.push({
       kind: 'blocker',
-      text: 'The CLI stopped before finishing its work',
+      text: 'The program stopped before it finished its work',
       tone: 'bad',
     });
   const checkedIds =
@@ -704,12 +781,16 @@ export function summarizeStep(
       : [];
   return {
     purpose:
-      row.status === 'checked'
-        ? `Checks feedback ${checkedIds.map((id) => `#${String(id)}`).join(', ')} against this step's work, without changing it`
-        : row.status === 'answered'
-          ? 'Your answers, sent back to the step'
-          : (askedText(row, options.results ?? []) ??
-            stepPurpose(node, options.inputs ?? {})),
+      part !== null && row.status === 'checked'
+        ? partLabel(part.part, part.name ?? '', part.round).purpose
+        : row.status === 'checked'
+          ? `Checks feedback ${checkedIds.map((id) => `#${String(id)}`).join(', ')} against this step's work, without changing it`
+          : row.status === 'answered'
+            ? decided
+              ? 'Your decision about the opinions'
+              : 'Your answers, sent back to the step'
+            : (askedText(row, options.results ?? []) ??
+              stepPurpose(node, options.inputs ?? {})),
     doing: running
       ? (digest?.doing ??
         (node?.type === 'agent'

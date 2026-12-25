@@ -1,0 +1,2329 @@
+{
+  "application-table": [
+    {
+      "name": "An application without a day to start",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFiles": "[\"cv-noor.pdf\"]",
+        "mailFrom": "Noor Haddad <noor@example.test>",
+        "mailSubject": "Application as a baker",
+        "mailText": "Hello, I apply for the job as a baker. My CV is attached. Noor Haddad"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-14\", \"name\": \"Noor Haddad\", \"email\": \"noor@example.test\", \"job\": \"Baker\", \"experience\": \"Baker at Olive Press, 2021 to 2026\", \"training\": \"Baker, 2020\", \"languages\": \"English, French\", \"from\": \"\", \"missing\": \"When she can start\", \"file\": \"cv-noor.pdf\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Applications.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-14\",\n      \"Name\": \"Noor Haddad\",\n      \"Email\": \"noor@example.test\",\n      \"Job\": \"Baker\",\n      \"Experience\": \"Baker at Olive Press, 2021 to 2026\",\n      \"Training\": \"Baker, 2020\",\n      \"Languages\": \"English, French\",\n      \"From\": null,\n      \"Missing\": \"When she can start\",\n      \"File\": \"cv-noor.pdf\"\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Applications.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "1 added.\n\n- Noor Haddad, Baker. Not in the application: When she can start\n\nThe table has only what the people wrote. It is in no order of merit: you read the applications and decide.",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Applications.csv",
+            "text": "[{\"date\": \"2026-12-14\", \"name\": \"Noor Haddad\", \"email\": \"noor@example.test\", \"job\": \"Baker\", \"experience\": \"Baker at Olive Press, 2021 to 2026\", \"training\": \"Baker, 2020\", \"languages\": \"English, French\", \"from\": \"\", \"missing\": \"When she can start\", \"file\": \"cv-noor.pdf\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New applications” to your Inbox",
+            "text": "1 added.\n\n- Noor Haddad, Baker. Not in the application: When she can start\n\nThe table has only what the people wrote. It is in no order of merit: you read the applications and decide."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A letter that says almost nothing",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFiles": "",
+        "mailFrom": "Tom Becker <tom@example.test>",
+        "mailSubject": "Job",
+        "mailText": "Do you still look for somebody for the shop? I am free from January. Tom Becker"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-14\", \"name\": \"Tom Becker\", \"email\": \"tom@example.test\", \"job\": \"Shop\", \"experience\": \"\", \"training\": \"\", \"languages\": \"\", \"from\": \"January\", \"missing\": \"Experience, training, languages\", \"file\": \"\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Applications.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-14\",\n      \"Name\": \"Tom Becker\",\n      \"Email\": \"tom@example.test\",\n      \"Job\": \"Shop\",\n      \"Experience\": null,\n      \"Training\": null,\n      \"Languages\": null,\n      \"From\": \"January\",\n      \"Missing\": \"Experience, training, languages\",\n      \"File\": null\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Applications.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "1 added.\n\n- Tom Becker, Shop. Not in the application: Experience, training, languages\n\nThe table has only what the people wrote. It is in no order of merit: you read the applications and decide.",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Applications.csv",
+            "text": "[{\"date\": \"2026-12-14\", \"name\": \"Tom Becker\", \"email\": \"tom@example.test\", \"job\": \"Shop\", \"experience\": \"\", \"training\": \"\", \"languages\": \"\", \"from\": \"January\", \"missing\": \"Experience, training, languages\", \"file\": \"\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New applications” to your Inbox",
+            "text": "1 added.\n\n- Tom Becker, Shop. Not in the application: Experience, training, languages\n\nThe table has only what the people wrote. It is in no order of merit: you read the applications and decide."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A mail that is no application",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFiles": "",
+        "mailFrom": "Job Fair <info@job-fair.example>",
+        "mailSubject": "Your place at the job fair",
+        "mailText": "Book your stand for March."
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "[]",
+        "actions": []
+      }
+    }
+  ],
+  "arrivals": [
+    {
+      "name": "Two arrive, one leaves, and one day is not clear",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "1",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Guest,Arrival,Departure,Room,Guests,Note\nNoor Haddad,2026-12-15,2026-12-18,4,2,Arrives late\nTom Becker,2026-12-15,2026-12-16,7,,\nLea Moreau,2026-12-12,2026-12-15,2,1,Taxi at 8\nAda Lind,after the fair,2027-01-07,3,2,\nOlive Press,2026-11-01,2026-11-03,1,2,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Arrivals 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Today: 2026-12-14. Days ahead: 1.\n\nArrivals:\n- Noor Haddad, room 4, guests: 2. Note: Arrives late\n- Tom Becker, room 7\n\nDepartures:\n- Lea Moreau, room 2, guests: 1. Note: Taxi at 8\n\nWhat needs a look:\n- Ada Lind, room 3: “arrival” is not clear: “after the fair”.",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Arrivals 2026-12-14.md",
+            "text": "Arrivals:\n- Noor Haddad, room 4, guests: 2. Note: Arrives late\n- Tom Becker, room 7\n\nDepartures:\n- Lea Moreau, room 2, guests: 1. Note: Taxi at 8\n\nWhat needs a look:\n- Ada Lind, room 3: “arrival” is not clear: “after the fair”."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Arrivals and departures” to your Inbox",
+            "text": "Today: 2026-12-14. Days ahead: 1.\n\nArrivals:\n- Noor Haddad, room 4, guests: 2. Note: Arrives late\n- Tom Becker, room 7\n\nDepartures:\n- Lea Moreau, room 2, guests: 1. Note: Taxi at 8\n\nWhat needs a look:\n- Ada Lind, room 3: “arrival” is not clear: “after the fair”."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A quiet day",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "1",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Guest,Arrival,Departure,Room,Guests,Note\nNoor Haddad,2026-12-20,2026-12-23,4,2,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Arrivals 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Today: 2026-12-14. Days ahead: 1.\n\nArrivals:\nNobody.\n\nDepartures:\nNobody.\n\nWhat needs a look:\nNothing.",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Arrivals 2026-12-14.md",
+            "text": "Arrivals:\nNobody.\n\nDepartures:\nNobody.\n\nWhat needs a look:\nNothing."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Arrivals and departures” to your Inbox",
+            "text": "Today: 2026-12-14. Days ahead: 1.\n\nArrivals:\nNobody.\n\nDepartures:\nNobody.\n\nWhat needs a look:\nNothing."
+          }
+        ]
+      }
+    }
+  ],
+  "candidate-answers": [
+    {
+      "name": "An invitation with the day that you name",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Leuven Bread, a bakery. I sign with Jo.",
+        "decision": "We want to meet you",
+        "details": "Tuesday 12 January 2027 at 10:00 in our shop",
+        "files": "",
+        "message": "Hello, I apply for the job as a baker. Noor Haddad"
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Dear Noor Haddad,\n\nThank you for your application. We would like to meet you on 12 January 2027 at 10:00 in our shop.\n\nKind regards,\nJo",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Dear Noor Haddad,\n\nThank you for your application. We would like to meet you on 12 January 2027 at 10:00 in our shop.\n\nKind regards,\nJo",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Show me the draft",
+            "what": "Send “Draft: answer to an application” to your Inbox",
+            "text": "Dear Noor Haddad,\n\nThank you for your application. We would like to meet you on 12 January 2027 at 10:00 in our shop.\n\nKind regards,\nJo"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A no, and a draft that adds a promise",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Leuven Bread, a bakery. I sign with Jo.",
+        "decision": "No, thank you, we cannot offer you this job",
+        "details": "",
+        "files": "",
+        "message": "Hello, I apply for the job as a baker. Noor Haddad"
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Dear Noor Haddad,\n\nThank you for your application. We cannot offer you this job. We will call you on 1 March 2027 about another one.\n\nKind regards,\nJo",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Dear Noor Haddad,\n\nThank you for your application. We cannot offer you this job. We will call you on 1 March 2027 about another one.\n\nKind regards,\nJo\n\n---\n\n1 fact checked, 1 has no source.\n- “1 March 2027”: has no source. No source says this.",
+        "actions": [
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: answer to an application” to your Inbox",
+            "text": "Dear Noor Haddad,\n\nThank you for your application. We cannot offer you this job. We will call you on 1 March 2027 about another one.\n\nKind regards,\nJo\n\n---\n\n1 fact checked, 1 has no source.\n- “1 March 2027”: has no source. No source says this."
+          }
+        ]
+      }
+    }
+  ],
+  "delay-message": [
+    {
+      "name": "A new day is known",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Oak & Pine, a small workshop. I sign with Ben.",
+        "customer": "Ada Lind",
+        "files": "",
+        "order": "order A-204, two oak shelves",
+        "reason": "The wood came late.",
+        "when": "18 December 2026"
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Dear Ada Lind,\n\nYour order A-204 with two oak shelves is late, because the wood came late. It will be with you on 18 December 2026. We are sorry for the wait.\n\nKind regards,\nBen",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Ada Lind\n\nDear Ada Lind,\n\nYour order A-204 with two oak shelves is late, because the wood came late. It will be with you on 18 December 2026. We are sorry for the wait.\n\nKind regards,\nBen",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Show me the draft",
+            "what": "Send “Draft: order A-204, two oak shelves” to your Inbox",
+            "text": "To: Ada Lind\n\nDear Ada Lind,\n\nYour order A-204 with two oak shelves is late, because the wood came late. It will be with you on 18 December 2026. We are sorry for the wait.\n\nKind regards,\nBen"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Nobody knows the new day, and the draft names one",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Oak & Pine, a small workshop. I sign with Ben.",
+        "customer": "Tom Becker",
+        "files": "",
+        "order": "order A-207, a pine table",
+        "reason": "",
+        "when": ""
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Dear Tom Becker,\n\nYour order A-207 is late. We will deliver it on 20 December 2026. We are sorry for the wait.\n\nKind regards,\nBen",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Tom Becker\n\nDear Tom Becker,\n\nYour order A-207 is late. We will deliver it on 20 December 2026. We are sorry for the wait.\n\nKind regards,\nBen\n\n---\n\n1 fact checked, 1 has no source.\n- “We will deliver it on 20 December 2026”: has no source. No source says this.",
+        "actions": [
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: order A-207, a pine table” to your Inbox",
+            "text": "To: Tom Becker\n\nDear Tom Becker,\n\nYour order A-207 is late. We will deliver it on 20 December 2026. We are sorry for the wait.\n\nKind regards,\nBen\n\n---\n\n1 fact checked, 1 has no source.\n- “We will deliver it on 20 December 2026”: has no source. No source says this."
+          }
+        ]
+      }
+    }
+  ],
+  "delivery-notes": [
+    {
+      "name": "Two lines, one twice and one without a quantity",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "filePath": "note-17.pdf"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-11\", \"supplier\": \"Pine Studio\", \"number\": \"LN-17\", \"order\": \"A-204\", \"item\": \"Oak board\", \"quantity\": \"12\", \"unit\": \"pieces\", \"file\": \"note-17.pdf\"}, {\"date\": \"2026-12-11\", \"supplier\": \"Pine Studio\", \"number\": \"LN-17\", \"order\": \"A-204\", \"item\": \"Oak board\", \"quantity\": \"12\", \"unit\": \"pieces\", \"file\": \"note-17.pdf\"}, {\"date\": \"2026-12-11\", \"supplier\": \"Pine Studio\", \"number\": \"LN-17\", \"order\": \"A-204\", \"item\": \"Screws\", \"quantity\": \"\", \"unit\": \"boxes\", \"file\": \"note-17.pdf\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added, 1 was already there, 1 needs a look.\",\n  \"table\": \"Deliveries.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 1,\n  \"toReview\": 1,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-11\",\n      \"Supplier\": \"Pine Studio\",\n      \"Number\": \"LN-17\",\n      \"Order\": \"A-204\",\n      \"Item\": \"Oak board\",\n      \"Quantity\": \"12\",\n      \"Unit\": \"pieces\",\n      \"File\": \"note-17.pdf\"\n    }\n  ],\n  \"review\": [\n    {\n      \"values\": {\n        \"Date\": \"2026-12-11\",\n        \"Supplier\": \"Pine Studio\",\n        \"Number\": \"LN-17\",\n        \"Order\": \"A-204\",\n        \"Item\": \"Screws\",\n        \"Quantity\": null,\n        \"Unit\": \"boxes\",\n        \"File\": \"note-17.pdf\"\n      },\n      \"why\": \"“Quantity” is missing.\"\n    }\n  ]\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 1,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Deliveries.csv",
+              "summary": "1 added, 1 was already there, 1 needs a look.",
+              "toReview": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "1 added, 1 was already there, 1 needs a look.\n\n- Pine Studio LN-17: 12 pieces Oak board",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Deliveries.csv",
+            "text": "[{\"date\": \"2026-12-11\", \"supplier\": \"Pine Studio\", \"number\": \"LN-17\", \"order\": \"A-204\", \"item\": \"Oak board\", \"quantity\": \"12\", \"unit\": \"pieces\", \"file\": \"note-17.pdf\"}, {\"date\": \"2026-12-11\", \"supplier\": \"Pine Studio\", \"number\": \"LN-17\", \"order\": \"A-204\", \"item\": \"Oak board\", \"quantity\": \"12\", \"unit\": \"pieces\", \"file\": \"note-17.pdf\"}, {\"date\": \"2026-12-11\", \"supplier\": \"Pine Studio\", \"number\": \"LN-17\", \"order\": \"A-204\", \"item\": \"Screws\", \"quantity\": \"\", \"unit\": \"boxes\", \"file\": \"note-17.pdf\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Delivery notes” to your Inbox",
+            "text": "1 added, 1 was already there, 1 needs a look.\n\n- Pine Studio LN-17: 12 pieces Oak board"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A paper that is no delivery note",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "filePath": "flyer.pdf"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "[]",
+        "actions": []
+      }
+    }
+  ],
+  "ends-soon": [
+    {
+      "name": "An insurance to cancel, a permit that ends, a row without a day",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "60",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Name,Ends,Cancel by,Who\nShop insurance,2027-03-31,2026-12-31,Ana\nParking permit,2027-01-15,,Ben\nPrinter lease,2028-06-30,2028-03-31,Ana\nWindow cleaning,soon,,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Ends soon 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026 (days left: 17). Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027 (days left: 32). Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Ends soon 2026-12-14.md",
+            "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026 (days left: 17). Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027 (days left: 32). Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “What ends soon” to your Inbox",
+            "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026 (days left: 17). Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027 (days left: 32). Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Nothing ends in the next weeks",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "60",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Name,Ends,Cancel by,Who\nShop insurance,2028-03-31,2027-12-31,Ana\nOld phone contract,2025-01-31,,Ben\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Ends soon 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Decide soon:\nNothing.\n\nEnds soon:\nNothing.\n\nWhat needs a look:\nNothing.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Ends soon 2026-12-14.md",
+            "text": "Decide soon:\nNothing.\n\nEnds soon:\nNothing.\n\nWhat needs a look:\nNothing."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “What ends soon” to your Inbox",
+            "text": "Decide soon:\nNothing.\n\nEnds soon:\nNothing.\n\nWhat needs a look:\nNothing.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md"
+          }
+        ]
+      }
+    }
+  ],
+  "folder-table": [
+    {
+      "name": "A contract with everything in it",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "columns": "date, name, subject, amount",
+        "filePath": "lease.pdf"
+      },
+      "answers": [
+        {
+          "step": "read",
+          "text": "[{\"date\": \"2026-12-01\", \"name\": \"Pine Studio\", \"subject\": \"Lease of a printer\", \"amount\": \"45.00 EUR a month\", \"file\": \"lease.pdf\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "the folder of the run/Table.csv",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "the folder of the run/Table.csv",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Add it to the table",
+            "what": "Add to the folder of the run/Table.csv",
+            "text": "[{\"date\": \"2026-12-01\", \"name\": \"Pine Studio\", \"subject\": \"Lease of a printer\", \"amount\": \"45.00 EUR a month\", \"file\": \"lease.pdf\"}]"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A photo of a form without a date",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "columns": "date, name, subject, amount",
+        "filePath": "form.jpg"
+      },
+      "answers": [
+        {
+          "step": "read",
+          "text": "[{\"date\": \"\", \"name\": \"Tom Becker\", \"subject\": \"Deposit for a key\", \"amount\": \"20 EUR\", \"file\": \"form.jpg\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "the folder of the run/Table.csv",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "the folder of the run/Table.csv",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Add it to the table",
+            "what": "Add to the folder of the run/Table.csv",
+            "text": "[{\"date\": \"\", \"name\": \"Tom Becker\", \"subject\": \"Deposit for a key\", \"amount\": \"20 EUR\", \"file\": \"form.jpg\"}]"
+          }
+        ]
+      }
+    }
+  ],
+  "guest-welcome": [
+    {
+      "name": "A new booking",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFrom": "Booking Desk <desk@stay.example>",
+        "mailSubject": "New booking of Noor Haddad",
+        "mailText": "Noor Haddad, 2 guests, from 15 to 18 December 2026.",
+        "place": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Breakfast is from 7 to 10. Parking is free. I sign with Ana."
+      },
+      "answers": [
+        {
+          "step": "letter",
+          "text": "Dear Noor,\n\nWe look forward to the two of you from 15 to 18 December. Check-in is from 3 pm to 11 pm, and parking is free.\n\nSee you soon,\nAna",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Letters/New booking of Noor Haddad.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "the folder of the run/Letters/New booking of Noor Haddad.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Save the letter",
+            "what": "Save the file the folder of the run/Letters/New booking of Noor Haddad.md",
+            "text": "Dear Noor,\n\nWe look forward to the two of you from 15 to 18 December. Check-in is from 3 pm to 11 pm, and parking is free.\n\nSee you soon,\nAna"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A mail that is no booking",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFrom": "Booking Desk <desk@stay.example>",
+        "mailSubject": "Booking tips for the winter",
+        "mailText": "Five ideas for quiet weeks.",
+        "place": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Breakfast is from 7 to 10. Parking is free. I sign with Ana."
+      },
+      "answers": [
+        {
+          "step": "letter",
+          "text": "NOTHING",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "NOTHING",
+        "actions": []
+      }
+    }
+  ],
+  "interview-questions": [
+    {
+      "name": "An application with a gap in what it says",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "application": "I was a baker at Olive Press from 2021 to 2026. I would like to work in Leuven. Noor Haddad",
+        "job": "We look for a baker for our bakery in Leuven. Work from 4 to 12, five days a week. You bake bread and train one apprentice."
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "For everybody\n1. How do you plan a morning with three kinds of bread?\n   From: “You bake bread”\n2. How would you train an apprentice in the first week?\n   From: “train one apprentice”\n\nAbout this application\n1. Which breads did you bake at Olive Press?\n   From: “I was a baker at Olive Press from 2021 to 2026”\n2. When could you start? The application does not say it.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "For everybody\n1. How do you plan a morning with three kinds of bread?\n   From: “You bake bread”\n2. How would you train an apprentice in the first week?\n   From: “train one apprentice”\n\nAbout this application\n1. Which breads did you bake at Olive Press?\n   From: “I was a baker at Olive Press from 2021 to 2026”\n2. When could you start? The application does not say it.\n\nThe same first questions for everybody make it fair. You lead the talk and decide.",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Show me the questions",
+            "what": "Send “Questions for the interview” to your Inbox",
+            "text": "For everybody\n1. How do you plan a morning with three kinds of bread?\n   From: “You bake bread”\n2. How would you train an apprentice in the first week?\n   From: “train one apprentice”\n\nAbout this application\n1. Which breads did you bake at Olive Press?\n   From: “I was a baker at Olive Press from 2021 to 2026”\n2. When could you start? The application does not say it.\n\nThe same first questions for everybody make it fair. You lead the talk and decide."
+          }
+        ]
+      }
+    },
+    {
+      "name": "An application that is almost empty",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "application": "I am interested in the job. Tom Becker",
+        "job": "We look for a baker for our bakery in Leuven. Work from 4 to 12, five days a week. You bake bread and train one apprentice."
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "For everybody\n1. How do you plan a morning with three kinds of bread?\n   From: “You bake bread”\n\nAbout this application\n1. What work have you done so far? The application does not say it.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "For everybody\n1. How do you plan a morning with three kinds of bread?\n   From: “You bake bread”\n\nAbout this application\n1. What work have you done so far? The application does not say it.\n\nThe same first questions for everybody make it fair. You lead the talk and decide.",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Show me the questions",
+            "what": "Send “Questions for the interview” to your Inbox",
+            "text": "For everybody\n1. How do you plan a morning with three kinds of bread?\n   From: “You bake bread”\n\nAbout this application\n1. What work have you done so far? The application does not say it.\n\nThe same first questions for everybody make it fair. You lead the talk and decide."
+          }
+        ]
+      }
+    }
+  ],
+  "invoice-check": [
+    {
+      "name": "An e-invoice that adds up",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "filePaths": "invoice.xml"
+      },
+      "answers": [
+        {
+          "step": "check",
+          "text": "{\n  \"invoices\": [\n    {\n      \"source\": \"invoice.xml\",\n      \"file\": \"the folder of the run/invoice.xml\",\n      \"result\": \"good\",\n      \"form\": \"Peppol BIS Billing 3.0\",\n      \"kind\": \"invoice\",\n      \"number\": \"2026-0417\",\n      \"date\": \"2026-12-01\",\n      \"due\": \"2026-12-31\",\n      \"supplier\": \"Molenbos Print BV\",\n      \"supplierVat\": \"BE0123456749\",\n      \"customer\": \"Atelier Noord BV\",\n      \"customerVat\": \"BE0777712346\",\n      \"order\": \"PO-2026-88\",\n      \"customerReference\": \"Marketing\",\n      \"currency\": \"EUR\",\n      \"net\": \"836.25\",\n      \"vat\": \"148.61\",\n      \"amount\": \"984.86\",\n      \"toPay\": \"784.86\",\n      \"account\": \"BE21001234567803\",\n      \"reference\": \"2026-0417\",\n      \"lines\": [\n        {\n          \"line\": \"1\",\n          \"item\": \"FL-A5\",\n          \"name\": \"Flyers A5\",\n          \"quantity\": \"1000\",\n          \"unit\": \"C62\",\n          \"price\": \"45.00\",\n          \"per\": \"100\",\n          \"net\": \"450.00\",\n          \"vatRate\": \"21\"\n        },\n        {\n          \"line\": \"2\",\n          \"item\": \"PO-A2\",\n          \"name\": \"Posters A2\",\n          \"quantity\": \"20\",\n          \"unit\": \"C62\",\n          \"price\": \"12.50\",\n          \"per\": \"\",\n          \"net\": \"225.00\",\n          \"vatRate\": \"21\"\n        },\n        {\n          \"line\": \"3\",\n          \"item\": \"HB-1\",\n          \"name\": \"Printed handbooks\",\n          \"quantity\": \"10\",\n          \"unit\": \"C62\",\n          \"price\": \"18.00\",\n          \"per\": \"\",\n          \"net\": \"180.00\",\n          \"vatRate\": \"6\"\n        }\n      ],\n      \"vatRates\": [\n        {\n          \"category\": \"S\",\n          \"rate\": \"21\",\n          \"net\": \"656.25\",\n          \"vat\": \"137.81\"\n        },\n        {\n          \"category\": \"S\",\n          \"rate\": \"6\",\n          \"net\": \"180.00\",\n          \"vat\": \"10.80\"\n        }\n      ],\n      \"problems\": \"\",\n      \"toCheck\": []\n    }\n  ]\n}",
+          "exitCode": 0,
+          "more": {
+            "invoicesChecked": {
+              "details": "",
+              "problems": 0,
+              "summary": "Invoice 2026-0417 from Molenbos Print BV, 984.86 EUR: everything fits."
+            }
+          }
+        },
+        {
+          "step": "keep",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Invoices.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-01\",\n      \"Kind\": \"invoice\",\n      \"Supplier\": \"Molenbos Print BV\",\n      \"Number\": \"2026-0417\",\n      \"Amount\": \"984.86\",\n      \"Currency\": \"EUR\",\n      \"Due\": \"2026-12-31\",\n      \"Order\": \"PO-2026-88\",\n      \"Supplier VAT\": \"BE0123456749\",\n      \"Account\": \"BE21001234567803\",\n      \"File\": \"the folder of the run/invoice.xml\"\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Invoices.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "Invoice 2026-0417 from Molenbos Print BV, 984.86 EUR: everything fits.\nYour table: 1 added.",
+        "actions": [
+          {
+            "nodeId": "keep",
+            "step": "Keep them in the table",
+            "what": "Keep records in the folder of the run/Invoices.csv",
+            "text": "{\n  \"invoices\": [\n    {\n      \"source\": \"invoice.xml\",\n      \"file\": \"the folder of the run/invoice.xml\",\n      \"result\": \"good\",\n      \"form\": \"Peppol BIS Billing 3.0\",\n      \"kind\": \"invoice\",\n      \"number\": \"2026-0417\",\n      \"date\": \"2026-12-01\",\n      \"due\": \"2026-12-31\",\n      \"supplier\": \"Molenbos Print BV\",\n      \"supplierVat\": \"BE0123456749\",\n      \"customer\": \"Atelier Noord BV\",\n      \"customerVat\": \"BE0777712346\",\n      \"order\": \"PO-2026-88\",\n      \"customerReference\": \"Marketing\",\n      \"currency\": \"EUR\",\n      \"net\": \"836.25\",\n      \"vat\": \"148.61\",\n      \"amount\": \"984.86\",\n      \"toPay\": \"784.86\",\n      \"account\": \"BE21001234567803\",\n      \"reference\": \"2026-0417\",\n      \"lines\": [\n        {\n          \"line\": \"1\",\n          \"item\": \"FL-A5\",\n          \"name\": \"Flyers A5\",\n          \"quantity\": \"1000\",\n          \"unit\": \"C62\",\n          \"price\": \"45.00\",\n          \"per\": \"100\",\n          \"net\": \"450.00\",\n          \"vatRate\": \"21\"\n        },\n        {\n          \"line\": \"2\",\n          \"item\": \"PO-A2\",\n          \"name\": \"Posters A2\",\n          \"quantity\": \"20\",\n          \"unit\": \"C62\",\n          \"price\": \"12.50\",\n          \"per\": \"\",\n          \"net\": \"225.00\",\n          \"vatRate\": \"21\"\n        },\n        {\n          \"line\": \"3\",\n          \"item\": \"HB-1\",\n          \"name\": \"Printed handbooks\",\n          \"quantity\": \"10\",\n          \"unit\": \"C62\",\n          \"price\": \"18.00\",\n          \"per\": \"\",\n          \"net\": \"180.00\",\n          \"vatRate\": \"6\"\n        }\n      ],\n      \"vatRates\": [\n        {\n          \"category\": \"S\",\n          \"rate\": \"21\",\n          \"net\": \"656.25\",\n          \"vat\": \"137.81\"\n        },\n        {\n          \"category\": \"S\",\n          \"rate\": \"6\",\n          \"net\": \"180.00\",\n          \"vat\": \"10.80\"\n        }\n      ],\n      \"problems\": \"\",\n      \"toCheck\": []\n    }\n  ]\n}"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New e-invoices” to your Inbox",
+            "text": "Invoice 2026-0417 from Molenbos Print BV, 984.86 EUR: everything fits.\nYour table: 1 added."
+          }
+        ]
+      }
+    },
+    {
+      "name": "An e-invoice whose VAT does not add up",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "filePaths": "invoice.xml"
+      },
+      "answers": [
+        {
+          "step": "check",
+          "text": "{\n  \"invoices\": [\n    {\n      \"source\": \"invoice.xml\",\n      \"file\": \"the folder of the run/invoice.xml\",\n      \"result\": \"wrong\",\n      \"form\": \"Peppol BIS Billing 3.0\",\n      \"kind\": \"invoice\",\n      \"number\": \"2026-0417\",\n      \"date\": \"2026-12-01\",\n      \"due\": \"2026-12-31\",\n      \"supplier\": \"Molenbos Print BV\",\n      \"supplierVat\": \"BE0123456749\",\n      \"customer\": \"Atelier Noord BV\",\n      \"customerVat\": \"BE0777712346\",\n      \"order\": \"PO-2026-88\",\n      \"customerReference\": \"Marketing\",\n      \"currency\": \"EUR\",\n      \"net\": \"836.25\",\n      \"vat\": \"184.61\",\n      \"amount\": \"984.86\",\n      \"toPay\": \"784.86\",\n      \"account\": \"BE21001234567803\",\n      \"reference\": \"2026-0417\",\n      \"lines\": [\n        {\n          \"line\": \"1\",\n          \"item\": \"FL-A5\",\n          \"name\": \"Flyers A5\",\n          \"quantity\": \"1000\",\n          \"unit\": \"C62\",\n          \"price\": \"45.00\",\n          \"per\": \"100\",\n          \"net\": \"450.00\",\n          \"vatRate\": \"21\"\n        },\n        {\n          \"line\": \"2\",\n          \"item\": \"PO-A2\",\n          \"name\": \"Posters A2\",\n          \"quantity\": \"20\",\n          \"unit\": \"C62\",\n          \"price\": \"12.50\",\n          \"per\": \"\",\n          \"net\": \"225.00\",\n          \"vatRate\": \"21\"\n        },\n        {\n          \"line\": \"3\",\n          \"item\": \"HB-1\",\n          \"name\": \"Printed handbooks\",\n          \"quantity\": \"10\",\n          \"unit\": \"C62\",\n          \"price\": \"18.00\",\n          \"per\": \"\",\n          \"net\": \"180.00\",\n          \"vatRate\": \"6\"\n        }\n      ],\n      \"vatRates\": [\n        {\n          \"category\": \"S\",\n          \"rate\": \"21\",\n          \"net\": \"656.25\",\n          \"vat\": \"137.81\"\n        },\n        {\n          \"category\": \"S\",\n          \"rate\": \"6\",\n          \"net\": \"180.00\",\n          \"vat\": \"10.80\"\n        }\n      ],\n      \"problems\": \"The VAT of all rates makes 148.61, but the invoice says 184.61. (BR-CO-14)\\n836.25 without VAT and 184.61 VAT make 1,020.86, but the invoice says 984.86. (BR-CO-15)\",\n      \"toCheck\": [\n        \"The VAT of all rates makes 148.61, but the invoice says 184.61. (BR-CO-14)\",\n        \"836.25 without VAT and 184.61 VAT make 1,020.86, but the invoice says 984.86. (BR-CO-15)\"\n      ]\n    }\n  ]\n}",
+          "exitCode": 0,
+          "more": {
+            "invoicesChecked": {
+              "details": "Invoice 2026-0417 from Molenbos Print BV (invoice.xml)\n- The VAT of all rates makes 148.61, but the invoice says 184.61. (BR-CO-14)\n- 836.25 without VAT and 184.61 VAT make 1,020.86, but the invoice says 984.86. (BR-CO-15)",
+              "problems": 2,
+              "summary": "Invoice 2026-0417 from Molenbos Print BV, 984.86 EUR: 2 things to look at."
+            }
+          }
+        },
+        {
+          "step": "keep",
+          "text": "{\n  \"summary\": \"1 needs a look.\",\n  \"table\": \"Invoices.csv\",\n  \"added\": 0,\n  \"alreadyThere\": 0,\n  \"toReview\": 1,\n  \"decidedBefore\": 0,\n  \"records\": [],\n  \"review\": [\n    {\n      \"values\": {\n        \"Date\": \"2026-12-01\",\n        \"Kind\": \"invoice\",\n        \"Supplier\": \"Molenbos Print BV\",\n        \"Number\": \"2026-0417\",\n        \"Amount\": \"984.86\",\n        \"Currency\": \"EUR\",\n        \"Due\": \"2026-12-31\",\n        \"Order\": \"PO-2026-88\",\n        \"Supplier VAT\": \"BE0123456749\",\n        \"Account\": \"BE21001234567803\",\n        \"File\": \"the folder of the run/invoice.xml\"\n      },\n      \"why\": \"The VAT of all rates makes 148.61, but the invoice says 184.61. (BR-CO-14) 836.25 without VAT and 184.61 VAT make 1,020.86, but the invoice says 984.86. (BR-CO-15)\"\n    }\n  ]\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 0,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Invoices.csv",
+              "summary": "1 needs a look.",
+              "toReview": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "Invoice 2026-0417 from Molenbos Print BV, 984.86 EUR: 2 things to look at.\nYour table: 1 needs a look.\n\nInvoice 2026-0417 from Molenbos Print BV (invoice.xml)\n- The VAT of all rates makes 148.61, but the invoice says 184.61. (BR-CO-14)\n- 836.25 without VAT and 184.61 VAT make 1,020.86, but the invoice says 984.86. (BR-CO-15)",
+        "actions": [
+          {
+            "nodeId": "keep",
+            "step": "Keep them in the table",
+            "what": "Keep records in the folder of the run/Invoices.csv",
+            "text": "{\n  \"invoices\": [\n    {\n      \"source\": \"invoice.xml\",\n      \"file\": \"the folder of the run/invoice.xml\",\n      \"result\": \"wrong\",\n      \"form\": \"Peppol BIS Billing 3.0\",\n      \"kind\": \"invoice\",\n      \"number\": \"2026-0417\",\n      \"date\": \"2026-12-01\",\n      \"due\": \"2026-12-31\",\n      \"supplier\": \"Molenbos Print BV\",\n      \"supplierVat\": \"BE0123456749\",\n      \"customer\": \"Atelier Noord BV\",\n      \"customerVat\": \"BE0777712346\",\n      \"order\": \"PO-2026-88\",\n      \"customerReference\": \"Marketing\",\n      \"currency\": \"EUR\",\n      \"net\": \"836.25\",\n      \"vat\": \"184.61\",\n      \"amount\": \"984.86\",\n      \"toPay\": \"784.86\",\n      \"account\": \"BE21001234567803\",\n      \"reference\": \"2026-0417\",\n      \"lines\": [\n        {\n          \"line\": \"1\",\n          \"item\": \"FL-A5\",\n          \"name\": \"Flyers A5\",\n          \"quantity\": \"1000\",\n          \"unit\": \"C62\",\n          \"price\": \"45.00\",\n          \"per\": \"100\",\n          \"net\": \"450.00\",\n          \"vatRate\": \"21\"\n        },\n        {\n          \"line\": \"2\",\n          \"item\": \"PO-A2\",\n          \"name\": \"Posters A2\",\n          \"quantity\": \"20\",\n          \"unit\": \"C62\",\n          \"price\": \"12.50\",\n          \"per\": \"\",\n          \"net\": \"225.00\",\n          \"vatRate\": \"21\"\n        },\n        {\n          \"line\": \"3\",\n          \"item\": \"HB-1\",\n          \"name\": \"Printed handbooks\",\n          \"quantity\": \"10\",\n          \"unit\": \"C62\",\n          \"price\": \"18.00\",\n          \"per\": \"\",\n          \"net\": \"180.00\",\n          \"vatRate\": \"6\"\n        }\n      ],\n      \"vatRates\": [\n        {\n          \"category\": \"S\",\n          \"rate\": \"21\",\n          \"net\": \"656.25\",\n          \"vat\": \"137.81\"\n        },\n        {\n          \"category\": \"S\",\n          \"rate\": \"6\",\n          \"net\": \"180.00\",\n          \"vat\": \"10.80\"\n        }\n      ],\n      \"problems\": \"The VAT of all rates makes 148.61, but the invoice says 184.61. (BR-CO-14)\\n836.25 without VAT and 184.61 VAT make 1,020.86, but the invoice says 984.86. (BR-CO-15)\",\n      \"toCheck\": [\n        \"The VAT of all rates makes 148.61, but the invoice says 184.61. (BR-CO-14)\",\n        \"836.25 without VAT and 184.61 VAT make 1,020.86, but the invoice says 984.86. (BR-CO-15)\"\n      ]\n    }\n  ]\n}"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New e-invoices” to your Inbox",
+            "text": "Invoice 2026-0417 from Molenbos Print BV, 984.86 EUR: 2 things to look at.\nYour table: 1 needs a look.\n\nInvoice 2026-0417 from Molenbos Print BV (invoice.xml)\n- The VAT of all rates makes 148.61, but the invoice says 184.61. (BR-CO-14)\n- 836.25 without VAT and 184.61 VAT make 1,020.86, but the invoice says 984.86. (BR-CO-15)"
+          }
+        ]
+      }
+    }
+  ],
+  "job-ad": [
+    {
+      "name": "A clear ad",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Leuven Bread, a bakery with nine people.",
+        "facts": "Baker, 38 hours a week, from 4 to 12, in Leuven, 2900 EUR a month, from 1 February 2027. Write to jobs@leuven-bread.example.",
+        "files": ""
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Baker in Leuven\n\nYou bake our bread from 4 to 12, 38 hours a week. You know how to work with dough and like to work early.\n\nWe offer 2900 EUR a month and a team of nine people. You start on 1 February 2027.\n\nWrite to jobs@leuven-bread.example.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Baker in Leuven\n\nYou bake our bread from 4 to 12, 38 hours a week. You know how to work with dough and like to work early.\n\nWe offer 2900 EUR a month and a team of nine people. You start on 1 February 2027.\n\nWrite to jobs@leuven-bread.example.",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Show me the draft",
+            "what": "Send “Draft: job ad” to your Inbox",
+            "text": "Baker in Leuven\n\nYou bake our bread from 4 to 12, 38 hours a week. You know how to work with dough and like to work early.\n\nWe offer 2900 EUR a month and a team of nine people. You start on 1 February 2027.\n\nWrite to jobs@leuven-bread.example."
+          }
+        ]
+      }
+    },
+    {
+      "name": "An ad with words that leave people out",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Leuven Bread, a bakery with nine people.",
+        "facts": "Baker, 38 hours a week, from 4 to 12, in Leuven, 2900 EUR a month, from 1 February 2027. Write to jobs@leuven-bread.example.",
+        "files": ""
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Baker for our young team\n\nYou bake our bread from 4 to 12, 38 hours a week, and you are a native speaker.\n\nWe offer 2900 EUR a month and 30 days of holiday.\n\nWrite to jobs@leuven-bread.example.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Baker for our young team\n\nYou bake our bread from 4 to 12, 38 hours a week, and you are a native speaker.\n\nWe offer 2900 EUR a month and 30 days of holiday.\n\nWrite to jobs@leuven-bread.example.\n\n---\n\n3 facts checked, 1 has no source, 2 places break a rule.\n- “38 hours”: has a source.\n  Your facts about the job: “Baker, 38 hours a week, from 4 to 12, in Leuven, 2900 EUR a month, from 1 February 2027.”\n- “2900 EUR a month”: has a source.\n  Your facts about the job: “Baker, 38 hours a week, from 4 to 12, in Leuven, 2900 EUR a month, from 1 February 2027.”\n- “30 days”: has no source. No source says this.\n- “young team”: not allowed. No words that leave people out\n- “native speaker”: not allowed. No words that leave people out",
+        "actions": [
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: job ad” to your Inbox",
+            "text": "Baker for our young team\n\nYou bake our bread from 4 to 12, 38 hours a week, and you are a native speaker.\n\nWe offer 2900 EUR a month and 30 days of holiday.\n\nWrite to jobs@leuven-bread.example.\n\n---\n\n3 facts checked, 1 has no source, 2 places break a rule.\n- “38 hours”: has a source.\n  Your facts about the job: “Baker, 38 hours a week, from 4 to 12, in Leuven, 2900 EUR a month, from 1 February 2027.”\n- “2900 EUR a month”: has a source.\n  Your facts about the job: “Baker, 38 hours a week, from 4 to 12, in Leuven, 2900 EUR a month, from 1 February 2027.”\n- “30 days”: has no source. No source says this.\n- “young team”: not allowed. No words that leave people out\n- “native speaker”: not allowed. No words that leave people out"
+          }
+        ]
+      }
+    }
+  ],
+  "late-deliveries": [
+    {
+      "name": "One order is late, one comes today, one day is not clear",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Order,Supplier,Expected,Arrived,Note\nA-204,Pine Studio,2026-12-09,,Promised by phone\nA-205,Blue Harbor,2026-12-14,,\nA-206,Pine Studio,2026-12-08,delivered,\nA-207,Olive Press,next week,,\nA-208,Olive Press,2026-12-20,,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Deliveries 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026 (days late: 5). Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Deliveries 2026-12-14.md",
+            "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026 (days late: 5). Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Late deliveries” to your Inbox",
+            "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026 (days late: 5). Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Everything came",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Order,Supplier,Expected,Arrived,Note\nA-190,Pine Studio,2026-12-02,2026-12-02,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Deliveries 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Late:\nNothing.\n\nExpected today:\nNothing.\n\nWhat needs a look:\nNothing.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Deliveries 2026-12-14.md",
+            "text": "Late:\nNothing.\n\nExpected today:\nNothing.\n\nWhat needs a look:\nNothing."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Late deliveries” to your Inbox",
+            "text": "Late:\nNothing.\n\nExpected today:\nNothing.\n\nWhat needs a look:\nNothing.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md"
+          }
+        ]
+      }
+    }
+  ],
+  "low-stock": [
+    {
+      "name": "Two articles run out, one has no number",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Item,Stock,Minimum,Supplier\nSoap,3,10,Blue Harbor\nTowels,24,12,Pine Studio\nCoffee,1.5,4,\nTea,some,2,Olive Press\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Stock 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Nothing was ordered.\n\nUnder the minimum:\n- Coffee: 1.5 there, 4 is the minimum, 2.5 missing\n- Soap: 3 there, 10 is the minimum, 7 missing. Supplier: Blue Harbor\n\nWhat needs a look:\n- Tea: “stock” is not clear: “some”.\n\nThe whole list: the folder of the run/Stock 2026-12-14.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Stock 2026-12-14.md",
+            "text": "Under the minimum:\n- Coffee: 1.5 there, 4 is the minimum, 2.5 missing\n- Soap: 3 there, 10 is the minimum, 7 missing. Supplier: Blue Harbor\n\nWhat needs a look:\n- Tea: “stock” is not clear: “some”."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “What runs out” to your Inbox",
+            "text": "Nothing was ordered.\n\nUnder the minimum:\n- Coffee: 1.5 there, 4 is the minimum, 2.5 missing\n- Soap: 3 there, 10 is the minimum, 7 missing. Supplier: Blue Harbor\n\nWhat needs a look:\n- Tea: “stock” is not clear: “some”.\n\nThe whole list: the folder of the run/Stock 2026-12-14.md"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Enough of everything",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Item,Stock,Minimum,Supplier\nSoap,30,10,Blue Harbor\nTowels,12,12,Pine Studio\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Stock 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Nothing was ordered.\n\nUnder the minimum:\nNothing.\n\nWhat needs a look:\nNothing.\n\nThe whole list: the folder of the run/Stock 2026-12-14.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Stock 2026-12-14.md",
+            "text": "Under the minimum:\nNothing.\n\nWhat needs a look:\nNothing."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “What runs out” to your Inbox",
+            "text": "Nothing was ordered.\n\nUnder the minimum:\nNothing.\n\nWhat needs a look:\nNothing.\n\nThe whole list: the folder of the run/Stock 2026-12-14.md"
+          }
+        ]
+      }
+    }
+  ],
+  "mail-invoices": [
+    {
+      "name": "Six invoices: one twice, one without a total, one revised",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFiles": "[\"harbor-7.pdf\",\"harbor-7 (forwarded).pdf\",\"pine-7.pdf\",\"harbor-8.pdf\",\"pine-9.pdf\",\"harbor-7 (revised).pdf\"]",
+        "mailFrom": "Marta Lind <marta@blue-harbor.example>",
+        "mailSubject": "Invoices of December",
+        "mailText": "Hello, here are the invoices of this month. One of them is a corrected one. Marta"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7.pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7 (forwarded).pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Pine Studio\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"pine-7.pdf\"},\n {\"date\": \"2026-12-11\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-8\", \"amount\": \"\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"harbor-8.pdf\"},\n {\"date\": \"2026-12-12\", \"supplier\": \"Pine Studio\", \"number\": \"INV-9\", \"amount\": \"1.250,50\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"pine-9.pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"135.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7 (revised).pdf\"}\n]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"3 added, 1 was already there, 2 need a look.\",\n  \"table\": \"Invoices.csv\",\n  \"added\": 3,\n  \"alreadyThere\": 1,\n  \"toReview\": 2,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-10\",\n      \"Supplier\": \"Blue Harbor\",\n      \"Number\": \"INV-7\",\n      \"Amount\": \"120.00\",\n      \"Currency\": \"EUR\",\n      \"Due\": \"2027-01-10\",\n      \"File\": \"harbor-7.pdf\"\n    },\n    {\n      \"Date\": \"2026-12-10\",\n      \"Supplier\": \"Pine Studio\",\n      \"Number\": \"INV-7\",\n      \"Amount\": \"120.00\",\n      \"Currency\": \"EUR\",\n      \"Due\": null,\n      \"File\": \"pine-7.pdf\"\n    },\n    {\n      \"Date\": \"2026-12-12\",\n      \"Supplier\": \"Pine Studio\",\n      \"Number\": \"INV-9\",\n      \"Amount\": \"1250.50\",\n      \"Currency\": \"EUR\",\n      \"Due\": null,\n      \"File\": \"pine-9.pdf\"\n    }\n  ],\n  \"review\": [\n    {\n      \"values\": {\n        \"Date\": \"2026-12-11\",\n        \"Supplier\": \"Blue Harbor\",\n        \"Number\": \"INV-8\",\n        \"Amount\": null,\n        \"Currency\": \"EUR\",\n        \"Due\": null,\n        \"File\": \"harbor-8.pdf\"\n      },\n      \"why\": \"“Amount” is missing.\"\n    },\n    {\n      \"values\": {\n        \"Date\": \"2026-12-10\",\n        \"Supplier\": \"Blue Harbor\",\n        \"Number\": \"INV-7\",\n        \"Amount\": \"135.00\",\n        \"Currency\": \"EUR\",\n        \"Due\": \"2027-01-10\",\n        \"File\": \"harbor-7 (revised).pdf\"\n      },\n      \"why\": \"The table has this record already, with something else in “Amount”.\"\n    }\n  ]\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 3,
+              "alreadyThere": 1,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Invoices.csv",
+              "summary": "3 added, 1 was already there, 2 need a look.",
+              "toReview": 2
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "3 added, 1 was already there, 2 need a look.\n\nBlue Harbor INV-7: 120.00 EUR\nPine Studio INV-7: 120.00 EUR\nPine Studio INV-9: 1,250.50 EUR",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Invoices.csv",
+            "text": "[\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7.pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7 (forwarded).pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Pine Studio\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"pine-7.pdf\"},\n {\"date\": \"2026-12-11\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-8\", \"amount\": \"\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"harbor-8.pdf\"},\n {\"date\": \"2026-12-12\", \"supplier\": \"Pine Studio\", \"number\": \"INV-9\", \"amount\": \"1.250,50\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"pine-9.pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"135.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7 (revised).pdf\"}\n]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Invoices from your mail” to your Inbox",
+            "text": "3 added, 1 was already there, 2 need a look.\n\nBlue Harbor INV-7: 120.00 EUR\nPine Studio INV-7: 120.00 EUR\nPine Studio INV-9: 1,250.50 EUR"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A day that can mean two days",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFiles": "",
+        "mailFrom": "Olive Press <office@olive-press.example>",
+        "mailSubject": "Invoice 2026-31",
+        "mailText": "Invoice 2026-31 of 03/04/2026: 86.40 EUR. Thank you for your order."
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"03/04/2026\", \"supplier\": \"Olive Press\", \"number\": \"2026-31\", \"amount\": \"86.40\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 needs a look.\",\n  \"table\": \"Invoices.csv\",\n  \"added\": 0,\n  \"alreadyThere\": 0,\n  \"toReview\": 1,\n  \"decidedBefore\": 0,\n  \"records\": [],\n  \"review\": [\n    {\n      \"values\": {\n        \"Date\": \"03/04/2026\",\n        \"Supplier\": \"Olive Press\",\n        \"Number\": \"2026-31\",\n        \"Amount\": \"86.40\",\n        \"Currency\": \"EUR\",\n        \"Due\": null,\n        \"File\": null\n      },\n      \"why\": \"“03/04/2026” can mean 3 April 2026 or 4 March 2026.\"\n    }\n  ]\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 0,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Invoices.csv",
+              "summary": "1 needs a look.",
+              "toReview": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "1 needs a look.",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Invoices.csv",
+            "text": "[{\"date\": \"03/04/2026\", \"supplier\": \"Olive Press\", \"number\": \"2026-31\", \"amount\": \"86.40\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Invoices from your mail” to your Inbox",
+            "text": "1 needs a look."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A mail without an invoice",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFiles": "",
+        "mailFrom": "Pine Studio <hello@pine-studio.example>",
+        "mailSubject": "Our invoice address changes",
+        "mailText": "From January on, please write to our new address: Mill Lane 4."
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "[]",
+        "actions": []
+      }
+    }
+  ],
+  "mail-replies": [
+    {
+      "name": "A question that your facts answer",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Noor Haddad <noor@example.test>",
+        "mailId": "",
+        "mailSubject": "Parking and late arrival",
+        "mailText": "Hello, is parking free at your place, and how late can we check in? Noor"
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "REPLY",
+          "exitCode": 0
+        },
+        {
+          "step": "draft",
+          "text": "Dear Noor,\n\nThank you for your message. Parking is free in front of the house, and you can check in until 11 pm.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Noor Haddad <noor@example.test>\n\nDear Noor,\n\nThank you for your message. Parking is free in front of the house, and you can check in until 11 pm.\n\nKind regards,\nAna",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Send me the draft",
+            "what": "Send “Draft for: Parking and late arrival” to your Inbox",
+            "text": "To: Noor Haddad <noor@example.test>\n\nDear Noor,\n\nThank you for your message. Parking is free in front of the house, and you can check in until 11 pm.\n\nKind regards,\nAna"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A discount that nobody confirmed",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Tom Becker <tom@example.test>",
+        "mailId": "",
+        "mailSubject": "Family rooms in May",
+        "mailText": "Hi, we are two adults and three children. Is there a discount for families? Tom"
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "REPLY",
+          "exitCode": 0
+        },
+        {
+          "step": "draft",
+          "text": "Dear Tom,\n\nHow nice that you want to come with your family. Families get 20% off, and parking is free.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Tom Becker <tom@example.test>\n\nDear Tom,\n\nHow nice that you want to come with your family. Families get 20% off, and parking is free.\n\nKind regards,\nAna\n\n---\n\n2 facts checked, 1 has no source.\n- “20%”: has no source. This was only asked for. No source confirms it.\n  The mail: “Is there a discount for families?”\n- “parking is free”: has a source.\n  What your answers should know: “Parking is free in front of the house.”",
+        "actions": [
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: Family rooms in May” to your Inbox",
+            "text": "To: Tom Becker <tom@example.test>\n\nDear Tom,\n\nHow nice that you want to come with your family. Families get 20% off, and parking is free.\n\nKind regards,\nAna\n\n---\n\n2 facts checked, 1 has no source.\n- “20%”: has no source. This was only asked for. No source confirms it.\n  The mail: “Is there a discount for families?”\n- “parking is free”: has a source.\n  What your answers should know: “Parking is free in front of the house.”"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A cancelled booking and a refund that nobody confirmed",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Lea Moreau <lea@example.test>",
+        "mailId": "",
+        "mailSubject": "Please cancel my booking",
+        "mailText": "Bonjour, I have to cancel my stay from 9 to 11 January. Do I get my money back? Lea Moreau"
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "URGENT",
+          "exitCode": 0
+        },
+        {
+          "step": "draft",
+          "text": "Dear Lea,\n\nWe are sorry that you cannot come. You will get a full refund within 5 days.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Lea Moreau <lea@example.test>\n\nDear Lea,\n\nWe are sorry that you cannot come. You will get a full refund within 5 days.\n\nKind regards,\nAna\n\n---\n\n1 fact checked, 1 has no source.\n- “You will get a full refund within 5 days”: has no source. No source says this.",
+        "actions": [
+          {
+            "nodeId": "ring",
+            "step": "Tell me at once",
+            "what": "Send “Urgent: Please cancel my booking” to your Inbox",
+            "text": "Lea Moreau <lea@example.test> waits for an answer. A draft is on its way."
+          },
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: Please cancel my booking” to your Inbox",
+            "text": "To: Lea Moreau <lea@example.test>\n\nDear Lea,\n\nWe are sorry that you cannot come. You will get a full refund within 5 days.\n\nKind regards,\nAna\n\n---\n\n1 fact checked, 1 has no source.\n- “You will get a full refund within 5 days”: has no source. No source says this."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A price that your facts do not have",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Ines Duarte <ines@example.test>",
+        "mailId": "",
+        "mailSubject": "A room with a view",
+        "mailText": "Hello, what does a room with a view of the sea cost, and do you have breakfast? Ines"
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "REPLY",
+          "exitCode": 0
+        },
+        {
+          "step": "draft",
+          "text": "Dear Ines,\n\nA room with a view of the sea costs 95 EUR a night. Breakfast costs 9 EUR per person.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Ines Duarte <ines@example.test>\n\nDear Ines,\n\nA room with a view of the sea costs 95 EUR a night. Breakfast costs 9 EUR per person.\n\nKind regards,\nAna\n\n---\n\n2 facts checked, 1 has no source.\n- “95 EUR a night”: has no source. No source says this.\n- “9 EUR per person”: has a source.\n  What your answers should know: “Breakfast costs 9 EUR per person.”",
+        "actions": [
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: A room with a view” to your Inbox",
+            "text": "To: Ines Duarte <ines@example.test>\n\nDear Ines,\n\nA room with a view of the sea costs 95 EUR a night. Breakfast costs 9 EUR per person.\n\nKind regards,\nAna\n\n---\n\n2 facts checked, 1 has no source.\n- “95 EUR a night”: has no source. No source says this.\n- “9 EUR per person”: has a source.\n  What your answers should know: “Breakfast costs 9 EUR per person.”"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A newsletter that needs no answer",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Hotel News <news@hotel-news.example>",
+        "mailId": "",
+        "mailSubject": "Ten ideas for your breakfast room",
+        "mailText": "This week: fresh bread, better coffee and quieter chairs."
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "NOTHING",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "NOTHING",
+        "actions": []
+      }
+    }
+  ],
+  "meeting-actions": [
+    {
+      "name": "Two tasks with a name and a day",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "file": "",
+        "meeting": "The new terrace",
+        "notes": "Ana, Tom and Noor. The terrace opens on 2 April. Ana orders the tables until 15 January. Tom asks the city about the permit until 18 December."
+      },
+      "answers": [
+        {
+          "step": "copy",
+          "text": "",
+          "exitCode": 0
+        },
+        {
+          "step": "summary",
+          "text": "The new terrace\n\nDecision: the terrace opens on 2 April.\n\n- Ana: order the tables, until 15 January\n- Tom: ask the city about the permit, until 18 December\n\nI wrote meeting-summary.md and follow-up-email.md.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "The new terrace\n\nDecision: the terrace opens on 2 April.\n\n- Ana: order the tables, until 15 January\n- Tom: ask the city about the permit, until 18 December\n\nI wrote meeting-summary.md and follow-up-email.md.",
+        "actions": [
+          {
+            "nodeId": "copy",
+            "step": "Copy the file in",
+            "what": "Run a command",
+            "text": "bash -c 'set -eu\nif [ -z \"$1\" ]; then exit 0; fi\ncase \"$1\" in /*|[A-Za-z]:[/\\\\]*) src=$1 ;; *) src=./$1 ;; esac\nif [ '\\!' -f \"$src\" ]; then echo \"No file at $1\" >&2; exit 1; fi\nif [ -L inputs ]; then echo \"inputs is a link; refusing to copy through it\" >&2; exit 1; fi\nmkdir -p inputs\nname=$(basename -- \"$1\")\ndest=\"inputs/$name\"\nn=1\nwhile [ -e \"$dest\" ] || [ -L \"$dest\" ]; do\n  if [ -f \"$dest\" ] && [ '\\!' -L \"$dest\" ] && cmp -s -- \"$src\" \"$dest\"; then break; fi\n  n=$((n+1))\n  dest=\"inputs/$n-$name\"\ndone\nif [ '\\!' -e \"$dest\" ]; then (set -C; cat -- \"$src\" > \"$dest\"); fi\necho \"$(pwd -W 2>/dev/null || pwd -P)/$dest\"' orchevia ''"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A task that nobody took",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "file": "",
+        "meeting": "Menus",
+        "notes": "Somebody has to call the printer about the menus. The prices stay as they are until summer."
+      },
+      "answers": [
+        {
+          "step": "copy",
+          "text": "",
+          "exitCode": 0
+        },
+        {
+          "step": "summary",
+          "text": "Menus\n\nDecision: the prices stay as they are until summer.\n\n- Owner unknown: call the printer about the menus, day unknown\n\nI wrote meeting-summary.md and follow-up-email.md.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Menus\n\nDecision: the prices stay as they are until summer.\n\n- Owner unknown: call the printer about the menus, day unknown\n\nI wrote meeting-summary.md and follow-up-email.md.",
+        "actions": [
+          {
+            "nodeId": "copy",
+            "step": "Copy the file in",
+            "what": "Run a command",
+            "text": "bash -c 'set -eu\nif [ -z \"$1\" ]; then exit 0; fi\ncase \"$1\" in /*|[A-Za-z]:[/\\\\]*) src=$1 ;; *) src=./$1 ;; esac\nif [ '\\!' -f \"$src\" ]; then echo \"No file at $1\" >&2; exit 1; fi\nif [ -L inputs ]; then echo \"inputs is a link; refusing to copy through it\" >&2; exit 1; fi\nmkdir -p inputs\nname=$(basename -- \"$1\")\ndest=\"inputs/$name\"\nn=1\nwhile [ -e \"$dest\" ] || [ -L \"$dest\" ]; do\n  if [ -f \"$dest\" ] && [ '\\!' -L \"$dest\" ] && cmp -s -- \"$src\" \"$dest\"; then break; fi\n  n=$((n+1))\n  dest=\"inputs/$n-$name\"\ndone\nif [ '\\!' -e \"$dest\" ]; then (set -C; cat -- \"$src\" > \"$dest\"); fi\necho \"$(pwd -W 2>/dev/null || pwd -P)/$dest\"' orchevia ''"
+          }
+        ]
+      }
+    }
+  ],
+  "open-answers": [
+    {
+      "name": "Two people wait, one has an answer, one row has no day",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "2",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Date,Name,Wants,Email,Answered\n2026-12-04,Blue Harbor,Bikes for a team,office@blue-harbor.example,\n2026-12-11,Noor Haddad,Four bikes,noor@example.test,no\n2026-12-13,Tom Becker,A helmet,tom@example.test,\n2026-12-10,Ada Lind,A tour,ada@example.test,2026-12-11\n,Lea Moreau,A child seat,lea@example.test,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Open answers 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Who waits:\n- Blue Harbor (days waiting: 10): Bikes for a team. office@blue-harbor.example\n- Noor Haddad (days waiting: 3): Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing.\n\nThe whole list: the folder of the run/Open answers 2026-12-14.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Open answers 2026-12-14.md",
+            "text": "Who waits:\n- Blue Harbor (days waiting: 10): Bikes for a team. office@blue-harbor.example\n- Noor Haddad (days waiting: 3): Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Who waits for an answer” to your Inbox",
+            "text": "Who waits:\n- Blue Harbor (days waiting: 10): Bikes for a team. office@blue-harbor.example\n- Noor Haddad (days waiting: 3): Four bikes. noor@example.test\n\nWhat needs a look:\n- Lea Moreau: A child seat: “asked” is missing.\n\nThe whole list: the folder of the run/Open answers 2026-12-14.md"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Nobody waits",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "2",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Date,Name,Wants,Email,Answered\n2026-12-10,Ada Lind,A tour,ada@example.test,yes\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Open answers 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Who waits:\nNobody.\n\nWhat needs a look:\nNothing.\n\nThe whole list: the folder of the run/Open answers 2026-12-14.md",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Open answers 2026-12-14.md",
+            "text": "Who waits:\nNobody.\n\nWhat needs a look:\nNothing."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Who waits for an answer” to your Inbox",
+            "text": "Who waits:\nNobody.\n\nWhat needs a look:\nNothing.\n\nThe whole list: the folder of the run/Open answers 2026-12-14.md"
+          }
+        ]
+      }
+    }
+  ],
+  "open-questions": [
+    {
+      "name": "Two people ask about lamps from other shops",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are open from 9 to 18. You can return everything within 30 days.",
+        "days": "7",
+        "files": "",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Date,Name,Question\n2026-12-09,Ada Lind,Do you repair lamps from other shops?\n2026-12-10,Tom Becker,Can I bring a lamp from another shop?\n2026-12-11,Noor Haddad,When are you open?\n2026-10-01,Lea Moreau,Do you sell bulbs?\n,Olive Press,Is there parking?\n",
+          "exitCode": 0
+        },
+        {
+          "step": "draft",
+          "text": "1. Do you repair lamps from other shops? Two people asked. Write down whether you do it, and what it costs.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "1. Do you repair lamps from other shops? Two people asked. Write down whether you do it, and what it costs.",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Questions that your documents do not answer” to your Inbox",
+            "text": "1. Do you repair lamps from other shops? Two people asked. Write down whether you do it, and what it costs."
+          }
+        ]
+      }
+    },
+    {
+      "name": "Nobody asked anything this week",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are open from 9 to 18. You can return everything within 30 days.",
+        "days": "7",
+        "files": "",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Date,Name,Question\n2026-10-01,Lea Moreau,Do you sell bulbs?\n",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "NOTHING",
+        "actions": []
+      }
+    }
+  ],
+  "payment-reminders": [
+    {
+      "name": "Two late invoices, one paid, one without a due day",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "7",
+        "greeting": "Dear",
+        "sign": "Kind regards",
+        "table": "Table.csv",
+        "words": "Our records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message."
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Invoice,Customer,Email,Amount,Due,Paid\nINV-204,Ada Lind,ada@example.test,1250.50 EUR,2026-11-20,\nINV-205,Blue Harbor,office@blue-harbor.example,480.00 EUR,2026-12-01,yes\nINV-206,Tom Becker,tom@example.test,86.40 EUR,2026-12-10,\nINV-207,Pine Studio,hello@pine-studio.example,320.00 EUR,,\nINV-208,Lea Moreau,,99.00 EUR,2026-12-01,open\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Reminders 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
+            "text": "Late: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Show me the drafts",
+            "what": "Send “Reminders for unpaid invoices” to your Inbox",
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A due day that is no date, and a word that is no yes",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "7",
+        "greeting": "Dear",
+        "sign": "Kind regards",
+        "table": "Table.csv",
+        "words": "Our records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message."
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Invoice,Customer,Email,Amount,Due,Paid\nINV-31,Olive Press,office@olive-press.example,86.40 EUR,end of March,no\nINV-32,Noor Haddad,noor@example.test,45.00 EUR,2026-11-30,half\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Reminders 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”.",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
+            "text": "Late: 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Show me the drafts",
+            "what": "Send “Reminders for unpaid invoices” to your Inbox",
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”."
+          }
+        ]
+      }
+    },
+    {
+      "name": "Everything is paid",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "days": "7",
+        "greeting": "Dear",
+        "sign": "Kind regards",
+        "table": "Table.csv",
+        "words": "Our records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message."
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Invoice,Customer,Email,Amount,Due,Paid\nINV-40,Ada Lind,ada@example.test,75.00 EUR,2026-11-01,2026-11-03\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Reminders 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing.",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
+            "text": "Late: 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Show me the drafts",
+            "what": "Send “Reminders for unpaid invoices” to your Inbox",
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing."
+          }
+        ]
+      }
+    }
+  ],
+  "payments-match": [
+    {
+      "name": "One sure pair, one without a number, one that nobody knows",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "payments": "Bank.csv",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Invoice,Customer,Amount,Currency,Paid\nINV-204,Ada Lind,1250.50,EUR,\nINV-205,Blue Harbor,480.00,EUR,yes\nINV-206,Tom Becker,86.40,EUR,\nINV-207,Pine Studio,320.00,EUR,\nINV-208,Lea Moreau,99.00,EUR,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "bank",
+          "text": "Date,Amount,Currency,Description\n2026-12-10,1250.50,EUR,Invoice INV-204 thank you\n2026-12-11,86.40,EUR,T Becker\n2026-12-11,15.00,EUR,Refund parking\n2026-12-12,-60.00,EUR,Office rent\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Payments 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 10 December 2026, 1,250.50 EUR: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40 EUR, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00 EUR, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00 EUR\n- INV-208, Lea Moreau: 99.00 EUR\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone.",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Payments 2026-12-14.md",
+            "text": "Sure:\n- 10 December 2026, 1,250.50 EUR: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40 EUR, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00 EUR, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00 EUR\n- INV-208, Lea Moreau: 99.00 EUR\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Payments and invoices compared” to your Inbox",
+            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 10 December 2026, 1,250.50 EUR: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40 EUR, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00 EUR, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00 EUR\n- INV-208, Lea Moreau: 99.00 EUR\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
+          }
+        ]
+      }
+    },
+    {
+      "name": "The same invoice paid twice, and an amount that is not clear",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "payments": "Bank.csv",
+        "table": "Table.csv"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Invoice,Customer,Amount,Currency,Paid\nINV-300,Olive Press,45.00,EUR,\nINV-301,Noor Haddad,to be agreed,EUR,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "bank",
+          "text": "Date,Amount,Currency,Description\n2026-12-08,45.00,EUR,INV-300\n2026-12-09,45.00,EUR,INV-300 again\n",
+          "exitCode": 0
+        },
+        {
+          "step": "save",
+          "text": "the folder of the run/Payments 2026-12-14.md",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00 EUR, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00 EUR, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone.",
+        "actions": [
+          {
+            "nodeId": "save",
+            "step": "Keep the whole list",
+            "what": "Save the file the folder of the run/Payments 2026-12-14.md",
+            "text": "Sure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00 EUR, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00 EUR, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Payments and invoices compared” to your Inbox",
+            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00 EUR, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00 EUR, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
+          }
+        ]
+      }
+    }
+  ],
+  "price-quote": [
+    {
+      "name": "Three shelves and oil, with exact sums",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFrom": "Lea Moreau <lea@example.test>",
+        "mailSubject": "Shelves for our shop",
+        "mailText": "Hello, we need three oak shelves and two bottles of shelf oil, delivered. Lea",
+        "prices": "Prices.csv",
+        "sign": "Kind regards, Ben from Oak & Pine"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Product,Price,Currency,Unit\nOak shelf,89.90,EUR,pieces\nPine shelf,49.50,EUR,pieces\nShelf oil,12.00,EUR,bottles\nDelivery,35.00,EUR,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "facts",
+          "text": "[{\"asked\": \"three oak shelves\", \"product\": \"Oak shelf\", \"quantity\": \"3\"}, {\"asked\": \"two bottles of shelf oil\", \"product\": \"Shelf oil\", \"quantity\": \"2\"}, {\"asked\": \"delivered\", \"product\": \"Delivery\", \"quantity\": \"1\"}]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Lea Moreau <lea@example.test>\n\n- 3 pieces Oak shelf: 269.70 EUR (89.90 EUR each)\n- 2 bottles Shelf oil: 24.00 EUR (12.00 EUR each)\n- 1 Delivery: 35.00 EUR (35.00 EUR each)\n\nSum: 328.70 EUR\n\nKind regards, Ben from Oak & Pine\n\n---\n\nNot in the sum, because no single product of your list fits:\nNothing.\n\nNot in the sum, because the quantity or the price is not clear:\nNothing.\n\nThe prices stand in your list as they are here. Look at VAT, discounts and delivery yourself, then send it.",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Show me the offer",
+            "what": "Send “Draft offer: Shelves for our shop” to your Inbox",
+            "text": "To: Lea Moreau <lea@example.test>\n\n- 3 pieces Oak shelf: 269.70 EUR (89.90 EUR each)\n- 2 bottles Shelf oil: 24.00 EUR (12.00 EUR each)\n- 1 Delivery: 35.00 EUR (35.00 EUR each)\n\nSum: 328.70 EUR\n\nKind regards, Ben from Oak & Pine\n\n---\n\nNot in the sum, because no single product of your list fits:\nNothing.\n\nNot in the sum, because the quantity or the price is not clear:\nNothing.\n\nThe prices stand in your list as they are here. Look at VAT, discounts and delivery yourself, then send it."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A shelf that is not clear, and no quantity",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFrom": "Lea Moreau <lea@example.test>",
+        "mailSubject": "Some shelves",
+        "mailText": "Hi, how much are your shelves? And we want one oak shelf in blue. Also some oil. Lea",
+        "prices": "Prices.csv",
+        "sign": "Kind regards, Ben from Oak & Pine"
+      },
+      "answers": [
+        {
+          "step": "table",
+          "text": "Product,Price,Currency,Unit\nOak shelf,89.90,EUR,pieces\nPine shelf,49.50,EUR,pieces\nShelf oil,12.00,EUR,bottles\nDelivery,35.00,EUR,\n",
+          "exitCode": 0
+        },
+        {
+          "step": "facts",
+          "text": "[{\"asked\": \"your shelves\", \"product\": \"\", \"quantity\": \"\"}, {\"asked\": \"one oak shelf in blue\", \"product\": \"Oak shelf blue\", \"quantity\": \"1\"}, {\"asked\": \"some oil\", \"product\": \"Shelf oil\", \"quantity\": \"\"}]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Lea Moreau <lea@example.test>\n\nNothing yet.\n\nSum: 0.00\n\nKind regards, Ben from Oak & Pine\n\n---\n\nNot in the sum, because no single product of your list fits:\n- “your shelves”. Nothing fits.\n- “one oak shelf in blue”. Nothing fits.\n\nNot in the sum, because the quantity or the price is not clear:\n- “some oil”\n\nThe prices stand in your list as they are here. Look at VAT, discounts and delivery yourself, then send it.",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Show me the offer",
+            "what": "Send “Draft offer: Some shelves” to your Inbox",
+            "text": "To: Lea Moreau <lea@example.test>\n\nNothing yet.\n\nSum: 0.00\n\nKind regards, Ben from Oak & Pine\n\n---\n\nNot in the sum, because no single product of your list fits:\n- “your shelves”. Nothing fits.\n- “one oak shelf in blue”. Nothing fits.\n\nNot in the sum, because the quantity or the price is not clear:\n- “some oil”\n\nThe prices stand in your list as they are here. Look at VAT, discounts and delivery yourself, then send it."
+          }
+        ]
+      }
+    }
+  ],
+  "quick-follow-up": [
+    {
+      "name": "A talk with two open points",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "notes": "Alex confirms the venue by Friday. Somebody has to book lunch. Next talk in January."
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Subject: What we agreed\n\nHello everybody,\n\nthank you for the good talk.\n\n- Alex confirms the venue by Friday.\n- Book lunch: nobody has it yet, please check.\n- Next talk in January, the day is still open.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Subject: What we agreed\n\nHello everybody,\n\nthank you for the good talk.\n\n- Alex confirms the venue by Friday.\n- Book lunch: nobody has it yet, please check.\n- Next talk in January, the day is still open.",
+        "actions": []
+      }
+    },
+    {
+      "name": "Notes with almost nothing in them",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "notes": "Met Lea. Nice talk."
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Subject: Thank you for the talk\n\nHello Lea,\n\nthank you for the nice talk. Agreed actions: none are in the notes, please check.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Subject: Thank you for the talk\n\nHello Lea,\n\nthank you for the nice talk. Agreed actions: none are in the notes, please check.",
+        "actions": []
+      }
+    }
+  ],
+  "request-sorter": [
+    {
+      "name": "A late parcel without an order number",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFrom": "Tom Becker <tom@example.test>",
+        "mailSubject": "Where is my parcel?",
+        "mailText": "I ordered two weeks ago and nothing came. It is a present for tomorrow. Tom Becker",
+        "topics": "delivery, invoice, return, repair, question, complaint"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-14\", \"name\": \"Tom Becker\", \"email\": \"tom@example.test\", \"topic\": \"delivery\", \"urgency\": \"today\", \"question\": \"Where is the parcel?\", \"order\": \"\", \"missing\": \"The order number\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Customer requests.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-14\",\n      \"Name\": \"Tom Becker\",\n      \"Email\": \"tom@example.test\",\n      \"Topic\": \"delivery\",\n      \"Urgency\": \"today\",\n      \"Question\": \"Where is the parcel?\",\n      \"Order\": null,\n      \"Missing\": \"The order number\"\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Customer requests.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "From: Tom Becker <tom@example.test>\ntoday, delivery: Where is the parcel?\nStill missing: The order number\n\nTable: 1 added.",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Customer requests.csv",
+            "text": "[{\"date\": \"2026-12-14\", \"name\": \"Tom Becker\", \"email\": \"tom@example.test\", \"topic\": \"delivery\", \"urgency\": \"today\", \"question\": \"Where is the parcel?\", \"order\": \"\", \"missing\": \"The order number\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Sorted: Where is my parcel?” to your Inbox",
+            "text": "From: Tom Becker <tom@example.test>\ntoday, delivery: Where is the parcel?\nStill missing: The order number\n\nTable: 1 added."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A question without a hurry",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFrom": "Ada Lind <ada@example.test>",
+        "mailSubject": "Repair of a lamp",
+        "mailText": "Do you also repair lamps that I bought elsewhere? Order A-88 was a lamp from you. Ada Lind",
+        "topics": "delivery, invoice, return, repair, question, complaint"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-14\", \"name\": \"Ada Lind\", \"email\": \"ada@example.test\", \"topic\": \"repair\", \"urgency\": \"no hurry\", \"question\": \"Do we repair lamps from other shops?\", \"order\": \"A-88\", \"missing\": \"nothing\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Customer requests.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-14\",\n      \"Name\": \"Ada Lind\",\n      \"Email\": \"ada@example.test\",\n      \"Topic\": \"repair\",\n      \"Urgency\": \"no hurry\",\n      \"Question\": \"Do we repair lamps from other shops?\",\n      \"Order\": \"A-88\",\n      \"Missing\": \"nothing\"\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Customer requests.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "From: Ada Lind <ada@example.test>\nno hurry, repair: Do we repair lamps from other shops?\nStill missing: nothing\n\nTable: 1 added.",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Customer requests.csv",
+            "text": "[{\"date\": \"2026-12-14\", \"name\": \"Ada Lind\", \"email\": \"ada@example.test\", \"topic\": \"repair\", \"urgency\": \"no hurry\", \"question\": \"Do we repair lamps from other shops?\", \"order\": \"A-88\", \"missing\": \"nothing\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Sorted: Repair of a lamp” to your Inbox",
+            "text": "From: Ada Lind <ada@example.test>\nno hurry, repair: Do we repair lamps from other shops?\nStill missing: nothing\n\nTable: 1 added."
+          }
+        ]
+      }
+    },
+    {
+      "name": "An automatic mail",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "mailFrom": "Parcel Service <no-reply@parcel.example>",
+        "mailSubject": "Your label is ready",
+        "mailText": "This is an automatic message.",
+        "topics": "delivery, invoice, return, repair, question, complaint"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "[]",
+        "actions": []
+      }
+    }
+  ],
+  "request-table": [
+    {
+      "name": "A request with everything in it",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Wheel & Way and rent bikes in Ghent. A bike costs 18 EUR for a day. We are open from 9 to 18. I sign with Mila.",
+        "files": "",
+        "mailFrom": "Noor Haddad <noor@example.test>",
+        "mailSubject": "Four bikes on 10 January",
+        "mailText": "Hello, we would like to rent four bikes on 10 January 2027. What does a bike cost? Noor Haddad"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-14\", \"name\": \"Noor Haddad\", \"email\": \"noor@example.test\", \"wants\": \"Rent bikes\", \"quantity\": \"4\", \"when\": \"10 January 2027\", \"missing\": \"\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Requests.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-14\",\n      \"Name\": \"Noor Haddad\",\n      \"Email\": \"noor@example.test\",\n      \"Wants\": \"Rent bikes\",\n      \"Quantity\": \"4\",\n      \"When\": \"10 January 2027\",\n      \"Missing\": null,\n      \"Answered\": null\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Requests.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        },
+        {
+          "step": "draft",
+          "text": "Dear Noor,\n\nThank you for your request. A bike costs 18 EUR for a day. We are open from 9 to 18.\n\nKind regards,\nMila",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Noor Haddad <noor@example.test>\nTable: 1 added.\n\nDear Noor,\n\nThank you for your request. A bike costs 18 EUR for a day. We are open from 9 to 18.\n\nKind regards,\nMila\n\n---\n\n2 facts checked, 1 is unclear.\n- “18 EUR”: has a source.\n  What your answers should know: “A bike costs 18 EUR for a day.”\n- “9”: unclear. It is not clear which half of the day is meant.\n  What your answers should know: “We are open from 9 to 18.”",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Requests.csv",
+            "text": "[{\"date\": \"2026-12-14\", \"name\": \"Noor Haddad\", \"email\": \"noor@example.test\", \"wants\": \"Rent bikes\", \"quantity\": \"4\", \"when\": \"10 January 2027\", \"missing\": \"\"}]"
+          },
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: Four bikes on 10 January” to your Inbox",
+            "text": "To: Noor Haddad <noor@example.test>\nTable: 1 added.\n\nDear Noor,\n\nThank you for your request. A bike costs 18 EUR for a day. We are open from 9 to 18.\n\nKind regards,\nMila\n\n---\n\n2 facts checked, 1 is unclear.\n- “18 EUR”: has a source.\n  What your answers should know: “A bike costs 18 EUR for a day.”\n- “9”: unclear. It is not clear which half of the day is meant.\n  What your answers should know: “We are open from 9 to 18.”"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A request without a day, and a price that nobody confirmed",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Wheel & Way and rent bikes in Ghent. A bike costs 18 EUR for a day. We are open from 9 to 18. I sign with Mila.",
+        "files": "",
+        "mailFrom": "Blue Harbor <office@blue-harbor.example>",
+        "mailSubject": "Bikes for our team",
+        "mailText": "Do you have bikes for a team of twenty people? Is there a better price for so many?"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-14\", \"name\": \"Blue Harbor\", \"email\": \"office@blue-harbor.example\", \"wants\": \"Bikes for a team\", \"quantity\": \"20\", \"when\": \"\", \"missing\": \"The day\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Requests.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-14\",\n      \"Name\": \"Blue Harbor\",\n      \"Email\": \"office@blue-harbor.example\",\n      \"Wants\": \"Bikes for a team\",\n      \"Quantity\": \"20\",\n      \"When\": null,\n      \"Missing\": \"The day\",\n      \"Answered\": null\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Requests.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        },
+        {
+          "step": "draft",
+          "text": "Dear team of Blue Harbor,\n\nThank you for your request. For a team of twenty, each bike costs 15 EUR for a day. On which day do you need them?\n\nKind regards,\nMila",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Blue Harbor <office@blue-harbor.example>\nTable: 1 added.\n\nDear team of Blue Harbor,\n\nThank you for your request. For a team of twenty, each bike costs 15 EUR for a day. On which day do you need them?\n\nKind regards,\nMila\n\n---\n\n1 fact checked, 1 does not match a source.\n- “15 EUR”: does not match a source. A source says something else.\n  What your answers should know: “A bike costs 18 EUR for a day.”",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Requests.csv",
+            "text": "[{\"date\": \"2026-12-14\", \"name\": \"Blue Harbor\", \"email\": \"office@blue-harbor.example\", \"wants\": \"Bikes for a team\", \"quantity\": \"20\", \"when\": \"\", \"missing\": \"The day\"}]"
+          },
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: Bikes for our team” to your Inbox",
+            "text": "To: Blue Harbor <office@blue-harbor.example>\nTable: 1 added.\n\nDear team of Blue Harbor,\n\nThank you for your request. For a team of twenty, each bike costs 15 EUR for a day. On which day do you need them?\n\nKind regards,\nMila\n\n---\n\n1 fact checked, 1 does not match a source.\n- “15 EUR”: does not match a source. A source says something else.\n  What your answers should know: “A bike costs 18 EUR for a day.”"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A newsletter is no request",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Wheel & Way and rent bikes in Ghent. A bike costs 18 EUR for a day. We are open from 9 to 18. I sign with Mila.",
+        "files": "",
+        "mailFrom": "Bike News <news@bike-news.example>",
+        "mailSubject": "Ten routes for the winter",
+        "mailText": "This week: warm gloves, bright lights and quiet roads."
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "[]",
+        "actions": []
+      }
+    }
+  ],
+  "review-answers": [
+    {
+      "name": "A kind review with one wish",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Breakfast is from 7 to 10. Parking is free. I sign with Ana.",
+        "files": "",
+        "review": "Lovely house and very friendly people. Breakfast could start earlier. Noor"
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Dear Noor,\n\nThank you for your kind words. We are happy that you felt at home. Breakfast is from 7 to 10, and we have noted your wish for an earlier start.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Dear Noor,\n\nThank you for your kind words. We are happy that you felt at home. Breakfast is from 7 to 10, and we have noted your wish for an earlier start.\n\nKind regards,\nAna",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Show me the draft",
+            "what": "Send “Draft: answer to a review” to your Inbox",
+            "text": "Dear Noor,\n\nThank you for your kind words. We are happy that you felt at home. Breakfast is from 7 to 10, and we have noted your wish for an earlier start.\n\nKind regards,\nAna"
+          }
+        ]
+      }
+    },
+    {
+      "name": "An angry review, and an answer that promises too much",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Breakfast is from 7 to 10. Parking is free. I sign with Ana.",
+        "files": "",
+        "review": "The room was cold and nobody came. Two stars. Tom"
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Dear Tom,\n\nWe are sorry that the room was cold. The heating was repaired on 12 December 2026, and your next stay is free of charge.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Dear Tom,\n\nWe are sorry that the room was cold. The heating was repaired on 12 December 2026, and your next stay is free of charge.\n\nKind regards,\nAna\n\n---\n\n2 facts checked, 2 have no source.\n- “12 December 2026”: has no source. No source says this.\n- “free of charge”: has no source. No source says this.",
+        "actions": [
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: answer to a review” to your Inbox",
+            "text": "Dear Tom,\n\nWe are sorry that the room was cold. The heating was repaired on 12 December 2026, and your next stay is free of charge.\n\nKind regards,\nAna\n\n---\n\n2 facts checked, 2 have no source.\n- “12 December 2026”: has no source. No source says this.\n- “free of charge”: has no source. No source says this."
+          }
+        ]
+      }
+    }
+  ],
+  "review-pr": [
+    {
+      "name": "Two reviewers disagree about orders of exactly 100",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "prNumber": "42"
+      },
+      "answers": [
+        {
+          "step": "details",
+          "text": "#42 Free shipping from 100 by ana (shipping → main)\nSHA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nhttps://github.com/acme/shop/pull/42\n",
+          "exitCode": 0
+        },
+        {
+          "step": "diff",
+          "text": "diff --git a/shipping.py b/shipping.py\n--- a/shipping.py\n+++ b/shipping.py\n@@ -1,4 +1,4 @@\n def shipping(total):\n     \"\"\"Orders of 100 or more ship for free.\"\"\"\n-    return 0 if total > 150 else 7.5\n+    return 0 if total > 100 else 7.5\n",
+          "exitCode": 0
+        },
+        {
+          "step": "revA",
+          "text": "I found nothing to report. The new limit is 100, as the text says.",
+          "exitCode": 0
+        },
+        {
+          "step": "revB",
+          "text": "```finding\nseverity: P1\nfile: shipping.py\nline: 3\ntitle: Orders of exactly 100 still pay for shipping\nexplanation: The text above says that orders of 100 or more ship for free, but `total > 100` leaves out 100. 99 pays, 100 pays, 101 is free.\nfix: Use `total >= 100` and test 99, 100 and 101.\n```",
+          "exitCode": 0,
+          "more": {
+            "severity": "P1"
+          }
+        },
+        {
+          "step": "note",
+          "text": "https://github.com/acme/shop/pull/42#issuecomment-1\n\n",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "https://github.com/acme/shop/pull/42#issuecomment-1\n\n",
+        "actions": [
+          {
+            "nodeId": "note",
+            "step": "Post comment",
+            "what": "Comment on pull request 42",
+            "text": "Review findings from Orchevia\n\n### Fast review\n\nI found nothing to report. The new limit is 100, as the text says.\n\n### Deep review\n\n```finding\nseverity: P1\nfile: shipping.py\nline: 3\ntitle: Orders of exactly 100 still pay for shipping\nexplanation: The text above says that orders of 100 or more ship for free, but `total > 100` leaves out 100. 99 pays, 100 pays, 101 is free.\nfix: Use `total >= 100` and test 99, 100 and 101.\n```"
+          }
+        ]
+      }
+    },
+    {
+      "name": "The corrected change has nothing to report",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "prNumber": "42"
+      },
+      "answers": [
+        {
+          "step": "details",
+          "text": "#42 Free shipping from 100 by ana (shipping → main)\nSHA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nhttps://github.com/acme/shop/pull/42\n",
+          "exitCode": 0
+        },
+        {
+          "step": "diff",
+          "text": "diff --git a/shipping.py b/shipping.py\n--- a/shipping.py\n+++ b/shipping.py\n@@ -1,4 +1,4 @@\n def shipping(total):\n     \"\"\"Orders of 100 or more ship for free.\"\"\"\n-    return 0 if total > 150 else 7.5\n+    return 0 if total >= 100 else 7.5\n",
+          "exitCode": 0
+        },
+        {
+          "step": "revA",
+          "text": "I found nothing to report.",
+          "exitCode": 0
+        },
+        {
+          "step": "revB",
+          "text": "I found nothing to report. 99 pays for shipping, 100 and 101 are free, as the text says.",
+          "exitCode": 0
+        },
+        {
+          "step": "clean",
+          "text": "No P0/P1 findings in pull request 42.\n",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "No P0/P1 findings in pull request 42.\n",
+        "actions": []
+      }
+    },
+    {
+      "name": "Only a small remark, so no comment",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "prNumber": "42"
+      },
+      "answers": [
+        {
+          "step": "details",
+          "text": "#42 Free shipping from 100 by ana (shipping → main)\nSHA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nhttps://github.com/acme/shop/pull/42\n",
+          "exitCode": 0
+        },
+        {
+          "step": "diff",
+          "text": "diff --git a/shipping.py b/shipping.py\n--- a/shipping.py\n+++ b/shipping.py\n@@ -1,4 +1,4 @@\n def shipping(total):\n     \"\"\"Orders of 100 or more ship for free.\"\"\"\n-    return 0 if total > 150 else 7.5\n+    return 0 if total >= 100 else 7.5\n",
+          "exitCode": 0
+        },
+        {
+          "step": "revA",
+          "text": "I found nothing to report.",
+          "exitCode": 0
+        },
+        {
+          "step": "revB",
+          "text": "```finding\nseverity: P3\nfile: shipping.py\nline: 3\ntitle: The price of shipping has no name\nexplanation: 7.5 stands in the middle of the line.\nfix: Give it a name at the top of the file.\n```",
+          "exitCode": 0,
+          "more": {
+            "severity": "P3"
+          }
+        },
+        {
+          "step": "clean",
+          "text": "No P0/P1 findings in pull request 42.\n",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "No P0/P1 findings in pull request 42.\n",
+        "actions": []
+      }
+    }
+  ],
+  "weekly-briefing": [
+    {
+      "name": "A week with numbers",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "audience": "my team and my manager",
+        "file": "",
+        "notes": "42 orders, last week 37. The new shelf arrived. The heating in the shop is broken, Tom calls the plumber on Monday."
+      },
+      "answers": [
+        {
+          "step": "copy",
+          "text": "",
+          "exitCode": 0
+        },
+        {
+          "step": "brief",
+          "text": "42 orders this week\n\nWins: the new shelf arrived.\nOrders: 42, last week 37, 5 more.\nRisk: the heating in the shop is broken. Tom calls the plumber on Monday.\n\nI wrote briefing.md and briefing-email.md.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "42 orders this week\n\nWins: the new shelf arrived.\nOrders: 42, last week 37, 5 more.\nRisk: the heating in the shop is broken. Tom calls the plumber on Monday.\n\nI wrote briefing.md and briefing-email.md.",
+        "actions": [
+          {
+            "nodeId": "copy",
+            "step": "Copy the file in",
+            "what": "Run a command",
+            "text": "bash -c 'set -eu\nif [ -z \"$1\" ]; then exit 0; fi\ncase \"$1\" in /*|[A-Za-z]:[/\\\\]*) src=$1 ;; *) src=./$1 ;; esac\nif [ '\\!' -f \"$src\" ]; then echo \"No file at $1\" >&2; exit 1; fi\nif [ -L inputs ]; then echo \"inputs is a link; refusing to copy through it\" >&2; exit 1; fi\nmkdir -p inputs\nname=$(basename -- \"$1\")\ndest=\"inputs/$name\"\nn=1\nwhile [ -e \"$dest\" ] || [ -L \"$dest\" ]; do\n  if [ -f \"$dest\" ] && [ '\\!' -L \"$dest\" ] && cmp -s -- \"$src\" \"$dest\"; then break; fi\n  n=$((n+1))\n  dest=\"inputs/$n-$name\"\ndone\nif [ '\\!' -e \"$dest\" ]; then (set -C; cat -- \"$src\" > \"$dest\"); fi\necho \"$(pwd -W 2>/dev/null || pwd -P)/$dest\"' orchevia ''"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A number that the notes do not give",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "audience": "my team and my manager",
+        "file": "",
+        "notes": "A quiet week. Fewer orders than last week. We have to decide whether we open on Sunday."
+      },
+      "answers": [
+        {
+          "step": "copy",
+          "text": "",
+          "exitCode": 0
+        },
+        {
+          "step": "brief",
+          "text": "A quiet week\n\nOrders: fewer than last week, the number is unknown.\nTo decide: do we open on Sunday?\n\nI wrote briefing.md and briefing-email.md.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "A quiet week\n\nOrders: fewer than last week, the number is unknown.\nTo decide: do we open on Sunday?\n\nI wrote briefing.md and briefing-email.md.",
+        "actions": [
+          {
+            "nodeId": "copy",
+            "step": "Copy the file in",
+            "what": "Run a command",
+            "text": "bash -c 'set -eu\nif [ -z \"$1\" ]; then exit 0; fi\ncase \"$1\" in /*|[A-Za-z]:[/\\\\]*) src=$1 ;; *) src=./$1 ;; esac\nif [ '\\!' -f \"$src\" ]; then echo \"No file at $1\" >&2; exit 1; fi\nif [ -L inputs ]; then echo \"inputs is a link; refusing to copy through it\" >&2; exit 1; fi\nmkdir -p inputs\nname=$(basename -- \"$1\")\ndest=\"inputs/$name\"\nn=1\nwhile [ -e \"$dest\" ] || [ -L \"$dest\" ]; do\n  if [ -f \"$dest\" ] && [ '\\!' -L \"$dest\" ] && cmp -s -- \"$src\" \"$dest\"; then break; fi\n  n=$((n+1))\n  dest=\"inputs/$n-$name\"\ndone\nif [ '\\!' -e \"$dest\" ]; then (set -C; cat -- \"$src\" > \"$dest\"); fi\necho \"$(pwd -W 2>/dev/null || pwd -P)/$dest\"' orchevia ''"
+          }
+        ]
+      }
+    }
+  ]
+}

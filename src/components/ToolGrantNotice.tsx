@@ -7,6 +7,7 @@ import {
   inheritedAbilities,
   missingToolGrants,
   profilesLimitingFullAccess,
+  ruleText,
   withAllowedTools,
 } from '../lib/permissions';
 import type { Workflow } from '../lib/workflow';
@@ -28,10 +29,13 @@ export function ToolGrantNotice({
   roleMap,
   style,
   onDismiss,
+  onBusy,
 }: {
   workflow: Workflow;
   /** Role → profile id for nodes that name only a role (templates). */
   roleMap?: Record<string, string>;
+  /** Whether a yes is being saved, so that nothing starts with the AI as it was. */
+  onBusy?: (busy: boolean) => void;
   style?: CSSProperties;
   onDismiss?: () => void;
 }): React.JSX.Element | null {
@@ -41,6 +45,10 @@ export function ToolGrantNotice({
   const setDefault = useAppStore((s) => s.setAgentPermissionDefault);
   const refreshProfiles = useAppStore((s) => s.refreshProfiles);
   const [busy, setBusy] = useState(false);
+  const working = (now: boolean): void => {
+    setBusy(now);
+    onBusy?.(now);
+  };
   const [error, setError] = useState<string | null>(null);
   // Until the app-wide level is chosen, that one choice covers every tool.
   if (appDefault === null)
@@ -50,6 +58,7 @@ export function ToolGrantNotice({
         roleMap={roleMap}
         {...(style === undefined ? {} : { style })}
         {...(onDismiss === undefined ? {} : { onDismiss })}
+        {...(onBusy === undefined ? {} : { onBusy })}
       />
     );
   const grants = missingToolGrants(workflow, profiles, roleMap, appDefault, abilities);
@@ -61,23 +70,23 @@ export function ToolGrantNotice({
   const giveFullAccess = (): void => {
     const switching =
       limiting.length > 0
-        ? ` ${limiting.map((p) => p.name).join(', ')} ${limiting.length === 1 ? 'switches' : 'switch'} to the app default.`
+        ? ` ${limiting.map((p) => p.name).join(', ')} ${limiting.length === 1 ? 'follows' : 'follow'} this choice too.`
         : '';
     void confirmDialog({
-      title: 'Let agents work without asking?',
-      message: `Claude Code and Codex profiles that follow the app default get full access: they can run any command, change any file and call any MCP tool without asking.${switching} Change it anytime in Settings → AI agents → Agent permissions.`,
-      confirmLabel: 'Allow full access',
+      title: 'Allow everything, always?',
+      message: `Claude Code and Codex can then run any program, change any file and use any connected app without asking, in every workflow.${switching} You can change this in Settings → AI agents.`,
+      confirmLabel: 'Allow everything',
       danger: true,
     }).then(async (ok) => {
       if (!ok) return;
-      setBusy(true);
+      working(true);
       setError(null);
       try {
         await setDefault('fullAccess', limiting);
       } catch (err: unknown) {
         setError(errorMessage(err));
       } finally {
-        setBusy(false);
+        working(false);
       }
     });
   };
@@ -90,17 +99,17 @@ export function ToolGrantNotice({
         dormant.length > 0 ? ` (its saved list ${dormant.join(', ')} applies too)` : ''
       }${
         inherited.length > 0
-          ? ` (keeps what Environment allows for workflow steps: ${inherited.join(', ')})`
+          ? ` (keeps what Settings → AI agents allows for steps: ${inherited.join(', ')})`
           : ''
       }`;
     });
     void confirmDialog({
-      title: 'Add declared tools to Agent Profiles?',
-      message: `${changes.join('; ')}. A profile that uses the Claude Code settings switches to Allowed tools, and what those settings allow still applies.`,
-      confirmLabel: 'Add tools',
+      title: 'Allow this for your AI agents?',
+      message: `${changes.join('; ')}. It counts for every workflow that uses them. What your Claude Code settings allow still applies.`,
+      confirmLabel: 'Allow',
     }).then(async (ok) => {
       if (!ok) return;
-      setBusy(true);
+      working(true);
       setError(null);
       try {
         for (const grant of addable) {
@@ -116,7 +125,7 @@ export function ToolGrantNotice({
       } catch (err: unknown) {
         setError(errorMessage(err));
       } finally {
-        setBusy(false);
+        working(false);
       }
     });
   };
@@ -130,25 +139,31 @@ export function ToolGrantNotice({
         ? {}
         : { onDismiss, dismissLabel: 'Dismiss tool permissions notice' })}
     >
-      <strong>This workflow declares tools its Agent Profiles do not grant.</strong>
-      <ul className="tool-grant-list" aria-label="Tools not granted">
+      <strong>Some steps need more than their AI agent is allowed to do.</strong>
+      <ul className="tool-grant-list" aria-label="Not allowed yet">
         {grants.map((grant) => (
           <li key={grant.profile.id}>
             <strong>{grant.profile.name}</strong>{' '}
-            <span className="field-hint">({grant.nodes.join(', ')})</span>:{' '}
+            <span className="field-hint" title={grant.nodes.join(', ')}>
+              (
+              {grant.nodes.length > 2
+                ? `${String(grant.nodes.length)} steps`
+                : grant.nodes.join(', ')}
+              )
+            </span>
+            :{' '}
             {grant.rules.map((rule, index) => (
-              <span key={rule}>
+              <span key={rule} title={rule}>
                 {index > 0 && ', '}
-                <code>{rule}</code>
+                {ruleText(rule)}
               </span>
             ))}
           </li>
         ))}
       </ul>
       <p className="field-hint" style={{ margin: '0 0 8px' }}>
-        Headless Claude refuses tools its permissions do not allow, and the step then
-        fails. A profile that uses the Claude Code settings may already allow them there.
-        Full access allows every tool at once.
+        What is not allowed is refused, and the step fails. Your Claude Code settings may
+        allow it already.
       </p>
       {error !== null && (
         <p className="field-hint" role="alert">
@@ -163,14 +178,14 @@ export function ToolGrantNotice({
           </p>
         ))}
       <div className="permission-denials-actions">
-        <button className="btn btn-primary" disabled={busy} onClick={giveFullAccess}>
-          Let agents work without asking
-        </button>
         {addable.length > 0 && (
-          <button className="btn" disabled={busy} onClick={add}>
-            {busy ? 'Adding…' : 'Add to allowed tools'}
+          <button className="btn btn-primary" disabled={busy} onClick={add}>
+            {busy ? 'Allowing…' : 'Allow these'}
           </button>
         )}
+        <button className="btn" disabled={busy} onClick={giveFullAccess}>
+          Allow everything, always
+        </button>
       </div>
     </Notice>
   );

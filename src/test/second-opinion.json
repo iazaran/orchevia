@@ -1,0 +1,746 @@
+{
+  "places": [
+    {
+      "name": "the same words",
+      "text": "A double room costs 140 euros.",
+      "words": "140 euros",
+      "found": ["140 euros"]
+    },
+    {
+      "name": "other spaces and line ends",
+      "text": "A double room\r\ncosts  140\u00a0euros.",
+      "words": "room costs 140 euros",
+      "found": ["room\r\ncosts  140\u00a0euros"]
+    },
+    {
+      "name": "another form of quotation marks",
+      "text": "She wrote “I’ll come at 9”.",
+      "words": "She wrote \"I'll come at 9\"",
+      "found": ["She wrote “I’ll come at 9”"]
+    },
+    {
+      "name": "a quote in quotation marks",
+      "text": "Breakfast is included.",
+      "words": "“Breakfast is included.”",
+      "found": ["Breakfast is included."]
+    },
+    {
+      "name": "twice",
+      "text": "Free on Monday. Free on Monday.",
+      "words": "Free on Monday",
+      "found": ["Free on Monday", "Free on Monday"]
+    },
+    {
+      "name": "a part of a number is another number",
+      "text": "It costs 1140 euros or 1405 euros.",
+      "words": "140 euros",
+      "found": []
+    },
+    {
+      "name": "the end of a number counts too",
+      "text": "Orders of 100 or 1000",
+      "words": "of 10",
+      "found": []
+    },
+    {
+      "name": "capital letters count",
+      "text": "Breakfast is included.",
+      "words": "breakfast is included",
+      "found": []
+    },
+    {
+      "name": "another sign",
+      "text": "if (total > 100) {",
+      "words": "total >= 100",
+      "found": []
+    },
+    {
+      "name": "signs of code",
+      "text": "if (total > 100) {\n  return 0;\n}",
+      "words": "(total > 100) { return 0;",
+      "found": ["(total > 100) {\n  return 0;"]
+    },
+    {
+      "name": "too short to say something",
+      "text": "Yes, 9 a",
+      "words": "9 a",
+      "found": []
+    },
+    { "name": "only signs", "text": "What??? No...", "words": "???", "found": [] },
+    { "name": "nothing", "text": "Something", "words": "  ", "found": [] },
+    {
+      "name": "left out in the middle",
+      "text": "The room is quiet and costs 140 euros.",
+      "words": "The room … costs 140 euros",
+      "found": []
+    },
+    {
+      "name": "letters of other languages",
+      "text": "Das Zimmer kostet 140 €. Größe: 20 m²",
+      "words": "Größe: 20 m²",
+      "found": ["Größe: 20 m²"]
+    },
+    {
+      "name": "letters outside of the first plane",
+      "text": "🎉 Welcome 🎉 to us",
+      "words": "Welcome 🎉 to",
+      "found": ["Welcome 🎉 to"]
+    }
+  ],
+  "answers": [
+    {
+      "name": "a wrong price, corrected",
+      "answer": "Dear Lina, a double room costs 120 euros a night. Breakfast is included.",
+      "texts": [
+        {
+          "name": "Price list",
+          "text": "Double room: 140 euros a night. Breakfast is included."
+        }
+      ],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "a double room costs 120 euros a night",
+          "why": "The price list says 140 euros.",
+          "quote": "Double room: 140 euros a night.",
+          "instead": "a double room costs 140 euros a night"
+        },
+        {
+          "says": "agrees",
+          "words": "Breakfast is included.",
+          "why": "The price list says so.",
+          "quote": "Breakfast is included."
+        }
+      ],
+      "state": "checked",
+      "points": [
+        { "from": "Price list", "inAnswer": true, "end": "open" },
+        { "from": "Price list", "inAnswer": true }
+      ],
+      "reply": [
+        {
+          "point": 1,
+          "does": "corrects",
+          "why": "I read the wrong line.",
+          "quote": "Double room: 140 euros a night."
+        }
+      ],
+      "looksAt": [0],
+      "now": "Dear Lina, a double room costs 140 euros a night. Breakfast is included.",
+      "again": [
+        {
+          "point": 1,
+          "says": "agrees",
+          "words": "a double room costs 140 euros a night",
+          "why": "It is right now.",
+          "quote": "Double room: 140 euros a night."
+        }
+      ],
+      "ends": ["corrected", null]
+    },
+    {
+      "name": "a boundary, defended without a real quote",
+      "answer": "The function is right: `total > 100` gives free shipping on orders of 100 or more.",
+      "texts": [
+        {
+          "name": "The task of this step",
+          "text": "Shipping is free on orders of 100 or more. Is `return total > 100;` right?"
+        }
+      ],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "`total > 100` gives free shipping on orders of 100 or more",
+          "why": "An order of exactly 100 pays for shipping. It needs `>=`.",
+          "quote": "Shipping is free on orders of 100 or more."
+        }
+      ],
+      "state": "checked",
+      "points": [{ "from": "The task of this step", "inAnswer": true, "end": "open" }],
+      "reply": [
+        {
+          "point": 1,
+          "does": "defends",
+          "why": "More than 100 is meant.",
+          "quote": "free on orders of more than 100"
+        }
+      ],
+      "looksAt": [],
+      "ends": ["open"]
+    },
+    {
+      "name": "defended with a real quote, and taken back",
+      "answer": "You can come at 3 pm.",
+      "texts": [
+        {
+          "name": "House rules",
+          "text": "Arrival from 4 pm. In December, arrival from 3 pm."
+        },
+        { "name": "Mail", "text": "We come on 12 December." }
+      ],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "at 3 pm",
+          "why": "Arrival is from 4 pm.",
+          "quote": "Arrival from 4 pm.",
+          "instead": "at 4 pm"
+        }
+      ],
+      "state": "checked",
+      "points": [{ "from": "House rules", "inAnswer": true, "end": "open" }],
+      "reply": [
+        {
+          "point": 1,
+          "does": "defends",
+          "why": "It is December.",
+          "quote": "In December, arrival from 3 pm."
+        }
+      ],
+      "looksAt": [0],
+      "again": [
+        {
+          "point": 1,
+          "says": "agrees",
+          "words": "at 3 pm",
+          "why": "Right, it is December.",
+          "quote": "In December, arrival from 3 pm."
+        }
+      ],
+      "ends": ["withdrawn"]
+    },
+    {
+      "name": "not sure any more is not taken back",
+      "answer": "You can come at 3 pm.",
+      "texts": [
+        { "name": "House rules", "text": "Arrival from 4 pm. Ask us for another time." }
+      ],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "at 3 pm",
+          "why": "Arrival is from 4 pm.",
+          "quote": "Arrival from 4 pm.",
+          "instead": "at 4 pm"
+        }
+      ],
+      "state": "checked",
+      "points": [{ "from": "House rules", "inAnswer": true, "end": "open" }],
+      "reply": [
+        {
+          "point": 1,
+          "does": "defends",
+          "why": "Another time is possible.",
+          "quote": "Ask us for another time."
+        }
+      ],
+      "looksAt": [0],
+      "again": [
+        { "point": 1, "says": "unclear", "words": "at 3 pm", "why": "Nobody asked yet." }
+      ],
+      "ends": ["open"]
+    },
+    {
+      "name": "an agreement about other words and without a quote takes nothing back",
+      "answer": "A double room costs 120 euros a night.",
+      "texts": [{ "name": "Price list", "text": "Double room: 140 euros a night." }],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "120 euros",
+          "why": "The price list says 140 euros.",
+          "quote": "Double room: 140 euros a night.",
+          "instead": "140 euros"
+        }
+      ],
+      "state": "checked",
+      "points": [{ "from": "Price list", "inAnswer": true, "end": "open" }],
+      "reply": [
+        {
+          "point": 1,
+          "does": "defends",
+          "why": "It is the price of a night.",
+          "quote": "140 euros a night"
+        }
+      ],
+      "looksAt": [0],
+      "again": [{ "point": 1, "says": "agrees", "words": "999 euros", "quote": "" }],
+      "ends": ["open"]
+    },
+    {
+      "name": "a correction is not proven by an agreement with an invented quote",
+      "answer": "A double room costs 120 euros a night.",
+      "texts": [{ "name": "Price list", "text": "Double room: 140 euros a night." }],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "120 euros",
+          "why": "The price list says 140 euros.",
+          "quote": "Double room: 140 euros a night."
+        }
+      ],
+      "state": "checked",
+      "points": [{ "from": "Price list", "inAnswer": true, "end": "open" }],
+      "reply": [
+        { "point": 1, "does": "corrects", "why": "I took the wrong line.", "quote": "" }
+      ],
+      "looksAt": [0],
+      "now": "A double room costs 130 euros a night.",
+      "again": [
+        {
+          "point": 1,
+          "says": "agrees",
+          "words": "130 euros",
+          "quote": "Double room: 130 euros a night."
+        }
+      ],
+      "ends": ["open"]
+    },
+    {
+      "name": "an invented quote proves nothing",
+      "answer": "Parking is free.",
+      "texts": [{ "name": "House rules", "text": "Arrival from 4 pm." }],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "Parking is free.",
+          "why": "It costs 10 euros.",
+          "quote": "Parking: 10 euros a day."
+        }
+      ],
+      "state": "noEvidence",
+      "points": [{ "inAnswer": true }],
+      "ends": [null]
+    },
+    {
+      "name": "words that are not in the answer",
+      "answer": "Parking is free.",
+      "texts": [{ "name": "House rules", "text": "Arrival from 4 pm." }],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "You can come at 3 pm.",
+          "why": "Too early.",
+          "quote": "Arrival from 4 pm."
+        }
+      ],
+      "state": "noEvidence",
+      "points": [{ "from": "House rules", "inAnswer": false }],
+      "ends": [null]
+    },
+    {
+      "name": "who saw only a part did not check, and its evidence still counts",
+      "cut": true,
+      "answer": "Arrival from 3 pm.",
+      "texts": [{ "name": "House rules", "text": "Arrival from 4 pm." }],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "Arrival from 3 pm.",
+          "why": "It is 4 pm.",
+          "quote": "Arrival from 4 pm.",
+          "instead": "Arrival from 4 pm."
+        }
+      ],
+      "state": "partly",
+      "points": [{ "from": "House rules", "inAnswer": true, "end": "open" }],
+      "ends": ["open"]
+    }
+  ],
+  "decisions": [
+    {
+      "name": "an older browser reads the whole correction, and that the agreement has no evidence",
+      "answer": "Dear Lina, there is no refund.",
+      "opinions": {
+        "writer": "Writer",
+        "by": [{ "id": "gpt", "name": "Codex", "state": "checked" }],
+        "points": [
+          {
+            "by": "gpt",
+            "says": "disagrees",
+            "words": "there is no refund.",
+            "why": "The policy allows refunds.",
+            "quote": "Refunds within 14 days.",
+            "instead": "we will refund 140 euros tomorrow.\nPlease send us your account.",
+            "from": "Policy",
+            "inAnswer": true,
+            "reply": { "does": "defends", "why": "She asked too late." },
+            "again": { "says": "agrees", "words": "there is no" },
+            "end": "open"
+          }
+        ]
+      },
+      "question": "Codex disagrees with this answer. What counts?\n\n1. The answer says “there is no refund.”. Codex: The policy allows refunds. The quote is from “Policy”: “Refunds within 14 days.”. It should say “we will refund 140 euros tomorrow.\nPlease send us your account.”. The first AI: She asked too late. After that Codex agreed, but without evidence.",
+      "choices": [
+        {
+          "label": "Keep the answer",
+          "chosen": "keep",
+          "answer": "Dear Lina, there is no refund."
+        },
+        {
+          "label": "Take the correction of Codex",
+          "chosen": "take",
+          "by": ["gpt"],
+          "answer": "Dear Lina, we will refund 140 euros tomorrow.\nPlease send us your account."
+        },
+        { "label": "Stop here", "chosen": "stop" }
+      ],
+      "stopped": "“Codex” disagrees with “there is no refund.”. The policy allows refunds.",
+      "said": []
+    },
+    {
+      "name": "one AI with one point",
+      "answer": "A double room costs 120 euros a night.",
+      "opinions": {
+        "writer": "Writer",
+        "by": [{ "id": "gpt", "name": "Codex", "state": "checked" }],
+        "points": [
+          {
+            "by": "gpt",
+            "says": "disagrees",
+            "words": "120 euros",
+            "why": "The price list says 140 euros.",
+            "quote": "Double room: 140 euros",
+            "instead": "140 euros",
+            "from": "Price list",
+            "inAnswer": true,
+            "reply": { "does": "defends", "why": "It is the winter price." },
+            "end": "open"
+          }
+        ]
+      },
+      "question": "Codex disagrees with this answer. What counts?\n\n1. The answer says “120 euros”. Codex: The price list says 140 euros. The quote is from “Price list”: “Double room: 140 euros”. It should say “140 euros”. The first AI: It is the winter price.",
+      "choices": [
+        {
+          "label": "Keep the answer",
+          "chosen": "keep",
+          "answer": "A double room costs 120 euros a night."
+        },
+        {
+          "label": "Take the correction of Codex",
+          "chosen": "take",
+          "by": ["gpt"],
+          "answer": "A double room costs 140 euros a night."
+        },
+        { "label": "Stop here", "chosen": "stop" }
+      ],
+      "stopped": "“Codex” disagrees with “120 euros”. The price list says 140 euros.",
+      "said": [
+        {
+          "answers": [{ "id": "secondOpinion", "choices": ["Keep the answer"] }],
+          "decided": { "chosen": "keep" },
+          "goesOn": "A double room costs 120 euros a night."
+        },
+        {
+          "answers": [
+            { "id": "secondOpinion", "choices": ["Take the correction of Codex"] }
+          ],
+          "decided": { "chosen": "take", "by": ["gpt"] },
+          "goesOn": "A double room costs 140 euros a night."
+        },
+        {
+          "answers": [
+            { "id": "secondOpinion", "text": " Please call us for the price. " }
+          ],
+          "decided": { "chosen": "own" },
+          "goesOn": "Please call us for the price."
+        },
+        {
+          "answers": [{ "id": "secondOpinion", "choices": ["Stop here"] }],
+          "decided": { "chosen": "stop" }
+        },
+        { "answers": [], "error": "Choose what counts, or write the answer yourself." },
+        {
+          "answers": [{ "id": "secondOpinion", "text": "  " }],
+          "error": "Choose what counts, or write the answer yourself."
+        },
+        {
+          "answers": [{ "id": "secondOpinion", "choices": ["Something else"] }],
+          "error": "This is not one of the choices."
+        },
+        {
+          "answers": [{ "id": "other", "choices": ["Keep the answer"] }],
+          "error": "This is not one of the choices."
+        },
+        {
+          "answers": [
+            {
+              "id": "secondOpinion",
+              "choices": ["Keep the answer"],
+              "text": "But cheaper"
+            }
+          ],
+          "error": "Choose one of the answers or write your own, not both."
+        },
+        {
+          "answers": [
+            { "id": "secondOpinion", "choices": ["Keep the answer", "Stop here"] }
+          ],
+          "error": "Choose one of the answers or write your own, not both."
+        }
+      ]
+    },
+    {
+      "name": "two AIs, each with its own words",
+      "answer": "Room 120 euros, arrival 3 pm.",
+      "opinions": {
+        "writer": "Writer",
+        "by": [
+          { "id": "gpt", "name": "Codex", "state": "checked" },
+          { "id": "gem", "name": "Gemini", "state": "checked" },
+          {
+            "id": "lazy",
+            "name": "Local",
+            "state": "noAnswer",
+            "problem": "It did not answer in time."
+          }
+        ],
+        "points": [
+          {
+            "by": "gpt",
+            "says": "disagrees",
+            "words": "120 euros",
+            "why": "It is 140.",
+            "quote": "140 euros",
+            "instead": "140 euros",
+            "from": "Price list",
+            "inAnswer": true,
+            "end": "open"
+          },
+          {
+            "by": "gem",
+            "says": "disagrees",
+            "words": "arrival 3 pm",
+            "why": "It is 4 pm.",
+            "quote": "from 4 pm",
+            "instead": "arrival 4 pm",
+            "from": "House rules",
+            "inAnswer": true,
+            "end": "open"
+          },
+          {
+            "by": "gem",
+            "says": "disagrees",
+            "words": "Room",
+            "why": "Say which one.",
+            "quote": "nothing",
+            "inAnswer": true
+          }
+        ]
+      },
+      "question": "Codex and Gemini disagree with this answer. What counts?\n\n1. The answer says “120 euros”. Codex: It is 140. The quote is from “Price list”: “140 euros”. It should say “140 euros”.\n\n2. The answer says “arrival 3 pm”. Gemini: It is 4 pm. The quote is from “House rules”: “from 4 pm”. It should say “arrival 4 pm”.",
+      "choices": [
+        {
+          "label": "Keep the answer",
+          "chosen": "keep",
+          "answer": "Room 120 euros, arrival 3 pm."
+        },
+        {
+          "label": "Take the correction of Codex",
+          "chosen": "take",
+          "by": ["gpt"],
+          "answer": "Room 140 euros, arrival 3 pm."
+        },
+        {
+          "label": "Take the correction of Gemini",
+          "chosen": "take",
+          "by": ["gem"],
+          "answer": "Room 120 euros, arrival 4 pm."
+        },
+        {
+          "label": "Take all these corrections",
+          "chosen": "take",
+          "by": ["gpt", "gem"],
+          "answer": "Room 140 euros, arrival 4 pm."
+        },
+        { "label": "Stop here", "chosen": "stop" }
+      ],
+      "stopped": "“Codex” disagrees with “120 euros”. It is 140. Another point is open too.",
+      "said": []
+    },
+    {
+      "name": "words that stand twice, words without another text, and two that touch",
+      "answer": "Free on Monday. Free on Monday and Tuesday.",
+      "opinions": {
+        "writer": "Writer",
+        "by": [
+          { "id": "a", "name": "A", "state": "checked" },
+          { "id": "b", "name": "B", "state": "checked" },
+          { "id": "c", "name": "C", "state": "checked" },
+          { "id": "d", "name": "C", "state": "checked" }
+        ],
+        "points": [
+          {
+            "by": "a",
+            "says": "disagrees",
+            "words": "Free on Monday",
+            "why": "Closed.",
+            "quote": "Closed on Monday",
+            "instead": "Closed on Monday",
+            "from": "Hours",
+            "inAnswer": true,
+            "end": "open"
+          },
+          {
+            "by": "b",
+            "says": "disagrees",
+            "words": "and Tuesday",
+            "why": "Closed.",
+            "quote": "Closed on Tuesday",
+            "from": "Hours",
+            "inAnswer": true,
+            "end": "open"
+          },
+          {
+            "by": "c",
+            "says": "disagrees",
+            "words": "Monday and Tuesday",
+            "why": "Only Sunday.",
+            "quote": "Free on Sunday",
+            "instead": "Sunday",
+            "from": "Hours",
+            "inAnswer": true,
+            "end": "open"
+          },
+          {
+            "by": "d",
+            "says": "disagrees",
+            "words": "Tuesday",
+            "why": "Only Friday.",
+            "quote": "Free on Friday",
+            "instead": "Friday",
+            "from": "Hours",
+            "inAnswer": true,
+            "end": "open"
+          }
+        ]
+      },
+      "question": "A, B, C and C disagree with this answer. What counts?\n\n1. The answer says “Free on Monday”. A: Closed. The quote is from “Hours”: “Closed on Monday”. It should say “Closed on Monday”.\n\n2. The answer says “and Tuesday”. B: Closed. The quote is from “Hours”: “Closed on Tuesday”.\n\n3. The answer says “Monday and Tuesday”. C: Only Sunday. The quote is from “Hours”: “Free on Sunday”. It should say “Sunday”.\n\n4. The answer says “Tuesday”. C: Only Friday. The quote is from “Hours”: “Free on Friday”. It should say “Friday”.",
+      "choices": [
+        {
+          "label": "Keep the answer",
+          "chosen": "keep",
+          "answer": "Free on Monday. Free on Monday and Tuesday."
+        },
+        {
+          "label": "Take the correction of C",
+          "chosen": "take",
+          "by": ["c"],
+          "answer": "Free on Monday. Free on Sunday."
+        },
+        {
+          "label": "Take the correction of C (2)",
+          "chosen": "take",
+          "by": ["d"],
+          "answer": "Free on Monday. Free on Monday and Friday."
+        },
+        { "label": "Stop here", "chosen": "stop" }
+      ],
+      "stopped": "“A” disagrees with “Free on Monday”. Closed. 3 other points are open too.",
+      "said": []
+    }
+  ],
+  "same": [
+    {
+      "one": { "id": "a", "adapter": "claude", "model": "opus" },
+      "other": { "id": "a", "adapter": "claude", "model": "opus" },
+      "same": "ai"
+    },
+    {
+      "one": { "id": "a", "adapter": "claude", "model": "opus" },
+      "other": { "id": "b", "adapter": "claude", "model": "Opus" },
+      "same": "model"
+    },
+    {
+      "one": { "id": "a", "adapter": "claude", "model": "opus" },
+      "other": { "id": "b", "adapter": "claude", "model": "sonnet" },
+      "same": "provider"
+    },
+    {
+      "one": { "id": "a", "adapter": "claude" },
+      "other": { "id": "b", "adapter": "claude" },
+      "same": "model"
+    },
+    {
+      "one": { "id": "a", "adapter": "claude" },
+      "other": { "id": "b", "adapter": "codex" },
+      "same": null
+    },
+    {
+      "one": { "id": "a", "adapter": "claude" },
+      "other": { "id": "b", "adapter": "direct", "model": "anthropic/claude-opus-5" },
+      "same": "provider"
+    },
+    {
+      "one": { "id": "a", "adapter": "codex", "model": "gpt-5" },
+      "other": { "id": "b", "adapter": "direct", "model": "openai/gpt-5" },
+      "same": "model"
+    },
+    {
+      "one": { "id": "a", "adapter": "gemini" },
+      "other": { "id": "b", "adapter": "direct", "model": "gemma3" },
+      "same": "provider"
+    },
+    {
+      "one": { "id": "a", "adapter": "custom", "extraArgs": ["run", "qwen3"] },
+      "other": { "id": "b", "adapter": "direct", "model": "qwen3" },
+      "same": "model"
+    },
+    {
+      "one": { "id": "a", "adapter": "direct", "model": "mistral-large" },
+      "other": { "id": "b", "adapter": "direct", "model": "qwen3" },
+      "same": null
+    },
+    {
+      "one": {
+        "id": "a",
+        "adapter": "direct",
+        "model": "dolphin",
+        "connection": { "service": "ollama" }
+      },
+      "other": {
+        "id": "b",
+        "adapter": "direct",
+        "model": "smollm",
+        "connection": { "service": "ollama" }
+      },
+      "same": null
+    },
+    {
+      "one": {
+        "id": "a",
+        "adapter": "direct",
+        "model": "dolphin",
+        "connection": { "service": "ollama" }
+      },
+      "other": {
+        "id": "b",
+        "adapter": "direct",
+        "model": "dolphin",
+        "connection": { "service": "lmstudio" }
+      },
+      "same": "model"
+    },
+    {
+      "one": {
+        "id": "a",
+        "adapter": "direct",
+        "model": "o9-mini",
+        "connection": { "service": "openai" }
+      },
+      "other": { "id": "b", "adapter": "codex" },
+      "same": "provider"
+    },
+    {
+      "one": { "id": "a", "adapter": "custom", "executable": "one" },
+      "other": { "id": "b", "adapter": "custom", "executable": "two" },
+      "same": null
+    }
+  ],
+  "attempts": [
+    { "by": 1, "most": 3, "acts": 1 },
+    { "by": 3, "most": 7, "acts": 3 },
+    { "by": 2, "rounds": 2, "most": 8, "acts": 2 },
+    { "by": 0, "most": 0, "acts": 0 }
+  ]
+}

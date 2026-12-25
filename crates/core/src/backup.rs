@@ -23,6 +23,8 @@ const BACKUP_CREATED: &str = "backup.createdAt";
 const KEEP: usize = 2;
 const BEFORE_UPDATE: &str = "before-update-";
 const BEFORE_RESTORE: &str = "before-restore-";
+/// Never removed: it may be all that is left of the person's work.
+const DAMAGED: &str = "damaged-";
 /// A confirmed restore is for the restart that follows. Later, the current
 /// database may hold newer work.
 const CONFIRMED_FOR: std::time::Duration = std::time::Duration::from_secs(3600);
@@ -125,7 +127,12 @@ const ONLY_HERE: [&str; 6] = [
 /// What commands asked for, and the files the person trusted on this computer.
 /// A file from somebody else must not start a run or bring its own approvals,
 /// so these are also taken out of a backup that comes in.
-const NEVER_RESTORED: [&str; 2] = ["run_requests", "approved_files"];
+const NEVER_RESTORED: [&str; 4] = [
+    "run_requests",
+    "approved_files",
+    "other_ai_tools",
+    "other_ai_starts",
+];
 
 /// They come back empty when the database is opened.
 fn drop_tables(conn: &Connection, tables: &[&str]) -> Result<(), String> {
@@ -149,6 +156,8 @@ fn write_backup(source: &Path, target: &Path, version: &str, leaves: bool) -> Re
         .map_err(|e| e.to_string())?;
     let conn = copy(&source, target)?;
     drop(source);
+    crate::alongside::take_out(&conn).map_err(|e| e.to_string())?;
+    crate::advisor::take_out(&conn).map_err(|e| e.to_string())?;
     drop_tables(&conn, &ONLY_HERE)?;
     drop_tables(&conn, &NEVER_RESTORED)?;
     for (key, value) in [
@@ -259,9 +268,12 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
     let conn = copy(&original, next).map_err(failed)?;
     drop(original);
     drop_tables(&conn, &NEVER_RESTORED).map_err(failed)?;
+    crate::alongside::take_out(&conn).map_err(|e| failed(e.to_string()))?;
+    crate::advisor::take_out(&conn).map_err(|e| failed(e.to_string()))?;
     conn.execute(
-        "DELETE FROM settings WHERE key IN (?1, ?2)",
-        [BACKUP_VERSION, BACKUP_CREATED],
+        // Schedules come back switched off, and approvals ask again.
+        "DELETE FROM settings WHERE key IN (?1, ?2, ?3)",
+        [BACKUP_VERSION, BACKUP_CREATED, crate::standing::SETTING],
     )
     .map_err(|e| failed(e.to_string()))?;
     let runs = conn
@@ -297,6 +309,12 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
         paused += 1;
     }
     State::default().save(&db)?;
+    // The sign-ins at websites on this computer can belong to other lists and accounts.
+    db.set_setting(crate::web_export::OLD_SIGN_INS, "1")
+        .map_err(read)?;
+    // What was sent after this backup was made is not in it.
+    db.set_setting(crate::actions::RESTORED, &chrono::Utc::now().to_rfc3339())
+        .map_err(read)?;
     // An older version must not put this file in place.
     remember_version(&db, version);
     db.set_setting(crate::login_start::SHOW_WINDOW_ONCE, "1")
@@ -436,7 +454,13 @@ fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
     if prepared_by.is_some_and(|by| crate::updates::is_newer(&by, version)) {
         return Err("A newer version of Orchevia prepared it. Update Orchevia first.".into());
     }
-    let old = automatic_copy(db_path, BEFORE_RESTORE)?;
+    set_aside(db_path, BEFORE_RESTORE, Some(next)).map(|_| ())
+}
+
+/// Move the database to the folder of the copies, and `next` into its place. All
+/// of it or nothing. Returns where the old one is now.
+fn set_aside(db_path: &Path, kind: &str, next: Option<&Path>) -> Result<PathBuf, String> {
+    let old = automatic_copy(db_path, kind)?;
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     // The main file goes last. After a crash in between, no recent changes of the
     // old database lie next to the restored one, where they would be read into it.
@@ -453,7 +477,7 @@ fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
                 moved.push((from, to));
                 Ok(())
             })
-            .and_then(|()| std::fs::rename(next, db_path))
+            .and_then(|()| next.map_or(Ok(()), |next| std::fs::rename(next, db_path)))
             .map_err(|e: std::io::Error| e.to_string()),
         Err(Some(error)) => Err(error),
     };
@@ -462,7 +486,67 @@ fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
             let _ = std::fs::rename(to, from);
         }
     }
-    result
+    result.map(|()| old)
+}
+
+/// A copy that Orchevia made itself, for the person to choose from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomaticCopy {
+    /// The name of the file in [`folder`].
+    pub name: String,
+    pub made_at: chrono::DateTime<chrono::Utc>,
+    /// Made before a restore, so it holds what the restore replaced. Else it was
+    /// made before an update.
+    pub before_restore: bool,
+}
+
+/// The copies that Orchevia made itself, the newest first.
+pub fn automatic_copies(db_path: &Path) -> Vec<AutomaticCopy> {
+    let Ok(entries) = std::fs::read_dir(folder(db_path)) else {
+        return Vec::new();
+    };
+    let mut copies: Vec<AutomaticCopy> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let kind = [BEFORE_UPDATE, BEFORE_RESTORE]
+                .into_iter()
+                .find(|kind| automatic_name(&name, kind))?;
+            let stamp = name.get(kind.len()..kind.len() + 15)?;
+            let made_at = chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%d-%H%M%S").ok()?;
+            Some(AutomaticCopy {
+                made_at: made_at.and_utc(),
+                before_restore: kind == BEFORE_RESTORE,
+                name,
+            })
+        })
+        .collect();
+    copies.sort_by(|a, b| b.made_at.cmp(&a.made_at).then_with(|| b.name.cmp(&a.name)));
+    copies
+}
+
+/// [`prepare`] for one of [`automatic_copies`].
+pub fn prepare_automatic(
+    db_path: &Path,
+    name: &str,
+    version: &str,
+) -> Result<BackupSummary, String> {
+    if !automatic_copies(db_path)
+        .iter()
+        .any(|copy| copy.name == name)
+    {
+        return Err("This copy is not there any more. Choose another one.".into());
+    }
+    prepare(db_path, &folder(db_path).join(name), version)
+}
+
+/// Set a database that cannot be opened aside, so that the next start makes a new
+/// one. Returns where it is now. It is never removed automatically.
+pub fn start_empty(db_path: &Path) -> Result<PathBuf, String> {
+    discard(db_path);
+    set_aside(db_path, DAMAGED, None)
+        .map_err(|e| format!("The file could not be set aside, so nothing changed: {e}"))
 }
 
 /// Bring the recent changes into the main file, so that one rename moves
@@ -620,6 +704,37 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_holds_the_assistants_and_what_they_know() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "Arrivals");
+        let workflow = db.list_workflows().unwrap().remove(0).id;
+        let now = "2026-12-01T08:00:00Z";
+        let rows = format!(
+            "INSERT INTO assistants VALUES ('front-desk', '{{\"extra\":\"Dogs may stay.\"}}', '{now}', '{now}');
+             INSERT INTO assistant_jobs (assistant, job, workflow_id, created_at)
+               VALUES ('front-desk', 'arrivals', '{workflow}', '{now}');
+             INSERT INTO business_knowledge VALUES (1, '{{\"about\":\"We are Harbor House.\"}}', '{now}');"
+        );
+        db.connection().unwrap().execute_batch(&rows).unwrap();
+        schedule(&db);
+        let file = dir.path().join("My backup.orchevia-backup");
+        save(&path, &file, VERSION).unwrap();
+        let (other, open) = workspace(&dir.path().join("b"), "Theirs");
+        prepare(&other, &file, VERSION).unwrap();
+        drop(open);
+        let restored = SqliteDb::open(&candidate(&other)).unwrap();
+        let all = crate::assistants::list(&restored).unwrap();
+        assert_eq!(all.business.about, "We are Harbor House.");
+        assert_eq!(all.list[0].extra, "Dogs may stay.");
+        assert_eq!(all.list[0].jobs[0].workflow_id, workflow);
+        // Nothing repeats until the person turns it on.
+        assert_eq!(
+            all.list[0].jobs[0].state,
+            crate::assistants::JobState::Paused
+        );
+    }
+
+    #[test]
     fn a_backup_comes_back_on_another_computer() {
         let dir = tempfile::tempdir().unwrap();
         let (path, db) = workspace(&dir.path().join("a"), "Mine");
@@ -716,6 +831,24 @@ mod tests {
     }
 
     #[test]
+    fn a_restored_backup_uses_no_sign_in_of_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "Orders");
+        assert_eq!(db.old_website_sign_ins(), Ok(false));
+        let backup = dir.path().join("My backup.orchevia-backup");
+        save(&path, &backup, VERSION).unwrap();
+        drop(db);
+        prepare(&path, &backup, VERSION).unwrap();
+        confirm(&path).unwrap();
+        assert!(on_start(&path, VERSION).is_empty());
+        // The export of the backup has the id of the one that is signed in now.
+        let db = SqliteDb::open(&path).unwrap();
+        assert_eq!(db.old_website_sign_ins(), Ok(true));
+        db.forgot_old_website_sign_ins().unwrap();
+        assert_eq!(db.old_website_sign_ins(), Ok(false));
+    }
+
+    #[test]
     fn a_restored_file_starts_nothing_and_trusts_no_file() {
         use crate::run_requests::{RunRequest, RunTarget};
         let dir = tempfile::tempdir().unwrap();
@@ -728,6 +861,7 @@ mod tests {
                 code: String::new(),
             },
             inputs: Default::default(),
+            started_by: None,
         };
         db.ask_for_run(&request, CONFIRMED_FOR).unwrap();
         let approve = "INSERT INTO approved_files VALUES ('key', '2026-01-01')";

@@ -384,6 +384,12 @@ pub fn round_of(row: &StoredNodeResult) -> Option<QuestionRound> {
     serde_json::from_value(value.get("questions")?.clone()).ok()
 }
 
+/// Whether a row asks the person about opinions that do not agree.
+pub(crate) fn is_second_opinion(row: &StoredNodeResult) -> bool {
+    serde_json::from_str::<serde_json::Value>(&row.structured_json)
+        .is_ok_and(|value| value.get(crate::second_opinion::KEY).is_some())
+}
+
 /// A row's answers, from its metadata.
 pub fn answers_of(row: &StoredNodeResult) -> Option<Vec<Answer>> {
     let value: serde_json::Value = serde_json::from_str(&row.structured_json).ok()?;
@@ -394,10 +400,13 @@ pub fn answers_of(row: &StoredNodeResult) -> Option<Vec<Answer>> {
 /// after its last result row.
 pub fn visit_history(rows: &[StoredNodeResult], node_id: &str) -> Vec<AskedRound> {
     let mut history: Vec<AskedRound> = Vec::new();
+    // A question about a second opinion is one of Orchevia, not of the step.
+    let mut theirs = false;
     for row in rows.iter().filter(|r| r.node_id == node_id) {
         match row.status.as_str() {
             ASKING => {
-                if let Some(round) = round_of(row) {
+                theirs = is_second_opinion(row);
+                if let Some(round) = round_of(row).filter(|_| !theirs) {
                     history.push(AskedRound {
                         result_id: row.id,
                         round,
@@ -406,7 +415,7 @@ pub fn visit_history(rows: &[StoredNodeResult], node_id: &str) -> Vec<AskedRound
                 }
             }
             ANSWERED => {
-                if let Some(last) = history.last_mut() {
+                if let Some(last) = history.last_mut().filter(|_| !theirs) {
                     last.answers = Some(answers_of(row).unwrap_or_default());
                 }
             }

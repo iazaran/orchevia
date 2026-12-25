@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { decimals, locale, shown } from '../lib/language';
 import { BudgetSection } from './BudgetSection';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
@@ -15,6 +16,8 @@ import { ADAPTER_KINDS } from '../lib/agents';
 import { errorMessage } from '../lib/errors';
 import { estimateRangeUsd } from '../lib/run-controls';
 import { formatTime } from '../lib/time';
+import { useSimple } from '../lib/ui-mode';
+import { PHONE, useMedia } from '../lib/use-media';
 import {
   DEFAULT_PLAN_PROVIDERS,
   emptyUsageSummary,
@@ -42,7 +45,8 @@ import {
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { SettingsHeader } from './SettingsView';
 import { BrandIcon } from './BrandIcon';
-import { Icon } from './Icon';
+import { LessAiFinder } from './LessAi';
+import { WhatItBrought } from './WhatItBrought';
 import { useAppStore } from '../store';
 import { Segmented } from './Segmented';
 
@@ -139,14 +143,14 @@ function isoDay(offsetDays: number): string {
 
 /** Thousands separators for counts; never invents precision. */
 function formatCount(value: number): string {
-  return value.toLocaleString('en-US');
+  return value.toLocaleString(locale());
 }
 
 /** "13× your estimated cost": how much API value the plans bought. */
 function valueMultiple(apiValue: number, costUsd: number): string {
   const ratio = apiValue / costUsd;
   if (!Number.isFinite(ratio)) return '';
-  return `${ratio >= 10 ? ratio.toFixed(0) : ratio.toFixed(1)}× your estimated cost`;
+  return `${decimals(ratio, ratio >= 10 ? 0 : 1)}× your estimated cost`;
 }
 
 function isDayString(value: string): boolean {
@@ -282,7 +286,7 @@ function DailyChart({ days }: { days: UsageDay[] }): React.JSX.Element {
         viewBox={`0 0 ${String(width)} ${String(height)}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label={`Agent attempts per UTC day from ${firstDay} to ${lastDay}`}
+        aria-label={`AI attempts per day from ${firstDay} to ${lastDay}`}
         style={{ width: '100%', height: 240 }}
       >
         {ticks.map((tick) => (
@@ -342,8 +346,8 @@ function DailyChart({ days }: { days: UsageDay[] }): React.JSX.Element {
         })}
       </svg>
       <p className="field-hint">
-        Metric: agent attempts per UTC calendar day. Days without runs show no bar (zero),
-        never a gap in the date sequence.
+        How often an AI worked on each day. A day without a bar had none. Days are counted
+        in UTC.
       </p>
     </div>
   );
@@ -351,12 +355,10 @@ function DailyChart({ days }: { days: UsageDay[] }): React.JSX.Element {
 
 /** Inline validation for the date filters; the summary request never fires while set. */
 function dateRangeError(from: string, to: string): string | null {
-  if (from !== '' && !isDayString(from))
-    return 'Start date must be a valid calendar date (YYYY-MM-DD).';
-  if (to !== '' && !isDayString(to))
-    return 'End date must be a valid calendar date (YYYY-MM-DD).';
+  if (from !== '' && !isDayString(from)) return 'Choose a first day.';
+  if (to !== '' && !isDayString(to)) return 'Choose a last day.';
   if (from !== '' && to !== '' && from > to)
-    return 'Start date must be on or before the end date.';
+    return 'The first day must be before the last day.';
   return null;
 }
 
@@ -377,13 +379,12 @@ function CoveredValue({
   format: (value: number) => string;
 }): React.JSX.Element {
   if (attempts === 0) return <>—</>;
-  if (reported === 0)
-    return <span title="No attempts reported this metric">Unknown</span>;
+  if (reported === 0) return <span title="Nobody reported this">Unknown</span>;
   const text = format(value);
   if (reported < attempts)
     return (
       <span
-        title={`${formatCount(reported)} of ${formatCount(attempts)} attempts reported this metric; missing reports excluded`}
+        title={`${formatCount(reported)} of ${formatCount(attempts)} attempts reported this. The others are not counted.`}
       >
         {text} <span className="coverage-flag">partial</span>
       </span>
@@ -418,11 +419,30 @@ function UsageMetric({
 type BreakdownTab = 'workflow' | 'profile' | 'model';
 const BREAKDOWN_TABS: [BreakdownTab, string][] = [
   ['workflow', 'Workflow'],
-  ['profile', 'AI profile'],
-  ['model', 'Provider & model'],
+  ['profile', 'AI'],
+  ['model', 'Service and model'],
 ];
 
+type UsagePart = 'costs' | 'results' | 'plans';
+const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+
 export function UsageView(): React.JSX.Element {
+  const simple = useSimple();
+  // Another page opens a place in the plans, such as the price of one AI.
+  const [part, setPart] = useState<UsagePart>(() => {
+    const pending = useAppStore.getState().pendingSettingsSection;
+    return pending === null || pending === 'settings-section-title' ? 'costs' : 'plans';
+  });
+  const phone = useMedia(PHONE);
+  const [filtersOpen, setFiltersOpen] = useState(!simple && !phone);
+  const openPlans = (): void => {
+    setPart('plans');
+    setTimeout(() => {
+      const plans = document.getElementById('usage-plans');
+      plans?.scrollIntoView({ block: 'start' });
+      plans?.focus({ preventScroll: true });
+    });
+  };
   const workflows = useAppStore((s) => s.workflows);
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
@@ -456,6 +476,7 @@ export function UsageView(): React.JSX.Element {
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0);
   const [target, setTarget] = useState('');
   const refreshGeneration = useRef(0);
+  const [asked, setAsked] = useState(0);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const planProviders = new Map<string, string>();
   const addPlanProvider = (key: string, label = planProviderLabel(key)): void => {
@@ -655,177 +676,214 @@ export function UsageView(): React.JSX.Element {
         current="usage"
         actions={
           <>
-            <a className="btn btn-ghost" href="#usage-plans">
-              <Icon name="usage" size={15} />
-              Your plans
-            </a>
             <button className="btn btn-ghost" onClick={() => setView('runs')}>
               Runs <span aria-hidden="true">→</span>
             </button>
-            <button className="btn" onClick={refresh} disabled={loading}>
+            <button
+              className="btn"
+              onClick={() => {
+                refresh();
+                setAsked((count) => count + 1);
+              }}
+              disabled={loading}
+            >
               {loading ? 'Loading…' : 'Refresh'}
             </button>
           </>
         }
       />
       <div className="view usage-view">
-        <section aria-label="Filters" className="usage-filters-section">
-          <div className="usage-filter-actions">
-            <Segmented
-              label="Date range"
-              value={
-                from === isoDay(6) && to === isoDay(0)
-                  ? '7'
-                  : from === isoDay(29) && to === isoDay(0)
-                    ? '30'
-                    : 'custom'
-              }
-              onChange={(next) => {
-                if (next === 'custom') document.getElementById('usage-from')?.focus();
-                else applyPreset(Number(next));
-              }}
-              options={[
-                { value: '7', label: 'Last 7 days' },
-                { value: '30', label: 'Last 30 days' },
-                { value: 'custom', label: 'Custom', title: 'Pick dates below' },
-              ]}
-            />
-            <button
-              className="btn btn-ghost"
-              onClick={resetFilters}
-              disabled={!filtersCustomized}
-              title="Restore the default 30-day range and clear filters"
-            >
-              Reset filters
-            </button>
-          </div>
-          <div className="usage-filters">
-            <div className="field">
-              <label className="field-label" htmlFor="usage-from">
-                From (inclusive)
-              </label>
-              <input
-                id="usage-from"
-                type="date"
-                className="input"
-                value={from}
-                max={to !== '' ? to : undefined}
-                onChange={(e) => setFrom(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="usage-to">
-                To (inclusive)
-              </label>
-              <input
-                id="usage-to"
-                type="date"
-                className="input"
-                value={to}
-                min={from !== '' ? from : undefined}
-                onChange={(e) => setTo(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="usage-workflow">
-                Workflow
-              </label>
-              <select
-                id="usage-workflow"
-                className="input"
-                value={workflowId}
-                onChange={(e) => setWorkflowId(e.target.value)}
-              >
-                <option value="">All workflows</option>
-                {workflows.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="usage-provider">
-                Provider
-              </label>
-              <select
-                id="usage-provider"
-                className="input"
-                value={selectedProvider?.key ?? adapter}
-                onChange={(e) => {
-                  const key = e.target.value;
-                  const label = planProviders.get(key);
-                  if (
-                    label !== undefined &&
-                    !ADAPTER_KINDS.some((kind) => kind === key)
-                  ) {
-                    setSelectedProvider({ key, label });
-                    setAdapter('');
-                  } else {
-                    setSelectedProvider(null);
-                    setAdapter(key);
-                  }
+        <Segmented<UsagePart>
+          label="What to look at"
+          className="segmented-fill usage-parts"
+          value={part}
+          onChange={setPart}
+          options={[
+            { value: 'costs', label: 'Costs' },
+            { value: 'results', label: 'Results' },
+            { value: 'plans', label: 'Plans' },
+          ]}
+        />
+        {part !== 'plans' && (
+          <section aria-label="Filters" className="usage-filters-section">
+            <div className="usage-filter-actions">
+              <Segmented
+                label="Date range"
+                value={
+                  from === isoDay(6) && to === isoDay(0)
+                    ? '7'
+                    : from === isoDay(29) && to === isoDay(0)
+                      ? '30'
+                      : 'custom'
+                }
+                onChange={(next) => {
+                  if (next === 'custom') {
+                    setFiltersOpen(true);
+                    setTimeout(() => document.getElementById('usage-from')?.focus());
+                  } else applyPreset(Number(next));
                 }}
-              >
-                <option value="">All providers</option>
-                {ADAPTER_KINDS.map((id) => (
-                  <option key={id} value={id}>
-                    {id === 'custom' ? 'All Custom CLIs' : providerLabel(id)}
-                  </option>
-                ))}
-                {[...planProviders]
-                  .filter(([key]) => !ADAPTER_KINDS.some((kind) => kind === key))
-                  .map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                <option value="unknown">Unknown (legacy)</option>
-              </select>
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="usage-model">
-                Model
-              </label>
-              <input
-                id="usage-model"
-                className="input"
-                list="usage-model-options"
-                value={model}
-                placeholder="All models"
-                onChange={(e) => setModel(e.target.value)}
+                options={[
+                  { value: '7', label: 'Last 7 days' },
+                  { value: '30', label: 'Last 30 days' },
+                  { value: 'custom', label: 'Custom', title: 'Pick dates below' },
+                ]}
               />
-              <datalist id="usage-model-options">
-                {modelOptions.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
+              {filtersCustomized && (
+                <button
+                  className="btn btn-ghost"
+                  onClick={resetFilters}
+                  title="Back to the last 30 days, without filters"
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
-          </div>
-          {filterError !== null && (
-            <p className="form-error" role="alert">
-              {filterError}
-            </p>
-          )}
-        </section>
+            <details
+              className="usage-more-filters"
+              open={filtersOpen}
+              onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
+            >
+              <summary>Choose days, a workflow or an AI</summary>
+              <div className="usage-filters">
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-from">
+                    First day
+                  </label>
+                  <input
+                    id="usage-from"
+                    type="date"
+                    className="input"
+                    value={from}
+                    max={to !== '' ? to : undefined}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-to">
+                    Last day
+                  </label>
+                  <input
+                    id="usage-to"
+                    type="date"
+                    className="input"
+                    value={to}
+                    min={from !== '' ? from : undefined}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-workflow">
+                    Workflow
+                  </label>
+                  <select
+                    id="usage-workflow"
+                    className="input"
+                    value={workflowId}
+                    onChange={(e) => setWorkflowId(e.target.value)}
+                  >
+                    <option value="">All workflows</option>
+                    {workflows.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-provider">
+                    Service
+                  </label>
+                  <select
+                    id="usage-provider"
+                    className="input"
+                    value={selectedProvider?.key ?? adapter}
+                    onChange={(e) => {
+                      const key = e.target.value;
+                      const label = planProviders.get(key);
+                      if (
+                        label !== undefined &&
+                        !ADAPTER_KINDS.some((kind) => kind === key)
+                      ) {
+                        setSelectedProvider({ key, label });
+                        setAdapter('');
+                      } else {
+                        setSelectedProvider(null);
+                        setAdapter(key);
+                      }
+                    }}
+                  >
+                    <option value="">All services</option>
+                    {ADAPTER_KINDS.map((id) => (
+                      <option key={id} value={id}>
+                        {id === 'custom'
+                          ? 'All programs you added yourself'
+                          : providerLabel(id)}
+                      </option>
+                    ))}
+                    {[...planProviders]
+                      .filter(([key]) => !ADAPTER_KINDS.some((kind) => kind === key))
+                      .map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    <option value="unknown">Unknown (from an old version)</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-model">
+                    Model
+                  </label>
+                  <input
+                    id="usage-model"
+                    className="input"
+                    list="usage-model-options"
+                    value={model}
+                    placeholder="All models"
+                    onChange={(e) => setModel(e.target.value)}
+                  />
+                  <datalist id="usage-model-options">
+                    {modelOptions.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+            </details>
+            {filterError !== null && (
+              <p className="form-error" role="alert">
+                {filterError}
+              </p>
+            )}
+          </section>
+        )}
         {error !== null && (
-          <Notice variant="error" eventId={errorEvent} onDismiss={() => setError(null)}>
+          <Notice
+            inline
+            variant="error"
+            eventId={errorEvent}
+            onDismiss={() => setError(null)}
+          >
             {error}
           </Notice>
         )}
-        {loading ? (
+        {part === 'costs' && settingsError !== null && (
+          <Notice inline variant="error" eventId={settingsErrorEvent}>
+            {settingsError}
+          </Notice>
+        )}
+        {part !== 'costs' ? null : loading ? (
           <WorkspaceLoader>Loading usage…</WorkspaceLoader>
         ) : summary.runsScanned === 0 ? (
           <Notice inline>
-            No runs in this range. Runs appear here after explicit workflow executions —
-            dry runs never contribute to consumption totals.
+            No runs on these days. Every run shows here, but a dry run does not count.
           </Notice>
         ) : (
           <>
             <section aria-labelledby="usage-overview-title" className="usage-overview">
               <div className="usage-section-head">
                 <h2 id="usage-overview-title">Overview</h2>
-                <span className="field-hint">Grouped by UTC day</span>
+                <span className="field-hint">Days are counted in UTC</span>
               </div>
               <div className="usage-cards usage-key-metrics">
                 <UsageMetric
@@ -850,9 +908,15 @@ export function UsageView(): React.JSX.Element {
                   }
                   detail={
                     !plansEntered ? (
-                      <a href="#usage-plans">Enter your plans to see it</a>
+                      <button
+                        type="button"
+                        className="btn btn-inline"
+                        onClick={openPlans}
+                      >
+                        Enter your plans to see it
+                      </button>
                     ) : cost.lines.length === 0 ? (
-                      'No agent work in this range'
+                      'No AI worked on these days'
                     ) : cost.complete ? (
                       'On your plans, for the days they were used'
                     ) : (
@@ -870,11 +934,11 @@ export function UsageView(): React.JSX.Element {
                   value={
                     totals.reportedUsdAttempts > 0
                       ? formatUsd(totals.reportedUsd)
-                      : 'Unknown'
+                      : shown('Unknown')
                   }
                   detail={
                     <>
-                      CLI estimates · {formatCount(totals.reportedUsdAttempts)}/
+                      Told by the AIs · {formatCount(totals.reportedUsdAttempts)}/
                       {formatCount(totals.agentAttempts)} reports
                       {cost.complete &&
                         cost.totalUsd !== null &&
@@ -888,51 +952,55 @@ export function UsageView(): React.JSX.Element {
                 />
                 <UsageMetric label="Workflow runs" value={formatCount(totals.runs)} />
                 <UsageMetric
-                  label="Agent attempts"
+                  label="AI attempts"
                   value={formatCount(totals.agentAttempts)}
-                  detail={`${formatCount(totals.failedAttempts)} failed · ${formatCount(totals.retriedAttempts)} retried`}
+                  detail={`${formatCount(totals.failedAttempts)} failed · ${formatCount(totals.retriedAttempts)} tried again`}
                 />
               </div>
-              <div className="usage-cards usage-activity-metrics">
-                {[
-                  {
-                    label: 'Observed tool calls',
-                    count: totals.observedToolCalls,
-                    reported: totals.coverage.toolCalls,
-                  },
-                  {
-                    label: 'Observed subagents',
-                    count: totals.observedSubagents,
-                    reported: totals.coverage.subagents,
-                  },
-                ].map(({ label, count, reported }) => (
+              {(!simple ||
+                totals.coverage.toolCalls + totals.coverage.subagents > 0 ||
+                totals.reusedResults > 0) && (
+                <div className="usage-cards usage-activity-metrics">
+                  {[
+                    {
+                      label: 'Tools used',
+                      count: totals.observedToolCalls,
+                      reported: totals.coverage.toolCalls,
+                    },
+                    {
+                      label: 'Helpers of the AIs',
+                      count: totals.observedSubagents,
+                      reported: totals.coverage.subagents,
+                    },
+                  ].map(({ label, count, reported }) => (
+                    <UsageMetric
+                      key={label}
+                      label={label}
+                      value={
+                        <CoveredValue
+                          value={count}
+                          reported={reported}
+                          attempts={totals.agentAttempts}
+                          format={formatCount}
+                        />
+                      }
+                      detail={`${formatCount(reported)}/${formatCount(totals.agentAttempts)} attempts reported`}
+                    />
+                  ))}
                   <UsageMetric
-                    key={label}
-                    label={label}
-                    value={
-                      <CoveredValue
-                        value={count}
-                        reported={reported}
-                        attempts={totals.agentAttempts}
-                        format={formatCount}
-                      />
-                    }
-                    detail={`${formatCount(reported)}/${formatCount(totals.agentAttempts)} attempts reported`}
+                    label="Results used again"
+                    value={formatCount(totals.reusedResults)}
+                    detail={`${formatCount(totals.simulatedResults)} from dry runs · cost nothing`}
                   />
-                ))}
-                <UsageMetric
-                  label="Reused results"
-                  value={formatCount(totals.reusedResults)}
-                  detail={`${formatCount(totals.simulatedResults)} simulated · no new usage`}
-                />
-              </div>
+                </div>
+              )}
               <details className="field-hint usage-about">
-                <summary>How these totals are counted</summary>
+                <summary>How this is counted</summary>
                 <p>
-                  Your display timezone is {summary.timezone || 'UTC'}. Estimated cost
-                  allocates your plan fees over days with agent work. API value comes from
-                  the CLI&apos;s report. Reused, simulated and dry-run results add no new
-                  consumption. Missing dollar reports for{' '}
+                  Your time zone is {summary.timezone || 'UTC'}. The estimated cost
+                  spreads the fees of your plans over the days on which an AI worked. The
+                  API value is what the AI itself reports. Results that were used again
+                  and dry runs cost nothing. Missing dollar reports for{' '}
                   {formatCount(totals.unknownUsdAttempts)}{' '}
                   {totals.unknownUsdAttempts === 1 ? 'attempt' : 'attempts'}. Unknown
                   provider or model for {formatCount(totals.unknownModelAttempts)}{' '}
@@ -942,13 +1010,16 @@ export function UsageView(): React.JSX.Element {
             </section>
             {!plansEntered && settingsLoaded && (
               <Notice inline>
-                <a href="#usage-plans">Enter your plans</a> to estimate what your agent
-                work cost. API value comes from the CLI's usage report.
+                <button type="button" className="btn btn-inline" onClick={openPlans}>
+                  Enter your plans
+                </button>{' '}
+                to see what the work of your AIs cost. The API value is what they report
+                themselves.
               </Notice>
             )}
             {plansEntered && cost.lines.length > 0 && (
-              <section aria-label="Cost by provider">
-                <h2>Cost by provider</h2>
+              <section aria-label="Cost by service">
+                <h2>Cost by service</h2>
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -999,42 +1070,40 @@ export function UsageView(): React.JSX.Element {
                   </table>
                 </div>
                 <p className="field-hint">
-                  A monthly plan costs its fee divided by the days in that month, for each
-                  day its CLI ran agents here
+                  A monthly plan costs its fee divided by the days of that month, for each
+                  day on which it worked here
                   {savedShare !== 100 ? `, times your ${String(savedShare)}% share` : ''}.
                   {splitsDays
-                    ? ' With a workflow or model filter, each day is split by agent time with everything else that provider ran on it.'
+                    ? ' With a filter, each day is split by the time that the AI worked.'
                     : ''}{' '}
                   Pay per use costs the API value. Days are UTC.
                 </p>
               </section>
             )}
             <section aria-label="Daily activity">
-              <h2>Daily activity — agent attempts</h2>
+              <h2>AI attempts on each day</h2>
               {chart.days.length === 0 ? (
-                <p className="field-hint">No agent attempts in this range.</p>
+                <p className="field-hint">No AI worked on these days.</p>
               ) : (
                 <>
                   <DailyChart days={chart.days} />
                   {chart.truncated && (
                     <p className="field-hint">
-                      The filled calendar span is capped at {String(MAX_CHART_DAYS)} days;
-                      later dates are omitted from the chart. The daily table includes
-                      every day with runs in the selected range.
+                      The chart shows at most {String(MAX_CHART_DAYS)} days. The table
+                      below has every day with runs.
                     </p>
                   )}
                   <details className="usage-daily-table">
                     <summary>
-                      Daily table ({formatCount(dailyRows.length)}{' '}
+                      Day by day ({formatCount(dailyRows.length)}{' '}
                       {dailyRows.length === 1 ? 'day' : 'days'}
                       {chart.truncated ? ' with runs' : ''}, UTC)
                     </summary>
                     <div className="table-wrap">
                       <table>
                         <caption className="sr-only">
-                          Agent attempts, runs, estimated cost on your plans and reported
-                          API value per UTC day. API value is a reported subtotal with
-                          missing reports excluded, not complete coverage.
+                          AI attempts, runs, estimated cost on your plans and reported API
+                          value on each day. An AI that reports no value is not in it.
                         </caption>
                         <thead>
                           <tr>
@@ -1043,7 +1112,7 @@ export function UsageView(): React.JSX.Element {
                               Runs
                             </th>
                             <th scope="col" className="num">
-                              Agent attempts
+                              AI attempts
                             </th>
                             {plansEntered && (
                               <th scope="col" className="num">
@@ -1085,9 +1154,8 @@ export function UsageView(): React.JSX.Element {
                       </table>
                     </div>
                     <p className="field-hint">
-                      Daily API value is the reported subtotal for that day (missing
-                      reports excluded), so it cannot prove complete coverage — see the
-                      report counts in the breakdown below.
+                      The API value adds up what the AIs reported. The tables below say
+                      how many did.
                     </p>
                   </details>
                 </>
@@ -1098,7 +1166,7 @@ export function UsageView(): React.JSX.Element {
               <div
                 className="segmented usage-tabs"
                 role="tablist"
-                aria-label="Breakdown views"
+                aria-label="What to group by"
               >
                 {BREAKDOWN_TABS.map(([tab, label], index) => (
                   <button
@@ -1141,7 +1209,7 @@ export function UsageView(): React.JSX.Element {
                   tabIndex={0}
                 >
                   {summary.byWorkflow.length === 0 ? (
-                    <p className="field-hint">No workflow activity in this range.</p>
+                    <p className="field-hint">No workflow ran on these days.</p>
                   ) : (
                     <div className="table-wrap">
                       <table>
@@ -1158,7 +1226,7 @@ export function UsageView(): React.JSX.Element {
                               API value
                             </th>
                             <th scope="col" className="num">
-                              Attempts missing USD
+                              Attempts without a value
                             </th>
                           </tr>
                         </thead>
@@ -1183,8 +1251,7 @@ export function UsageView(): React.JSX.Element {
                     </div>
                   )}
                   <p className="field-hint">
-                    Names are recorded when each run starts; renaming a workflow later
-                    does not rewrite history.
+                    The names are those from when the runs started.
                   </p>
                 </div>
               )}
@@ -1192,11 +1259,11 @@ export function UsageView(): React.JSX.Element {
                 <div
                   id="usage-panel-profile"
                   role="tabpanel"
-                  aria-label="By AI profile"
+                  aria-label="By AI"
                   tabIndex={0}
                 >
                   {summary.byProfile.length === 0 ? (
-                    <p className="field-hint">No AI profile activity in this range.</p>
+                    <p className="field-hint">No AI worked on these days.</p>
                   ) : (
                     <div className="table-wrap">
                       <table>
@@ -1221,7 +1288,8 @@ export function UsageView(): React.JSX.Element {
                             const current = profiles.find(
                               (profile) => profile.id === row.profileId,
                             );
-                            const label = current?.name ?? row.profileId ?? 'Unknown';
+                            const label =
+                              current?.name ?? row.profileId ?? shown('Unknown');
                             return (
                               <tr key={JSON.stringify(row.profileId)}>
                                 <td>
@@ -1281,13 +1349,11 @@ export function UsageView(): React.JSX.Element {
                 <div
                   id="usage-panel-model"
                   role="tabpanel"
-                  aria-label="By provider and model"
+                  aria-label="By service and model"
                   tabIndex={0}
                 >
                   {summary.byModel.length === 0 ? (
-                    <p className="field-hint">
-                      No identified model activity in this range.
-                    </p>
+                    <p className="field-hint">No model worked on these days.</p>
                   ) : (
                     <div className="table-wrap">
                       <table>
@@ -1353,7 +1419,7 @@ export function UsageView(): React.JSX.Element {
                                   <summary>Counters</summary>
                                   <dl className="usage-counters">
                                     <div>
-                                      <dt>Observed tools</dt>
+                                      <dt>Tools used</dt>
                                       <dd>
                                         <CoveredValue
                                           value={row.observedToolCalls}
@@ -1364,7 +1430,7 @@ export function UsageView(): React.JSX.Element {
                                       </dd>
                                     </div>
                                     <div>
-                                      <dt>Observed subagents</dt>
+                                      <dt>Helpers of the AIs</dt>
                                       <dd>
                                         <CoveredValue
                                           value={row.observedSubagents}
@@ -1376,7 +1442,7 @@ export function UsageView(): React.JSX.Element {
                                     </div>
                                     {row.coverage.cachedInputTokens > 0 && (
                                       <div>
-                                        <dt>Codex cached input</dt>
+                                        <dt>Codex: read from its cache</dt>
                                         <dd>
                                           <CoveredValue
                                             value={row.cachedInputTokens}
@@ -1389,7 +1455,7 @@ export function UsageView(): React.JSX.Element {
                                     )}
                                     {row.coverage.cacheReadInputTokens > 0 && (
                                       <div>
-                                        <dt>Claude cache read</dt>
+                                        <dt>Claude: read from its cache</dt>
                                         <dd>
                                           <CoveredValue
                                             value={row.cacheReadInputTokens}
@@ -1402,7 +1468,7 @@ export function UsageView(): React.JSX.Element {
                                     )}
                                     {row.coverage.cacheCreationInputTokens > 0 && (
                                       <div>
-                                        <dt>Claude cache write</dt>
+                                        <dt>Claude: written to its cache</dt>
                                         <dd>
                                           <CoveredValue
                                             value={row.cacheCreationInputTokens}
@@ -1417,7 +1483,7 @@ export function UsageView(): React.JSX.Element {
                                     )}
                                     {row.coverage.reasoningOutputTokens > 0 && (
                                       <div>
-                                        <dt>Reasoning output</dt>
+                                        <dt>Tokens for thinking</dt>
                                         <dd>
                                           <CoveredValue
                                             value={row.reasoningOutputTokens}
@@ -1433,9 +1499,9 @@ export function UsageView(): React.JSX.Element {
                                     Only reported metrics appear above. Identity is
                                     recorded at execution time; legacy rows without it
                                     stay “unknown”. Input totals include available Claude
-                                    cache read/write components; Codex cached input is
-                                    already included in its input count. Reasoning is a
-                                    separate reported subset of output.
+                                    cache read/write components; Codex: read from its
+                                    cache is already included in its input count.
+                                    Reasoning is a separate reported subset of output.
                                   </p>
                                 </details>
                               </td>
@@ -1450,285 +1516,293 @@ export function UsageView(): React.JSX.Element {
             </section>
           </>
         )}
-        <EditOnly>
-          <BudgetSection summary={summary} plans={savedPlans} />
-          <section
-            aria-label="Your plans"
-            id="usage-plans"
-            className="usage-plans"
-            tabIndex={-1}
-          >
-            <h2>Your plans</h2>
-            <p className="field-hint section-hint">
-              Enter the fee on your monthly bill, choose pay per use, or mark a CLI as
-              free or local. The fees you enter stay on this device. Check your provider
-              for remaining quota.
-            </p>
-            {settingsError !== null && (
-              <Notice
-                variant="error"
-                eventId={settingsErrorEvent}
-                onDismiss={() => setSettingsError(null)}
-              >
-                {settingsError}
-              </Notice>
-            )}
-            {settingsLoading && (
-              <p className="field-hint" role="status">
-                Loading your plans…
-              </p>
-            )}
-            {!settingsLoaded && !settingsLoading && (
-              <button
-                className="btn"
-                onClick={() => {
-                  setSettingsLoading(true);
-                  setSettingsError(null);
-                  setSettingsLoadAttempt((attempt) => attempt + 1);
-                }}
-              >
-                Retry loading your plans
-              </button>
-            )}
-            <fieldset
-              className="usage-settings-fields"
-              disabled={!settingsLoaded || saving}
-              aria-label="Plans"
+        {part === 'results' && (
+          <WhatItBrought from={from} to={to} workflowId={workflowId} asked={asked} />
+        )}
+        {part === 'costs' && (
+          <EditOnly>
+            <LessAiFinder />
+          </EditOnly>
+        )}
+        {part === 'plans' && (
+          <EditOnly>
+            <BudgetSection summary={summary} plans={savedPlans} />
+            <section
+              aria-label="Your plans"
+              id="usage-plans"
+              className="usage-plans"
+              tabIndex={-1}
             >
-              {(planProviders.size > 5 || planSearch !== '') && (
-                <div className="field usage-plan-search">
-                  <label htmlFor="usage-plan-search" className="field-label">
-                    Find a plan
-                  </label>
-                  <input
-                    id="usage-plan-search"
-                    className="input"
-                    type="search"
-                    value={planSearch}
-                    onChange={(event) => setPlanSearch(event.target.value)}
-                  />
-                </div>
+              <h2>Your plans</h2>
+              <p className="field-hint section-hint">
+                Say what you pay each month, or choose pay per use, free or local. It
+                stays on this device. How much of a plan is left, only its provider knows.
+              </p>
+              {settingsError !== null && (
+                <Notice
+                  variant="error"
+                  eventId={settingsErrorEvent}
+                  onDismiss={() => setSettingsError(null)}
+                >
+                  {settingsError}
+                </Notice>
               )}
-              {visiblePlans.length === 0 && (
-                <p className="field-hint">No matching agents.</p>
+              {settingsLoading && (
+                <p className="field-hint" role="status">
+                  Loading your plans…
+                </p>
               )}
-              {visiblePlans.map(([provider, label]) => {
-                const entry = draft[provider] ?? EMPTY_PLAN;
-                const section = planSectionId(provider);
-                const suggestions = PLAN_NAME_SUGGESTIONS[provider] ?? [];
-                return (
-                  <div
-                    className="usage-plan-row"
-                    key={provider}
-                    id={section}
-                    tabIndex={-1}
-                  >
-                    <div className="usage-plan-identity">
-                      <BrandIcon
-                        kind="cli"
-                        id={provider.replace(/^cli-/, '')}
-                        name={label}
-                        size={32}
-                      />
-                      <label htmlFor={`${section}-billing`}>{label}</label>
-                    </div>
-                    <div className="usage-plan-fields">
-                      <div className="field">
-                        <span className="field-label" aria-hidden="true">
-                          Billing
-                        </span>
-                        <select
-                          id={`${section}-billing`}
-                          className="input"
-                          value={entry.billing}
-                          onChange={(e) => {
-                            const billing = e.target.value;
-                            setPlanField(provider, {
-                              billing:
-                                billing === 'subscription' ||
-                                billing === 'api' ||
-                                billing === 'free'
-                                  ? billing
-                                  : '',
-                              ...(billing === 'subscription'
-                                ? {}
-                                : { name: '', amount: '' }),
-                            });
-                          }}
-                        >
-                          <option value="">Not set</option>
-                          <option value="subscription">Monthly plan</option>
-                          <option value="api">Pay per use</option>
-                          <option value="free">Free / local</option>
-                        </select>
+              {!settingsLoaded && !settingsLoading && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setSettingsLoading(true);
+                    setSettingsError(null);
+                    setSettingsLoadAttempt((attempt) => attempt + 1);
+                  }}
+                >
+                  Try again
+                </button>
+              )}
+              <fieldset
+                className="usage-settings-fields"
+                disabled={!settingsLoaded || saving}
+                aria-label="Plans"
+              >
+                {(planProviders.size > 5 || planSearch !== '') && (
+                  <div className="field usage-plan-search">
+                    <label htmlFor="usage-plan-search" className="field-label">
+                      Find a plan
+                    </label>
+                    <input
+                      id="usage-plan-search"
+                      className="input"
+                      type="search"
+                      value={planSearch}
+                      onChange={(event) => setPlanSearch(event.target.value)}
+                    />
+                  </div>
+                )}
+                {visiblePlans.length === 0 && <p className="field-hint">No match.</p>}
+                {visiblePlans.map(([provider, label]) => {
+                  const entry = draft[provider] ?? EMPTY_PLAN;
+                  const section = planSectionId(provider);
+                  const suggestions = PLAN_NAME_SUGGESTIONS[provider] ?? [];
+                  return (
+                    <div
+                      className="usage-plan-row"
+                      key={provider}
+                      id={section}
+                      tabIndex={-1}
+                    >
+                      <div className="usage-plan-identity">
+                        <BrandIcon
+                          kind="cli"
+                          id={provider.replace(/^cli-/, '')}
+                          name={label}
+                          size={32}
+                        />
+                        <label htmlFor={`${section}-billing`}>{label}</label>
                       </div>
-                      {entry.billing === 'subscription' && (
-                        <>
-                          <div className="field">
-                            <label className="field-label" htmlFor={`${section}-name`}>
-                              Plan name (optional)
-                            </label>
-                            <input
-                              id={`${section}-name`}
-                              className="input"
-                              list={`${section}-names`}
-                              value={entry.name}
-                              placeholder={suggestions[0]}
-                              onChange={(e) =>
-                                setPlanField(provider, { name: e.target.value })
-                              }
-                            />
-                            <datalist id={`${section}-names`}>
-                              {suggestions.map((name) => (
-                                <option key={name} value={name} />
-                              ))}
-                            </datalist>
-                          </div>
-                          <div className="field field-narrow">
-                            <label className="field-label" htmlFor={`${section}-amount`}>
-                              You pay per month (USD)
-                            </label>
-                            <input
-                              id={`${section}-amount`}
-                              className="input"
-                              type="number"
-                              min={0}
-                              max={MAX_PLAN_MONTHLY_USD}
-                              step="any"
-                              value={entry.amount}
-                              onChange={(e) =>
-                                setPlanField(provider, { amount: e.target.value })
-                              }
-                            />
-                          </div>
-                        </>
+                      <div className="usage-plan-fields">
+                        <div className="field">
+                          <span className="field-label" aria-hidden="true">
+                            Billing
+                          </span>
+                          <select
+                            id={`${section}-billing`}
+                            className="input"
+                            value={entry.billing}
+                            onChange={(e) => {
+                              const billing = e.target.value;
+                              setPlanField(provider, {
+                                billing:
+                                  billing === 'subscription' ||
+                                  billing === 'api' ||
+                                  billing === 'free'
+                                    ? billing
+                                    : '',
+                                ...(billing === 'subscription'
+                                  ? {}
+                                  : { name: '', amount: '' }),
+                              });
+                            }}
+                          >
+                            <option value="">Not set</option>
+                            <option value="subscription">Monthly plan</option>
+                            <option value="api">Pay per use</option>
+                            <option value="free">Free / local</option>
+                          </select>
+                        </div>
+                        {entry.billing === 'subscription' && (
+                          <>
+                            <div className="field">
+                              <label className="field-label" htmlFor={`${section}-name`}>
+                                Plan name (optional)
+                              </label>
+                              <input
+                                id={`${section}-name`}
+                                className="input"
+                                list={`${section}-names`}
+                                value={entry.name}
+                                placeholder={suggestions[0]}
+                                onChange={(e) =>
+                                  setPlanField(provider, { name: e.target.value })
+                                }
+                              />
+                              <datalist id={`${section}-names`}>
+                                {suggestions.map((name) => (
+                                  <option key={name} value={name} />
+                                ))}
+                              </datalist>
+                            </div>
+                            <div className="field field-narrow">
+                              <label
+                                className="field-label"
+                                htmlFor={`${section}-amount`}
+                              >
+                                You pay per month (USD)
+                              </label>
+                              <input
+                                id={`${section}-amount`}
+                                className="input"
+                                type="number"
+                                min={0}
+                                max={MAX_PLAN_MONTHLY_USD}
+                                step="any"
+                                value={entry.amount}
+                                onChange={(e) =>
+                                  setPlanField(provider, { amount: e.target.value })
+                                }
+                              />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      {entry.billing === 'api' && (
+                        <p className="field-hint usage-plan-note">
+                          The cost is what the AI reports for each attempt.
+                          {provider === 'codex'
+                            ? ' Codex does not report a dollar figure, so its cost stays unknown.'
+                            : ''}
+                        </p>
                       )}
                     </div>
-                    {entry.billing === 'api' && (
-                      <p className="field-hint usage-plan-note">
-                        Cost is the API value the CLI reports for each attempt.
-                        {provider === 'codex'
-                          ? ' Codex does not report a dollar figure, so its cost stays unknown.'
-                          : ''}
-                      </p>
-                    )}
+                  );
+                })}
+                <div className="usage-plan-share">
+                  <div className="field field-narrow">
+                    <label className="field-label" htmlFor="usage-share">
+                      Orchevia&apos;s share (%)
+                    </label>
+                    <input
+                      id="usage-share"
+                      className="input"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="any"
+                      value={share}
+                      placeholder="100"
+                      onChange={(e) => {
+                        setSettingsSaved(false);
+                        setShare(e.target.value);
+                      }}
+                    />
                   </div>
-                );
-              })}
-              <div className="usage-plan-share">
-                <div className="field field-narrow">
-                  <label className="field-label" htmlFor="usage-share">
-                    Orchevia&apos;s share (%)
-                  </label>
-                  <input
-                    id="usage-share"
-                    className="input"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="any"
-                    value={share}
-                    placeholder="100"
-                    onChange={(e) => {
-                      setSettingsSaved(false);
-                      setShare(e.target.value);
-                    }}
-                  />
+                  <p className="field-hint usage-plan-note">
+                    How much of your plans you use through Orchevia. Empty: all of it, on
+                    days when Orchevia used the plan. If you also work with these AIs
+                    outside Orchevia, enter less.
+                  </p>
                 </div>
-                <p className="field-hint usage-plan-note">
-                  How much of your plan use runs through Orchevia. Blank counts a
-                  plan&apos;s whole daily fee on days Orchevia used it; if you also use
-                  these CLIs a lot on their own, a lower share keeps their part out of
-                  Orchevia&apos;s cost.
-                </p>
+                <FormError error={planValidation.error} />
+                <div className="usage-plan-actions">
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => planValidation.attempt(savePlans)}
+                    disabled={!settingsDirty || saving}
+                  >
+                    {saving ? 'Saving…' : 'Save plans'}
+                  </button>
+                  {settingsDirty && (
+                    <span className="field-hint" role="status">
+                      Unsaved changes.
+                    </span>
+                  )}
+                  {settingsSaved && !settingsDirty && (
+                    <span className="field-hint" role="status">
+                      Plans saved.
+                    </span>
+                  )}
+                </div>
+              </fieldset>
+            </section>
+          </EditOnly>
+        )}
+        {part === 'costs' && (!simple || target.trim() !== '') && (
+          <section aria-label="What a budget is enough for">
+            <h2>What a budget is enough for</h2>
+            <details className="field-hint usage-about">
+              <summary>How does this work?</summary>
+              <p>
+                Choose one workflow and one model at the top. Orchevia looks at what their
+                past AI attempts cost, and says how many of them a budget is roughly
+                enough for. It is an estimate from your own runs: it stops nothing, and it
+                says nothing about the limits of your plan.
+              </p>
+            </details>
+            <div className="usage-form-grid">
+              <div className="field field-narrow">
+                <label className="field-label" htmlFor="usage-target">
+                  Budget in USD
+                </label>
+                <input
+                  id="usage-target"
+                  className="input"
+                  type="number"
+                  min={0.000001}
+                  step="any"
+                  value={target}
+                  placeholder="e.g. 5"
+                  onChange={(e) => setTarget(e.target.value)}
+                />
               </div>
-              <FormError error={planValidation.error} />
-              <div className="usage-plan-actions">
-                <button
-                  className="btn btn-primary"
-                  onClick={() => planValidation.attempt(savePlans)}
-                  disabled={!settingsDirty || saving}
-                >
-                  {saving ? 'Saving…' : 'Save plans'}
-                </button>
-                {settingsDirty && (
-                  <span className="field-hint" role="status">
-                    Unsaved changes.
-                  </span>
-                )}
-                {settingsSaved && !settingsDirty && (
-                  <span className="field-hint" role="status">
-                    Plans saved.
-                  </span>
-                )}
-              </div>
-            </fieldset>
-          </section>
-        </EditOnly>
-        <section aria-label="API-equivalent target">
-          <h2>API-equivalent target (optional)</h2>
-          <details className="field-hint usage-about">
-            <summary>When is this available?</summary>
-            <p>
-              A spend-control aid, not a subscription cap. Comparable measured history in
-              one workflow/provider/model cohort offers an estimate range with its sample
-              count and coverage. Type a target to see approximate attempt scenarios.
-              Joint tool/subagent and USD coverage is unavailable, so no tool or subagent
-              conversion is inferred.
-            </p>
-          </details>
-          <div className="usage-form-grid">
-            <div className="field field-narrow">
-              <label className="field-label" htmlFor="usage-target">
-                Target USD
-              </label>
-              <input
-                id="usage-target"
-                className="input"
-                type="number"
-                min={0.000001}
-                step="any"
-                value={target}
-                placeholder="e.g. 5"
-                onChange={(e) => setTarget(e.target.value)}
-              />
             </div>
-          </div>
-          {estimate === undefined ? (
-            <p className="field-hint" role="status">
-              Insufficient history: select one workflow/provider/model cohort with at
-              least 3 comparable attempts reporting USD. Mixed or unknown identities
-              cannot establish comparability.
-            </p>
-          ) : (
-            <p className="field-hint">
-              Comparable attempts: {formatCount(estimate.samples)} with USD reports
-              (attempt cost roughly {formatUsd(estimate.low)}–{formatUsd(estimate.high)}{' '}
-              each, interquartile range).
-              {target.trim() !== '' &&
-              Number.isFinite(targetNum) &&
-              targetNum > 0 &&
-              estimate.low > 0 &&
-              estimate.high > 0 &&
-              Number.isFinite(targetNum / estimate.low) &&
-              Number.isFinite(targetNum / estimate.high) ? (
-                <>
-                  {' '}
-                  A {formatUsd(targetNum)} target resembles roughly{' '}
-                  {formatCount(Math.floor(targetNum / estimate.high))}–
-                  {formatCount(Math.ceil(targetNum / estimate.low))} such attempts —
-                  approximate, partial coverage, not an enforceable exchange rate.
-                </>
-              ) : null}
-            </p>
-          )}
-        </section>
-        <p className="field-hint">
-          Generated {formatTime(new Date().toISOString())} ·{' '}
-          {formatCount(summary.runsScanned)} runs scanned
-          {summary.from ? ` from ${summary.from}` : ''}
-          {summary.to ? ` to ${summary.to}` : ''}.
-        </p>
+            {estimate === undefined ? (
+              <p className="field-hint" role="status">
+                Choose one workflow and one model above that worked at least 3 times and
+                reported a value. There is not enough to compare yet.
+              </p>
+            ) : (
+              <p className="field-hint">
+                From {formatCount(estimate.samples)} past attempts with a known cost: most
+                of them cost {formatUsd(estimate.low)} to {formatUsd(estimate.high)}.
+                {target.trim() !== '' &&
+                Number.isFinite(targetNum) &&
+                targetNum > 0 &&
+                estimate.low > 0 &&
+                estimate.high > 0 &&
+                Number.isFinite(targetNum / estimate.low) &&
+                Number.isFinite(targetNum / estimate.high) ? (
+                  <>
+                    {' '}
+                    {formatUsd(targetNum)} is enough for about{' '}
+                    {formatCount(Math.floor(targetNum / estimate.high))} to{' '}
+                    {formatCount(Math.ceil(targetNum / estimate.low))} of them.
+                  </>
+                ) : null}
+              </p>
+            )}
+          </section>
+        )}
+        {part === 'costs' && !loading && (
+          <p className="field-hint">
+            Looked up at {clock.format(new Date())}, from{' '}
+            {formatCount(summary.runsScanned)}{' '}
+            {summary.runsScanned === 1 ? 'run' : 'runs'}.
+          </p>
+        )}
       </div>
     </>
   );

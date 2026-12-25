@@ -1,0 +1,27 @@
+{
+  "about": "The reasons that a list step gives for a row, and what is wrong with its values. Orchevia writes them in the language of the results, and a later step can compare them in any language of the app. Read by crates/core/src/language/reasons.rs and src/lib/reasons.ts; a test says when a text here is no longer one of the app.",
+  "reasons": [
+    "Nothing fits.",
+    "Another row fits {0} too.",
+    "More than one fits: {0}.",
+    "Only a part fits: {0}.",
+    "This one is not clear itself: {0}",
+    "{0} fits, but it is not clear itself: {1}",
+    "{0} fits, but it is not clear whether the currency is the same.",
+    "“{0}” is missing.",
+    "{0} is missing.",
+    "{0} is missing: nothing here is called {1}.",
+    "{0} is not clear: {1}.",
+    "{0} is not clear: {1}",
+    "{0} is not clear: {1} is empty, and {2} is {3}.",
+    "{0} is there more than once: {1} and {2}.",
+    "{0} has a new value: {1}.",
+    "{0} and {1} name two currencies: {2} and {3}.",
+    "There is more in the text: {0}.",
+    "{0} can mean {1}.",
+    "{0} has no year.",
+    "The year of {0} has only two digits.",
+    "{0} can mean several currencies. Write the short name, such as {1}.",
+    "{0} names two currencies."
+  ]
+}

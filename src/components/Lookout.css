@@ -1,0 +1,249 @@
+/* What is new in a folder or on a site: the cards on Home and the window. */
+.lookout-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+}
+.home-card.lookout-card {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.home-card.lookout-card:hover {
+  border-color: var(--accent);
+}
+.lookout-card strong,
+.lookout-card .field-hint {
+  display: block;
+}
+.lookout-card .field-hint {
+  margin-top: 4px;
+}
+.lookout-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.lookout-form {
+  display: contents;
+}
+.lookout {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lookout > * {
+  flex: none;
+  margin-block: 0;
+}
+.lookout .notice {
+  margin: 0;
+}
+.lookout-place {
+  color: var(--text-2);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.lookout-place[dir='ltr'] {
+  text-align: start;
+}
+.lookout-news {
+  font-size: 16px;
+  font-weight: 600;
+}
+.lookout-news.has-news {
+  color: var(--accent);
+}
+.lookout-heading {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.seen-list,
+.lookout-places {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.seen-list {
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+}
+.seen-list.is-fresh {
+  border-color: var(--accent);
+}
+.seen-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 9px 12px;
+}
+.seen-list li + li {
+  border-top: 1px solid var(--border-soft);
+}
+.seen-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.seen-name > a,
+.linked-line > a {
+  color: var(--accent);
+}
+.seen-facts {
+  flex: none;
+  display: flex;
+  gap: 12px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.seen-mark {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The lines of a message in the Inbox. An empty one keeps its height. */
+.linked-line {
+  display: block;
+}
+.linked-line:empty::before {
+  content: '\200b';
+}
+
+.lookout-more > summary {
+  cursor: pointer;
+  color: var(--text-1);
+  font-size: 13.5px;
+}
+.lookout-more[open] > summary {
+  margin-bottom: 8px;
+}
+.lookout-more > .field-hint {
+  margin: 0;
+}
+
+.lookout-repeat {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-2);
+}
+.lookout-repeat > .field-hint {
+  margin: 0;
+}
+.lookout-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  width: 100%;
+  font-weight: 600;
+}
+.lookout-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lookout-places li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lookout-places li + li {
+  margin-top: 6px;
+}
+.lookout-place-button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.lookout-place-button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.lookout-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-block: 16px;
+}
+.modal-body > .lookout-offer > .field-hint {
+  flex: 1 1 100%;
+}
+
+@media (max-width: 640px) {
+  .lookout-window .modal-footer > .btn {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+  .lookout-switch .switch {
+    min-height: 44px;
+  }
+  .lookout-offer > .btn {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+  .lookout-place-button,
+  .lookout-links > .btn,
+  .lookout-repeat > .btn,
+  .lookout-more > summary {
+    min-height: 44px;
+  }
+  .lookout-more > summary {
+    display: flex;
+    align-items: center;
+  }
+  .lookout-more > summary::before {
+    content: '▸';
+    margin-inline-end: 8px;
+  }
+  .lookout-more[open] > summary::before {
+    content: '▾';
+  }
+  .lookout-more > summary::-webkit-details-marker {
+    display: none;
+  }
+  .seen-list li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .seen-name > a {
+    display: inline-block;
+    padding-block: 6px;
+  }
+}
+.lookout-said {
+  margin: 0;
+}
+.lookout-said:empty {
+  display: none;
+}

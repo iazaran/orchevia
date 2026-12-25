@@ -110,16 +110,49 @@ fn find_close(chars: &[char], from: usize) -> Option<usize> {
     None
 }
 
-fn is_valid_name(name: &str) -> bool {
+/// `node.<step>.output.<field>`: one value of the data that a step gave, with
+/// the step and the name of the field.
+pub fn field_of(name: &str) -> Option<(&str, &str)> {
+    let (step, rest) = name.strip_prefix("node.")?.split_once('.')?;
+    Some((step, rest.strip_prefix("output.")?))
+}
+
+/// The values of a step that hold words: its result, and what it says about it.
+const WORDS_OF_STEP: [&str; 5] = [".output", ".summary", ".details", ".report", ".claims"];
+
+/// The step whose words a value holds, or a part of them. `{{node.step}}` is
+/// short for `{{node.step.output}}`.
+pub fn step_of_result(name: &str) -> Option<&str> {
+    let step = name.strip_prefix("node.")?;
+    Some(match field_of(name) {
+        Some((step, _)) => step,
+        None => (WORDS_OF_STEP.iter())
+            .find_map(|end| step.strip_suffix(end))
+            .unwrap_or(step),
+    })
+}
+
+pub(crate) fn is_valid_name(name: &str) -> bool {
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    if name.encode_utf16().count() > 128 {
+        return false;
+    }
+    // A field has the name its table or its data gives it: item.First Name,
+    // node.read.output.Prénom
+    let field = match field_of(name) {
+        Some((step, field)) if plain(step) => Some(field),
+        _ => name.strip_prefix("item."),
+    };
+    if let Some(field) = field {
+        return !field.trim().is_empty() && !field.contains(['{', '}', '\n', '\r']);
+    }
     // Dotted path of identifiers: ticket.title, node.cmd1.output, input.branch
-    !name.is_empty()
-        && name.len() <= 128
-        && name.split('.').all(|seg| {
-            !seg.is_empty()
-                && seg
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        })
+    !name.is_empty() && name.split('.').all(plain)
 }
 
 /// What a workflow's last AI step is asked to end with (v0.6.0): a short,
@@ -129,17 +162,55 @@ fn is_valid_name(name: &str) -> bool {
 /// pins both.
 pub const FINAL_RESULT_SECTION: &str = "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of requested deliverables. Show each item’s outcome, labeled evidence link and next action. Mark unconfirmed submissions or approvals explicitly. Keep private working paths out of the summary. Keep that section under 200 words; the full work belongs in your files or above it.";
 
+/// What a step gets of an answer that the AIs did not agree about.
+const KEPT_BACK: &str = "(The AIs did not agree about this answer, so it is not passed on.)";
+
+/// What an AI step gets of the result of the step at `index` of its `refs`:
+/// its beginning and its end when it is longer than its part of the limit. An
+/// AI that checks the answer gets the same.
+pub(crate) fn context_excerpt(
+    row: &crate::db::StoredNodeResult,
+    index: usize,
+    refs: usize,
+    max_chars: Option<u32>,
+) -> String {
+    if crate::second_opinion::is_kept_back(row) {
+        return KEPT_BACK.into();
+    }
+    let text = if row.stderr.is_empty() {
+        row.stdout.clone()
+    } else {
+        format!("{}\n[stderr]\n{}", row.stdout, row.stderr)
+    };
+    let budget = max_chars.unwrap_or(MAX_CONTEXT_CHARS) as usize;
+    let refs = refs.max(1);
+    let limit = budget / refs + usize::from(index < budget % refs);
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= limit {
+        return text;
+    }
+    let head = limit.div_ceil(2);
+    let mut short: String = chars[..head].iter().collect();
+    short.push_str("\n… [context truncated; see full run output] …\n");
+    short.extend(&chars[chars.len() - (limit - head)..]);
+    short
+}
+
+/// The characters of all results together, when the step does not say.
+const MAX_CONTEXT_CHARS: u32 = 12_000;
+
 /// Append explicitly selected completed outputs, leaving persisted logs intact.
-pub fn compose_agent_context(
+pub(crate) fn compose_agent_context(
     prompt: &str,
     refs: &[String],
     max_chars: Option<u32>,
     rows: &[crate::db::StoredNodeResult],
+    origins: &crate::outside::Origins,
 ) -> Result<String, String> {
     if refs.is_empty() {
         return Ok(prompt.to_string());
     }
-    let budget = max_chars.unwrap_or(12000) as usize;
+    let budget = max_chars.unwrap_or(MAX_CONTEXT_CHARS);
     if refs.len() > 16 || !(256..=64000).contains(&budget) {
         return Err("Context needs at most 16 references and a 256–64000 character budget.".into());
     }
@@ -164,24 +235,14 @@ pub fn compose_agent_context(
                     "succeeded" | "failed" | "cancelled" | "skipped"
                 )
             })
-            .ok_or_else(|| format!("Context reference '{id}' needs a completed node result."))?;
-        let text = if row.stderr.is_empty() {
-            row.stdout.clone()
-        } else {
-            format!("{}\n[stderr]\n{}", row.stdout, row.stderr)
-        };
-        let chars: Vec<char> = text.chars().collect();
-        let limit = budget / refs.len() + usize::from(index < budget % refs.len());
+            .ok_or_else(|| format!("The result of '{id}' is not there yet."))?;
         let label: String = id.chars().take(64).collect();
         out.push_str(&format!("\n\nNode {label} ({}):\n", row.status));
-        if chars.len() <= limit {
-            out.extend(chars);
-        } else {
-            let head = limit.div_ceil(2);
-            out.extend(&chars[..head]);
-            out.push_str("\n… [context truncated; see full run output] …\n");
-            out.extend(&chars[chars.len() - (limit - head)..]);
+        let mut short = context_excerpt(row, index, refs.len(), max_chars);
+        if origins.is_text(id) {
+            short = crate::outside::marked(&short, crate::outside::Outside::Text);
         }
+        out.push_str(&short);
     }
     Ok(out)
 }
@@ -208,13 +269,22 @@ mod tests {
             duration_ms: 0,
             structured_json: "{}".into(),
         }];
-        let text = compose_agent_context("Work", &["n".into()], Some(256), &rows).unwrap();
+        let text =
+            compose_agent_context("Work", &["n".into()], Some(256), &rows, &Default::default())
+                .unwrap();
         assert!(text.contains("START"));
         assert!(text.ends_with("END"));
         assert!(text.contains("context truncated"));
         assert!(text.chars().count() < 420);
         assert_eq!(rows[0].stdout, output);
-        assert!(compose_agent_context("Work", &["missing".into()], None, &rows).is_err());
+        assert!(compose_agent_context(
+            "Work",
+            &["missing".into()],
+            None,
+            &rows,
+            &Default::default()
+        )
+        .is_err());
     }
 
     fn vars(pairs: &[(&str, &str)]) -> HashMap<String, String> {

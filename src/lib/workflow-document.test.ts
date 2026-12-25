@@ -355,7 +355,7 @@ it('resolves exact reviewers and preserves all configurable fields', () => {
       wf,
       session.nodeIds,
     ),
-  ).toThrow('ambiguous');
+  ).toThrow('More than one AI');
 });
 
 it('opens a workflow that names a helper this computer lacks (mirrors workflow_document.rs)', () => {
@@ -413,4 +413,68 @@ it('opens a workflow that names a helper this computer lacks (mirrors workflow_d
       {},
     ),
   ).toThrow("No AI helper named 'Reviewer bot'");
+});
+
+it('keeps the fields of a table, and refuses what the core cannot read', () => {
+  const wf = createEmptyWorkflow('Invoices');
+  const start = wf.nodes[0]!;
+  const records = {
+    fields: [
+      { name: 'Number', type: 'text' as const, key: true },
+      { name: 'Amount', type: 'amount' as const, required: true, max: '10000' },
+    ],
+    decimals: 'comma' as const,
+    dates: 'dayFirst' as const,
+    ask: true,
+  };
+  const file = { action: 'record' as const, path: 'Invoices.csv', text: '[]', records };
+  wf.nodes.push({ ...start, id: 'keep', type: 'file', config: { file } });
+  const encoded = encodeDocument(wf, []);
+  const read = (json: string): unknown =>
+    decodeDocument(json, [], {}, wf, encoded.nodeIds).nodes.at(-1)?.config.file;
+  expect(read(encoded.json)).toEqual(file);
+  const other = (from: string, to: string): unknown =>
+    read(encoded.json.replace(from, to));
+  expect(() => other('"amount"', '"money"')).toThrow('Invalid type');
+  expect(() => other('"comma"', '"german"')).toThrow('Invalid decimals');
+  expect(() => other('"max": "10000"', '"max": 10000')).toThrow('Invalid max');
+  expect(() => other('"ask": true', '"ask": "yes"')).toThrow('Invalid ask');
+  expect(other('"max": "10000"', '"max": null')).toMatchObject({
+    records: { fields: [records.fields[0], { name: 'Amount', required: true }] },
+  });
+});
+
+it('carries what may leave the computer, never the own words, and a file cannot loosen it', () => {
+  const wf = createEmptyWorkflow('Guests');
+  const strict = { ...wf, limits: { privacy: { mayLeave: 'local' as const } } };
+  const { json } = encodeDocument(strict, []);
+  expect(JSON.parse(json)).toMatchObject({ limits: { privacy: { mayLeave: 'local' } } });
+  expect(decodeDocument(json, [], {}).limits).toEqual(strict.limits);
+  const open = JSON.stringify({
+    ...wf,
+    limits: { privacy: { mayLeave: 'hide', shown: ['iban'], openFiles: true } },
+  });
+  // The kinds that are not hidden, and programs that open files, are for the
+  // person to allow.
+  expect(decodeDocument(open, [], {}).limits).toEqual({ privacy: { mayLeave: 'hide' } });
+  expect(decodeDocument(open, [], {}, strict).limits).toEqual(strict.limits);
+  expect(decodeDocument(JSON.stringify(wf), [], {}, strict).limits).toEqual(
+    strict.limits,
+  );
+});
+
+it('refuses a choice that it does not know, so nothing runs with less protection', () => {
+  const wf = createEmptyWorkflow('Guests');
+  for (const privacy of [
+    { mayLeave: 'nothing' },
+    {},
+    'local',
+    { mayLeave: 'hide', shown: ['shoe size'] },
+    { mayLeave: 'hide', shown: 'mail' },
+    { mayLeave: 'hide', openFiles: 'yes' },
+    { mayLeave: 'hide', words: ['Blue Falcon'] },
+  ])
+    expect(() =>
+      decodeDocument(JSON.stringify({ ...wf, limits: { privacy } }), [], {}),
+    ).toThrow(/privacy|openFiles/);
 });

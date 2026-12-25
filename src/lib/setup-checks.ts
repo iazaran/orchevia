@@ -67,7 +67,12 @@ export function currentSetup(
   void [_id, _name, _role, _bestFor];
   const settings = Object.entries(run)
     // Saving a form can turn an absent field into an empty one.
-    .filter(([, value]) => value !== undefined && String(value) !== '')
+    .filter(
+      ([, value]) =>
+        value !== undefined &&
+        value !== '' &&
+        !(Array.isArray(value) && value.length === 0),
+    )
     .sort(([a], [b]) => a.localeCompare(b));
   const setup: CheckedSetup = { profile: code(JSON.stringify(settings)) };
   const path = profile.executable?.trim() ?? '';

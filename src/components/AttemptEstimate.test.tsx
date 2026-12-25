@@ -63,7 +63,7 @@ it('asks for no costs while a profile names no model', () => {
   useAppStore.setState({ profiles: [{ ...profile, model: '' }] });
   const read = vi.spyOn(__setMockBackendForTests(), 'usageSummary');
   render(<AttemptEstimate workflow={looping()} />);
-  expect(screen.getByText(/needs a named model/)).toBeInTheDocument();
+  expect(screen.getByText(/names its model/)).toBeInTheDocument();
   expect(read).not.toHaveBeenCalled();
 });
 
@@ -116,4 +116,18 @@ it('counts the workflows a step runs, and says when a list has no known length',
   expect(screen.queryByText(/pauses the run/)).toBeNull();
   expect(screen.getByText(/USD 12\.00/)).toBeInTheDocument();
   expect(read).toHaveBeenCalledOnce();
+});
+
+it('counts the second choice of an AI, but not in a test of one AI', () => {
+  __setMockBackendForTests();
+  const second = { ...profile, id: 'other', name: 'Other' };
+  useAppStore.setState({ profiles: [{ ...profile, secondChoice: 'other' }, second] });
+  const { rerender } = render(<AttemptEstimate workflow={looping()} />);
+  expect(screen.getByText('Up to 8 AI attempts')).toBeInTheDocument();
+  expect(
+    screen.getByText(/second choice of an AI is counted too, for when the first one/),
+  ).toBeInTheDocument();
+  rerender(<AttemptEstimate workflow={looping()} test />);
+  expect(screen.getByText('Up to 4 AI attempts')).toBeInTheDocument();
+  expect(screen.queryByText(/second choice/)).toBeNull();
 });

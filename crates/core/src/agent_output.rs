@@ -1,9 +1,16 @@
 //! Incremental decoding for managed CLI conversations. No provider calls here.
 use crate::agents::AdapterKind;
+use crate::no_answer::Why;
 use crate::permissions::{claude_denials, denial_message, PermissionDenial};
-use serde::Serialize;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+
+/// What stands for the reason when a program ends without its last event.
+pub(crate) const NOT_COMPLETED: &str =
+    "CLI did not return a completed structured result; partial output is preserved.";
 
 const MAX_TEXT: usize = 200_000;
 const MAX_EVENT_BYTES: usize = 4_000_000;
@@ -324,6 +331,123 @@ pub fn is_test_command(command: &str) -> bool {
     })
 }
 
+/// Programs that look at code without running its tests.
+const CHECKERS: &[&str] = &[
+    "cargo clippy",
+    "cargo check",
+    "tsc",
+    "eslint",
+    "biome check",
+    "ruff check",
+    "mypy",
+    "pyright",
+    "flake8",
+    "pylint",
+    "golangci-lint",
+    "go vet",
+    "phpstan",
+    "psalm",
+    "rubocop",
+    "shellcheck",
+    "gradle check",
+    "gradlew check",
+    "mvn verify",
+    "make lint",
+    "make check",
+    "terraform validate",
+];
+
+/// Whether a command checks something, and is not only one of the work: tests,
+/// or a program that looks for mistakes.
+pub(crate) fn is_check_command(command: &str) -> bool {
+    let command = unwrap_shell(command);
+    is_test_command(&command)
+        || shell_segments(&command).iter().any(|(segment, reliable)| {
+            let core = command_core(segment);
+            let mut words = core.split_whitespace();
+            // `pnpm run lint`, `npm run typecheck`
+            let script = matches!(words.next(), Some("npm" | "pnpm" | "yarn" | "bun"))
+                && words.find(|word| *word != "run").is_some_and(|word| {
+                    matches!(
+                        word,
+                        "lint" | "check" | "typecheck" | "type-check" | "verify" | "validate"
+                    )
+                });
+            let known = CHECKERS.iter().any(|checker| {
+                core.strip_prefix(checker)
+                    .is_some_and(|tail| tail.is_empty() || tail.starts_with(char::is_whitespace))
+            });
+            let compares = core.contains(" --check") && !core.starts_with("git apply");
+            *reliable && runs_tests(&core) && (script || known || compares)
+        })
+}
+
+/// The same command without the shell that a step starts it with.
+pub(crate) fn tests_in(command: &str) -> bool {
+    is_test_command(&unwrap_shell(command))
+}
+
+/// Test counts printed by the usual runners. Mirrored by `TestCounts` in
+/// `src/lib/evidence.ts`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestCounts {
+    pub passed: u32,
+    pub failed: u32,
+    pub skipped: u32,
+}
+
+/// Every summary line of every runner together, so that one runner's failure
+/// is never hidden by the pass of another. `None` without a summary. Mirrored
+/// by `parseTestCounts` (shared cases in `src/test/test-counts.json`).
+pub(crate) fn test_counts(text: &str) -> Option<TestCounts> {
+    static LINES: OnceLock<Vec<Regex>> = OnceLock::new();
+    static COLOURS: OnceLock<Option<Regex>> = OnceLock::new();
+    let colours = COLOURS.get_or_init(|| Regex::new(r"\x1b\[[0-9;]*m").ok());
+    let text = match colours {
+        Some(colours) => colours.replace_all(text, ""),
+        None => text.into(),
+    };
+    let lines = LINES.get_or_init(|| {
+        [
+            r"test result: (?:ok|FAILED)\. (.*)",
+            r"^\s*Tests\s+((?:\d+ \w+(?: \| )?)+)\s*\(\d+\)",
+            r"^Tests:\s+(.*\d+ total)",
+            r"^=+ (.*\d+ (?:passed|failed).*) in [\d.]+s(?: \([^)]*\))? =+$",
+        ]
+        .iter()
+        .filter_map(|line| Regex::new(line).ok())
+        .collect()
+    });
+    let mut total = TestCounts::default();
+    let mut summaries = 0;
+    for line in text.lines() {
+        let Some(found) = lines.iter().find_map(|known| known.captures(line)) else {
+            continue;
+        };
+        summaries += 1;
+        let words: Vec<&str> = found
+            .get(1)
+            .map_or("", |part| part.as_str())
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        for pair in words.windows(2) {
+            let Ok(count) = pair[0].parse::<u32>() else {
+                continue;
+            };
+            let into = match pair[1] {
+                "passed" => &mut total.passed,
+                "failed" => &mut total.failed,
+                "skipped" | "ignored" => &mut total.skipped,
+                _ => continue,
+            };
+            *into = into.saturating_add(count);
+        }
+    }
+    (summaries > 0).then_some(total)
+}
+
 /// Whether a runner's arguments leave it running tests: no listing
 /// subcommand and no flag that only builds, lists or describes them.
 fn runs_tests(arguments: &str) -> bool {
@@ -420,6 +544,8 @@ impl AgentDigest {
 
 pub(crate) struct AgentOutput {
     adapter: AdapterKind,
+    /// The events come from [`crate::direct`], not from a CLI.
+    direct: bool,
     /// Keep non-JSON lines as activity instead of failing (ordinary nodes:
     /// wrapper scripts or runtimes may print a stray line). Session turns stay
     /// strict so malformed conversations are never reused.
@@ -452,6 +578,13 @@ pub(crate) struct AgentOutput {
     /// no verified equivalent shape, so Codex subagents stay unobserved.
     subagents: u64,
     tool_ids: HashSet<String>,
+    /// It began to use a tool, or anything else that is more than words. Also
+    /// when a part of its report is lost: nobody knows what that part said.
+    touched: bool,
+    /// It said something in its own form, not only in lines of text.
+    spoke: bool,
+    /// Why an AI service gave no answer, as Orchevia itself found out.
+    no_answer: Option<Why>,
     /// What the CLI did, from its own events (see [`AgentDigest`]).
     pub digest: AgentDigest,
     pending_tools: HashMap<String, PendingTool>,
@@ -459,8 +592,11 @@ pub(crate) struct AgentOutput {
 
 impl AgentOutput {
     pub fn new(adapter: AdapterKind) -> Self {
+        let direct = adapter == AdapterKind::Direct;
         Self {
-            adapter,
+            // An AI service step speaks in the events of Claude Code.
+            adapter: if direct { AdapterKind::Claude } else { adapter },
+            direct,
             tolerant: false,
             pending: Vec::new(),
             discarding: false,
@@ -478,6 +614,9 @@ impl AgentOutput {
             tool_calls: 0,
             subagents: 0,
             tool_ids: HashSet::new(),
+            touched: false,
+            spoke: false,
+            no_answer: None,
             digest: AgentDigest::default(),
             pending_tools: HashMap::new(),
         }
@@ -530,10 +669,7 @@ impl AgentOutput {
             self.incomplete = true;
         }
         if !self.complete && self.error.is_none() {
-            self.error = Some(
-                "CLI did not return a completed structured result; partial output is preserved."
-                    .into(),
-            );
+            self.error = Some(NOT_COMPLETED.into());
         }
     }
 
@@ -556,6 +692,54 @@ impl AgentOutput {
         if self.adapter == AdapterKind::Claude {
             self.usage["observed_subagents"] = serde_json::json!(self.subagents);
         }
+    }
+
+    /// Why the AI did not answer, when it did nothing before that. `errors` is
+    /// what its program wrote there.
+    pub fn no_answer(&self, errors: &str) -> Option<Why> {
+        if self.touched || self.limit_exhausted || !self.permission_denials.is_empty() {
+            return None;
+        }
+        if self.direct {
+            return self.no_answer;
+        }
+        if self.spoke {
+            // Without its last event nobody knows why it ended.
+            let known = self.complete || self.codex_notice;
+            return crate::no_answer::read(self.error.as_deref().filter(|_| known)?);
+        }
+        crate::no_answer::read(&format!("{}\n{errors}", self.activity))
+    }
+
+    /// It said what it did, and that was only words.
+    pub fn untouched(&self) -> bool {
+        self.spoke && !self.touched
+    }
+
+    /// Everything in an event that is more than words.
+    fn notice_work(&mut self, value: &Value) {
+        self.touched |= match self.adapter {
+            AdapterKind::Codex => {
+                let kind = value["type"].as_str().unwrap_or_default();
+                kind.starts_with("item.")
+                    && !matches!(
+                        value["item"]["type"].as_str(),
+                        Some("agent_message" | "reasoning" | "error" | "todo_list")
+                    )
+            }
+            _ => {
+                // Somebody that it called is at work.
+                let below = value.get("parent_tool_use_id");
+                let content = value.pointer("/message/content").and_then(Value::as_array);
+                let mut kinds = content.into_iter().flatten().map(|block| &block["type"]);
+                below.is_some_and(|id| !id.is_null())
+                    || kinds.any(|kind| {
+                        kind.as_str().is_some_and(|kind| {
+                            kind.ends_with("tool_use") || kind.ends_with("tool_result")
+                        })
+                    })
+            }
+        };
     }
 
     fn observe_tools(&mut self, value: &Value) {
@@ -916,8 +1100,22 @@ impl AgentOutput {
         }
     }
 
+    fn claude_usage(&mut self, value: &Value) {
+        self.usage = value.get("usage").cloned().unwrap_or(Value::Null);
+        self.flush_counts();
+        if let Some(cost) = value.get("total_cost_usd").and_then(Value::as_f64) {
+            if cost.is_finite() && cost >= 0.0 {
+                if !self.usage.is_object() {
+                    self.usage = serde_json::json!({});
+                }
+                self.usage["reported_cost_usd"] = serde_json::json!(cost);
+            }
+        }
+    }
+
     /// Unreadable output, which no later event can make good.
     fn damaged(&mut self, problem: &str) {
+        self.touched = true;
         self.codex_notice = false;
         self.error = Some(problem.into());
     }
@@ -930,6 +1128,8 @@ impl AgentOutput {
             Ok(value) => value,
             Err(_) if self.tolerant => {
                 let line = String::from_utf8_lossy(&self.pending).into_owned();
+                // A part of an event, and not a line of another program.
+                self.touched |= is_part_of_an_event(line.trim());
                 self.add_activity(line.trim_end());
                 return;
             }
@@ -940,6 +1140,8 @@ impl AgentOutput {
         };
         // Count observable descendant tools, but never replace top-level
         // response, session or token totals with a descendant's envelope.
+        self.spoke = true;
+        self.notice_work(&value);
         self.observe_tools(&value);
         self.digest_event(&value);
         // Subagent events cannot replace the top-level response/session.
@@ -993,21 +1195,17 @@ impl AgentOutput {
                     }
                 }
             }
+            // What an AI service step used so far, for one that is stopped.
+            (AdapterKind::Claude, "sum") if self.direct => self.claude_usage(&value),
             (AdapterKind::Claude, "result") => {
                 self.complete = true;
+                self.touched |= self.direct && value[crate::no_answer::AT_WORK] == true;
+                let why = &value[crate::no_answer::MARK];
+                self.no_answer = Why::deserialize(why).ok().filter(|_| self.direct);
                 if let Some(text) = value.get("result").and_then(Value::as_str) {
                     self.response(text);
                 }
-                self.usage = value.get("usage").cloned().unwrap_or(Value::Null);
-                self.flush_counts();
-                if let Some(cost) = value.get("total_cost_usd").and_then(Value::as_f64) {
-                    if cost.is_finite() && cost >= 0.0 {
-                        if !self.usage.is_object() {
-                            self.usage = serde_json::json!({});
-                        }
-                        self.usage["reported_cost_usd"] = serde_json::json!(cost);
-                    }
-                }
+                self.claude_usage(&value);
                 let cap = matches!(
                     value["subtype"].as_str(),
                     Some(
@@ -1019,7 +1217,15 @@ impl AgentOutput {
                 if cap {
                     self.incomplete = true;
                     self.limit_exhausted = true;
-                    self.error = Some(format!("CLI stopped before completing required work ({}). Adjust the CLI limit and recover deliberately; extending Orchevia's attempt budget does not change this CLI limit.", value["subtype"].as_str().unwrap_or("max_tokens")));
+                    let limit = value["subtype"]
+                        .as_str()
+                        .filter(|kind| *kind != "success")
+                        .unwrap_or("max_tokens");
+                    self.error = Some(if self.direct {
+                        crate::direct::limit_reached(limit).into()
+                    } else {
+                        format!("The AI stopped before its work was complete ({}). This limit belongs to its own program: raise it there or give the step a smaller task, then go on with the run.", value["subtype"].as_str().unwrap_or("max_tokens"))
+                    });
                 } else if value.get("is_error").and_then(Value::as_bool) == Some(true) {
                     // A signed-out or refused CLI puts its reason in `result`
                     // ("Not logged in · Please run /login") with no `errors`.
@@ -1109,13 +1315,64 @@ impl AgentOutput {
         }
         if self.complete && self.text.is_none() && self.error.is_none() {
             self.incomplete = true;
-            self.error = Some("CLI completed without a response.".into());
+            self.error = Some(
+                match self.direct {
+                    true => "The AI service gave no answer.",
+                    false => "CLI completed without a response.",
+                }
+                .into(),
+            );
         }
     }
 }
 
+/// Whether a line that cannot be read was once an event: its start or its end is
+/// there, or a name with its value.
+fn is_part_of_an_event(line: &str) -> bool {
+    let named = |rest: &str| rest.trim_start().starts_with(':');
+    line.starts_with('{') || line.ends_with('}') || line.split('"').skip(1).any(named)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn it_reads_the_same_test_counts_as_the_interface() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../src/test/test-counts.json")).unwrap();
+        for case in cases {
+            let text = case["text"].as_str().unwrap();
+            let found = serde_json::to_value(super::test_counts(text)).unwrap();
+            assert_eq!(found, case["counts"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_check_is_a_test_or_looks_for_mistakes() {
+        for command in [
+            "cargo test",
+            "sh -c 'pnpm test'",
+            "bash -lc \"cd app && pnpm run lint\"",
+            "cargo clippy --all-targets -- -D warnings",
+            "cargo fmt --check",
+            "npx tsc --noEmit",
+            "yarn typecheck",
+        ] {
+            assert!(super::is_check_command(command), "{command}");
+        }
+        for command in [
+            "echo done",
+            "pnpm build",
+            "pnpm install",
+            "cargo build",
+            "git apply --check a.patch",
+            "eslint . || true",
+            "tsc --help",
+            "sh -c 'echo cargo test'",
+        ] {
+            assert!(!super::is_check_command(command), "{command}");
+        }
+    }
+
     use super::*;
     use crate::agents::AdapterKind;
 
@@ -1413,7 +1670,7 @@ mod tests {
         both.push(b"{\"type\":\"result\",\"is_error\":true,\"errors\":[\"boom\"],\"permission_denials\":[{\"tool_name\":\"Write\"}]}\n");
         both.finish();
         let error = both.error.unwrap();
-        assert!(error.starts_with("Claude refused 1 tool call "), "{error}");
+        assert!(error.starts_with("Claude refused 1 tool call,"), "{error}");
         assert!(error.ends_with("[\"boom\"]"), "{error}");
 
         // An empty list changes nothing.

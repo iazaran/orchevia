@@ -34,7 +34,8 @@ pub struct DesktopInfo {
     /// (macOS bundle), `setup` (the Windows installer) or `unknown`.
     pub install_kind: String,
     /// Whether this copy can download a signed update and replace itself:
-    /// AppImage and macOS bundles of a build that carries the update key.
+    /// AppImage, macOS bundles and the Windows installer, of a build that
+    /// carries the update key.
     pub in_place_updates: bool,
     /// Whether Orchevia starts at sign-in. Absent where it cannot.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -46,7 +47,7 @@ pub struct DesktopInfo {
 /// Install kinds the updater replaces in place. Debian packages stay with apt
 /// (or a downloaded .deb), so a package manager never sees files change.
 pub fn supports_in_place_update(install_kind: &str) -> bool {
-    matches!(install_kind, "appimage" | "app")
+    matches!(install_kind, "appimage" | "app" | "setup")
 }
 
 pub fn platform() -> &'static str {
@@ -345,9 +346,10 @@ mod tests {
     }
 
     #[test]
-    fn only_appimages_and_mac_bundles_update_in_place() {
-        assert!(supports_in_place_update("appimage"));
-        assert!(supports_in_place_update("app"));
+    fn a_copy_updates_itself_unless_a_package_manager_owns_it() {
+        for kind in ["appimage", "app", "setup"] {
+            assert!(supports_in_place_update(kind), "{kind}");
+        }
         for kind in ["apt", "deb", "unknown", ""] {
             assert!(!supports_in_place_update(kind), "{kind}");
         }

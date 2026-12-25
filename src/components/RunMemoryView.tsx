@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isElsewhere } from '../lib/ai-services';
+import { locale } from '../lib/language';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   MEMORY_DEFAULT_BUDGET_CHARS,
@@ -58,6 +60,9 @@ function draftChanged(draft: Draft, memory: Memory): boolean {
  */
 const unsavedDrafts = new Map<string, Draft>();
 
+/** How long a paired browser waits before it reads the memories again by itself. */
+const PAIRED_PAUSE = 300_000;
+
 function newMemoryId(): string {
   return `mem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -68,7 +73,12 @@ function newMemoryId(): string {
  * end; older notes fold into an editable summary.
  */
 export function RunMemoryView(): React.JSX.Element {
-  const profiles = useAppStore((s) => s.profiles);
+  const all = useAppStore((s) => s.profiles);
+  // An agent of another system only does steps.
+  const profiles = useMemo(
+    () => all.filter((one) => !isElsewhere(one.connection)),
+    [all],
+  );
   const openRunInRuns = useAppStore((s) => s.openRunInRuns);
   const [memories, setMemories] = useState<Memory[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -139,7 +149,7 @@ export function RunMemoryView(): React.JSX.Element {
       } else {
         setDraft({ ...current, base: next.memory.summary });
         setMessage(
-          'A summarizer changed the summary while you edited it. Save keeps your text and replaces it; Discard changes shows the new one.',
+          'An AI changed the summary while you were writing. Save keeps your text. Discard changes shows the new one.',
           'warn',
         );
       }
@@ -225,7 +235,11 @@ export function RunMemoryView(): React.JSX.Element {
     draftChanged(draft, memory);
   useEffect(() => {
     if (dirty || busy) return;
+    let last = Date.now();
     const onChange = (): void => {
+      // These questions count toward the allowance of a paired browser.
+      if (pairedBrowser() !== null && Date.now() - last < PAIRED_PAUSE) return;
+      last = Date.now();
       void loadList()
         .then(async () => {
           if (selectedId !== null) await loadDetail(selectedId);
@@ -370,8 +384,8 @@ export function RunMemoryView(): React.JSX.Element {
         await loadDetail(id, true);
         setMessage(
           selectedRef.current === id
-            ? 'Older runs are folded into the summary. Review it below.'
-            : `Older runs of '${name}' are folded into its summary.`,
+            ? 'The older runs are now in the summary. Read it below.'
+            : `The older runs of '${name}' are now in its summary.`,
         );
       })
       .catch((err: unknown) => {
@@ -435,29 +449,27 @@ export function RunMemoryView(): React.JSX.Element {
           <div>
             <h2 id="memory-intro-title">Continue work across runs</h2>
             <p>
-              A memory keeps what runs did: their inputs, what each step reported, the
-              files agents changed and the links they opened. Runs that continue it hand
-              it to every AI step, so an epic can move ticket by ticket, or a weekly
-              digest can skip what it covered last week. Orchevia keeps memories on this
-              computer, and you can read, edit or delete any of it; an AI step that reads
-              one sends it to its CLI like the rest of its prompt.
+              With a memory, a run knows what the runs before it did. A weekly digest
+              leaves out what it told you last week, and a big project goes on where it
+              stopped. You can read, change or delete all of it. It is saved on this
+              computer. The AI of a step gets it with its task, and so does the AI that
+              shortens it, if you chose one.
             </p>
           </div>
           <ol className="playbook-steps">
             <li>
               <strong>Pick a memory when a run starts</strong>
-              <span>
-                Or give a workflow one in its settings, such as{' '}
-                <code>Epic {'{{input.epic}}'}</code>.
-              </span>
+              <span>Or choose one in the settings of a workflow, for all its runs.</span>
             </li>
             <li>
               <strong>AI steps read it</strong>
-              <span>The newest runs in full, older ones shortened, within a budget.</span>
+              <span>
+                The newest runs in full, older ones shortened, up to the length you allow.
+              </span>
             </li>
             <li>
-              <strong>Older runs fold into a summary</strong>
-              <span>Automatically with a summarizer profile, or when you choose.</span>
+              <strong>Older runs become a summary</strong>
+              <span>By an AI that you choose, or when you press the button.</span>
             </li>
           </ol>
         </section>
@@ -504,7 +516,7 @@ export function RunMemoryView(): React.JSX.Element {
                     )}
                   </span>
                   {m.summarizerProfileId !== undefined && (
-                    <span className="tag tag-blue">Auto-summary</span>
+                    <span className="tag tag-blue">Summed up by an AI</span>
                   )}
                 </button>
               ))}
@@ -588,7 +600,7 @@ export function RunMemoryView(): React.JSX.Element {
                         {draft.summarizer !== '' &&
                           !profiles.some((p) => p.id === draft.summarizer) && (
                             <option value={draft.summarizer}>
-                              A deleted profile (choose another)
+                              An AI that was deleted (choose another)
                             </option>
                           )}
                         {profiles.map((p) => (
@@ -598,9 +610,8 @@ export function RunMemoryView(): React.JSX.Element {
                         ))}
                       </select>
                       <span className="field-hint">
-                        With a profile, a run that pushes the memory past its budget asks
-                        that CLI to fold the older runs into the summary (one short prompt
-                        on your plan).
+                        When the memory gets too long, this AI sums up the older runs.
+                        That is one small task on your plan.
                       </span>
                     </div>
                   </div>
@@ -626,7 +637,7 @@ export function RunMemoryView(): React.JSX.Element {
                     </span>
                   </div>
                   {memory.lastCompactionError !== undefined && (
-                    <Notice variant="warn">
+                    <Notice inline variant="warn">
                       The last automatic summary failed: {memory.lastCompactionError}.
                       Runs still read the memory, with older runs shortened.
                     </Notice>
@@ -679,8 +690,8 @@ export function RunMemoryView(): React.JSX.Element {
                   <summary>
                     What the next run reads{' '}
                     <span className="field-hint">
-                      {previewLength.toLocaleString()} of{' '}
-                      {memory.budgetChars.toLocaleString()} characters
+                      {previewLength.toLocaleString(locale())} of{' '}
+                      {memory.budgetChars.toLocaleString(locale())} characters
                     </span>
                   </summary>
                   <meter
@@ -740,7 +751,9 @@ export function RunMemoryView(): React.JSX.Element {
                             }}
                           />
                           <details>
-                            <summary>{memoryEntryHeadline(entry.text)}</summary>
+                            <summary dir="auto">
+                              {memoryEntryHeadline(entry.text)}
+                            </summary>
                             <pre className="log-block memory-entry-text">
                               {entry.text}
                             </pre>

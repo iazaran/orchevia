@@ -1,0 +1,543 @@
+{
+  "cases": [
+    {
+      "name": "a booking in one line",
+      "text": "confirmed, Noor, 11 May, check-in 15:00",
+      "picks": {
+        "values": [
+          {
+            "name": "status",
+            "from": {
+              "place": "part",
+              "number": 1
+            },
+            "known": ["Confirmed", "Cancelled"]
+          },
+          {
+            "name": "name",
+            "from": {
+              "place": "part",
+              "number": 2
+            }
+          },
+          {
+            "name": "day",
+            "from": {
+              "place": "part",
+              "number": 3
+            },
+            "shape": "date"
+          },
+          {
+            "name": "check-in",
+            "from": {
+              "place": "after",
+              "text": "check-in"
+            },
+            "shape": "time"
+          }
+        ],
+        "usual": ["check-in"]
+      },
+      "values": {
+        "status": "Confirmed",
+        "name": "Noor",
+        "day": "11 May",
+        "check-in": "15:00"
+      },
+      "problems": ""
+    },
+    {
+      "name": "a value that nobody can read, and a wish",
+      "text": "Confirmed, Iman, 12 May, check-in unknown. Guest asks for a guaranteed 10:00 arrival.",
+      "picks": {
+        "values": [
+          {
+            "name": "status",
+            "from": {
+              "place": "part",
+              "number": 1
+            },
+            "known": ["Confirmed", "Cancelled"]
+          },
+          {
+            "name": "name",
+            "from": {
+              "place": "part",
+              "number": 2
+            }
+          },
+          {
+            "name": "day",
+            "from": {
+              "place": "part",
+              "number": 3
+            },
+            "shape": "date"
+          },
+          {
+            "name": "check-in",
+            "from": {
+              "place": "after",
+              "text": "check-in"
+            },
+            "shape": "time"
+          }
+        ],
+        "usual": ["check-in"]
+      },
+      "values": {
+        "status": "Confirmed",
+        "name": "Iman",
+        "day": "12 May",
+        "check-in": ""
+      },
+      "problems": "“check-in” is not clear: “unknown”. There is more in the text: “Guest asks for a guaranteed 10:00 arrival”."
+    },
+    {
+      "name": "a missing value and a new one",
+      "text": "On hold, Zoe, 12 May",
+      "picks": {
+        "values": [
+          {
+            "name": "status",
+            "from": {
+              "place": "part",
+              "number": 1
+            },
+            "known": ["Confirmed", "Cancelled"]
+          },
+          {
+            "name": "name",
+            "from": {
+              "place": "part",
+              "number": 2
+            }
+          },
+          {
+            "name": "day",
+            "from": {
+              "place": "part",
+              "number": 3
+            },
+            "shape": "date"
+          },
+          {
+            "name": "check-in",
+            "from": {
+              "place": "after",
+              "text": "check-in"
+            },
+            "shape": "time"
+          }
+        ]
+      },
+      "values": {
+        "status": "",
+        "name": "Zoe",
+        "day": "12 May",
+        "check-in": ""
+      },
+      "problems": "“status” has a new value: “On hold”. “check-in” is missing."
+    },
+    {
+      "name": "labels in lines, also with the value below",
+      "text": "Hello,\n**Name:** Dr. Weiß\nCheck-in\n15 h 30\nTotal: 1.250,50 EUR.",
+      "picks": {
+        "values": [
+          {
+            "name": "name",
+            "from": {
+              "place": "after",
+              "text": "name"
+            }
+          },
+          {
+            "name": "total",
+            "from": {
+              "place": "after",
+              "text": "Total"
+            },
+            "shape": "number",
+            "write": "plain"
+          }
+        ],
+        "decimals": "comma"
+      },
+      "values": {
+        "name": "Dr. Weiß",
+        "total": "1250.50"
+      },
+      "problems": ""
+    },
+    {
+      "name": "two different values",
+      "text": "Total: 120.00\nTotal: 135.00",
+      "picks": {
+        "values": [
+          {
+            "name": "total",
+            "from": {
+              "place": "after",
+              "text": "Total"
+            }
+          }
+        ]
+      },
+      "values": {
+        "total": ""
+      },
+      "problems": "“total” is there more than once: “120.00” and “135.00”."
+    },
+    {
+      "name": "the same value twice",
+      "text": "Total: 120.00\nTotal:  120.00",
+      "picks": {
+        "values": [
+          {
+            "name": "total",
+            "from": {
+              "place": "after",
+              "text": "Total"
+            }
+          }
+        ]
+      },
+      "values": {
+        "total": "120.00"
+      },
+      "problems": ""
+    },
+    {
+      "name": "a commit",
+      "text": "fix(cart): take the discount once (#128)",
+      "picks": {
+        "values": [
+          {
+            "name": "kind",
+            "from": {
+              "place": "word",
+              "number": 1
+            },
+            "known": ["fix", "chore"]
+          },
+          {
+            "name": "area",
+            "from": {
+              "place": "between",
+              "after": "(",
+              "before": "):"
+            },
+            "write": "capital"
+          },
+          {
+            "name": "what",
+            "from": {
+              "place": "part",
+              "number": 2,
+              "by": ": "
+            }
+          }
+        ],
+        "usual": []
+      },
+      "values": {
+        "kind": "fix",
+        "area": "Cart",
+        "what": "take the discount once (#128)"
+      },
+      "problems": ""
+    },
+    {
+      "name": "from the end, and optional",
+      "text": "Red | Blue | Green\nlast line",
+      "picks": {
+        "values": [
+          {
+            "name": "last",
+            "from": {
+              "place": "part",
+              "number": -1,
+              "by": "|"
+            },
+            "write": "large"
+          },
+          {
+            "name": "word",
+            "from": {
+              "place": "word",
+              "number": -1,
+              "line": 2
+            },
+            "write": "small"
+          },
+          {
+            "name": "line",
+            "from": {
+              "place": "line",
+              "number": -1
+            }
+          },
+          {
+            "name": "more",
+            "from": {
+              "place": "after",
+              "text": "nothing"
+            },
+            "optional": true
+          }
+        ]
+      },
+      "values": {
+        "last": "GREEN",
+        "word": "line",
+        "line": "last line",
+        "more": ""
+      },
+      "problems": ""
+    },
+    {
+      "name": "commas of amounts and dates do not separate",
+      "text": "Oak, 1,250.50, December 10, 2026, paid",
+      "picks": {
+        "values": [
+          {
+            "name": "a",
+            "from": {
+              "place": "part",
+              "number": 2
+            }
+          },
+          {
+            "name": "b",
+            "from": {
+              "place": "part",
+              "number": 3
+            }
+          },
+          {
+            "name": "c",
+            "from": {
+              "place": "part",
+              "number": 4
+            }
+          }
+        ]
+      },
+      "values": {
+        "a": "1,250.50",
+        "b": "December 10, 2026",
+        "c": "paid"
+      },
+      "problems": ""
+    },
+    {
+      "name": "an amount that can be two",
+      "text": "Total 1.250",
+      "picks": {
+        "values": [
+          {
+            "name": "total",
+            "from": {
+              "place": "after",
+              "text": "Total"
+            },
+            "shape": "number",
+            "write": "plain"
+          }
+        ]
+      },
+      "values": {
+        "total": ""
+      },
+      "problems": "“total” is not clear: “1.250” can mean 1250 or 1.25."
+    },
+    {
+      "name": "from right to left",
+      "text": "نام: نور\nروز: شنبه",
+      "picks": {
+        "values": [
+          {
+            "name": "نام",
+            "from": {
+              "place": "after",
+              "text": "نام"
+            }
+          },
+          {
+            "name": "روز",
+            "from": {
+              "place": "after",
+              "text": "روز"
+            }
+          }
+        ],
+        "usual": ["نام", "روز"]
+      },
+      "values": {
+        "نام": "نور",
+        "روز": "شنبه"
+      },
+      "problems": ""
+    },
+    {
+      "name": "an empty text",
+      "text": "  ",
+      "picks": {
+        "values": [
+          {
+            "name": "all",
+            "from": {
+              "place": "all"
+            }
+          }
+        ]
+      },
+      "values": {
+        "all": ""
+      },
+      "problems": "“all” is missing."
+    }
+  ],
+  "fields": [
+    {
+      "name": "nested data",
+      "text": "{\"title\":\"New door\",\"by\":{\"name\":\"Ada\",\"team\":{\"city\":\"Gent\",\"x\":{\"y\":1}}},\"open\":true,\"tags\":[\"a\",\"b\"],\"none\":null,\"n\":1.50}",
+      "found": {
+        "title": "New door",
+        "by": "{\"name\":\"Ada\",\"team\":{\"city\":\"Gent\",\"x\":{\"y\":1}}}",
+        "by.name": "Ada",
+        "by.team": "{\"city\":\"Gent\",\"x\":{\"y\":1}}",
+        "by.team.city": "Gent",
+        "by.team.x": "{\"y\":1}",
+        "open": "true",
+        "tags": "[\"a\",\"b\"]",
+        "none": "",
+        "n": "1.5"
+      }
+    },
+    {
+      "name": "in a block of an AI",
+      "text": "```json\n{\"First Name\":\"Zoë\",\"a{b}\":\"no\"}\n```",
+      "found": {
+        "First Name": "Zoë"
+      }
+    },
+    {
+      "name": "a list has none",
+      "text": "[{\"a\":1}]",
+      "found": {}
+    },
+    {
+      "name": "a text has none",
+      "text": "{not data",
+      "found": {}
+    },
+    {
+      "name": "the first of two equal names",
+      "text": "{\"a.b\":\"own\",\"a\":{\"b\":\"below\"}}",
+      "found": {
+        "a.b": "own",
+        "a": "{\"b\":\"below\"}"
+      }
+    }
+  ],
+  "problems": [
+    {
+      "name": "nothing to pick",
+      "picks": {
+        "values": []
+      },
+      "says": ["add at least one value."]
+    },
+    {
+      "name": "names",
+      "picks": {
+        "values": [
+          {
+            "name": "",
+            "from": {
+              "place": "after",
+              "text": "x"
+            }
+          },
+          {
+            "name": "text",
+            "from": {
+              "place": "after",
+              "text": "x"
+            }
+          },
+          {
+            "name": "a",
+            "from": {
+              "place": "after",
+              "text": "x"
+            }
+          },
+          {
+            "name": "a",
+            "from": {
+              "place": "after",
+              "text": "y"
+            }
+          },
+          {
+            "name": "a.b",
+            "from": {
+              "place": "after",
+              "text": "y"
+            }
+          }
+        ]
+      },
+      "says": [
+        "name each value.",
+        "the name “text” is taken.",
+        "the name “a” is taken.",
+        "“a.b” cannot be a name. Use letters and numbers."
+      ]
+    },
+    {
+      "name": "places",
+      "picks": {
+        "values": [
+          {
+            "name": "a",
+            "from": {
+              "place": "after",
+              "text": " "
+            }
+          },
+          {
+            "name": "b",
+            "from": {
+              "place": "part",
+              "number": 0
+            }
+          },
+          {
+            "name": "c",
+            "from": {
+              "place": "between"
+            }
+          },
+          {
+            "name": "d",
+            "from": {
+              "place": "word",
+              "number": 1,
+              "line": 0
+            }
+          }
+        ]
+      },
+      "says": [
+        "say where “a” stands.",
+        "say where “b” stands.",
+        "say where “c” stands.",
+        "say where “d” stands."
+      ]
+    }
+  ]
+}

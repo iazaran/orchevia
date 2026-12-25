@@ -1,0 +1,3147 @@
+{
+  "about": "The advisor calculates in Rust (crates/core/src/advisor) and in the browser (src/lib/advisor.ts). Both are checked with these cases. `questions` and `total` are about all cases of `assess` together.",
+  "assess": [
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 29,
+          "low": -80
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "you",
+          "high": 8,
+          "low": 8
+        },
+        "month": {
+          "high": 59,
+          "low": 10
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "guest-welcome"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "front-desk"
+          },
+          {
+            "kind": "teach"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "ai",
+            "what": "draft"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "person",
+            "what": "send",
+            "why": "sending"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["irregular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 13,
+          "low": 9
+        },
+        "verdict": "try"
+      },
+      "known": {},
+      "name": "mails that are answered",
+      "task": {
+        "answers": {
+          "minutes": 8,
+          "same": "partly",
+          "who": "me"
+        },
+        "seen": {
+          "answered": 19,
+          "attached": 2,
+          "count": 23,
+          "days": 18,
+          "high": 13,
+          "low": 9,
+          "others": 14,
+          "quiet": 1,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "soon": 17,
+          "window": 60
+        },
+        "shape": "answers",
+        "source": "mail",
+        "title": "Question … booking …",
+        "topic": "booking"
+      }
+    },
+    {
+      "gives": {
+        "against": ["paidBackLate"],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": -14,
+          "low": -94
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "assumed",
+          "high": 6,
+          "low": 3
+        },
+        "month": {
+          "high": 16,
+          "low": -4
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "folder-table"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "bookkeeping"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "rule",
+            "what": "table"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          },
+          {
+            "by": "person",
+            "what": "pay",
+            "why": "paying"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["regular", "oneSource", "assumedMinutes", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 5,
+          "low": 4
+        },
+        "verdict": "maybe"
+      },
+      "known": {},
+      "name": "invoices nobody answered about",
+      "task": {
+        "answers": {},
+        "seen": {
+          "count": 8,
+          "days": 8,
+          "high": 5,
+          "low": 4,
+          "others": 2,
+          "quiet": 3,
+          "rhythm": {
+            "day": 1,
+            "kind": "weekly"
+          },
+          "window": 53
+        },
+        "shape": "files",
+        "source": "folder",
+        "title": "Invoice … .pdf",
+        "topic": "invoice"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "level": "weak",
+        "minutes": {
+          "from": "assumed",
+          "high": 6,
+          "low": 3
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "spreadsheet-insights"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "gaps"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "ai",
+            "what": "sumUp"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["few", "oneSource", "assumedMinutes", "assumedShare"],
+        "verdict": "maybe"
+      },
+      "known": {},
+      "name": "a table without dates",
+      "task": {
+        "answers": {},
+        "seen": {
+          "count": 0,
+          "days": 0,
+          "empty": [
+            {
+              "column": "Price",
+              "count": 40
+            }
+          ],
+          "high": 0,
+          "low": 0,
+          "others": 0,
+          "quiet": 0,
+          "rhythm": {
+            "kind": "few"
+          },
+          "rows": 120,
+          "window": 0
+        },
+        "shape": "rows",
+        "source": "table",
+        "title": "stock.csv"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 11,
+          "low": -100
+        },
+        "level": "good",
+        "minutes": {
+          "from": "you",
+          "high": 4,
+          "low": 4
+        },
+        "month": {
+          "high": 41,
+          "low": -10
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "spreadsheet-insights"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "deliveries"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "gaps"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "ai",
+            "what": "sumUp"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["regular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 23,
+          "low": 20
+        },
+        "verdict": "try"
+      },
+      "known": {},
+      "name": "a table that grows",
+      "task": {
+        "answers": {
+          "minutes": 4,
+          "who": "both"
+        },
+        "seen": {
+          "count": 66,
+          "days": 60,
+          "high": 23,
+          "low": 20,
+          "others": 1,
+          "quiet": 0,
+          "rhythm": {
+            "kind": "workdays"
+          },
+          "rows": 400,
+          "window": 90
+        },
+        "shape": "rows",
+        "source": "table",
+        "title": "Orders ….csv",
+        "topic": "order"
+      }
+    },
+    {
+      "gives": {
+        "against": ["tooSmall", "sensitive"],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": -24,
+          "low": -92
+        },
+        "level": "weak",
+        "minutes": {
+          "from": "assumed",
+          "high": 6,
+          "low": 3
+        },
+        "month": {
+          "high": 6,
+          "low": -2
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "folder-table"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "office"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "rule",
+            "what": "table"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          },
+          {
+            "by": "person",
+            "what": "judge",
+            "why": "law"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["few", "oneSource", "assumedMinutes", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 2,
+          "low": 0
+        },
+        "verdict": "leave"
+      },
+      "known": {},
+      "name": "irregular and rare",
+      "task": {
+        "answers": {},
+        "seen": {
+          "count": 3,
+          "days": 3,
+          "high": 2,
+          "low": 0,
+          "others": 3,
+          "quiet": 20,
+          "rhythm": {
+            "kind": "few"
+          },
+          "window": 88
+        },
+        "shape": "files",
+        "source": "folder",
+        "title": "Contract ….docx",
+        "topic": "contract"
+      }
+    },
+    {
+      "gives": {
+        "against": ["over", "paidBackLate"],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": -2,
+          "low": -98
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "assumed",
+          "high": 6,
+          "low": 3
+        },
+        "month": {
+          "high": 28,
+          "low": -8
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "spreadsheet-insights"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "rule",
+            "what": "readTable"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "ai",
+            "what": "sumUp"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["regular", "oneSource", "assumedMinutes", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 9,
+          "low": 0
+        },
+        "verdict": "leave"
+      },
+      "known": {},
+      "name": "over for weeks",
+      "task": {
+        "answers": {},
+        "seen": {
+          "count": 12,
+          "days": 12,
+          "high": 9,
+          "low": 0,
+          "others": 1,
+          "quiet": 41,
+          "rhythm": {
+            "day": 1,
+            "kind": "weekly"
+          },
+          "window": 90
+        },
+        "shape": "tables",
+        "source": "folder",
+        "title": "Stock ….xlsx"
+      }
+    },
+    {
+      "gives": {
+        "against": ["tooDifferent", "sensitive"],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 33,
+          "low": -78
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "you",
+          "high": 25,
+          "low": 25
+        },
+        "month": {
+          "high": 63,
+          "low": 12
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "mail-replies"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "recruitment"
+          },
+          {
+            "kind": "teach"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "ai",
+            "what": "draft"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "person",
+            "what": "send",
+            "why": "sending"
+          },
+          {
+            "by": "person",
+            "what": "judge",
+            "why": "people"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 40,
+          "low": 20
+        },
+        "sure": ["irregular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 7,
+          "low": 4
+        },
+        "verdict": "leave"
+      },
+      "known": {},
+      "name": "about people and different each time",
+      "task": {
+        "answers": {
+          "minutes": 25,
+          "same": "different"
+        },
+        "seen": {
+          "answered": 7,
+          "attached": 8,
+          "count": 9,
+          "days": 8,
+          "high": 7,
+          "low": 4,
+          "others": 9,
+          "quiet": 2,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 40
+        },
+        "shape": "answers",
+        "source": "mail",
+        "title": "Application …",
+        "topic": "applicant"
+      }
+    },
+    {
+      "gives": {
+        "against": ["reviewEats"],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": -33,
+          "low": -108
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "you",
+          "high": 1,
+          "low": 1
+        },
+        "month": {
+          "high": -3,
+          "low": -18
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "mail-replies"
+          },
+          {
+            "kind": "teach"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "ai",
+            "what": "draft"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "person",
+            "what": "send",
+            "why": "sending"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["irregular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 11,
+          "low": 9
+        },
+        "verdict": "leave"
+      },
+      "known": {},
+      "name": "looking takes as long as doing",
+      "task": {
+        "answers": {
+          "minutes": 1,
+          "same": "same"
+        },
+        "seen": {
+          "answered": 20,
+          "count": 20,
+          "days": 16,
+          "high": 11,
+          "low": 9,
+          "others": 8,
+          "quiet": 1,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 60
+        },
+        "shape": "answers",
+        "source": "mail",
+        "title": "Yes or no …"
+      }
+    },
+    {
+      "gives": {
+        "against": ["tooSmall"],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": -25,
+          "low": -94
+        },
+        "level": "good",
+        "minutes": {
+          "from": "you",
+          "high": 3,
+          "low": 3
+        },
+        "month": {
+          "high": 5,
+          "low": -4
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "spreadsheet-insights"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "rule",
+            "what": "readTable"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "ai",
+            "what": "sumUp"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["regular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 5,
+          "low": 4
+        },
+        "verdict": "leave"
+      },
+      "known": {},
+      "name": "too small",
+      "task": {
+        "answers": {
+          "minutes": 3,
+          "same": "same",
+          "who": "me"
+        },
+        "seen": {
+          "count": 13,
+          "days": 13,
+          "high": 5,
+          "low": 4,
+          "others": 1,
+          "quiet": 2,
+          "rhythm": {
+            "day": 1,
+            "kind": "weekly"
+          },
+          "window": 90
+        },
+        "shape": "tables",
+        "source": "folder",
+        "title": "Weekly ….csv",
+        "topic": "report"
+      }
+    },
+    {
+      "gives": {
+        "against": ["tooSmall"],
+        "ai": {
+          "kind": "none"
+        },
+        "firstMonth": {
+          "high": 4,
+          "low": -13
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "assumed",
+          "high": 2,
+          "low": 1
+        },
+        "month": {
+          "high": 9,
+          "low": 2
+        },
+        "next": [
+          {
+            "kind": "schedule"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "start"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 0,
+          "low": 0
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 15,
+          "low": 5
+        },
+        "share": {
+          "from": "assumed",
+          "high": 90,
+          "low": 60
+        },
+        "sure": ["regular", "oneSource", "assumedMinutes", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 5,
+          "low": 4
+        },
+        "verdict": "leave"
+      },
+      "known": {},
+      "name": "started by hand",
+      "task": {
+        "answers": {},
+        "seen": {
+          "count": 8,
+          "days": 8,
+          "high": 5,
+          "low": 4,
+          "others": 0,
+          "quiet": 3,
+          "rhythm": {
+            "day": 1,
+            "kind": "weekly"
+          },
+          "window": 56
+        },
+        "shape": "started",
+        "source": "runs",
+        "title": "Weekly report",
+        "workflowId": "report"
+      }
+    },
+    {
+      "gives": {
+        "against": ["onlyWaiting"],
+        "ai": {
+          "kind": "none"
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "assumed",
+          "high": 6,
+          "low": 3
+        },
+        "next": [
+          {
+            "kind": "whatIf"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "remind"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 100,
+          "low": 0
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 90,
+          "low": 60
+        },
+        "sure": ["irregular", "oneSource", "assumedMinutes", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 6,
+          "low": 4
+        },
+        "verdict": "maybe"
+      },
+      "known": {},
+      "name": "left waiting",
+      "task": {
+        "answers": {},
+        "seen": {
+          "count": 9,
+          "days": 9,
+          "high": 6,
+          "hours": 26,
+          "low": 4,
+          "others": 0,
+          "quiet": 3,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 60
+        },
+        "shape": "waiting",
+        "source": "runs",
+        "title": "Offers",
+        "workflowId": "offers"
+      }
+    },
+    {
+      "gives": {
+        "against": ["reviewEats"],
+        "ai": {
+          "high": 0.2,
+          "kind": "known",
+          "low": 0.12
+        },
+        "firstMonth": {
+          "high": -33,
+          "low": -101
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "you",
+          "high": 3,
+          "low": 3
+        },
+        "month": {
+          "high": -3,
+          "low": -11
+        },
+        "next": [
+          {
+            "kind": "whatIf"
+          },
+          {
+            "kind": "alongside"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "learn"
+          },
+          {
+            "by": "ai",
+            "what": "draft"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "measured",
+          "high": 360,
+          "low": 360
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "measured",
+          "high": 90,
+          "low": 50
+        },
+        "sure": ["irregular", "oneSource", "measuredShare"],
+        "times": {
+          "from": "seen",
+          "high": 5,
+          "low": 3
+        },
+        "verdict": "leave"
+      },
+      "known": {
+        "byHand": 30,
+        "lookMinutes": 3.0,
+        "measured": {
+          "costUsd": 1.2,
+          "fine": 40,
+          "finished": 55,
+          "looks": 70,
+          "onPlan": 0,
+          "pieces": 60,
+          "unknownCosts": 0
+        },
+        "own": {
+          "costUsd": 0.8,
+          "fine": 10,
+          "finished": 18,
+          "looks": 24,
+          "onPlan": 0,
+          "pieces": 20,
+          "unknownCosts": 0
+        }
+      },
+      "name": "often corrected",
+      "task": {
+        "answers": {},
+        "seen": {
+          "count": 8,
+          "days": 8,
+          "high": 5,
+          "low": 3,
+          "of": 20,
+          "others": 0,
+          "quiet": 3,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 60
+        },
+        "shape": "corrected",
+        "source": "runs",
+        "title": "Letters",
+        "workflowId": "letters"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 54,
+          "low": -35
+        },
+        "level": "good",
+        "minutes": {
+          "from": "you",
+          "high": 20,
+          "low": 20
+        },
+        "month": {
+          "high": 84,
+          "low": 55
+        },
+        "next": [
+          {
+            "kind": "repeats"
+          },
+          {
+            "kind": "teach"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "start"
+          },
+          {
+            "by": "ai",
+            "what": "ask"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "measured",
+          "high": 113,
+          "low": 113
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "measured",
+          "high": 90,
+          "low": 75
+        },
+        "sure": ["regular", "oneSource", "measuredShare"],
+        "times": {
+          "from": "seen",
+          "high": 5,
+          "low": 4
+        },
+        "verdict": "try"
+      },
+      "known": {
+        "lookMinutes": 1.5,
+        "measured": {
+          "costUsd": 2.5,
+          "fine": 30,
+          "finished": 36,
+          "looks": 30,
+          "onPlan": 0,
+          "pieces": 40,
+          "unknownCosts": 1
+        }
+      },
+      "name": "asked again with own runs",
+      "task": {
+        "answers": {
+          "minutes": 20
+        },
+        "seen": {
+          "count": 12,
+          "days": 12,
+          "high": 5,
+          "low": 4,
+          "others": 0,
+          "quiet": 2,
+          "rhythm": {
+            "day": 1,
+            "kind": "weekly"
+          },
+          "window": 84
+        },
+        "shape": "asked",
+        "source": "ai",
+        "title": "Write the weekly report",
+        "topic": "report"
+      }
+    },
+    {
+      "gives": {
+        "against": ["nothingDone"],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 2,
+          "low": -98
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "assumed",
+          "high": 6,
+          "low": 3
+        },
+        "month": {
+          "high": 32,
+          "low": -8
+        },
+        "next": [
+          {
+            "kind": "generate"
+          },
+          {
+            "kind": "teach"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "sumUp"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["irregular", "oneSource", "assumedMinutes", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 10,
+          "low": 8
+        },
+        "verdict": "maybe"
+      },
+      "known": {},
+      "name": "only read",
+      "task": {
+        "answers": {},
+        "seen": {
+          "answered": 0,
+          "attached": 0,
+          "count": 26,
+          "days": 26,
+          "high": 10,
+          "low": 8,
+          "others": 1,
+          "quiet": 1,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 90
+        },
+        "shape": "reading",
+        "source": "mail",
+        "title": "Newsletter …",
+        "topic": "newsletter"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 187,
+          "low": -60
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "you",
+          "high": 10,
+          "low": 10
+        },
+        "month": {
+          "high": 217,
+          "low": 30
+        },
+        "next": [
+          {
+            "kind": "generate"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "deliveries"
+          },
+          {
+            "kind": "teach"
+          }
+        ],
+        "parts": [
+          {
+            "by": "ai",
+            "what": "Write down the order"
+          },
+          {
+            "by": "rule",
+            "what": "Check the stock"
+          },
+          {
+            "by": "person",
+            "what": "Glaze the pot",
+            "why": "unclear"
+          },
+          {
+            "by": "person",
+            "what": "Send the confirmation",
+            "why": "sending"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 43,
+          "low": 25
+        },
+        "sure": ["told", "assumedShare"],
+        "times": {
+          "from": "you",
+          "high": 66,
+          "low": 60
+        },
+        "verdict": "try"
+      },
+      "known": {},
+      "name": "a process",
+      "task": {
+        "answers": {
+          "minutes": 10,
+          "same": "same",
+          "times": {
+            "count": 3,
+            "per": "day"
+          },
+          "who": "somebody"
+        },
+        "shape": "process",
+        "source": "process",
+        "steps": [
+          {
+            "by": "ai",
+            "text": "Write down the order"
+          },
+          {
+            "by": "rule",
+            "text": "Check the stock"
+          },
+          {
+            "text": "Glaze the pot"
+          },
+          {
+            "by": "person",
+            "help": "ai",
+            "text": "Send the confirmation",
+            "why": "sending"
+          }
+        ],
+        "title": "Orders by phone",
+        "topic": "order"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "none"
+        },
+        "level": "weak",
+        "minutes": {
+          "from": "assumed",
+          "high": 6,
+          "low": 3
+        },
+        "next": [
+          {
+            "kind": "generate"
+          },
+          {
+            "kind": "teach"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "Collect the papers"
+          },
+          {
+            "by": "person",
+            "what": "Decide on the prices",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 100,
+          "low": 0
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 45,
+          "low": 30
+        },
+        "sure": ["told", "assumedMinutes", "assumedShare"],
+        "verdict": "maybe"
+      },
+      "known": {},
+      "name": "a process that nobody counted",
+      "task": {
+        "answers": {},
+        "shape": "process",
+        "source": "process",
+        "steps": [
+          {
+            "by": "rule",
+            "text": "Collect the papers"
+          },
+          {
+            "by": "person",
+            "text": "Decide on the prices",
+            "why": "deciding"
+          }
+        ],
+        "title": "Opening the shop"
+      }
+    },
+    {
+      "gives": {
+        "against": ["onlyPerson", "sensitive", "decision"],
+        "ai": {
+          "kind": "none"
+        },
+        "firstMonth": {
+          "high": -30,
+          "low": -99
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "you",
+          "high": 60,
+          "low": 60
+        },
+        "month": {
+          "high": 0,
+          "low": -9
+        },
+        "next": [
+          {
+            "kind": "generate"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "recruitment"
+          },
+          {
+            "kind": "teach"
+          }
+        ],
+        "parts": [
+          {
+            "by": "person",
+            "what": "Talk to the person",
+            "why": "people"
+          },
+          {
+            "by": "person",
+            "what": "Decide",
+            "why": "deciding"
+          },
+          {
+            "by": "person",
+            "what": "judge",
+            "why": "people"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 100,
+          "low": 0
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 0,
+          "low": 0
+        },
+        "sure": ["told", "assumedShare"],
+        "times": {
+          "from": "you",
+          "high": 9,
+          "low": 8
+        },
+        "verdict": "leave"
+      },
+      "known": {},
+      "name": "only a person can do it",
+      "task": {
+        "answers": {
+          "minutes": 60,
+          "times": {
+            "count": 2,
+            "per": "week"
+          }
+        },
+        "shape": "process",
+        "source": "process",
+        "steps": [
+          {
+            "by": "person",
+            "text": "Talk to the person",
+            "why": "people"
+          },
+          {
+            "by": "person",
+            "text": "Decide",
+            "why": "deciding"
+          }
+        ],
+        "title": "Interviews",
+        "topic": "applicant"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 15,
+          "low": -90
+        },
+        "level": "weak",
+        "minutes": {
+          "from": "you",
+          "high": 5,
+          "low": 5
+        },
+        "month": {
+          "high": 45,
+          "low": 0
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "folder-table"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "rule",
+            "what": "table"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["few", "limited", "oneSource", "assumedShare"],
+        "times": {
+          "from": "you",
+          "high": 18,
+          "low": 17
+        },
+        "verdict": "maybe"
+      },
+      "known": {},
+      "name": "typed times",
+      "task": {
+        "answers": {
+          "minutes": 5,
+          "times": {
+            "count": 4,
+            "per": "week"
+          },
+          "unknown": ["same", "who"]
+        },
+        "seen": {
+          "count": 5,
+          "days": 4,
+          "high": 8,
+          "limited": true,
+          "low": 5,
+          "others": 1,
+          "quiet": 1,
+          "rhythm": {
+            "kind": "few"
+          },
+          "window": 20
+        },
+        "shape": "files",
+        "source": "folder",
+        "title": "Scan ….pdf"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 74,
+          "low": -54
+        },
+        "level": "good",
+        "minutes": {
+          "from": "you",
+          "high": 15,
+          "low": 15
+        },
+        "month": {
+          "high": 104,
+          "low": 36
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "folder-table"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "rule",
+            "what": "table"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["regular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 11,
+          "low": 9
+        },
+        "verdict": "leave"
+      },
+      "known": {},
+      "name": "the person wants to leave it",
+      "task": {
+        "answers": {
+          "leave": true,
+          "minutes": 15
+        },
+        "seen": {
+          "count": 20,
+          "days": 20,
+          "high": 11,
+          "low": 9,
+          "others": 1,
+          "quiet": 1,
+          "rhythm": {
+            "day": 1,
+            "kind": "weekly"
+          },
+          "window": 60
+        },
+        "shape": "files",
+        "source": "folder",
+        "title": "Letter ….docx"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 9,
+          "low": -26
+        },
+        "level": "good",
+        "minutes": {
+          "from": "you",
+          "high": 6,
+          "low": 6
+        },
+        "month": {
+          "high": 19,
+          "low": -6
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "folder-table"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "bookkeeping"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "rule",
+            "what": "table"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 100,
+          "low": 50
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 20,
+          "low": 10
+        },
+        "share": {
+          "from": "assumed",
+          "high": 30,
+          "low": 10
+        },
+        "sure": ["irregular", "severalSources", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 15,
+          "low": 12
+        },
+        "verdict": "try"
+      },
+      "known": {
+        "elsewhere": true,
+        "numbers": {
+          "byAi": {
+            "high": 30,
+            "low": 10
+          },
+          "byRules": {
+            "high": 80,
+            "low": 50
+          },
+          "different": {
+            "high": 10,
+            "low": 0
+          },
+          "minutes": {
+            "high": 2,
+            "low": 1
+          },
+          "review": {
+            "high": 100,
+            "low": 50
+          },
+          "setup": {
+            "high": 20,
+            "low": 10
+          }
+        }
+      },
+      "name": "other assumptions",
+      "task": {
+        "answers": {
+          "minutes": 6,
+          "same": "same",
+          "who": "me"
+        },
+        "seen": {
+          "count": 40,
+          "days": 30,
+          "high": 15,
+          "low": 12,
+          "others": 3,
+          "quiet": 1,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 90
+        },
+        "shape": "files",
+        "source": "folder",
+        "title": "Receipt ….jpg",
+        "topic": "receipt"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 5,
+          "low": -87
+        },
+        "level": "good",
+        "minutes": {
+          "from": "you",
+          "high": 6,
+          "low": 6
+        },
+        "month": {
+          "high": 35,
+          "low": 3
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "mail-invoices"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "bookkeeping"
+          },
+          {
+            "kind": "generate"
+          },
+          {
+            "kind": "teach"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "rule",
+            "what": "table"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          },
+          {
+            "by": "person",
+            "what": "pay",
+            "why": "paying"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["irregular", "severalSources", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 11,
+          "low": 9
+        },
+        "verdict": "try"
+      },
+      "known": {
+        "elsewhere": true
+      },
+      "name": "the same invoices in the mail",
+      "task": {
+        "answers": {
+          "minutes": 6,
+          "same": "same",
+          "who": "me"
+        },
+        "seen": {
+          "answered": 1,
+          "attached": 30,
+          "count": 30,
+          "days": 28,
+          "high": 11,
+          "low": 9,
+          "others": 5,
+          "quiet": 1,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 90
+        },
+        "shape": "attachments",
+        "source": "mail",
+        "title": "Invoice …",
+        "topic": "invoice"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 12,
+          "low": -84
+        },
+        "level": "good",
+        "minutes": {
+          "from": "you",
+          "high": 7,
+          "low": 7
+        },
+        "month": {
+          "high": 42,
+          "low": 6
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "folder-table"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "bookkeeping"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "rule",
+            "what": "table"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          },
+          {
+            "by": "person",
+            "what": "pay",
+            "why": "paying"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["irregular", "severalSources", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 11,
+          "low": 8
+        },
+        "verdict": "try"
+      },
+      "known": {
+        "elsewhere": true
+      },
+      "name": "the same invoices in a folder",
+      "task": {
+        "answers": {
+          "minutes": 7,
+          "same": "same",
+          "who": "me"
+        },
+        "seen": {
+          "count": 28,
+          "days": 26,
+          "high": 11,
+          "low": 8,
+          "others": 5,
+          "quiet": 1,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 90
+        },
+        "shape": "files",
+        "source": "folder",
+        "title": "Invoice ….pdf",
+        "topic": "invoice"
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 12,
+          "low": -84
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "you",
+          "high": 7,
+          "low": 7
+        },
+        "month": {
+          "high": 42,
+          "low": 6
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "folder-table"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "deliveries"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "rule",
+            "what": "table"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["irregular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 11,
+          "low": 8
+        },
+        "verdict": "try"
+      },
+      "known": {},
+      "name": "done by a workflow",
+      "task": {
+        "answers": {
+          "minutes": 7
+        },
+        "followed": {
+          "since": "2026-12-01T00:00:00Z",
+          "workflowId": "orders"
+        },
+        "seen": {
+          "count": 28,
+          "days": 26,
+          "high": 11,
+          "low": 8,
+          "others": 5,
+          "quiet": 1,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "window": 90
+        },
+        "shape": "files",
+        "source": "folder",
+        "title": "Order ….pdf",
+        "topic": "order"
+      }
+    },
+    {
+      "gives": {
+        "against": ["tooDifferent"],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 27,
+          "low": -90
+        },
+        "level": "fair",
+        "minutes": {
+          "from": "you",
+          "high": 10,
+          "low": 10
+        },
+        "month": {
+          "high": 57,
+          "low": 0
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "mail-replies"
+          },
+          {
+            "kind": "teach"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "notice"
+          },
+          {
+            "by": "ai",
+            "what": "read"
+          },
+          {
+            "by": "ai",
+            "what": "draft"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "person",
+            "what": "send",
+            "why": "sending"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 40,
+          "low": 20
+        },
+        "sure": ["irregular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 19,
+          "low": 14
+        },
+        "verdict": "maybe"
+      },
+      "known": {},
+      "name": "nothing seen in a mixed folder of mails",
+      "task": {
+        "answers": {
+          "minutes": 10
+        },
+        "seen": {
+          "answered": 35,
+          "count": 35,
+          "days": 30,
+          "high": 19,
+          "low": 14,
+          "mixed": true,
+          "others": 28,
+          "quiet": 0,
+          "rhythm": {
+            "kind": "irregular"
+          },
+          "soon": 20,
+          "window": 60
+        },
+        "shape": "answers",
+        "source": "mail",
+        "title": ""
+      }
+    },
+    {
+      "gives": {
+        "against": [],
+        "ai": {
+          "kind": "unknown"
+        },
+        "firstMonth": {
+          "high": 30209970,
+          "low": 17219910
+        },
+        "level": "good",
+        "minutes": {
+          "from": "you",
+          "high": 1440,
+          "low": 1440
+        },
+        "month": {
+          "high": 30210000,
+          "low": 17220000
+        },
+        "next": [
+          {
+            "kind": "template",
+            "template": "spreadsheet-insights"
+          },
+          {
+            "kind": "generate"
+          }
+        ],
+        "parts": [
+          {
+            "by": "rule",
+            "what": "gaps"
+          },
+          {
+            "by": "rule",
+            "what": "check"
+          },
+          {
+            "by": "ai",
+            "what": "sumUp"
+          },
+          {
+            "by": "person",
+            "what": "decide",
+            "why": "deciding"
+          }
+        ],
+        "review": {
+          "from": "assumed",
+          "high": 200,
+          "low": 100
+        },
+        "setup": {
+          "from": "assumed",
+          "high": 90,
+          "low": 30
+        },
+        "share": {
+          "from": "assumed",
+          "high": 70,
+          "low": 40
+        },
+        "sure": ["regular", "oneSource", "assumedShare"],
+        "times": {
+          "from": "seen",
+          "high": 30000,
+          "low": 30000
+        },
+        "verdict": "try"
+      },
+      "known": {},
+      "name": "a table with a large number",
+      "task": {
+        "answers": {
+          "minutes": 1440,
+          "same": "same",
+          "who": "me"
+        },
+        "seen": {
+          "count": 90000,
+          "days": 90,
+          "high": 30000,
+          "low": 30000,
+          "others": 1,
+          "quiet": 0,
+          "rhythm": {
+            "kind": "daily"
+          },
+          "window": 90
+        },
+        "shape": "rows",
+        "source": "table",
+        "title": "Log.csv"
+      }
+    }
+  ],
+  "compare": [
+    {
+      "estimate": {
+        "high": 120,
+        "low": 60
+      },
+      "gives": {
+        "month": 200,
+        "outcome": "early",
+        "times": 20
+      },
+      "since": {
+        "corrected": 0,
+        "days": 3,
+        "finished": 2,
+        "pieces": 2,
+        "saved": 20.0
+      }
+    },
+    {
+      "estimate": {
+        "high": 120,
+        "low": 60
+      },
+      "gives": {
+        "month": 20,
+        "outcome": "early",
+        "times": 3
+      },
+      "since": {
+        "corrected": 0,
+        "days": 30,
+        "finished": 3,
+        "pieces": 3,
+        "saved": 20.0
+      }
+    },
+    {
+      "estimate": {
+        "high": 120,
+        "low": 60
+      },
+      "gives": {
+        "month": 90,
+        "outcome": "asExpected",
+        "times": 8
+      },
+      "since": {
+        "corrected": 1,
+        "days": 30,
+        "finished": 8,
+        "pieces": 9,
+        "saved": 90.0
+      }
+    },
+    {
+      "estimate": {
+        "high": 120,
+        "low": 60
+      },
+      "gives": {
+        "month": 40,
+        "outcome": "less",
+        "times": 5
+      },
+      "since": {
+        "corrected": 1,
+        "days": 45,
+        "finished": 8,
+        "pieces": 9,
+        "saved": 60.0
+      }
+    },
+    {
+      "estimate": {
+        "high": 120,
+        "low": 60
+      },
+      "gives": {
+        "month": 150,
+        "outcome": "more",
+        "times": 12
+      },
+      "since": {
+        "corrected": 1,
+        "days": 20,
+        "finished": 8,
+        "pieces": 9,
+        "saved": 100.0
+      }
+    },
+    {
+      "estimate": {
+        "high": 120,
+        "low": 60
+      },
+      "gives": {
+        "month": -19,
+        "outcome": "less",
+        "times": 12
+      },
+      "since": {
+        "corrected": 4,
+        "days": 20,
+        "finished": 8,
+        "pieces": 9,
+        "saved": -12.5
+      }
+    },
+    {
+      "estimate": null,
+      "gives": {
+        "month": 150,
+        "outcome": "noEstimate",
+        "times": 12
+      },
+      "since": {
+        "corrected": 1,
+        "days": 20,
+        "finished": 8,
+        "pieces": 9,
+        "saved": 100.0
+      }
+    },
+    {
+      "estimate": {
+        "high": 120,
+        "low": 60
+      },
+      "gives": {
+        "outcome": "noMinutes",
+        "times": 12
+      },
+      "since": {
+        "corrected": 1,
+        "days": 20,
+        "finished": 8,
+        "pieces": 9
+      }
+    },
+    {
+      "estimate": {
+        "high": 0,
+        "low": -5
+      },
+      "gives": {
+        "outcome": "early",
+        "times": 0
+      },
+      "since": {
+        "corrected": 0,
+        "days": 0,
+        "finished": 0,
+        "pieces": 0
+      }
+    }
+  ],
+  "numbers": {
+    "byAi": {
+      "high": 70,
+      "low": 40
+    },
+    "byRules": {
+      "high": 90,
+      "low": 60
+    },
+    "different": {
+      "high": 40,
+      "low": 20
+    },
+    "minutes": {
+      "high": 6,
+      "low": 3
+    },
+    "review": {
+      "high": 200,
+      "low": 100
+    },
+    "setup": {
+      "high": 90,
+      "low": 30
+    }
+  },
+  "questions": [
+    {
+      "task": "a process that nobody counted",
+      "what": "times"
+    },
+    {
+      "task": "a table without dates",
+      "what": "times"
+    },
+    {
+      "task": "a process that nobody counted",
+      "what": "minutes"
+    },
+    {
+      "task": "a table without dates",
+      "what": "minutes"
+    },
+    {
+      "task": "only read",
+      "what": "minutes"
+    }
+  ],
+  "split": [
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "rule",
+            "text": "Open the mail"
+          },
+          {
+            "by": "rule",
+            "text": "Check the amount with the order"
+          },
+          {
+            "by": "person",
+            "text": "Pay it",
+            "why": "paying"
+          },
+          {
+            "by": "rule",
+            "text": "File it"
+          }
+        ],
+        "title": "Invoices from suppliers"
+      },
+      "text": "Invoices from suppliers:\n\n1. Open the mail\n2) Check the amount\n   with the order\n\nStep 3: pay it\n- [ ] File it"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "rule",
+            "text": "Collect the papers"
+          },
+          {
+            "by": "person",
+            "text": "Sign the contract",
+            "why": "deciding"
+          }
+        ],
+        "title": "New customer"
+      },
+      "text": "# New customer\ntext\n## 1. Collect the papers\nmore\n## 2. Sign the contract"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "rule",
+            "text": "I open the mail and check the 3. page"
+          },
+          {
+            "by": "ai",
+            "text": "I write an answer"
+          },
+          {
+            "by": "person",
+            "text": "I send it",
+            "why": "sending"
+          },
+          {
+            "by": "rule",
+            "text": "I file it"
+          }
+        ],
+        "title": ""
+      },
+      "text": "First I open the mail and check the 3. page, then I write an answer. Afterwards, I send it; finally I file it."
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "ai",
+            "text": "Je lis la facture"
+          },
+          {
+            "by": "person",
+            "text": "Je la paie",
+            "why": "paying"
+          }
+        ],
+        "title": ""
+      },
+      "text": "D’abord je lis la facture, ensuite je la paie."
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "ai",
+            "text": "Lees ik de factuur"
+          },
+          {
+            "by": "person",
+            "text": "Betaal ik ze",
+            "why": "paying"
+          }
+        ],
+        "title": ""
+      },
+      "text": "Eerst lees ik de factuur en daarna betaal ik ze."
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "ai",
+            "text": "Lese ich die Rechnung (z. B. von der Mühle)"
+          },
+          {
+            "by": "person",
+            "text": "Bezahle ich sie",
+            "why": "paying"
+          }
+        ],
+        "title": ""
+      },
+      "text": "Zuerst lese ich die Rechnung (z. B. von der Mühle) und danach bezahle ich sie."
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "ai",
+            "text": "Leo la factura"
+          },
+          {
+            "by": "person",
+            "text": "La pago",
+            "why": "paying"
+          },
+          {
+            "by": "rule",
+            "text": "Archivo todo"
+          }
+        ],
+        "title": ""
+      },
+      "text": "Primero leo la factura y después la pago. Por último, archivo todo."
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "rule",
+            "text": "Copier les adresses"
+          },
+          {
+            "by": "rule",
+            "text": "Vérifier le tableau"
+          },
+          {
+            "by": "person",
+            "text": "Envoyer",
+            "why": "sending"
+          }
+        ],
+        "title": ""
+      },
+      "text": "Étape 1 : Copier les adresses\nÉtape 2 – Vérifier le tableau\nÉtape 3. Envoyer"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "text": "請求書を確認する"
+          },
+          {
+            "text": "支払う"
+          }
+        ],
+        "title": "処理"
+      },
+      "text": "処理:\n1. 請求書を確認する\n2. 支払う"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "text": "請求書を確認する"
+          },
+          {
+            "text": "支払う"
+          }
+        ],
+        "title": ""
+      },
+      "text": "請求書を確認する。支払う。"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "text": "افتح البريد"
+          },
+          {
+            "text": "ادفع الفاتورة"
+          }
+        ],
+        "title": ""
+      },
+      "text": "١. افتح البريد\n٢. ادفع الفاتورة"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "text": "Открыть письмо"
+          },
+          {
+            "text": "Проверить счёт"
+          }
+        ],
+        "title": ""
+      },
+      "text": "Открыть письмо. Проверить счёт."
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "ai",
+            "text": "Read the order"
+          },
+          {
+            "text": "Sum it up c)"
+          },
+          {
+            "text": "Then"
+          }
+        ],
+        "title": ""
+      },
+      "text": "a) Read the order\nb) Then sum it up\nc)\nd) Then"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "ai",
+            "text": "Read the order"
+          },
+          {
+            "by": "rule",
+            "text": "Copy it into the table"
+          },
+          {
+            "by": "person",
+            "text": "Decide who does it",
+            "why": "deciding"
+          }
+        ],
+        "title": ""
+      },
+      "text": "Read the order\r\nCopy it into the table\r\n\r\nThen decide who does it"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "text": "One 😀 thing *bold* text"
+          },
+          {
+            "text": "Another thing"
+          }
+        ],
+        "title": "Order"
+      },
+      "text": "Order\n* One 😀 thing\n*bold* text\n* Another‮ thing"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "by": "rule",
+            "text": "We collect the hours"
+          },
+          {
+            "by": "rule",
+            "text": "At 9.30 a.m. we check them"
+          },
+          {
+            "text": "Is one missing"
+          },
+          {
+            "text": "We ask for it"
+          }
+        ],
+        "title": "How we do it"
+      },
+      "text": "How we do it:\nWe collect the hours. At 9.30 a.m. we check them. Is one missing? We ask for it!"
+    },
+    {
+      "gives": {
+        "steps": [],
+        "title": ""
+      },
+      "text": ""
+    },
+    {
+      "gives": {
+        "steps": [],
+        "title": ""
+      },
+      "text": "..."
+    },
+    {
+      "gives": {
+        "steps": [],
+        "title": ""
+      },
+      "text": "Then"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "text": "One"
+          }
+        ],
+        "title": ""
+      },
+      "text": "- one"
+    },
+    {
+      "gives": {
+        "steps": [
+          {
+            "text": "2026 was a good year"
+          },
+          {
+            "text": "12 orders came"
+          }
+        ],
+        "title": ""
+      },
+      "text": "2026 was a good year. 12 orders came."
+    }
+  ],
+  "topics": [
+    {
+      "gives": "invoice",
+      "text": "Invoice 12 from Mill"
+    },
+    {
+      "gives": "invoice",
+      "text": "Rechnungen Mai"
+    },
+    {
+      "gives": "invoice",
+      "text": "Facture n° 12"
+    },
+    {
+      "gives": "invoice",
+      "text": "factuur 2026"
+    },
+    {
+      "gives": "invoice",
+      "text": "Factura de mayo"
+    },
+    {
+      "gives": "payslip",
+      "text": "Gehaltsabrechnung Mai"
+    },
+    {
+      "gives": "order",
+      "text": "Anfrage Bestellung"
+    },
+    {
+      "gives": null,
+      "text": "Re: your application"
+    },
+    {
+      "gives": "applicant",
+      "text": "Bewerbung als Köchin"
+    },
+    {
+      "gives": null,
+      "text": "Résultats du médecin"
+    },
+    {
+      "gives": null,
+      "text": "holiday"
+    },
+    {
+      "gives": null,
+      "text": ""
+    },
+    {
+      "gives": null,
+      "text": "請求書"
+    }
+  ],
+  "total": {
+    "count": 6,
+    "month": {
+      "high": 30210421,
+      "low": 17220101
+    },
+    "twice": 2
+  }
+}

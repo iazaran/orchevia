@@ -26,6 +26,11 @@ pub enum RiskCategory {
     /// An Agent node's profile runs Claude Code with Claude in Chrome: it can
     /// act in the browser the user is signed in to.
     BrowserAgent,
+    /// Web request steps read from web addresses. One that also sends is a
+    /// [`RiskCategory::RemoteWrite`] too.
+    WebAccess,
+    /// Send a message steps write to the person's chat, phone or email.
+    SendMessages,
 }
 
 impl RiskCategory {
@@ -34,12 +39,14 @@ impl RiskCategory {
             RiskCategory::ReadOnly => "Read repository",
             RiskCategory::LocalWrite => "Modify local files",
             RiskCategory::RepositoryMutation => "Create commits / branches",
-            RiskCategory::RemoteWrite => "Publish, push or write to pull requests",
+            RiskCategory::RemoteWrite => "Publish, push or send data to a service",
             RiskCategory::ExternalTool => "Invoke external tools (AI CLI / MCP)",
             RiskCategory::FullAccessAgent => {
                 "Run AI CLI with full access (permission checks bypassed)"
             }
             RiskCategory::BrowserAgent => "Use your browser and its signed-in sites",
+            RiskCategory::WebAccess => "Contact web addresses",
+            RiskCategory::SendMessages => "Send messages through your services",
         }
     }
 }
@@ -49,6 +56,10 @@ impl RiskCategory {
 pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
     let mut risks = BTreeSet::from([RiskCategory::ReadOnly]);
     for node in &workflow.nodes {
+        // A run stops before it does anything.
+        if crate::unfinished::missing(node).is_some() {
+            continue;
+        }
         // Marked by the person, or by the workflow's author.
         if node.kind != NodeKind::Workflow
             && node.config.publishes == Some(true)
@@ -62,7 +73,38 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
             | NodeKind::End
             | NodeKind::Condition
             | NodeKind::Approval
-            | NodeKind::Workflow => {}
+            | NodeKind::Workflow
+            | NodeKind::Data
+            | NodeKind::Wait => {}
+            NodeKind::Http => {
+                risks.insert(RiskCategory::WebAccess);
+                if let Some(action) = &node.config.app_action {
+                    if action.changes() {
+                        risks.insert(RiskCategory::RemoteWrite);
+                    }
+                    if action.saves() {
+                        risks.insert(RiskCategory::LocalWrite);
+                    }
+                }
+                // Whether feedback is asked before it changes nothing here.
+                if (node.config.http.as_ref())
+                    .is_some_and(|http| http.method != crate::web_request::Method::Get)
+                {
+                    risks.insert(RiskCategory::RemoteWrite);
+                }
+            }
+            // It stays in the person's own mailbox at Microsoft.
+            NodeKind::Message if node.config.draft.is_some() => {
+                risks.insert(RiskCategory::RemoteWrite);
+            }
+            NodeKind::Message => {
+                risks.insert(RiskCategory::SendMessages);
+            }
+            NodeKind::File => {
+                if (node.config.file.as_ref()).is_some_and(crate::file_step::FileWork::writes) {
+                    risks.insert(RiskCategory::LocalWrite);
+                }
+            }
             NodeKind::Command => {
                 risks.insert(RiskCategory::LocalWrite);
                 let program = node.config.executable.as_deref().unwrap_or("");
@@ -143,6 +185,11 @@ pub fn workflow_risks_with_profiles(
                             node.config.agent_role.is_some()
                                 && profile.role == node.config.agent_role
                         }
+                    })
+                    // Its second choice can do the step in its place.
+                    .flat_map(|first| {
+                        let second = crate::no_answer::second_of(first, profiles);
+                        std::iter::once(first).chain(second)
                     })
                     .any(test)
             })

@@ -80,11 +80,33 @@ const CONFIG_KEYS: &[&str] = &[
     "workflowInputs",
     "forEach",
     "onItemFailure",
+    "http",
+    "website",
+    "appAction",
+    "data",
+    "waitSecs",
+    "subject",
+    "sendTo",
+    "draft",
+    "file",
     "publishes",
+    "exact",
+    "onlyReads",
+    "staysLocal",
     "includeMemory",
     "askQuestions",
     "maxQuestionRounds",
+    "unfinished",
+    "checks",
+    "secondOpinion",
+    "language",
 ];
+/// Whether a step can have this setting, also those that a document writes in
+/// another place.
+pub(crate) fn knows_setting(name: &str) -> bool {
+    CONFIG_KEYS.contains(&name) || matches!(name, "agentProfileId" | "agentRole")
+}
+
 fn readable_key(node: &Node) -> String {
     if !node.id.starts_with("node-") && is_valid_input_name(&node.id) {
         return node.id.clone();
@@ -327,7 +349,14 @@ pub fn export_document(
     }
     let mut nodes = Vec::new();
     for node in &workflow.nodes {
-        let mut config = serde_json::to_value(&node.config).map_err(|e| e.to_string())?;
+        let mut named = node.config.clone();
+        for id in named.second_opinion.iter_mut().flat_map(|one| &mut one.by) {
+            // Names work on another computer too.
+            if let Some(profile) = profiles.iter().find(|profile| profile.id == *id) {
+                id.clone_from(&profile.name);
+            }
+        }
+        let mut config = serde_json::to_value(&named).map_err(|e| e.to_string())?;
         if let Some(object) = config.as_object_mut() {
             object.remove("agentProfileId");
             object.remove("agentRole");
@@ -345,7 +374,7 @@ pub fn export_document(
         let profile = match node.config.agent_profile_id.as_ref() {
             Some(id) => Some(profiles.iter().find(|p| &p.id == id).ok_or_else(|| {
                 format!(
-                    "Agent Profile '{id}' is missing. Use Advanced JSON or configure it in Settings → AI agents."
+                    "The AI '{id}' is not there. Add it in Settings → AI agents, or use Advanced JSON."
                 )
             })?),
             None => None,
@@ -395,6 +424,20 @@ pub fn export_document(
     })
 }
 pub fn import_document(
+    json: &str,
+    base: Option<&Workflow>,
+    node_ids: &HashMap<String, String>,
+    profiles: &[AgentProfile],
+    role_map: &HashMap<String, String>,
+    workflow_id: &str,
+) -> Result<Workflow, String> {
+    let mut workflow = read_document(json, base, node_ids, profiles, role_map, workflow_id)?;
+    crate::rehearsal::keep_marks(&mut workflow, base);
+    crate::private_mode::keep_choice(&mut workflow, base);
+    Ok(workflow)
+}
+
+fn read_document(
     json: &str,
     base: Option<&Workflow>,
     node_ids: &HashMap<String, String>,
@@ -452,6 +495,12 @@ pub fn import_document(
             serde_json::from_value(config).map_err(|e| format!("Invalid node config: {e}"))?;
         if n.kind != NodeKind::Agent && (n.role.is_some() || n.profile_name.is_some()) {
             return Err("Profile/role selection is only valid on Agent nodes.".into());
+        }
+        for name in config.second_opinion.iter_mut().flat_map(|one| &mut one.by) {
+            // One that this computer does not have stays, and the step says so.
+            if let Some(id) = find_profile_by_name(name, profiles)? {
+                *name = id;
+            }
         }
         // A named helper wins. One this computer does not have falls back to
         // the step's role, or the role its name says (`Claude Code — Analyst`),
@@ -566,7 +615,11 @@ mod tests {
             }
         }
         let profile:AgentProfile=serde_json::from_value(serde_json::json!({"id":"p","name":"Exact reviewer","adapter":"codex","role":"deepReview"})).unwrap();
-        let config:NodeConfig=serde_json::from_value(serde_json::json!({"executable":"sh","args":["-c","echo {{node.start.output}}"],"workingDir":"/tmp","scriptFile":"scripts/run.sh","message":"literal node.start.output","prompt":"Read {{node.start.output}}","inputRefs":["start"],"agentProfileId":"p","timeoutSecs":3600,"extendOnOutput":true,"retry":{"maxAttempts":3,"delayMs":10,"backoff":true},"maxVisits":2,"requiredTools":["mcp__jira","Bash(git status *)"],"condition":{"logic":"and","clauses":[{"left":"node.start.output","op":"equals","right":"yes"}]},"gitOp":{"op":"checkout","name":"branch","allowDirty":true},"githubOp":{"op":"createPr","title":"Title","body":"Body","base":"main","head":"branch","draft":true},"ticketKey":"KEY-1","mcpServerId":"server","mcpTool":"tool","mcpArgs":{"query":"{{node.start.output}}"},"workflowId":"wf-2","workflowInputs":{"topic":"{{item}} {{node.start.output}}"},"forEach":"{{node.start.output}}","onItemFailure":"continue"})).unwrap();
+        let config:NodeConfig=serde_json::from_str(r##"{"executable":"sh","args":["-c","echo {{node.start.output}}"],"workingDir":"/tmp","scriptFile":"scripts/run.sh","message":"literal node.start.output","prompt":"Read {{node.start.output}}","inputRefs":["start"],"agentProfileId":"p","timeoutSecs":3600,"extendOnOutput":true,"retry":{"maxAttempts":3,"delayMs":10,"backoff":true},"maxVisits":2,"requiredTools":["mcp__jira","Bash(git status *)"],"condition":{"logic":"and","clauses":[{"left":"node.start.output","op":"equals","right":"yes"}]},"gitOp":{"op":"checkout","name":"branch","allowDirty":true},"githubOp":{"op":"createPr","title":"Title","body":"Body","base":"main","head":"branch","draft":true},"ticketKey":"KEY-1","mcpServerId":"server","mcpTool":"tool","mcpArgs":{"query":"{{node.start.output}}"},"workflowId":"wf-2","workflowInputs":{"topic":"{{item}} {{node.start.output}}"},"forEach":"{{node.start.output}}","onItemFailure":"continue","waitSecs":60,"subject":"About {{node.start.output}}","sendTo":"inbox","draft":{"account":"{{node.start.output}}","replyTo":"{{node.start.output}}","all":true},"file":{"action":"save","path":"~/News/{{node.start.output}}.md","text":"{{node.start.output}}","replace":true},"http":{"method":"post","url":"https://api.example.com/{{node.start.output}}","query":[{"name":"q","value":"{{node.start.output}}"}],"headers":[{"name":"Accept","value":"application/json"}],"body":{"type":"json","text":"{\"a\":\"{{node.start.output}}\"}"},"auth":{"type":"bearer","key":"Shop"}},"website":{"exportId":"3f2504e0-4f89-11d3-9a0c-0305e82c3301","name":"Orders","shape":"json"},"appAction":{"app":"odoo","action":"find-customer","account":"Shop","fields":{"name":"{{node.start.output}}"}},"data":{"source":"{{node.start.output}}","read":"csv","changes":[{"op":"keep","field":"name","test":"contains","value":"{{node.start.output}}"},{"op":"text","template":"- {{item.name}}"}],"write":"lines"},"unfinished":"Choose the channel again."}"##).unwrap();
+        let mut config = config;
+        if let Some(file) = &mut config.file {
+            file.records = serde_json::from_value(json!({"fields":[{"name":"Number","type":"text","key":true},{"name":"Amount","type":"amount","required":true,"min":"0","max":"10000"}],"decimals":"comma","dates":"dayFirst","ask":true})).unwrap();
+        }
         for (i, kind) in [
             NodeKind::Start,
             NodeKind::Command,
@@ -578,6 +631,11 @@ mod tests {
             NodeKind::Ticket,
             NodeKind::Mcp,
             NodeKind::Workflow,
+            NodeKind::Http,
+            NodeKind::Data,
+            NodeKind::Wait,
+            NodeKind::Message,
+            NodeKind::File,
             NodeKind::End,
         ]
         .iter()

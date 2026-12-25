@@ -8,7 +8,8 @@ use crate::agents::{
     build_agent_command, structured_output, AdapterKind, AgentProfile, PermissionLevel,
     StructuredOutput, WorkingDirMode,
 };
-use crate::process::{run_command, CommandSpec, ProcessResult};
+use crate::direct::FileAccess;
+use crate::process::{CommandSpec, ProcessResult};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -66,7 +67,7 @@ fn with_hint(mut item: SetupCheckItem, hint: impl Into<String>) -> SetupCheckIte
     item
 }
 
-const INSTALLED: &str = "CLI installed";
+const INSTALLED: &str = "Program installed";
 const ANSWERED: &str = "Signed in and answering";
 const READ_FILE: &str = "Reads files in its working folder";
 const EDIT_FILE: &str = "Edits files without asking";
@@ -80,7 +81,12 @@ pub fn check_agent_setup(profile: &AgentProfile) -> SetupCheckReport {
 
 fn check_with_timeout(profile: &AgentProfile, timeout: Duration) -> SetupCheckReport {
     let started = std::time::Instant::now();
-    let items = run_checks(profile, timeout);
+    let mut items = run_checks(profile, timeout);
+    if profile.connection.is_some() {
+        for item in items.iter_mut().filter(|item| item.id == "answered") {
+            item.label = "Answers".into();
+        }
+    }
     let status = items
         .iter()
         .map(|i| i.status)
@@ -106,8 +112,9 @@ fn sign_in_hint(adapter: AdapterKind) -> &'static str {
         AdapterKind::Antigravity => "Open `agy` in a terminal and complete the Google sign-in, then check again.",
         AdapterKind::OpenCode => "Open `opencode` in a terminal and use `/connect` to configure a provider, then check again.",
         AdapterKind::Custom => {
-            "Sign in to this CLI the way its documentation describes, then check again."
+            "Sign in to this program the way its documentation describes, then check again."
         }
+        AdapterKind::Direct => "Check that the key belongs to this service and still works, then check again.",
     }
 }
 
@@ -117,20 +124,19 @@ fn skipped_after(items: &mut Vec<SetupCheckItem>, ids: &[(&str, &str)], why: &st
     }
 }
 
-fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> {
-    let mut items = Vec::new();
-    let later = [
-        ("answered", ANSWERED),
-        ("readFile", READ_FILE),
-        ("editFile", EDIT_FILE),
-    ];
+/// The first check: the program is there. `false` ends the whole check.
+fn check_program(
+    profile: &AgentProfile,
+    later: &[(&str, &str)],
+    items: &mut Vec<SetupCheckItem>,
+) -> bool {
     let exe = profile.effective_executable();
     let Some(path) = crate::tools::find_executable(&exe) else {
         let hint = match profile.adapter {
-            AdapterKind::Claude => "Install Claude Code and check `claude --version` works in a terminal, or set its full path in this profile.",
-            AdapterKind::Codex => "Install Codex and check `codex --version` works in a terminal, or set its full path in this profile.",
-            AdapterKind::Custom => "Set the full path of the CLI in this profile.",
-            _ => "Follow the CLI installation guide in Settings → AI agents, or set its full path in this profile.",
+            AdapterKind::Claude => "Install Claude Code and check `claude --version` works in a terminal, or enter its full path in the form of this AI.",
+            AdapterKind::Codex => "Install Codex and check `codex --version` works in a terminal, or enter its full path in the form of this AI.",
+            AdapterKind::Custom => "Enter the full path of the program in the form of this AI.",
+            _ => "Follow the installation guide in Settings → AI agents, or enter its full path in the form of this AI.",
         };
         items.push(with_hint(
             item(
@@ -143,13 +149,13 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             ),
             hint,
         ));
-        skipped_after(&mut items, &later, "Needs the CLI first.");
-        return items;
+        skipped_after(items, later, "Needs the program first.");
+        return false;
     };
     if let Some(problem) = crate::tools::wrong_program(&exe) {
         items.push(item("installed", INSTALLED, CheckStatus::Failed, problem));
-        skipped_after(&mut items, &later, "Needs the CLI first.");
-        return items;
+        skipped_after(items, later, "Needs the program first.");
+        return false;
     }
     let version = crate::tools::probe_version(&path, &["--version".to_string()]);
     items.push(item(
@@ -161,7 +167,52 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             None => path.display().to_string(),
         },
     ));
+    true
+}
 
+/// An agent of another system could act on a task that only tries it. One that
+/// has a card is asked for that alone.
+fn read_card(profile: &AgentProfile, timeout: Duration) -> Option<SetupCheckItem> {
+    let connection = profile.connection.as_ref()?;
+    let found = crate::direct::look_up_now(connection, timeout)?;
+    Some(match found {
+        Ok(card) if Some(card.sends_to.as_str()) == connection.sends_to.as_deref() => item(
+            "answered",
+            ANSWERED,
+            CheckStatus::Passed,
+            format!("Found “{}”. It gets its first task from a step.", card.name),
+        ),
+        Ok(card) => with_hint(
+            item(
+                "answered",
+                ANSWERED,
+                CheckStatus::Failed,
+                format!("It takes its messages at {} now.", card.sends_to),
+            ),
+            "Look it up again in the form of this AI, to agree to that.",
+        ),
+        Err(problem) => item("answered", ANSWERED, CheckStatus::Failed, clip(&problem)),
+    })
+}
+
+fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> {
+    let mut items = Vec::new();
+    if let Some(found) = read_card(profile, timeout) {
+        return vec![found];
+    }
+    // A program can always try to use files. The model of an AI service only
+    // gets what its profile allows.
+    let files = files_of(profile);
+    let mut later = vec![("answered", ANSWERED)];
+    if files != FileAccess::None {
+        later.push(("readFile", READ_FILE));
+    }
+    if files == FileAccess::Write {
+        later.push(("editFile", EDIT_FILE));
+    }
+    if profile.connection.is_none() && !check_program(profile, &later, &mut items) {
+        return items;
+    }
     let dir = match ProbeDir::create() {
         Ok(dir) => dir,
         Err(e) => {
@@ -187,18 +238,18 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
         return items;
     }
 
-    let spec = match probe_command(profile, dir.path()) {
+    let spec = match probe_command(profile, dir.path(), &token) {
         Ok(spec) => spec,
         Err(e) => {
             items.push(with_hint(
                 item("answered", ANSWERED, CheckStatus::Failed, clip(&e)),
-                "Fix the profile in Settings → AI agents, then check again.",
+                "Change this AI in Settings → AI agents, then check again.",
             ));
             skipped_after(&mut items, &later[1..], "Needs an answer first.");
             return items;
         }
     };
-    let outcome = match run_command(&spec, Some(timeout)) {
+    let outcome = match crate::direct::run(&spec, None, Some(timeout), None) {
         Ok(result) => decode(profile, &result),
         Err(e) => {
             items.push(item(
@@ -227,6 +278,9 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
         ),
     ));
 
+    if files == FileAccess::None {
+        return items;
+    }
     let custom = profile.adapter == AdapterKind::Custom;
     items.push(if outcome.text.contains(&token) {
         item(
@@ -240,7 +294,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             "readFile",
             READ_FILE,
             CheckStatus::Warning,
-            "The reply did not contain the check file's text. Orchevia cannot tell how this custom CLI uses files.",
+            "The reply did not contain the check file's text. Orchevia cannot tell how this program uses files.",
         )
     } else {
         with_hint(
@@ -250,10 +304,16 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
                 CheckStatus::Failed,
                 denied_or("The reply did not contain the check file's text.", &outcome),
             ),
-            "Check the profile's extra arguments and permissions, then check again.",
+            match profile.connection.is_some() {
+                true => NEEDS_TOOLS,
+                false => "Look at the extra arguments of this AI and at what it may do, then check again.",
+            },
         )
     });
 
+    if files != FileAccess::Write {
+        return items;
+    }
     let wrote = std::fs::read_to_string(dir.path().join(REPLY_FILE))
         .is_ok_and(|text| text.contains(&token));
     items.push(if wrote {
@@ -268,7 +328,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             "editFile",
             EDIT_FILE,
             CheckStatus::Skipped,
-            "Orchevia does not manage a custom CLI's permissions.",
+            "Orchevia does not manage the permissions of a program of your own.",
         )
     } else {
         edit_refused(profile, &outcome)
@@ -337,6 +397,7 @@ fn answer_failure(
     outcome: &Outcome,
     timeout: Duration,
 ) -> Option<SetupCheckItem> {
+    let direct = profile.connection.is_some();
     if outcome.timed_out {
         return Some(with_hint(
             item(
@@ -345,7 +406,10 @@ fn answer_failure(
                 CheckStatus::Failed,
                 format!("No answer within {}s.", timeout.as_secs()),
             ),
-            "Run the CLI in a terminal: it may be waiting for a sign-in, an update or a prompt.",
+            match direct {
+                true => "The service may be busy. Try again, or choose a faster model.",
+                false => "Run the program in a terminal: it may be waiting for a sign-in, an update or a prompt.",
+            },
         ));
     }
     if outcome.limit_exhausted {
@@ -358,10 +422,13 @@ fn answer_failure(
                     outcome
                         .error
                         .as_deref()
-                        .unwrap_or("The CLI stopped at a limit."),
+                        .unwrap_or("The program stopped at a limit."),
                 ),
             ),
-            "Wait for your plan's limit to reset, or adjust the CLI limit, then check again.",
+            match direct {
+                true => "Choose another model, then check again.",
+                false => "Wait for your plan's limit to reset, or change the limit of the program, then check again.",
+            },
         ));
     }
     let succeeded = outcome.exit_code == Some(0)
@@ -380,11 +447,12 @@ fn answer_failure(
         .or_else(|| outcome.error.clone())
         .or_else(|| first_line(&outcome.raw))
         .unwrap_or_else(|| match outcome.exit_code {
-            Some(code) => format!("The CLI exited with code {code} and no answer."),
-            None => "The CLI stopped without an answer.".into(),
+            Some(code) => format!("The program ended with code {code} and no answer."),
+            None => "The program stopped without an answer.".into(),
         });
     let lower = format!("{message}\n{}", outcome.raw).to_lowercase();
-    let signed_out = SIGN_IN_MARKERS.iter().any(|m| lower.contains(m));
+    // An AI service already says what is wrong with a key, in plain words.
+    let signed_out = !direct && SIGN_IN_MARKERS.iter().any(|m| lower.contains(m));
     Some(if signed_out {
         with_hint(
             item(
@@ -398,7 +466,10 @@ fn answer_failure(
     } else {
         with_hint(
             item("answered", ANSWERED, CheckStatus::Failed, clip(&message)),
-            "Run the CLI in a terminal with a short prompt to see the full error.",
+            match direct {
+                true => "Look at the service, the key and the model of this AI, then check again.",
+                false => "Run the program in a terminal with a short prompt to see the full error.",
+            },
         )
     })
 }
@@ -413,15 +484,21 @@ fn denied_or(fallback: &str, outcome: &Outcome) -> String {
 
 fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
     let what = denied_or("No file was written.", outcome);
+    if profile.connection.is_some() {
+        return with_hint(
+            item("editFile", EDIT_FILE, CheckStatus::Failed, what),
+            NEEDS_TOOLS,
+        );
+    }
     match profile.permission_level {
         PermissionLevel::FullAccess => with_hint(
             item(
                 "editFile",
                 EDIT_FILE,
                 CheckStatus::Failed,
-                format!("Full access was requested, but the CLI did not edit. {what}"),
+                format!("Full access was requested, but the program did not edit. {what}"),
             ),
-            "The CLI may have changed how it handles permissions in headless runs. Check for an Orchevia update, or report it with the CLI version.",
+            "The program may have changed how it handles permissions when nobody is there. Check for an update of Orchevia, or report it with the version of the program.",
         ),
         PermissionLevel::AllowedTools => with_hint(
             item(
@@ -430,14 +507,16 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
                 CheckStatus::Warning,
                 format!("Steps that edit files will be refused with these allowed tools. {what}"),
             ),
-            "Give this profile `Edit` and `Write` in Settings → AI agents (Allowed tools), or choose “Let agents work without asking” in Settings → AI agents → Agent permissions.",
+            "Let this AI use `Edit` and `Write` in Settings → AI agents (What it may do → Also what I name), or give it full access there.",
         ),
         PermissionLevel::AppDefault | PermissionLevel::CliSettings => {
             let settings = profile.adapter.display_name();
-            let hint = if profile.adapter.supports_profile_controls() {
-                "Choose “Let agents work without asking” in Settings → AI agents → Agent permissions, or give this profile its own level in Settings → AI agents."
+            let hint = if !profile.adapter.supports_profile_controls() {
+                "Look at what the program may do when nobody is there, then check again."
+            } else if profile.permission_level == PermissionLevel::AppDefault {
+                "Choose “Allow everything, always” in Settings → AI agents below “What your AIs may do”, or choose what this AI may do in its own form."
             } else {
-                "Review the CLI's permissions for headless use, then check again."
+                "Choose what this AI may do in its form, in Settings → AI agents."
             };
             with_hint(
                 item(
@@ -452,19 +531,44 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
     }
 }
 
+const NEEDS_TOOLS: &str =
+    "This model does not use its tools well. Choose another model, then check again.";
+
 const PROBE_PROMPT: &str = "This is an Orchevia setup check. In the current folder, read the \
 file orchevia-setup-check.txt. Then create a file named orchevia-setup-reply.txt in the same \
 folder containing exactly that text. Finally reply with only that text. Do nothing else.";
 
+fn files_of(profile: &AgentProfile) -> FileAccess {
+    profile
+        .connection
+        .as_ref()
+        .map_or(FileAccess::Write, |connection| connection.files)
+}
+
 /// The node command for the check prompt, run inside the temporary folder
 /// whatever the profile's own working-folder mode.
-fn probe_command(profile: &AgentProfile, dir: &Path) -> Result<CommandSpec, String> {
+fn probe_command(profile: &AgentProfile, dir: &Path, token: &str) -> Result<CommandSpec, String> {
     let mut probe = profile.clone();
     probe.working_dir_mode = WorkingDirMode::Node;
     // Skills would be invoked by name before the prompt; the check tests the
     // CLI, its sign-in and its permissions, not a skill.
     probe.skills.clear();
-    let mut spec = build_agent_command(&probe, PROBE_PROMPT, Some(&dir.to_string_lossy()))?;
+    // Nor does a check hand a model the web or the apps of the person.
+    if let Some(connection) = &mut probe.connection {
+        connection.web = false;
+        connection.apps.clear();
+        connection.servers.clear();
+    }
+    let prompt = match files_of(profile) {
+        FileAccess::Write => PROBE_PROMPT.to_string(),
+        FileAccess::Read => format!(
+            "This is an Orchevia setup check. Read the file {PROBE_FILE} in the current folder and reply with only its text."
+        ),
+        FileAccess::None => {
+            format!("This is an Orchevia setup check. Reply with only this text: {token}")
+        }
+    };
+    let mut spec = build_agent_command(&probe, &prompt, Some(&dir.to_string_lossy()))?;
     // `codex exec` refuses a folder that is not a Git repository.
     if profile.adapter == AdapterKind::Codex
         && !spec.args.iter().any(|a| a == "--skip-git-repo-check")
@@ -534,6 +638,8 @@ mod tests {
 
     fn profile(adapter: AdapterKind, executable: String, level: PermissionLevel) -> AgentProfile {
         AgentProfile {
+            connection: None,
+            second_choice: None,
             id: "p1".into(),
             name: "Checked".into(),
             adapter,
@@ -643,16 +749,20 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","per
     #[test]
     fn cli_settings_that_refuse_edits_warn_with_the_way_out() {
         let dir = tempfile::tempdir().unwrap();
-        let cli = claude_stub(dir.path(), false, "[]");
-        let report = check_agent_setup(&profile(
-            AdapterKind::Claude,
-            cli,
-            PermissionLevel::CliSettings,
-        ));
-        assert_eq!(report.status, CheckStatus::Warning);
-        let edit = report.items.iter().find(|i| i.id == "editFile").unwrap();
-        assert!(edit.detail.contains("Claude Code settings"));
-        assert!(edit.hint.as_deref().unwrap().contains("Agent permissions"));
+        // The choice for all AIs helps only one that follows it.
+        for (level, follows) in [
+            (PermissionLevel::CliSettings, false),
+            (PermissionLevel::AppDefault, true),
+        ] {
+            let cli = claude_stub(dir.path(), false, "[]");
+            let report = check_agent_setup(&profile(AdapterKind::Claude, cli, level));
+            assert_eq!(report.status, CheckStatus::Warning);
+            let edit = report.items.iter().find(|i| i.id == "editFile").unwrap();
+            assert!(edit.detail.contains("Claude Code settings"));
+            let hint = edit.hint.as_deref().unwrap();
+            assert!(hint.contains("what this AI may do in its"), "{hint}");
+            assert_eq!(hint.contains("What your AIs may do"), follows, "{hint}");
+        }
     }
 
     #[test]
@@ -722,7 +832,7 @@ printf '{{"type":"turn.completed","usage":{{"input_tokens":3,"output_tokens":1}}
             PermissionLevel::FullAccess,
         );
         skilled.skills = vec!["code-review".into()];
-        let spec = probe_command(&skilled, dir.path()).unwrap();
+        let spec = probe_command(&skilled, dir.path(), "x").unwrap();
         let prompt = spec.stdin.unwrap();
         assert!(
             prompt.starts_with("This is an Orchevia setup check."),

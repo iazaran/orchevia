@@ -1,6 +1,7 @@
 import {
   Children,
   isValidElement,
+  useContext,
   useEffect,
   useCallback,
   useRef,
@@ -10,6 +11,7 @@ import {
   type AnimationEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { InWindow, useHidden, useTopWindow } from '../lib/windows';
 import { useAppStore, type UiNotice } from '../store';
 import { CloseButton } from './CloseButton';
 
@@ -64,14 +66,17 @@ export function useNoticeMessage(
   return [message.text, update, message.variant, message.eventId];
 }
 
-/** Shared feedback: queued outside the layout; inline only for contextual content. */
+/** Shared feedback: queued outside the layout; inline only for contextual content
+ * and in a window, where it stays with what it is about. */
 export function Notice(props: NoticeProps): React.JSX.Element | null {
   const push = useAppStore((s) => s.pushUiNotice);
+  const inWindow = useContext(InWindow);
+  const stays = props.inline === true || inWindow;
   const published = useRef<string | null>(null);
   const latest = useRef(props);
   useEffect(() => {
     latest.current = props;
-    if (props.inline === true) return;
+    if (stays) return;
     // JSX and callbacks are often recreated on a parent render. Only a new
     // message/severity emits an alert, so rerenders do not restart its lifetime.
     const identity = JSON.stringify([
@@ -99,8 +104,15 @@ export function Notice(props: NoticeProps): React.JSX.Element | null {
           }),
     });
   });
-  if (props.inline !== true) return null;
-  return <NoticeBody {...props} />;
+  if (!stays) return null;
+  // Said again it is a new message, also for a screen reader.
+  return (
+    <NoticeBody
+      key={props.eventId}
+      {...props}
+      seek={props.inline !== true && props.variant !== undefined}
+    />
+  );
 }
 
 function NoticeBody({
@@ -111,10 +123,50 @@ function NoticeBody({
   style,
   className,
   onAnimationEnd,
+  onHold,
+  onSeen,
+  seek = false,
   children,
-}: NoticeProps): React.JSX.Element {
+}: NoticeProps & {
+  /** Whether the pointer or the keyboard is on it. */
+  onHold?: (held: boolean) => void;
+  /** Whether enough of it to read is in sight, and not below the others. */
+  onSeen?: (seen: boolean) => void;
+  /** Come into view: the button that was pressed can be far from it. */
+  seek?: boolean;
+}): React.JSX.Element {
+  const own = useRef<HTMLDivElement>(null);
+  const [on, setOn] = useState({ pointer: false, keyboard: false });
+  const held = on.pointer || on.keyboard;
+  useEffect(() => onHold?.(held), [held, onHold]);
+  useEffect(() => {
+    if (onSeen === undefined || own.current === null || !canWatch()) return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        const last = entries.at(-1);
+        // A long one in a small window is never there as a whole.
+        if (last !== undefined)
+          onSeen(last.intersectionRatio >= 0.5 || last.intersectionRect.height >= 80);
+      },
+      { threshold: [0, 0.25, 0.5, 0.75, 1] },
+    );
+    watch.observe(own.current);
+    return () => watch.disconnect();
+  }, [onSeen]);
+  useEffect(() => {
+    // Not there in every engine.
+    if (seek)
+      (own.current as Partial<Element> | null)?.scrollIntoView?.({ block: 'nearest' });
+  }, [seek]);
   return (
     <div
+      ref={own}
+      {...(onHold !== undefined && {
+        onPointerEnter: () => setOn((now) => ({ ...now, pointer: true })),
+        onPointerLeave: () => setOn((now) => ({ ...now, pointer: false })),
+        onFocus: () => setOn((now) => ({ ...now, keyboard: true })),
+        onBlur: () => setOn((now) => ({ ...now, keyboard: false })),
+      })}
       className={`notice${variant !== undefined ? ` ${variant}` : ''}${onDismiss !== undefined ? ' has-dismiss' : ''}${className !== undefined ? ` ${className}` : ''}`}
       role={role ?? (variant === 'error' ? 'alert' : 'status')}
       style={style}
@@ -132,7 +184,27 @@ function NoticeBody({
   );
 }
 
+/** Not every engine can tell. There a message counts as seen. */
+const canWatch = (): boolean => typeof IntersectionObserver !== 'undefined';
+
+/** How long a message stays: long enough to read it, and longer for one that
+ * tells of a problem or has a button. */
+function lifetime({ variant, offers, text = '' }: UiNotice): number {
+  const least =
+    offers === true
+      ? 30_000
+      : variant === 'error'
+        ? 15_000
+        : variant === 'warn'
+          ? 10_000
+          : 5000;
+  return Math.max(least, text.length * 60);
+}
+
 function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
+  const [held, setHeld] = useState(false);
+  const [seen, setSeen] = useState(() => !canWatch());
+  const hidden = useHidden();
   const remove = useAppStore((s) => s.removeUiNotice);
   const revision = notice.revision ?? 0;
   // The revision whose exit started: publishing the same message again bumps
@@ -151,10 +223,11 @@ function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
     dismissed.current = false;
   }, [revision]);
   useEffect(() => {
-    if (notice.variant === 'warn' || notice.variant === 'error') return;
-    const timer = setTimeout(setExiting, 5000);
+    // Its time begins when it can be read.
+    if (held || hidden || !seen) return;
+    const timer = setTimeout(setExiting, lifetime(notice));
     return () => clearTimeout(timer);
-  }, [notice.id, notice.variant, setExiting]);
+  }, [held, hidden, seen, notice, setExiting]);
   useEffect(() => {
     if (!exiting) return;
     // Fallback for reduced motion or a missing animation event.
@@ -168,6 +241,8 @@ function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
       {...(notice.dismissLabel === undefined
         ? {}
         : { dismissLabel: notice.dismissLabel })}
+      onHold={setHeld}
+      onSeen={setSeen}
       onAnimationEnd={(event) => {
         if (
           exiting &&
@@ -179,6 +254,7 @@ function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
       className={`floating-notice${exiting ? ' notice-exiting' : ''}`}
       {...(notice.variant === 'warn' ||
       notice.variant === 'error' ||
+      notice.offers === true ||
       notice.onDismiss !== undefined
         ? {
             onDismiss: setExiting,
@@ -194,16 +270,24 @@ function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
   );
 }
 
-/** One body portal keeps feedback above canvas, dialogs, and clipped panels. */
+/** One portal keeps feedback above the map and clipped panels, and at the foot of
+ * the window on top while there is one: over it, it would cover its buttons. What
+ * has nothing to do with the window waits until it is closed. */
 export function NoticeHost(): React.JSX.Element | null {
-  const notices = useAppStore((s) => s.uiNotices);
+  const all = useAppStore((s) => s.uiNotices);
+  const place = useTopWindow();
+  const notices = place === null ? all : all.filter((one) => one.waits !== true);
   if (notices.length === 0) return null;
   return createPortal(
-    <div className="notice-stack" role="region" aria-label="Messages">
+    <div
+      className={`notice-stack${place === null ? '' : ' in-window'}`}
+      role="region"
+      aria-label="Messages"
+    >
       {notices.map((notice) => (
         <FloatingNotice key={notice.id} notice={notice} />
       ))}
     </div>,
-    document.body,
+    place ?? document.body,
   );
 }

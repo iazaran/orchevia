@@ -1,9 +1,10 @@
 import definitions from './builtin-templates.json';
 import type { InstantiationPreview, WorkflowTemplate } from './generation';
 import type { AgentProfile } from './agents';
-import { newId, SETUP_ISSUE_CODES, validateWorkflowLocal } from './workflow';
+import { issueLine, newId, SETUP_ISSUE_CODES, validateWorkflowLocal } from './workflow';
 import { decodeDocument, remapConfigReferences } from './workflow-document';
 import { templateDomain } from './template-domains';
+import { readStart, startProblem } from './template-start';
 
 /** The core constructors are authoritative; a Rust test pins this browser data. */
 export function builtinTemplates(): WorkflowTemplate[] {
@@ -15,11 +16,13 @@ export function validateTemplate(template: WorkflowTemplate): void {
     throw new Error('Template id and name must not be empty.');
   if (template.version > 1)
     throw new Error('Template schema is newer than supported v1.');
-  const flat = JSON.stringify(template.workflow).toLowerCase();
+  const flat = JSON.stringify([template.workflow, template.start]).toLowerCase();
   for (const marker of ['api-key', 'apikey', 'bearer', 'password']) {
     if (flat.includes(marker))
       throw new Error(`Template contains credential-like text ('${marker}'); refused.`);
   }
+  const problem = template.start === undefined ? null : startProblem(template.start);
+  if (problem !== null) throw new Error(problem);
 }
 /** Import a template envelope or a plain workflow without saving a workflow first. */
 export function importTemplateDocument(
@@ -43,14 +46,15 @@ export function importTemplateDocument(
     if (node.config.agentRole?.trim()) delete node.config.agentProfileId;
     else
       throw new Error(
-        `Agent Profile '${node.config.agentProfileId}' is missing. Set a portable agentRole or configure the profile in Settings → AI agents.`,
+        `The AI '${node.config.agentProfileId}' is not there. Add it in Settings → AI agents, or give the step a kind of work (agentRole).`,
       );
   }
   if (!workflow.nodes.length) throw new Error('Template workflow has no nodes.');
   const blocking = validateWorkflowLocal(workflow).filter(
     (issue) => issue.severity === 'error' && !SETUP_ISSUE_CODES.includes(issue.code),
   );
-  if (blocking.length) throw new Error(blocking.map((issue) => issue.message).join('; '));
+  if (blocking.length)
+    throw new Error(blocking.map((issue) => issueLine(workflow, issue)).join('; '));
   const metadata = (key: string, fallback: string): string => {
     if (!envelope || value[key] === undefined) return fallback;
     if (typeof value[key] !== 'string')
@@ -65,6 +69,7 @@ export function importTemplateDocument(
     version > 4294967295
   )
     throw new Error('Invalid template version: expected an unsigned integer.');
+  const start = envelope ? readStart(value.start) : undefined;
   const template: WorkflowTemplate = {
     id: metadata('id', newId('user')),
     version,
@@ -72,6 +77,7 @@ export function importTemplateDocument(
     description: metadata('description', ''),
     category: metadata('category', 'general'),
     workflow,
+    ...(start !== undefined && { start }),
   };
   validateTemplate(template);
   return template;
@@ -115,12 +121,13 @@ export function instantiateTemplateLocal(
   }
   const errors = validateWorkflowLocal(workflow).filter((i) => i.severity === 'error');
   const blocking = errors.filter((i) => !SETUP_ISSUE_CODES.includes(i.code));
-  if (blocking.length) throw new Error(blocking.map((i) => i.message).join('; '));
+  if (blocking.length)
+    throw new Error(blocking.map((i) => issueLine(workflow, i)).join('; '));
   return {
     workflow,
     setupNeeded: errors
       .filter((i) => SETUP_ISSUE_CODES.includes(i.code))
-      .map((i) => i.message),
+      .map((i) => issueLine(workflow, i)),
   };
 }
 
@@ -129,7 +136,7 @@ export function instantiateTemplateLocal(
  * labels of its steps: what the Use dialog offers a profile choice for.
  */
 export function templateRoleSteps(
-  template: WorkflowTemplate,
+  template: Pick<WorkflowTemplate, 'workflow'>,
 ): { role: string; steps: string[] }[] {
   const out: { role: string; steps: string[] }[] = [];
   for (const node of template.workflow.nodes) {
@@ -156,6 +163,10 @@ export function templateRoleSteps(
  * files in the workflow's workspace folder unless a folder is chosen. Any
  * template that runs Git needs a repository.
  */
+/** The AI of these steps cannot go on with an earlier conversation. */
+export const startsAloneText = (steps: readonly string[]): string =>
+  `${steps.map((step) => `“${step}”`).join(', ')} ${steps.length === 1 ? 'starts' : 'start'} without the earlier conversation, because this AI cannot go on with one. The results of earlier steps still reach ${steps.length === 1 ? 'it' : 'them'}.`;
+
 export function templateNeedsRepository(template: WorkflowTemplate): boolean {
   const domain = templateDomain(template.category);
   if (domain !== 'software' && domain !== 'other')

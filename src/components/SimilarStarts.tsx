@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { shown } from '../lib/language';
 import { similarStarts } from '../lib/similar';
 import { useAppStore } from '../store';
 
@@ -38,7 +39,8 @@ export function SimilarStarts({
             }
           }}
         >
-          {kind === 'workflow' ? 'Open' : 'Template'}: {name}
+          {kind === 'workflow' ? 'Open' : 'Template'}:{' '}
+          {kind === 'workflow' ? name : shown(name)}
         </button>
       ))}
     </div>

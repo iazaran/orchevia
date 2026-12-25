@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { __setMockBackendForTests } from './backend';
 import { createDefaultProfile } from './agents';
-import { weeklyKind } from './schedule-times';
 import {
   RISK_LABELS,
   resolveAutomationInputs,
   fromLocalInputValue,
   oneTimeCompleted,
   oneTimeSpent,
-  describeScheduleKind,
   prepareScheduleSave,
-  WEEKDAYS,
   scheduleTrustError,
   toLocalInputValue,
   validateSchedule,
@@ -19,7 +16,6 @@ import {
   workflowRisks,
   type Schedule,
   type Watcher,
-  type WeekdayDto,
 } from './scheduler';
 import { createEmptyWorkflow } from './workflow';
 
@@ -152,7 +148,7 @@ it('rejects a watcher targeting a different repository from its native PR nodes'
   });
   await backend.saveWorkflow(workflow);
   await expect(backend.saveWatcher({ ...watcher, enabled: true })).rejects.toThrow(
-    'repository',
+    'works in another folder',
   );
 });
 
@@ -204,6 +200,13 @@ describe('schedule trust', () => {
     expect(workflowRisks(workflow, await backend.listAgentProfiles())).not.toContain(
       'fullAccessAgent',
     );
+    // The AI that would do the step in its place counts as well.
+    const second = { ...profile, id: 'second' };
+    const first = { ...profile, permissionLevel: 'cliSettings' as const };
+    expect(workflowRisks(workflow, [first, second])).not.toContain('fullAccessAgent');
+    expect(
+      workflowRisks(workflow, [{ ...first, secondChoice: 'second' }, second]),
+    ).toContain('fullAccessAgent');
     expect(scheduleTrustError(createEmptyWorkflow('Read only'), [], false)).toBeNull();
   });
 });
@@ -260,18 +263,6 @@ describe('schedule saves (mirror of Schedule::prepare_save)', () => {
     expect(
       prepareScheduleSave({ ...stored, timezone: 'utc' }, paused, now).nextRunAt,
     ).toBe('2026-10-22T18:00:00.000Z');
-  });
-
-  it('describes weekdays in a few words', () => {
-    const at = (...weekdays: WeekdayDto[]): string =>
-      describeScheduleKind(weeklyKind({ days: weekdays, hour: 9, minute: 5 }));
-    expect(at('fri')).toBe('fri 09:05');
-    expect(at('wed', 'mon')).toBe('mon, wed 09:05');
-    expect(at('mon', 'tue', 'wed', 'thu', 'fri')).toBe('weekdays 09:05');
-    expect(at(...WEEKDAYS)).toBe('every day 09:05');
-    expect(describeScheduleKind({ kind: 'cron', expr: '0 9 * * 1-5' })).toBe(
-      'cron 0 9 * * 1-5',
-    );
   });
 });
 
@@ -406,12 +397,12 @@ describe('automation inputs', () => {
     const legacy = await backend.saveSchedule(schedule);
     expect(legacy.inputs).toBeUndefined();
     await expect(backend.saveSchedule({ ...legacy, enabled: true })).rejects.toThrow(
-      /tone.*required/,
+      '“tone” needs an answer.',
     );
-    await expect(backend.fireScheduleNow('s')).rejects.toThrow(/tone.*required/);
+    await expect(backend.fireScheduleNow('s')).rejects.toThrow('“tone” needs an answer.');
     await backend.saveWatcher(watcher);
     await expect(backend.saveWatcher({ ...watcher, enabled: true })).rejects.toThrow(
-      /tone.*required/,
+      '“tone” needs an answer.',
     );
     expect(await backend.listRuns()).toHaveLength(0);
   });

@@ -14,6 +14,7 @@ import type {
 } from '../lib/connected';
 import { waitingBrowsers } from '../lib/connected';
 import { errorMessage } from '../lib/errors';
+import { shown, t } from '../lib/language';
 import { formatTime } from '../lib/time';
 import { useAppStore } from '../store';
 import { BrowserList, LevelChoice } from './BrowserList';
@@ -221,12 +222,14 @@ function BrowserStatus({
         {browser.alerts && <AlertsOffer alerts={browser.alerts} />}
       </>
     );
+  // The name of the computer is of the person, also when it is a word of the app.
+  const name = t('Account & sync · {0} · {1}', [browser.device, shown(status)]);
   return (
     <button
       className="nav-btn nav-workspace"
-      aria-label={'Account & sync · ' + browser.device + ' · ' + status}
+      aria-label={name}
       aria-haspopup="dialog"
-      title={'Account & sync · ' + browser.device + ' · ' + status}
+      title={name}
       onClick={browser.devices}
     >
       <span className="nav-icon">
@@ -234,9 +237,9 @@ function BrowserStatus({
       </span>
       <span className="nav-btn-label">
         <span>Account & sync</span>
-        <bdi>
-          {status} · {browser.device}
-        </bdi>
+        <span className="nav-device">
+          {status} · <bdi>{browser.device}</bdi>
+        </span>
       </span>
     </button>
   );
@@ -832,6 +835,13 @@ function LocalWorkspace(): React.JSX.Element {
   const [follow, setFollow] = useState(true);
   const [check, setCheck] = useState(false);
   const serial = useRef(0);
+  // An answer that comes after the page closed changes nothing any more.
+  useEffect(
+    () => () => {
+      serial.current++;
+    },
+    [],
+  );
   const acting = useRef(0);
   /** `after`: it completes the action before it, whose note stays. */
   const run = useCallback(async (action: WorkspaceAction, after = false) => {
@@ -1545,6 +1555,19 @@ function LocalWorkspace(): React.JSX.Element {
                 <h3>
                   <Icon name="users" /> Browser access
                 </h3>
+                {grant && view.members && (
+                  <BrowserList
+                    members={view.members}
+                    grant={grant}
+                    busy={busy}
+                    act={changeAccess}
+                    link={siteLink(
+                      view,
+                      '/app?computer=' + encodeURIComponent(data.deviceId),
+                    )}
+                    account={data.account}
+                  />
+                )}
                 <div className="browser-grants">
                   {(fullAccess ? [true] : [true, false]).map((full) => {
                     const enabled = Boolean(full ? fullAccess : data.inputAccess);
@@ -1608,7 +1631,7 @@ function LocalWorkspace(): React.JSX.Element {
                               if (
                                 !enabled &&
                                 !(await confirmDialog({
-                                  title: 'Allow ' + label.toLowerCase() + '?',
+                                  title: 'Allow run inputs and options?',
                                   message:
                                     'Check browser ' +
                                     (data.browserId ?? '') +
@@ -1631,8 +1654,13 @@ function LocalWorkspace(): React.JSX.Element {
                             })();
                           }}
                         >
-                          {' '}
-                          {enabled ? 'Revoke' : 'Allow'} {label.toLowerCase()}
+                          {full
+                            ? enabled
+                              ? 'Revoke full workspace'
+                              : 'Allow full workspace'
+                            : enabled
+                              ? 'Revoke run inputs and options'
+                              : 'Allow run inputs and options'}
                         </button>
                       </div>
                     );
@@ -1666,19 +1694,6 @@ function LocalWorkspace(): React.JSX.Element {
                       Include other browsers
                     </button>
                   </div>
-                )}
-                {grant && view.members && (
-                  <BrowserList
-                    members={view.members}
-                    grant={grant}
-                    busy={busy}
-                    act={changeAccess}
-                    link={siteLink(
-                      view,
-                      '/app?computer=' + encodeURIComponent(data.deviceId),
-                    )}
-                    account={data.account}
-                  />
                 )}
                 {!fullAccess && (
                   <>
@@ -1960,8 +1975,11 @@ function LocalWorkspace(): React.JSX.Element {
           </div>
           {!!data.skippedSchedules && (
             <Notice inline variant="warn">
-              {data.skippedSchedules} schedules omitted. Check schedule and workflow names
-              or select at most 64 schedules.
+              {data.skippedSchedules === 1
+                ? '1 schedule was left out.'
+                : `${String(data.skippedSchedules)} schedules were left out.`}{' '}
+              Check the names of the schedules and workflows, or choose at most 64
+              schedules.
             </Notice>
           )}
           {view.connected && !simulation && (
@@ -1970,9 +1988,9 @@ function LocalWorkspace(): React.JSX.Element {
               <p className="field-hint">
                 Create an encrypted copy of selected workflows, including commands,
                 prompts and defaults, plus the AI profiles they use and related schedules.
-                Custom CLIs must be reconnected after restore. Remove embedded secrets
-                first. Logins, run history, permission grants, schedule inputs and local
-                tool bindings stay here.
+                Connect AI programs of your own again after the restore. Remove embedded
+                secrets first. Logins, run history, permission grants, schedule inputs and
+                local tool bindings stay here.
               </p>
               <div className="sync-workflows">
                 <label className="workspace-choice">
@@ -2019,7 +2037,7 @@ function LocalWorkspace(): React.JSX.Element {
                 Create encrypted copy
               </button>
               {recovery && (
-                <Notice variant="warn" onDismiss={() => setRecovery('')}>
+                <Notice inline variant="warn" onDismiss={() => setRecovery('')}>
                   Save this recovery key before leaving Settings. On the other desktop,
                   open Transfer setup, paste it in Recovery key and choose Restore setup.
                   <div className="settings-row setup-recovery">

@@ -1,0 +1,71 @@
+.page-help-what {
+  margin: 0 0 18px;
+  color: var(--text-1);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.page-help-ways {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.page-help-ways > li {
+  padding: 12px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+}
+.page-help h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.page-help-ways p {
+  margin: 4px 0 0;
+  color: var(--text-1);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.page-help-ways .btn {
+  margin-top: 10px;
+}
+.page-help-note {
+  display: flex;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.page-help-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.page-help .page-help-more {
+  margin: 22px 0 8px;
+}
+.page-help-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@keyframes help-pointed {
+  50% {
+    outline-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+}
+.help-pointed {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-m);
+  animation: help-pointed 1s ease 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .help-pointed {
+    animation: none;
+  }
+}

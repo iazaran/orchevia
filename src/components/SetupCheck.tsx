@@ -34,7 +34,7 @@ const ITEM_WORD: Record<SetupCheckStatus, string> = {
 };
 
 export const SETUP_CHECK_COST_NOTE =
-  'Sends one short prompt with the profile, using your plan, and takes up to three minutes.';
+  'Gives this AI one small task, on your plan. Takes up to three minutes.';
 
 /** Render `code` spans inside hints. */
 function rich(text: string): React.ReactNode {
@@ -83,9 +83,7 @@ export function SetupCheckResult({
 }: {
   report: SetupCheckReport;
 }): React.JSX.Element {
-  return (
-    <CheckList label={`Setup check for ${report.profileName}`} items={report.items} />
-  );
+  return <CheckList label={`Check of ${report.profileName}`} items={report.items} />;
 }
 
 export type SetupCheckState =
@@ -187,7 +185,7 @@ export function useSetupChecks(profiles: readonly AgentProfile[]): {
 
 const CHANGED: Record<SetupChange, string> = {
   profile: 'the profile changed since',
-  cli: 'its CLI changed since',
+  cli: 'its program changed since',
   account: 'the signed-in account changed since',
 };
 
@@ -228,7 +226,7 @@ export function SetupCheckStatusLine({
 }
 
 /**
- * Check every profile in turn: used by Settings → AI agents and the setup wizard.
+ * Check all of them in turn: used by Settings → AI agents and the setup wizard.
  * Nothing runs until the button is pressed.
  */
 export function SetupCheckPanel({
@@ -241,17 +239,12 @@ export function SetupCheckPanel({
   // the button.
   const [asked, setAsked] = useState(false);
   if (profiles.length === 0)
-    return (
-      <p className="field-hint">
-        Create a profile for an AI CLI on this page, then check it here.
-      </p>
-    );
+    return <p className="field-hint">Add an AI on this page, then check it here.</p>;
   return (
     <div className="setup-check-panel">
       <p className="field-hint section-hint">
-        Proves each profile is signed in and can read and edit files in a headless run, at
-        its permission level. Each check sends one short prompt with that profile, using
-        your plan, and takes up to three minutes.
+        Shows whether each AI is signed in, and can read and change files with what it may
+        do. Each one gets one small task, on your plan, and takes up to three minutes.
       </p>
       <div className="section-actions">
         <button
@@ -262,7 +255,7 @@ export function SetupCheckPanel({
             void run(profiles.map((p) => p.id));
           }}
         >
-          {busy ? 'Checking…' : 'Check every profile'}
+          {busy ? 'Checking…' : 'Check all of them'}
         </button>
       </div>
       <ul className="setup-check-profiles">

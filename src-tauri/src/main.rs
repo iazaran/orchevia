@@ -3,14 +3,30 @@
 // No console window beside the app. A development build keeps it for messages.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod advisor;
 mod alerts;
+mod alongside;
+mod assistants;
+mod business;
 mod commands;
 mod connection;
+mod keys;
+mod lookout;
+mod other_ais;
+mod outlook;
+mod preflight;
+mod private_mode;
 mod push;
+mod routines;
+mod services;
+mod start_problem;
 mod terminal;
+mod tray;
+mod web_export;
 
 use commands::AppState;
 use orchevia_core::db::SqliteDb;
+use orchevia_core::language::say;
 use orchevia_core::ownership;
 use std::sync::Arc;
 use tauri::Manager;
@@ -35,8 +51,8 @@ fn this_app(db_path: &std::path::Path) -> Option<Arc<ownership::Process>> {
         Err(error @ ownership::LockError::AppOpen) => {
             eprintln!("{error}");
             orchevia_core::notify::dispatch_os(
-                "Orchevia is already open",
-                "It runs in another session of this account. Close it there first.",
+                &say("Orchevia is already open"),
+                &say("It runs in another session of this account. Close it there first."),
             );
             std::process::exit(1);
         }
@@ -86,7 +102,10 @@ fn background_mode(db: &SqliteDb) -> bool {
 /// while it asks goes through.
 fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
     use tauri::Emitter;
-    let state = app.state::<AppState>();
+    // Without a database nothing runs.
+    let Some(state) = app.try_state::<AppState>() else {
+        return false;
+    };
     let running = commands::running_run_count(&state.db);
     if running == 0
         || state
@@ -109,30 +128,6 @@ fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
         return false;
     }
     true
-}
-
-/// The menu bar of macOS. Its standard Quit (⌘Q) ends the app at once and
-/// nothing can hold it, so Orchevia has its own, which works like Quit in the
-/// tray. Both have the id `quit`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
-    let menu = Menu::default(app)?;
-    if let Some(MenuItemKind::Submenu(own)) = menu.items()?.first() {
-        // The standard one is the last of the app's own menu.
-        if let Some(last) = own.items()?.len().checked_sub(1) {
-            own.remove_at(last)?;
-        }
-        let keys = Some("CmdOrCtrl+Q");
-        own.append(&MenuItem::with_id(
-            app,
-            "quit",
-            "Quit Orchevia",
-            true,
-            keys,
-        )?)?;
-    }
-    Ok(menu)
 }
 
 /// Quit in the tray or the menu bar: ask first while runs are running.
@@ -177,8 +172,12 @@ fn main() {
     match args::parse(&given) {
         Ok(args::Invocation::Open) => open_app(),
         Ok(invocation) => {
+            // Another program talks to `mcp` through pipes, and a console
+            // would take their place.
             #[cfg(windows)]
-            terminal::use_console();
+            if invocation != args::Invocation::Mcp {
+                terminal::use_console();
+            }
             std::process::exit(terminal::execute(invocation))
         }
         Err(problem) => {
@@ -213,15 +212,21 @@ fn open_app() {
             // that a command in a terminal still works on goes on.
             let version = orchevia_core::updates::current_version();
             let opened = ownership::open_for_app(&db_path, this_app(&db_path), version, LOCK_WAIT);
-            let (db, notes) = opened.unwrap_or_else(|e| {
-                eprintln!("Failed to open database at {}: {e}", db_path.display());
-                std::process::exit(1);
-            });
+            let (db, notes) = match opened {
+                Ok(opened) => opened,
+                Err(e) => {
+                    eprintln!("Failed to open database at {}: {e}", db_path.display());
+                    let problem =
+                        orchevia_core::start_problem::StartProblem::new(&db_path, &e, version);
+                    return Ok(start_problem::show(app, problem)?);
+                }
+            };
             for note in notes {
                 eprintln!("[backup] {note}");
                 let _ = db.push_notification("update", "Backup", &note, None);
             }
             let db = Arc::new(db);
+            orchevia_core::language::configure(orchevia_core::language::Language::of(&db));
             // First-run onboarding: seed a safe sample workflow so a fresh
             // install opens with something runnable (uname/echo only).
             if let Ok(existing) = db.list_workflows() {
@@ -239,13 +244,18 @@ fn open_app() {
             let worktree_db = Arc::clone(&db);
             tauri::async_runtime::spawn_blocking(move || {
                 orchevia_core::worktree::release_unfinished(&worktree_db);
+                let _ = orchevia_core::undo::tidy(&worktree_db);
             });
+            keys::start();
+            outlook::start();
             let state = AppState::new(Arc::clone(&db));
             // Manual controls and automation must address the same active runs.
             let starter: Arc<dyn orchevia_core::scheduler::RunStarter> =
                 Arc::new(state.scheduler_starter());
             let engine = orchevia_core::engine::Engine::new(Arc::clone(&db), state.cancel.clone());
             let scheduler_wake = Arc::clone(&state.scheduler_wake);
+            let beside = orchevia_core::engine::Engine::new(Arc::clone(&db), state.cancel.clone());
+            let alongside_wake = Arc::clone(&state.alongside_wake);
             let tray_available = Arc::clone(&state.tray_available);
             tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
             let browsers = Arc::new(connection::paired::Browsers {
@@ -253,6 +263,7 @@ fn open_app() {
                 db: Arc::clone(&db),
             });
             app.manage(state);
+            web_export::start(app.handle());
             app.manage(alerts::Alerts::start(Arc::clone(&db), browsers));
             tauri::async_runtime::spawn(connection::paired::serve(app.handle().clone()));
             // The tray probe may wait on the session bus; keep it off the UI
@@ -274,6 +285,14 @@ fn open_app() {
                 .await;
                 // Runs that a command in a terminal asks for need the same PATH.
                 tauri::async_runtime::spawn(terminal::serve(commands_app));
+                // Looks at what starts by itself before it does.
+                tauri::async_runtime::spawn(orchevia_core::preflight::watch::keep_watch(
+                    Arc::clone(&scheduler_db),
+                ));
+                // Prepares suggestions, and never does anything with them.
+                tauri::async_runtime::spawn(async move {
+                    beside.keep_alongside(alongside_wake).await;
+                });
                 let scheduler = orchevia_core::scheduler::Scheduler::new(scheduler_db);
                 let mut previous: Option<(chrono::DateTime<chrono::Utc>, std::time::Duration)> =
                     None;
@@ -315,26 +334,11 @@ fn open_app() {
             // opted into background mode in Settings.
             let handle = app.handle();
             #[cfg(target_os = "macos")]
-            app.set_menu(menu_bar(handle)?)?;
-            let show = tauri::menu::MenuItem::with_id(
-                handle,
-                "show",
-                "Show Orchevia",
-                true,
-                None::<&str>,
-            )?;
-            let quit = tauri::menu::MenuItem::with_id(
-                handle,
-                "quit",
-                "Quit Orchevia",
-                true,
-                None::<&str>,
-            )?;
-            let menu = tauri::menu::Menu::with_items(handle, &[&show, &quit])?;
-            let _tray = tauri::tray::TrayIconBuilder::new()
+            app.set_menu(tray::menu_bar(handle)?)?;
+            let tray = tauri::tray::TrayIconBuilder::with_id(tray::ID)
                 .icon(tray_icon())
-                .tooltip("Orchevia — local workflow automation")
-                .menu(&menu)
+                .tooltip(tray::tooltip())
+                .menu(&tray::menu(handle)?)
                 .show_menu_on_left_click(true)
                 // Gets the choices in the menu bar of macOS too.
                 .on_menu_event(|app_handle, event| match event.id.as_ref() {
@@ -342,7 +346,11 @@ fn open_app() {
                     "quit" => request_quit(app_handle),
                     _ => {}
                 })
-                .build(app)?;
+                .build(app);
+            // The app works without it, and a person must not lose the app over it.
+            if let Err(error) = tray {
+                eprintln!("[orchevia] no tray icon: {error}");
+            }
             // Last, so that a window never opens on a workspace that failed to
             // load, and never flashes when Orchevia starts without one.
             let args: Vec<String> = std::env::args_os()
@@ -360,8 +368,17 @@ fn open_app() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // The window with a website closes by itself and never quits the app.
+            if window.label() != "main" {
+                return;
+            }
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                web_export::close(window.app_handle());
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let state = window.state::<AppState>();
+                let Some(state) = window.try_state::<AppState>() else {
+                    return;
+                };
                 if background_mode(&state.db) {
                     // Background mode: hide instead of quitting so
                     // schedules/watchers keep running. Quit via the tray menu
@@ -379,8 +396,8 @@ fn open_app() {
                     {
                         std::thread::spawn(|| {
                             orchevia_core::notify::dispatch_os(
-                                "Orchevia is still running",
-                                "Schedules and watchers keep running. Open Orchevia from your app menu to show it again; quit from Automations → Background mode.",
+                                &say("Orchevia is still running"),
+                                &say("Schedules and watchers keep running. Open Orchevia from your app menu to show it again; quit from Automations → Background mode."),
                             );
                         });
                     }
@@ -391,7 +408,7 @@ fn open_app() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(web_export::only_for_the_app(tauri::generate_handler![
             commands::workspace_action,
             commands::workspace_preview,
             commands::list_browser_activity,
@@ -414,8 +431,12 @@ fn open_app() {
             commands::detect_tools,
             commands::inspect_agent_executable,
             commands::run_workflow,
+            commands::do_once,
             commands::preview_recovery,
             commands::recover_run,
+            commands::go_on_with_run,
+            commands::go_on_with_words,
+            commands::ways_on,
             commands::continue_spend_run,
             commands::continue_usage_run,
             commands::continue_feedback_run,
@@ -429,12 +450,75 @@ fn open_app() {
             commands::run_stamps,
             commands::adapter_capabilities,
             commands::approve_run,
+            commands::look_again,
+            commands::check_words,
+            commands::check_new_version,
+            commands::list_outside_actions,
+            commands::settle_outside_action,
+            commands::get_import_report,
+            commands::save_import_report,
+            routines::make_routine,
+            routines::open_routine,
+            routines::try_routine,
+            routines::add_routine,
+            routines::add_template_samples,
+            routines::routine_file,
+            routines::example_words,
+            routines::make_up_example,
+            advisor::get_advice,
+            advisor::advisor_evidence,
+            advisor::look_with_advisor,
+            advisor::stop_advisor,
+            advisor::change_advice,
+            advisor::forget_advice,
+            advisor::split_process,
+            advisor::read_process_document,
+            advisor::split_process_with_ai,
+            assistants::list_assistants,
+            assistants::set_up_assistant,
+            assistants::save_business_knowledge,
+            assistants::look_at_table,
+            assistants::choose_assistant_table,
+            assistants::pause_assistant,
+            assistants::remove_assistant,
+            assistants::give_assistant_task,
+            alongside::alongside_terms,
+            alongside::start_alongside,
+            alongside::list_alongside,
+            alongside::get_alongside,
+            alongside::answer_alongside,
+            alongside::keep_alongside_example,
+            alongside::paste_alongside,
+            alongside::stop_alongside,
+            alongside::discard_alongside,
+            alongside::hand_over_alongside,
+            commands::list_examples,
+            commands::ai_marks,
+            commands::keep_example,
+            commands::save_example,
+            commands::delete_example,
+            commands::start_trial,
+            commands::allow_trial,
+            commands::stop_trial,
+            commands::get_trial,
+            commands::list_trials,
+            commands::judge_case,
+            commands::accept_case,
+            commands::list_waiting_records,
+            commands::review_records,
+            commands::check_record,
+            commands::decide_records,
+            commands::approval_habit,
+            commands::let_approval_pass,
+            commands::ask_again,
+            commands::standing_approvals,
             commands::cancel_run,
             commands::list_runs,
             commands::list_active_runs,
             commands::search_runs,
             commands::get_run,
             commands::get_run_workflow,
+            commands::run_definitions,
             commands::get_run_results,
             commands::list_shared_reports,
             commands::share_run_report,
@@ -442,6 +526,17 @@ fn open_app() {
             commands::workspace_root,
             commands::list_run_files,
             commands::list_changed_files,
+            commands::run_changes,
+            commands::run_evidence,
+            commands::what_if,
+            commands::what_it_brought,
+            commands::list_pilots,
+            commands::pilot_result,
+            commands::change_pilot,
+            commands::look_at_evidence_again,
+            commands::find_private_text,
+            commands::put_files_back,
+            commands::undo_space,
             commands::read_run_file,
             commands::open_run_file,
             commands::save_run_file,
@@ -461,6 +556,7 @@ fn open_app() {
             commands::check_agent_setup,
             commands::detect_agent_abilities,
             commands::scan_work_signals,
+            commands::find_repeated_work,
             commands::install_update,
             commands::list_known_folders,
             commands::git_current_branch,
@@ -487,13 +583,39 @@ fn open_app() {
             commands::choose_backup,
             commands::discard_backup,
             commands::restore_backup,
+            start_problem::start_problem,
+            start_problem::choose_automatic_copy,
+            start_problem::start_again,
+            start_problem::start_empty,
             commands::latest_release,
             commands::record_update_notice,
             commands::list_watchers,
             commands::save_watcher,
             commands::watcher_scope_issues,
+            commands::try_watcher,
             commands::delete_watcher,
+            lookout::look_for_new,
+            lookout::list_lookouts,
+            lookout::forget_lookout,
+            lookout::repeat_lookout,
+            lookout::missed_by_watcher,
+            lookout::resume_watcher,
             commands::workflow_risks,
+            preflight::preflight,
+            preflight::preflight_saved,
+            preflight::preflight_connect,
+            preflight::start_warnings,
+            other_ais::other_ais,
+            other_ais::switch_other_ai,
+            other_ais::save_other_ai_limit,
+            private_mode::privacy_settings,
+            private_mode::save_privacy_default,
+            private_mode::own_hidden_words,
+            private_mode::save_own_hidden_words,
+            private_mode::preview_ai_text,
+            private_mode::preview_hidden_values,
+            private_mode::sent_to_ai,
+            private_mode::hidden_from_ai,
             commands::get_run_findings,
             commands::list_notifications,
             commands::mark_notification_read,
@@ -509,6 +631,41 @@ fn open_app() {
             alerts::save_alert_channel,
             alerts::delete_alert_channel,
             alerts::test_alert_channel,
+            services::find_services,
+            services::open_service,
+            services::service_action,
+            services::find_registry_apps,
+            services::list_ai_models,
+            services::look_up_agent,
+            services::find_local_ai,
+            keys::list_keys,
+            keys::save_key,
+            keys::allow_key_host,
+            keys::delete_key,
+            keys::try_web_request,
+            keys::try_invoice,
+            keys::try_new_invoice,
+            keys::seen_items,
+            keys::forget_items,
+            outlook::outlook_setup,
+            outlook::save_outlook_app,
+            outlook::list_outlook_accounts,
+            outlook::begin_outlook_sign_in,
+            outlook::finish_outlook_sign_in,
+            outlook::cancel_outlook_sign_in,
+            outlook::check_outlook_account,
+            outlook::disconnect_outlook_account,
+            outlook::list_outlook_folders,
+            outlook::look_at_reply_draft,
+            business::list_app_connections,
+            business::save_app_connection,
+            business::check_app_connection,
+            business::choose_app_company,
+            business::remove_app_connection,
+            business::begin_app_sign_in,
+            business::finish_app_sign_in,
+            business::cancel_app_sign_in,
+            business::try_app_action,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,
@@ -540,7 +697,18 @@ fn open_app() {
             commands::export_memory,
             commands::import_memory,
             commands::observe_edits,
-        ])
+            web_export::list_website_exports,
+            web_export::rename_website_export,
+            web_export::delete_website_export,
+            web_export::run_website_export,
+            web_export::cancel_website_export,
+            web_export::save_website_table,
+            web_export::start_website_showing,
+            web_export::website_showing,
+            web_export::website_showing_action,
+            web_export::save_website_export,
+            web_export::stop_website_showing,
+        ]))
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|_handle, event| match event {

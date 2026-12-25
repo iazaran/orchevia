@@ -412,6 +412,11 @@ fn kind_label(kind: NodeKind) -> &'static str {
         NodeKind::Ticket => "ticket",
         NodeKind::Mcp => "MCP tool",
         NodeKind::Workflow => "workflow",
+        NodeKind::Http => "web page or service",
+        NodeKind::Data => "list",
+        NodeKind::Wait => "wait",
+        NodeKind::Message => "message",
+        NodeKind::File => "file",
         NodeKind::Start => "start",
         NodeKind::End => "end",
     }
@@ -444,19 +449,18 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
         .filter(|(_, value)| !value.trim().is_empty())
         .collect();
     inputs.sort_by(|a, b| a.0.cmp(b.0));
+    let origins = crate::outside::Origins::of_start(workflow, &run.inputs, &run.execution);
     if !inputs.is_empty() {
         let list = inputs
             .iter()
             .map(|(key, value)| {
                 if sensitive_input(key) {
                     format!("{key} = [redacted]")
-                } else if crate::watch::is_file_name_input(&run.inputs, key) {
-                    // Whoever sent the file chose its name, and later prompts
-                    // read these notes.
-                    format!(
-                        "{key} = <untrusted-file-path>{}</untrusted-file-path>",
-                        head(&one_line(&clean_for_memory(value)), 200)
-                    )
+                } else if let Some(kind) = origins.get(&format!("input.{key}")) {
+                    // Somebody else wrote it, and later prompts read these
+                    // notes.
+                    let text = head(&one_line(&clean_for_memory(value)), 200).to_string();
+                    format!("{key} = {}", crate::outside::marked(&text, kind))
                 } else {
                     format!("{key} = {}", head(&one_line(&clean_for_memory(value)), 200))
                 }
@@ -500,7 +504,11 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
             status.push_str(&format!(", exit {code}"));
         }
         // Cleaned before excerpting, so a cut never leaves half a token.
-        let stdout = clean_for_memory(&row.stdout);
+        let mut stdout = clean_for_memory(&row.stdout);
+        if crate::second_opinion::is_kept_back(row) {
+            // No later run works from an answer that did not count.
+            stdout.clear();
+        }
         let body = compact_lines(&stdout);
         let excerpt = match kind {
             Some(NodeKind::Agent) => head(&body, AGENT_EXCERPT_CHARS),
@@ -508,9 +516,12 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
             Some(NodeKind::Condition) => String::new(),
             _ => tail(&body, COMMAND_EXCERPT_CHARS),
         };
-        let error = row
-            .error
-            .as_deref()
+        let excerpt = if origins.is_text(id) && !excerpt.is_empty() {
+            crate::outside::marked(&excerpt, crate::outside::Outside::Text)
+        } else {
+            excerpt.to_string()
+        };
+        let error = crate::second_opinion::error_to_pass_on(row)
             .filter(|e| !e.trim().is_empty() && row.status != "succeeded")
             .map(|e| format!(" Error: {}", head(&one_line(&clean_for_memory(e)), 200)))
             .unwrap_or_default();
@@ -798,7 +809,7 @@ pub fn compaction_prompt(memory: &Memory, entries: &[MemoryEntry]) -> Option<(St
 Rewrite the summary so it also covers the runs below, then reply with the new summary only.\n\n\
 Keep: the goal, decisions and why, what is done, what failed or is still open, and the names of files, branches, tickets and pull requests, and commands that worked.\n\
 Drop: chatter and details repeated elsewhere.\n\
-Write plain text or short Markdown bullets, at most {limit} characters. No preamble, no closing remarks. \
+Write plain text or short Markdown bullets, at most {limit} characters, in the language that the runs below use. No preamble, no closing remarks. \
 Do not run tools or change files: writing the summary is the whole task.\n\n\
 Current summary:\n{summary}\n\nRuns to fold in, oldest first:\n",
         name = one_line(&memory.name),
@@ -966,7 +977,7 @@ impl SqliteDb {
             .filter(|id| !id.is_empty());
         if let Some(id) = summarizer {
             if self.get_agent_profile(id).map_err(db_error)?.is_none() {
-                return Err(format!("Unknown Agent Profile '{id}'."));
+                return Err(format!("The AI '{id}' is not there any more."));
             }
         }
         if let Some(other) = self.find_memory_by_name(&name)? {
@@ -1357,6 +1368,22 @@ pub fn snapshot_for_run(
     }))
 }
 
+/// The memory a rehearsal reads: one that is there already, never a new one.
+pub fn peek_for_run(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    requested: Option<&str>,
+    inputs: &HashMap<String, String>,
+) -> Result<Option<RunMemory>, String> {
+    let Some(name) = resolve_run_memory_name(workflow, requested, inputs)? else {
+        return Ok(None);
+    };
+    match db.find_memory_by_name(&name)? {
+        Some(_) => snapshot_for_run(db, workflow, requested, inputs),
+        None => Ok(None),
+    }
+}
+
 /// Add a finished run to a memory. `Ok(None)` when it is already there.
 pub fn remember_run(
     db: &SqliteDb,
@@ -1407,6 +1434,9 @@ fn remember_run_as(
         }
     }
     let text = build_entry(&workflow, &run, &rows);
+    // First, so that these notes never go to an AI that this run kept out.
+    db.tighten_memory(memory_id, &crate::private_mode::of_run(db, run_id))
+        .map_err(db_error)?;
     let ended = run
         .finished_at
         .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
@@ -1509,6 +1539,9 @@ pub fn summarizer_profile(mut profile: crate::agents::AgentProfile) -> crate::ag
     } else {
         Vec::new()
     };
+    if let Some(connection) = &mut profile.connection {
+        connection.only_answers();
+    }
     match profile.adapter {
         AdapterKind::Claude => profile.extra_args.extend([
             "--tools".to_string(),
@@ -1586,12 +1619,15 @@ fn compact_claimed(
     let profile_id = profile_id
         .map(str::to_string)
         .or_else(|| memory.summarizer_profile_id.clone())
-        .ok_or_else(|| "Choose a profile to summarize with.".to_string())?;
+        .ok_or_else(|| "Choose the AI that sums it up.".to_string())?;
     let profile = db
         .get_agent_profile(&profile_id)
         .map_err(db_error)?
-        .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+        .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
     let profile = summarizer_profile(profile);
+    let privacy =
+        crate::private_mode::for_all(db).and(crate::private_mode::of_memory(db, memory_id));
+    let apart = crate::private_mode::Apart::new(db, &privacy, &profile)?;
     let entries = db.list_memory_entries(memory_id)?;
     let Some((prompt, fold)) = compaction_prompt(&memory, &entries) else {
         return Err(format!(
@@ -1599,12 +1635,18 @@ fn compact_claimed(
         ));
     };
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let reply = crate::generation::run_generator_cli(&profile, &prompt, None, &cancel)
+    let reply = crate::generation::run_generator_cli(&apart, &profile, &prompt, None, &cancel)
         .map_err(|e| e.replace("Generator", "Summarizer"))?;
     let summary = clean_summary(&reply, summary_limit(&memory))?;
     db.apply_memory_compaction(memory_id, &memory.summary, &summary, &fold)?;
     db.get_memory(memory_id)?
         .ok_or_else(|| "That memory no longer exists.".to_string())
+}
+
+/// The memory that a run adds to. A rehearsal only reads one.
+fn continued(run: &crate::db::StoredRun) -> Option<RunMemory> {
+    let memory = run.execution.memory.clone();
+    memory.filter(|_| !run.execution.options.practice())
 }
 
 /// A run about to finish as `status`: its entry is added first, so a run
@@ -1618,7 +1660,7 @@ pub fn record_ending_run(
     let Some(run) = db.get_run(run_id).map_err(db_error)? else {
         return Ok(None);
     };
-    let Some(snapshot) = run.execution.memory.clone() else {
+    let Some(snapshot) = continued(&run) else {
         return Ok(None);
     };
     if db.get_memory(&snapshot.id)?.is_none() {
@@ -1644,7 +1686,7 @@ pub fn record_interrupted_run(db: &SqliteDb, run_id: &str) -> Result<(), String>
     let Some(run) = db.get_run(run_id).map_err(db_error)? else {
         return Ok(());
     };
-    let Some(snapshot) = run.execution.memory.clone() else {
+    let Some(snapshot) = continued(&run) else {
         return Ok(());
     };
     {
@@ -1664,7 +1706,7 @@ pub fn record_finished_run(db: &SqliteDb, run_id: &str) -> Result<Option<String>
     let Some(run) = db.get_run(run_id).map_err(db_error)? else {
         return Ok(None);
     };
-    let Some(snapshot) = run.execution.memory.clone() else {
+    let Some(snapshot) = continued(&run) else {
         return Ok(None);
     };
     if db.get_memory(&snapshot.id)?.is_none() {
@@ -1854,6 +1896,7 @@ mod tests {
                 ("empty".to_string(), " ".to_string()),
             ]
             .into(),
+            not_ready: None,
         };
         let text = build_entry(&wf, &run, &rows);
         assert!(text.starts_with("Inputs: ticket = PAY-121\nSteps:\n"));
@@ -1892,6 +1935,7 @@ mod tests {
                 ("repo".to_string(), "https://me:tok@host/x".to_string()),
             ]
             .into(),
+            not_ready: None,
         };
         let text = build_entry(&wf, &run, &[]);
         assert!(text.contains("db_password = [redacted]"));
@@ -1978,6 +2022,7 @@ mod tests {
                 ("password".to_string(), "pw1".to_string()),
             ]
             .into(),
+            not_ready: None,
         };
         let row = StoredNodeResult {
             id: 1,
@@ -2044,6 +2089,8 @@ mod tests {
     #[test]
     fn the_summarizer_runs_without_tools_or_bypass() {
         let mut profile = crate::agents::AgentProfile {
+            connection: None,
+            second_choice: None,
             id: "s".into(),
             name: "S".into(),
             adapter: crate::agents::AdapterKind::Claude,
@@ -2326,7 +2373,7 @@ mod tests {
         assert!(db
             .save_memory(&edited)
             .unwrap_err()
-            .contains("Unknown Agent Profile"));
+            .contains("is not there any more"));
         edited.summarizer_profile_id = None;
         let saved = db.save_memory(&edited).unwrap();
         assert_eq!(saved.summary, "Goal: ship.");
@@ -2390,6 +2437,8 @@ mod tests {
     fn deleting_a_summarizer_profile_clears_it_and_runs_are_checked_first() {
         let db = SqliteDb::open_in_memory().unwrap();
         let profile = crate::agents::AgentProfile {
+            connection: None,
+            second_choice: None,
             id: "sum".into(),
             name: "Summarizer".into(),
             adapter: crate::agents::AdapterKind::Claude,
@@ -2443,6 +2492,8 @@ mod tests {
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
         let db = SqliteDb::open_in_memory().unwrap();
         let mut profile = crate::agents::AgentProfile {
+            connection: None,
+            second_choice: None,
             id: "sum".into(),
             name: "Summarizer".into(),
             adapter: crate::agents::AdapterKind::Claude,

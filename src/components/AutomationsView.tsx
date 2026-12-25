@@ -1,89 +1,60 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import './Automations.css';
-import { isMotif, type Workflow } from '../lib/workflow';
-import { WorkflowInputFields } from './WorkflowInputFields';
+import { useEffect, useState } from 'react';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
-import { EditOnly } from './EditOnly';
-import {
-  RISK_LABELS,
-  WEEKDAYS,
-  automationTriggerInputs,
-  resolveAutomationInputs,
-  describeScheduleKind,
-  normalizeWatcher,
-  fromLocalInputValue,
-  oneTimeCompleted,
-  oneTimeSpent,
-  newScheduleId,
-  toLocalInputValue,
-  validateWatcher,
-  minWatcherInterval,
-  recordsFirst,
-  WATCHER_KINDS,
-  watcherNextCheck,
-  workflowConsumesInput,
-  workflowConsumesPrNumber,
-  type NotificationPrefs,
-  type RiskCategory,
-  type Schedule,
-  type ScheduleKind,
-  type Watcher,
-  type WeekdayDto,
-} from '../lib/scheduler';
-import { nestedSteps } from '../lib/nested';
-import {
-  checkCron,
-  validTimezone,
-  weeklyKind,
-  weeklyTimes,
-  type WeeklyTimes,
-} from '../lib/schedule-times';
-import { formatTime } from '../lib/time';
-import { timeZoneLabel } from '../lib/time-zones';
-import { DirPicker } from './DirPicker';
-import { TimeZoneField } from './TimeZoneField';
-import { confirmDialog } from './ConfirmDialog';
-import { useAppStore } from '../store';
-import { CloseButton } from './CloseButton';
-import { Modal } from './Modal';
-import { Notice, useNoticeMessage } from './Notice';
-import { FormError, useSubmitValidation } from './FormValidation';
-import { readLocal, writeLocal } from '../lib/storage';
 import { errorMessage } from '../lib/errors';
+import { shown } from '../lib/language';
 import {
   KEEP_AWAKE_CHOICES,
   KEEP_AWAKE_SETTING,
   parseKeepAwake,
   type KeepAwake,
 } from '../lib/keep-awake';
+import {
+  newScheduleId,
+  oneTimeCompleted,
+  oneTimeSpent,
+  recordsFirst,
+  watcherNextCheck,
+  type NotificationPrefs,
+  type Schedule,
+  type Watcher,
+} from '../lib/scheduler';
+import { readLocal, writeLocal } from '../lib/storage';
+import { formatTime } from '../lib/time';
+import { scheduleWhen } from '../lib/time-zones';
 import type { DesktopInfo } from '../lib/updates';
-import { useSystem } from './useSystem';
+import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
+import { tellsOnly } from '../lib/lookout';
+import type { Workflow } from '../lib/workflow';
+import { useAppStore, type AutomationIntent } from '../store';
 import { AlertChannels } from './AlertChannels';
+import './Automations.css';
+import { CloseButton } from './CloseButton';
+import { confirmDialog } from './ConfirmDialog';
+import { EditOnly } from './EditOnly';
+import { LookoutOffer } from './LookoutCards';
+import { Modal } from './Modal';
+import { Notice, useNoticeMessage } from './Notice';
+import { AlongsideLines, useHandOver } from './Alongside';
+import { useResume } from './ResumeQuestion';
+import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
 import { Switch } from './Switch';
-import { Segmented } from './Segmented';
+import { TouchDialog } from './TouchLabel';
+import { useSystem } from './useSystem';
+import { useMailboxes } from './Mailboxes';
+import { WatcherEditor } from './WatcherEditor';
 
-function emptySchedule(workflowId: string): Schedule {
-  return {
-    id: newScheduleId('sched'),
-    name: 'Nightly review',
-    workflowId,
-    kind: { kind: 'daily', hour: 2, minute: 0 },
-    timezone: 'local',
-    enabled: false,
-    trusted: false,
-    missedPolicy: 'skip',
-  };
-}
-
-function emptyWatcher(workflowId: string): Watcher {
+function emptyWatcher(
+  workflowId: string,
+  known: Partial<Watcher> & Pick<Watcher, 'kind'> = { kind: 'newEntry' },
+): Watcher {
   return {
     id: newScheduleId('watch'),
-    name: WATCHER_NAMES.reviewRequested,
+    name: shown(KINDS[known.kind].name),
     workflowId,
-    kind: 'reviewRequested',
     repoDir: '',
-    enabled: false,
-    checkIntervalSecs: 900,
+    enabled: true,
+    checkIntervalSecs: KINDS[known.kind].every,
+    ...known,
   };
 }
 
@@ -97,8 +68,9 @@ function workflowName(
   );
 }
 
-function oneHourFromNow(): string {
-  return new Date(Date.now() + 3600000).toISOString();
+/** Orchevia can say what came while such a watcher was paused. */
+function asksAboutPause(watcher: Watcher): boolean {
+  return watcher.kind === 'folderChanged' || watcher.kind === 'newEntry';
 }
 
 /** What closing the window does, given background mode and the tray. */
@@ -128,16 +100,38 @@ function loginHint(
     : starts;
 }
 
+/** Why a start is held back, for what the computer writes down (`defer`). */
+const HELD_BACK: Readonly<Record<string, string>> = {
+  'run limit reached': 'As many runs as may work at once are open.',
+  'the monthly AI budget is used up':
+    'The AI budget of this month is used up. You can raise it in Usage.',
+  'workflow already active': 'An earlier run of this workflow is still open.',
+  'an update is installing': 'An update was being installed.',
+  'another run is starting': 'Another run was starting.',
+  'a run is still open in its workspace folder':
+    'Another run is still open in the same folder.',
+};
+
 /** A slot in the past that has not run yet: held back, or waiting for the next check. */
 function overdueNote(schedule: Schedule): string | null {
   if (!schedule.enabled || schedule.nextRunAt === undefined) return null;
   if (Date.parse(schedule.nextRunAt) > Date.now()) return null;
+  const why = schedule.lastStatus?.replace(/^deferred: /, '') ?? '';
   return schedule.deferredSlot !== undefined
-    ? 'Waiting for a free run slot; it runs as soon as one frees.'
-    : 'Due now; it starts on the next check.';
+    ? `Held back. ${HELD_BACK[why] ?? 'It waits for its turn.'}`
+    : 'It starts with the next look, within a minute, unless a limit holds it.';
 }
 
+/** A form that another page began opens this page anew, also when it is open. */
 export function AutomationsView(): React.JSX.Element {
+  const pending = useAppStore((s) => s.pendingAutomation);
+  const [page, setPage] = useState({ begun: pending, round: 0 });
+  if (pending !== null && pending !== page.begun)
+    setPage({ begun: pending, round: page.round + 1 });
+  return <Automations key={page.round} begun={page.begun} />;
+}
+
+function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.Element {
   const schedules = useAppStore((s) => s.schedules);
   const current = useAppStore((s) => s.automationsCurrent);
   const watchers = useAppStore((s) => s.watchers);
@@ -145,13 +139,30 @@ export function AutomationsView(): React.JSX.Element {
   const notifications = useAppStore((s) => s.notifications);
   const unreadCount = notifications.filter((n) => !n.read).length;
   const setView = useAppStore((s) => s.setView);
+  const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
+  const setLookout = useAppStore((s) => s.setLookout);
   const notificationPrefs = useAppStore((s) => s.notificationPrefs);
   const backgroundMode = useAppStore((s) => s.backgroundMode);
   const refreshAutomations = useAppStore((s) => s.refreshAutomations);
   const refreshNotifications = useAppStore((s) => s.refreshNotifications);
 
-  const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
-  const [editingWatcher, setEditingWatcher] = useState<Watcher | null>(null);
+  const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(
+    begun?.kind === 'schedule' ? begun.schedule : null,
+  );
+  const [editingWatcher, setEditingWatcher] = useState<Watcher | null>(() =>
+    begun?.kind === 'watcher' ? emptyWatcher(begun.workflowId, begun.preset) : null,
+  );
+  useEffect(() => {
+    if (begun !== null) useAppStore.getState().setPendingAutomation(null);
+  }, [begun]);
+  // The first form came with it, and what starts the workflow may be known.
+  const [begunId] = useState(editingSchedule?.id ?? editingWatcher?.id);
+  const begunFor =
+    begun?.kind === 'schedule' ? begun.schedule.workflowId : begun?.workflowId;
+  const kindKnown =
+    begun?.kind === 'watcher' &&
+    begun.preset !== undefined &&
+    editingWatcher?.id === begunId;
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const [hintDismissed, setHintDismissed] = useState<boolean>(
     () => readLocal('orchevia.automationsHint.v1') === 'dismissed',
@@ -194,7 +205,41 @@ export function AutomationsView(): React.JSX.Element {
     };
   }, []);
 
-  const defaultWorkflow = workflows[0]?.id ?? '';
+  const [firstWorkflow] = workflows;
+  const newSchedule = (): void => {
+    if (firstWorkflow !== undefined) setEditingSchedule(emptySchedule(firstWorkflow));
+  };
+  const newWatcher = (): void => {
+    if (firstWorkflow !== undefined) setEditingWatcher(emptyWatcher(firstWorkflow.id));
+  };
+  // Another page saved the workflow before it opened this form.
+  const closeForm = (): void => {
+    const id = editingSchedule?.id ?? editingWatcher?.id;
+    setEditingSchedule(null);
+    setEditingWatcher(null);
+    if (id === undefined || id !== begunId) return;
+    if (begun?.kind === 'watcher' && begun.nothingSaved === true) return;
+    const name = workflows.find((w) => w.id === begunFor)?.name;
+    if (name !== undefined)
+      setMessage(`The workflow '${name}' is saved. It does not start by itself yet.`);
+  };
+  /** The comparison that this new automation comes from. */
+  const turnsOn = (id: string): string | undefined =>
+    begun?.kind === 'watcher' && id === begunId ? begun.alongside : undefined;
+  const reload = (): void => {
+    void Promise.all([refreshAutomations(), refreshNotifications()]);
+  };
+  const handOver = useHandOver((message) => {
+    setMessage(message);
+    reload();
+  });
+  const { mailboxes } = useMailboxes();
+  const place = (watcher: Watcher): { label: string; text: string } =>
+    watchedPlace(
+      watcher,
+      (id) => workflowName(workflows, id),
+      (id) => mailboxes?.find((one) => one.id === id)?.address,
+    );
 
   useEffect(() => {
     // The scheduler runs independently; refresh visible status while this
@@ -208,40 +253,50 @@ export function AutomationsView(): React.JSX.Element {
     return () => clearInterval(timer);
   }, [refreshAutomations]);
 
-  const reload = (): void => {
-    void Promise.all([refreshAutomations(), refreshNotifications()]);
+  // A problem is shown in the form, where it can be corrected.
+  const saveSchedule = async (schedule: Schedule): Promise<void> => {
+    await getBackend().saveSchedule(schedule);
+    setEditingSchedule(null);
+    setMessage(
+      schedule.enabled
+        ? `Saved schedule '${schedule.name}'.`
+        : `Saved schedule '${schedule.name}'. It is off.`,
+    );
+    reload();
   };
-
-  const saveSchedule = (schedule: Schedule): void => {
-    void getBackend()
-      .saveSchedule(schedule)
-      .then(() => {
-        setEditingSchedule(null);
-        setMessage(`Saved schedule '${schedule.name}'.`);
-        reload();
-      })
-      .catch((err: unknown) => {
-        setMessage(errorMessage(err), 'error');
-      });
-  };
-
-  const saveWatcher = (watcher: Watcher): void => {
-    void getBackend()
-      .saveWatcher(watcher)
-      .then(() => {
-        setEditingWatcher(null);
-        setMessage(
-          watcher.enabled
-            ? recordsFirst(watcher.kind)
-              ? `Saved watcher '${watcher.name}'. A new watcher first records what is already there.`
-              : `Saved watcher '${watcher.name}'. An eligible check is queued now; unchanged revisions stay quiet.`
-            : `Saved watcher '${watcher.name}' (disabled).`,
-        );
-        reload();
-      })
-      .catch((err: unknown) => {
-        setMessage(errorMessage(err), 'error');
-      });
+  const saveWatcher = async (watcher: Watcher): Promise<void> => {
+    const paused = watchers.some((one) => one.id === watcher.id && !one.enabled);
+    if (watcher.enabled && paused && asksAboutPause(watcher)) {
+      // Save the rest first: turning it on asks what to do with the pause.
+      await getBackend().saveWatcher({ ...watcher, enabled: false });
+      setEditingWatcher(null);
+      reload();
+      resumeWatcher(watcher);
+      return;
+    }
+    const compared = watcher.enabled
+      ? await handOver.find(turnsOn(watcher.id))
+      : undefined;
+    // On, it would work with what is new before the question is answered.
+    await getBackend().saveWatcher(
+      compared === undefined ? watcher : { ...watcher, enabled: false },
+    );
+    setEditingWatcher(null);
+    if (compared !== undefined) {
+      await handOver
+        .begin(compared, watcher)
+        .catch((err: unknown) => setMessage(errorMessage(err), 'error'));
+      reload();
+      return;
+    }
+    setMessage(
+      !watcher.enabled
+        ? `Saved watcher '${watcher.name}'. It is off.`
+        : recordsFirst(watcher.kind) && watcher.startWithNewest !== true
+          ? `Saved watcher '${watcher.name}'. It first records what is already there.`
+          : `Saved watcher '${watcher.name}'. The first check comes now.`,
+    );
+    reload();
   };
 
   const [firing, setFiring] = useState<ReadonlySet<string>>(new Set());
@@ -283,7 +338,7 @@ export function AutomationsView(): React.JSX.Element {
         const text = errorMessage(err);
         setMessage(
           enabled && /trust/i.test(text)
-            ? `${text} Use Edit → Trusted to allow it.`
+            ? `'${schedule.name}' needs your permission first. Open Edit, look at what it can touch and allow it.`
             : text,
           'error',
         );
@@ -293,7 +348,34 @@ export function AutomationsView(): React.JSX.Element {
       });
   };
 
+  // What came while a folder or a site was not watched is shown first.
+  const { resuming, resume, question } = useResume({
+    onError: (text) => {
+      setMessage(text, 'error');
+    },
+    onResumed: (watcher, told) => {
+      setMessage(
+        told > 0
+          ? `Resumed watcher '${watcher.name}'. What came in the pause starts a run now.`
+          : `Resumed watcher '${watcher.name}'. What comes from now on starts a run.`,
+      );
+      reload();
+    },
+  });
+  const resumeWatcher = (watcher: Watcher): void => {
+    const workflow = workflows.find((one) => one.id === watcher.workflowId);
+    resume({
+      id: watcher.id,
+      name: watcher.name,
+      kind: watcher.kind === 'folderChanged' ? 'folder' : 'feed',
+      onlyTells: workflow !== undefined && tellsOnly(workflow.definition),
+    });
+  };
   const setWatcherEnabled = (watcher: Watcher, enabled: boolean): void => {
+    if (enabled && asksAboutPause(watcher)) {
+      resumeWatcher(watcher);
+      return;
+    }
     markSaving(watcher.id, true);
     void getBackend()
       .saveWatcher({ ...watcher, enabled })
@@ -302,7 +384,7 @@ export function AutomationsView(): React.JSX.Element {
           enabled
             ? recordsFirst(watcher.kind)
               ? `Resumed watcher '${watcher.name}'. What changed while it was paused does not start a run.`
-              : `Resumed watcher '${watcher.name}'. An eligible check is queued now.`
+              : `Resumed watcher '${watcher.name}'. It checks now.`
             : `Paused watcher '${watcher.name}'. It won't check anything until you resume it.`,
         );
         reload();
@@ -320,7 +402,7 @@ export function AutomationsView(): React.JSX.Element {
       title: 'Quit Orchevia?',
       message:
         activeRuns > 0
-          ? `${String(activeRuns)} active run(s) will be stopped. Schedules and watchers pause until you open Orchevia again.`
+          ? `${activeRuns === 1 ? 'The run that is going on stops.' : `${String(activeRuns)} runs that are going on stop.`} Schedules and watchers pause until you open Orchevia again.`
           : 'Schedules and watchers pause until you open Orchevia again.',
       confirmLabel: 'Quit',
       danger: activeRuns > 0,
@@ -370,26 +452,24 @@ export function AutomationsView(): React.JSX.Element {
       <div className="topbar">
         <h1>Automations</h1>
         <span className="topbar-sub">
-          Schedules, watchers, and notifications — all local.
+          What starts by itself, and how you hear about it.
         </span>
         <div className="topbar-actions">
           {mayEdit() && (
             <>
               <button
                 className="btn btn-primary"
-                disabled={defaultWorkflow === ''}
-                onClick={() => {
-                  setEditingSchedule(emptySchedule(defaultWorkflow));
-                }}
+                data-help="automation-schedule"
+                disabled={firstWorkflow === undefined}
+                onClick={newSchedule}
               >
                 + New schedule
               </button>
               <button
                 className="btn"
-                disabled={defaultWorkflow === ''}
-                onClick={() => {
-                  setEditingWatcher(emptyWatcher(defaultWorkflow));
-                }}
+                data-help="automation-watcher"
+                disabled={firstWorkflow === undefined}
+                onClick={newWatcher}
               >
                 + New watcher
               </button>
@@ -416,16 +496,235 @@ export function AutomationsView(): React.JSX.Element {
         {!hintDismissed && (
           <Notice inline style={{ marginBottom: 16 }} onDismiss={dismissHint}>
             <span>
-              Orchevia must be running for schedules and watchers to fire (background mode
-              keeps it running when the window closes). New automations start{' '}
-              <strong>disabled</strong>; enabling anything above read-only needs an
-              explicit trust opt-in. Missed windows never storm: at most one catch-up per
-              policy.
+              Workflows start by themselves while Orchevia is running on this computer.
+              <strong> Background mode</strong> keeps it running after you close the
+              window.
             </span>{' '}
           </Notice>
         )}
 
-        <section aria-label="Background mode" className="tool-card">
+        {schedules.length + watchers.length === 0 && (
+          <div className="empty-state">
+            <h2>Nothing starts by itself yet</h2>
+            <p>
+              Let a workflow start at the times you choose, or when something happens: a
+              new mail, a new entry on a site, a file in a folder or news on GitHub.
+            </p>
+            {mayEdit() && (
+              <div className="template-actions">
+                {firstWorkflow !== undefined && (
+                  <>
+                    <button className="btn btn-primary" onClick={newSchedule}>
+                      At a time
+                    </button>
+                    <button className="btn btn-primary" onClick={newWatcher}>
+                      When something happens
+                    </button>
+                  </>
+                )}
+                <button
+                  className={`btn${firstWorkflow === undefined ? ' btn-primary' : ''}`}
+                  onClick={() => {
+                    setTemplateDomain('everyday');
+                    setView('templates');
+                  }}
+                >
+                  Pick a ready helper
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {schedules.length > 0 && (
+          <h2 className="section-title">Schedules ({schedules.length})</h2>
+        )}
+        <div className="tool-grid">
+          {schedules.map((s) => (
+            <ScheduleCard
+              key={JSON.stringify([s.id, s.workflowId])}
+              schedule={s}
+              workflow={workflows.find((item) => item.id === s.workflowId)?.definition}
+              saving={saving.has(s.id)}
+              firing={firing.has(s.id)}
+              onToggle={(on) => setScheduleEnabled(s, on)}
+              onEdit={() => setEditingSchedule({ ...s })}
+              onFire={() => fireNow(s.id)}
+              onDelete={() => {
+                void confirmDialog({
+                  title: `Delete schedule '${s.name}'?`,
+                  message: 'The workflow is kept; only this schedule is removed.',
+                  confirmLabel: 'Delete',
+                  danger: true,
+                }).then((ok) => {
+                  if (!ok) return;
+                  return getBackend()
+                    .deleteSchedule(s.id)
+                    .then(() => refreshAutomations())
+                    .catch((err: unknown) => {
+                      setMessage(errorMessage(err), 'error');
+                    });
+                });
+              }}
+            />
+          ))}
+        </div>
+
+        {watchers.length > 0 && (
+          <h2 className="section-title">Watchers ({watchers.length})</h2>
+        )}
+        <div className="tool-grid">
+          {watchers.map((w) => (
+            <div
+              key={w.id}
+              className="tool-card profile-card has-dismiss automation-card"
+              style={{ position: 'relative' }}
+            >
+              <div className="profile-head">
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: 0 }}>{w.name}</h3>
+                  <div className="profile-sub">
+                    {workflowName(workflows, w.workflowId)}
+                  </div>
+                </div>
+                <div className="automation-head-actions">
+                  <Switch
+                    checked={w.enabled}
+                    onChange={(on) => {
+                      setWatcherEnabled(w, on);
+                    }}
+                    label={`Run watcher '${w.name}'`}
+                    title={w.enabled ? 'Pause this watcher' : 'Resume this watcher'}
+                    onText="On"
+                    offText="Paused"
+                    busy={saving.has(w.id) || resuming === w.id}
+                    disabled={!mayEdit()}
+                  />
+                  {mayEdit() && (
+                    <CloseButton
+                      variant="card"
+                      label={`Delete watcher '${w.name}'`}
+                      title={`Delete watcher '${w.name}'`}
+                      onClose={() => {
+                        void confirmDialog({
+                          title: `Delete watcher '${w.name}'?`,
+                          message: 'The workflow is kept; only this watcher is removed.',
+                          confirmLabel: 'Delete',
+                          danger: true,
+                        }).then((ok) => {
+                          if (!ok) return;
+                          return getBackend()
+                            .deleteWatcher(w.id)
+                            .then(() => refreshAutomations())
+                            .catch((err: unknown) => {
+                              setMessage(errorMessage(err), 'error');
+                            });
+                        });
+                      }}
+                    />
+                  )}
+                </div>
+              </div>
+              <dl className="profile-facts">
+                <div>
+                  <dt>Starts when</dt>
+                  <dd>{KINDS[w.kind].title}</dd>
+                </div>
+                <div>
+                  <dt>Check every</dt>
+                  <dd>{everyText(w.checkIntervalSecs)}</dd>
+                </div>
+                <div>
+                  <dt>{place(w).label}</dt>
+                  <dd title={place(w).text}>{place(w).text}</dd>
+                </div>
+                {w.kind === 'checksFailed' && (
+                  <div>
+                    <dt>Checks of</dt>
+                    <dd title={w.branch}>{w.branch ?? 'Your open PRs'}</dd>
+                  </div>
+                )}
+                {w.label !== undefined && (
+                  <div>
+                    <dt>Label</dt>
+                    <dd title={w.label}>{w.label}</dd>
+                  </div>
+                )}
+                {w.words !== undefined && (
+                  <div>
+                    <dt>Words</dt>
+                    <dd title={w.words}>{w.words}</dd>
+                  </div>
+                )}
+                {w.pattern !== undefined && (
+                  <div>
+                    <dt>File names</dt>
+                    <dd title={w.pattern}>{w.pattern}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Next check</dt>
+                  <dd title={current ? watcherNextCheck(w) : undefined}>
+                    {!current
+                      ? 'Not known'
+                      : !w.enabled
+                        ? 'Paused'
+                        : watcherNextCheck(w) !== undefined
+                          ? formatTime(watcherNextCheck(w) ?? '')
+                          : 'It checks soon'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Last check</dt>
+                  <dd title={w.lastCheckedAt ?? undefined}>
+                    {w.lastCheckedAt !== undefined
+                      ? formatTime(w.lastCheckedAt)
+                      : 'never'}
+                  </dd>
+                </div>
+              </dl>
+              <div
+                className="watcher-result"
+                title={
+                  w.lastResult ??
+                  (w.enabled ? 'Waiting for first check' : 'never checked')
+                }
+              >
+                <span className="field-label">Last result</span>
+                <span>
+                  {w.lastResult ??
+                    (w.enabled ? 'Waiting for first check' : 'never checked')}
+                </span>
+              </div>
+              {!w.enabled && w.lastCheckedAt !== undefined && asksAboutPause(w) && (
+                <p className="field-hint">
+                  Nothing is lost in a pause. When you resume, you see what came in the
+                  meantime and choose whether it still counts.
+                </p>
+              )}
+              <div className="profile-actions">
+                {mayEdit() && (
+                  <button className="btn" onClick={() => setEditingWatcher({ ...w })}>
+                    Edit
+                  </button>
+                )}
+                <TouchButton
+                  workflow={workflows.find((one) => one.id === w.workflowId)?.definition}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {mayEdit() && (
+          <LookoutOffer
+            text="Hear about new files or headlines, without a workflow of your own:"
+            onOpen={setLookout}
+          />
+        )}
+        {question}
+
+        <section aria-label="Background mode" className="tool-card background-card">
           <EditOnly>
             <div className="background-card-head">
               <h2 className="card-title">Background mode</h2>
@@ -501,239 +800,26 @@ export function AutomationsView(): React.JSX.Element {
               </button>
             )}
             <span className="field-hint">
-              Schedules start on time while Orchevia runs; it checks again at least every
-              minute.
+              Orchevia looks every minute what is due. A start can wait for a run that
+              still works, and your monthly budget can hold it.
             </span>
           </div>
         </section>
 
-        <h2 className="section-title">Schedules ({schedules.length})</h2>
-        {schedules.length === 0 && (
-          <div className="empty-state">
-            <h2>No schedules yet</h2>
-            <p>
-              Run a workflow nightly, weekly, or on a cron — disabled until you trust it.
-            </p>
-            {mayEdit() && (
-              <button
-                className="btn btn-primary"
-                disabled={defaultWorkflow === ''}
-                title={
-                  defaultWorkflow === ''
-                    ? 'Create a workflow first — schedules need something to run'
-                    : undefined
-                }
-                onClick={() => {
-                  setEditingSchedule(emptySchedule(defaultWorkflow));
-                }}
-              >
-                + New schedule
-              </button>
-            )}
-          </div>
-        )}
-        <div className="tool-grid">
-          {schedules.map((s) => (
-            <ScheduleCard
-              key={JSON.stringify([s.id, s.workflowId])}
-              schedule={s}
-              workflow={workflows.find((item) => item.id === s.workflowId)?.definition}
-              saving={saving.has(s.id)}
-              firing={firing.has(s.id)}
-              onToggle={(on) => setScheduleEnabled(s, on)}
-              onEdit={() => setEditingSchedule({ ...s })}
-              onFire={() => fireNow(s.id)}
-              onDelete={() => {
-                void confirmDialog({
-                  title: `Delete schedule '${s.name}'?`,
-                  message: 'The workflow is kept; only this schedule is removed.',
-                  confirmLabel: 'Delete',
-                  danger: true,
-                }).then((ok) => {
-                  if (!ok) return;
-                  return getBackend()
-                    .deleteSchedule(s.id)
-                    .then(() => refreshAutomations())
-                    .catch((err: unknown) => {
-                      setMessage(errorMessage(err), 'error');
-                    });
-                });
-              }}
-            />
-          ))}
-        </div>
-
-        <h2 className="section-title">Watchers ({watchers.length})</h2>
-        {watchers.length === 0 && (
-          <div className="empty-state">
-            <h2>No watchers yet</h2>
-            <p>{WATCHERS_HINT}</p>
-            {mayEdit() && (
-              <button
-                className="btn btn-primary"
-                disabled={defaultWorkflow === ''}
-                title={
-                  defaultWorkflow === ''
-                    ? 'Create a workflow first — watchers need something to run'
-                    : undefined
-                }
-                onClick={() => {
-                  setEditingWatcher(emptyWatcher(defaultWorkflow));
-                }}
-              >
-                + New watcher
-              </button>
-            )}
-          </div>
-        )}
-        {watchers.length > 0 && (
-          <p className="field-hint section-hint">{WATCHERS_HINT}</p>
-        )}
-        <div className="tool-grid">
-          {watchers.map((w) => (
-            <div
-              key={w.id}
-              className="tool-card profile-card has-dismiss automation-card"
-              style={{ position: 'relative' }}
-            >
-              <div className="profile-head">
-                <div style={{ minWidth: 0 }}>
-                  <h3 style={{ margin: 0 }}>{w.name}</h3>
-                  <div className="profile-sub">
-                    {workflowName(workflows, w.workflowId)}
-                  </div>
-                </div>
-                <div className="automation-head-actions">
-                  <Switch
-                    checked={w.enabled}
-                    onChange={(on) => {
-                      setWatcherEnabled(w, on);
-                    }}
-                    label={`Run watcher '${w.name}'`}
-                    title={w.enabled ? 'Pause this watcher' : 'Resume this watcher'}
-                    onText="On"
-                    offText="Paused"
-                    busy={saving.has(w.id)}
-                    disabled={!mayEdit()}
-                  />
-                  {mayEdit() && (
-                    <CloseButton
-                      variant="card"
-                      label={`Delete watcher '${w.name}'`}
-                      title={`Delete watcher '${w.name}'`}
-                      onClose={() => {
-                        void confirmDialog({
-                          title: `Delete watcher '${w.name}'?`,
-                          message: 'The workflow is kept; only this watcher is removed.',
-                          confirmLabel: 'Delete',
-                          danger: true,
-                        }).then((ok) => {
-                          if (!ok) return;
-                          return getBackend()
-                            .deleteWatcher(w.id)
-                            .then(() => refreshAutomations())
-                            .catch((err: unknown) => {
-                              setMessage(errorMessage(err), 'error');
-                            });
-                        });
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-              <dl className="profile-facts">
-                <div>
-                  <dt>Kind</dt>
-                  <dd title={WATCHER_KINDS[w.kind]}>{WATCHER_NAMES[w.kind]}</dd>
-                </div>
-                <div>
-                  <dt>Check every</dt>
-                  <dd>
-                    {w.checkIntervalSecs % 60 !== 0 && w.checkIntervalSecs < 600
-                      ? `${String(w.checkIntervalSecs)} s`
-                      : `${String(Math.round(w.checkIntervalSecs / 60))} min`}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{w.kind === 'folderChanged' ? 'Folder' : 'Repo'}</dt>
-                  <dd title={w.repoDir}>
-                    {w.repoDir}
-                    {w.prNumber !== undefined ? ` #${String(w.prNumber)}` : ''}
-                  </dd>
-                </div>
-                {w.kind === 'checksFailed' && (
-                  <div>
-                    <dt>Checks of</dt>
-                    <dd title={w.branch}>{w.branch ?? 'Your open PRs'}</dd>
-                  </div>
-                )}
-                {w.label !== undefined && (
-                  <div>
-                    <dt>Label</dt>
-                    <dd title={w.label}>{w.label}</dd>
-                  </div>
-                )}
-                {w.pattern !== undefined && (
-                  <div>
-                    <dt>File names</dt>
-                    <dd title={w.pattern}>{w.pattern}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>Next check</dt>
-                  <dd title={current ? watcherNextCheck(w) : undefined}>
-                    {!current
-                      ? 'Unconfirmed'
-                      : !w.enabled
-                        ? 'Paused'
-                        : watcherNextCheck(w) !== undefined
-                          ? formatTime(watcherNextCheck(w) ?? '')
-                          : 'Queued for first check'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Last check</dt>
-                  <dd title={w.lastCheckedAt ?? undefined}>
-                    {w.lastCheckedAt !== undefined
-                      ? formatTime(w.lastCheckedAt)
-                      : 'never'}
-                  </dd>
-                </div>
-              </dl>
-              <div
-                className="watcher-result"
-                title={
-                  w.lastResult ??
-                  (w.enabled ? 'Waiting for first check' : 'never checked')
-                }
-              >
-                <span className="field-label">Last result</span>
-                <span>
-                  {w.lastResult ??
-                    (w.enabled ? 'Waiting for first check' : 'never checked')}
-                </span>
-              </div>
-              <div className="profile-actions">
-                {mayEdit() && (
-                  <button className="btn" onClick={() => setEditingWatcher({ ...w })}>
-                    Edit
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+        <AlongsideLines />
+        {handOver.question}
 
         {editingSchedule !== null && (
           <Modal
             label="Schedule editor"
-            onClose={() => setEditingSchedule(null)}
+            onClose={closeForm}
             closeLabel="Close schedule editor"
-            onBackdrop={() => setEditingSchedule(null)}
+            onBackdrop={closeForm}
           >
             <ScheduleEditor
               initial={editingSchedule}
-              onCancel={() => setEditingSchedule(null)}
+              isNew={!schedules.some((s) => s.id === editingSchedule.id)}
+              onCancel={closeForm}
               onSave={saveSchedule}
             />
           </Modal>
@@ -741,14 +827,31 @@ export function AutomationsView(): React.JSX.Element {
         {editingWatcher !== null && (
           <Modal
             label="Watcher editor"
-            onClose={() => setEditingWatcher(null)}
+            onClose={closeForm}
             closeLabel="Close watcher editor"
-            onBackdrop={() => setEditingWatcher(null)}
+            onBackdrop={closeForm}
           >
             <WatcherEditor
               initial={editingWatcher}
-              onCancel={() => setEditingWatcher(null)}
+              isNew={!watchers.some((w) => w.id === editingWatcher.id)}
+              kindKnown={kindKnown}
+              onCancel={closeForm}
               onSave={saveWatcher}
+              // Once it is saved, or the comparison was already there, this is
+              // no question any more.
+              onAlongside={
+                watchers.some((w) => w.id === editingWatcher.id) ||
+                turnsOn(editingWatcher.id) !== undefined
+                  ? undefined
+                  : (watcher) => {
+                      setEditingWatcher(null);
+                      useAppStore.getState().setAlongside({
+                        kind: 'begin',
+                        workflowId: watcher.workflowId,
+                        watcher,
+                      });
+                    }
+              }
             />
           </Modal>
         )}
@@ -775,51 +878,20 @@ export function AutomationsView(): React.JSX.Element {
   );
 }
 
-/** Each open disclosure owns its request. Closing it or changing the
- * schedule's workflow unmounts it and retires any in-flight result. */
-function ScheduleRisks({
+function TouchButton({
   workflow,
 }: {
   workflow: Workflow | undefined;
-}): React.JSX.Element {
-  const [result, setResult] = useState<RiskCategory[] | string | null>(null);
-  useEffect(() => {
-    if (workflow === undefined) return;
-    let active = true;
-    void getBackend()
-      .workflowRisks(workflow)
-      .then(
-        (values) => {
-          if (active) setResult(values);
-        },
-        (error: unknown) => {
-          if (active) setResult(errorMessage(error));
-        },
-      );
-    return () => {
-      active = false;
-    };
-  }, [workflow]);
-  if (workflow === undefined || typeof result === 'string') {
-    return (
-      <Notice inline variant="error">
-        {workflow === undefined
-          ? 'Choose an existing workflow to check its risks.'
-          : result}
-      </Notice>
-    );
-  }
+}): React.JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  if (workflow === undefined) return null;
   return (
-    <Notice inline>
-      {result === null ? (
-        'Checking workflow risks…'
-      ) : (
-        <>
-          <strong>Risk summary</strong>{' '}
-          {result.map((risk) => RISK_LABELS[risk]).join(' · ') || 'none'}
-        </>
-      )}
-    </Notice>
+    <>
+      <button className="btn btn-ghost" onClick={() => setOpen(true)}>
+        What it can touch
+      </button>
+      {open && <TouchDialog workflow={workflow} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -842,1032 +914,101 @@ function ScheduleCard({
   onFire: () => void;
   onDelete: () => void;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const toggleId = useId();
-  const detailsId = useId();
   const current = useAppStore((state) => state.automationsCurrent);
-  const zone = s.timezone.trim().toLowerCase();
-  const when = `${describeScheduleKind(s.kind)} (${zone === 'local' ? zone : timeZoneLabel(zone === 'utc' ? zone : s.timezone)})`;
+  const when = scheduleWhen(s);
   return (
-    <div className="automation-pair">
-      <div
-        className="tool-card profile-card has-dismiss automation-card"
-        style={{ position: 'relative' }}
-      >
-        <div className="profile-head">
-          <div style={{ minWidth: 0 }}>
-            <h3 style={{ margin: 0 }}>{s.name}</h3>
-            <div className="profile-sub">
-              {workflow?.name ?? 'Deleted workflow (delete this automation)'}
-            </div>
-          </div>
-          <div className="automation-head-actions">
-            {!s.enabled && oneTimeSpent(s) !== null ? (
-              // A spent one-time schedule needs a new time, not a switch.
-              <span
-                className="status-pill status-cancelled"
-                title={oneTimeSpent(s) ?? undefined}
-              >
-                {oneTimeCompleted(s) ? 'Done' : 'Expired'}
-              </span>
-            ) : (
-              <Switch
-                checked={s.enabled}
-                onChange={onToggle}
-                label={`Run schedule '${s.name}'`}
-                title={s.enabled ? 'Pause this schedule' : 'Resume this schedule'}
-                onText="On"
-                offText="Paused"
-                busy={saving}
-                disabled={!mayEdit()}
-              />
-            )}
-            {mayEdit() && (
-              <CloseButton
-                variant="card"
-                label={`Delete schedule '${s.name}'`}
-                title={`Delete schedule '${s.name}'`}
-                onClose={onDelete}
-              />
-            )}
+    <div
+      className="tool-card profile-card has-dismiss automation-card"
+      style={{ position: 'relative' }}
+    >
+      <div className="profile-head">
+        <div style={{ minWidth: 0 }}>
+          <h3 style={{ margin: 0 }}>{s.name}</h3>
+          <div className="profile-sub">
+            {workflow?.name ?? 'Deleted workflow (delete this automation)'}
           </div>
         </div>
-        {s.trusted && (
-          <div>
-            <span className="status-pill status-running">trusted</span>
-          </div>
-        )}
-        <dl className="profile-facts">
-          <div>
-            <dt>Schedule</dt>
-            <dd title={when}>{when}</dd>
-          </div>
-          <div>
-            <dt>Next run</dt>
-            <dd title={current ? s.nextRunAt : undefined}>
-              {!current
-                ? 'Unconfirmed'
-                : !s.enabled && oneTimeSpent(s) !== null
-                  ? '—'
-                  : !s.enabled
-                    ? 'Paused'
-                    : s.nextRunAt !== undefined
-                      ? formatTime(s.nextRunAt)
-                      : '—'}
-              {current && overdueNote(s) !== null && (
-                <span className="fact-note">{overdueNote(s)}</span>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>Last run</dt>
-            <dd title={s.lastRunAt ?? 'never'}>
-              {s.lastRunAt !== undefined ? formatTime(s.lastRunAt) : 'never'}
-            </dd>
-          </div>
-        </dl>
-        {s.lastStatus !== undefined && (
-          <div className="watcher-result" title={s.lastStatus}>
-            <span className="field-label">Last result</span>
-            <span>{s.lastStatus}</span>
-          </div>
-        )}
-        <div className="profile-actions">
+        <div className="automation-head-actions">
+          {!s.enabled && oneTimeSpent(s) !== null ? (
+            // A spent one-time schedule needs a new time, not a switch.
+            <span
+              className="status-pill status-cancelled"
+              title={oneTimeSpent(s) ?? undefined}
+            >
+              {oneTimeCompleted(s) ? 'Done' : 'Expired'}
+            </span>
+          ) : (
+            <Switch
+              checked={s.enabled}
+              onChange={onToggle}
+              label={`Run schedule '${s.name}'`}
+              title={s.enabled ? 'Pause this schedule' : 'Resume this schedule'}
+              onText="On"
+              offText="Paused"
+              busy={saving}
+              disabled={!mayEdit()}
+            />
+          )}
           {mayEdit() && (
-            <button className="btn" onClick={onEdit}>
-              Edit
-            </button>
+            <CloseButton
+              variant="card"
+              label={`Delete schedule '${s.name}'`}
+              title={`Delete schedule '${s.name}'`}
+              onClose={onDelete}
+            />
           )}
-          {mayRun() && (
-            <button className="btn btn-ghost" disabled={firing} onClick={onFire}>
-              Run now
-            </button>
-          )}
-          <button
-            className="btn btn-ghost"
-            id={toggleId}
-            aria-expanded={open}
-            aria-label={`Risks for schedule '${s.name}'`}
-            aria-controls={open ? detailsId : undefined}
-            onClick={() => setOpen((value) => !value)}
-          >
-            Risks
+        </div>
+      </div>
+      <dl className="profile-facts">
+        <div>
+          <dt>Starts</dt>
+          <dd title={when}>{when}</dd>
+        </div>
+        <div>
+          <dt>Next start</dt>
+          <dd title={current ? s.nextRunAt : undefined}>
+            {!current
+              ? 'Not known'
+              : !s.enabled && oneTimeSpent(s) !== null
+                ? '—'
+                : !s.enabled
+                  ? 'Paused'
+                  : s.nextRunAt !== undefined
+                    ? formatTime(s.nextRunAt)
+                    : '—'}
+            {current && overdueNote(s) !== null && (
+              <span className="fact-note">{overdueNote(s)}</span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Last start</dt>
+          <dd title={s.lastRunAt ?? 'never'}>
+            {s.lastRunAt !== undefined ? formatTime(s.lastRunAt) : 'never'}
+          </dd>
+        </div>
+      </dl>
+      {s.lastStatus !== undefined && (
+        <div className="watcher-result" title={s.lastStatus}>
+          <span className="field-label">Last result</span>
+          <span>{s.lastStatus}</span>
+        </div>
+      )}
+      <div className="profile-actions">
+        {mayEdit() && (
+          <button className="btn" onClick={onEdit}>
+            Edit
           </button>
-        </div>
-      </div>
-      {open && (
-        <div
-          className="automation-risks"
-          id={detailsId}
-          role="region"
-          aria-labelledby={toggleId}
-        >
-          <ScheduleRisks workflow={workflow} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function AutomationInputs({
-  form,
-  workflow,
-  onChange,
-}: {
-  form: Schedule | Watcher;
-  workflow: Workflow;
-  onChange: (inputs: Record<string, string>) => void;
-}): React.JSX.Element | null {
-  const [picked, setPicked] = useState<Record<string, string>>({});
-  if (!workflow.inputs?.length) return null;
-  const trigger = automationTriggerInputs(workflow, form);
-  return (
-    <section className="automation-inputs" aria-label="Workflow inputs">
-      <h4>Workflow inputs</h4>
-      {workflow.inputs.some((input) => !Object.hasOwn(trigger, input.name)) && (
-        <p className="field-hint">
-          Unchanged fields follow the workflow defaults. Overrides are saved locally as
-          plain text. Keep secrets out of these fields.
-        </p>
-      )}
-      <WorkflowInputFields
-        historyFor={isMotif(workflow) ? workflow.id : undefined}
-        fields={workflow.inputs}
-        inputs={form.inputs ?? {}}
-        trigger={trigger}
-        picked={picked}
-        setPicked={setPicked}
-        setInput={(name, value) => onChange({ ...form.inputs, [name]: value })}
-        onReset={(name) => {
-          onChange(
-            Object.fromEntries(
-              Object.entries(form.inputs ?? {}).filter(([key]) => key !== name),
-            ),
-          );
-        }}
-      />
-    </section>
-  );
-}
-
-/** Drop defaults, removed fields and values now owned by a different trigger. */
-function withOverrides<T extends Schedule | Watcher>(
-  form: T,
-  workflow: Workflow | undefined,
-): T {
-  if (workflow === undefined || form.inputs === undefined) return form;
-  const trigger = automationTriggerInputs(workflow, form);
-  const editable = new Set(
-    (workflow.inputs ?? [])
-      .filter((field) => !Object.hasOwn(trigger, field.name))
-      .map((field) => field.name),
-  );
-  const saved = { ...form };
-  saved.inputs = Object.fromEntries(
-    Object.entries(form.inputs).filter(([name]) => editable.has(name)),
-  );
-  if (!Object.keys(saved.inputs).length) delete saved.inputs;
-  return saved;
-}
-
-/** What a workflow with steps that run others may do, for the person to approve
- * by saving. Those workflows change in their own editor; the automation stops
- * when one of them needs more than what was approved here. */
-function useNestedRisks(workflow: Workflow | undefined): {
-  /** Undefined without such steps. */
-  risks: RiskCategory[] | undefined;
-  /** Still reading them, or they could not be read: nothing to approve yet. */
-  waiting: boolean;
-  notice: React.JSX.Element | null;
-} {
-  const nested = workflow !== undefined && nestedSteps(workflow).length > 0;
-  const [found, setFound] = useState<{
-    workflow: Workflow;
-    risks: RiskCategory[] | string;
-  } | null>(null);
-  useEffect(() => {
-    if (!nested) return;
-    let active = true;
-    getBackend()
-      .workflowRisks(workflow)
-      .then((risks) => {
-        if (active) setFound({ workflow, risks });
-      })
-      .catch((err: unknown) => {
-        if (active) setFound({ workflow, risks: errorMessage(err) });
-      });
-    return () => {
-      active = false;
-    };
-  }, [workflow, nested]);
-  if (!nested) return { risks: undefined, waiting: false, notice: null };
-  const risks = found?.workflow === workflow ? found.risks : null;
-  if (risks === null || typeof risks === 'string')
-    return {
-      risks: undefined,
-      waiting: true,
-      notice: (
-        <Notice inline variant={risks === null ? 'info' : 'error'}>
-          {risks ?? 'Checking what the workflows it runs may do…'}
-        </Notice>
-      ),
-    };
-  return {
-    risks,
-    waiting: false,
-    notice: (
-      <Notice inline>
-        This workflow runs other workflows. Together they can do this:{' '}
-        <strong>{risks.map((risk) => RISK_LABELS[risk]).join(' · ') || 'nothing'}</strong>
-        . Saving allows it. If one of them is changed later and needs more, nothing starts
-        until you save here again.
-      </Notice>
-    ),
-  };
-}
-
-/** The form with what the person approved, or without it when nothing needs it. */
-function withApproval<T extends Schedule | Watcher>(
-  form: T,
-  risks: RiskCategory[] | undefined,
-): T {
-  const { approvedRisks: _old, ...rest } = form;
-  return (risks === undefined ? rest : { ...rest, approvedRisks: risks }) as T;
-}
-
-function ScheduleEditor({
-  initial,
-  onCancel,
-  onSave,
-}: {
-  initial: Schedule;
-  onCancel: () => void;
-  onSave: (s: Schedule) => void;
-}): React.JSX.Element {
-  const workflows = useAppStore((s) => s.workflows);
-  const [form, setForm] = useState<Schedule>({ ...initial });
-  const [preview, setPreview] = useState<string | null>(null);
-  // Only the last request may answer, and only for the timing on the screen.
-  const asked = useRef(0);
-  const clearPreview = (): void => {
-    asked.current += 1;
-    setPreview(null);
-  };
-  const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
-  const validation = useSubmitValidation(validateScheduleForm(form, workflow));
-  const nested = useNestedRisks(workflow);
-  const set = (patch: Partial<Schedule>): void => {
-    setForm((f) => ({ ...f, ...patch }));
-  };
-
-  const updateKind = (kind: ScheduleKind): void => {
-    // A single date hides the zone, so an unfinished one must not block it.
-    const zoneless = kind.kind === 'oneTime' && !validTimezone(form.timezone);
-    set({ kind, ...(zoneless ? { timezone: 'local' } : {}) });
-    clearPreview();
-  };
-
-  const showPreview = (): void => {
-    const request = ++asked.current;
-    void getBackend()
-      .schedulePreview(form.kind, form.timezone, 3)
-      .then((slots) => {
-        if (request !== asked.current) return;
-        // In local time, as the schedule card shows it (the core answers in UTC).
-        setPreview(
-          slots.length === 0
-            ? 'No upcoming slots.'
-            : [
-                ...slots.map(formatTime),
-                ...(form.timezone === 'local' ? [] : ['Shown in your own time.']),
-              ].join('\n'),
-        );
-      })
-      .catch((err: unknown) => {
-        if (request === asked.current) setPreview(errorMessage(err));
-      });
-  };
-
-  const fields = (
-    <div className="modal-body">
-      <div className="automation-fields">
-        <div className="field">
-          <label className="field-label" htmlFor="sched-name">
-            Name
-          </label>
-          <input
-            id="sched-name"
-            className="input"
-            value={form.name}
-            onChange={(e) => set({ name: e.target.value })}
-          />
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="sched-wf">
-            Workflow
-          </label>
-          <select
-            id="sched-wf"
-            className="input"
-            value={form.workflowId}
-            onChange={(e) => set({ workflowId: e.target.value, inputs: {} })}
-          >
-            {workflows.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      {workflow !== undefined && (
-        <AutomationInputs
-          key={form.workflowId}
-          form={form}
-          workflow={workflow}
-          onChange={(inputs) =>
-            setForm((current) =>
-              current.workflowId === form.workflowId ? { ...current, inputs } : current,
-            )
-          }
-        />
-      )}
-      <KindEditor kind={form.kind} onChange={updateKind} />
-      <div className="automation-fields">
-        {/* A single date is an exact moment, typed in the time of this device. */}
-        {form.kind.kind !== 'oneTime' && (
-          <TimeZoneField
-            id="sched-tz"
-            value={form.timezone}
-            onChange={(timezone) => {
-              // Slots shown for the old time zone no longer apply.
-              set({ timezone });
-              clearPreview();
-            }}
-          />
         )}
-        <div className="field">
-          <label className="field-label" htmlFor="sched-missed">
-            If a run is missed
-          </label>
-          <select
-            id="sched-missed"
-            className="input"
-            value={form.missedPolicy}
-            onChange={(e) =>
-              set({ missedPolicy: e.target.value === 'runOnce' ? 'runOnce' : 'skip' })
-            }
-          >
-            <option value="skip">Skip (no catch-up storm)</option>
-            <option value="runOnce">Run once, then continue</option>
-          </select>
-        </div>
-        <div className="field">
-          <span className="field-label">State</span>
-          <label className="field-hint" style={{ display: 'flex', gap: 6 }}>
-            <input
-              type="checkbox"
-              checked={form.enabled}
-              onChange={(e) => set({ enabled: e.target.checked })}
-            />
-            Enabled
-          </label>
-          <label className="field-hint" style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-            <input
-              type="checkbox"
-              checked={form.trusted}
-              onChange={(e) => set({ trusted: e.target.checked })}
-            />
-            Trusted (required for write-capable workflows)
-          </label>
-        </div>
-      </div>
-      {nested.notice}
-      <div className="field">
-        <button className="btn btn-ghost" onClick={showPreview}>
-          Preview next runs
-        </button>
-        {preview !== null && (
-          <div className="log-block" style={{ marginTop: 8 }}>
-            {preview}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-  return (
-    <>
-      <h3 className="modal-title">Schedule</h3>
-      {fields}
-      <div className="modal-footer">
-        <FormError error={validation.error} />
-        <button
-          className="btn btn-primary"
-          disabled={nested.waiting}
-          onClick={() =>
-            validation.attempt(() =>
-              onSave(withApproval(withOverrides(form, workflow), nested.risks)),
-            )
-          }
-        >
-          Save schedule
-        </button>
-        <button className="btn btn-ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </>
-  );
-}
-
-function KindEditor({
-  kind,
-  onChange,
-}: {
-  kind: ScheduleKind;
-  onChange: (k: ScheduleKind) => void;
-}): React.JSX.Element {
-  // What the fields show. A time that is not valid yet, such as 214 on the way
-  // to 21, reads as a plain cron and would take the fields away.
-  const [weekly, setWeekly] = useState(() => weeklyTimes(kind));
-  const changeWeekly = (times: WeeklyTimes): void => {
-    setWeekly(times);
-    onChange(weeklyKind(times));
-  };
-  const [tab, setTab] = useState(weekly === undefined ? kind.kind : 'weekly');
-  const switchTab = (next: ScheduleKind['kind']): void => {
-    setTab(next);
-    switch (next) {
-      case 'oneTime':
-        onChange({ kind: 'oneTime', at: oneHourFromNow() });
-        break;
-      case 'interval':
-        onChange({ kind: 'interval', everySecs: 3600 });
-        break;
-      case 'daily':
-        onChange({ kind: 'daily', hour: 2, minute: 0 });
-        break;
-      case 'weekly':
-        changeWeekly({ days: ['mon'], hour: 2, minute: 0 });
-        break;
-      case 'cron':
-        onChange({ kind: 'cron', expr: '0 2 * * *' });
-        break;
-    }
-  };
-  return (
-    <div className="field">
-      <span className="field-label" id="schedule-cadence-label">
-        Cadence
-      </span>
-      <Segmented
-        labelledBy="schedule-cadence-label"
-        className="cadence-switch"
-        value={tab}
-        onChange={switchTab}
-        options={[
-          { value: 'oneTime', label: 'Once' },
-          { value: 'interval', label: 'Every…' },
-          { value: 'daily', label: 'Daily' },
-          { value: 'weekly', label: 'Weekly' },
-          { value: 'cron', label: 'Cron' },
-        ]}
-      />
-      {kind.kind === 'oneTime' && (
-        <input
-          className="input"
-          type="datetime-local"
-          aria-label="Run once at (local time)"
-          value={toLocalInputValue(kind.at)}
-          onChange={(e) => {
-            const at = fromLocalInputValue(e.target.value);
-            // Keep the last valid time while the field is being cleared.
-            if (at !== null) onChange({ kind: 'oneTime', at });
-          }}
-        />
-      )}
-      {kind.kind === 'interval' && (
-        <label className="field-hint">
-          Every (seconds, 60 – 2592000)
-          <input
-            className="input"
-            type="number"
-            min={60}
-            max={2592000}
-            value={kind.everySecs}
-            onChange={(e) =>
-              onChange({ kind: 'interval', everySecs: Number(e.target.value) })
-            }
-          />
-        </label>
-      )}
-      {kind.kind === 'daily' && (
-        <TimeFields
-          hour={kind.hour}
-          minute={kind.minute}
-          onChange={(hour, minute) => onChange({ kind: 'daily', hour, minute })}
-        />
-      )}
-      {tab === 'weekly' && weekly !== undefined && (
-        <>
-          <WeekdayPicker
-            days={weekly.days}
-            onChange={(days) => changeWeekly({ ...weekly, days })}
-          />
-          <TimeFields
-            hour={weekly.hour}
-            minute={weekly.minute}
-            onChange={(hour, minute) => changeWeekly({ ...weekly, hour, minute })}
-          />
-        </>
-      )}
-      {tab === 'cron' && kind.kind === 'cron' && (
-        <label className="field-hint">
-          Cron (minute hour day month weekday)
-          <input
-            className="input"
-            value={kind.expr}
-            placeholder="0 2 * * *"
-            onChange={(e) => onChange({ kind: 'cron', expr: e.target.value })}
-          />
-        </label>
-      )}
-    </div>
-  );
-}
-
-const DAY_NAMES: Record<WeekdayDto, string> = {
-  mon: 'Monday',
-  tue: 'Tuesday',
-  wed: 'Wednesday',
-  thu: 'Thursday',
-  fri: 'Friday',
-  sat: 'Saturday',
-  sun: 'Sunday',
-};
-
-/** Any set of weekdays, one at least: the last chosen day stays on. */
-function WeekdayPicker({
-  days,
-  onChange,
-}: {
-  days: WeekdayDto[];
-  onChange: (days: WeekdayDto[]) => void;
-}): React.JSX.Element {
-  return (
-    <div className="chip-toggles weekday-picker" role="group" aria-label="Days">
-      {WEEKDAYS.map((day) => {
-        const chosen = days.includes(day);
-        const last = chosen && days.length === 1;
-        return (
-          <button
-            key={day}
-            type="button"
-            className="chip-toggle"
-            aria-label={DAY_NAMES[day]}
-            aria-pressed={chosen}
-            aria-disabled={last}
-            title={last ? 'Pick another day first. One day is needed.' : DAY_NAMES[day]}
-            onClick={() => {
-              if (last) return;
-              onChange(chosen ? days.filter((d) => d !== day) : [...days, day]);
-            }}
-          >
-            {DAY_NAMES[day].slice(0, 3)}
+        {mayRun() && (
+          <button className="btn btn-ghost" disabled={firing} onClick={onFire}>
+            Run now
           </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function TimeFields({
-  hour,
-  minute,
-  onChange,
-}: {
-  hour: number;
-  minute: number;
-  onChange: (h: number, m: number) => void;
-}): React.JSX.Element {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-      <label className="field-hint">
-        Hour
-        <input
-          className="input"
-          type="number"
-          min={0}
-          max={23}
-          value={hour}
-          onChange={(e) => onChange(Number(e.target.value), minute)}
-        />
-      </label>
-      <label className="field-hint">
-        Minute
-        <input
-          className="input"
-          type="number"
-          min={0}
-          max={59}
-          value={minute}
-          onChange={(e) => onChange(hour, Number(e.target.value))}
-        />
-      </label>
-    </div>
-  );
-}
-
-const WATCHERS_HINT =
-  'Watchers look at GitHub or at a folder on this computer from time to time and run a workflow when something is new: a review request, a PR update, feedback, failed checks, an issue, or files.';
-
-/** Suggested names for a new watcher; the card shows them as its kind. */
-const WATCHER_NAMES: Record<Watcher['kind'], string> = {
-  reviewRequested: 'Review requests',
-  prUpdated: 'PR updates',
-  feedback: 'PR feedback',
-  checksFailed: 'Failed checks',
-  newIssue: 'New issues',
-  folderChanged: 'New files',
-};
-
-/** The optional detail of the newer kinds, next to the trigger. */
-const WATCHER_DETAILS: Partial<
-  Record<
-    Watcher['kind'],
-    { field: 'branch' | 'label' | 'pattern'; label: string; placeholder: string }
-  >
-> = {
-  checksFailed: {
-    field: 'branch',
-    label: 'Branch (optional)',
-    placeholder: 'blank = your open PRs',
-  },
-  newIssue: {
-    field: 'label',
-    label: 'Label (optional)',
-    placeholder: 'blank = every new issue',
-  },
-  folderChanged: {
-    field: 'pattern',
-    label: 'File names (optional)',
-    placeholder: 'e.g. *.pdf, *.docx',
-  },
-};
-
-/** When this watcher starts a run and what the run gets. */
-function WatcherHint({
-  form,
-  workflow,
-}: {
-  form: Watcher;
-  workflow: Workflow | undefined;
-}): React.JSX.Element {
-  if (!recordsFirst(form.kind))
-    return (
-      <p className="field-hint">
-        {form.kind !== 'reviewRequested' ||
-        (workflow !== undefined && workflowConsumesPrNumber(workflow))
-          ? 'Each eligible PR revision starts a distinct run, within the shared two-run limit.'
-          : 'This workflow does not consume prNumber: requested reviews start one repository scan for the batch.'}{' '}
-        Enabling queues a check immediately. Later checks use the interval after the last
-        check, including quiet checks; they do not align to wall-clock quarter-hours.
-      </p>
-    );
-  const what =
-    form.kind === 'checksFailed' ? (
-      <>
-        Starts one run for each commit whose checks fail, once the other checks are done.
-        After three runs without passing checks it waits until they pass. The run gets{' '}
-        <code>branch</code>, <code>headSha</code> and <code>failedCount</code>
-        {(form.branch ?? '').trim() === '' && (
-          <>
-            , and <code>prNumber</code> of your PR
-          </>
         )}
-        .
-      </>
-    ) : form.kind === 'newIssue' ? (
-      <>
-        Starts one run for each new issue, one after the other. The run gets{' '}
-        <code>issueNumber</code> and <code>issueUrl</code>.
-      </>
-    ) : workflow !== undefined && workflowConsumesInput(workflow, 'filePath') ? (
-      <>
-        Starts one run for each file, one after the other, with its path in{' '}
-        <code>filePath</code>.
-      </>
-    ) : (
-      <>
-        Starts one run for all files found together, with their paths in{' '}
-        <code>filePaths</code>. For one run for each file, use{' '}
-        <code>{'{{input.filePath}}'}</code> in a step.
-      </>
-    );
-  return (
-    <>
-      <p className="field-hint">
-        {what} To use these details, give the workflow inputs with the same names.
-      </p>
-      {form.kind === 'folderChanged' && (
-        <p className="field-hint">
-          A file counts when it stays the same for one check. Hidden files, unfinished
-          downloads and tool folders such as node_modules are left out. Files that change
-          while the workflow is working do not start another run.
-        </p>
-      )}
-      <p className="field-hint">
-        The first check comes right after enabling and only records what is already there.
-      </p>
-    </>
-  );
-}
-
-function WatcherEditor({
-  initial,
-  onCancel,
-  onSave,
-}: {
-  initial: Watcher;
-  onCancel: () => void;
-  onSave: (w: Watcher) => void;
-}): React.JSX.Element {
-  const workflows = useAppStore((s) => s.workflows);
-  const [form, setForm] = useState<Watcher>({ ...initial });
-  const set = (patch: Partial<Watcher>): void => {
-    setForm((f) => ({ ...f, ...patch }));
-  };
-  const changeKind = (kind: Watcher['kind']): void => {
-    // A folder can be checked far more often than GitHub.
-    const checkIntervalSecs =
-      kind === 'folderChanged'
-        ? Math.min(form.checkIntervalSecs, 60)
-        : form.checkIntervalSecs < minWatcherInterval(kind)
-          ? 900
-          : form.checkIntervalSecs;
-    // A name the person did not change follows the trigger.
-    const untouched = Object.values(WATCHER_NAMES).includes(form.name);
-    const name = untouched ? WATCHER_NAMES[kind] : form.name;
-    set({ kind, checkIntervalSecs, name });
-  };
-  const detail = WATCHER_DETAILS[form.kind];
-  const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
-  const errors = validateWatcherForm(form, workflow !== undefined);
-  const nested = useNestedRisks(workflow);
-  const checked = useMemo(() => withApproval(form, nested.risks), [form, nested.risks]);
-  const scopeKey =
-    form.enabled &&
-    form.repoDir.trim() !== '' &&
-    form.workflowId.trim() !== '' &&
-    !nested.waiting
-      ? JSON.stringify({
-          watcher: checked,
-          definition: workflow,
-        })
-      : null;
-  const [scopeResult, setScopeResult] = useState<{
-    key: string;
-    issues: string[];
-  } | null>(null);
-  const checkingScope = scopeKey !== null && scopeResult?.key !== scopeKey;
-  useEffect(() => {
-    if (scopeKey === null) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      void getBackend()
-        .watcherScopeIssues(normalizeWatcher(checked))
-        .then((issues) => {
-          if (active) setScopeResult({ key: scopeKey, issues });
-        })
-        .catch((err: unknown) => {
-          if (active) setScopeResult({ key: scopeKey, issues: [errorMessage(err)] });
-        });
-    }, 200);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [checked, scopeKey]);
-  const validation = useSubmitValidation([
-    ...errors,
-    ...(scopeResult?.key === scopeKey ? scopeResult.issues : []),
-  ]);
-  const fields = (
-    <div className="modal-body">
-      <div className="automation-fields">
-        <div className="field">
-          <label className="field-label" htmlFor="watch-name">
-            Name
-          </label>
-          <input
-            id="watch-name"
-            className="input"
-            value={form.name}
-            onChange={(e) => set({ name: e.target.value })}
-          />
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="watch-wf">
-            Workflow
-          </label>
-          <select
-            id="watch-wf"
-            className="input"
-            value={form.workflowId}
-            onChange={(e) => set({ workflowId: e.target.value, inputs: {} })}
-          >
-            {workflows.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <TouchButton workflow={workflow} />
       </div>
-      <div className="automation-fields">
-        <div className="field">
-          <label className="field-label" htmlFor="watch-kind">
-            Trigger
-          </label>
-          <select
-            id="watch-kind"
-            className="input"
-            value={form.kind}
-            onChange={(e) => changeKind(e.target.value as Watcher['kind'])}
-          >
-            {Object.entries(WATCHER_KINDS).map(([kind, label]) => (
-              <option key={kind} value={kind}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {detail === undefined ? (
-          <div className="field">
-            <label className="field-label" htmlFor="watch-pr">
-              PR number (for PR scopes)
-            </label>
-            <input
-              id="watch-pr"
-              className="input"
-              type="number"
-              placeholder="blank = all requested reviews"
-              value={form.prNumber ?? ''}
-              onChange={(e) => {
-                set({
-                  prNumber: e.target.value === '' ? undefined : Number(e.target.value),
-                });
-              }}
-            />
-          </div>
-        ) : (
-          <div className="field">
-            <label className="field-label" htmlFor="watch-detail">
-              {detail.label}
-            </label>
-            <input
-              id="watch-detail"
-              className="input"
-              placeholder={detail.placeholder}
-              value={form[detail.field] ?? ''}
-              onChange={(e) => set({ [detail.field]: e.target.value })}
-            />
-          </div>
-        )}
-      </div>
-      <div className="automation-fields">
-        <DirPicker
-          id="watch-dir"
-          label={
-            form.kind === 'folderChanged' ? 'Folder to watch' : 'Repository directory'
-          }
-          example={form.kind === 'folderChanged' ? 'folder' : 'repo'}
-          value={form.repoDir}
-          onChange={(repoDir) => set({ repoDir })}
-        />
-        <div className="field">
-          <label className="field-label" htmlFor="watch-interval">
-            Check every (seconds, ≥{minWatcherInterval(form.kind)})
-          </label>
-          <input
-            id="watch-interval"
-            className="input"
-            type="number"
-            min={minWatcherInterval(form.kind)}
-            max={2592000}
-            value={form.checkIntervalSecs}
-            onChange={(e) => set({ checkIntervalSecs: Number(e.target.value) })}
-          />
-        </div>
-      </div>
-      {workflow !== undefined && (
-        <AutomationInputs
-          key={form.workflowId}
-          form={form}
-          workflow={workflow}
-          onChange={(inputs) =>
-            setForm((current) =>
-              current.workflowId === form.workflowId ? { ...current, inputs } : current,
-            )
-          }
-        />
-      )}
-      <label className="field-hint" style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-        <input
-          type="checkbox"
-          checked={form.enabled}
-          onChange={(e) => set({ enabled: e.target.checked })}
-        />
-        {recordsFirst(form.kind)
-          ? 'Enabled (the workflow then runs on its own — review write actions first)'
-          : 'Enabled (enabling runs the workflow for new revisions — review write actions first)'}
-      </label>
-      {nested.notice}
-      <WatcherHint form={form} workflow={workflow} />
     </div>
   );
-  return (
-    <>
-      <h3 className="modal-title">Watcher</h3>
-      {fields}
-      <div className="modal-footer">
-        <FormError error={validation.error} />
-        <button
-          className="btn btn-primary"
-          disabled={checkingScope || nested.waiting}
-          onClick={() =>
-            validation.attempt(() =>
-              onSave(withApproval(withOverrides(form, workflow), nested.risks)),
-            )
-          }
-        >
-          Save watcher
-        </button>
-        <button className="btn btn-ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </>
-  );
-}
-
-function validateWatcherForm(form: Watcher, hasWorkflows: boolean): string[] {
-  if (form.name.trim() === '') return ['Watcher name must not be empty.'];
-  if (!hasWorkflows || form.workflowId.trim() === '')
-    return ['Pick the workflow this watcher runs.'];
-  if (form.repoDir.trim() === '')
-    return [
-      `${form.kind === 'folderChanged' ? 'A folder to watch' : 'Repository directory'} is required (Browse… or type it).`,
-    ];
-  // A detail of another trigger is not shown, so it must not block either.
-  return validateWatcher(normalizeWatcher(form));
-}
-
-function validateScheduleForm(form: Schedule, workflow: Workflow | undefined): string[] {
-  if (form.name.trim() === '') return ['Schedule name must not be empty.'];
-  if (workflow === undefined || form.workflowId.trim() === '')
-    return ['Pick the workflow this schedule runs.'];
-  if (!validTimezone(form.timezone))
-    return ['Pick a time zone from the list, or type a city such as Brussels.'];
-  const kind = form.kind;
-  if (kind.kind === 'oneTime') {
-    if (Number.isNaN(Date.parse(kind.at)))
-      return ['One-time schedules need a valid date.'];
-  } else if (kind.kind === 'interval') {
-    // The core stores whole seconds, hours and minutes.
-    if (
-      !Number.isInteger(kind.everySecs) ||
-      kind.everySecs < 60 ||
-      kind.everySecs > 2592000
-    )
-      return ['Interval must be a whole number of seconds from 60 s to 30 days.'];
-  } else if (kind.kind === 'daily' || kind.kind === 'weekly') {
-    if (
-      !Number.isInteger(kind.hour) ||
-      !Number.isInteger(kind.minute) ||
-      kind.hour < 0 ||
-      kind.hour > 23 ||
-      kind.minute < 0 ||
-      kind.minute > 59
-    )
-      return ['Hour must be a whole number 0–23 and minute 0–59.'];
-  } else if (kind.expr.trim() === '') {
-    return ['Cron expression must not be empty (e.g. “0 2 * * *”).'];
-  } else {
-    try {
-      checkCron(kind.expr);
-    } catch (err) {
-      return [errorMessage(err)];
-    }
-  }
-  if (form.enabled) {
-    try {
-      resolveAutomationInputs(workflow, form);
-    } catch (err) {
-      return [errorMessage(err)];
-    }
-  }
-  return [];
 }
 
 function fromPrefs(stored: NotificationPrefs | null): NotificationPrefs {
@@ -1923,15 +1064,15 @@ function NotificationPrefsEditor({
       });
   };
   return (
-    <section aria-label="Notification preferences" className="tool-card">
+    <section aria-label="What you hear about" className="tool-card">
       <div className="background-card-head">
-        <h3 className="card-title">Notification preferences</h3>
+        <h3 className="card-title">What you hear about</h3>
         <Switch
           checked={osEnabled === true}
           onChange={setOs}
-          label="Also send system desktop notifications"
-          onText="Desktop notifications on"
-          offText="Desktop notifications off"
+          label="Show notifications on this computer"
+          onText="Shown on this computer"
+          offText="Only in the Inbox"
           disabled={osEnabled === null || !mayEdit()}
         />
       </div>
@@ -1942,20 +1083,21 @@ function NotificationPrefsEditor({
         </p>
       )}
       <p className="field-hint">
-        {unreadCount} unread — approvals, failures, and findings live in the{' '}
+        Everything stays in the{' '}
         <button className="btn btn-ghost" onClick={onOpenInbox}>
-          Inbox <span aria-hidden="true">→</span>
+          Inbox{unreadCount > 0 && ` (${String(unreadCount)} new)`}{' '}
+          <span aria-hidden="true">→</span>
         </button>
       </p>
       {(
         [
-          ['onApproval', 'Approval needed'],
-          ['onFailure', 'Failures (workflows, blocked schedules, watcher errors)'],
-          ['onActionableFindings', 'Actionable P0/P1 findings'],
-          ['onFeedbackNeedsAction', 'Feedback needs action'],
+          ['onApproval', 'A run waits for your answer'],
+          ['onFailure', 'Something failed or could not start'],
+          ['onActionableFindings', 'A check found a serious problem'],
+          ['onFeedbackNeedsAction', 'Someone answered on GitHub, and it needs you'],
         ] as const
       ).map(([key, label]) => (
-        <label key={key} className="field-hint" style={{ display: 'flex', gap: 6 }}>
+        <label key={key} className="check-row">
           <input
             type="checkbox"
             checked={form[key]}
@@ -1973,7 +1115,7 @@ function NotificationPrefsEditor({
             void getBackend()
               .setNotificationPrefs(form)
               .then(() => {
-                onMessage('Saved notification preferences.');
+                onMessage('Saved.');
                 onSaved();
               })
               .catch((err: unknown) => {
@@ -1981,7 +1123,7 @@ function NotificationPrefsEditor({
               });
           }}
         >
-          Save preferences
+          Save
         </button>
       )}
     </section>

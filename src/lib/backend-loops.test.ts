@@ -846,7 +846,7 @@ describe('single loops in mock runs (parity with the engine)', () => {
       fix: ['f1'],
     });
     expect(result.status).toBe('failed');
-    expect(result.error).toBe("Node 'work' failed and its failure route already ran.");
+    expect(result.error).toBe("'work' failed, and the way for that already ran.");
     expect(result.ran).toEqual([
       'start',
       'head',

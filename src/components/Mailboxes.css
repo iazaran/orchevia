@@ -1,0 +1,93 @@
+/* Connected mailboxes and reply drafts (v1.2.0). */
+.mail-ways {
+  margin-bottom: 14px;
+}
+.mail-ways > .field-label {
+  display: block;
+  margin-bottom: 6px;
+}
+.mail-ways > .choice-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+.choice-grid + .mail-ways,
+.choice-grid + .field > .mail-ways {
+  margin-top: 16px;
+}
+
+.settings-card .mail-ways {
+  margin-bottom: 0;
+}
+
+.mail-ways-title {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+/* An address needs the whole width before the button stands beside it. */
+.step-row.mailbox-row > .input {
+  flex-basis: 240px;
+}
+
+.mailbox-actions {
+  flex-wrap: wrap;
+}
+
+.mailbox-rights {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-inline-start: 18px;
+}
+
+.mailbox-sign-in {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.mailbox-sign-in p,
+.mailbox-sign-in .notice {
+  margin: 0;
+}
+
+.mailbox-advanced summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.mailbox-advanced[open] summary {
+  margin-bottom: 8px;
+}
+
+.mailbox-advanced > .field {
+  margin-top: 10px;
+}
+
+.mailbox-advanced > .notice {
+  margin-top: 10px;
+}
+
+.reply-draft {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.reply-draft-all {
+  margin-bottom: 14px;
+}
+
+.reply-draft p {
+  margin: 0;
+}
+
+.reply-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}

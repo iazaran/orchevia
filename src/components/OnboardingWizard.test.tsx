@@ -373,20 +373,16 @@ it('asks once in setup whether agents work without asking', async () => {
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
-  expect(screen.getByText(/Not chosen yet/)).toBeInTheDocument();
-  await user.click(
-    screen.getByRole('radio', { name: /Let agents work without asking \(full access\)/ }),
-  );
+  expect(screen.getByText(/You have not chosen yet/)).toBeInTheDocument();
+  await user.click(screen.getByRole('radio', { name: /Allow everything, always/ }));
   await waitFor(async () =>
     expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess'),
   );
   expect(useAppStore.getState().agentPermissionDefault).toBe('fullAccess');
   expect(
-    screen.getByRole('list', { name: 'Profiles with their own level' }),
+    screen.getByRole('list', { name: 'AIs with their own permission' }),
   ).toHaveTextContent('Implementer');
-  await user.click(
-    screen.getByRole('button', { name: 'Make it follow the app default' }),
-  );
+  await user.click(screen.getByRole('button', { name: 'Let it follow too' }));
   await waitFor(async () =>
     expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('appDefault'),
   );
@@ -404,15 +400,13 @@ it('shows what agents bring along only on request', async () => {
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
-  expect(
-    screen.queryByRole('button', { name: 'Find what my agents can use' }),
-  ).toBeNull();
+  expect(screen.queryByRole('button', { name: 'See what they can use' })).toBeNull();
   await user.click(screen.getByRole('button', { name: /what your AI brings along/ }));
   expect(detect).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
+  await user.click(screen.getByRole('button', { name: 'See what they can use' }));
   expect(detect).toHaveBeenCalledWith('claude');
   expect(
-    await screen.findByRole('list', { name: 'Claude Code connectors' }),
+    await screen.findByRole('list', { name: 'Apps of Claude Code' }),
   ).toBeInTheDocument();
 });
 
@@ -421,7 +415,7 @@ it('turns desktop alerts on and shows the workspace folder', async () => {
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
-  expect(screen.getByLabelText(/Workspace folder/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Folder for the files of workflows/)).toBeInTheDocument();
   const alerts = screen.getByRole('switch', {
     name: 'Also send system desktop notifications',
   });
@@ -444,7 +438,7 @@ it('connects an app the person uses with its ready-made setup', async () => {
   expect(screen.queryByRole('heading', { name: 'GitHub' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Connect Notion' }));
   expect(screen.getByLabelText('Name')).toHaveValue('Notion');
-  await user.click(screen.getByRole('button', { name: 'Save server' }));
+  await user.click(screen.getByRole('button', { name: 'Save app' }));
   await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
   expect(await screen.findByText('Connected')).toBeInTheDocument();
 });
@@ -485,10 +479,10 @@ it('adds any MCP server without leaving setup, and shows GitHub to developers', 
   await user.click(screen.getByRole('button', { name: '+ Connect an app' }));
   await user.click(screen.getByRole('button', { name: `Set up ${preset.name}` }));
   expect(screen.getByLabelText('Name')).toHaveValue(preset.name);
-  await user.click(screen.getByRole('button', { name: 'Save server' }));
+  await user.click(screen.getByRole('button', { name: 'Save app' }));
   await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
-  expect(await screen.findByRole('button', { name: 'Check server' })).toBeEnabled();
-  expect(screen.getByText(/Saved '.*'\. Choose Check server/)).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Check this app' })).toBeEnabled();
+  expect(screen.getByText(/Saved '.*'\. Choose Check this app/)).toBeInTheDocument();
 });
 
 it('creates and opens the First Workflow from the last step', async () => {
@@ -1092,4 +1086,24 @@ it('reuses a pinned Ollama Writer with its configured model when the preset is s
   expect(
     workflow?.definition.nodes.find((n) => n.type === 'agent')?.config.agentProfileId,
   ).toBe(saved.id);
+});
+
+it('connects an AI that runs on this computer without installing a program', async () => {
+  const backend = setup();
+  vi.spyOn(backend, 'findLocalAi').mockResolvedValue([
+    { service: 'ollama', name: 'Ollama', models: [{ id: 'tiny', name: 'Tiny' }] },
+  ]);
+  const user = userEvent.setup();
+  render(<OnboardingWizard onClose={() => {}} />);
+  await user.click(await screen.findByRole('button', { name: 'Step 3: Your AI' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Use Ollama on this computer, free' }),
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Connect an AI' });
+  expect(within(dialog).getByLabelText('Model')).toHaveValue('tiny');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Ollama — General purpose')).toBeVisible();
+  const made = (await backend.listAgentProfiles()).find((p) => p.adapter === 'direct');
+  expect(made?.model).toBe('tiny');
+  expect(made?.connection).toEqual({ service: 'ollama', files: 'write', web: false });
 });

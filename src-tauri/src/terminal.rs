@@ -1,11 +1,13 @@
-//! `orchevia run`, `list` and `status` (see `orchevia_core::terminal`), and the
+//! `orchevia run`, `list`, `status` and `mcp` (see `orchevia_core::terminal`), and the
 //! part of the open app that does what they ask.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use orchevia_core::db::SqliteDb;
 use orchevia_core::ownership::close_stopped_runs;
 use orchevia_core::run_requests::{RunRequest, RunTarget};
+use orchevia_core::terminal::for_ais::{self, Desk};
 use orchevia_core::terminal::{self, args::Invocation, Terminal};
 use tauri::Manager;
 
@@ -48,8 +50,11 @@ pub fn execute(invocation: Invocation) -> i32 {
     let code = runtime.block_on(async {
         let (asked, stop) = tokio::sync::mpsc::unbounded_channel();
         // Only a run has something to end well; the others just stop.
-        if matches!(invocation, Invocation::Run(_)) {
+        if matches!(invocation, Invocation::Run(_) | Invocation::Mcp) {
             listen_for_stop(&asked);
+        }
+        if invocation == Invocation::Mcp {
+            return answer_other_ais(folder.join("orchevia.db"), stop).await;
         }
         Terminal {
             db_path: folder.join("orchevia.db"),
@@ -69,16 +74,41 @@ pub fn execute(invocation: Invocation) -> i32 {
     code
 }
 
+/// Until the app that started this command closes it.
+async fn answer_other_ais(
+    db_path: std::path::PathBuf,
+    stop: tokio::sync::mpsc::UnboundedReceiver<()>,
+) -> i32 {
+    let desk = Desk::new(
+        db_path,
+        orchevia_core::updates::current_version(),
+        crate::connection::may_run_offline,
+        prepare,
+    );
+    // Later the reader below holds the input, and Windows would not answer.
+    orchevia_core::tools::in_terminal();
+    let (lines, out, writer) = for_ais::connect(std::io::stdin(), std::io::stdout());
+    for_ais::serve(Arc::new(desk), lines, out, stop).await;
+    // What was said last still goes out.
+    let _ = tokio::task::spawn_blocking(move || writer.join()).await;
+    terminal::SUCCEEDED
+}
+
 /// End a command that did nothing, and say why.
 pub fn refuse(json: bool, code: i32, message: &str) -> i32 {
     let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
     terminal::report_problem(&mut out, &mut err, json, code, message)
 }
 
-fn prepare(db: &SqliteDb) {
+fn prepare(db: &Arc<SqliteDb>) {
+    // The open app does both at its start.
+    crate::keys::start();
+    crate::outlook::start();
+    crate::alerts::Alerts::deliver_only(Arc::clone(db));
     orchevia_core::tools::refresh_search_environment();
     orchevia_core::tools::prefer_installed_agents();
     commands::keep_awake_as_chosen(db);
+    orchevia_core::language::configure(orchevia_core::language::Language::of(db));
 }
 
 /// Ctrl+C, a closed terminal and a request to end all cancel the run.
@@ -198,6 +228,11 @@ pub async fn serve(app: tauri::AppHandle) {
         if swept.elapsed() >= SWEEP {
             swept = Instant::now();
             close_stopped_runs(&state.db);
+            // A workflow can do more by now than what the person allowed other
+            // AIs, also when another app or a setting changed.
+            if let Err(e) = orchevia_core::other_ais::settle(&state.db) {
+                eprintln!("[other AIs] {e}");
+            }
         }
         let Ok(changes) = state.db.outside_changes() else {
             continue;
@@ -224,11 +259,16 @@ async fn start(state: &AppState, request: RunRequest) -> Result<String, String> 
     if let RunTarget::Saved { id, .. } = &request.target {
         state.connector.before_start(&state.db, id).await?;
     }
-    commands::start_saved(
-        state,
-        request.target.workflow(&state.db)?,
-        request.inputs,
-        orchevia_core::run_controls::RunOptions::default(),
-    )
-    .map(|started| started.run_id)
+    let workflow = request.target.workflow(&state.db)?;
+    let started = match request.started_by {
+        Some(by) => commands::start_for_ai(state, workflow, &request.inputs, &by),
+        None => commands::start_saved(
+            state,
+            workflow,
+            request.inputs,
+            orchevia_core::run_controls::RunOptions::default(),
+            None,
+        ),
+    };
+    started.map(|started| started.run_id)
 }

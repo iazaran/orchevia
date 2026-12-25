@@ -1,0 +1,113 @@
+{
+  "name": "Clean up a list",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "00001eef-0000-4000-8000-000000000001",
+      "name": "Start by hand",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://people.example/all",
+        "options": {}
+      },
+      "id": "00003dde-0000-4000-8000-000000000002",
+      "name": "Get people",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item) => ({ json: { name: item.json.name.trim() } }));"
+      },
+      "id": "00005ccd-0000-4000-8000-000000000003",
+      "name": "Tidy",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "return items;"
+      },
+      "id": "00007bbc-0000-4000-8000-000000000004",
+      "name": "Older code",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "/data/people.json",
+        "options": {}
+      },
+      "id": "00009aab-0000-4000-8000-000000000005",
+      "name": "Save",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [1100, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start by hand": {
+      "main": [
+        [
+          {
+            "node": "Get people",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get people": {
+      "main": [
+        [
+          {
+            "node": "Tidy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tidy": {
+      "main": [
+        [
+          {
+            "node": "Older code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Older code": {
+      "main": [
+        [
+          {
+            "node": "Save",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "00000000-0000-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "tags": []
+}

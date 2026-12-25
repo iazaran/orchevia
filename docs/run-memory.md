@@ -10,8 +10,8 @@ every other record Orchevia keeps. They hold no vectors and no hidden profile.
 
 - **When a run starts.** The start form has a **Memory** field. Pick a memory,
   type a new name to start one, or leave it blank to run without memory.
-- **From the workflow.** Select the canvas background and set **Memory** in the
-  workflow settings. Every run continues it unless the start form picks another
+- **From the workflow.** Press the start in **Steps**, or the background of the **Map**, and set
+  **Memory** in the workflow settings. Every run continues it unless the start form picks another
   one or none. Schedules and watchers use this default.
 - **One memory per ticket or epic.** The workflow's memory may use
   `{{input.<name>}}` and `{{workflow.name}}`: `Epic {{input.epic}}` gives each
@@ -46,7 +46,7 @@ The whole section never exceeds the memory's **budget**: 2,000–32,000
 characters (about 500–8,000 tokens), 8,000 by default. To leave the memory out
 of one step, such as a quick check, clear **Include the run's memory** on that
 step (`includeMemory: false` in the workflow JSON). Dry runs never read or add
-to memory.
+to memory. A rehearsal reads it and adds nothing.
 
 ## What a run adds
 

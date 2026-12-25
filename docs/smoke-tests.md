@@ -18,7 +18,9 @@ moves from manual to automated, or when an installer is added.
 | MCP and process cleanup              | CI (core); Manual   | CI (core); Manual     | CI (core, macOS inputs); Manual | Manual              |
 | Feedback during a run                | Manual              | Manual                | Manual                          | Manual              |
 | MCP server check                     | Manual              | Manual                | Manual                          | Manual              |
-| In-place updates                     | Manual (apt)        | Manual (updater)      | Manual (updater)                | Manual (updater)    |
+| Clean systems, removing, going back  | Release, Linux run  | Release (start only)  | Manual                          | Manual              |
+| Data of older versions               | CI (core); Release  | CI (core)             | CI (core)                       | CI (core)           |
+| Updates                              | Release (apt)       | Manual (updater)      | Manual (updater)                | Manual (updater)    |
 | Agent CLIs accept Orchevia's flags   | Weekly              | Weekly                | Weekly (Linux CLIs)             | Weekly (Linux CLIs) |
 | MCP setups and templates (v0.3.1)    | Manual              | Manual                | Manual                          | Manual              |
 | n8n import and export (v0.3.1)       | Manual              | Manual                | Manual                          | Manual              |
@@ -35,7 +37,10 @@ moves from manual to automated, or when an installer is added.
   before anything is published. **Verify the macOS app** checks the signature and
   launches the DMG's app; **Verify the Linux packages launch** starts the app from
   the unpacked `.deb` and the AppImage. Each must open its database in an empty home
-  folder and keep running.
+  folder and keep running. **Install the Linux packages on clean systems** installs,
+  starts, updates and removes them on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. The
+  _Linux run_ ([`linux.yml`](../.github/workflows/linux.yml)) does the same for pull
+  requests that change the packages.
 - **Windows**: [`windows.yml`](../.github/workflows/windows.yml) installs, starts, uses
   and removes the [Windows preview](./windows.md) on GitHub's computers. It is not in
   the matrix: its [manual checks](../implementation-plan/v110-windows.md) are still to do.
@@ -139,9 +144,9 @@ _Waiting_, then _Being checked_, then _Being addressed_ or _Already satisfied_, 
 correction reruns the tests before the push, and that the push happens once. Send
 feedback after the push started and check that it reads _Arrived after publishing_.
 Quit Orchevia during a feedback check, reopen it, and check that the run failed, the
-feedback reads _Not processed_, and **Recover failed run** carries it over.
+feedback reads _Not processed_, and **Go on from this step** carries it over.
 
-**MCP server check (v0.2.0).** In **Settings → Apps (MCP)**, **Check server** on a working server
+**MCP server check (v0.2.0).** In **Settings → Apps**, **Check this app** on a working server
 lists its tools; on a server whose command is wrong it fails at _Program found_ or
 _Starts and completes the MCP handshake_ with the server's error output. Check that
 no MCP process is left afterwards (`ps -ef | grep <server>`).
@@ -159,7 +164,7 @@ a fresh invocation with the review handoff. The automated canary covers Claude
 Code and Codex, and the new adapters have offline argument-contract tests.
 
 **Connection recipes (v0.3.0).** Follow the [provider setup](./integrations.md#connection-recipes)
-and choose **Check server** for each installed recipe. Confirm Slack shows the
+and choose **Check this app** for each installed recipe. Confirm Slack shows the
 bot credential's presence without displaying its value. Use an authorized read
 operation to verify the contents and permissions of each service you connect.
 
@@ -179,8 +184,8 @@ example through `npx`) and cancel it; then let a node time out; then quit the ap
 during a run. Each time, `ps ax | grep -E 'claude|codex|npx|node'` shows nothing
 left from that run.
 
-**MCP setups and templates (v0.3.1).** In **Settings → Apps (MCP) → + New MCP server**, set up
-Fetch web pages (no account), save it and choose **Check server**: it starts and
+**MCP setups and templates (v0.3.1).** In **Settings → Apps → + Add an app**, set up
+Fetch web pages (no account), save it and choose **Check this app**: it starts and
 lists `fetch`. In **Templates → Summarize a Web Page**, confirm that no app
 is preselected. Check Fetch, choose it for **Fetch the page** and choose a
 planning profile. Create the workflow and run it with a public changelog URL.
@@ -192,7 +197,10 @@ run **Slack Channel Digest** on a channel the token can read.
 onto an empty canvas in a local n8n, and check that the nodes, the If branches and the
 error output of **Run tests** are connected. Export a small n8n workflow (Manual
 Trigger → Execute Command → If) and import it through **Import / Export**: it opens as
-Start → Command → Condition with the conversion notes, and a dry run succeeds.
+Start → Command → Condition with its report, and a run stops at the command. Choose **Use this
+command** in that step: the next run succeeds. With a local n8n, get an execution of that workflow
+from its API (`GET /api/v1/executions/<number>?includeData=true`), add it in the report and choose
+**Compare with n8n**: the condition is **Same**, and the command is **Not tested**.
 
 **Playbook detection (v0.3.1).** In **Playbooks**, choose a Node project with a lock
 file and **Detect commands**: test, lint and build use its package manager. Repeat in
@@ -203,14 +211,14 @@ repository (its `PWD` matches the step's folder).
 
 **Settings, shortcuts and shared workflows (v0.6.1).** Open **Settings → General →
 Guide**: the repository page opens in your browser. Walk every Settings tab and check
-that each shows the Settings header with its tabs under it, that Apps (MCP), the AI CLI
+that each shows the Settings header with its tabs under it, that Apps, the AI CLI
 cards and Tools & folders show logos, and that a Popular apps tile opens a filled-in
 server form. Press Ctrl/⌘ + 2, Ctrl/⌘ + , and ? outside a text field. Paste a workflow
 naming a helper you do not have (for example `"profileName": "Claude Code — Analyst"`)
 into **Edit as JSON** and save: it offers to create the helper, and the workflow saves
 either way.
 
-**Navigation and run forms (v0.8.0).** Open **Run** and **Dry run** for a
+**Navigation and run forms (v0.8.0).** Open **Run options…** and **Rehearse** for a
 workflow with no inputs. Check its name in the heading. Switch modes and
 repeat with a long name and enough inputs to scroll. The title and buttons
 stay in view. Delete a saved template partway down the library and again
@@ -219,7 +227,7 @@ Check that titles enter together with the page and that reduced motion
 disables both effects.
 
 **AI profiles and generation (v0.8.0).** Try two Codex installations with
-different models. Refresh detection, check the chosen version, then pin the
+different models. Choose **Look again**, check the chosen version, then pin the
 older path. Recheck after changing accounts. Compare Claude and Codex effort
 lists and command previews. Verify that choosing CLI default omits the flag.
 Reopen a saved profile with an unavailable level and confirm it stays visible.
@@ -236,7 +244,7 @@ and content. On a scrolled **AI agents** page, edit a profile. The dimmed
 backdrop should cover the sidebar and header too. Scroll to both ends, then
 keep scrolling over the fields and backdrop. Only the fields should move.
 Tab to the final field and back to **Close**. Clear the name and save. Check
-that the error, **Save profile** and **Cancel** stay in view. Press Escape
+that the error, **Save AI** and **Cancel** stay in view. Press Escape
 and check that focus and scroll position return to the original profile.
 
 Open **Generate**, expand **More options**, show the inputs and scroll.
@@ -268,7 +276,12 @@ The name appears as a suggestion for that CLI.
   both macOS bundles.
 - A release built without the signing secret has no `latest.json`: **Install and
   restart** is not offered, and the download steps show instead.
-- `.deb`: `sudo apt update && sudo apt upgrade` from the signed apt repository.
+- Windows (from 1.2.0 to a later release, both with the update signing secret): the same as
+  for the AppImage. The release has `latest-windows.json`. Orchevia closes, a small window of
+  the installer shows its progress, and the new version opens by itself, also with background
+  mode on. Then check **Installed apps**: Orchevia is there once.
+- `.deb`: `sudo apt update && sudo apt upgrade` from the signed apt repository. The release
+  tests this with a repository of its own.
   First check that the release's Pages run passed and that
   `https://iazaran.github.io/orchevia/apt/dists/stable/main/binary-amd64/Packages`
   lists the new version: a failed Pages run leaves apt on the previous one.
@@ -284,9 +297,12 @@ cargo test -p orchevia-core --lib -- process::tests:: mcp::tests:: \
   tools::tests::noisy_login_shell tools::tests::hung_login_shell \
   engine::integration_tests::cancel engine::integration_tests::timeout_
 
-# Linux launch check (needs Xvfb; uses an empty home folder and its own display)
+# Linux launch check (needs Xvfb and xwininfo; uses an empty home folder and its own display)
 pnpm tauri build --bundles deb,appimage
 bash scripts/verify-linux-app.sh target/release/bundle
+
+# Install, remove, update and go back on clean systems (needs Docker or Podman)
+bash scripts/verify-linux-install.sh target/release/bundle latest
 
 # macOS signature and launch check
 bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --launch

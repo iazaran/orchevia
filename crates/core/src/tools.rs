@@ -345,8 +345,11 @@ fn version_key(line: &str) -> Option<([u64; 3], bool)> {
 }
 
 /// Where the desktop apps of OpenAI keep their own Codex. Only on the system
-/// that has these folders: elsewhere anybody could make them.
-const BUNDLED_CODEX: &[&str] = if cfg!(target_os = "macos") {
+/// that has these folders: elsewhere anybody could make them. A test must not
+/// find the program, and the account, of whoever runs it.
+const BUNDLED_CODEX: &[&str] = if cfg!(test) {
+    &[]
+} else if cfg!(target_os = "macos") {
     &[
         "/Applications/ChatGPT.app/Contents/Resources",
         "/Applications/Codex.app/Contents/Resources",
@@ -382,7 +385,7 @@ fn supports_invocation(path: &Path, adapter: crate::agents::AdapterKind) -> bool
         AdapterKind::Claude | AdapterKind::Antigravity => "--print",
         AdapterKind::Gemini => "--prompt",
         AdapterKind::OpenCode => "run",
-        AdapterKind::Custom => return false,
+        AdapterKind::Custom | AdapterKind::Direct => return false,
     };
     let spec = CommandSpec {
         executable: path.to_string_lossy().into_owned(),
@@ -1019,6 +1022,15 @@ fn resolved_search_environment() -> Arc<SearchEnvironment> {
     search_environment()
 }
 
+/// Whether a person typed the command in a terminal. Windows answers this
+/// only when nobody reads from the input at that moment, so a program that
+/// listens there asks once before it begins.
+pub fn in_terminal() -> bool {
+    use std::io::IsTerminal;
+    static SAID: OnceLock<bool> = OnceLock::new();
+    *SAID.get_or_init(|| std::io::stdin().is_terminal())
+}
+
 /// Resolve the login shell `PATH` again and drop cached lookups. Blocking
 /// (up to [`SHELL_RESOLVE_TIMEOUT`]); call it off the UI thread. Concurrent
 /// or just-completed resolutions are reused instead of starting another shell.
@@ -1035,8 +1047,7 @@ pub fn refresh_search_environment() -> Arc<SearchEnvironment> {
         }
     }
     install_search_environment(|| {
-        use std::io::IsTerminal;
-        if std::io::stdin().is_terminal() {
+        if in_terminal() {
             let mut env = process_fallback();
             env.source = SearchPathSource::Terminal;
             return env;
@@ -1140,6 +1151,10 @@ pub fn find_executable(exe: &str) -> Option<PathBuf> {
     if exe.is_empty() {
         return None;
     }
+    // Orchevia does this work itself, so it is always there.
+    if exe == crate::direct::PROGRAM {
+        return Some(PathBuf::from(exe));
+    }
     if exe.contains('/') || exe.contains('\\') {
         #[cfg(windows)]
         let path = windows::given_program(exe)?;
@@ -1183,9 +1198,9 @@ pub fn require_executable(exe: &str) -> Result<String, String> {
         }
         format!(
             "'{exe}' was not found on PATH (your login shell PATH and common install \
-             locations were checked). Install it, or set the full path to the executable \
-             in the Agent Profile or node, then choose Refresh in Settings → AI agents (Re-detect \
-             in Settings → Tools & folders for other tools)."
+             locations were checked). Install it, or enter its full path in the AI or the \
+             step. Then choose Look again in Settings → AI agents, or for other tools in \
+             Settings → Tools & folders."
         )
     })
 }

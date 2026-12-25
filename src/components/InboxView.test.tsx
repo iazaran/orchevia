@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { InboxView } from './InboxView';
 import { RunsView } from './RunsView';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setWordsForTests } from '../lib/language';
 import { createEmptyWorkflow, type StoredRun } from '../lib/workflow';
 import { useAppStore } from '../store';
 const notification = {
@@ -65,7 +66,7 @@ it('shows unread items, retains history and hides successfully read items', asyn
   expect(screen.queryByText('Read already')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Mark read' }));
   await waitFor(() => expect(screen.queryByText('Run failed')).toBeNull());
-  await user.click(screen.getByRole('button', { name: 'Show read history' }));
+  await user.click(screen.getByRole('button', { name: 'Show what you read' }));
   expect(screen.getByText('Run failed')).toBeInTheDocument();
 });
 it('opens the exact run in Runs before marking read and displays navigation errors', async () => {
@@ -226,4 +227,44 @@ it('marks read when Runs mounts and refreshes the directly opened run', async ()
   await waitFor(() => expect(mark).toHaveBeenCalledWith(notification.id));
   expect(useAppStore.getState().view).toBe('runs');
   expect(useAppStore.getState().activeRunId).toBe(run.id);
+});
+
+it('shows entries in the language of the person, and their own messages as written', () => {
+  setWordsForTests('de', { Saved: 'Gespeichert', 'Run failed': 'Lauf fehlgeschlagen' });
+  try {
+    useAppStore.setState({
+      notifications: [
+        { ...notification, body: 'Saved' },
+        { ...notification, id: 2, kind: 'message', title: 'Run failed', body: 'Saved' },
+      ],
+    });
+    render(<InboxView />);
+    expect(screen.getByText('Lauf fehlgeschlagen')).toBeInTheDocument();
+    expect(screen.getByText('Gespeichert')).toBeInTheDocument();
+    expect(screen.getByText('Run failed')).toBeInTheDocument();
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+  } finally {
+    setWordsForTests('en', null);
+  }
+});
+
+it('counts what waits for the person, also when nothing else is new', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Ask first'));
+  const { runId } = await backend.runWorkflow(stored.id);
+  const run = await backend.getRun(runId);
+  if (run === null) throw new Error('fixture');
+  const paused = { ...run, status: 'paused' as const };
+  useAppStore.setState({
+    notifications: [],
+    view: 'inbox',
+    runs: [paused],
+    activeRuns: [],
+  });
+  const { unmount } = render(<InboxView />);
+  expect(screen.getByText(/^1 waits for you\./)).toBeVisible();
+  unmount();
+  useAppStore.setState({ runs: [run] });
+  render(<InboxView />);
+  expect(screen.getByText(/^Nothing new\./)).toBeVisible();
 });

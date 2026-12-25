@@ -34,15 +34,15 @@ describe('agent abilities', () => {
     render(<AgentAbilitiesPanel />);
     expect(detect).not.toHaveBeenCalled();
     expect(screen.getAllByText('Not checked yet')).toHaveLength(2);
-    await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
+    await user.click(screen.getByRole('button', { name: 'See what they can use' }));
     expect(detect.mock.calls.map(([adapter]) => adapter)).toEqual(['claude', 'codex']);
     expect(setup).not.toHaveBeenCalled();
-    const claude = await screen.findByRole('list', { name: 'Claude Code connectors' });
+    const claude = await screen.findByRole('list', { name: 'Apps of Claude Code' });
     expect(within(claude).getByText('Atlassian Rovo')).toBeInTheDocument();
     // Allowed in the user's own Claude settings (the demo data allows Atlassian).
-    expect(within(claude).getByText('Allowed in settings')).toBeInTheDocument();
-    expect(screen.getByText(/3 would be refused in a step/)).toBeInTheDocument();
-    const codex = screen.getByRole('list', { name: 'Codex MCP servers' });
+    expect(within(claude).getByText('Allowed in Claude Code')).toBeInTheDocument();
+    expect(screen.getByText(/3 are not allowed yet/)).toBeInTheDocument();
+    const codex = screen.getByRole('list', { name: 'Apps of Codex' });
     expect(within(codex).getByText('aws-mcp')).toBeInTheDocument();
     expect(screen.getByText(/Plugins on: chrome, gmail/)).toBeInTheDocument();
   });
@@ -53,10 +53,10 @@ describe('agent abilities', () => {
     reset();
     const user = userEvent.setup();
     render(<AgentAbilitiesPanel />);
-    await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
+    await user.click(screen.getByRole('button', { name: 'See what they can use' }));
     await user.click(
       await screen.findByRole('switch', {
-        name: 'Let workflow steps use claude.ai Gmail',
+        name: 'Let steps use claude.ai Gmail',
       }),
     );
     await waitFor(() => {
@@ -66,7 +66,7 @@ describe('agent abilities', () => {
       );
     });
     await user.click(
-      screen.getByRole('switch', { name: 'Let workflow steps search and read the web' }),
+      screen.getByRole('switch', { name: 'Let steps search and read the web' }),
     );
     await waitFor(() => {
       expect(useAppStore.getState().agentAbilities.allowedTools).toEqual([
@@ -98,11 +98,11 @@ describe('agent abilities', () => {
       </>,
     );
     const browser = screen.getByRole('switch', {
-      name: 'Let workflow steps use my browser',
+      name: 'Let steps use my browser',
     });
     await user.click(browser);
     const confirm = await screen.findByRole('alertdialog');
-    expect(confirm).toHaveTextContent('Let workflow steps use your browser?');
+    expect(confirm).toHaveTextContent('Let steps use your browser?');
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect(useAppStore.getState().agentAbilities.browser).toBe(false);
     await user.click(browser);
@@ -110,13 +110,15 @@ describe('agent abilities', () => {
     await waitFor(() => {
       expect(useAppStore.getState().agentAbilities.browser).toBe(true);
     });
-    expect(screen.getByText(/Steps run Claude Code with/)).toHaveTextContent('--chrome');
-    await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
+    expect(screen.getByText(/Claude opens pages and acts there/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'See what they can use' }));
     expect(
-      await screen.findByText('Full access: steps can use all of them without asking.'),
+      await screen.findByText(
+        'Steps can use all of them, because everything is allowed.',
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('switch', { name: 'Let workflow steps use claude.ai Gmail' }),
+      screen.queryByRole('switch', { name: 'Let steps use claude.ai Gmail' }),
     ).toBeNull();
   });
 
@@ -149,9 +151,9 @@ describe('agent abilities', () => {
     });
     const user = userEvent.setup();
     render(<AgentAbilitiesPanel />);
-    await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
+    await user.click(screen.getByRole('button', { name: 'See what they can use' }));
     const warning = await screen.findByText(
-      'Workflows ask for MCP servers Claude Code does not list.',
+      'Some workflows need an app that Claude Code does not have.',
     );
     expect(warning.parentElement).toHaveTextContent(
       'mcp__claude_ai_Atlassian_Rovo_2 in Ticket to PR — probably mcp__claude_ai_Atlassian_Rovo now.',
@@ -167,7 +169,7 @@ describe('agent abilities', () => {
     useAppStore.setState({ tools: [installed('claude')] });
     const user = userEvent.setup();
     render(<AgentAbilitiesPanel />);
-    await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
+    await user.click(screen.getByRole('button', { name: 'See what they can use' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('spawn claude ENOENT');
     expect(screen.getByText('Could not check')).toBeInTheDocument();
   });
@@ -211,7 +213,7 @@ describe('agent abilities', () => {
     const user = userEvent.setup();
     render(<AgentAbilitiesPanel />);
     // Nothing detected yet: the stored grants are still listed.
-    const stored = screen.getByRole('list', { name: 'Other allowed abilities' });
+    const stored = screen.getByRole('list', { name: 'Also allowed' });
     expect(within(stored).getByText('mcp__claude_ai_Slack')).toBeInTheDocument();
     // Half of the web pair is not the web switch: it is listed too.
     expect(within(stored).getByText('WebSearch')).toBeInTheDocument();
@@ -225,12 +227,12 @@ describe('agent abilities', () => {
       });
     });
     // A listing that failed says nothing about what is gone.
-    await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
+    await user.click(screen.getByRole('button', { name: 'See what they can use' }));
     expect(
       (await screen.findAllByText(/did not finish within 60 s/)).length,
     ).toBeGreaterThan(0);
     expect(
-      screen.queryByText('Workflows ask for MCP servers Claude Code does not list.'),
+      screen.queryByText('Some workflows need an app that Claude Code does not have.'),
     ).toBeNull();
   });
 
@@ -290,9 +292,7 @@ describe('agent abilities', () => {
         <ConfirmHost />
       </>,
     );
-    await user.click(
-      screen.getByRole('switch', { name: 'Let workflow steps use my browser' }),
-    );
+    await user.click(screen.getByRole('switch', { name: 'Let steps use my browser' }));
     const confirm = await screen.findByRole('alertdialog');
     expect(confirm).toHaveTextContent(
       'These enabled automations will use it too, unattended: Nightly review.',
@@ -312,10 +312,10 @@ describe('agent abilities', () => {
     });
     const user = userEvent.setup();
     render(<AgentAbilitiesPanel />);
-    await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
-    await screen.findByRole('list', { name: 'Claude Code connectors' });
+    await user.click(screen.getByRole('button', { name: 'See what they can use' }));
+    await screen.findByRole('list', { name: 'Apps of Claude Code' });
     // Full access shows no switches, so the stored rules are listed to remove.
-    const stored = screen.getByRole('list', { name: 'Other allowed abilities' });
+    const stored = screen.getByRole('list', { name: 'Also allowed' });
     expect(within(stored).getByText('mcp__claude_ai_Gmail')).toBeInTheDocument();
     expect(within(stored).getByText('WebFetch')).toBeInTheDocument();
   });

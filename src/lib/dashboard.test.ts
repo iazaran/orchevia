@@ -96,8 +96,6 @@ describe('weekStats', () => {
     expect(stats.finished).toBe(3);
     expect(stats.succeeded).toBe(2);
     expect(stats.successRate).toBe(67);
-    // Finished runs only: 10 + 5 + 1 + 1 minutes; the running one has no end.
-    expect(stats.runTimeMs).toBe(17 * 60_000);
   });
 
   it('counts the same 7 calendar days as the chart’s last seven bars', () => {
@@ -108,15 +106,15 @@ describe('weekStats', () => {
     const sevenDaysBackNight = new Date(2026, 10, 20, 23, 30, 0).toISOString();
     const stats = weekStats(
       [
-        { status: 'succeeded', startedAt: sixDaysBackMorning },
-        { status: 'succeeded', startedAt: sevenDaysBackNight },
+        { workflowId: 'w', status: 'succeeded', startedAt: sixDaysBackMorning },
+        { workflowId: 'w', status: 'succeeded', startedAt: sevenDaysBackNight },
       ],
       evening,
     );
     expect(stats.runs).toBe(1);
     expect(stats.previousRuns).toBe(1);
     const chart = activityByDay(
-      [{ status: 'succeeded', startedAt: sixDaysBackMorning }],
+      [{ workflowId: 'w', status: 'succeeded', startedAt: sixDaysBackMorning }],
       evening,
     ).slice(-7);
     expect(chart.reduce((sum, day) => sum + day.succeeded, 0)).toBe(stats.runs);

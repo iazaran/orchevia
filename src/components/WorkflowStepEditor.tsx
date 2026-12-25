@@ -2,33 +2,9 @@
 // a list (v1.1.0).
 import { useId } from 'react';
 import { MAX_NESTED_ITEMS, nestedSaveProblem } from '../lib/nested';
-import {
-  NODE_KIND_META,
-  type NodeConfig,
-  type Workflow,
-  type WorkflowInput,
-  type WorkflowNode,
-} from '../lib/workflow';
+import { valuesBefore } from '../lib/step-values';
+import type { NodeConfig, Workflow, WorkflowInput, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
-
-/** What the values of a step can use, with a name people know. */
-function variables(
-  workflow: Workflow,
-  nodeId: string,
-): { value: string; label: string }[] {
-  return [
-    ...(workflow.inputs ?? []).map((input) => ({
-      value: `{{input.${input.name}}}`,
-      label: `Input: ${input.label?.trim() || input.name}`,
-    })),
-    ...workflow.nodes
-      .filter((n) => n.id !== nodeId && !['start', 'end', 'condition'].includes(n.type))
-      .map((n) => ({
-        value: `{{node.${n.id}.output}}`,
-        label: `Result: ${n.label?.trim() || NODE_KIND_META[n.type].label}`,
-      })),
-  ];
-}
 
 export function WorkflowStepEditor({
   workflow,
@@ -52,7 +28,7 @@ export function WorkflowStepEditor({
   const valueOf = (name: string): string =>
     Object.hasOwn(values, name) ? (values[name] ?? '') : '';
   const each = config.forEach !== undefined;
-  const offered = variables(workflow, node.id);
+  const offered = valuesBefore(workflow, node.id);
 
   const choose = (next: string): void => {
     // Every value stays. One that the chosen workflow has no input for, such as

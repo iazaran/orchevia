@@ -143,7 +143,7 @@ describe('profiles as runs use them (mirror of AgentProfile::for_run)', () => {
 
   it('validates browser choices like Rust', () => {
     expect(validateProfile({ ...claude, adapter: 'codex', browser: true })).toContain(
-      'Browser use applies only to Claude Code profiles.',
+      'Only Claude Code can use your browser.',
     );
     expect(
       validateProfile({ ...claude, browser: true, extraArgs: ['--no-chrome'] }).some(

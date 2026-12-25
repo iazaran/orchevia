@@ -667,6 +667,10 @@ mod tests {
             "export_memory",
             "scan_work_signals",
             "generate_workflow",
+            "do_once",
+            "other_ais",
+            "switch_other_ai",
+            "save_other_ai_limit",
             "unknown",
         ] {
             assert!(!Level::Operate.allows(cmd), "{cmd}");

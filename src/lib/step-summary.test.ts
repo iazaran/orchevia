@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sharedDigest from '../test/agent-digest-claude.json';
+import sharedTestCounts from '../test/test-counts.json';
 import sharedTestCommands from '../test/test-commands.json';
 import {
   digestOf,
@@ -9,6 +10,7 @@ import {
   stepPurpose,
   summarizeStep,
 } from './step-summary';
+import { rowLabel } from './run-report';
 import type { StoredNodeResult, WorkflowNode } from './workflow';
 
 function row(overrides: Partial<StoredNodeResult> = {}): StoredNodeResult {
@@ -67,46 +69,9 @@ describe('digestOf', () => {
   });
 });
 
-describe('parseTestCounts', () => {
-  it('sums every cargo summary line', () => {
-    const text =
-      'test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured\n' +
-      'test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured';
-    expect(parseTestCounts(text)).toEqual({ passed: 15, failed: 2, skipped: 1 });
-  });
-
-  it('reads vitest, jest and pytest summaries', () => {
-    expect(parseTestCounts(' Tests  1 failed | 11 passed | 2 skipped (14)')).toEqual({
-      passed: 11,
-      failed: 1,
-      skipped: 2,
-    });
-    expect(parseTestCounts('Tests:       3 passed, 3 total')).toEqual({
-      passed: 3,
-      failed: 0,
-      skipped: 0,
-    });
-    expect(parseTestCounts('===== 2 failed, 10 passed in 0.42s =====')).toEqual({
-      passed: 10,
-      failed: 2,
-      skipped: 0,
-    });
-  });
-
-  it('keeps a failure one runner reports after another runner passed', () => {
-    const text =
-      'test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured\n' +
-      ' Test Files  1 failed (1)\n' +
-      ' Tests  1 failed | 4 passed (5)\n' +
-      'Tests:       2 failed, 3 passed, 5 total\n' +
-      '===== 1 failed, 6 passed in 0.10s =====';
-    expect(parseTestCounts(text)).toEqual({ passed: 23, failed: 4, skipped: 0 });
-  });
-
-  it('strips colours and returns null without a summary', () => {
-    expect(parseTestCounts('\u001b[32m Tests  4 passed (4)\u001b[0m')?.passed).toBe(4);
-    expect(parseTestCounts('compiled fine')).toBeNull();
-  });
+it('reads the same test counts as the core (shared cases)', () => {
+  for (const { text, counts } of sharedTestCounts)
+    expect(parseTestCounts(text), text).toEqual(counts);
 });
 
 it('recognises the same test runs as the core (shared list)', () => {
@@ -119,7 +84,10 @@ it('recognises the same test runs as the core (shared list)', () => {
 describe('stepPurpose', () => {
   it('describes each kind of step from its configuration', () => {
     expect(stepPurpose(agent, { task: 'the login bug' })).toBe('Implement the login bug');
-    expect(stepPurpose(agent)).toBe('Implement {{input.task}}');
+    expect(stepPurpose(agent)).toBe('Implement …');
+    expect(stepPurpose(agent, { task: '["/home/ana/a.pdf","/home/ana/b.pdf"]' })).toBe(
+      'Implement a.pdf, b.pdf',
+    );
     expect(
       stepPurpose(
         node({ type: 'command', config: { executable: 'pnpm', args: ['test'] } }),
@@ -303,6 +271,30 @@ describe('summarizeStep', () => {
     expect(
       summarizeStep(after[5] as StoredNodeResult, agent, { results: after }).labels,
     ).toEqual(['Rerun after feedback (round 1)', 'Visit 2']);
+    // Nobody gave feedback: something that it read had changed.
+    const news = {
+      ...round,
+      structuredJson:
+        '{"feedbackRound":{"round":0,"affected":["impl"],"reason":"newVersion"}}',
+    };
+    const again = [...history, news, row({ id: 5 })];
+    expect(
+      summarizeStep(again[4] as StoredNodeResult, agent, { results: again }).labels,
+    ).toEqual(['Again, with the new version']);
+    // The step that reads the new version is where the round begins.
+    const roots = {
+      ...news,
+      structuredJson:
+        '{"feedbackRound":{"round":0,"roots":["impl"],"affected":["review"],"reason":"newVersion"}}',
+    };
+    const first = [...history, roots, row({ id: 5 })];
+    expect(
+      summarizeStep(first[4] as StoredNodeResult, agent, { results: first }).labels,
+    ).toEqual(['Again, with the new version']);
+    expect([rowLabel(round, undefined), rowLabel(news, undefined)]).toEqual([
+      'Feedback round',
+      'Check of the new version',
+    ]);
     expect(
       summarizeStep(
         row({
@@ -346,6 +338,43 @@ describe('summarizeStep', () => {
       '3 findings: P1 ×2, P2 ×1',
       'Stopped at its time limit',
     ]);
+  });
+
+  it('names the parts of a second opinion', () => {
+    const part = (secondOpinion: object, more = {}): ReturnType<typeof summarizeStep> =>
+      summarizeStep(
+        row({
+          status: 'checked',
+          structuredJson: JSON.stringify({ secondOpinion }),
+          ...more,
+        }),
+        agent,
+      );
+    expect(part({ part: 'answer' }).labels).toEqual(['First answer']);
+    const opinion = part({ part: 'opinion', by: 'codex', name: 'Codex', round: 0 });
+    expect(opinion.labels).toEqual(['Second opinion']);
+    expect(opinion.purpose).toBe('Codex checks the answer, without hearing the others');
+    expect(part({ part: 'opinion', by: 'codex', name: 'Codex', round: 1 }).purpose).toBe(
+      'Codex looks at its open points again',
+    );
+    expect(part({ part: 'reply', round: 1 }).purpose).toBe(
+      'The first AI corrects its answer or defends it',
+    );
+    const asked = row({
+      status: 'asking',
+      structuredJson: JSON.stringify({ secondOpinion: { part: 'asks' } }),
+    });
+    const decided = summarizeStep(
+      row({
+        id: 2,
+        status: 'answered',
+        structuredJson: JSON.stringify({ questionsResultId: 1, answers: [] }),
+      }),
+      agent,
+      { results: [asked] },
+    );
+    expect(decided.purpose).toBe('Your decision about the opinions');
+    expect(decided.facts[0]?.text).toBe('You decided what counts');
   });
 
   it('keeps paths outside the repository whole', () => {

@@ -476,13 +476,8 @@ function RunFileDialog({
         )}
       </div>
       <div className="modal-footer run-file-actions">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={saving || error !== null}
-          onClick={save}
-        >
-          {saving ? 'Saving…' : 'Save a copy'}
+        <button className="btn btn-ghost" onClick={onClose}>
+          Close
         </button>
         {mayEdit() && canOpenFile(file.path) && (
           <button
@@ -509,8 +504,13 @@ function RunFileDialog({
         {preview?.text !== undefined && (
           <CopyButton text={preview.text} label="Copy text" className="btn btn-ghost" />
         )}
-        <button className="btn btn-ghost" onClick={onClose}>
-          Close
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={saving || error !== null}
+          onClick={save}
+        >
+          {saving ? 'Saving…' : 'Save a copy'}
         </button>
       </div>
     </Modal>

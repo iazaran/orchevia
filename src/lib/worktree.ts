@@ -1,10 +1,13 @@
 import type { RunWorktree } from './run-controls';
 import type { RunStatus, Workflow } from './workflow';
 
-const PROJECT_STEPS = ['agent', 'command', 'git', 'github'];
+const PROJECT_STEPS = ['agent', 'command', 'file', 'git', 'github'];
 
 /** Mirrors `moved` in `crates/core/src/worktree.rs`, without a file system. */
-function moved(worktree: RunWorktree, dir: string | undefined): string | undefined {
+export function moved(
+  worktree: RunWorktree,
+  dir: string | undefined,
+): string | undefined {
   const { repo, path } = worktree;
   const value = dir?.trim() ?? '';
   if (repo === undefined || path === undefined || value === '') return dir;
@@ -47,8 +50,10 @@ export function previewWorktree(
   const filled = (dir?: string): string => dir?.trim() ?? '';
   const project =
     filled(workflow.defaults.repoDir) ||
+    // A file can be anywhere, so its folder counts when no other step has one.
     workflow.nodes
       .filter((n) => PROJECT_STEPS.includes(n.type))
+      .sort((a, b) => Number(a.type === 'file') - Number(b.type === 'file'))
       .map((n) => filled(n.config.workingDir))
       .find((dir) => dir !== '');
   if (project === undefined || project === '')
@@ -81,10 +86,17 @@ export function sharedWorktree(
   above: readonly RunWorktree[],
 ): RunWorktree | undefined {
   const there = above.filter((worktree) => hasWorktree(worktree));
-  const nearest = there.find(
-    (worktree) =>
-      JSON.stringify(bindWorktree(workflow, worktree)) !== JSON.stringify(workflow),
-  );
+  const files = workflow.nodes
+    .filter((node) => node.type === 'file')
+    .map((node) => node.config.file?.path ?? '');
+  const nearest =
+    there.find(
+      (worktree) =>
+        JSON.stringify(bindWorktree(workflow, worktree)) !== JSON.stringify(workflow) ||
+        files.some((path) => moved(worktree, path) !== path),
+    ) ??
+    // The path of a file can also come from the run above.
+    (files.length > 0 ? there[0] : undefined);
   if (nearest === undefined) return undefined;
   const split = [
     ...workflow.nodes
@@ -169,8 +181,9 @@ export function worktreeText(
 export function leavingFolders(folders: readonly string[]): string {
   if (folders.length === 0) return '';
   const shown = folders.slice(0, 3).join(', ');
-  const more = folders.length > 3 ? ` and ${String(folders.length - 3)} more` : '';
+  const all =
+    folders.length > 3 ? `${shown} and ${String(folders.length - 3)} more` : shown;
   return folders.length === 1
     ? ` Its worktree goes too when Git has everything in it. Otherwise the folder stays: ${shown}`
-    : ` ${String(folders.length)} worktrees go too when Git has everything in them. Otherwise the folders stay: ${shown}${more}`;
+    : ` ${String(folders.length)} worktrees go too when Git has everything in them. Otherwise the folders stay: ${all}`;
 }

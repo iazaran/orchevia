@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { InWindow, openWindow } from '../lib/windows';
 import { CloseButton } from './CloseButton';
 
 /** Inside a closed `<details>`, other than as its own summary: not visible. */
@@ -13,6 +14,20 @@ function insideClosedDetails(element: HTMLElement): boolean {
     }
     child = details;
     details = details.parentElement?.closest('details') ?? null;
+  }
+  return false;
+}
+
+/** Whether somebody has to scroll in the window to see all of this field. */
+function isBelow(field: Element, dialog: Element): boolean {
+  const { bottom } = field.getBoundingClientRect();
+  for (let part = field.parentElement; part !== null; part = part.parentElement) {
+    if (
+      /auto|scroll/.test(getComputedStyle(part).overflowY) &&
+      bottom > part.getBoundingClientRect().bottom
+    )
+      return true;
+    if (part === dialog) return false;
   }
   return false;
 }
@@ -47,16 +62,22 @@ export function Modal({
   children: ReactNode;
 }): React.JSX.Element {
   const backdrop = useRef<HTMLDivElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
+  useEffect(
+    () => (messages.current === null ? undefined : openWindow(messages.current)),
+    [],
+  );
   // Read during the first render: by the time effects run, an autoFocus
   // inside the dialog has already moved focus away from the opener.
   const [opener] = useState(() => document.activeElement);
   // Only a press that starts on the backdrop closes: selecting text in a
   // field and letting go outside the card must not.
   const pressedBackdrop = useRef(false);
-  const close = useRef({ onClose, closeDisabled });
+  // A dialog without a corner button closes with Escape like with a click outside.
+  const close = useRef({ onClose: onClose ?? onBackdrop, closeDisabled });
   useEffect(() => {
-    close.current = { onClose, closeDisabled };
-  }, [onClose, closeDisabled]);
+    close.current = { onClose: onClose ?? onBackdrop, closeDisabled };
+  }, [onClose, onBackdrop, closeDisabled]);
   useEffect(() => {
     const dialog = backdrop.current;
     if (dialog === null) return;
@@ -64,9 +85,6 @@ export function Modal({
       [
         ...dialog.querySelectorAll<HTMLElement>(
           'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]',
-        ),
-        ...document.querySelectorAll<HTMLElement>(
-          '.notice-stack button:not(:disabled), .notice-stack a[href]',
         ),
       ].filter(
         (element) =>
@@ -76,7 +94,11 @@ export function Modal({
     const field = focusable().find((element) =>
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName),
     );
-    (field ?? focusable()[0] ?? dialog).focus();
+    (field ?? focusable()[0] ?? dialog).focus({ preventScroll: true });
+    // A window begins at its top. When the first field is further down, the
+    // text before it comes first, and Tab goes on from there.
+    if (field !== undefined && isBelow(field, dialog))
+      dialog.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent): void => {
       // Only the top dialog handles keys when a confirmation opens over it.
       const dialogs = document.querySelectorAll('[aria-modal="true"]');
@@ -92,8 +114,7 @@ export function Modal({
       }
       if (event.key !== 'Tab') return;
       const elements = focusable();
-      // Portal notices live after the application in DOM order. Handle every
-      // Tab explicitly so background controls cannot receive focus in between.
+      // Handle every Tab explicitly, so that nothing behind the window gets it.
       event.preventDefault();
       if (elements.length === 0) {
         dialog.focus();
@@ -148,7 +169,8 @@ export function Modal({
             {...(closeDisabled === undefined ? {} : { disabled: closeDisabled })}
           />
         )}
-        {children}
+        <InWindow.Provider value={true}>{children}</InWindow.Provider>
+        <div className="modal-messages" ref={messages} />
       </section>
     </div>,
     document.body,

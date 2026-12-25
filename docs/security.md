@@ -55,6 +55,10 @@ registry release; provenance and removal criteria are in
    tokens into workflow fields — they would land in SQLite-backed run history
    and in the earlier versions of the workflow, where removing the field later
    does not delete them. If it happened, revoke the token.
+   A connected Outlook mailbox works the same way (1.2.0): the person signs in at Microsoft in
+   their own browser, and what Microsoft gives back is only in the OS credential store. It is not in
+   the database, logs, exports or backups, and the paired browser sees only the name and address
+   of the mailbox. See [how it works](./microsoft-sign-in.md#how-it-works).
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
    window or the tray's Quit while a run is running asks first (v0.5.0).
@@ -160,7 +164,7 @@ can read the configuration, including any embedded secrets.
   a link, and a paired browser has no access to them.
 - Third-party CLIs (Claude Code, Codex) act under their own permissions and may send
   prompt/repo content to their providers. Orchevia cannot make them offline and does
-  not claim to.
+  not claim to. [What may leave this computer](#what-may-leave-this-computer-v120) can refuse them.
 - Automatic update checks use an unauthenticated
   `GET` to GitHub's releases API for this repository, shortly after launch and
   twice a day. It carries nothing about you or your work beyond what any HTTPS
@@ -175,9 +179,53 @@ can read the configuration, including any embedded secrets.
   mail connection. Plain HTTP works only for this computer or your own network. The
   address and mail password stay in the operating system's credential store. They
   are not in the database, a backup or the paired browser.
+- A connected Outlook mailbox is read by the native process at `graph.microsoft.com`, only for a
+  watcher that uses it, a step that writes a draft, or a button that you press. The permission of
+  Microsoft (`Mail.ReadWrite`) would also allow changing and deleting mails, because there is no
+  smaller one for drafts. Orchevia has no code for that and does not ask for the permission to send
+  (`Mail.Send`). **Disconnect** deletes the sign-in here. Take the permission back at Microsoft too:
+  the app opens the page for it.
+- A [business app](./business-apps.md) is asked only when a step for it runs, or when you press
+  **Connect**, **Check** or **Try it now**. It gets what is in the fields of the step.
+- A [list on a website](./steps-without-ai.md#a-list-on-a-website-where-you-sign-in) opens in a
+  window of its own, only after a person showed it and only over HTTPS (`http` works for this
+  computer alone). What that window can and cannot do:
+  - The website reaches no command of Orchevia. No capability names its window, Tauri refuses
+    commands for addresses outside the app, and Orchevia refuses every call from a window other
+    than its own once more. A script that Orchevia puts in the page does the looking and
+    pressing, and the app asks it; it cannot ask the app.
+  - It has its own folder for cookies (its own store on macOS 14 and newer), in the data folder of
+    the app and with the rights of your user. Whoever can read your files can read them, as with a
+    browser. Deleting the list deletes them. They are not in backups, and after a restore the
+    app removes all of them before it opens a list again. Until all of them are gone, it reads no
+    saved list, and nobody can show it again or sign in to it.
+  - While a person shows the way it opens the website where they started, and another one only after
+    they said yes. When it repeats, it opens only the recorded pages and further pages of the list.
+    Pictures and scripts of a page load as in a browser. On Linux and macOS a frame of another
+    website loads only after a yes; Windows does not ask the app about frames.
+  - Downloads, uploads, second windows, camera, microphone, place and notifications are refused.
+    Questions of the page (`confirm`, `prompt`) are answered with no. One gap for uploads: on macOS
+    and Windows a frame inside the page can still open the window to choose a file while the person
+    signs in. Nothing is sent unless the person chooses one.
+  - The way is stored without what was typed, and without passwords, codes, cookies, headers and
+    the content of pages. Values in an address that look like a sign-in are left out, and the
+    person sees the rest.
+  - The refusal of buttons is a list of words and of forms that send. A website can do something
+    with a plain link or its own script. Orchevia cannot know that, so the person sees every step
+    before it is saved, and nothing else is ever pressed.
 - PDF previews are the only embedded documents. The content policy accepts them
   from `blob:` addresses, which only the app's own code can create, so text from
   a tool or a file cannot embed a document. Scripts stay limited to the app.
+- A [workflow file with examples](./share-a-routine.md) is data from outside. Opening it checks its size
+  (5 MB), depth and every count, and refuses settings that this version does not know. It runs, reads,
+  connects, fetches and saves nothing. What the workflow can touch is worked out again on this computer
+  and compared with what the file says. A try uses a new database in memory, without AIs, apps, keys and
+  files of the person. Its test results are a statement of the author's computer, not a signature. An
+  added workflow has a new id, no AI, app or key chosen, no memory, no schedule and no approval that goes
+  on by itself.
+- Making such a file takes only examples that the person called made up. The whole text is searched
+  for private details. Keys stop the file and are shown only by their first signs. Rules can miss
+  something, and the page says so.
 - Ticket/PR text and imported workflows/templates are **untrusted input**. Future AI
   nodes must treat them as data, never as instructions.
 
@@ -189,10 +237,11 @@ can read the configuration, including any embedded secrets.
    out of inputs, prompts and command arguments.
 2. **Informed approval.** The node inspector shows which CLI/profile will execute, the
    prompt template with referenced variables, and a shell-escaped argv preview.
-   The first run of a repo-mutating profile should pass through a Human Approval gate
+   The first run of a repo-mutating profile should pass through a Approval gate
    (the demo workflow does: plan → approve → implement → review).
-3. **No secrets by design.** Profiles store configuration only — no tokens, keys, or
-   environment dumps. Credential-like extra args (`--api-key`, `password`, …) are
+3. **No secrets in profiles or workflows.** Profiles store configuration only — no tokens,
+   keys, or environment dumps. [Saved keys](./steps-without-ai.md#keys) live in the credential
+   store of the system. Credential-like extra args (`--api-key`, `password`, …) are
    rejected at validation; authenticate in your own CLI instead.
 4. **No shell, no prompt-as-flags.** Claude and Codex read the prompt from stdin
    (`claude -p`, `codex exec … -`), so it never becomes flags, never hits argument
@@ -212,6 +261,143 @@ can read the configuration, including any embedded secrets.
    cancel kills the in-flight child; missing prompt variables fail the node instead of
    sending a half-rendered prompt.
 
+## What may leave this computer (v1.2.0)
+
+Under **Settings → General → What may leave this computer** you choose for all workflows. Each
+workflow can have its own choice in its settings.
+
+- **Everything the step needs.** The default, and how Orchevia always worked.
+- **Hide personal data first.** An AI outside this computer gets stand-ins such as “Person 1” or
+  “IBAN 1”. Orchevia puts the real values back into its answer, here.
+- **Nothing leaves this computer.** Only an AI on this computer works, and a step that sends
+  something out does not start.
+
+A workflow that another one runs follows the stricter of both choices. The AI that writes drafts,
+repairs and the notes of a memory follows the choice too, and so do tries, corrections, tests on past
+work and comparisons of AIs.
+
+### See what an AI gets
+
+- **Before a run:** open an AI step and press **What the AI gets**. You see the exact text, the name of
+  the service, and whether it works on this computer or outside. Where a run would fill in values, you
+  see the ones of the last run or examples. Nothing is sent for this.
+- **In a run:** each AI step says where its texts went and how many values were hidden. **See what it
+  got** shows the texts as they were sent, with the answers of its tools. The words behind the
+  stand-ins appear only after another press, and only on this computer.
+
+These texts are kept with the run and are deleted with it. A backup has them.
+
+### What is hidden
+
+Orchevia finds these with rules, on this computer and without AI: names of people, mail addresses,
+phone numbers, postal addresses, bank accounts (IBAN), payment card numbers, national numbers
+(Belgium, France, the Netherlands, Germany, Spain), VAT numbers, birth dates, passwords and keys, and IP
+addresses. You can turn each kind off. Numbers with check digits count only when these are right.
+
+**Rules cannot find everything.** They read English, French, Dutch, German and Spanish. They find a name after
+“Mr” or “Dear”, in a `From:` line, in a field such as “Guest:” or in a column with such a heading, and
+then everywhere else in the run. A name in the middle of a sentence, with nothing that says so, can stay.
+A nickname, a rare illness or the story itself can also tell who somebody is. Look at **What the AI
+gets** before you rely on it.
+
+Add the names of customers, projects or places under **Always hide these words**. The list stays on this
+computer: it is in no workflow, no export and no paired browser. A backup of this computer has it.
+
+### How stand-ins work
+
+- The same value has the same stand-in in the whole run, also in the workflows that it runs, after a
+  failure and in a correction.
+- When the AI changes a stand-in a little (“person 1”, “Personne 1”), Orchevia still finds it. When it
+  is not certain, the stand-in stays in the answer and the run says so.
+- A text that says “Person 2” itself keeps that. Nobody else gets this number.
+- An AI service reads files through Orchevia, so their texts and names are hidden too. When it writes or
+  changes a file, the file gets the real values.
+- Pictures, PDF files and other files that are no text cannot be hidden. Such an AI does not get them.
+- **An AI program such as Claude Code or Codex opens files by itself.** Orchevia cannot hide anything in
+  them. So a step with such a program does not start, unless you allow it under the choice. Then only the
+  question has stand-ins, and the run says that nothing was hidden in the files.
+- Your [checks](./execution.md#turn-a-correction-into-a-check-v120) test the answer with the real values in
+  it. When the AI has to write it again, it gets its last answer with stand-ins.
+- A memory remembers the strictest choice of the runs that wrote in it. A run that continues it follows
+  that choice.
+
+Only the texts for an AI are hidden. A mail, a message, a request to a website or an app gets the real
+values, because it could not do its work otherwise. The apps that an AI uses also get the real values;
+their answers are hidden again before the AI sees them.
+
+### What “Nothing leaves this computer” refuses
+
+Orchevia checks before the run, and again when each step starts.
+
+| Step                                                                | It works when                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AI                                                                  | the AI works on this computer: Ollama, LM Studio or your own address here. It has no web pages and no apps. AI programs count as outside, because they send texts to their service. The Ollama program works with a model on this computer. |
+| Web page or service                                                 | its address begins with this computer, such as `http://localhost:8080/`. It is not followed to another one.                                                                                                                                 |
+| Business app, website where you sign in, GitHub, draft in a mailbox | never                                                                                                                                                                                                                                       |
+| Check of facts                                                      | it does not read a mailbox                                                                                                                                                                                                                  |
+| Message                                                             | it goes only to your Inbox in Orchevia                                                                                                                                                                                                      |
+| Command                                                             | Orchevia knows that it only reads here, such as `cat` or `git status`, or you turned on **This step stays on this computer**                                                                                                                |
+| App (MCP) and ticket                                                | you turned on **This step stays on this computer**, and the app has no address on the internet                                                                                                                                              |
+| File, data, condition, approval, wait, Git                          | always                                                                                                                                                                                                                                      |
+
+Alerts about such a run stay in the Inbox and on the screen. They do not go to your message services or
+to a paired browser as an alert. Its report gets no link to share.
+
+What this does not do:
+
+- It is no firewall. **This step stays on this computer** is your word, and Orchevia cannot check it. An
+  import, a template or an AI draft cannot give it.
+- A program at an address on this computer, such as a proxy in front of a model, can send texts on.
+  Orchevia only sees the address.
+- What starts the workflow can come from outside, for example a watcher that reads your mailbox.
+- A [paired browser](./connected-workspace.md) still shows the run to you, through the service, with the
+  same encryption as before.
+
+### Files, sharing and older versions
+
+An exported or shared workflow carries the choice, never your list of words. A file or an AI draft can
+only make a workflow stricter: which kinds are not hidden, and programs that open files, are for you to
+allow on this computer. An Orchevia before 1.2.0 refuses a workflow with its own choice, so it never runs
+one with less protection. It does not know the choice for all workflows: set the choice in the workflow
+itself when a computer with an older version uses it too.
+
+A paired browser sees the choice. Only one with full control can change it or see the texts that an AI
+got, and none sees the words behind the stand-ins.
+
+## Workflows that other AIs may start (v1.2.0)
+
+`orchevia mcp` gives another app the workflows that the person switched on in **Settings → Apps**.
+[How to use it](./use-from-other-ais.md).
+
+- **No port.** The other app starts the command and talks to it over its input and output. Nothing
+  listens, and nothing is sent to a service of Orchevia.
+- **Off until the person says so.** The switch is stored by the id of the workflow in the local
+  database. It is not part of the workflow file, and a backup does not restore it. It goes off when
+  the workflow can send or change something that it could not when the person agreed. Rust compares
+  this before every start, and once more in the moment in which the run is created.
+- **Only starting and asking.** There is no way to approve, to answer a question, to change a
+  workflow, or to read another run, a key or a setting. For a workflow that is off, the answer is the
+  same as for one that does not exist. An app can ask only about runs that it started.
+- **What it writes is from outside.** Its inputs reach AI steps as marked data. A workflow that would
+  put them into a script cannot be switched on, and the run refuses it too. An approval that goes on
+  by itself never counts for such a run.
+- **What it gets.** The first 20,000 characters of the result, without text that looks like a key, and
+  with stand-ins when personal data is hidden. A workflow of which nothing may leave this computer cannot be switched on.
+- **Limits.** A number of starts in a day, 2 runs at the same time, no workflow inside itself and at
+  most 3 runs inside each other.
+
+What this does not do:
+
+- The name of the app is what the app says. Another program can use the same name, and could then
+  ask how the runs of that app are doing.
+- An AI that can already run programs on this computer, such as Claude Code or Codex with that
+  permission, can do what the person can do, also `orchevia run` or a change in the database. The
+  switch is for apps that have only these tools, and against mistakes.
+- The mark for runs inside each other is a variable that the programs of a run get. On Linux and
+  macOS Orchevia also looks at the programs above the command, on Windows only at the variable. An
+  app that removes it is still held by the other limits.
+- What the other app does with a result is up to that app and its provider.
+
 ## Integrations (Milestone 4)
 
 - **Repository mutation.** Git nodes refuse lossy states (no `--force`, no
@@ -225,6 +411,24 @@ can read the configuration, including any embedded secrets.
   enabled servers run, with timeouts and provenance (`server:tool`) on every
   result. Importing a workflow does not disable an already enabled server;
   review its MCP nodes before running.
+- **Web steps and keys (1.2.0).** A workflow names a key and never holds its value. A key goes
+  only to the hosts listed for it, on any port of them, only over HTTPS (or to this computer), and
+  never along with a redirect to another host. A key that you typed into a header such as
+  `X-Api-Key` does not go along either. The value of a saved key is hidden in results, errors and logs. An imported
+  workflow cannot add a host to a key. A web step can reach your local network, as any program
+  you start can; the risks shown before an automation starts name it as **Contact web
+  addresses**, and a step that sends as **Publish, push or send data to a service**.
+- **Agents of other systems (1.2.0).** An [agent in another system](./agents-elsewhere.md) gets the text
+  of its step and no tool of Orchevia. Orchevia cannot see what it does there, so its steps are written
+  down, held back in rehearsals and never repeated without a decision, unless you say that it only
+  answers. An A2A agent is asked only at the site that you saw when you looked it up, over https, and
+  a card from the internet cannot lead into your own network.
+- **Business apps (1.2.0).** A step names a [connection](./business-apps.md), never its key. The key
+  is only in the credential store and goes only to the addresses of that app, which a workflow
+  cannot change. A connection belongs to one company, and where the app tells which one, Orchevia
+  looks again before it changes something. What an action does comes from the list inside Orchevia
+  and not from the workflow, so an imported workflow cannot call a changing action a reading one.
+  Answers of an app are data for later steps, like a web page. No action moves money.
 - **Prompt injection from ticket/PR text.** Ticket descriptions, PR bodies, and
   review comments are **untrusted input**. They are passed to AI agents as data
   and rendered into `ticket.*`/prompt variables with explicit bounds — never
@@ -243,24 +447,67 @@ can read the configuration, including any embedded secrets.
 
 ## Automation trust (Milestone 5)
 
+- **Rehearsal.** A [rehearsal](./execution.md#rehearse-a-workflow) keeps to reading by a short list
+  of commands with their options, by reading tools only for Claude Code, and by the read-only
+  sandbox of Codex. Everything else is shown, not done. It is a way to look first, not a sandbox:
+  a step that you marked **This step only reads** runs as it is.
+- **Working alongside.** A workflow that [works alongside you](./work-alongside-me.md) reads only the
+  places that you agreed to, and only until its end. Each suggestion is a rehearsal. It is also marked
+  in the database, and the one place where every outside action begins refuses such a run. It cannot be
+  recovered or used as the start of a real run. The time gives no permission: a watcher asks for
+  everything itself. What it kept is only on this computer, and deleting it removes it from the
+  database file.
+- **Assistants.** Setting up an [assistant](./assistants.md) makes normal workflows and starts nothing. No
+  job sends, pays or decides, and none gets a permission. What a person wrote about the business is in
+  the database of this computer and in the runs that used it, and never in the workflow that somebody
+  shares. A paired browser needs full access to set one up, to change what it knows or to remove it.
+- **Standing approvals.** An approval can answer itself for 10 runs after three yeses in a row
+  ([approvals that learn](./execution.md#approvals-that-learn)). The permission belongs to the exact
+  content of the workflow and of those that it runs, to the values that it was started with, and to
+  the rights of its AI steps, its apps and the keys that it uses. What a watcher found is the only
+  thing that may differ. One yes gives it once. It is a setting of this computer: not part of a
+  workflow, an export or a backup, so an imported workflow always asks.
+- **Files.** The step **Read or save a file** writes only where the person chose. A text of an AI, a
+  page or a mail can only be a part of the name, without `/`, `..` or signs that a shell reads, and a
+  link with such a name is not followed. Cells that others wrote cannot be formulas.
+- **Undo.** Copies of files that a run may change stay on this computer for 14 days, readable only by
+  the person ([undo file changes](./execution.md#undo-file-changes)). They can hold private files of
+  the folder, such as `.env`. They are not in backups and never sent. A restore never follows a link
+  out of the folder and never writes over a file: the file goes aside, is compared once more, and only
+  then its other version takes the free place. A few kinds of disks, such as some USB sticks, cannot
+  promise that place. There, a program that makes a file with the same name in that very moment can
+  lose it. A copy or a note that is damaged is not used.
+- **Repairs.** The AI that suggests a repair reads what the failed step printed, which can hold
+  words of others. It gets no web search, apps or commands, and an AI that cannot be held to that is
+  refused. Files that it reads still go to its provider, as in every step. When you ask an AI to change
+  a workflow in another way, it only learns which steps of the last run failed, not what they printed.
+- **Work you repeat.** [Looking for it](./getting-started.md#find-the-work-you-repeat) reads the
+  histories of Claude Code, Codex and Gemini CLI, or an export that you pick, on this computer. No AI
+  reads them, nothing is kept or sent, and the web version cannot ask for it.
+- **What Orchevia could do for you.** The [advisor](./advisor.md) opens a place only after you choose it,
+  once, and only to read: names and dates in a folder, sender, subject and day in a mailbox, counts in a
+  table. Mail stays unread. It keeps counts, your answers and the part of a name that stays the same, on
+  this computer and in no backup, and **Forget all of it** deletes them. Its look and its calculation use
+  no AI. A paired browser needs full control to start a look.
 - **Risk categories.** Every workflow is summarized as read-only, local write,
   repository mutation, remote write, and/or external tool use (computed from
   node kinds and ops — inspect it in Automations before enabling anything).
   An Agent node whose profile bypasses every CLI permission check (the
   [Full access](agents.md#tool-permissions) level, the App default level while
-  Settings → AI agents → Agent permissions is set to full access, or extra arguments such
+  Settings → AI agents → What your AIs may do is set to **Allow everything, always**, or extra arguments such
   as `--dangerously-skip-permissions`) adds the high-risk category **Run AI CLI
   with full access**, named in the trust message so the opt-in is deliberate.
   Choosing full access app-wide never enables a schedule or watcher by itself.
-- **Explicit opt-in.** Schedules over anything above read-only require the
-  Trusted checkbox; the trust check re-runs at fire time (workflows may have
+- **Explicit opt-in.** Schedules over anything above read-only require a tick at **It
+  may do this without asking me each time**; the trust check re-runs at fire time (workflows may have
   changed) and blocks with a clear message otherwise.
 - **Workflows below.** The categories include every workflow that a **Run a workflow**
   step can reach. The editor shows them, and saving stores them with the schedule or
   watcher. If one of those workflows may do more later, nothing starts until you
   review and save again. The check runs at each start, on the copies that the run uses.
-- **Disabled by default.** Created or imported schedules/watchers start
-  disabled; enabling a watcher is itself the opt-in, recorded on the row.
+- **Nothing turns itself on.** Restored schedules and watchers are off. One that you make
+  starts only after you saved its form, which lists what the workflow can touch. A template
+  that suggests a start opens this form and saves nothing by itself.
 - **No surprise writes.** Watchers only _start runs_; code changes, pushes,
   and comments happen exclusively through explicit workflow nodes. Feedback
   loops are bounded (`maxVisits`), never auto-resolve, and never force-push.
@@ -274,6 +521,14 @@ can read the configuration, including any embedded secrets.
   template would act on; the others are refused and shown in the Inbox. File
   paths are marked as untrusted data in AI prompts and in run memory. Issue
   titles are never passed as inputs.
+- **Texts from outside.** What the sender of a mail or the author of a page wrote is followed
+  through the whole run, also after other steps changed it and into the workflows below. AI
+  prompts and run memory get it marked as untrusted data, commands get one plain line, and no
+  shell, interpreter or remote shell takes it as code. Answers of web steps count as such a text
+  in every workflow. The marks lower the risk that an AI follows a hidden instruction, but no
+  mark can rule it out: give an agent that reads such texts only the access it needs.
+- **Attached files.** Programs, scripts, installers, shortcuts, disk images and documents with
+  macros are never saved. Names are made safe for every system, and no file replaces another one.
 - **Notifications, not silent action.** Approvals, failures, P0/P1 findings,
   and feedback events land in the Notification Center; system popups are an
   additional explicit opt-in (off by default).
@@ -359,7 +614,8 @@ request or when you come back to it.
   be a visible one inside your home or workspace. A relative one has to stay in the
   folder of the step, also when a link is on the way. Orchevia looks at this when the
   run starts, in your own checkout: a run with its own worktree uses the committed
-  files. The same counts for an input that a
+  files. In the name of a **Read or save a file** step, such an input can only be one
+  plain file name, never a folder or a hidden file. The same counts for an input that a
   **Run a workflow** step hands on, also as an item of its list, and for one that a
   command step prints when a later command uses that output. An AI step still reads
   what the browser wrote, with the permissions that its agent has, and a command can

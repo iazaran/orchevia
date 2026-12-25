@@ -1,5 +1,8 @@
 import { pairedBrowser } from './backend';
+import { shown } from './language';
+import { scheduleTitle } from './schedule-text';
 import { computerTimeZone, validTimezone } from './schedule-times';
+import type { Schedule } from './scheduler';
 
 /** Every zone name the browser knows, or only this computer's in an old one. */
 export function timeZoneNames(): string[] {
@@ -24,6 +27,24 @@ export function timeZoneLabel(timezone: string): string {
   return timezone.trim().replaceAll('_', ' ');
 }
 
+/**
+ * The zone of the times that a person sees and types here. In a paired browser
+ * that is the zone of the browser: its computer may be in another one.
+ */
+export function ownTimeZone(): string {
+  if (pairedBrowser() === null) return 'local';
+  const zone = computerTimeZone();
+  return validTimezone(zone) ? zone : 'local';
+}
+
+/** " (America/New York)" behind the times of a schedule, or "" for the zone of
+ * the person who reads it. A single date is shown in their own time already. */
+export function zoneNote(kind: { kind: string }, timezone: string): string {
+  const zone = timezone.trim().toLowerCase();
+  if (kind.kind === 'oneTime' || timezone.trim() === ownTimeZone()) return '';
+  return ` (${timeZoneLabel(zone === 'utc' ? zone : timezone)})`;
+}
+
 /** The zone to store for what a person typed or picked: a label from the list,
  * a zone name, a city on its own, or an offset. `undefined` when none fits. */
 export function timeZoneFromText(text: string): string | undefined {
@@ -44,3 +65,10 @@ export function timeZoneFromText(text: string): string | undefined {
   const places = names.filter((zone) => zone.toLowerCase().endsWith(`/${name}`));
   return places.length === 1 ? places[0] : undefined;
 }
+
+/** "Every day at 9:00 AM (Asia/Tokyo)". */
+export const scheduleWhen = ({
+  kind,
+  timezone,
+}: Pick<Schedule, 'kind' | 'timezone'>): string =>
+  `${scheduleTitle(kind)}${shown(zoneNote(kind, timezone))}`;

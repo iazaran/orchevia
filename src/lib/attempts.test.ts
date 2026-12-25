@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createDefaultProfile } from './agents';
-import { costOf, countAttempts, stepAttempts } from './attempts';
+import { attemptsOf, costOf, countAttempts, stepAttempts } from './attempts';
 import { createEmptyWorkflow, type NodeConfig, type Workflow } from './workflow';
 
 it('counts visits, retries and question rounds of a step', () => {
@@ -9,6 +9,74 @@ it('counts visits, retries and question rounds of a step', () => {
   expect(stepAttempts({ askQuestions: true, maxQuestionRounds: 2 })).toBe(3);
   expect(stepAttempts({ askQuestions: false, maxQuestionRounds: 2 })).toBe(1);
   expect(stepAttempts({ maxVisits: 5000 })).toBe(100);
+});
+
+it('counts the AIs that check an answer, each with its own model', () => {
+  const step = (config: NodeConfig): Workflow['nodes'][number] => ({
+    id: 'a',
+    type: 'agent',
+    position: { x: 0, y: 0 },
+    config: { agentProfileId: 'c', ...config },
+  });
+  const secondOpinion = { by: ['x', 'y'] };
+  // The first AI answers and replies once. The others look twice.
+  expect(attemptsOf(step({ secondOpinion }))).toEqual([
+    { id: 'c', most: 2 },
+    { id: 'x', most: 2 },
+    { id: 'y', most: 2 },
+  ]);
+  const twice = { ...secondOpinion, rounds: 2 };
+  expect(
+    attemptsOf(step({ secondOpinion: twice, maxVisits: 3 })).map(({ most }) => most),
+  ).toEqual([9, 9, 9]);
+  // Nobody asks the AI of a step again that publishes by itself.
+  expect(
+    attemptsOf(step({ secondOpinion: twice, publishes: true })).map(({ most }) => most),
+  ).toEqual([1, 1, 1]);
+  const workflow = { ...createEmptyWorkflow('Two'), nodes: [step({ secondOpinion })] };
+  const claude = { ...createDefaultProfile('claude'), id: 'c', model: 'opus' };
+  const codex = { ...createDefaultProfile('codex'), id: 'x', model: 'gpt-6' };
+  const { groups } = countAttempts(workflow, [claude, codex], () => undefined);
+  expect(groups.map(({ attempts, model }) => [attempts, model?.name])).toEqual([
+    [2, 'opus'],
+    [2, 'gpt-6'],
+    [2, undefined],
+  ]);
+});
+
+it('counts the second choice of an AI, which gets the tries of the step again', () => {
+  const claude = {
+    ...createDefaultProfile('claude'),
+    id: 'c',
+    model: 'opus',
+    secondChoice: 'x',
+  };
+  const codex = { ...createDefaultProfile('codex'), id: 'x', model: 'gpt-6' };
+  const workflow = createEmptyWorkflow('Second');
+  const count = (config: NodeConfig): ReturnType<typeof countAttempts> => {
+    const position = { x: 0, y: 0 };
+    const step = { id: 'a', type: 'agent' as const, position, config };
+    return countAttempts(
+      { ...workflow, nodes: [{ ...step, config: { agentProfileId: 'c', ...config } }] },
+      [claude, codex],
+      () => undefined,
+    );
+  };
+  const retry = { maxAttempts: 3, delayMs: 0 };
+  const both = count({ retry, secondOpinion: { by: ['c'] } });
+  expect(both.seconds).toBe(true);
+  // The first checks twice, answers and replies to its critic. When it does not
+  // answer, the second does both.
+  expect(both.groups.map(({ attempts, model }) => [attempts, model?.name])).toEqual([
+    [6, 'opus'],
+    [4, 'gpt-6'],
+  ]);
+  // Only one of them replies.
+  expect(both.most).toBe(9);
+  const alone = count({ retry, sessionGroup: 'g' });
+  expect(alone).not.toHaveProperty('seconds');
+  expect(alone.groups.map(({ attempts }) => attempts)).toEqual([3]);
+  expect(alone.most).toBe(3);
 });
 
 it('groups AI steps by model and leaves unknown models apart', () => {
@@ -34,6 +102,7 @@ it('groups AI steps by model and leaves unknown models apart', () => {
     ],
     below: false,
     openList: false,
+    most: 5,
   });
 });
 
@@ -60,7 +129,7 @@ it('counts the AI steps of the workflows a step runs, for each item', () => {
     config: NodeConfig,
     inputs: Record<string, string> = {},
   ): { attempts: number; below: boolean; openList: boolean } => {
-    const { groups, ...rest } = countAttempts(
+    const { groups, most, ...rest } = countAttempts(
       flow('top', [
         ['agent', {}],
         ['workflow', config],
@@ -69,7 +138,9 @@ it('counts the AI steps of the workflows a step runs, for each item', () => {
       (id) => saved.find((w) => w.id === id),
       inputs,
     );
-    return { attempts: groups.reduce((sum, g) => sum + g.attempts, 0), ...rest };
+    // Without a second choice both ways to count say the same.
+    expect(groups.reduce((sum, g) => sum + g.attempts, 0)).toBe(most);
+    return { attempts: most, ...rest };
   };
   const known = { below: true, openList: false };
   // One run: the child's own step, and one item of a list only it knows.

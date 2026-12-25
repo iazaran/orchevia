@@ -30,7 +30,7 @@ fn github_project(name: &str) -> bool {
     matches!((parts.next(),parts.next(),parts.next()),(Some(a),Some(b),None) if valid(a)&&valid(b))
 }
 
-fn allowance(values: &HashMap<String, String>) -> Result<u32, String> {
+pub(crate) fn allowance(values: &HashMap<String, String>) -> Result<u32, String> {
     values.get("motifLimit").map_or(Ok(0), |s| {
         s.trim()
             .parse::<u32>()
@@ -67,7 +67,8 @@ pub(crate) fn validate(w: &Workflow, values: &HashMap<String, String>) -> Result
                     && c.ask_questions != Some(true)
                     && c.retry.is_none()
                     && c.max_visits.unwrap_or(1) == 1
-                    && c.include_memory == Some(false) =>
+                    && c.include_memory == Some(false)
+                    && c.second_opinion.is_none() =>
             {
                 agents += 1;
             }
@@ -91,7 +92,7 @@ pub(crate) fn restricted(profile: AgentProfile) -> Result<AgentProfile, String> 
             .and_then(|v| v.to_str())
             != Some("claude")
     {
-        return Err("Motif summaries require a Claude Code profile using the claude executable. Choose Motif local report to run without an agent.".into());
+        return Err("A summary by Motif needs an AI of Claude Code that starts the program claude. Choose the local report of Motif to do without an AI.".into());
     }
     let mut safe = crate::run_memory::summarizer_profile(profile);
     // Claude sends its working directory with the prompt even in safe

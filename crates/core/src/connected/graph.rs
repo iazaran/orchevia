@@ -149,6 +149,21 @@ impl Graph {
                 "A step that runs another workflow can only be edited on this computer.".into(),
             );
         }
+        if self.steps.iter().any(|s| {
+            matches!(
+                s.kind,
+                NodeKind::Http
+                    | NodeKind::Data
+                    | NodeKind::Wait
+                    | NodeKind::Message
+                    | NodeKind::File
+            )
+        }) {
+            return Err(
+                "Steps for web pages, lists, files, waits and messages can only be edited on this computer."
+                    .into(),
+            );
+        }
         let mut ids = HashSet::new();
         let mut keys = HashSet::new();
         if !safe_text(&self.name, 80)

@@ -5,6 +5,7 @@ import type { ConditionClause } from './conditions';
 import { createEmptyWorkflow, type Workflow, type WorkflowNode } from './workflow';
 import { reviewAssignments, type GenerationPreview } from './generation';
 import { reviewDraft } from './draft-review';
+import { withPrivacy, type Privacy } from './private-mode';
 import type { ExampleRoute } from './example-routes';
 import { codexTool, claudeTool } from '../test/cli-models';
 
@@ -72,8 +73,10 @@ it('separates local exports from earlier writes, checks the assigned CLI, and te
   );
   expect(first.resources.some((r) => r.name === 'report.md')).toBe(false);
   expect(first.details).toContain('publish reads report.md from draft.');
-  expect(first.risks).toContain('draft has no complete recovery route after failure.');
-  expect(first.details).toContain('draft failure blocks publish.');
+  expect(first.risks).toContain(
+    'When draft fails, the run stops. You can add what to do then.',
+  );
+  expect(first.details).toContain('When draft fails, publish does not start.');
   expect(first.risks.join(' ')).not.toContain('checks codex');
   const changed = reviewAssignments(
     proposal,
@@ -94,21 +97,21 @@ it('distinguishes recovery from a failure path that still publishes or bypasses 
     step('recover', 'command', { executable: 'echo', args: ['report failure'] }),
   );
   p.workflow.edges.push(edge('draft', 'recover', 'on failure'), edge('recover', 'end'));
-  expect(review(p).details).toContain('draft can recover via recover.');
+  expect(review(p).details).toContain('When draft fails, it goes on with recover.');
   p.workflow.edges.push(edge('recover', 'publish'));
-  expect(review(p).risks).toContain('publish can still publish when draft fails.');
+  expect(review(p).risks).toContain('publish can still send something when draft fails.');
   p.workflow.edges.push(edge('start', 'publish'));
-  expect(review(p).risks.join(' ')).toContain('before a single producer');
+  expect(review(p).risks.join(' ')).toContain('before another step has made it');
 });
 it('halts unhandled failures before a join and separates parallel publication', () => {
   const p = fixture();
   p.workflow.nodes.push(step('sibling', 'command', { executable: 'echo' }));
   p.workflow.edges.push(edge('start', 'sibling'), edge('sibling', 'publish'));
-  expect(review(p).risks.join(' ')).not.toContain('publish when draft fails');
-  expect(review(p).details).toContain('draft failure blocks publish.');
+  expect(review(p).risks.join(' ')).not.toContain('send something when draft fails');
+  expect(review(p).details).toContain('When draft fails, publish does not start.');
   p.workflow.edges = p.workflow.edges.filter((e) => e.source !== 'draft');
   expect(review(p).risks).toContain(
-    'publish may already be publishing in parallel when draft fails.',
+    'publish may have sent something already when draft fails at the same time.',
   );
 });
 it('does not treat do-not-push instructions or a CLI without catalog support as blockers', () => {
@@ -124,10 +127,10 @@ it('does not treat do-not-push instructions or a CLI without catalog support as 
   const run = (): ReturnType<typeof reviewDraft> =>
     reviewDraft(p, [...profiles, gemini], [codexTool], [], null, NO_ABILITIES);
   expect(run().publishes).toEqual(['publish']);
-  expect(run().details).toContain('draft can recover via fix.');
-  expect(run().risks.join(' ')).not.toContain('Model access unverified');
+  expect(run().details).toContain('When draft fails, it goes on with fix.');
+  expect(run().risks.join(' ')).not.toContain('The program did not list its models');
   gemini.model = 'unknown-version';
-  expect(run().risks.join(' ')).toContain('Model access unverified');
+  expect(run().risks.join(' ')).toContain('The program did not list its models');
 });
 it('walks example routes: a failed step, an unclear verdict and a loop', () => {
   const draft = fixture();
@@ -176,10 +179,12 @@ it('walks example routes: a failed step, an unclear verdict and a loop', () => {
     ],
   ]);
   expect(risks.join(' ')).not.toContain('looks for');
-  expect(risks.join(' ')).not.toContain('reach End');
+  expect(risks.join(' ')).not.toMatch(/reach the end/);
 
   draft.workflow.edges.push(edge('decision', 'end', 'failure'));
-  expect(review(draft).risks.join(' ')).toContain('after a review that is not PASS');
+  expect(review(draft).risks.join(' ')).toContain(
+    'although a check said neither PASS nor FAIL',
+  );
   gate.config.condition!.clauses = [
     { left: 'node.draft.output', op: 'contains', right: 'PASS' },
   ];
@@ -240,7 +245,7 @@ it('lets a condition in an example route read what the example did', () => {
   );
   failed(says);
   expect(review(draft).routes[0]?.outcome).toContain('depends on “gate”');
-  expect(review(draft).risks.join(' ')).not.toContain('reach End');
+  expect(review(draft).risks.join(' ')).not.toMatch(/reach the end/);
 });
 it('repeats a loop for a step that keeps failing', () => {
   const draft = fixture();
@@ -310,15 +315,15 @@ it('retains explicit dependencies, approval and permission risks without executi
     expect.arrayContaining(['input.dat', 'missing-cli']),
   );
   expect(check.details).toContain('draft creates note.docx');
-  expect(check.risks.join(' ')).toContain('permission unverified');
-  expect(check.risks.join(' ')).toContain('needs a person');
+  expect(check.risks.join(' ')).toContain('maybe not allowed yet');
+  expect(check.risks.join(' ')).toContain('waits for a person');
 });
 it('says that a step running a workflow still needs one, and what is not checked', () => {
   const p = fixture();
   const nested = step('each', 'workflow');
   p.workflow.nodes.push(nested);
   p.workflow.edges.push(edge('publish', 'each'), edge('each', 'end'));
-  expect(review(p).risks).toContain('each runs a workflow you choose on the canvas.');
+  expect(review(p).risks).toContain('each runs a workflow that you choose in the step.');
   nested.config.workflowId = 'leaf';
   expect(review(p).risks).toContain('each runs a workflow that is not saved here.');
 
@@ -348,7 +353,7 @@ it('says that a step running a workflow still needs one, and what is not checked
   ]);
   const found = check();
   expect(found.publishes).toEqual(['publish', 'each']);
-  expect(found.risks).toContain('each runs “leaf”, which needs a person to respond.');
+  expect(found.risks).toContain('each runs “leaf”, which waits for a person.');
   expect(found.routes.find((r) => r.kind === 'works')?.published).toEqual([
     'publish',
     'each',
@@ -382,4 +387,47 @@ it('reads PASS or FAIL from one run of another workflow, not from a list', () =>
   expect(review(p).routes.map((r) => r.kind)).toEqual(['works', 'fails', 'unclear']);
   nested.config.forEach = 'a';
   expect(review(p).risks.join(' ')).toContain(list);
+});
+
+it('tells what may leave this computer, and which steps do not fit it', () => {
+  const review = (own?: Privacy, forAll?: Privacy): ReturnType<typeof reviewDraft> => {
+    const preview = fixture();
+    preview.workflow = withPrivacy(preview.workflow, own);
+    return reviewDraft(
+      preview,
+      profiles,
+      [],
+      [],
+      null,
+      NO_ABILITIES,
+      [],
+      () => undefined,
+      forAll,
+    );
+  };
+  const line = 'What may leave this computer: ';
+  expect(review().details).toContain(`${line}Everything the step needs.`);
+  const strict = review(undefined, { mayLeave: 'local' });
+  expect(strict.details).toContain(`${line}Nothing leaves this computer.`);
+  expect(strict.risks.join('\n')).toMatch(/draft: The AI .* outside this computer/);
+  expect(review({ mayLeave: 'hide' }).risks.join('\n')).toMatch(
+    /draft: .* opens files by itself/,
+  );
+  expect(review({ mayLeave: 'everything' }).risks.join('\n')).not.toMatch(
+    /draft: The AI/,
+  );
+});
+
+it('names the AIs that check an answer, and says when it asks the person', () => {
+  const risks = (whenOpen?: 'goOn'): string => {
+    const preview = fixture();
+    const draft = preview.workflow.nodes.find(({ id }) => id === 'draft');
+    if (draft === undefined) throw new Error('no draft');
+    draft.config.secondOpinion = { by: [claude.id], ...(whenOpen && { whenOpen }) };
+    return review(preview).risks.join('\n');
+  };
+  expect(risks()).toContain(
+    `lets ${claude.name} check its answer, and asks you when they do not agree.`,
+  );
+  expect(risks('goOn')).toContain(`lets ${claude.name} check its answer.`);
 });

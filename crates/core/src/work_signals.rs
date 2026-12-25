@@ -5,9 +5,11 @@
 //! prompts they typed into Claude Code, Codex and Gemini CLI, and the program
 //! names in their shell history, on this computer, and returns counts: how
 //! many prompts mention each topic in `work-profiles.json` and which known
-//! programs they run. No prompt or command text leaves this module, nothing
-//! is stored, and no AI is asked: it is fast, free and private.
+//! programs they run. Nothing is stored, and no AI is asked: it is fast, free
+//! and private. Only `repeated_work` sees a prompt, to show the person what
+//! they ask again and again.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -112,7 +114,7 @@ pub const MAX_PERSONAL_BYTES: usize = 8000;
 /// `ideas` are lists of text; the app drops unknown entries when it reads it
 /// (TypeScript `validatePersonalSetting`).
 pub fn validate_personal_setting(value: &str) -> Result<(), String> {
-    const INVALID: &str = "The work profile must be a JSON object of text lists.";
+    const INVALID: &str = "What you do must be a JSON object of text lists.";
     let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| INVALID.to_string())?;
     let object = parsed.as_object().ok_or_else(|| INVALID.to_string())?;
     for key in ["roles", "tasks", "apps", "ideas"] {
@@ -123,6 +125,21 @@ pub fn validate_personal_setting(value: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The workflows that a person keeps at the top of Home (TypeScript
+/// `SHORTCUTS_SETTING`).
+pub const SHORTCUTS_SETTING: &str = "home.shortcuts";
+pub const MAX_SHORTCUTS_BYTES: usize = 2000;
+const MOST_SHORTCUTS: usize = 12;
+
+/// Mirror of TypeScript `parseShortcuts`.
+pub fn validate_shortcuts(value: &str) -> Result<(), String> {
+    serde_json::from_str::<Vec<String>>(value)
+        .ok()
+        .filter(|ids| ids.len() <= MOST_SHORTCUTS && ids.iter().all(|id| !id.trim().is_empty()))
+        .map(|_| ())
+        .ok_or_else(|| format!("Shortcuts must be a list of at most {MOST_SHORTCUTS} workflows."))
 }
 
 /// Look at this computer's AI CLI and shell histories, as chosen.
@@ -156,15 +173,10 @@ pub fn scan_home(home: &Path, options: ScanOptions) -> Result<WorkSignals, Strin
     let mut projects: HashSet<String> = HashSet::new();
 
     if options.ai_history {
-        let readers: [(&str, &str, HistoryReader); 3] = [
-            ("claude", "Claude Code", claude_prompts),
-            ("codex", "Codex", codex_prompts),
-            ("gemini", "Gemini CLI", gemini_prompts),
-        ];
-        for (id, name, read) in readers {
+        for (id, name, read) in READERS {
             let harvest = read(home);
             for prompt in &harvest.prompts {
-                let text = padded(&normalize(prompt));
+                let text = padded(&normalize(&prompt.text));
                 for (topic, keywords) in &matchers {
                     if keywords.iter().any(|k| text.contains(k.as_str())) {
                         *prompt_hits.entry(topic.as_str()).or_default() += 1;
@@ -249,11 +261,31 @@ pub fn scan_home(home: &Path, options: ScanOptions) -> Result<WorkSignals, Strin
 /// Reads one AI CLI's local prompt history.
 type HistoryReader = fn(&Path) -> Harvest;
 
-/// Prompts read from one AI CLI.
+/// The AI CLIs whose history can be read.
+pub(crate) const READERS: [(&str, &str, HistoryReader); 3] = [
+    ("claude", "Claude Code", claude_prompts),
+    ("codex", "Codex", codex_prompts),
+    ("gemini", "Gemini CLI", gemini_prompts),
+];
+
+/// Something the person asked an AI. It never leaves this computer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Prompt {
+    pub text: String,
+    /// It was longer: only the beginning is kept.
+    pub cut: bool,
+    pub at: Option<DateTime<Utc>>,
+    /// It began a conversation, so it can be understood without one.
+    pub opens: bool,
+    /// The folder the AI worked in.
+    pub folder: Option<String>,
+}
+
+/// Prompts read from one AI CLI, newest first.
 #[derive(Default)]
-struct Harvest {
-    found: bool,
-    prompts: Vec<String>,
+pub(crate) struct Harvest {
+    pub found: bool,
+    pub prompts: Vec<Prompt>,
     projects: HashSet<String>,
 }
 
@@ -261,15 +293,72 @@ impl Harvest {
     fn full(&self) -> bool {
         self.prompts.len() >= MAX_PROMPTS_PER_SOURCE
     }
-    fn push(&mut self, text: &str) {
-        let text = text.trim();
-        // Wrapped command output and system notes are not what the person typed.
-        if text.is_empty() || text.starts_with('<') || self.full() {
+    fn push(&mut self, text: &str, at: Option<DateTime<Utc>>, folder: Option<&str>) {
+        if self.full() || !typed(text) {
             return;
         }
-        self.prompts
-            .push(text.chars().take(MAX_PROMPT_CHARS).collect());
+        let text = text.trim();
+        self.prompts.push(Prompt {
+            text: text.chars().take(MAX_PROMPT_CHARS).collect(),
+            cut: text.chars().nth(MAX_PROMPT_CHARS).is_some(),
+            at,
+            opens: false,
+            folder: folder.map(str::to_string),
+        });
     }
+
+    /// The oldest prompt that a file gave began its conversation, when the
+    /// file was read from its start.
+    fn opened(&mut self, before: usize, whole: bool) {
+        if whole && self.prompts.len() > before {
+            if let Some(first) = self.prompts.last_mut() {
+                first.opens = true;
+            }
+        }
+    }
+}
+
+/// Wrapped command output, notes of the program and the summary of a longer
+/// conversation are not what the person typed.
+pub(crate) fn typed(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty()
+        && ![
+            "<",
+            "# AGENTS.md",
+            "[Request interrupted",
+            "Caveat: The messages below",
+            "This session is being continued from a previous conversation",
+        ]
+        .iter()
+        .any(|start| text.starts_with(start))
+}
+
+/// The time in a line of a history, as text or as a number.
+fn time_of(value: &serde_json::Value) -> Option<DateTime<Utc>> {
+    ["timestamp", "ts"].iter().find_map(|name| {
+        let time = value.get(name)?;
+        match time.as_str() {
+            Some(text) => DateTime::parse_from_rfc3339(text).ok().map(DateTime::into),
+            None => at_seconds(time.as_f64()?),
+        }
+    })
+}
+
+/// A time in seconds, or in milliseconds, since 1970.
+pub(crate) fn at_seconds(number: f64) -> Option<DateTime<Utc>> {
+    let millis = if number.abs() < 1e11 {
+        number * 1000.0
+    } else {
+        number
+    };
+    // Far from any number that does not fit.
+    (millis.abs() < 1e15).then(|| DateTime::from_timestamp_millis(millis as i64))?
+}
+
+/// Whether [`tail_lines`] reads all of a file.
+fn fits(path: &Path, max: u64) -> bool {
+    std::fs::metadata(path).is_ok_and(|about| about.len() <= max)
 }
 
 /// Lowercase words separated by single spaces; `-` stays inside a word.
@@ -340,7 +429,7 @@ fn newest_files(dir: &Path, depth: u32, keep: &dyn Fn(&str) -> bool) -> Vec<Path
                 if level < depth {
                     stack.push((path, level + 1));
                 }
-            } else if kind.is_file() && path.file_name().and_then(|n| n.to_str()).is_some_and(&keep)
+            } else if kind.is_file() && path.file_name().and_then(|n| n.to_str()).is_some_and(keep)
             {
                 let modified = entry
                     .metadata()
@@ -377,7 +466,7 @@ fn claude_headless(path: &Path) -> bool {
 }
 
 /// Text in a message's `content`: a string, or `{type: "text", text}` parts.
-fn content_text(content: &serde_json::Value) -> Option<String> {
+pub(crate) fn content_text(content: &serde_json::Value) -> Option<String> {
     match content {
         serde_json::Value::String(text) => Some(text.clone()),
         serde_json::Value::Array(parts) => {
@@ -396,11 +485,42 @@ fn content_text(content: &serde_json::Value) -> Option<String> {
     }
 }
 
+/// What the person typed in a line of a Claude Code transcript.
+fn claude_prompt(line: &str) -> Option<(String, serde_json::Value)> {
+    // Parse only the person's lines, not the long tool output ones.
+    if !line.contains(r#""type":"user""#) {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    let is = |name: &str| value.get(name).and_then(|m| m.as_bool()) == Some(true);
+    let text = |name: &str| value.get(name).and_then(|m| m.as_str());
+    // Not the person typing: notes, a subagent's prompts, a headless
+    // `claude -p` run (Orchevia's own steps among them), or a turn that a
+    // schedule or a finished task began.
+    if text("type") != Some("user")
+        || is("isMeta")
+        || is("isSidechain")
+        || is("isCompactSummary")
+        || text("entrypoint").is_some_and(|e| e.starts_with("sdk"))
+        || text("turnOrigin").is_some_and(|from| from != "human")
+    {
+        return None;
+    }
+    let message = value.get("message")?;
+    if message.get("role").and_then(|r| r.as_str()) != Some("user") {
+        return None;
+    }
+    let text = message.get("content").and_then(content_text)?;
+    Some((text, value))
+}
+
 /// Claude Code: session transcripts per project, else the prompt history.
 fn claude_prompts(home: &Path) -> Harvest {
     let mut harvest = Harvest::default();
     let projects_dir = home.join(".claude/projects");
     let mut read = 0;
+    // A continued conversation repeats the lines of the one before.
+    let mut seen = HashSet::new();
     for file in newest_files(&projects_dir, 1, &|name| name.ends_with(".jsonl")) {
         harvest.found = true;
         if read >= MAX_SESSION_FILES {
@@ -415,33 +535,30 @@ fn claude_prompts(home: &Path) -> Harvest {
             if harvest.full() {
                 break;
             }
-            // Parse only the person's lines, not the long tool output ones.
-            if !line.contains(r#""type":"user""#) {
-                continue;
-            }
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            let Some((text, value)) = claude_prompt(line) else {
                 continue;
             };
-            // Not the person typing: notes, a subagent's prompts, or a
-            // headless `claude -p` run (Orchevia's own steps among them).
-            if value.get("type").and_then(|t| t.as_str()) != Some("user")
-                || value.get("isMeta").and_then(|m| m.as_bool()) == Some(true)
-                || value.get("isSidechain").and_then(|m| m.as_bool()) == Some(true)
-                || value
-                    .get("entrypoint")
-                    .and_then(|e| e.as_str())
-                    .is_some_and(|e| e.starts_with("sdk"))
-            {
+            let at = time_of(&value);
+            if at.is_some() && !seen.insert((at, text.clone())) {
                 continue;
             }
-            let Some(message) = value.get("message") else {
-                continue;
-            };
-            if message.get("role").and_then(|r| r.as_str()) != Some("user") {
-                continue;
-            }
-            if let Some(text) = message.get("content").and_then(content_text) {
-                harvest.push(&text);
+            harvest.push(&text, at, value.get("cwd").and_then(|c| c.as_str()));
+        }
+        harvest.opened(before, fits(&file, MAX_SESSION_TAIL_BYTES));
+        // The question that began a long conversation is far above its end.
+        if !harvest.full() && !fits(&file, MAX_SESSION_TAIL_BYTES) {
+            let head = head_text(&file, MAX_HEADER_BYTES);
+            let first = head
+                .lines()
+                .filter_map(claude_prompt)
+                .find(|(text, _)| typed(text));
+            if let Some((text, value)) = first {
+                let at = time_of(&value);
+                if at.is_none() || seen.insert((at, text.clone())) {
+                    let before = harvest.prompts.len();
+                    harvest.push(&text, at, value.get("cwd").and_then(|c| c.as_str()));
+                    harvest.opened(before, true);
+                }
             }
         }
         // A folder counts only when the person typed something there.
@@ -469,7 +586,8 @@ fn claude_prompts(home: &Path) -> Harvest {
                 harvest.projects.insert(format!("claude:{project}"));
             }
             if let Some(text) = value.get("display").and_then(|d| d.as_str()) {
-                harvest.push(text);
+                let folder = value.get("project").and_then(|p| p.as_str());
+                harvest.push(text, time_of(&value), folder);
             }
         }
     }
@@ -495,11 +613,17 @@ fn codex_prompts(home: &Path) -> Harvest {
             .and_then(|line| serde_json::from_str::<serde_json::Value>(&line).ok());
         let meta = header.as_ref().and_then(|v| v.get("payload"));
         let field = |name: &str| meta.and_then(|p| p.get(name)).and_then(|v| v.as_str());
-        if field("originator") == Some("codex_exec") || field("source") == Some("exec") {
+        // Codex also asks itself, for example to check a command.
+        let itself = meta
+            .and_then(|p| p.get("source"))
+            .is_some_and(|source| source.is_object())
+            || field("thread_source").is_some_and(|from| from != "user");
+        if itself || field("originator") == Some("codex_exec") || field("source") == Some("exec") {
             continue;
         }
         read += 1;
-        if let Some(cwd) = field("cwd") {
+        let mut folder = field("cwd").map(str::to_string);
+        if let Some(cwd) = &folder {
             harvest.projects.insert(format!("codex:{cwd}"));
         }
         let mut events = Vec::new();
@@ -522,11 +646,12 @@ fn codex_prompts(home: &Path) -> Harvest {
                 Some("session_meta") => {
                     if let Some(cwd) = payload.get("cwd").and_then(|c| c.as_str()) {
                         harvest.projects.insert(format!("codex:{cwd}"));
+                        folder = Some(cwd.to_string());
                     }
                 }
                 Some("event_msg") if kind == Some("user_message") => {
                     if let Some(text) = payload.get("message").and_then(|m| m.as_str()) {
-                        events.push(text.to_string());
+                        events.push((text.to_string(), time_of(&value)));
                     }
                 }
                 Some("response_item")
@@ -534,16 +659,18 @@ fn codex_prompts(home: &Path) -> Harvest {
                         && payload.get("role").and_then(|r| r.as_str()) == Some("user") =>
                 {
                     if let Some(text) = payload.get("content").and_then(content_text) {
-                        items.push(text);
+                        items.push((text, time_of(&value)));
                     }
                 }
                 _ => {}
             }
         }
         let prompts = if events.is_empty() { items } else { events };
-        for text in prompts.iter().rev() {
-            harvest.push(text);
+        let before = harvest.prompts.len();
+        for (text, at) in prompts.iter().rev() {
+            harvest.push(text, *at, folder.as_deref());
         }
+        harvest.opened(before, fits(&file, MAX_SESSION_TAIL_BYTES));
         if harvest.full() {
             break;
         }
@@ -554,11 +681,11 @@ fn codex_prompts(home: &Path) -> Harvest {
             harvest.found = true;
         }
         for line in tail_lines(&history, MAX_TAIL_BYTES).iter().rev() {
-            if let Some(text) = serde_json::from_str::<serde_json::Value>(line)
-                .ok()
-                .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_string))
-            {
-                harvest.push(&text);
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            if let Some(text) = value.get("text").and_then(|t| t.as_str()) {
+                harvest.push(text, time_of(&value), None);
             }
         }
     }
@@ -611,6 +738,7 @@ fn gemini_prompts(home: &Path) -> Harvest {
                     None => Vec::new(),
                 }
             };
+        let before = harvest.prompts.len();
         for message in messages.iter().rev() {
             if message.get("type").and_then(|t| t.as_str()) != Some("user") {
                 continue;
@@ -620,9 +748,12 @@ fn gemini_prompts(home: &Path) -> Harvest {
                 .or_else(|| message.get("content"))
                 .and_then(content_text)
             {
-                harvest.push(&text);
+                harvest.push(&text, time_of(message), None);
             }
         }
+        // `logs.json` holds many conversations.
+        let one = file.file_name().is_some_and(|name| name != "logs.json");
+        harvest.opened(before, one && fits(&file, MAX_SESSION_TAIL_BYTES));
         if harvest.full() {
             break;
         }

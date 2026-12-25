@@ -64,14 +64,8 @@ pub fn record_update_notice(db: &SqliteDb, version: &str) -> Result<bool, String
     );
     db.push_notification("update", &title, &body, None)
         .map_err(|e| e.to_string())?;
-    let os_enabled = db
-        .get_setting("notifications.os")
-        .ok()
-        .flatten()
-        .is_some_and(|v| v == "1");
-    if os_enabled {
-        crate::notify::dispatch_os(&title, &body);
-    }
+    let say = crate::language::say;
+    crate::notify::show_on_screen(db, &say(&title), &say(&body));
     db.set_setting(NOTIFIED_VERSION_SETTING, &normalized)
         .map_err(|e| e.to_string())?;
     Ok(true)

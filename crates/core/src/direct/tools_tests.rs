@@ -1,0 +1,437 @@
+use super::*;
+
+fn files(access: FileAccess) -> (tempfile::TempDir, Files) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = crate::paths::real(dir.path()).unwrap();
+    let files = Files {
+        folder,
+        access,
+        protocol: Protocol::Messages,
+        stop: Arc::default(),
+        media: Arc::default(),
+        shade: None,
+        chosen: Vec::new(),
+    };
+    (dir, files)
+}
+
+fn ok(answer: Answer) -> String {
+    answer.unwrap().text
+}
+
+#[test]
+fn a_model_gets_only_the_tools_it_may_use() {
+    let names = |files, web| {
+        let toolbox = Toolbox::new(
+            Some(PathBuf::from("/")),
+            files,
+            web,
+            Protocol::Chat,
+            &Arc::default(),
+        );
+        toolbox
+            .list
+            .iter()
+            .map(|tool| tool.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(names(FileAccess::None, None).is_empty());
+    assert_eq!(names(FileAccess::Read, None), ["Read", "Glob", "Grep"]);
+    assert_eq!(
+        names(FileAccess::Write, Some(crate::services::Pages::All)),
+        ["Read", "Glob", "Grep", "Write", "Edit", "WebFetch"]
+    );
+    // Without a folder there are no files.
+    let toolbox = Toolbox::new(
+        None,
+        FileAccess::Write,
+        None,
+        Protocol::Chat,
+        &Arc::default(),
+    );
+    assert!(toolbox.list.is_empty() && toolbox.folder().is_none());
+}
+
+#[test]
+fn files_are_read_found_and_changed() {
+    let (dir, files) = files(FileAccess::Write);
+    let made = files
+        .run(
+            "Write",
+            &json!({"file_path": "notes/a.md", "content": "one\ntwo\nthree\n"}),
+        )
+        .unwrap();
+    assert!(made.created);
+    let again = files
+        .run("Write", &json!({"file_path": "b.txt", "content": "two"}))
+        .unwrap();
+    assert!(again.created);
+    assert!(
+        !files
+            .run("Write", &json!({"file_path": "b.txt", "content": "two"}))
+            .unwrap()
+            .created
+    );
+    let part = ok(files.run(
+        "Read",
+        &json!({"file_path": "notes/a.md", "offset": 2, "limit": 1}),
+    ));
+    assert!(
+        part.starts_with("two\n") && part.contains("offset 3"),
+        "{part}"
+    );
+    assert_eq!(
+        ok(files.run("Glob", &json!({"pattern": "*.md"}))),
+        "notes/a.md"
+    );
+    assert_eq!(
+        ok(files.run("Glob", &json!({"pattern": "**/*.{md,txt}"}))),
+        "b.txt\nnotes/a.md"
+    );
+    assert_eq!(
+        ok(files.run("Grep", &json!({"pattern": "^two$"}))),
+        "b.txt:1: two\nnotes/a.md:2: two"
+    );
+    assert_eq!(
+        ok(files.run("Grep", &json!({"pattern": "two", "glob": "*.md"}))),
+        "notes/a.md:2: two"
+    );
+    let edit = |old: &str, new: &str| {
+        files.run(
+            "Edit",
+            &json!({"file_path": "notes/a.md", "old_string": old, "new_string": new}),
+        )
+    };
+    edit("two", "2").unwrap();
+    assert!(edit("two", "2").unwrap_err().contains("not in the file"));
+    assert!(edit("e", "E").unwrap_err().contains("3 times"));
+    let text = std::fs::read_to_string(dir.path().join("notes/a.md")).unwrap();
+    assert_eq!(text, "one\n2\nthree\n");
+}
+
+#[test]
+fn reading_only_changes_nothing() {
+    let (dir, files) = files(FileAccess::Read);
+    std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+    let write = files.run("Write", &json!({"file_path": "a.txt", "content": "y"}));
+    assert!(write.unwrap_err().contains("may not change"));
+    assert_eq!(ok(files.run("Read", &json!({"file_path": "a.txt"}))), "x\n");
+}
+
+#[test]
+fn nothing_outside_of_the_folder_can_be_reached() {
+    let (_dir, files) = files(FileAccess::Write);
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "s").unwrap();
+    let far = outside.path().join("secret.txt");
+    for path in [
+        "../x",
+        "a/../../x",
+        "/etc/hostname",
+        far.to_str().unwrap(),
+        "",
+        ".",
+    ] {
+        assert!(
+            files.run("Read", &json!({"file_path": path})).is_err(),
+            "{path}"
+        );
+        let write = files.run("Write", &json!({"file_path": path, "content": "x"}));
+        assert!(write.is_err(), "{path}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.path(), files.folder.join("link")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("new"), files.folder.join("gone")).unwrap();
+        for path in ["link/secret.txt", "link/made.txt", "gone"] {
+            let write = files.run("Write", &json!({"file_path": path, "content": "x"}));
+            assert!(write.is_err(), "{path}");
+        }
+        assert_eq!(
+            ok(files.run("Glob", &json!({"pattern": "*"}))),
+            "No file has such a name."
+        );
+        assert!(!outside.path().join("new").exists());
+    }
+    // An absolute path into the folder is fine.
+    let own = files.folder.join("own.txt");
+    files
+        .run("Write", &json!({"file_path": own, "content": "x"}))
+        .unwrap();
+}
+
+#[test]
+fn files_with_keys_stay_private() {
+    let (dir, files) = files(FileAccess::Write);
+    for name in [".env", ".env.local", "prod.env", "server.pem", "id_rsa"] {
+        std::fs::write(dir.path().join(name), "KEY=1").unwrap();
+        assert!(
+            files.run("Read", &json!({"file_path": name})).is_err(),
+            "{name}"
+        );
+    }
+    std::fs::write(dir.path().join(".env.example"), "KEY=").unwrap();
+    assert!(files
+        .run("Read", &json!({"file_path": ".env.example"}))
+        .is_ok());
+    assert_eq!(
+        ok(files.run("Grep", &json!({"pattern": "KEY"}))),
+        ".env.example:1: KEY="
+    );
+    assert!(files
+        .run(
+            "Write",
+            &json!({"file_path": ".git/hooks/pre-commit", "content": "x"})
+        )
+        .is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_second_name_is_left_alone() {
+    let (dir, files) = files(FileAccess::Write);
+    std::fs::write(dir.path().join(".env"), "KEY=1").unwrap();
+    std::fs::hard_link(dir.path().join(".env"), dir.path().join("notes.txt")).unwrap();
+    let read = files.run("Read", &json!({"file_path": "notes.txt"}));
+    assert!(read.unwrap_err().contains("second name"));
+    assert_eq!(
+        ok(files.run("Grep", &json!({"pattern": "KEY"}))),
+        "Nothing matches."
+    );
+    let write = files.run("Write", &json!({"file_path": "notes.txt", "content": "x"}));
+    assert!(write.is_err());
+    let edit = json!({"file_path": "notes.txt", "old_string": "1", "new_string": "2"});
+    assert!(files.run("Edit", &edit).is_err());
+    let kept = std::fs::read_to_string(dir.path().join(".env")).unwrap();
+    assert_eq!(kept, "KEY=1");
+}
+
+/// Another program can change the folder between the look and the opening.
+#[cfg(unix)]
+#[test]
+fn what_is_open_is_checked_and_not_only_its_name() {
+    let (dir, files) = files(FileAccess::Write);
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("a.txt"), "secret").unwrap();
+    std::fs::create_dir(dir.path().join("out")).unwrap();
+    std::fs::write(dir.path().join("out/a.txt"), "mine").unwrap();
+    let path = inside(&files.folder, "out/a.txt").unwrap();
+    std::fs::remove_dir_all(dir.path().join("out")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
+    assert_eq!(load(&files.folder, &path, 100).unwrap_err(), AWAY);
+    assert!(save(&files.folder, &path, "x", &files.stop).is_err());
+    let kept = std::fs::read_to_string(outside.path().join("a.txt")).unwrap();
+    assert_eq!(kept, "secret");
+}
+
+#[cfg(unix)]
+#[test]
+fn new_folders_are_never_made_through_a_link() {
+    let (dir, files) = files(FileAccess::Write);
+    let outside = tempfile::tempdir().unwrap();
+    let stop = AtomicBool::new(false);
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
+    // The link came after the look at the path.
+    let wanted = files.folder.join("out/deep/er");
+    assert_eq!(
+        make_folders(&files.folder, &wanted, &stop).unwrap_err(),
+        AWAY
+    );
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    make_folders(&files.folder, &files.folder.join("a/b"), &stop).unwrap();
+    assert!(dir.path().join("a/b").is_dir());
+}
+
+#[test]
+fn a_stopped_step_changes_nothing() {
+    let (dir, files) = files(FileAccess::Write);
+    std::fs::write(dir.path().join("a.txt"), "old").unwrap();
+    files.stop.store(true, Ordering::SeqCst);
+    for (name, input) in [
+        ("Write", json!({"file_path": "a.txt", "content": "new"})),
+        ("Write", json!({"file_path": "b/c.txt", "content": "new"})),
+        (
+            "Edit",
+            json!({"file_path": "a.txt", "old_string": "old", "new_string": "new"}),
+        ),
+    ] {
+        assert!(files.run(name, &input).is_err(), "{name}");
+    }
+    let kept = std::fs::read_to_string(dir.path().join("a.txt")).unwrap();
+    assert_eq!(kept, "old");
+    assert!(!dir.path().join("b").exists());
+}
+
+#[test]
+fn a_change_cannot_blow_a_file_up() {
+    let (dir, files) = files(FileAccess::Write);
+    std::fs::write(dir.path().join("a.txt"), "a".repeat(1_000_000)).unwrap();
+    let edit = json!({
+        "file_path": "a.txt", "old_string": "a", "new_string": "b".repeat(5_000), "replace_all": true
+    });
+    assert!(files.run("Edit", &edit).unwrap_err().contains("5 MB"));
+    let size = std::fs::metadata(dir.path().join("a.txt")).unwrap().len();
+    assert_eq!(size, 1_000_000);
+}
+
+#[test]
+fn every_tool_has_a_name_of_its_own() {
+    let mut names: Vec<String> = Vec::new();
+    for tool in [
+        "send_2",
+        "send",
+        "send_",
+        "send",
+        &"x".repeat(90),
+        &"x".repeat(91),
+    ] {
+        let name = free_name(&usable(tool), |name| names.iter().any(|n| n == name));
+        assert!(name.len() <= MAX_NAME && !names.contains(&name), "{name}");
+        names.push(name);
+    }
+    assert_eq!(names[..4], ["send_2", "send", "send_3", "send_4"]);
+}
+
+#[test]
+fn pictures_go_to_services_that_can_see_them() {
+    let (dir, mut files) = files(FileAccess::Read);
+    std::fs::write(dir.path().join("a.PNG"), [1u8, 2, 3]).unwrap();
+    std::fs::write(dir.path().join("a.bin"), [0u8, 2, 3]).unwrap();
+    let picture = files.run("Read", &json!({"file_path": "a.PNG"})).unwrap();
+    assert_eq!(picture.media.unwrap().kind, "image/png");
+    assert!(files.run("Read", &json!({"file_path": "a.bin"})).is_err());
+    // Every later question sends all of them again.
+    files.media.store(MAX_ALL_MEDIA - 2, Ordering::SeqCst);
+    let full = files.run("Read", &json!({"file_path": "a.PNG"}));
+    assert!(full.unwrap_err().contains("40 MB"));
+    files.protocol = Protocol::Chat;
+    assert!(files.run("Read", &json!({"file_path": "a.PNG"})).is_err());
+}
+
+#[test]
+fn names_fit_every_service() {
+    assert_eq!(usable("Google Drive (work)"), "Google_Drive_work");
+    assert_eq!(usable("données"), "donn_es");
+    assert_eq!(usable("___"), "app");
+    let clean = schema(Some(
+        json!({"$schema": "x", "type": "object", "required": ["a"]}),
+    ));
+    assert_eq!(
+        clean,
+        json!({"type": "object", "required": ["a"], "properties": {}})
+    );
+}
+
+#[tokio::test]
+async fn pages_of_the_own_network_are_not_read() {
+    let toolbox = Toolbox::new(
+        None,
+        FileAccess::None,
+        Some(crate::services::Pages::All),
+        Protocol::Chat,
+        &Arc::default(),
+    );
+    for url in [
+        "http://127.0.0.1:1/",
+        "http://192.168.1.1/admin",
+        "file:///etc/passwd",
+    ] {
+        let answer = toolbox.run("WebFetch", &json!({ "url": url })).await;
+        assert!(answer.failed, "{url}");
+    }
+    let rehearses = Toolbox::new(
+        None,
+        FileAccess::None,
+        Some(crate::services::Pages::OnlyRead),
+        Protocol::Chat,
+        &Arc::default(),
+    );
+    let answer = rehearses
+        .run(
+            "WebFetch",
+            &json!({"url": "https://example.com/unsubscribe"}),
+        )
+        .await;
+    assert!(answer.failed && answer.text.contains("rehearsal"));
+    let off = Toolbox::new(
+        None,
+        FileAccess::None,
+        None,
+        Protocol::Chat,
+        &Arc::default(),
+    );
+    assert!(
+        off.run("WebFetch", &json!({"url": "https://example.com"}))
+            .await
+            .failed
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chosen_file_is_read_and_its_neighbours_are_not() {
+    let work = tempfile::tempdir().unwrap();
+    let mine = tempfile::tempdir().unwrap();
+    let root = crate::paths::real(mine.path()).unwrap();
+    std::fs::create_dir_all(root.join("orders/may")).unwrap();
+    for (name, text) in [
+        ("price list.txt", "lamp 20"),
+        ("diary.txt", "mine"),
+        ("orders/may/one.txt", "two lamps"),
+        ("orders/.env", "KEY=1"),
+        ("id_rsa", "key"),
+    ] {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+    let make = |access| {
+        let folder = crate::paths::real(work.path()).unwrap();
+        Toolbox::new(Some(folder), access, None, Protocol::Chat, &Arc::default())
+    };
+    let mut toolbox = make(FileAccess::Write);
+    let before = serde_json::to_string(&json!(toolbox
+        .list
+        .iter()
+        .map(|t| &t.schema)
+        .collect::<Vec<_>>()));
+    toolbox.also_reads(&[
+        path("price list.txt"),
+        path("orders"),
+        path("id_rsa"),
+        "x.txt".into(),
+    ]);
+    assert!(toolbox.reads_chosen());
+    assert!(!before.unwrap().contains("\"folder\""));
+    assert!(toolbox.list[1].schema["properties"]["folder"].is_object());
+    let chosen = toolbox.files.clone().unwrap();
+    let read = |name: &str| chosen.run("Read", &json!({"file_path": path(name)}));
+    assert_eq!(ok(read("price list.txt")).trim(), "lamp 20");
+    assert_eq!(ok(read("orders/may/one.txt")).trim(), "two lamps");
+    for closed in [
+        "diary.txt",
+        "orders/.env",
+        "id_rsa",
+        "orders/../diary.txt",
+        ".",
+    ] {
+        assert!(read(closed).is_err(), "{closed}");
+    }
+    // It can be looked through, and nothing else can.
+    let list = |folder: &str| chosen.run("Glob", &json!({"pattern": "**/*.txt", "folder": folder}));
+    assert!(ok(list(&path("orders"))).contains("may/one.txt"));
+    assert!(!ok(list("")).contains("one.txt"));
+    assert!(list(&path("")).is_err() && list("/").is_err());
+    // Nothing of it can be changed.
+    let write = json!({"file_path": path("price list.txt"), "content": "lamp 1"});
+    assert!(chosen.run("Write", &write).is_err());
+    let edit = json!({"file_path": path("price list.txt"), "old_string": "20", "new_string": "1"});
+    assert!(chosen.run("Edit", &edit).is_err());
+    assert_eq!(
+        std::fs::read_to_string(root.join("price list.txt")).unwrap(),
+        "lamp 20"
+    );
+    // An AI without files gets none.
+    let mut none = make(FileAccess::None);
+    none.also_reads(&[path("price list.txt")]);
+    assert!(none.list.is_empty() && !none.reads_chosen());
+}

@@ -3,6 +3,7 @@
 //! The UI must never spawn processes or touch SQLite directly; everything
 //! goes through these commands.
 
+use orchevia_core::private_mode;
 use orchevia_core::scheduler::RunStarter;
 use orchevia_core::worktree::Leaving;
 use orchevia_core::{
@@ -10,15 +11,20 @@ use orchevia_core::{
         build_agent_command, discover_agent_skills, preview_agent_command as format_agent_preview,
         AdapterInfo, AdapterKind, AgentProfile, AgentSkillInfo,
     },
+    benefit,
     db::{SqliteDb, StoredNodeResult, StoredRun, StoredWorkflow},
     draft_context,
-    engine::{CancellationRegistry, Engine},
+    engine::{plainly, CancellationRegistry, Engine},
+    evidence,
     mcp::McpServerConfig,
+    pilot,
     process::CommandSpec,
     project_files,
     prompt::referenced_variables,
+    redact,
     run_requests::chosen_version,
     tools::{default_tools, discover_tools, ToolStatus},
+    undo, what_if,
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
     workflow_history::{Change, VersionReason, WorkflowVersion, WorkflowVersionContent},
 };
@@ -32,6 +38,8 @@ pub struct AppState {
     pub engine: Engine,
     pub cancel: CancellationRegistry,
     pub scheduler_wake: Arc<tokio::sync::Notify>,
+    /// Something for `keep_alongside` to look at now.
+    pub alongside_wake: Arc<tokio::sync::Notify>,
     /// Whether the desktop shows tray icons, probed once off the UI thread at
     /// launch (unset while probing; `None` inside when unknown).
     pub tray_available: Arc<std::sync::OnceLock<Option<bool>>>,
@@ -59,6 +67,7 @@ impl AppState {
             engine,
             cancel,
             scheduler_wake,
+            alongside_wake: Arc::new(tokio::sync::Notify::new()),
             quit_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_available: Arc::new(std::sync::OnceLock::new()),
             background_notice_shown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -321,6 +330,11 @@ pub(crate) async fn save_change(
         .db
         .save_workflow_version(&workflow, expected_updated_at, change)
         .map_err(|e| e.to_string())?;
+    // It may do more now than what the person allows other AIs. Every start
+    // checks that too, so here it is only about saying it soon.
+    if let Err(e) = orchevia_core::other_ais::settle(&state.db) {
+        eprintln!("[other AIs] {e}");
+    }
     state.connector.after_save(&state.db).await;
     Ok(saved)
 }
@@ -351,16 +365,9 @@ pub fn get_workflow_version(
 
 #[tauri::command]
 pub async fn delete_workflow(state: State<'_, AppState>, id: String) -> Result<bool, String> {
-    let db = Arc::clone(&state.db);
-    let deleted = tauri::async_runtime::spawn_blocking(move || {
-        // Its runs go with it, and what they left on disk only when Git has it.
-        db.may_delete_workflow(&id)?;
-        orchevia_core::worktree::release_deleted(&db, Leaving::Workflow(&id));
-        db.delete_workflow(&id)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
+    // Its runs go with it, and what was compared beside the person.
+    let deleted = state.engine.delete_workflows(&[id]).await;
+    let deleted = deleted.map_err(plainly)?;
     state.connector.after_save(&state.db).await;
     Ok(deleted)
 }
@@ -425,6 +432,7 @@ pub async fn run_workflow(
     inputs: Option<std::collections::HashMap<String, String>>,
     options: Option<orchevia_core::run_controls::RunOptions>,
     updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    rehearsed: Option<String>,
 ) -> Result<RunStarted, String> {
     state
         .connector
@@ -435,12 +443,32 @@ pub async fn run_workflow(
         .get_workflow(&workflow_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
+    let workflow = chosen_version(stored, updated_at)?;
     start_saved(
         &state,
-        chosen_version(stored, updated_at)?,
+        workflow,
         inputs.unwrap_or_default(),
         options.unwrap_or_default(),
+        rehearsed.as_deref(),
     )
+}
+
+/// Do a task now, once. Its workflow is not in the list until the person
+/// keeps it.
+#[tauri::command]
+pub async fn do_once(state: State<'_, AppState>, workflow: Workflow) -> Result<RunStarted, String> {
+    orchevia_core::once::register(&state.db, &workflow)?;
+    let id = workflow.id.clone();
+    start_saved(
+        &state,
+        workflow,
+        Default::default(),
+        Default::default(),
+        None,
+    )
+    .inspect_err(|_| {
+        let _ = orchevia_core::once::forget(&state.db, &id);
+    })
 }
 
 pub(crate) fn start_saved(
@@ -448,12 +476,32 @@ pub(crate) fn start_saved(
     workflow: Workflow,
     inputs: std::collections::HashMap<String, String>,
     options: orchevia_core::run_controls::RunOptions,
+    rehearsed: Option<&str>,
 ) -> Result<RunStarted, String> {
     let run_id = format!("run-{}", Uuid::new_v4().simple());
-    state
-        .engine
-        .start_run_with_options(&workflow, &run_id, &inputs, &options)
-        .map_err(|e| e.to_string())?;
+    let engine = &state.engine;
+    match rehearsed {
+        Some(rehearsal) => engine.start_rehearsed(&workflow, &run_id, &inputs, &options, rehearsal),
+        None => engine.start_run_with_options(&workflow, &run_id, &inputs, &options),
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(execute_started(state, workflow, run_id))
+}
+
+/// Start a run that another AI asked for (`orchevia_core::other_ais`).
+pub(crate) fn start_for_ai(
+    state: &AppState,
+    workflow: Workflow,
+    inputs: &std::collections::HashMap<String, String>,
+    by: &orchevia_core::other_ais::StartedBy,
+) -> Result<RunStarted, String> {
+    let run_id = format!("run-{}", Uuid::new_v4().simple());
+    let started = state.engine.start_for_ai(&workflow, &run_id, inputs, by);
+    started.map_err(|e| e.to_string())?;
+    Ok(execute_started(state, workflow, run_id))
+}
+
+fn execute_started(state: &AppState, workflow: Workflow, run_id: String) -> RunStarted {
     // Clone what the background task needs; the command returns immediately.
     let engine_db = Arc::clone(&state.db);
     let cancel = state.cancel.clone();
@@ -462,7 +510,7 @@ pub(crate) fn start_saved(
         let engine = Engine::new(engine_db, cancel);
         engine.execute(workflow, run_id_clone).await;
     });
-    Ok(RunStarted { run_id })
+    RunStarted { run_id }
 }
 
 #[tauri::command]
@@ -488,15 +536,75 @@ pub async fn recover_run(
         .engine
         .recover_run(&run_id, &new_id, &choices, &fingerprint, &request_id)
         .map_err(|e| e.to_string())?;
+    execute_recovered(&state, recovered, &new_id)
+}
+
+/// The ways on from a failed run, and what each of them does again.
+#[tauri::command]
+pub fn ways_on(
+    state: State<AppState>,
+    run_id: String,
+) -> Result<orchevia_core::run_controls::WaysOn, String> {
+    state.engine.ways_on(&run_id).map_err(|e| e.to_string())
+}
+
+/// Go on where a failed run stopped. With `changed` it uses the workflow as it
+/// is saved now, in the version that the person saw.
+#[tauri::command]
+pub async fn go_on_with_run(
+    state: State<'_, AppState>,
+    run_id: String,
+    changed: bool,
+    updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    request_id: String,
+) -> Result<RunStarted, String> {
+    if changed {
+        let run = state.db.get_run(&run_id).map_err(|e| e.to_string())?;
+        let workflow_id = run.ok_or("This run is not there any more.")?.workflow_id;
+        let connector = &state.connector;
+        connector.before_start(&state.db, &workflow_id).await?;
+    }
+    let new_id = format!("run-{}", Uuid::new_v4().simple());
+    let recovered = state
+        .engine
+        .go_on(&run_id, &new_id, changed, updated_at, &request_id)
+        .map_err(|e| e.to_string())?;
+    execute_recovered(&state, recovered, &new_id)
+}
+
+/// Go on after a check of the person stopped the answer of an AI, with the
+/// words that the person chose for it.
+#[tauri::command]
+pub async fn go_on_with_words(
+    state: State<'_, AppState>,
+    run_id: String,
+    node_id: String,
+    words: String,
+    request_id: String,
+) -> Result<RunStarted, String> {
+    let new_id = format!("run-{}", Uuid::new_v4().simple());
+    let recovered = state
+        .engine
+        .go_on_with(&run_id, &new_id, &node_id, &words, &request_id)
+        .map_err(|e| e.to_string())?;
+    execute_recovered(&state, recovered, &new_id)
+}
+
+/// A repeated request gives back its run, which already works.
+fn execute_recovered(
+    state: &AppState,
+    recovered: String,
+    new_id: &str,
+) -> Result<RunStarted, String> {
     if recovered == new_id {
         let workflow = state
             .db
-            .get_run_workflow(&new_id)
+            .get_run_workflow(new_id)
             .map_err(|e| e.to_string())?
             .ok_or("Run snapshot unavailable.")?;
         let db = Arc::clone(&state.db);
         let cancel = state.cancel.clone();
-        let child_id = new_id.clone();
+        let child_id = recovered.clone();
         tokio::spawn(async move {
             Engine::new(db, cancel).execute(workflow, child_id).await;
         });
@@ -655,6 +763,7 @@ pub async fn approve_run(
     approved: bool,
     note: Option<String>,
     expected_approval_id: Option<i64>,
+    reviewed: Option<orchevia_core::exact::Reviewed>,
 ) -> Result<(), String> {
     // Resume the definition captured for this run, including after edits.
     let workflow = state
@@ -673,6 +782,7 @@ pub async fn approve_run(
             approved,
             note.as_deref(),
             expected_approval_id,
+            reviewed.as_ref(),
             workflow,
         )
         .map_err(|e| e.to_string())?;
@@ -682,6 +792,326 @@ pub async fn approve_run(
         });
     }
     Ok(())
+}
+
+/// Prepare again what an approval shows, as it is now.
+#[tauri::command]
+pub async fn look_again(
+    state: State<'_, AppState>,
+    run_id: String,
+    approval_id: i64,
+) -> Result<orchevia_core::exact::Exact, String> {
+    let engine = Engine::new(Arc::clone(&state.db), state.cancel.clone());
+    tokio::task::spawn_blocking(move || engine.look_again(&run_id, approval_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Compare changed words of one action with the sources of its checks.
+#[tauri::command]
+pub async fn check_words(
+    state: State<'_, AppState>,
+    run_id: String,
+    approval_id: i64,
+    edit: orchevia_core::exact::Edit,
+) -> Result<Vec<orchevia_core::fact_check::TextCheck>, String> {
+    let engine = Engine::new(Arc::clone(&state.db), state.cancel.clone());
+    tokio::task::spawn_blocking(move || engine.check_words(&run_id, approval_id, &edit))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Check the newer version of what an approval was made from, then ask again.
+#[tauri::command]
+pub async fn check_new_version(
+    state: State<'_, AppState>,
+    run_id: String,
+    approval_id: i64,
+) -> Result<(), String> {
+    let engine = Engine::new(Arc::clone(&state.db), state.cancel.clone());
+    let workflow = engine
+        .check_new_version(&run_id, approval_id)
+        .map_err(|e| e.to_string())?;
+    tokio::spawn(async move {
+        engine.execute(workflow, run_id).await;
+    });
+    Ok(())
+}
+
+/// What steps sent or changed outside Orchevia, newest first.
+#[tauri::command]
+pub fn list_outside_actions(
+    state: State<AppState>,
+    which: orchevia_core::actions::Which,
+) -> Result<Vec<orchevia_core::actions::Action>, String> {
+    state
+        .db
+        .list_outside_actions(&which)
+        .map_err(|e| e.to_string())
+}
+
+/// The person looked, and says whether it is there.
+#[tauri::command]
+pub fn settle_outside_action(
+    state: State<AppState>,
+    id: i64,
+    happened: bool,
+) -> Result<orchevia_core::actions::Action, String> {
+    state
+        .db
+        .settle_outside_action(id, happened)
+        .map_err(|e| e.to_string())
+}
+
+/// What the import of this workflow kept, and what is still to do.
+#[tauri::command]
+pub fn get_import_report(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Option<orchevia_core::imports::ImportReport>, String> {
+    state
+        .db
+        .import_report(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn save_import_report(
+    state: State<AppState>,
+    workflow_id: String,
+    report: orchevia_core::imports::ImportReport,
+) -> Result<(), String> {
+    state
+        .db
+        .save_import_report(&workflow_id, &report)
+        .map_err(|e| e.to_string())
+}
+
+/// The past work that changes of this workflow are tested on.
+#[tauri::command]
+pub fn list_examples(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<orchevia_core::examples::Example>, String> {
+    state
+        .db
+        .list_examples(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+/// Keep a run that is over as an example.
+#[tauri::command]
+pub fn keep_example(
+    state: State<AppState>,
+    run_id: String,
+) -> Result<orchevia_core::examples::Example, String> {
+    state.engine.keep_example(&run_id).map_err(plainly)
+}
+
+#[tauri::command]
+pub fn save_example(
+    state: State<AppState>,
+    example: orchevia_core::examples::Example,
+) -> Result<orchevia_core::examples::Example, String> {
+    state.db.save_example(example).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_example(state: State<AppState>, id: String) -> Result<bool, String> {
+    state.db.delete_example(&id).map_err(|e| e.to_string())
+}
+
+/// The settings of each AI as a name, for a yes to ask it in a test.
+#[tauri::command]
+pub fn ai_marks(state: State<AppState>) -> Result<orchevia_core::examples::Marks, String> {
+    state.engine.ai_marks().map_err(plainly)
+}
+
+/// `trial` as it was given out: each worker has a round of its own.
+fn go_on_with_trial(state: &AppState, trial: orchevia_core::examples::Trial) {
+    let (db, cancel) = (Arc::clone(&state.db), state.cancel.clone());
+    tokio::spawn(async move {
+        if let Err(error) = Engine::new(db, cancel).run_trial(&trial).await {
+            eprintln!("[orchevia] a test on examples stopped: {error}");
+        }
+    });
+}
+
+/// Test a workflow on its examples. It sends and changes nothing.
+#[tauri::command]
+pub async fn start_trial(
+    state: State<'_, AppState>,
+    workflow: Workflow,
+    before: Option<Workflow>,
+    examples: Vec<String>,
+    allowed: orchevia_core::examples::Allowed,
+    contender: Option<orchevia_core::examples::Contender>,
+) -> Result<orchevia_core::examples::Trial, String> {
+    let trial = state
+        .engine
+        .new_trial(before.as_ref(), &workflow, &examples, allowed, contender)
+        .map_err(plainly)?;
+    go_on_with_trial(&state, trial.clone());
+    Ok(trial)
+}
+
+/// Go on with what the test could not try, now that the person allows more.
+#[tauri::command]
+pub async fn allow_trial(
+    state: State<'_, AppState>,
+    trial_id: String,
+    allowed: orchevia_core::examples::Allowed,
+) -> Result<orchevia_core::examples::Trial, String> {
+    let trial = state
+        .engine
+        .allow_trial(&trial_id, allowed)
+        .map_err(plainly)?;
+    go_on_with_trial(&state, trial.clone());
+    Ok(trial)
+}
+
+#[tauri::command]
+pub fn stop_trial(
+    state: State<AppState>,
+    trial_id: String,
+) -> Result<Option<orchevia_core::examples::Trial>, String> {
+    let runtime = tauri::async_runtime::handle();
+    let _entered = runtime.inner().enter();
+    state.engine.stop_trial(&trial_id).map_err(plainly)
+}
+
+#[tauri::command]
+pub fn get_trial(
+    state: State<AppState>,
+    trial_id: String,
+) -> Result<Option<orchevia_core::examples::Trial>, String> {
+    state.db.get_trial(&trial_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn list_trials(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<orchevia_core::examples::Trial>, String> {
+    state
+        .db
+        .list_trials(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+/// What the person thinks of a difference.
+#[tauri::command]
+pub fn judge_case(
+    state: State<AppState>,
+    trial_id: String,
+    example_id: String,
+    judged: Option<orchevia_core::examples::Judged>,
+) -> Result<orchevia_core::examples::Trial, String> {
+    state
+        .db
+        .judge_case(&trial_id, &example_id, judged)
+        .map_err(|e| e.to_string())
+}
+
+/// From now on, what came out of the test is what is right.
+#[tauri::command]
+pub fn accept_case(
+    state: State<AppState>,
+    trial_id: String,
+    example_id: String,
+) -> Result<orchevia_core::examples::Example, String> {
+    state
+        .db
+        .accept_case(&trial_id, &example_id)
+        .map_err(|e| e.to_string())
+}
+
+/// The tables with entries that wait for the person.
+#[tauri::command]
+pub fn list_waiting_records(
+    state: State<AppState>,
+) -> Result<Vec<orchevia_core::record_review::Waiting>, String> {
+    orchevia_core::record_review::waiting(&state.db).map_err(|e| e.to_string())
+}
+
+/// The entries of one table that wait, beside the table as it is now.
+#[tauri::command]
+pub async fn review_records(
+    state: State<'_, AppState>,
+    place: String,
+) -> Result<orchevia_core::record_review::Review, String> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || orchevia_core::record_review::review(&db, &place))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What a correction would do, also to the other entries. Nothing is saved.
+#[tauri::command]
+pub async fn check_record(
+    state: State<'_, AppState>,
+    id: i64,
+    values: orchevia_core::records::Typed,
+) -> Result<orchevia_core::record_review::Checked, String> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || orchevia_core::record_review::check(&db, id, &values))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Do what the person decided about entries, each only when it is still as
+/// they saw it.
+#[tauri::command]
+pub async fn decide_records(
+    state: State<'_, AppState>,
+    decisions: Vec<orchevia_core::record_review::Decision>,
+) -> Result<Vec<orchevia_core::record_review::Decided>, String> {
+    let db = Arc::clone(&state.db);
+    // The entries keep from which browser that was.
+    let work = move || orchevia_core::record_review::decide(&db, &decisions);
+    tokio::task::spawn_blocking(orchevia_core::decided_from::carry(work))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What the person did before with the approval that a run waits for.
+#[tauri::command]
+pub fn approval_habit(
+    state: State<AppState>,
+    run_id: String,
+) -> Result<Option<orchevia_core::standing::Habit>, String> {
+    orchevia_core::standing::habit(&state.db, &run_id).map_err(|e| e.to_string())
+}
+
+/// After a yes: let this approval go on by itself the next times.
+#[tauri::command]
+pub fn let_approval_pass(
+    state: State<AppState>,
+    run_id: String,
+    node_id: String,
+) -> Result<orchevia_core::standing::Standing, String> {
+    orchevia_core::standing::let_pass(&state.db, &run_id, &node_id)
+}
+
+/// Ask for this approval again from the next run on.
+#[tauri::command]
+pub fn ask_again(
+    state: State<AppState>,
+    workflow_id: String,
+    node_id: String,
+) -> Result<(), String> {
+    orchevia_core::standing::ask_again(&state.db, &workflow_id, &node_id).map_err(|e| e.to_string())
+}
+
+/// The approvals of a workflow that go on by themselves for now.
+#[tauri::command]
+pub fn standing_approvals(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<orchevia_core::standing::Standing>, String> {
+    orchevia_core::standing::standing(&state.db, &workflow_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -922,6 +1352,7 @@ pub fn mcp_preview(
             command,
             args,
             enabled: true,
+            keys: Default::default(),
         },
     ))
 }
@@ -947,7 +1378,31 @@ impl orchevia_core::scheduler::RunStarter for EngineStarter {
             .get_workflow(workflow_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
-        self.start_snapshot(stored.definition, inputs, true)
+        self.start_snapshot(stored.definition, inputs, true, None)
+    }
+
+    fn start_event_run(
+        &self,
+        workflow_id: &str,
+        inputs: &std::collections::HashMap<String, String>,
+        event: &orchevia_core::run_controls::StartEvent,
+    ) -> Result<String, String> {
+        let stored = self
+            .db
+            .get_workflow(workflow_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
+        self.start_snapshot(stored.definition, inputs, true, Some(event))
+    }
+
+    fn look_at_waiting(&self, workflow_id: &str) {
+        let engine = Engine::new(Arc::clone(&self.db), self.cancel.clone());
+        let workflow_id = workflow_id.to_string();
+        // Not awaited: the watchers go on meanwhile, and what fails now is
+        // looked at again when somebody opens it or before it is sent.
+        drop(tokio::task::spawn_blocking(move || {
+            engine.look_at_waiting(&workflow_id)
+        }));
     }
 }
 impl EngineStarter {
@@ -956,14 +1411,17 @@ impl EngineStarter {
         workflow: Workflow,
         inputs: &std::collections::HashMap<String, String>,
         scheduled: bool,
+        event: Option<&orchevia_core::run_controls::StartEvent>,
     ) -> Result<String, String> {
         orchevia_core::scheduler::validate_dispatch_inputs(&self.db, &workflow, inputs)?;
         let source = if scheduled { "sched" } else { "remote" };
         let run_id = format!("run-{source}-{}", Uuid::new_v4().simple());
         let engine = Engine::new(Arc::clone(&self.db), self.cancel.clone());
-        engine
-            .start_run(&workflow, &run_id, inputs)
-            .map_err(|e| e.to_string())?;
+        match event {
+            Some(event) => engine.start_for_event(&workflow, &run_id, inputs, event),
+            None => engine.start_run(&workflow, &run_id, inputs),
+        }
+        .map_err(|e| e.to_string())?;
         let run_id_clone = run_id.clone();
         tokio::spawn(async move {
             engine.execute(workflow, run_id_clone).await;
@@ -1138,13 +1596,19 @@ pub async fn install_update(
     // is already recorded; the hold lifts if this returns early.
     let _hold = state.cancel.hold_admission();
     no_running_runs(&state)?;
-    update
-        .install(bytes)
-        .map_err(|e| format!("Could not install the update: {e}"))?;
-    // This copy may have been started without a window.
-    let _ = state
-        .db
-        .set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, "1");
+    // This copy may have been started without a window. Said before: on Windows
+    // the installer ends this program and opens the new one, so `install` only
+    // comes back when it failed.
+    let show_window = |value| {
+        state
+            .db
+            .set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, value)
+    };
+    let _ = show_window("1");
+    if let Err(e) = update.install(bytes) {
+        let _ = show_window("0");
+        return Err(format!("Could not install the update: {e}"));
+    }
     app.restart()
 }
 
@@ -1198,11 +1662,10 @@ pub async fn save_backup(app: tauri::AppHandle) -> Result<Option<String>, String
 #[tauri::command]
 pub async fn choose_backup(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
     automatic: bool,
 ) -> Result<Option<orchevia_core::backup::BackupSummary>, String> {
     use tauri_plugin_dialog::DialogExt;
-    restore_allowed(&state)?;
+    restore_allowed(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = app.dialog().file().add_filter("Orchevia backup", &["db"]);
         if automatic {
@@ -1241,15 +1704,22 @@ pub fn discard_backup(app: tauri::AppHandle) {
 
 /// Restart with the file from `choose_backup`.
 #[tauri::command]
-pub fn restore_backup(app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
-    let _hold = state.cancel.hold_admission();
-    restore_allowed(&state)?;
+pub fn restore_backup(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let state = app.try_state::<AppState>();
+    let _hold = state.as_ref().map(|state| state.cancel.hold_admission());
+    restore_allowed(&app)?;
     orchevia_core::backup::confirm(&crate::default_db_path(&app))?;
     app.restart()
 }
 
-fn restore_allowed(state: &State<'_, AppState>) -> Result<(), String> {
-    no_running_runs(state)?;
+fn restore_allowed(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    // Without a database that could be opened, there is nothing to protect.
+    let Some(state) = app.try_state::<AppState>() else {
+        return Ok(());
+    };
+    no_running_runs(&state)?;
     // The web would keep a computer that can no longer answer.
     if orchevia_core::connected::State::device_id_for_cleanup(&state.db).is_some() {
         return Err(
@@ -1383,6 +1853,16 @@ pub fn save_watcher(
         .ok_or_else(|| "Failed to read back saved watcher.".to_string())
 }
 
+/// Look once at the site, page or mailbox of a watcher, to see what it finds
+/// before it is saved. Nothing is recorded and nothing starts.
+#[tauri::command]
+pub async fn try_watcher(
+    state: State<'_, AppState>,
+    watcher: orchevia_core::schedule::Watcher,
+) -> Result<orchevia_core::watch_web::Look, String> {
+    orchevia_core::watch_web::look(&state.db, &watcher).await
+}
+
 #[tauri::command]
 pub async fn watcher_scope_issues(
     state: State<'_, AppState>,
@@ -1506,6 +1986,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     "background.mode",
     orchevia_core::awake::KEEP_AWAKE_SETTING,
     "notifications.os",
+    orchevia_core::language::SETTING,
     "ui.theme",
     "ui.sidebarCollapsed",
     "updates.check",
@@ -1519,6 +2000,11 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::budget::SETTING,
     orchevia_core::workspace::WORKSPACE_ROOT_SETTING,
     orchevia_core::work_signals::PERSONAL_SETTING,
+    orchevia_core::work_signals::SHORTCUTS_SETTING,
+    orchevia_core::undo::SETTING,
+    orchevia_core::by_hand::SETTING,
+    orchevia_core::by_hand::AGAIN_SETTING,
+    benefit::SETTING,
     // The release whose What's new card on Home was closed.
     "whatsNew.seen",
 ];
@@ -1594,8 +2080,17 @@ fn get_setting_for_db(db: &SqliteDb, key: &str) -> Result<Option<String>, String
 }
 
 #[tauri::command]
-pub fn set_setting(state: State<AppState>, key: String, value: String) -> Result<(), String> {
+pub fn set_setting(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    key: String,
+    value: String,
+) -> Result<(), String> {
     set_setting_for_db(&state.db, &key, &value)?;
+    if key == orchevia_core::language::SETTING {
+        orchevia_core::language::configure(orchevia_core::language::Language::parse(&value)?);
+        crate::tray::say_again(&app);
+    }
     if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
         orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::parse(&value)?);
     }
@@ -1630,6 +2125,12 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     if key == "updates.check" && value != "0" && value != "1" {
         return Err("Update checks are on ('1') or off ('0').".to_string());
     }
+    if key == orchevia_core::undo::SETTING && value != "0" && value != "1" {
+        return Err("Copies for undoing are on ('1') or off ('0').".to_string());
+    }
+    if key == orchevia_core::language::SETTING {
+        orchevia_core::language::Language::parse(value)?;
+    }
     if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
         orchevia_core::awake::KeepAwake::parse(value)?;
     }
@@ -1645,6 +2146,13 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
         orchevia_core::workspace::MAX_ROOT_BYTES
     } else if key == orchevia_core::work_signals::PERSONAL_SETTING {
         orchevia_core::work_signals::MAX_PERSONAL_BYTES
+    } else if key == orchevia_core::work_signals::SHORTCUTS_SETTING {
+        orchevia_core::work_signals::MAX_SHORTCUTS_BYTES
+    } else if key == orchevia_core::by_hand::SETTING || key == orchevia_core::by_hand::AGAIN_SETTING
+    {
+        orchevia_core::by_hand::MAX_BYTES
+    } else if key == benefit::SETTING {
+        benefit::MAX_BYTES
     } else {
         200
     };
@@ -1662,6 +2170,18 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == orchevia_core::work_signals::PERSONAL_SETTING {
         orchevia_core::work_signals::validate_personal_setting(value)?;
+    }
+    if key == orchevia_core::work_signals::SHORTCUTS_SETTING {
+        orchevia_core::work_signals::validate_shortcuts(value)?;
+    }
+    if key == orchevia_core::by_hand::SETTING {
+        orchevia_core::by_hand::validate(value)?;
+    }
+    if key == orchevia_core::by_hand::AGAIN_SETTING {
+        orchevia_core::by_hand::validate_again(value)?;
+    }
+    if key == benefit::SETTING {
+        benefit::parse(value)?;
     }
     orchevia_core::usage::validate_usage_setting(key, value)?;
     db.set_setting(key, value).map_err(|e| e.to_string())
@@ -1704,6 +2224,12 @@ pub fn get_run_workflow(
         .db
         .get_run_workflow(&run_id)
         .map_err(|e| e.to_string())
+}
+
+/// The workflows that it runs, as they were when the first run began.
+#[tauri::command]
+pub fn run_definitions(state: State<AppState>, run_id: String) -> Result<Vec<Workflow>, String> {
+    state.db.run_definitions(&run_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1754,6 +2280,141 @@ pub async fn list_changed_files(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What a run changed in the files of the folders its steps worked in.
+#[tauri::command]
+pub async fn run_changes(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> Result<undo::RunChanges, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || undo::changes(&db, &run_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What is certain about a run, with the files of this computer as they are
+/// now. Asks no service.
+#[tauri::command]
+pub async fn run_evidence(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> Result<evidence::Evidence, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || evidence::of_run(&db, &run_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A workflow as a process, and what changes would do to it. Starts, saves and
+/// sends nothing.
+#[tauri::command]
+pub async fn what_if(
+    state: State<'_, AppState>,
+    request: what_if::Request,
+) -> Result<what_if::WhatIf, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || what_if::look(&db, &request, chrono::Utc::now()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What the work of a period brought, from the real runs of this computer.
+#[tauri::command]
+pub async fn what_it_brought(
+    state: State<'_, AppState>,
+    request: benefit::Request,
+) -> Result<benefit::Benefit, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || benefit::what_it_brought(&db, &request))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+pub fn list_pilots(state: State<AppState>) -> Result<Vec<pilot::Pilot>, String> {
+    pilot::list(&state.db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn pilot_result(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<pilot::PilotResult, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || pilot::result(&db, &id, chrono::Utc::now()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Set up, time, begin, change, end or delete a pilot. `None`: it is deleted.
+#[tauri::command]
+pub async fn change_pilot(
+    state: State<'_, AppState>,
+    change: pilot::Change,
+) -> Result<Option<pilot::Pilot>, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || pilot::change(&db, &change, chrono::Utc::now()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// The same after asking GitHub whether the pull requests of the run changed.
+#[tauri::command]
+pub async fn look_at_evidence_again(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> Result<evidence::Evidence, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || evidence::look_online(&db, &run_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What a person may not want to show in a text, before they share it.
+/// `known` are values that the page knows from elsewhere, such as an account.
+#[tauri::command]
+pub async fn find_private_text(
+    text: String,
+    known: Vec<redact::PrivateText>,
+) -> Result<Vec<redact::PrivateText>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let own = redact::of_this_computer();
+        let own = own.iter().map(|(kind, value)| (*kind, value.as_str()));
+        let known: Vec<_> = (known.iter())
+            .map(|one| (one.kind, one.value.as_str()))
+            .chain(own)
+            .collect();
+        redact::values(&text, &known)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Put files back as they were before a run, or take that back (`again`).
+#[tauri::command]
+pub async fn put_files_back(
+    state: State<'_, AppState>,
+    run_id: String,
+    files: Vec<undo::ChosenFile>,
+    again: bool,
+) -> Result<undo::RunChanges, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || undo::put_back(&db, &run_id, &files, again))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// How much room the copies take that undoing file changes needs.
+#[tauri::command]
+pub async fn undo_space(state: State<'_, AppState>) -> Result<u64, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || undo::tidy(&db))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// One of the run's files for preview: text, or base64 media.
@@ -1879,7 +2540,9 @@ pub fn delete_run(state: State<AppState>, run_id: String) -> Result<bool, String
     {
         orchevia_core::worktree::release_deleted(&state.db, Leaving::Run(&run_id));
     }
-    state.db.delete_run(&run_id).map_err(|e| e.to_string())
+    let deleted = state.db.delete_run(&run_id).map_err(|e| e.to_string())?;
+    let _ = undo::tidy(&state.db);
+    Ok(deleted)
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -1894,6 +2557,7 @@ pub struct ClearedRuns {
 pub fn clear_finished_runs(state: State<AppState>) -> Result<ClearedRuns, String> {
     orchevia_core::worktree::release_deleted(&state.db, Leaving::Finished);
     let (removed, kept) = state.db.clear_finished_runs().map_err(|e| e.to_string())?;
+    let _ = undo::tidy(&state.db);
     Ok(ClearedRuns { removed, kept })
 }
 
@@ -1991,7 +2655,7 @@ pub fn preview_agent_command(
         .db
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+        .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
     // Render a note, not secrets: placeholders stay unresolved in preview.
     // Fallible throughout: a profile whose directory vanished reports the
     // problem instead of panicking (no expect() on production paths).
@@ -2024,7 +2688,7 @@ pub async fn check_agent_setup(
         .db
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+        .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
     tauri::async_runtime::spawn_blocking(move || {
         orchevia_core::setup_check::check_agent_setup(&profile)
     })
@@ -2072,6 +2736,44 @@ pub async fn scan_work_signals(
     tauri::async_runtime::spawn_blocking(move || orchevia_core::work_signals::scan(options))
         .await
         .map_err(|e| format!("Looking at your history failed to join: {e}"))?
+}
+
+/// What the person asked an AI again and again (v1.2.0): in the AI programs of
+/// this computer, or in an export of chats that they pick. Read here only when
+/// they ask; nothing is kept or sent anywhere. `None` when no file was picked.
+#[tauri::command]
+pub async fn find_repeated_work(
+    app: tauri::AppHandle,
+    source: RepeatSource,
+) -> Result<Option<orchevia_core::repeated_work::RepeatedWork>, String> {
+    use orchevia_core::repeated_work;
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        if source == RepeatSource::Programs {
+            return repeated_work::find().map(Some);
+        }
+        let picked = app
+            .dialog()
+            .file()
+            .add_filter("Export of ChatGPT or Claude", &["zip", "json"])
+            .blocking_pick_file();
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|e| format!("Cannot read it: {e}"))?;
+        repeated_work::find_in_export(&path).map(Some)
+    })
+    .await
+    .map_err(|e| format!("Looking for repeated work failed to join: {e}"))?
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RepeatSource {
+    Programs,
+    Export,
 }
 
 // -- Generation, templates, memory (Milestone 6) -------------------------------
@@ -2144,6 +2846,8 @@ pub fn save_workflow_as_template(
         description: format!("Saved from workflow '{}'.", stored.name),
         category: category.unwrap_or_else(|| "general".to_string()),
         workflow: definition,
+        start: None,
+        samples: Vec::new(),
     };
     state
         .db
@@ -2292,6 +2996,9 @@ const MAX_GOAL_CHARS: usize = 12_000;
 pub struct WorkflowAssistanceRequest {
     pub workflow_id: String,
     pub mode: orchevia_core::generation::AssistanceMode,
+    /// The failed run that a repair is for.
+    #[serde(default)]
+    pub run_id: Option<String>,
 }
 
 /// Every request has its own progress channel and its own cancellation flag.
@@ -2391,11 +3098,29 @@ pub async fn generate_workflow(
         .db
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+        .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
+    let repairs = assistance.as_ref().is_some_and(|a| a.run_id.is_some());
+    let profile = if repairs {
+        orchevia_core::rehearsal::offline_profile(profile)?
+    } else {
+        profile
+    };
+    // What may leave this computer counts for a draft too.
+    let mut privacy = match &base {
+        Some(workflow) => private_mode::of(&state.db, workflow),
+        None => private_mode::for_all(&state.db),
+    };
+    if let Some(run) = assistance.as_ref().and_then(|a| a.run_id.as_deref()) {
+        privacy = privacy.and(private_mode::of_run(&state.db, run));
+    }
+    let apart = Arc::new(private_mode::Apart::new(&state.db, &privacy, &profile)?);
+    if let Some(problem) = orchevia_core::direct::missing(&state.db, &profile) {
+        return Err(problem);
+    }
     if !cli_available(&profile.effective_executable()) {
         return Err(format!(
-            "Profile '{}' needs '{}', which was not found on PATH. Set the full executable \
-             path in the profile, or install it and choose Refresh in Settings → AI agents.",
+            "The AI '{}' needs '{}', which was not found on PATH. Set the full executable \
+             path in the profile, or install it and choose Look again in Settings → AI agents.",
             profile.name,
             profile.effective_executable()
         ));
@@ -2471,8 +3196,10 @@ pub async fn generate_workflow(
     let mut profile_context =
         orchevia_core::generation::build_profile_context(&effective, &role_map, &memory_context);
     if let (Some(workflow), Some(request)) = (&base, &assistance) {
-        let run_context =
-            orchevia_core::generation::latest_assistance_run_context(&state.db, workflow)?;
+        let run_context = match &request.run_id {
+            Some(run) => orchevia_core::generation::failed_run_context(&state.db, workflow, run)?,
+            None => orchevia_core::generation::latest_assistance_run_context(&state.db, workflow)?,
+        };
         profile_context.push('\n');
         profile_context.push_str(&orchevia_core::generation::build_assistance_context(
             workflow,
@@ -2509,8 +3236,12 @@ pub async fn generate_workflow(
         .db
         .remembered_mcp_tools(&servers)
         .map_err(|e| e.to_string())?;
-    let (mut apps, ask) =
+    let (mut apps, mut ask) =
         draft_context::plan_apps(goal.trim(), servers, remembered, chrono::Utc::now());
+    if privacy.is_local() {
+        // An app can use the internet as soon as it starts.
+        ask.clear();
+    }
     if !ask.is_empty() {
         report("tools")?;
     }
@@ -2565,6 +3296,9 @@ pub async fn generate_workflow(
                 max_chars / 2,
             ));
             context.push_str(&draft_context::describe_programs(cli_available));
+            context.push_str(&draft_context::describe_keys(
+                &orchevia_core::keys::list(&state.db).unwrap_or_default(),
+            ));
         }
         orchevia_core::generation::build_generator_prompt(
             goal.trim(),
@@ -2580,6 +3314,11 @@ pub async fn generate_workflow(
                 "ticket",
                 "mcp",
                 "workflow",
+                "http",
+                "data",
+                "wait",
+                "message",
+                "file",
                 "end",
             ],
             repo.as_ref(),
@@ -2617,9 +3356,11 @@ pub async fn generate_workflow(
         let cancel = guard.flag.clone();
         let profile = profile.clone();
         let repo_dir = repo_dir.clone();
+        let apart = Arc::clone(&apart);
         async move {
             tauri::async_runtime::spawn_blocking(move || {
                 orchevia_core::generation::run_generator_observed(
+                    &apart,
                     &profile,
                     &prompt,
                     repo_dir.as_deref(),
@@ -3114,6 +3855,31 @@ mod tests {
         let long = format!(r#"{{"ideas":["{}"]}}"#, "x".repeat(8000));
         assert!(super::set_setting_for_db(&db, key, &long).is_err());
         assert_eq!(db.get_setting(key).unwrap().as_deref(), Some(value));
+        let key = orchevia_core::by_hand::SETTING;
+        super::set_setting_for_db(&db, key, r#"{"wf-a":15}"#).unwrap();
+        assert!(super::set_setting_for_db(&db, key, r#"{"wf-a":0}"#).is_err());
+        let key = orchevia_core::by_hand::AGAIN_SETTING;
+        super::set_setting_for_db(&db, key, r#"{"wf-a":true}"#).unwrap();
+        assert!(super::set_setting_for_db(&db, key, r#"{"wf-a":1}"#).is_err());
+
+        let key = orchevia_core::benefit::SETTING;
+        super::set_setting_for_db(&db, key, r#"{"hourly":40,"currency":"EUR"}"#).unwrap();
+        assert!(super::set_setting_for_db(&db, key, r#"{"hourly":40}"#).is_err());
+        assert!(super::set_setting_for_db(&db, key, &" ".repeat(401)).is_err());
+
+        let key = orchevia_core::work_signals::SHORTCUTS_SETTING;
+        super::set_setting_for_db(&db, key, r#"["wf-a","wf-b"]"#).unwrap();
+        for wrong in [
+            r#"{"wf-a":1}"#,
+            "[1]",
+            r#"[" "]"#,
+            &format!("[{}]", vec![r#""a""#; 13].join(",")),
+        ] {
+            assert!(
+                super::set_setting_for_db(&db, key, wrong).is_err(),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]
@@ -3152,6 +3918,27 @@ mod tests {
             .unwrap_err()
             .contains("another workflow"));
         assert!(super::schedule_to_fire(&db, "none", None).is_err());
+    }
+
+    #[test]
+    fn the_language_is_one_of_five_or_the_one_of_the_computer() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let key = orchevia_core::language::SETTING;
+        assert_eq!(key, "ui.language");
+        for value in ["en", "de", "system:fr"] {
+            super::set_setting_for_db(&db, key, value).unwrap();
+        }
+        for value in ["", "it", "DE", "system", "system:it"] {
+            assert!(
+                super::set_setting_for_db(&db, key, value).is_err(),
+                "{value}"
+            );
+        }
+        assert_eq!(db.get_setting(key).unwrap().as_deref(), Some("system:fr"));
+        assert_eq!(
+            orchevia_core::language::Language::of(&db),
+            orchevia_core::language::Language::French
+        );
     }
 
     #[test]
@@ -3458,26 +4245,41 @@ pub async fn save_text_as(
     let mut name: String = suggested_name
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || "-_. ".contains(c) {
+            // Names in every script, not only in Latin letters.
+            if c.is_alphanumeric() || "-_. ".contains(c) {
                 c
             } else {
                 '-'
             }
         })
         .take(120)
+        // A file system counts bytes.
+        .scan(0, |bytes, c| {
+            *bytes += c.len_utf8();
+            (*bytes <= 240).then_some(c)
+        })
         .collect();
     name = name.trim().trim_start_matches('.').to_string();
     if name.is_empty() {
         name = "report.md".into();
     }
-    if !name.to_ascii_lowercase().ends_with(".md") {
-        name.push_str(".md");
-    }
+    let (kind, ending) = if name.to_ascii_lowercase().ends_with(".html") {
+        ("Web page", "html")
+    } else if name.ends_with(".orchevia.json") {
+        ("Orchevia workflow", "json")
+    } else if name.to_ascii_lowercase().ends_with(".csv") {
+        ("Table", "csv")
+    } else {
+        if !name.to_ascii_lowercase().ends_with(".md") {
+            name.push_str(".md");
+        }
+        ("Markdown", "md")
+    };
     let chosen = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
             .set_file_name(&name)
-            .add_filter("Markdown", &["md"])
+            .add_filter(kind, &[ending])
             .blocking_save_file()
     })
     .await
@@ -3488,27 +4290,10 @@ pub async fn save_text_as(
     let path = chosen
         .into_path()
         .map_err(|e| format!("Cannot save there: {e}"))?;
-    // Written beside the target first, so a full disk never leaves an
-    // earlier report half overwritten.
-    // A fresh, short name that no other file has (created exclusively).
-    let temp = path.with_file_name(format!(
-        ".orchevia-{}.tmp",
-        &Uuid::new_v4().simple().to_string()[..12]
-    ));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .and_then(|mut file| {
-            use std::io::Write;
-            file.write_all(text.as_bytes())?;
-            file.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&temp, &path));
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&temp);
-        return Err(format!("Could not save the file: {e}"));
-    }
+    orchevia_core::paths::replace(&path, |file| {
+        std::io::Write::write_all(file, text.as_bytes())
+    })
+    .map_err(|e| format!("Could not save the file: {e}"))?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 

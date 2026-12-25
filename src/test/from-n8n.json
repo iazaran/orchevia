@@ -1,0 +1,127 @@
+[
+  {
+    "name": "the same records in another way of writing",
+    "step": {
+      "nodeId": "a",
+      "name": "Limit",
+      "ran": true,
+      "gave": "[{\"id\": 1, \"name\": \"Ada\"}]"
+    },
+    "did": { "gave": "[\n  { \"name\": \"Ada\", \"id\": 1 }\n]" },
+    "line": {
+      "nodeId": "a",
+      "name": "Limit",
+      "result": "same",
+      "then": "[{\"id\": 1, \"name\": \"Ada\"}]",
+      "now": "[\n  { \"name\": \"Ada\", \"id\": 1 }\n]"
+    }
+  },
+  {
+    "name": "another text shows both",
+    "step": { "nodeId": "a", "name": "Slack", "ran": true, "gave": "Hello Ada" },
+    "did": { "gave": "Hello" },
+    "line": {
+      "nodeId": "a",
+      "name": "Slack",
+      "result": "different",
+      "then": "Hello Ada",
+      "now": "Hello"
+    }
+  },
+  {
+    "name": "n8n went another way",
+    "step": { "nodeId": "a", "name": "Slack", "ran": false },
+    "did": { "gave": "Hello" },
+    "line": {
+      "nodeId": "a",
+      "name": "Slack",
+      "result": "different",
+      "then": "n8n did not do this step.",
+      "now": "Hello"
+    }
+  },
+  {
+    "name": "Orchevia went another way",
+    "step": { "nodeId": "a", "name": "Slack", "ran": true, "gave": "Hello" },
+    "did": "nothing",
+    "line": {
+      "nodeId": "a",
+      "name": "Slack",
+      "result": "different",
+      "then": "n8n did this step.",
+      "now": "Orchevia did not do this step."
+    }
+  },
+  {
+    "name": "neither did it",
+    "step": { "nodeId": "a", "name": "Slack", "ran": false },
+    "did": "nothing",
+    "line": {
+      "nodeId": "a",
+      "name": "Slack",
+      "result": "same",
+      "why": "Neither of them did this step."
+    }
+  },
+  {
+    "name": "nobody knows whether n8n did it",
+    "step": {
+      "nodeId": "a",
+      "name": "Slack",
+      "ran": false,
+      "why": "It has no pinned data."
+    },
+    "did": "nothing",
+    "line": {
+      "nodeId": "a",
+      "name": "Slack",
+      "result": "untested",
+      "why": "It has no pinned data."
+    }
+  },
+  {
+    "name": "a step that was not tried shows what n8n had",
+    "step": { "nodeId": "a", "name": "Fetch", "ran": true, "gave": "{\"a\": 1}" },
+    "did": { "untested": "The answer of n8n was used." },
+    "line": {
+      "nodeId": "a",
+      "name": "Fetch",
+      "result": "untested",
+      "then": "{\"a\": 1}",
+      "why": "The answer of n8n was used."
+    }
+  },
+  {
+    "name": "the test ended before",
+    "step": { "nodeId": "a", "name": "Fetch", "ran": true },
+    "did": "stopped",
+    "line": {
+      "nodeId": "a",
+      "name": "Fetch",
+      "result": "untested",
+      "why": "The test stopped before this step."
+    }
+  },
+  {
+    "name": "the person deleted the step",
+    "step": { "nodeId": "a", "name": "Fetch", "ran": true },
+    "did": "gone",
+    "line": {
+      "nodeId": "a",
+      "name": "Fetch",
+      "result": "untested",
+      "why": "This step is not in the workflow any more."
+    }
+  },
+  {
+    "name": "n8n did it, and the file does not say what came out",
+    "step": { "nodeId": "a", "name": "Fetch", "ran": true },
+    "did": { "gave": "x" },
+    "line": {
+      "nodeId": "a",
+      "name": "Fetch",
+      "result": "untested",
+      "why": "The file of n8n does not say what came out of this step."
+    }
+  }
+]

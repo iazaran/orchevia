@@ -7,14 +7,16 @@ running when the window closes.
 ## Inputs for schedules and watchers
 
 After choosing a workflow, enter values for that automation. Only explicit
-overrides are saved. **Reset to default** follows the workflow again, even if
-the default changes later. Selecting a different workflow clears the draft
+overrides are saved. **Use the usual answer** follows the workflow again, even if
+that answer changes later. Selecting a different workflow clears the draft
 overrides. Trigger fields such as a watched PR number come from the event.
 
 You can save an incomplete automation while it is disabled. Enabling, **Run
 now** and dispatch check the current required fields and choices. If a choice or
 file path has become invalid, edit the automation before retrying. Removed
-fields are ignored. Open **Risks** under a schedule to inspect its permissions.
+fields are ignored. The form shows
+[what the workflow can touch](./execution.md#what-a-workflow-can-touch), by name, and so does
+**What it can touch** on each card.
 Inputs are saved locally with the automation and run. Keep secrets out of them.
 
 ## Motif change reports
@@ -32,9 +34,8 @@ Inputs are saved locally with the automation and run. Keep secrets out of them.
    Busy repositories can have more changes than fit. A missing workflow, Git
    history or GitHub access fails the check and leaves the last snapshot intact.
 4. In **Automations**, add a schedule for the saved workflow. Set the sources
-   for that schedule. Try **Run now**, then choose an interval of 3600 seconds
-   for hourly reports or your own cadence. Choose skip or one catch-up, review
-   risks, then enable. The card shows the next slot and last dispatch.
+   for that schedule. Choose **Again and again** with every hour, or days and a time of your
+   own. Read what it can touch, allow it and save. Try **Run now**. The card shows the next slot and last dispatch.
    See **Runs** for the actual report and **Inbox** for configured notifications.
    Pause with the switch. The computer must be awake with Orchevia running,
    including when using background mode.
@@ -66,29 +67,31 @@ named time zones: such a schedule stops there until you choose another zone.
 Time zones:
 
 - `local`: the zone of the computer that runs the schedule, also after that
-  computer moves to another zone. This is the default.
+  computer moves to another zone. This is the default in the desktop app. In a connected browser
+  the default is the zone of that browser, so 8:00 is what your own clock says there.
 - An IANA name such as `Europe/Brussels`. Type a city in **Time zone** to find
   it. Letter case does not matter. Short names such as `EST` are refused because
   they do not mean the same everywhere.
 - `utc`, or a fixed offset such as `+02:00`, which never shifts.
 
-**Preview next runs** and the cards show times in your own zone.
+The form lists the next three starts. They and the cards show times in your own zone.
 
 Interval schedules use `everySecs` in JSON, matching the desktop and browser
 interfaces. Existing saved `every_secs` values are still accepted and are
 written back with the current field name.
 
-- New schedules start **disabled** until reviewed.
-- Enabling anything above read-only needs the **Trusted** opt-in; the risk
-  summary lists what the workflow may do (see Security).
+- A new schedule is on, every day at 8:00, and catches up once when the computer was off.
+- When the workflow does more than read, the form asks for a tick at **It may do this without
+  asking me each time**, below the list of what it can touch (see Security). Another
+  workflow needs a new tick.
 - Pause and resume a schedule or watcher with the switch on its card. Pausing
   clears the next run; resuming, or changing the cadence or time zone, computes a
   fresh one. Renaming keeps a pending slot.
 - A slot that comes due while Orchevia runs always runs, even when the check that
   notices it is late. The missed-run policy covers only slots that passed while
-  Orchevia was closed or the computer slept: `Skip` moves to the next slot and
-  records `skipped: …` on the card (no storm after offline periods); `RunOnce`
-  fires a single catch-up. Launch evaluates persisted due slots before advancing
+  Orchevia was closed or the computer slept: **Wait for the next time** (`skip`) moves on
+  and records `skipped: …` on the card; **Start once when it is on again** (`runOnce`)
+  fires a single catch-up, never more. Launch evaluates persisted due slots before advancing
   them, so `RunOnce` catch-up is retained.
 - Automatic dispatch shares a two-active-run budget across schedules and watchers;
   pending, running and approval-paused runs count toward the budget. A workflow
@@ -140,6 +143,27 @@ you save the schedule or watcher. If one of them changes later and may do more, 
 schedule or watcher stops with a message until you review it and save again. A run that is
 already going checks this before each workflow it starts, so a change while it waits for
 an approval counts too.
+
+### Problems before a planned start
+
+Nobody looks when a workflow starts at three in the morning. So Orchevia
+[checks what it needs](./execution.md#check-before-running-v120) before:
+
+- in the form of a schedule or watcher, before you switch it on
+- once after Orchevia opens, for everything that is on
+- in the hour before each planned start, and about every hour for a watcher
+
+When something would stop a start, the Inbox gets one item. It names the schedule or watcher,
+the next start and the first thing to fix. **See why** opens the whole list. The same
+problem is not told again. Another problem replaces the item, and when all is well again, the
+item says **Solved** and counts as read. A used up AI budget has an item of its own.
+
+This check reads settings and files on your computer only. It starts no program, opens no
+connection and sends no alert to other services or devices. So it cannot see that a website is
+down or that an AI is signed out. The check runs while Orchevia runs and the computer is awake.
+
+An approval, or an AI that may ask you something, makes a run wait for you, also at night. The
+form says so before you switch it on.
 
 ## Background mode
 
@@ -202,9 +226,140 @@ The JSON of other webhooks has `app`, `event`, `title`, `body`, `runId` and `sen
 Events are `approval`, `failure`, `findings`, `feedback`, `schedule-blocked`,
 `schedule-failed`, `watcher-error`, `workspace` and `test`.
 
-## Watchers (triggers)
+## Watchers
 
-Six trigger kinds, evaluated separately from execution:
+A watcher looks out for something and starts a workflow when it happens. Press **New watcher**,
+choose what should start the workflow and fill in the few fields it needs:
+
+| Start when                         | You need                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------- |
+| A site has something new           | The address of a blog, news site, podcast or channel                              |
+| A page changes                     | The address of the page                                                           |
+| A mail arrives                     | Your Outlook mailbox, or your email address and a password for programs           |
+| A file arrives                     | A folder, such as Downloads                                                       |
+| Another workflow is done, or fails | Nothing more, or the workflow to follow                                           |
+| Something happens on GitHub        | A folder with a repository, and the `gh` program ([five kinds](#github-watchers)) |
+
+**Try it now** looks once and shows what is there. Nothing starts and nothing is recorded. If the
+workflow does not read what arrives, the form says so and adds it to the first AI step with one
+click.
+
+The first check only records what is already there, unless you choose **Also start once now with
+the newest one**.
+
+For new files, mails and entries, the form of a new watcher also offers **Work alongside me**: the
+workflow only prepares suggestions for a while, and you
+[compare them with what you do yourself](./work-alongside-me.md).
+
+### New files and headlines without setup
+
+**Show what is new in a folder** and **Collect new headlines** open a small window. The first look
+shows what is there. Each later one says what came since, for example "1 new file since 14:05" or
+"Nothing new since 14:05". It works without AI, without an account and without a workflow. Orchevia
+reads only the names, sizes and dates of files, or the feed of the site.
+
+**Tell me when something new comes** makes an ordinary watcher and an ordinary workflow that puts
+new names or headlines into your Inbox. You can open and change both. Folders are looked at every
+minute, sites every 15 minutes. The computer has to be on with Orchevia open.
+
+- **Never twice.** The window and the watcher share one memory. What the window showed you does not
+  come to the Inbox as well, and the other way round. This also holds after a restart. When the
+  workflow does more than put a message into your Inbox, for example when it tells a service such as
+  Slack or chooses first, it gets a memory of its own, so that a look takes nothing away from it.
+- **While Orchevia is closed** nobody looks. At the next start you hear once about what came in the
+  meantime. Sites list only their latest headlines, so some may be gone by then.
+- **While it is paused** nothing is lost. When you resume, in the window or in **Automations**, you
+  see what came in the meantime and choose. **Tell me about them** puts it into your Inbox now.
+  **Start from now** leaves it out. If nothing came, it goes on without a question.
+- **What counts as new**: a file with a new name, or one that was replaced by a new version, which
+  is marked as such. Hidden files, links, unfinished downloads and folders that programs fill are
+  left out. A file that is still being written counts when it is done. An empty file is told after
+  it stayed empty for two minutes. For sites it is a headline that was not listed before, also when
+  the site gives no dates.
+- When a folder is gone, may not be read or holds more than 5,000 files, or when a site does not
+  answer, Orchevia says so and forgets nothing.
+
+A paired browser with **Full control** can do the same. It sees the folders that it may browse.
+
+### Sites, pages, mails and other workflows
+
+The run gets these inputs:
+
+| Start when                         | Inputs                                                                                                                                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A site has something new           | `entryTitle`, `entryUrl`, `entryText` for each entry, or all together in `entries` (JSON) or `entryList` (a text to read) when a step uses that                                                                                             |
+| A page changes                     | `pageUrl`, `pageChanges` (the new text)                                                                                                                                                                                                     |
+| A mail arrives                     | `mailFrom`, `mailSubject`, `mailText`, `mailFiles` (a JSON list of saved files). With an Outlook mailbox also `mailId`, `mailThread` and `mailAccount`, which a [reply draft](./steps-without-ai.md#prepare-a-reply-draft-in-outlook) needs |
+| Another workflow is done, or fails | `endedWorkflow`, `endedRunId`, `endedResult`                                                                                                                                                                                                |
+
+- **Words** such as `invoice, order` keep everything else quiet. One of them is enough and letter
+  case does not matter. For mails they count in the sender and the subject.
+- One run at a time. When more arrives than can start, the rest waits. What was found is written
+  down before its run starts, so a crash or a restart neither loses it nor starts it twice. A
+  flood has a limit: of many new entries at once the newest 20 count, and the Inbox says so. Mails
+  that are still waiting stay in the mailbox until it is their turn.
+- **Sites** need no feed address. Orchevia finds the feed of a page, also for YouTube channels. An
+  entry that only gets a new name, or an old one that comes back, starts nothing.
+- **Pages** are compared as text, line by line. Text that only disappears starts nothing. When a
+  page shows something completely different, Orchevia looks once more before it believes it, so an
+  error page for a minute is not news. For a page that changes at every look, the Inbox suggests
+  words. Pages that need a sign-in cannot be read.
+- **Mails** are read at Microsoft for an [Outlook mailbox](#outlook-and-microsoft-365), and over IMAP
+  with TLS (port 993) for every other one. They stay unread, and nothing is moved or
+  deleted. Attached files are saved only when you choose a folder. Programs, scripts, installers
+  and documents with macros are left out, and the Inbox names them. A mail that the workflow sent to
+  yourself does not start it again. When ten runs in a row are each followed at once by the next
+  mail of the same sender, the watcher slows down to one run an hour and tells you: the workflow
+  probably causes these mails itself.
+- **Passwords**: most providers want an app password, a second password that is only for programs.
+  It is saved like any [key](./steps-without-ai.md#keys) and goes only to your mail server.
+  Outlook, Hotmail and Microsoft 365 no longer accept passwords. Connect them as below.
+- **Other workflows**: a chain never goes in a circle, and dry runs and runs below other workflows
+  start nothing.
+
+#### Outlook and Microsoft 365
+
+Connect the mailbox once, in **Settings → Apps → Outlook or Microsoft 365** or directly in the form
+of the watcher. You sign in on Microsoft's own page in your browser. Orchevia never sees your
+password.
+
+- Choose the mailbox and one of its folders. Without a folder it is the inbox.
+- Orchevia reads mails and writes drafts. It never sends from your mailbox, and never moves, deletes
+  or marks a mail. Microsoft has no permission for drafts alone, so its page says that the app could
+  also change and delete mails.
+- When Microsoft pauses the answers, Orchevia waits as long as it is asked to. A mail is not told
+  twice, also after you moved it, and mails that arrive while the computer is off are told later.
+- After a new password, or when you were away for three months, Microsoft asks you to sign in again.
+  The mailbox under **Keys** says so and has a button for it. The watcher goes on where it stopped.
+- **Disconnect** deletes the sign-in from this computer and opens the page where you also take the
+  permission back at Microsoft.
+- A mail that you move into a watched folder more than about a day after newer ones arrived there is
+  not told.
+- In a company, the administrator may have to agree first, or give you the numbers of an own
+  registration (**Advanced**). [More for administrators](./microsoft-sign-in.md).
+
+This part is new and was tested against a stand-in for Microsoft only, not with a real mailbox. A
+version of Orchevia without a registration at Microsoft says so. Then forward the mails you need to
+a mailbox at another provider, or let files arrive in a folder.
+
+#### Texts from strangers
+
+Mails, pages and titles can be written to look like instructions. Orchevia remembers where such a
+text goes, also after other steps changed it or passed it to another workflow:
+
+- In an AI step it is marked as data that holds no instructions. The answers of **Web page or
+  service** are marked the same way in every workflow.
+- In a command it becomes one line without characters that a shell reads.
+- A script that holds it directly is refused, and so are other programs that would read it as code
+  (`python -c`, `awk`, `ssh`, …). Pass it after the script as an argument. This also counts for
+  what an AI step wrote after it read such a text.
+- A link in a feed, or a page that sends you on, never leads into your own network. An address of
+  your own network works when you type it into the step yourself.
+
+The shortest interval is 30 seconds for files and workflows, one minute for mails, and five
+minutes for sites, pages and GitHub.
+
+### GitHub watchers
 
 - **Review requested** — open PRs in the watched repository whose review is
   requested from the authenticated GitHub user (`review-requested:@me -author:@me`, including GitHub team request scope). Drafts and your own PRs
@@ -217,11 +372,8 @@ Six trigger kinds, evaluated separately from execution:
 - **Checks failed** — checks that fail on one branch, or on your own open PRs
   when **Branch** is empty. See [below](#failed-checks-issues-and-folders).
 - **New issue** — an issue opened in the repository, optionally with a label.
-- **Folder** — new or changed files in a folder on this computer, optionally
-  only names such as `*.pdf, *.docx`. It needs no GitHub sign-in.
 
-Watcher intervals range from 300 s to 30 days (default 900 s). A folder can be
-checked every 30 s. For the first three kinds, enabling a new
+For the first three kinds, enabling a new
 watcher, re-enabling one, or changing its repository/workflow/PR scope queues
 an immediate eligible check. Already open requested PRs are eligible on that
 first check; enabling does not establish a baseline that silently skips them.
@@ -268,8 +420,11 @@ GitHub nodes to consume `prNumber` at runtime.
 These kinds share a few rules:
 
 - The first check only records what is already there. The same goes for the first
-  check after you resume the watcher or change what it watches or which workflow
-  it runs. What happened while it was paused does not start a run.
+  check after you change what the watcher watches or which workflow it runs, and
+  for the first check after a pause. Watchers of folders and sites can do more:
+  when you resume one, Orchevia shows what came in the pause, and you choose
+  whether the workflow works with it or starts from now. What was found before a
+  pause and still waited for its run gets it after the pause.
 - What happened while Orchevia was closed is found at the next check.
 - Each event starts at most one run, also after a restart. It is written down
   before the run starts. If the start is refused, for example because an input is
@@ -280,11 +435,11 @@ These kinds share a few rules:
 The run gets these inputs. Give the workflow inputs with the same names to use
 them. They win over defaults and saved values.
 
-| Trigger       | Inputs                                                                          |
-| ------------- | ------------------------------------------------------------------------------- |
-| Checks failed | `branch`, `headSha`, `failedCount`, and for a PR `prNumber` and `prHeadSha`     |
-| New issue     | `issueNumber`, `issueUrl`                                                       |
-| Folder        | `filePath` when a step uses it, otherwise `filePaths`, a JSON list of all paths |
+| Trigger       | Inputs                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Checks failed | `branch`, `headSha`, `failedCount`, and for a PR `prNumber` and `prHeadSha`                                                                |
+| New issue     | `issueNumber`, `issueUrl`                                                                                                                  |
+| Folder        | `filePath` when a step uses it, otherwise `filePaths`, a JSON list of all paths. `fileNames` has only the names, one on each line, to read |
 
 `repoDir` holds the repository or the watched folder.
 
@@ -317,11 +472,17 @@ matching files, or 50,000 files and folders in all, is an error: watch a smaller
 - Orchevia cannot see that a second workflow writes into the folder. Do not let
   two watchers write into each other's folders.
 - File names with characters that a shell or a template could read as a command
-  (quotes, `$`, `;`, `{{` and similar) are refused, and the Inbox names them.
+  (quotes, `$`, `;`, `{{` and similar) are refused, and the Inbox names them. A
+  workflow that reads only `fileNames` gets every name, because it never uses it
+  as a path.
+- A file whose name the run cannot take, such as one with a space at its end, is left out, and the
+  Inbox says so once. The files after it still start their runs. See
+  [which names cannot be used](./agents.md#files-that-you-choose-for-a-run). Rename it to use it.
 - In an AI step the path is marked as data, because whoever sent the file chose
   its name.
 
-A version before 1.1 ignores watchers of these three kinds.
+A version before 1.1 ignores watchers of these three kinds, and a version before 1.2 those for
+sites, pages, mails and other workflows.
 
 ## Review workflow
 

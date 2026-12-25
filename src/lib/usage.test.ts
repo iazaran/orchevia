@@ -35,6 +35,17 @@ describe('usage helpers', () => {
         .inputTokens,
     ).toBe(0);
   });
+  it('counts what an AI service read from its memory', () => {
+    const usage = {
+      input_tokens: 10,
+      cache_read_input_tokens: 5,
+      cache_creation_input_tokens: 3,
+      output_tokens: 2,
+    };
+    expect(measuredUsage(usage, 'direct').inputTokens).toBe(18);
+    expect(measuredUsage(usage, 'codex').inputTokens).toBe(10);
+    expect(measuredUsage({ input_tokens: 10 }, 'direct').coverage.inputTokens).toBe(0);
+  });
   it('shows explicit session reuse and provider counts without invented usage', () => {
     const details = agentContextDetails(
       JSON.stringify({
@@ -103,6 +114,9 @@ describe('usage helpers', () => {
     expect(formatDurationMs(0)).toBe('—');
     expect(formatDurationMs(1500)).toBe('2s');
     expect(formatDurationMs(120000)).toBe('2m');
+    expect(formatDurationMs(3_599_000)).toBe('59m 59s');
+    expect(formatDurationMs(14_939_000)).toBe('4h 8m');
+    expect(formatDurationMs(7_200_000)).toBe('2h');
   });
 });
 

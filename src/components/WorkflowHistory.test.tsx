@@ -199,7 +199,7 @@ it('makes room for the step settings when a step is selected to edit it', async 
   await openHistory();
   await user.click(screen.getByRole('button', { name: 'Step Run Command' }));
   closed();
-  expect(screen.getByRole('complementary', { name: 'Node inspector' })).toBeVisible();
+  expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeVisible();
 });
 
 it('undoes with the keyboard outside text fields only', async () => {
@@ -218,7 +218,7 @@ it('undoes with the keyboard outside text fields only', async () => {
 
   // A text field keeps the key for its own typing.
   await user.click(screen.getByRole('button', { name: 'Step Run Command' }));
-  const label = screen.getByRole('textbox', { name: 'Label' });
+  const label = screen.getByRole('textbox', { name: 'Name' });
   await user.click(label);
   let prevented = true;
   document.addEventListener('keydown', (e) => (prevented = e.defaultPrevented), {
@@ -270,7 +270,7 @@ it('offers undo, redo and history on narrow screens', async () => {
 
 it('types a step name as one change', async () => {
   await user.click(screen.getByRole('button', { name: 'Step Run Command' }));
-  const label = screen.getByRole('textbox', { name: 'Label' });
+  const label = screen.getByRole('textbox', { name: 'Name' });
   await user.clear(label);
   await user.type(label, 'Say hello');
   expect(screen.getByRole('button', { name: 'Step Say hello' })).toBeVisible();

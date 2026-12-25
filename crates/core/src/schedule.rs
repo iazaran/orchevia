@@ -150,6 +150,28 @@ impl WeekdayDto {
     }
 }
 
+impl ScheduleKind {
+    pub fn problem(&self) -> Option<String> {
+        let fits = |hour: u32, minute: u32| hour <= 23 && minute <= 59;
+        match self {
+            Self::Interval { every_secs } if !(60..=86400 * 30).contains(every_secs) => {
+                Some("Interval must be 60 s – 30 days.".into())
+            }
+            Self::Daily { hour, minute } if !fits(*hour, *minute) => {
+                Some("Daily time must be a valid HH:MM.".into())
+            }
+            Self::Weekly { hour, minute, .. } if !fits(*hour, *minute) => {
+                Some("Weekly time must be a valid HH:MM.".into())
+            }
+            Self::Cron { expr } => {
+                let problem = parse_cron(expr).err()?;
+                Some(format!("Invalid cron: {problem}"))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl Schedule {
     pub fn validate(&self) -> Vec<String> {
         let mut errors = Vec::new();
@@ -168,29 +190,7 @@ impl Schedule {
                     .to_string(),
             );
         }
-        match &self.kind {
-            ScheduleKind::OneTime { .. } => {}
-            ScheduleKind::Interval { every_secs } => {
-                if !(60..=86400 * 30).contains(every_secs) {
-                    errors.push("Interval must be 60 s – 30 days.".to_string());
-                }
-            }
-            ScheduleKind::Daily { hour, minute } => {
-                if *hour > 23 || *minute > 59 {
-                    errors.push("Daily time must be a valid HH:MM.".to_string());
-                }
-            }
-            ScheduleKind::Weekly { hour, minute, .. } => {
-                if *hour > 23 || *minute > 59 {
-                    errors.push("Weekly time must be a valid HH:MM.".to_string());
-                }
-            }
-            ScheduleKind::Cron { expr } => {
-                if let Err(e) = parse_cron(expr) {
-                    errors.push(format!("Invalid cron: {e}"));
-                }
-            }
-        }
+        errors.extend(self.kind.problem());
         errors
     }
 
@@ -777,6 +777,375 @@ pub fn describe_next(schedule: &Schedule, now: DateTime<Utc>) -> HashMap<String,
         map.insert("nextRunAt".to_string(), next.to_rfc3339());
     }
     map
+}
+
+// -- Watchers ------------------------------------------------------------------
+
+/// A watcher: looks at GitHub or at a local folder from time to time and runs
+/// a workflow for what is new. Stored disabled until reviewed; triggers never
+/// embed credentials.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Watcher {
+    pub id: String,
+    pub name: String,
+    pub workflow_id: String,
+    /// Only explicit workflow input overrides. Omitted inputs follow live defaults.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub inputs: HashMap<String, String>,
+    pub kind: WatcherKind,
+    /// Local repository directory the watcher inspects via `gh`, or the folder
+    /// a FolderChanged watcher looks through.
+    pub repo_dir: String,
+    /// Pinned PR for PrUpdated/Feedback kinds; None = all requested reviews.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_number: Option<u64>,
+    /// ChecksFailed: the branch to follow; None = the person's own open PRs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// NewIssue: only issues with this label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// FolderChanged: file name patterns such as `*.pdf, *.docx`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    /// NewEntry, PageChanged: the site, feed or page to look at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// NewEntry, PageChanged, NewMail: only what has one of these words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    /// NewMail. Its files go to `repo_dir`, when that is a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mailbox: Option<crate::mailbox::Mailbox>,
+    /// WorkflowFailed, WorkflowFinished: the workflow to follow; None = all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_workflow: Option<String>,
+    /// The first check also takes the newest that is there already, so a
+    /// person sees at once what happens.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub start_with_newest: bool,
+    /// More was found than could start: look again soon.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
+    #[serde(default)]
+    pub enabled: bool,
+    /// What the person was shown and approved; the workflows run by its steps
+    /// may do no more than this (see `trust::may_run_nested`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approved_risks: Vec<crate::trust::RiskCategory>,
+    /// Poll interval, at least [`WatcherKind::min_interval_secs`].
+    #[serde(default = "default_check_interval")]
+    pub check_interval_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_head_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_checked_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_result: Option<String>,
+}
+
+fn default_check_interval() -> u64 {
+    900
+}
+
+/// Mirrored by `UNSAFE_FOLDER` in `src/lib/watch.ts`.
+pub(crate) const UNSAFE_FOLDER: &str =
+    "The folder path has characters that are not safe in a workflow, such as quotes or $.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WatcherKind {
+    ReviewRequested,
+    PrUpdated,
+    Feedback,
+    /// Checks failed on a branch or on the person's own open PRs (v1.1.0).
+    ChecksFailed,
+    /// Someone opened an issue (v1.1.0).
+    NewIssue,
+    /// New or changed files in a local folder (v1.1.0).
+    FolderChanged,
+    /// A new entry of a news site, blog, podcast or channel (v1.2.0).
+    NewEntry,
+    /// New text on a page (v1.2.0).
+    PageChanged,
+    /// A new mail in a mailbox (v1.2.0).
+    NewMail,
+    /// Another workflow failed, or was done (v1.2.0).
+    WorkflowFailed,
+    WorkflowFinished,
+}
+
+/// How soon to look again when more was found than could start.
+const MORE_SECS: u64 = 30;
+
+impl WatcherKind {
+    /// GitHub limits how often it answers; a local folder does not.
+    pub fn min_interval_secs(self) -> u64 {
+        match self {
+            Self::FolderChanged | Self::WorkflowFailed | Self::WorkflowFinished => 30,
+            Self::NewMail => 60,
+            _ => 300,
+        }
+    }
+
+    /// Whether it looks at a repository on GitHub.
+    pub fn is_github(self) -> bool {
+        matches!(
+            self,
+            Self::ReviewRequested
+                | Self::PrUpdated
+                | Self::Feedback
+                | Self::ChecksFailed
+                | Self::NewIssue
+        )
+    }
+
+    /// Whether a run gets the place it looks at, as `repoDir`.
+    pub fn gives_place(self) -> bool {
+        self.is_github() || self == Self::FolderChanged
+    }
+
+    /// The kinds whose first check only records what is already there. The
+    /// older kinds start a run for what they find first.
+    pub fn records_first(self) -> bool {
+        !matches!(
+            self,
+            Self::ReviewRequested | Self::PrUpdated | Self::Feedback
+        )
+    }
+}
+
+fn filled(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|text| !text.is_empty())
+}
+
+impl Watcher {
+    /// Keep only the details this kind uses, without stray spaces.
+    pub fn normalize(&mut self) {
+        let keep = |value: &Option<String>, used: bool| {
+            filled(value.as_deref()).filter(|_| used).map(String::from)
+        };
+        self.branch = keep(&self.branch, self.kind == WatcherKind::ChecksFailed);
+        self.label = keep(&self.label, self.kind == WatcherKind::NewIssue);
+        self.pattern = keep(&self.pattern, self.kind == WatcherKind::FolderChanged);
+        let web = matches!(self.kind, WatcherKind::NewEntry | WatcherKind::PageChanged);
+        let mail = self.kind == WatcherKind::NewMail;
+        self.address = keep(&self.address, web);
+        self.words = keep(&self.words, web || mail);
+        self.after_workflow = keep(&self.after_workflow, self.follows_runs());
+        self.mailbox = self.mailbox.take().filter(|_| mail);
+        if let Some(mailbox) = &mut self.mailbox {
+            mailbox.normalize();
+        }
+        self.start_with_newest &= web || mail;
+        if web || self.follows_runs() {
+            self.repo_dir.clear();
+        }
+        if self.kind.records_first() {
+            self.pr_number = None;
+        }
+    }
+
+    /// The connected Outlook mailbox that it waits for, if it is one.
+    pub(crate) fn outlook_account(&self) -> Option<&str> {
+        let mailbox = self
+            .mailbox
+            .as_ref()
+            .filter(|_| self.kind == WatcherKind::NewMail)?;
+        mailbox.is_outlook().then(|| mailbox.account.trim())
+    }
+
+    pub fn follows_runs(&self) -> bool {
+        matches!(
+            self.kind,
+            WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished
+        )
+    }
+
+    /// Seconds between two checks, never below what the kind allows.
+    pub fn interval_secs(&self) -> u64 {
+        if self.more {
+            return MORE_SECS;
+        }
+        self.source_interval_secs()
+    }
+
+    /// Seconds between two looks at the source itself.
+    pub fn source_interval_secs(&self) -> u64 {
+        self.check_interval_secs.max(self.kind.min_interval_secs())
+    }
+
+    pub fn validate(&self) -> Vec<String> {
+        let mut errors = Vec::new();
+        if self.id.trim().is_empty() {
+            errors.push("Watcher id must not be empty.".to_string());
+        }
+        if self.name.trim().is_empty() {
+            errors.push("Watcher name must not be empty.".to_string());
+        }
+        if self.workflow_id.trim().is_empty() {
+            errors.push("Watcher needs a workflow.".to_string());
+        }
+        let folder = self.kind == WatcherKind::FolderChanged;
+        let mail = self.kind == WatcherKind::NewMail;
+        if self.repo_dir.trim().is_empty() {
+            if folder {
+                errors.push("Watcher needs a folder to watch.".to_string());
+            } else if self.kind.is_github() {
+                errors.push("Watcher needs a repository directory.".to_string());
+            }
+        } else if folder || mail {
+            if !std::path::Path::new(&self.repo_dir).is_absolute() {
+                errors.push(
+                    if folder {
+                        "The folder to watch must be a full path."
+                    } else {
+                        "The folder for attached files must be a full path."
+                    }
+                    .to_string(),
+                );
+            } else if mail
+                && !crate::watch::safe_value(&crate::watch::full_path(&self.repo_dir, ""))
+            {
+                // For a watched folder this depends on what its workflow
+                // reads: see `validate_watcher_definition`.
+                errors.push(UNSAFE_FOLDER.to_string());
+            }
+        }
+        if self.pr_number == Some(0) {
+            errors.push("PR number must be above 0.".to_string());
+        }
+        if self.check_interval_secs < self.kind.min_interval_secs()
+            || self.check_interval_secs > 2_592_000
+        {
+            let least = self.kind.min_interval_secs();
+            errors.push(if self.kind.is_github() {
+                format!("Watcher interval must be {least} s to 30 days (be kind to the API).")
+            } else {
+                format!("Watcher interval must be {least} s to 30 days.")
+            });
+        }
+        if self.kind == WatcherKind::ChecksFailed {
+            if let Some(branch) = filled(self.branch.as_deref()) {
+                errors.extend(crate::watch::branch_problem(branch));
+            }
+        }
+        if self.kind == WatcherKind::NewIssue {
+            if let Some(label) = filled(self.label.as_deref()) {
+                errors.extend(crate::watch::label_problem(label).map(String::from));
+            }
+        }
+        if folder {
+            if let Some(pattern) = filled(self.pattern.as_deref()) {
+                errors.extend(crate::watch::pattern_problem(pattern).map(String::from));
+            }
+        }
+        if matches!(self.kind, WatcherKind::PrUpdated | WatcherKind::Feedback)
+            && self.pr_number.is_none()
+        {
+            errors.push("PR-scoped watchers need a PR number.".to_string());
+        }
+        if matches!(self.kind, WatcherKind::NewEntry | WatcherKind::PageChanged) {
+            match filled(self.address.as_deref()) {
+                None => errors.push("Enter the address of the site or page.".to_string()),
+                Some(address) => errors.extend(crate::watch::address_problem(address)),
+            }
+        }
+        if mail {
+            errors.extend(self.mailbox.clone().unwrap_or_default().problems());
+        }
+        if let Some(words) = filled(self.words.as_deref()) {
+            errors.extend(crate::watch::words_problem(words).map(String::from));
+        }
+        let after = filled(self.after_workflow.as_deref());
+        if self.follows_runs() && after.is_some_and(|after| after == self.workflow_id.trim()) {
+            errors.push("A workflow cannot wait for itself. Choose another one.".to_string());
+        }
+        errors
+    }
+
+    /// Scope excludes display name, interval and enabled state: edits to those
+    /// must retain handled revisions. A change in what is watched, or in the
+    /// workflow, resets them.
+    pub fn same_scope(&self, other: &Self) -> bool {
+        self.workflow_id == other.workflow_id && self.same_place(other)
+    }
+
+    /// Whether both look at the same place for the same things, whatever they
+    /// are called and whatever they give their workflow. Mirrors `samePlace` in
+    /// `src/lib/scheduler.ts`; `src/test/alongside.json` pins both.
+    pub(crate) fn same_place(&self, other: &Self) -> bool {
+        let same_mailbox = match (&self.mailbox, &other.mailbox) {
+            (Some(one), Some(other)) => one.same_place(other),
+            (one, other) => one == other,
+        };
+        self.repo_dir == other.repo_dir
+            && self.kind == other.kind
+            && self.pr_number == other.pr_number
+            && self.branch == other.branch
+            && self.label == other.label
+            && self.pattern == other.pattern
+            && self.address == other.address
+            && self.words == other.words
+            && same_mailbox
+            && self.after_workflow == other.after_workflow
+    }
+
+    /// The same as one value: what is watched, and what the person set for it.
+    pub(crate) fn scope(&self) -> serde_json::Value {
+        serde_json::json!([
+            self.kind,
+            self.repo_dir,
+            self.pr_number,
+            self.branch,
+            self.label,
+            self.pattern,
+            self.address,
+            self.words,
+            self.mailbox,
+            self.after_workflow,
+            self.inputs
+                .iter()
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        ])
+    }
+
+    pub fn prepare_save(&mut self, previous: Option<&Self>) {
+        self.normalize();
+        if let Some(previous) = previous {
+            if self.same_scope(previous) {
+                self.last_head_sha = previous.last_head_sha.clone();
+                self.last_checked_at = previous.last_checked_at;
+                self.last_result = previous.last_result.clone();
+                self.more = previous.more;
+                if self.enabled && !previous.enabled {
+                    self.more = false;
+                    self.last_checked_at = None;
+                    self.last_result = Some("waiting: first check after enabling".into());
+                }
+            } else {
+                self.last_head_sha = None;
+                self.last_checked_at = None;
+                self.last_result = None;
+                self.more = false;
+            }
+        }
+    }
+
+    /// Whether the watcher is due for a poll at `now`.
+    pub fn poll_due(&self, now: DateTime<Utc>) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        match self.last_checked_at {
+            None => true,
+            Some(last) => {
+                now.signed_duration_since(last)
+                    >= chrono::Duration::seconds(self.interval_secs() as i64)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1445,228 +1814,5 @@ mod tests {
             evaluate(&schedule, utc(2026, 3, 4, 10, 1)).0,
             ScheduleDecision::Retire
         );
-    }
-}
-
-// -- Watchers ------------------------------------------------------------------
-
-/// A watcher: looks at GitHub or at a local folder from time to time and runs
-/// a workflow for what is new. Stored disabled until reviewed; triggers never
-/// embed credentials.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Watcher {
-    pub id: String,
-    pub name: String,
-    pub workflow_id: String,
-    /// Only explicit workflow input overrides. Omitted inputs follow live defaults.
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub inputs: HashMap<String, String>,
-    pub kind: WatcherKind,
-    /// Local repository directory the watcher inspects via `gh`, or the folder
-    /// a FolderChanged watcher looks through.
-    pub repo_dir: String,
-    /// Pinned PR for PrUpdated/Feedback kinds; None = all requested reviews.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pr_number: Option<u64>,
-    /// ChecksFailed: the branch to follow; None = the person's own open PRs.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch: Option<String>,
-    /// NewIssue: only issues with this label.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    /// FolderChanged: file name patterns such as `*.pdf, *.docx`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<String>,
-    #[serde(default)]
-    pub enabled: bool,
-    /// What the person was shown and approved; the workflows run by its steps
-    /// may do no more than this (see `trust::may_run_nested`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub approved_risks: Vec<crate::trust::RiskCategory>,
-    /// Poll interval, at least [`WatcherKind::min_interval_secs`].
-    #[serde(default = "default_check_interval")]
-    pub check_interval_secs: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_head_sha: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_checked_at: Option<DateTime<Utc>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_result: Option<String>,
-}
-
-fn default_check_interval() -> u64 {
-    900
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WatcherKind {
-    ReviewRequested,
-    PrUpdated,
-    Feedback,
-    /// Checks failed on a branch or on the person's own open PRs (v1.1.0).
-    ChecksFailed,
-    /// Someone opened an issue (v1.1.0).
-    NewIssue,
-    /// New or changed files in a local folder (v1.1.0).
-    FolderChanged,
-}
-
-impl WatcherKind {
-    /// GitHub limits how often it answers; a local folder does not.
-    pub fn min_interval_secs(self) -> u64 {
-        match self {
-            Self::FolderChanged => 30,
-            _ => 300,
-        }
-    }
-
-    /// The kinds whose first check only records what is already there. The
-    /// older kinds start a run for what they find first.
-    pub fn records_first(self) -> bool {
-        matches!(
-            self,
-            Self::ChecksFailed | Self::NewIssue | Self::FolderChanged
-        )
-    }
-}
-
-fn filled(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|text| !text.is_empty())
-}
-
-impl Watcher {
-    /// Keep only the details this kind uses, without stray spaces.
-    pub fn normalize(&mut self) {
-        let keep = |value: &Option<String>, used: bool| {
-            filled(value.as_deref()).filter(|_| used).map(String::from)
-        };
-        self.branch = keep(&self.branch, self.kind == WatcherKind::ChecksFailed);
-        self.label = keep(&self.label, self.kind == WatcherKind::NewIssue);
-        self.pattern = keep(&self.pattern, self.kind == WatcherKind::FolderChanged);
-        if self.kind.records_first() {
-            self.pr_number = None;
-        }
-    }
-
-    /// Seconds between two checks, never below what the kind allows.
-    pub fn interval_secs(&self) -> u64 {
-        self.check_interval_secs.max(self.kind.min_interval_secs())
-    }
-
-    pub fn validate(&self) -> Vec<String> {
-        let mut errors = Vec::new();
-        if self.id.trim().is_empty() {
-            errors.push("Watcher id must not be empty.".to_string());
-        }
-        if self.name.trim().is_empty() {
-            errors.push("Watcher name must not be empty.".to_string());
-        }
-        if self.workflow_id.trim().is_empty() {
-            errors.push("Watcher needs a workflow.".to_string());
-        }
-        let folder = self.kind == WatcherKind::FolderChanged;
-        if self.repo_dir.trim().is_empty() {
-            errors.push(
-                if folder {
-                    "Watcher needs a folder to watch."
-                } else {
-                    "Watcher needs a repository directory."
-                }
-                .to_string(),
-            );
-        } else if folder {
-            if !std::path::Path::new(&self.repo_dir).is_absolute() {
-                errors.push("The folder to watch must be a full path.".to_string());
-            } else if !crate::watch::safe_value(&crate::watch::full_path(&self.repo_dir, "")) {
-                errors.push(
-                    "The folder path has characters that are not safe in a workflow, such as quotes or $."
-                        .to_string(),
-                );
-            }
-        }
-        if self.pr_number == Some(0) {
-            errors.push("PR number must be above 0.".to_string());
-        }
-        if self.check_interval_secs < self.kind.min_interval_secs()
-            || self.check_interval_secs > 2_592_000
-        {
-            errors.push(
-                if folder {
-                    "Watcher interval must be 30 s to 30 days."
-                } else {
-                    "Watcher interval must be 300 s to 30 days (be kind to the API)."
-                }
-                .to_string(),
-            );
-        }
-        if self.kind == WatcherKind::ChecksFailed {
-            if let Some(branch) = filled(self.branch.as_deref()) {
-                errors.extend(crate::watch::branch_problem(branch));
-            }
-        }
-        if self.kind == WatcherKind::NewIssue {
-            if let Some(label) = filled(self.label.as_deref()) {
-                errors.extend(crate::watch::label_problem(label).map(String::from));
-            }
-        }
-        if folder {
-            if let Some(pattern) = filled(self.pattern.as_deref()) {
-                errors.extend(crate::watch::pattern_problem(pattern).map(String::from));
-            }
-        }
-        if matches!(self.kind, WatcherKind::PrUpdated | WatcherKind::Feedback)
-            && self.pr_number.is_none()
-        {
-            errors.push("PR-scoped watchers need a PR number.".to_string());
-        }
-        errors
-    }
-
-    /// Scope excludes display name, interval and enabled state: edits to those
-    /// must retain handled revisions. A change in what is watched, or in the
-    /// workflow, resets them.
-    pub fn same_scope(&self, other: &Self) -> bool {
-        self.repo_dir == other.repo_dir
-            && self.workflow_id == other.workflow_id
-            && self.kind == other.kind
-            && self.pr_number == other.pr_number
-            && self.branch == other.branch
-            && self.label == other.label
-            && self.pattern == other.pattern
-    }
-
-    pub fn prepare_save(&mut self, previous: Option<&Self>) {
-        self.normalize();
-        if let Some(previous) = previous {
-            if self.same_scope(previous) {
-                self.last_head_sha = previous.last_head_sha.clone();
-                self.last_checked_at = previous.last_checked_at;
-                self.last_result = previous.last_result.clone();
-                if self.enabled && !previous.enabled {
-                    self.last_checked_at = None;
-                    self.last_result = Some("waiting: first check after enabling".into());
-                }
-            } else {
-                self.last_head_sha = None;
-                self.last_checked_at = None;
-                self.last_result = None;
-            }
-        }
-    }
-
-    /// Whether the watcher is due for a poll at `now`.
-    pub fn poll_due(&self, now: DateTime<Utc>) -> bool {
-        if !self.enabled {
-            return false;
-        }
-        match self.last_checked_at {
-            None => true,
-            Some(last) => {
-                now.signed_duration_since(last)
-                    >= chrono::Duration::seconds(self.interval_secs() as i64)
-            }
-        }
     }
 }

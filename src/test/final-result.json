@@ -1,5 +1,6 @@
 {
   "dryRunNote": "**Dry run. These results are simulated.**",
+  "rehearsalNote": "**Rehearsal. Nothing was sent or changed.**",
   "section": "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of requested deliverables. Show each item’s outcome, labeled evidence link and next action. Mark unconfirmed submissions or approvals explicitly. Keep private working paths out of the summary. Keep that section under 200 words; the full work belongs in your files or above it.",
   "workflow": {
     "schemaVersion": 1,
@@ -461,6 +462,18 @@
       "result": null
     },
     {
+      "text": "Zeven mails gelezen.\n\n## Resultaat\nEr wachten twee vragen op u.",
+      "result": "Er wachten twee vragen op u."
+    },
+    {
+      "text": "## Résultat :\nDeux réponses sont prêtes.",
+      "result": "Deux réponses sont prêtes."
+    },
+    {
+      "text": "## Results of the week\nThis is a heading of the text.",
+      "result": null
+    },
+    {
       "text": "Body\n## Result\n   \n",
       "result": null
     },
@@ -475,6 +488,55 @@
     {
       "text": "```md\nexample\n```\n\n## Result\n**Done.**",
       "result": "**Done.**"
+    }
+  ],
+  "ends": [
+    {
+      "name": "the last one that leads to the end counts",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "notify", "status": "succeeded", "stdout": "Second" }
+      ],
+      "end": 1
+    },
+    {
+      "name": "what a step before the last one says is no end",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "research", "status": "succeeded", "stdout": "Later" }
+      ],
+      "end": 0
+    },
+    {
+      "name": "an end without words is none",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "notify", "status": "succeeded", "stdout": " \n" }
+      ],
+      "end": 0
+    },
+    {
+      "name": "a step that did not work is no end",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "notify", "status": "failed", "stdout": "Oh" },
+        { "nodeId": "brief", "status": "skipped", "stdout": "" }
+      ],
+      "end": 0
+    },
+    {
+      "name": "a step that came again counts the last time",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "notify", "status": "succeeded", "stdout": "Second" },
+        { "nodeId": "draft", "status": "succeeded", "stdout": "Third" }
+      ],
+      "end": 2
+    },
+    {
+      "name": "without one there is no end",
+      "rows": [{ "nodeId": "research", "status": "succeeded", "stdout": "First" }],
+      "end": null
     }
   ]
 }

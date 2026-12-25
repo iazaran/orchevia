@@ -1,0 +1,153 @@
+{
+  "names": [
+    ["Weekly news: 24/12\nmore", "Weekly news- 24-12"],
+    ["../../etc/passwd", "etc-passwd"],
+    ["..\\..\\x", "x"],
+    ["  .bashrc ", "bashrc"],
+    ["a?b*c|\"d\"", "a-b-c-’d’"],
+    ["..", ""],
+    ["~", ""],
+    ["~/x", "x"],
+    ["Übung über Käse", "Übung über Käse"],
+    ["\n\nReport --final $5", "Report –final ＄5"]
+  ],
+  "paths": [
+    ["notes/a.md", null],
+    ["file:///work/a%20b/c.md", null],
+    ["/work/report.pdf/", "name"],
+    ["notes/..", "name"],
+    ["notes\\ ", "name"],
+    ["'/work/'", "name"],
+    ["file:///work/report.pdf%2F", "name"],
+    ["file:///work/%2E%2E", "name"],
+    ["report.PDF", "text"],
+    ["\"/work/report.pdf\"", "text"],
+    ["file:///work/report%2Epdf", "text"]
+  ],
+  "recordProblems": [
+    [{ "path": "Invoices.csv", "text": "x" }, []],
+    [{ "path": "\"/work/Übersicht.TSV\"", "text": "x" }, []],
+    [{ "path": "{{input.table}}", "text": "x" }, []],
+    [
+      { "path": "", "text": " " },
+      ["Choose the table.", "Choose where the entries come from."]
+    ],
+    [
+      { "path": "/work/" },
+      [
+        "Write the name of the file after its folder.",
+        "Choose where the entries come from."
+      ]
+    ],
+    [
+      { "path": "Invoices.xlsx", "text": "x" },
+      [
+        "Choose a table that ends in .csv or .tsv. A spreadsheet program can save a table as “CSV UTF-8”."
+      ]
+    ],
+    [{ "path": "Invoices {{run.date}}", "text": "x" }, []],
+    [
+      { "path": "Invoices.csv", "text": "x", "records": { "fields": [] } },
+      ["Add the fields of a record, such as Supplier, Number and Amount."]
+    ],
+    [
+      {
+        "path": "Invoices.csv",
+        "text": "x",
+        "records": { "fields": [{ "name": "Number", "type": "text" }] }
+      },
+      [
+        "Choose which fields together tell one record from another, such as Supplier and Number."
+      ]
+    ]
+  ],
+  "climbs": [
+    ["in/../{{node.ai.output}}.md", false],
+    ["file:///work/%2E%2E/{{node.ai.output}}.md", false],
+    ["in/{{node.ai.output}}/../b.md", true],
+    ["in/{{ node.ai.output }}/../b.md", true],
+    ["file:///work/{{node.ai.output}}/%2E%2E/report.md", true],
+    ["file:///work/%7B%7Bnode.ai.output%7D%7D/../{{node.ai.output}}.md", true]
+  ],
+  "rows": [
+    {
+      "about": "a new table gets the names of its columns",
+      "head": "",
+      "text": "[{\"Date\":\"2026-12-01\",\"Shop\":\"Café, Paris\",\"Total\":12.5}]",
+      "lines": "Date,Shop,Total\n2026-12-01,\"Café, Paris\",12.5",
+      "count": 1
+    },
+    {
+      "about": "fields find their column in other letters, and the rest is told",
+      "head": "Invoice number;Shop;Total\n1;a;2",
+      "text": "```json\n{\"total\":-3,\"invoice_number\":\"7\",\"shop\":\"=HYPERLINK(1)\",\"tax\":1}\n```",
+      "lines": "7;'=HYPERLINK(1);-3",
+      "count": 1,
+      "leftOut": ["tax"]
+    },
+    {
+      "about": "the names again are no row",
+      "head": "Name,Price\nTea,1",
+      "text": "name,price\nMilk,2\n\nBread,\"3,5\"",
+      "lines": "Milk,2\nBread,\"3,5\"",
+      "count": 2
+    },
+    {
+      "about": "a plain list fills the first column",
+      "head": "Word,Seen\n",
+      "text": "[\"one\",\"two\"]",
+      "lines": "one,\ntwo,",
+      "count": 2
+    },
+    {
+      "about": "the sign of the table counts, not the one that a line has more of",
+      "head": "Name;Price\n",
+      "text": "Milk;0,90",
+      "lines": "Milk;0,90",
+      "count": 1
+    },
+    {
+      "about": "a table with tabs keeps them",
+      "sign": "\t",
+      "head": "Name\tPrice\n",
+      "text": "Tea, green\t=1+1",
+      "lines": "Tea, green\t'=1+1",
+      "count": 1
+    },
+    {
+      "about": "a sum is no number, and no cell hides in another one",
+      "head": "a,b,c,d\n",
+      "text": "{\"a\":\"+1+2\",\"b\":\"-12.50 €\",\"c\":\"x;=1+1\",\"d\":\"5,-\"}",
+      "lines": "'+1+2,-12.50 €,x; =1+1,\"5,-\"",
+      "count": 1
+    },
+    {
+      "about": "two fields never share a column",
+      "head": "Invoice number,Total\n",
+      "text": "{\"invoice_number\":\"7\",\"invoiceNumber\":\"8\"}",
+      "error": "The fields invoice_number and invoiceNumber both belong to the column Invoice number. Leave one of them out."
+    },
+    {
+      "about": "none of the fields is a column",
+      "head": "a,b\n",
+      "text": "{\"x\":1}",
+      "error": "The table has none of these fields: x. Its columns are a, b."
+    },
+    {
+      "about": "half of a JSON is no table",
+      "head": "a,b\n",
+      "text": "[{\"a\":1},",
+      "error": "The data is not complete JSON. It may have been cut off."
+    }
+  ],
+  "tables": [
+    [
+      "[{\"name\":\"Ana\",\"phone\":\"+32 470 12 34\"},{\"name\":\"@SUM(1)\"}]",
+      "name,phone\nAna,+32 470 12 34\n'@SUM(1),"
+    ],
+    ["a;b\n1;=2+3", "a;b\n1;'=2+3"],
+    ["a,b\n1,2", "a,b\n1,2"],
+    ["a,b\n,\n\n1,2", "a,b\n,\n1,2"],
+    ["a,b\n1,=2", "a\tb\n1\t'=2", "tsv"]
+  ]
+}

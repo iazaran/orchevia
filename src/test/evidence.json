@@ -1,0 +1,450 @@
+{
+  "runId": "run-1",
+  "workflowName": "Check a change of the shop",
+  "status": "succeeded",
+  "startedAt": "2026-11-03T09:00:00+00:00",
+  "finishedAt": "2026-11-03T09:20:00+00:00",
+  "counts": {
+    "ran": 5,
+    "failed": 1,
+    "skipped": 2,
+    "repaired": 1,
+    "outdated": 2,
+    "open": 7
+  },
+  "about": [
+    {
+      "kind": "pullRequest",
+      "how": "read",
+      "name": "harbour/shop#42: Free shipping on orders of 100 or more",
+      "place": "https://github.com/harbour/shop/pull/42",
+      "step": "Read the change",
+      "version": "4be1f0c2a7d94c21b8d3f0a16f5b2c7de0913a55",
+      "at": "2026-11-03T09:01:00+00:00",
+      "now": "changed",
+      "changed": {
+        "revision": "9d04c7b1e6a2f3580b7c1d2e3f4a5b6c7d8e9f01"
+      },
+      "askedAt": "2026-11-03T10:00:00+00:00"
+    },
+    {
+      "kind": "file",
+      "how": "new",
+      "name": "notes/answer.md",
+      "place": "/home/noor/shop/notes/answer.md",
+      "step": "Write the answer",
+      "size": 2048,
+      "version": "abababababababababababababababababababababababababababababababab",
+      "at": "2026-11-03T09:12:00+00:00",
+      "now": "same"
+    },
+    {
+      "kind": "file",
+      "how": "changed",
+      "name": "shipping.py",
+      "place": "/home/noor/shop/shipping.py",
+      "step": "Correct it",
+      "size": 512,
+      "version": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "at": "2026-11-03T09:08:00+00:00",
+      "now": "changed",
+      "changed": {
+        "at": "2026-11-03T11:00:00+00:00"
+      }
+    },
+    {
+      "kind": "table",
+      "how": "changed",
+      "name": "guests.csv",
+      "place": "/home/noor/shop/guests.csv",
+      "step": "Keep the guests",
+      "at": "2026-11-03T09:13:00+00:00",
+      "rows": {
+        "added": 3,
+        "already": 1,
+        "waiting": 2
+      },
+      "now": "unknown"
+    },
+    {
+      "kind": "commit",
+      "how": "new",
+      "name": "Include 100",
+      "place": "/home/noor/shop",
+      "step": "Commit",
+      "version": "9d04c7b1e6a2f3580b7c1d2e3f4a5b6c7d8e9f01",
+      "at": "2026-11-03T09:14:00+00:00",
+      "now": "same"
+    },
+    {
+      "kind": "message",
+      "how": "sent",
+      "name": "Free shipping",
+      "place": "noor.haddad@example.com",
+      "step": "Tell Noor",
+      "externalId": "msg-187",
+      "at": "2026-11-03T09:16:00+00:00",
+      "now": "same"
+    }
+  ],
+  "checks": [
+    {
+      "key": "3",
+      "nodeId": "tests",
+      "step": "Tests",
+      "kind": "tests",
+      "what": "pytest tests/test_shipping.py",
+      "outcome": "failed",
+      "at": "2026-11-03T09:05:00+00:00",
+      "exitCode": 1,
+      "tests": {
+        "passed": 3,
+        "failed": 1,
+        "skipped": 0
+      },
+      "detail": "E  assert free(100) is True",
+      "repairedAt": "2026-11-03T09:09:00+00:00",
+      "superseded": true
+    },
+    {
+      "key": "7",
+      "nodeId": "tests",
+      "step": "Tests",
+      "kind": "tests",
+      "what": "pytest tests/test_shipping.py",
+      "outcome": "passed",
+      "at": "2026-11-03T09:09:00+00:00",
+      "exitCode": 0,
+      "tests": {
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0
+      },
+      "ranOn": {
+        "commit": "4be1f0c2a7d94c21b8d3f0a16f5b2c7de0913a55",
+        "files": 1,
+        "nowCommit": "9d04c7b1e6a2f3580b7c1d2e3f4a5b6c7d8e9f01"
+      },
+      "changed": {
+        "at": "2026-11-03T11:00:00+00:00",
+        "names": ["shipping.py"]
+      }
+    },
+    {
+      "key": "8.0",
+      "nodeId": "one",
+      "step": "First reviewer",
+      "kind": "tests",
+      "what": "pytest -q",
+      "outcome": "passed",
+      "at": "2026-11-03T09:06:00+00:00",
+      "byAi": true
+    },
+    {
+      "key": "9",
+      "nodeId": "both",
+      "step": "Do both agree?",
+      "kind": "condition",
+      "what": "node.one.output verdict PASS",
+      "outcome": "yes",
+      "at": "2026-11-03T09:10:00+00:00",
+      "readsAi": true
+    },
+    {
+      "key": "10",
+      "nodeId": "facts",
+      "step": "Compare the facts",
+      "kind": "facts",
+      "what": "",
+      "outcome": "failed",
+      "at": "2026-11-03T09:11:00+00:00",
+      "detail": "1 of 4 facts has no source."
+    },
+    {
+      "key": "11",
+      "nodeId": "lint",
+      "step": "Look for mistakes",
+      "kind": "command",
+      "what": "ruff check .",
+      "outcome": "skipped",
+      "skipped": "leftOut"
+    },
+    {
+      "key": "12",
+      "nodeId": "slow",
+      "step": "Slow tests",
+      "kind": "tests",
+      "what": "pytest slow",
+      "outcome": "skipped",
+      "skipped": "otherWay"
+    },
+    {
+      "key": "13",
+      "nodeId": "online",
+      "step": "Checks on GitHub",
+      "kind": "online",
+      "what": "",
+      "outcome": "passed",
+      "at": "2026-11-03T09:15:00+00:00",
+      "earlier": true
+    }
+  ],
+  "statements": [
+    {
+      "nodeId": "one",
+      "step": "First reviewer",
+      "at": "2026-11-03T09:06:00+00:00",
+      "good": true,
+      "findings": 0,
+      "words": "The change works. All tests pass.",
+      "claims": [
+        {
+          "words": "All tests pass.",
+          "beside": ["8.0", "7"]
+        }
+      ]
+    },
+    {
+      "nodeId": "two",
+      "step": "Second reviewer",
+      "at": "2026-11-03T09:07:00+00:00",
+      "good": false,
+      "severity": "P1",
+      "findings": 1,
+      "words": "Orders of exactly 100 pay for shipping.",
+      "claims": [
+        {
+          "words": "I tested an order of 100 on a phone.",
+          "beside": []
+        }
+      ],
+      "proposals": ["An order of exactly 100 ships for free."],
+      "changed": {
+        "revision": "9d04c7b1e6a2f3580b7c1d2e3f4a5b6c7d8e9f01"
+      }
+    }
+  ],
+  "disagreements": [
+    {
+      "file": "shipping.py",
+      "line": 2,
+      "sides": [
+        {
+          "nodeId": "one",
+          "step": "First reviewer",
+          "good": true,
+          "words": "The change works. All tests pass."
+        },
+        {
+          "nodeId": "two",
+          "step": "Second reviewer",
+          "good": false,
+          "severity": "P1",
+          "words": "Orders of exactly 100 pay for shipping."
+        }
+      ],
+      "wentOn": {
+        "step": "Do both agree?",
+        "answer": true,
+        "with": ["First reviewer"],
+        "next": "Write the answer"
+      },
+      "tested": [
+        {
+          "value": "100",
+          "step": "Tests",
+          "outcome": "failed",
+          "line": "E  assert free(100) is True"
+        }
+      ],
+      "proposals": ["An order of exactly 100 ships for free."]
+    },
+    {
+      "onlyLevel": true,
+      "file": "shipping.py",
+      "line": 9,
+      "sides": [
+        {
+          "nodeId": "one",
+          "step": "First reviewer",
+          "severity": "P3",
+          "words": "A name is unclear."
+        },
+        {
+          "nodeId": "two",
+          "step": "Second reviewer",
+          "severity": "P2",
+          "words": "A name is misleading."
+        }
+      ],
+      "settled": true
+    }
+  ],
+  "instead": [
+    {
+      "step": "Second reviewer",
+      "at": "2026-11-03T09:13:00+00:00",
+      "why": "planLimit",
+      "first": "Claude",
+      "by": "Ollama"
+    }
+  ],
+  "languages": [
+    {
+      "step": "Second reviewer",
+      "at": "2026-11-03T09:13:00+00:00",
+      "wanted": "automatic",
+      "app": "nl",
+      "found": ["fr"]
+    }
+  ],
+  "decisions": [
+    {
+      "kind": "answered",
+      "step": "Second reviewer",
+      "at": "2026-11-03T09:04:00+00:00",
+      "answers": [
+        {
+          "question": "Which orders ship for free?",
+          "answer": "100 or more"
+        },
+        {
+          "question": "Is there a rule for islands?",
+          "answer": ""
+        }
+      ],
+      "device": {}
+    },
+    {
+      "kind": "feedback",
+      "step": "Correct it",
+      "at": "2026-11-03T09:07:00+00:00",
+      "words": "Include 100.",
+      "result": "addressed",
+      "again": ["Correct it", "Tests"],
+      "device": {
+        "browser": "Phone of Noor (a1b2c3)"
+      }
+    },
+    {
+      "kind": "approved",
+      "step": "May this go out?",
+      "at": "2026-11-03T09:15:00+00:00",
+      "words": "Yes, but shorter.",
+      "changedWords": ["Send the message to Noor"],
+      "allowed": [
+        {
+          "words": "open until 22:00",
+          "why": "No source has this.",
+          "note": "I called them."
+        }
+      ],
+      "device": {
+        "browser": "Phone of Noor (a1b2c3)"
+      }
+    },
+    {
+      "kind": "byItself",
+      "step": "Put it into the table?",
+      "at": "2026-11-03T09:16:00+00:00"
+    },
+    {
+      "kind": "entries",
+      "step": "Keep the guests",
+      "at": "2026-11-03T09:17:00+00:00",
+      "words": "guests.csv",
+      "result": "added",
+      "count": 2,
+      "device": {}
+    },
+    {
+      "kind": "looked",
+      "step": "Tell the team",
+      "at": "2026-11-03T09:18:00+00:00",
+      "words": "#shop",
+      "result": "notSent",
+      "device": {}
+    }
+  ],
+  "outside": [
+    {
+      "id": 1,
+      "step": "Tell Noor",
+      "kind": "message",
+      "target": "noor.haddad@example.com",
+      "account": "shop-mailbox",
+      "title": "Free shipping",
+      "state": "confirmed",
+      "proof": "answer",
+      "externalId": "msg-187",
+      "at": "2026-11-03T09:16:00+00:00"
+    },
+    {
+      "id": 2,
+      "step": "Tell the team",
+      "kind": "message",
+      "target": "#shop",
+      "state": "uncertain",
+      "proof": "none",
+      "problem": "The connection ended.",
+      "at": "2026-11-03T09:17:00+00:00"
+    },
+    {
+      "id": 3,
+      "step": "Comment",
+      "kind": "comment",
+      "target": "harbour/shop#42",
+      "state": "confirmed",
+      "proof": "found",
+      "externalId": "c-9",
+      "url": "https://github.com/harbour/shop/pull/42#c-9",
+      "at": "2026-11-03T09:18:00+00:00"
+    }
+  ],
+  "open": [
+    {
+      "kind": "unknown",
+      "step": "Tell the team",
+      "words": "#shop",
+      "note": "The connection ended."
+    },
+    {
+      "kind": "entries",
+      "step": "Keep the guests",
+      "words": "guests.csv",
+      "count": 2
+    },
+    {
+      "kind": "checkSkipped",
+      "step": "Look for mistakes",
+      "words": "ruff check ."
+    },
+    {
+      "kind": "changed",
+      "step": "Tests",
+      "words": "pytest tests/test_shipping.py",
+      "note": "shipping.py"
+    },
+    {
+      "kind": "allowed",
+      "step": "Tell Noor",
+      "words": "open until 22:00",
+      "note": "I called them."
+    },
+    {
+      "kind": "fact",
+      "step": "Compare the facts",
+      "words": "open until 22:00",
+      "note": "No source has this."
+    },
+    {
+      "kind": "claim",
+      "step": "Second reviewer",
+      "words": "I tested an order of 100 on a phone."
+    }
+  ],
+  "lookedAt": "2026-11-03T12:00:00+00:00",
+  "canAsk": true,
+  "leftOut": 0,
+  "hidden": 0
+}

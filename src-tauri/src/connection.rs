@@ -9,7 +9,7 @@ mod members;
 mod pace;
 pub(crate) mod paired;
 #[cfg(any(windows, test))]
-mod pieces;
+pub(crate) mod pieces;
 mod reports;
 mod setup;
 pub(crate) mod share;

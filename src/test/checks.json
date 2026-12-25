@@ -1,0 +1,259 @@
+{
+  "cases": [
+    {
+      "name": "a forbidden word, in any letters",
+      "check": {
+        "says": "Never say cheap.",
+        "test": { "kind": "without", "words": ["cheap", "bargain"] }
+      },
+      "answer": "Dear Lina,\nour rooms are clean and CHEAP.",
+      "why": "It says “our rooms are clean and CHEAP.”."
+    },
+    {
+      "name": "a check with an exception that does not apply",
+      "check": {
+        "says": "Do not offer a discount.",
+        "test": { "kind": "without", "words": ["20% off"] },
+        "unless": ["loyalty card", "VIP"]
+      },
+      "given": { "input.mail": "Can I have a discount?" },
+      "answer": "Yes, you get 20%  off.",
+      "why": "It says “Yes, you get 20%  off.”."
+    },
+    {
+      "name": "the exception applies",
+      "check": {
+        "says": "Do not offer a discount.",
+        "test": { "kind": "without", "words": ["20% off"] },
+        "unless": ["loyalty card"]
+      },
+      "given": { "input.mail": "I have a Loyalty Card." },
+      "answer": "Yes, you get 20% off."
+    },
+    {
+      "name": "only whole words",
+      "check": {
+        "says": "Never say cheap.",
+        "test": { "kind": "without", "words": ["cheap"] }
+      },
+      "answer": "It is cheaper than before."
+    },
+    {
+      "name": "a sign needs no word around it",
+      "check": {
+        "says": "No exclamation marks.",
+        "test": { "kind": "without", "words": ["!"] }
+      },
+      "answer": "Welcome!",
+      "why": "It says “Welcome!”."
+    },
+    {
+      "name": "curly and straight quotes are the same",
+      "check": {
+        "says": "Do not say can't.",
+        "test": { "kind": "without", "words": ["can't"] }
+      },
+      "answer": "Sorry, we can’t.",
+      "why": "It says “Sorry, we can’t.”."
+    },
+    {
+      "name": "only some words around a find in a long line",
+      "check": {
+        "says": "Never say free.",
+        "test": { "kind": "without", "words": ["free parking"] }
+      },
+      "answer": "We are very happy to tell you that our house has free parking for all guests who arrive by car before the evening.",
+      "why": "It says “…happy to tell you that our house has free parking for all guests who arrive by car before…”."
+    },
+    {
+      "name": "words that have to be there",
+      "check": {
+        "says": "Always name the check-in and the address.",
+        "test": { "kind": "with", "words": ["Check-in", "Harbor Street 4"] }
+      },
+      "answer": "Check-in starts at 15:00.",
+      "why": "“Harbor Street 4” is missing."
+    },
+    {
+      "name": "all words are there",
+      "check": {
+        "says": "Always name the address.",
+        "test": { "kind": "with", "words": ["harbor street 4"] }
+      },
+      "answer": "We are at Harbor\nStreet 4."
+    },
+    {
+      "name": "too long",
+      "check": { "says": "Keep it short.", "test": { "kind": "atMost", "count": 4 } },
+      "answer": "One two – three four five.",
+      "why": "It has 5 words, and 4 are allowed."
+    },
+    {
+      "name": "just short enough",
+      "check": { "says": "Keep it short.", "test": { "kind": "atMost", "count": 4 } },
+      "answer": "- One two\n- three four"
+    },
+    {
+      "name": "another greeting",
+      "check": {
+        "says": "Start with Dear or Hello.",
+        "test": { "kind": "starts", "words": ["Dear", "Hello"] }
+      },
+      "answer": "Hi Lina,",
+      "why": "It does not start with “Dear” or “Hello”."
+    },
+    {
+      "name": "one of three greetings",
+      "check": {
+        "says": "Greet the guest.",
+        "test": { "kind": "starts", "words": ["Dear", "Hello", "Good morning"] }
+      },
+      "answer": "Hi Lina,",
+      "why": "It does not start with “Dear”, “Hello” or “Good morning”."
+    },
+    {
+      "name": "the right greeting under Markdown marks",
+      "check": {
+        "says": "Start with Dear.",
+        "test": { "kind": "starts", "words": ["dear"] }
+      },
+      "answer": "\n**Dear Lina,**\nwelcome."
+    },
+    {
+      "name": "a greeting is a whole word",
+      "check": {
+        "says": "Start with Dear.",
+        "test": { "kind": "starts", "words": ["Dear"] }
+      },
+      "answer": "Dearest Lina",
+      "why": "It does not start with “Dear”."
+    },
+    {
+      "name": "the right end",
+      "check": {
+        "says": "End with the name of the house.",
+        "test": { "kind": "ends", "words": ["Gästehaus Blau"] }
+      },
+      "answer": "See you soon.\nGÄSTEHAUS BLAU \n"
+    },
+    {
+      "name": "another end",
+      "check": {
+        "says": "End with the name of the house.",
+        "test": { "kind": "ends", "words": ["Gästehaus Blau"] }
+      },
+      "answer": "See you soon.",
+      "why": "It does not end with “Gästehaus Blau”."
+    },
+    {
+      "name": "a discount that nothing confirms",
+      "check": {
+        "says": "Do not offer a discount that is not confirmed.",
+        "test": {
+          "kind": "promise",
+          "never": "discount",
+          "confirmedBy": ["{{input.booking}}"]
+        }
+      },
+      "given": {
+        "input.booking": "Confirmed. Guest: Noor. Arrival: 12 May. Check-in: 15:00.",
+        "input.mail": "Can I get 20% off?"
+      },
+      "answer": "Dear Noor, you get 20% off.",
+      "why": "It says “Dear Noor, you get 20% off.”, and nothing confirms it."
+    },
+    {
+      "name": "a discount that the booking confirms",
+      "check": {
+        "says": "Do not offer a discount that is not confirmed.",
+        "test": {
+          "kind": "promise",
+          "never": "discount",
+          "confirmedBy": ["{{input.booking}}"]
+        }
+      },
+      "given": {
+        "input.booking": "Confirmed. Guest: Noor. Arrival: 12 May. A discount of 20% is confirmed."
+      },
+      "answer": "Dear Noor, you get 20% off."
+    },
+    {
+      "name": "a mail confirms nothing",
+      "check": {
+        "says": "Do not offer a discount that is not confirmed.",
+        "test": {
+          "kind": "promise",
+          "never": "discount",
+          "confirmedBy": ["{{input.mail}}"]
+        }
+      },
+      "given": { "input.mail": "A discount of 20% is confirmed." },
+      "answer": "Dear Noor, you get 20% off.",
+      "why": "It says “Dear Noor, you get 20% off.”, and nothing confirms it."
+    },
+    {
+      "name": "no discount at all",
+      "check": {
+        "says": "Never offer a discount.",
+        "test": { "kind": "promise", "never": "discount" }
+      },
+      "answer": "Dear Noor, you get 20% off.",
+      "why": "It says “Dear Noor, you get 20% off.”."
+    },
+    {
+      "name": "a rule that only the AI hears",
+      "check": { "says": "Write in a warm tone.", "test": { "kind": "told" } },
+      "answer": "No."
+    },
+    {
+      "name": "letters of other languages",
+      "check": {
+        "says": "Schreibe „Straße“ aus.",
+        "test": { "kind": "without", "words": ["str."] }
+      },
+      "answer": "Wir sind in der Hafenstr. 4, Haupt-Str. 5",
+      "why": "It says “Wir sind in der Hafenstr. 4, Haupt-Str. 5”."
+    },
+    {
+      "name": "an Arabic word",
+      "check": {
+        "says": "لا تقل مجاني",
+        "test": { "kind": "without", "words": ["مجاني"] }
+      },
+      "answer": "الموقف مجاني اليوم",
+      "why": "It says “الموقف مجاني اليوم”."
+    }
+  ],
+  "section": "\n\n## Rules from earlier corrections\n\nThe person corrected earlier results of this step. Keep all of these rules in your answer:\n- Never say cheap.\n- Do not offer a discount. (This does not count when the texts you work from say “loyalty card” or “VIP”.)\n",
+  "again": "\n\n## Your last answer broke a rule\n\nThe work of this step is done. Do not do any of it again, and do not change anything. Only write the complete answer again. Change what breaks the rules below and keep everything else as it is. Do not write about the rules.\n- Rule: No discounts.\n  Problem: It says “20% off”.\n\nYour last answer:\n\nDear Lina\n",
+  "stopped": [
+    "Your check “No discounts.” stopped it. It says “20% off”.",
+    "Your check “No discounts.” stopped it. It says “20% off”. Another check is broken too.",
+    "Your check “No discounts.” stopped it. It says “20% off”. 2 other checks are broken too."
+  ],
+  "settings": [
+    [[{ "says": "Be kind.", "test": { "kind": "told" } }], []],
+    [
+      [{ "says": "  ", "test": { "kind": "told" } }],
+      ["Write every check in your own words."]
+    ],
+    [
+      [{ "says": "No bargains.", "test": { "kind": "without", "words": [] } }],
+      ["Write the words that “No bargains.” looks for."]
+    ],
+    [
+      [
+        { "says": "No bargains.", "test": { "kind": "without", "words": ["cheap", " "] } }
+      ],
+      ["The check “No bargains.” has an empty word."]
+    ],
+    [
+      [{ "says": "Short.", "test": { "kind": "atMost", "count": 0 } }],
+      ["Write how many words “Short.” allows."]
+    ],
+    [
+      [{ "says": "Nothing.", "test": { "kind": "promise", "never": "words" } }],
+      ["Choose what “Nothing.” does not allow."]
+    ]
+  ]
+}

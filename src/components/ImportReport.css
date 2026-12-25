@@ -1,0 +1,177 @@
+/* What an import from another program kept, and what is left to do. */
+.import-report .modal-body {
+  display: grid;
+  gap: 14px;
+}
+.import-report p,
+.import-report h4 {
+  margin: 0;
+}
+.import-counts,
+.import-lines,
+.import-samples {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.import-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.transfer-notes > .import-counts {
+  display: flex;
+  padding: 0;
+}
+.import-report .segmented {
+  justify-self: start;
+}
+.import-intro:focus {
+  outline: none;
+}
+.import-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.import-result[data-result='same'] {
+  color: var(--success);
+}
+.import-result[data-result='different'] {
+  color: var(--text-1);
+}
+.import-result[data-result='connect'] {
+  color: var(--warning);
+}
+.import-result[data-result='unsupported'] {
+  color: var(--danger);
+}
+.import-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.import-state > svg {
+  flex: none;
+  color: var(--success);
+}
+.import-state[data-open='true'] > svg {
+  color: var(--warning);
+}
+.import-section {
+  display: grid;
+  gap: 8px;
+}
+.import-line,
+.import-samples > li {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+  overflow-wrap: anywhere;
+}
+.import-line[data-done='true'] .import-line-head > strong {
+  color: var(--text-2);
+}
+.import-line-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.import-line-head > .import-result {
+  margin-inline-start: auto;
+}
+.import-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.import-steps .btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.import-notes {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 13px;
+}
+.import-stops {
+  color: var(--warning);
+  font-size: 13px;
+}
+.import-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  cursor: pointer;
+}
+.import-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.import-start > span:first-child {
+  flex: 1 1 200px;
+}
+.import-off {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.import-samples small {
+  white-space: pre-line;
+}
+.beside-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.beside-had {
+  max-height: 14em;
+  margin: 4px 0 0;
+  overflow: auto;
+  font-family: var(--font-sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .import-line-head > .import-result {
+    margin-inline-start: 0;
+  }
+  /* Stronger than the shared rule for fingers, which comes later. */
+  .modal-card.import-report .btn,
+  .modal-card.import-report .modal-dismiss,
+  .modal-card.import-report .segmented-option,
+  .import-done,
+  .import-report summary {
+    min-height: 44px;
+  }
+  .import-report summary {
+    align-content: center;
+  }
+}

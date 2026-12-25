@@ -1,3 +1,4 @@
+import { decimals } from '../lib/language';
 import { PROJECT_FIELDS, projectKey, type DetectedCommand } from '../lib/memory';
 import {
   WELL_KNOWN_ROLES,
@@ -88,7 +89,7 @@ export function MemoryView(): React.JSX.Element {
     void getBackend()
       .savePreference({ ...pref, source: 'accepted' })
       .then(() => {
-        setMessage(`Accepted '${pref.key}'.`);
+        setMessage(`Saved. Orchevia uses it from now on.`);
         reload();
       })
       .catch((err: unknown) => {
@@ -102,7 +103,7 @@ export function MemoryView(): React.JSX.Element {
     void getBackend()
       .savePreference({ ...pref, source: 'rejected', enabled: false })
       .then(() => {
-        setMessage(`Rejected '${pref.key}' (won't ask again until reset).`);
+        setMessage(`Orchevia does not ask that again.`);
         reload();
       })
       .catch((err: unknown) => {
@@ -112,8 +113,8 @@ export function MemoryView(): React.JSX.Element {
 
   const remove = (key: string): void => {
     void confirmDialog({
-      title: `Delete preference '${key}'?`,
-      message: 'The learned preference is removed. Future edits may suggest it again.',
+      title: `Forget this?`,
+      message: 'Orchevia can suggest it again later.',
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
@@ -138,17 +139,16 @@ export function MemoryView(): React.JSX.Element {
 
   const resetAll = (): void => {
     void confirmDialog({
-      title: 'Reset all learned preferences?',
-      message:
-        'Every accepted and suggested preference is removed. This cannot be undone.',
-      confirmLabel: 'Reset all',
+      title: 'Forget everything it learned?',
+      message: 'All preferences and suggestions go. This cannot be undone.',
+      confirmLabel: 'Forget all',
       danger: true,
     }).then((ok) => {
       if (!ok) return;
       return getBackend()
         .resetMemory()
         .then(() => {
-          setMessage('Memory reset.');
+          setMessage('Everything it learned is gone.');
           reload();
         })
         .catch((err: unknown) => {
@@ -212,9 +212,9 @@ export function MemoryView(): React.JSX.Element {
       const entry = {
         dir,
         decision: confirmDialog({
-          title: 'Discard unsaved playbook changes?',
+          title: 'Leave without saving?',
           message: `Your edits to ${repoName !== '' ? `the ${repoName} playbook` : 'this playbook'} are not saved. Switching repositories drops them.`,
-          confirmLabel: 'Discard and switch',
+          confirmLabel: 'Leave',
           danger: true,
         }).finally(() => {
           if (switching.current === entry) switching.current = null;
@@ -274,8 +274,8 @@ export function MemoryView(): React.JSX.Element {
         showPlaybook(loaded);
         setMessage(
           Object.keys(loaded.stored).length > 0
-            ? 'Loaded project playbook.'
-            : 'No saved project knowledge for this repository yet. Detect commands or type them, then Save playbook.',
+            ? 'This is what Orchevia knows about the project.'
+            : 'Orchevia knows nothing about this project yet. Let it look for the commands, or type them, then choose Save playbook.',
         );
       })
       .catch(
@@ -305,7 +305,7 @@ export function MemoryView(): React.JSX.Element {
         }));
       })
       .catch(() => {
-        // The picker and Load playbook report errors.
+        // The picker and Open report errors.
       });
     // Only on open: later changes load through the picker.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -464,7 +464,7 @@ export function MemoryView(): React.JSX.Element {
           ? editValue
           : (JSON.parse(editValue) as Preference['value']);
     } catch {
-      setMessage('Enter valid JSON for this scalar preference.', 'error');
+      setMessage('Enter one text in quotes, a number, true or false.', 'error');
       return;
     }
     void getBackend()
@@ -472,7 +472,7 @@ export function MemoryView(): React.JSX.Element {
       .then(async () => {
         setEditing(null);
         await refreshLibrary();
-        setMessage('Preference updated.');
+        setMessage('Saved.');
       })
       .catch((e: unknown) => setMessage(errorMessage(e), 'error'));
   };
@@ -488,7 +488,7 @@ export function MemoryView(): React.JSX.Element {
         value: !learningOn,
         source: 'manual',
         enabled: true,
-        note: 'Whether repeated edits produce suggestions.',
+        note: 'Whether it suggests something after you changed the same thing three times.',
       })
       .then(() => reload())
       .catch((err: unknown) => {
@@ -531,7 +531,7 @@ export function MemoryView(): React.JSX.Element {
             value={fields[field] ?? ''}
             onChange={(e) => set(e.target.value)}
           >
-            <option value="">Use the role default</option>
+            <option value="">As usual</option>
             {profilesForRole(
               profiles,
               field === 'fastReviewProfile' ? 'fastReview' : 'deepReview',
@@ -541,7 +541,7 @@ export function MemoryView(): React.JSX.Element {
               </option>
             ))}
             {fields[field] && !profiles.some((p) => p.name === fields[field]) && (
-              <option value={fields[field]}>Missing profile: {fields[field]}</option>
+              <option value={fields[field]}>Not there: {fields[field]}</option>
             )}
           </select>
         ) : field === 'conventions' ? (
@@ -585,7 +585,7 @@ export function MemoryView(): React.JSX.Element {
         )}
         {disabledFields.includes(field) && (
           <span className="field-hint playbook-disabled">
-            Disabled for workflow generation and assistance.{' '}
+            Drafts do not use this.{' '}
             {(fields[field] ?? '').trim() === (savedFields[field] ?? '') &&
               savedFields[field] !== undefined && (
                 <button
@@ -633,22 +633,21 @@ export function MemoryView(): React.JSX.Element {
         )}
         <section className="playbook-intro" aria-labelledby="playbook-intro-title">
           <div>
-            <h2 id="playbook-intro-title">Teach Orchevia how a repository works</h2>
+            <h2 id="playbook-intro-title">Tell Orchevia about a project</h2>
             <p>
-              Save the commands that test, lint and build a repository, its conventions
-              and your preferred reviewers. When you <strong>Generate</strong> or{' '}
-              <strong>Refine</strong> a workflow for that repository, Orchevia hands these
-              to your AI CLI so it uses your real commands instead of guessing. Nothing
-              runs from this page.
+              For software projects: how to test and build it, its rules, and which AI
+              checks it. When you <strong>Generate</strong> or <strong>Refine</strong> a
+              workflow for that project, your AI gets this and does not have to guess.
+              Nothing runs from this page.
             </p>
           </div>
           <ol className="playbook-steps">
             <li>
-              <strong>Pick a repository</strong>
-              <span>Browse, or choose one you already use.</span>
+              <strong>Choose a project</strong>
+              <span>Its folder, or one that you already use.</span>
             </li>
             <li>
-              <strong>Detect or type</strong>
+              <strong>Let it look, or type</strong>
               <span>Reads package.json, Cargo.toml, Makefile, go.mod and more.</span>
             </li>
             <li>
@@ -660,13 +659,13 @@ export function MemoryView(): React.JSX.Element {
 
         <section className="card playbook-card" aria-labelledby="playbook-repo-title">
           <header className="card-head">
-            <h2 id="playbook-repo-title">Repository</h2>
+            <h2 id="playbook-repo-title">Project</h2>
           </header>
           <div className="playbook-repo-row">
             {savedRepos.length > 0 && (
               <div className="field">
                 <label className="field-label" htmlFor="saved-playbooks">
-                  Saved repositories
+                  Saved projects
                 </label>
                 <select
                   className="select"
@@ -679,7 +678,7 @@ export function MemoryView(): React.JSX.Element {
                     });
                   }}
                 >
-                  <option value="">Choose a repository</option>
+                  <option value="">Choose a project</option>
                   {savedRepos.map((directory) => (
                     <option key={directory}>{directory}</option>
                   ))}
@@ -688,7 +687,7 @@ export function MemoryView(): React.JSX.Element {
             )}
             <DirPicker
               id="playbook-repo"
-              label="Playbook repository"
+              label="Folder of the project"
               value={repoDir}
               example="repository"
               onChange={(dir) => {
@@ -712,7 +711,7 @@ export function MemoryView(): React.JSX.Element {
                 });
               }}
             >
-              {busy ? 'Working…' : 'Load playbook'}
+              {busy ? 'Working…' : 'Open'}
             </button>
             <button
               className="btn"
@@ -720,7 +719,7 @@ export function MemoryView(): React.JSX.Element {
               title="Read package.json, Cargo.toml, Makefile and similar files to suggest commands. Nothing runs."
               onClick={detect}
             >
-              ✦ Detect commands
+              ✦ Look for the commands
             </button>
           </div>
         </section>
@@ -756,7 +755,7 @@ export function MemoryView(): React.JSX.Element {
           </div>
           <div className="field playbook-evidence">
             <label className="field-label" htmlFor="playbook-evidence">
-              Evidence note
+              Where you know this from
             </label>
             <input
               id="playbook-evidence"
@@ -764,7 +763,7 @@ export function MemoryView(): React.JSX.Element {
               value={note}
               maxLength={4000}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Optional: where this knowledge came from (shown to the AI with each value)"
+              placeholder="Optional. The AI sees it too"
             />
           </div>
           <div className="card-actions">
@@ -776,19 +775,19 @@ export function MemoryView(): React.JSX.Element {
               Save playbook
             </button>
             <span className="field-hint">
-              Values are stored locally and only for this repository.
+              This stays on this computer and counts only for this project.
             </span>
           </div>
         </section>
 
         <section className="card playbook-card" aria-labelledby="playbook-global-title">
           <header className="card-head">
-            <h2 id="playbook-global-title">All repositories</h2>
+            <h2 id="playbook-global-title">Which AI does what</h2>
           </header>
           <div className="playbook-grid">
             <div className="field">
               <label className="field-label" htmlFor="default-job">
-                AI helper role
+                Kind of work
               </label>
               <select
                 id="default-job"
@@ -809,7 +808,7 @@ export function MemoryView(): React.JSX.Element {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="default-role-profile">
-                Default {ROLE_LABELS[role].toLowerCase()}
+                Used first for: {ROLE_LABELS[role]}
               </label>
               <select
                 id="default-role-profile"
@@ -837,13 +836,13 @@ export function MemoryView(): React.JSX.Element {
                       value,
                       source: 'manual',
                       enabled: true,
-                      note: 'Explicit default selected in Playbooks.',
+                      note: 'Chosen in Playbooks.',
                     })
                     .then(() => refreshLibrary())
                     .catch((err: unknown) => setMessage(errorMessage(err), 'error'));
                 }}
               >
-                <option value="">Automatic · prefer installed tools</option>
+                <option value="">Automatic: one that is on this computer</option>
                 {profilesForRole(profiles, role).map((p) => (
                   <option key={p.id} value={p.id}>
                     {profileOptionLabel(p)}
@@ -852,22 +851,23 @@ export function MemoryView(): React.JSX.Element {
                 ))}
               </select>
               <span className="field-hint">
-                Applies to new drafts and templates. You can still ask for a different
-                profile.
+                Counts for new drafts and templates. You can still choose another AI
+                there.
               </span>
             </div>
             <div className="field">
-              <span className="field-label">Learn from edits</span>
+              <span className="field-label">Learn from what you change</span>
               <div className="switch-row">
                 <Switch
                   checked={learningOn}
                   onChange={toggleLearning}
-                  label="Suggest changes after three matching edits"
+                  label="Suggest something after the same change three times"
                   onText="On"
                   offText="Off"
                 />
                 <span className="field-hint">
-                  Suggest a preference after three matching edits. You approve each one.
+                  When you change the same thing three times, Orchevia suggests to do it
+                  always. You decide.
                 </span>
               </div>
             </div>
@@ -878,16 +878,16 @@ export function MemoryView(): React.JSX.Element {
           <summary>
             Suggestions <span className="count-badge">{suggestions.length}</span>
           </summary>
-          {suggestions.length === 0 && (
-            <p className="field-hint">No suggestions to review.</p>
-          )}
+          {suggestions.length === 0 && <p className="field-hint">No suggestions.</p>}
           {suggestions.map((p) => (
             <div key={p.key} className="tool-card" style={{ marginBottom: 8 }}>
               <h3>{preferenceLabel(p)}</h3>
               <div className="tool-version">
-                {String(p.value)} · {scopeLabel(p.scope)}
+                <span dir="auto">{String(p.value)}</span> · {scopeLabel(p.scope)}
               </div>
-              <p className="field-hint">{p.note}</p>
+              <p dir="auto" className="field-hint">
+                {p.note}
+              </p>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="btn btn-primary" onClick={() => accept(p)}>
                   Accept
@@ -902,9 +902,9 @@ export function MemoryView(): React.JSX.Element {
 
         <details className="playbook-section">
           <summary>
-            Saved preferences <span className="count-badge">{active.length}</span>
+            What it learned <span className="count-badge">{active.length}</span>
           </summary>
-          {active.length === 0 && <p className="field-hint">No preferences saved yet.</p>}
+          {active.length === 0 && <p className="field-hint">Nothing yet.</p>}
           {active.map((p) => (
             <div
               key={p.key}
@@ -915,7 +915,7 @@ export function MemoryView(): React.JSX.Element {
               <span className="pref-text">
                 <span className="pref-title">{preferenceLabel(p)}</span>
                 <span className="wf-card-meta">
-                  {String(p.value)} · {scopeLabel(p.scope)}
+                  <span dir="auto">{String(p.value)}</span> · {scopeLabel(p.scope)}
                   {p.note !== '' ? ` · ${p.note}` : ''}
                 </span>
               </span>
@@ -960,12 +960,12 @@ export function MemoryView(): React.JSX.Element {
               Import JSON
             </button>
             <button className="btn btn-danger" onClick={resetAll}>
-              Reset all
+              Forget all
             </button>
           </div>
           <JsonEditor
             id="memory-json"
-            ariaLabel="Preferences JSON"
+            ariaLabel="The preferences as text"
             rows={6}
             allowEmpty
             value={memoryText ?? ''}
@@ -975,11 +975,9 @@ export function MemoryView(): React.JSX.Element {
 
         <details className="playbook-section">
           <summary>
-            Generation history <span className="count-badge">{generations.length}</span>
+            Drafts so far <span className="count-badge">{generations.length}</span>
           </summary>
-          {generations.length === 0 && (
-            <p className="field-hint">No workflows generated yet.</p>
-          )}
+          {generations.length === 0 && <p className="field-hint">No drafts yet.</p>}
           {generations.slice(0, 20).map((g) => (
             <details key={g.id} className="run-row gen-row">
               <summary className="gen-summary" title={g.goal}>
@@ -1006,7 +1004,7 @@ export function MemoryView(): React.JSX.Element {
                     className="field-hint"
                     style={{ cursor: 'pointer', marginBottom: 6 }}
                   >
-                    Proposal JSON ({formatSize(g.proposalJson.length)})
+                    The draft as text ({formatSize(g.proposalJson.length)})
                   </summary>
                   <JsonView value={g.proposalJson} className="gen-proposal" />
                 </details>
@@ -1017,11 +1015,11 @@ export function MemoryView(): React.JSX.Element {
       </div>
       {editing && (
         <Modal
-          label="Edit preference"
+          label="Change this"
           onClose={() => setEditing(null)}
           onBackdrop={() => setEditing(null)}
         >
-          <h3 className="modal-title">Edit preference</h3>
+          <h3 className="modal-title">Change this</h3>
           <div className="modal-body">
             <p className="field-hint">
               {editing.key} · {editing.scope}
@@ -1037,7 +1035,7 @@ export function MemoryView(): React.JSX.Element {
               maxLength={4000}
             />
             <label className="field-label" htmlFor="memory-edit-note">
-              Evidence
+              Where it comes from
             </label>
             <textarea
               id="memory-edit-note"
@@ -1049,7 +1047,7 @@ export function MemoryView(): React.JSX.Element {
           </div>
           <div className="modal-footer">
             <button className="btn btn-primary" onClick={editPreference}>
-              Save preference
+              Save
             </button>
           </div>
         </Modal>
@@ -1065,7 +1063,7 @@ function preferenceLabel(preference: Preference): string {
 }
 
 function scopeLabel(scope: string): string {
-  if (scope === '*') return 'All repositories';
+  if (scope === '*') return 'Which AI does what';
   return scope.startsWith('repo:') ? scope.slice(5) : scope;
 }
 
@@ -1083,7 +1081,7 @@ function generationPill(status: string): string {
 }
 
 function formatSize(chars: number): string {
-  return chars < 1024 ? `${String(chars)} chars` : `${(chars / 1024).toFixed(1)} KB`;
+  return chars < 1024 ? `${String(chars)} chars` : `${decimals(chars / 1024, 1)} KB`;
 }
 
 const FIELD_PLACEHOLDERS: Record<string, string> = {
@@ -1096,8 +1094,8 @@ const FIELD_LABELS: Record<string, string> = {
   testCommand: 'Test command',
   lintCommand: 'Lint command',
   buildCommand: 'Build command',
-  conventions: 'Repository conventions',
-  fastReviewProfile: `Preferred ${ROLE_LABELS.fastReview.toLowerCase()}`,
-  deepReviewProfile: `Preferred ${ROLE_LABELS.deepReview.toLowerCase()}`,
-  templateId: 'Reusable workflow template',
+  conventions: 'Rules of the project',
+  fastReviewProfile: `Preferred AI: ${ROLE_LABELS.fastReview}`,
+  deepReviewProfile: `Preferred AI: ${ROLE_LABELS.deepReview}`,
+  templateId: 'Template to start from',
 };

@@ -3,8 +3,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { NodeInspector } from './NodeInspector';
 import { useAppStore } from '../store';
 import { __setMockBackendForTests } from '../lib/backend';
-import { createEmptyWorkflow, type NodeConfig } from '../lib/workflow';
+import {
+  createEmptyWorkflow,
+  type NodeConfig,
+  type Workflow,
+  type WorkflowNode,
+} from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
+import { withPrivacy } from '../lib/private-mode';
+import { setUiMode } from '../lib/ui-mode';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -26,7 +33,7 @@ it('persists node fields without blur and has no redundant Save node action', as
     overlayRunId: null,
   });
   render(<NodeInspector />);
-  fireEvent.change(screen.getByLabelText('Executable'), { target: { value: 'git' } });
+  fireEvent.change(screen.getByLabelText('Program'), { target: { value: 'git' } });
   await waitFor(async () =>
     expect(
       (await backend.getWorkflow(stored.id))?.definition.nodes.find(
@@ -35,6 +42,30 @@ it('persists node fields without blur and has no redundant Save node action', as
     ).toBe('git'),
   );
   expect(screen.queryByRole('button', { name: 'Save node' })).not.toBeInTheDocument();
+});
+
+it('speaks of the names as the view shows them', async () => {
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Letters');
+  workflow.nodes.push({
+    id: 'write',
+    type: 'agent',
+    position: { x: 0, y: 0 },
+    config: { prompt: 'Write' },
+  });
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'write',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  expect(screen.getByText(/The names in \{\{…\}\} become/)).toBeVisible();
+  act(() => setUiMode('simple'));
+  expect(screen.getByText(/The names in \[…\] become/)).toBeVisible();
+  act(() => setUiMode('advanced'));
 });
 
 it('persists valid advanced condition edits before focus leaves the field', async () => {
@@ -60,7 +91,7 @@ it('persists valid advanced condition edits before focus leaves the field', asyn
     overlayRunId: null,
   });
   render(<NodeInspector />);
-  const text = screen.getByLabelText('Text form (advanced)');
+  const text = screen.getByLabelText('Condition as text');
   fireEvent.change(text, { target: { value: 'input.review contains "P1"' } });
   await waitFor(async () =>
     expect(
@@ -69,7 +100,7 @@ it('persists valid advanced condition edits before focus leaves the field', asyn
       )?.config.condition?.clauses[0]?.right,
     ).toBe('P1'),
   );
-  expect(text).toBe(screen.getByLabelText('Text form (advanced)'));
+  expect(text).toBe(screen.getByLabelText('Condition as text'));
 });
 
 it('lets a condition accept only PASS or FAIL', async () => {
@@ -95,12 +126,12 @@ it('lets a condition accept only PASS or FAIL', async () => {
     overlayRunId: null,
   });
   render(<NodeInspector />);
-  fireEvent.change(screen.getByLabelText('Clause 1 operator'), {
+  fireEvent.change(screen.getByLabelText('How to compare'), {
     target: { value: 'verdictIs' },
   });
-  const value = screen.getByLabelText('Clause 1 value');
+  const value = screen.getByLabelText('Answer');
   expect(value).toHaveValue('PASS');
-  expect(value).toHaveAccessibleDescription(/fails this step/);
+  expect(value).toHaveAccessibleDescription(/stops\s+this step/);
   fireEvent.change(value, { target: { value: 'FAIL' } });
   const saved = async (): Promise<unknown> =>
     (await backend.getWorkflow(stored.id))?.definition.nodes.find(
@@ -127,19 +158,20 @@ it('offers a separate worktree once a workflow has a project folder', async () =
     overlayRunId: null,
   });
   render(<NodeInspector />);
-  const name = 'Give each run its own Git worktree';
+  const name = 'Let each run work in its own copy';
   expect(screen.queryByRole('checkbox', { name })).toBeNull();
-  fireEvent.change(screen.getByLabelText('Project or repository folder'), {
+  fireEvent.change(screen.getByLabelText('Folder it works in (optional)'), {
     target: { value: '/code/app' },
   });
   const box = screen.getByRole('checkbox', { name });
   expect(box).not.toBeChecked();
-  expect(box).toHaveAccessibleDescription(/your own checkout stays as it is/);
+  expect(box).toHaveAccessibleDescription(/your files stay as they are/);
   fireEvent.click(box);
   await waitFor(async () =>
     expect((await backend.getWorkflow(stored.id))?.definition.defaults).toEqual({
       repoDir: '/code/app',
       worktree: true,
+      language: 'automatic',
     }),
   );
 });
@@ -164,7 +196,7 @@ it('preserves edits made while detecting a workflow branch', async () => {
     overlayRunId: null,
   });
   render(<NodeInspector />);
-  fireEvent.click(screen.getByRole('button', { name: 'Detect current' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Take the current one' }));
   fireEvent.change(screen.getByLabelText('Name'), {
     target: { value: 'New name while detecting' },
   });
@@ -208,13 +240,13 @@ it('keeps an incomplete advanced expression visible while its prior valid edit f
     overlayRunId: null,
   });
   render(<NodeInspector />);
-  const text = screen.getByLabelText('Text form (advanced)');
+  const text = screen.getByLabelText('Condition as text');
   fireEvent.change(text, { target: { value: 'input.review contains "P1"' } });
   fireEvent.change(text, { target: { value: 'input.review contains "unfinished' } });
   await waitFor(() =>
     expect(useAppStore.getState().workflowSaveStates[stored.id]?.status).toBe('saved'),
   );
-  expect(screen.getByLabelText('Text form (advanced)')).toHaveValue(
+  expect(screen.getByLabelText('Condition as text')).toHaveValue(
     'input.review contains "unfinished',
   );
   // A half-typed expression stays quiet until the field is left.
@@ -258,16 +290,16 @@ it('explains an unresolved imported role and removes it when a profile is select
     profiles: [profile],
   });
   render(<NodeInspector />);
-  expect(screen.getByText(/Role 'implementation' is unresolved/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Agent Profile'), {
+  expect(
+    screen.getByText(/needs an AI agent for the role 'implementation'/),
+  ).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Which AI does it?'), {
     target: { value: profile.id },
   });
   expect(
     screen.getByRole('option', { name: /My implementer.*Codex.*chosen-model.*High/ }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByText(/^Uses My implementer.*Codex.*chosen-model.*High/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/^Codex.*chosen-model.*High/)).toBeInTheDocument();
   await waitFor(async () => {
     const config = (await backend.getWorkflow(stored.id))?.definition.nodes.find(
       (n) => n.id === 'agent',
@@ -329,10 +361,8 @@ it('shows the profile chosen from a template role default', async () => {
     profiles: await backend.listAgentProfiles(),
   });
   render(<NodeInspector />);
-  expect(screen.getByLabelText('Agent Profile')).toHaveValue(expected.id);
-  expect(
-    screen.getByText(/Uses A reviewer.*Claude Code.*chosen-model/),
-  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Which AI does it?')).toHaveValue(expected.id);
+  expect(screen.getByText(/^Claude Code.*chosen-model/)).toBeInTheDocument();
 });
 
 it('edits optional session and bounded context settings without blur', async () => {
@@ -354,16 +384,18 @@ it('edits optional session and bounded context settings without blur', async () 
     profiles: [],
   });
   render(<NodeInspector />);
-  fireEvent.change(screen.getByLabelText('Session group'), { target: { value: 'dev' } });
-  fireEvent.change(screen.getByLabelText('Maximum turns per session'), {
+  fireEvent.change(screen.getByLabelText('Keep one conversation (optional)'), {
+    target: { value: 'dev' },
+  });
+  fireEvent.change(screen.getByLabelText('Start fresh after'), {
     target: { value: '3' },
   });
   fireEvent.click(
     screen.getByLabelText(
-      `Context from ${workflow.nodes[0]!.label ?? workflow.nodes[0]!.id}`,
+      `Result of ${workflow.nodes[0]!.label ?? workflow.nodes[0]!.id}`,
     ),
   );
-  fireEvent.change(screen.getByLabelText('Context character budget'), {
+  fireEvent.change(screen.getByLabelText('How much of these results, in characters'), {
     target: { value: '512' },
   });
   await waitFor(async () =>
@@ -378,7 +410,9 @@ it('edits optional session and bounded context settings without blur', async () 
       contextMaxChars: 512,
     }),
   );
-  fireEvent.change(screen.getByLabelText('Session group'), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Keep one conversation (optional)'), {
+    target: { value: '' },
+  });
   await waitFor(async () =>
     expect(
       (await backend.getWorkflow(stored.id))?.definition.nodes.find(
@@ -465,13 +499,13 @@ it("keeps one condition's text error off another condition", () => {
     validation: [],
   });
   render(<NodeInspector />);
-  const text = screen.getByLabelText('Text form (advanced)');
+  const text = screen.getByLabelText('Condition as text');
   fireEvent.change(text, { target: { value: 'input.review contains "unfinished' } });
   fireEvent.blur(text);
   expect(screen.getByRole('alert')).toBeInTheDocument();
   act(() => useAppStore.setState({ selectedNodeId: 'second' }));
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByLabelText('Text form (advanced)')).not.toHaveAttribute(
+  expect(screen.getByLabelText('Condition as text')).not.toHaveAttribute(
     'aria-invalid',
     'true',
   );
@@ -495,7 +529,7 @@ it('renames a workflow input in place and never adds a duplicate name', async ()
   });
   render(<NodeInspector />);
   const names = (): HTMLInputElement[] =>
-    screen.getAllByLabelText<HTMLInputElement>('Input name');
+    screen.getAllByLabelText<HTMLInputElement>('Short name');
   const first = names()[0];
   if (first === undefined) throw new Error('missing input row');
   await user.clear(first);
@@ -503,17 +537,17 @@ it('renames a workflow input in place and never adds a duplicate name', async ()
   // Still the same field, still focused, typed in full.
   expect(first).toHaveFocus();
   expect(first).toHaveValue('ticket');
-  await user.click(screen.getByRole('button', { name: 'Remove input ticket' }));
-  await user.click(screen.getByRole('button', { name: '+ Add input' }));
+  await user.click(screen.getByRole('button', { name: 'Remove ticket' }));
+  await user.click(screen.getByRole('button', { name: '+ Ask for something' }));
   expect(names().map((input) => input.value)).toEqual(['input2', 'input3']);
   // On the way to another name both can be the same: only this row goes.
   await user.type(names()[1]!, '{Backspace}2');
   expect(names().map((input) => input.value)).toEqual(['input2', 'input2']);
-  await user.click(screen.getAllByRole('button', { name: 'Remove input input2' })[1]!);
+  await user.click(screen.getAllByRole('button', { name: 'Remove input2' })[1]!);
   expect(names().map((input) => input.value)).toEqual(['input2']);
 });
 
-it('stores only whole numbers from number fields', async () => {
+it('stores a time as whole seconds, in the unit that a person chose', async () => {
   const backend = __setMockBackendForTests();
   const workflow = createEmptyWorkflow('Numbers');
   workflow.nodes.push({
@@ -531,21 +565,31 @@ it('stores only whole numbers from number fields', async () => {
     overlayRunId: null,
   });
   render(<NodeInspector />);
-  const timeout = screen.getByLabelText(/^Timeout in seconds/);
+  const limit = screen.getByLabelText('Stop it after');
   const saved = (): number | undefined =>
     useAppStore
       .getState()
       .workflows.find((w) => w.id === stored.id)
       ?.definition.nodes.find((n) => n.id === 'command')?.config.timeoutSecs;
-  fireEvent.change(timeout, { target: { value: '30' } });
-  expect(saved()).toBe(30);
-  // The desktop app stores whole seconds; these never reach the workflow.
-  for (const typed of ['1.5', '-1']) {
-    fireEvent.change(timeout, { target: { value: typed } });
-    expect(saved()).toBe(30);
-    expect(timeout).toHaveValue(30);
+  // In minutes, because the usual time is 10 minutes.
+  expect(limit).toHaveAttribute('placeholder', '10');
+  fireEvent.change(limit, { target: { value: '1.5' } });
+  expect(saved()).toBe(90);
+  // Nothing outside of the limits reaches the workflow, and the form says so.
+  for (const typed of ['-1', '721']) {
+    fireEvent.change(limit, { target: { value: typed } });
+    expect(saved()).toBe(90);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Choose a time from 1 second to 12 hours.',
+    );
   }
-  fireEvent.change(timeout, { target: { value: '' } });
+  fireEvent.change(limit, { target: { value: '2' } });
+  fireEvent.change(screen.getByLabelText('Stop it after: unit'), {
+    target: { value: 'hours' },
+  });
+  expect(saved()).toBe(7200);
+  expect(limit).toHaveValue(2);
+  fireEvent.change(limit, { target: { value: '' } });
   expect(saved()).toBeUndefined();
 });
 
@@ -605,7 +649,7 @@ it('switches a Command step between a command and a script file without losing a
   // Back to a command: the same file still runs, as bash's first argument.
   fireEvent.click(screen.getByRole('radio', { name: 'Command' }));
   expect(config()).toEqual({ executable: 'bash', args: ['tools/check.sh', '--fast'] });
-  expect(screen.getByLabelText('Executable')).toHaveValue('bash');
+  expect(screen.getByLabelText('Program')).toHaveValue('bash');
 });
 
 it('keeps a non-interpreter command intact when switching to a script file', async () => {
@@ -708,7 +752,8 @@ it('marks a step as publishing, and keeps GitHub writes publishing by default', 
   useAppStore.setState({ workflows: [stored] });
   select('push');
   const view = render(<NodeInspector />);
-  const box = (): HTMLElement => screen.getByRole('checkbox', { name: /Publishes/ });
+  const box = (): HTMLElement =>
+    screen.getByRole('checkbox', { name: /This step publishes/ });
   expect(box()).not.toBeChecked();
   fireEvent.click(box());
   expect(config('push')?.publishes).toBe(true);
@@ -744,10 +789,10 @@ it('edits an input’s label, help text, value kind and choices', async () => {
     '/home/me/Documents/Orchevia/Details',
   );
   await user.click(screen.getByText('Details'));
-  await user.type(screen.getByLabelText('Label in the start form'), 'Tone');
+  await user.type(screen.getByLabelText('Question'), 'Tone');
   await user.type(screen.getByLabelText('Help text'), 'How it should sound');
-  await user.click(screen.getByLabelText('Required'));
-  await user.selectOptions(screen.getByLabelText('Asks for'), 'long');
+  await user.click(screen.getByLabelText('Needs an answer'));
+  await user.selectOptions(screen.getByLabelText('Kind of answer'), 'long');
   const current = (): Record<string, unknown> | undefined =>
     useAppStore.getState().workflows.find((w) => w.id === stored.id)?.definition
       .inputs?.[0] as Record<string, unknown> | undefined;
@@ -759,21 +804,21 @@ it('edits an input’s label, help text, value kind and choices', async () => {
     multiline: true,
   });
   // A file input drops long text, and takes no choices.
-  await user.selectOptions(screen.getByLabelText('Asks for'), 'file');
+  await user.selectOptions(screen.getByLabelText('Kind of answer'), 'file');
   expect(current()).toMatchObject({ kind: 'file' });
   expect(current()).not.toHaveProperty('multiline');
   expect(
-    screen.getByLabelText('Choices (one per line; blank allows any value)'),
+    screen.getByLabelText('Choices, one per line (empty: any answer)'),
   ).toBeDisabled();
-  await user.selectOptions(screen.getByLabelText('Asks for'), 'text');
+  await user.selectOptions(screen.getByLabelText('Kind of answer'), 'text');
   expect(current()).not.toHaveProperty('kind');
   await user.type(
-    screen.getByLabelText('Choices (one per line; blank allows any value)'),
+    screen.getByLabelText('Choices, one per line (empty: any answer)'),
     'Friendly{enter}Formal',
   );
   expect(current()?.options).toEqual(['Friendly', 'Formal']);
   expect(current()).not.toHaveProperty('multiline');
-  expect(screen.getByLabelText('Asks for')).toBeDisabled();
+  expect(screen.getByLabelText('Kind of answer')).toBeDisabled();
   // An input saved with both a kind and choices can still be fixed here.
   const clash = useAppStore
     .getState()
@@ -786,7 +831,7 @@ it('edits an input’s label, help text, value kind and choices', async () => {
     });
   });
   expect(
-    screen.getByLabelText('Choices (one per line; blank allows any value)'),
+    screen.getByLabelText('Choices, one per line (empty: any answer)'),
   ).toBeEnabled();
   // Clearing the help text removes the field rather than saving a blank.
   await user.clear(screen.getByLabelText('Help text'));
@@ -815,21 +860,24 @@ it('edits the CI and issue GitHub operations', async () => {
   const op = (): unknown =>
     useAppStore.getState().workflows.find((w) => w.id === stored.id)?.definition.nodes[2]
       ?.config.githubOp;
-  await user.selectOptions(screen.getByLabelText('Operation'), 'runWorkflow');
-  expect(screen.getByText(/workflow_dispatch trigger/)).toBeInTheDocument();
-  await user.type(screen.getByLabelText('Workflow file or name'), 'build.yml');
-  await user.type(screen.getByLabelText(/Workflow inputs/), 'track=internal');
-  await user.type(screen.getByLabelText(/Download artifacts to/), 'artifacts');
+  await user.selectOptions(screen.getByLabelText('What to do'), 'runWorkflow');
+  expect(screen.getByText(/workflow_dispatch/)).toBeInTheDocument();
+  await user.type(
+    screen.getByLabelText('File or name of the GitHub workflow'),
+    'build.yml',
+  );
+  await user.type(screen.getByLabelText(/Values for it/), 'track=internal');
+  await user.type(screen.getByLabelText(/Save its files to/), 'artifacts');
   expect(op()).toEqual({
     op: 'runWorkflow',
     workflow: 'build.yml',
     inputs: { track: 'internal' },
     artifactsDir: 'artifacts',
   });
-  await user.selectOptions(screen.getByLabelText('Operation'), 'waitChecks');
+  await user.selectOptions(screen.getByLabelText('What to do'), 'waitChecks');
   expect(op()).toEqual({ op: 'waitChecks', number: 0 });
-  expect(screen.getByText(/fails the step when a check fails/)).toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText('Operation'), 'issueDetails');
+  expect(screen.getByText(/If one fails, the step fails/)).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('What to do'), 'issueDetails');
   expect(screen.getByText(/\{\{ticket\.title\}\}/)).toBeInTheDocument();
 });
 
@@ -875,7 +923,7 @@ it('sets the memory a workflow continues and lets an AI step leave it out', asyn
     useAppStore.setState({ selectedNodeId: 'agent' });
   });
   rerender(<NodeInspector />);
-  const include = screen.getByRole('checkbox', { name: 'Include the run’s memory' });
+  const include = screen.getByRole('checkbox', { name: 'Tell it what earlier runs did' });
   expect(include).toBeChecked();
   fireEvent.click(include);
   await waitFor(async () =>
@@ -885,4 +933,274 @@ it('sets the memory a workflow continues and lets an AI step leave it out', asyn
       )?.config.includeMemory,
     ).toBe(false),
   );
+});
+
+it('builds a condition as a sentence, without a name to type', async () => {
+  const user = (await import('@testing-library/user-event')).default.setup();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Rooms');
+  workflow.inputs = [{ name: 'site', label: 'Your website' }];
+  workflow.nodes.push(
+    {
+      id: 'look',
+      type: 'http',
+      label: 'Open the page',
+      position: { x: 0, y: 0 },
+      config: {},
+    },
+    {
+      id: 'which',
+      type: 'condition',
+      position: { x: 0, y: 0 },
+      config: {
+        condition: { logic: 'or', clauses: [{ left: '', op: 'contains', right: '' }] },
+      },
+    },
+  );
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'which',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  const saved = (): unknown =>
+    useAppStore.getState().workflows[0]?.definition.nodes.find((n) => n.id === 'which')
+      ?.config.condition;
+  await user.selectOptions(
+    screen.getByLabelText('What to look at'),
+    'Result of “Open the page”',
+  );
+  // “is exactly” stays chosen while nothing is typed, though it is stored like “is empty”.
+  await user.selectOptions(screen.getByLabelText('How to compare'), 'is exactly');
+  expect(screen.getByLabelText('How to compare')).toHaveDisplayValue('is exactly');
+  await user.type(screen.getByLabelText('Text or number'), 'sold out');
+  await user.click(screen.getByRole('button', { name: '+ Check something else too' }));
+  await user.selectOptions(screen.getByLabelText('How to compare 2'), 'is not empty');
+  expect(screen.queryByLabelText('Text or number 2')).toBeNull();
+  await user.selectOptions(screen.getByLabelText(/needs both/), 'and');
+  expect(saved()).toEqual({
+    logic: 'and',
+    clauses: [
+      { left: 'node.look.output', op: 'equals', right: 'sold out' },
+      { left: 'node.look.output', op: 'notEquals', right: '' },
+    ],
+  });
+  await user.click(screen.getByRole('button', { name: 'Remove check 1' }));
+  expect(screen.getByLabelText('How to compare')).toHaveDisplayValue('is not empty');
+  expect(screen.getByLabelText('Condition as text')).toHaveValue(
+    'node.look.output != ""',
+  );
+});
+
+it('tries a step again with a number and a time that a person chooses', async () => {
+  const user = (await import('@testing-library/user-event')).default.setup();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Again');
+  workflow.nodes.push({
+    id: 'cmd',
+    type: 'command',
+    position: { x: 0, y: 0 },
+    config: { executable: 'echo' },
+  });
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'cmd',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  const retry = (): unknown =>
+    useAppStore.getState().workflows[0]?.definition.nodes.find((n) => n.id === 'cmd')
+      ?.config.retry;
+  const box = screen.getByRole('checkbox', { name: /^Try again when it fails/ });
+  await user.click(box);
+  expect(screen.getByText('· set: try again')).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Tries in all'), '5');
+  fireEvent.change(screen.getByLabelText('Wait before the next try'), {
+    target: { value: '30' },
+  });
+  expect(retry()).toEqual({ maxAttempts: 5, delayMs: 30_000, backoff: true });
+  await user.click(box);
+  expect(retry()).toBeUndefined();
+});
+
+/** Opens one step of a small workflow, and reads what is stored of it. */
+async function openStep(
+  type: WorkflowNode['type'],
+  config: NodeConfig,
+  more: Partial<Workflow> = {},
+): Promise<() => NodeConfig | undefined> {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = { ...createEmptyWorkflow('One step'), ...more };
+  workflow.nodes = [
+    ...workflow.nodes,
+    { id: 'one', type, position: { x: 0, y: 0 }, config },
+  ];
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'one',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  return () =>
+    useAppStore.getState().workflows[0]?.definition.nodes.find((n) => n.id === 'one')
+      ?.config;
+}
+
+it('takes back “only reads” when an app step does something else', async () => {
+  const config = await openStep('mcp', {
+    mcpServerId: 'jira',
+    mcpTool: 'read_issue',
+    onlyReads: true,
+  });
+  fireEvent.change(screen.getByLabelText('Name of its tool'), {
+    target: { value: 'delete_issue' },
+  });
+  expect(config()).toEqual({ mcpServerId: 'jira', mcpTool: 'delete_issue' });
+});
+
+it('says when an AI does not take the folder of the step, and keeps it', async () => {
+  const own = {
+    ...createDefaultProfile('claude'),
+    id: 'own',
+    name: 'Bookkeeper',
+    workingDirMode: 'profile' as const,
+    workingDir: '/accounts',
+  };
+  useAppStore.setState({ profiles: [own] });
+  const config = await openStep('agent', {
+    prompt: 'Look',
+    agentProfileId: 'own',
+    workingDir: '/tmp/try',
+  });
+  const folder = screen.getByLabelText('Folder it works in (optional)');
+  expect(folder).toBeDisabled();
+  expect(folder).toHaveValue('/tmp/try');
+  expect(
+    screen.getByText(/Bookkeeper always works in its own folder, \/accounts/),
+  ).toBeInTheDocument();
+  expect(config()?.workingDir).toBe('/tmp/try');
+  act(() => useAppStore.setState({ profiles: [{ ...own, workingDirMode: 'node' }] }));
+  expect(folder).toBeEnabled();
+  act(() => useAppStore.setState({ profiles: [] }));
+});
+
+it('shows a folder that an imported file step has for itself', async () => {
+  const config = await openStep('file', {
+    file: { action: 'save', path: 'report.csv', text: 'x', replace: true },
+    workingDir: '/accounts',
+  });
+  expect(screen.getByText('/accounts')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Use the folder of the workflow' }));
+  expect(config()).not.toHaveProperty('workingDir');
+  expect(screen.queryByText('/accounts')).toBeNull();
+});
+
+it('shows the stored comparison again after undo', async () => {
+  await openStep('condition', {
+    condition: { logic: 'and', clauses: [{ left: 'input.a', op: 'equals', right: '' }] },
+  });
+  const how = screen.getByLabelText('How to compare');
+  expect(how).toHaveDisplayValue('is empty');
+  fireEvent.change(how, { target: { value: 'isNotEmpty' } });
+  expect(how).toHaveDisplayValue('is not empty');
+  act(() => useAppStore.getState().undoWorkflow());
+  expect(how).toHaveDisplayValue('is empty');
+});
+
+it('names the way of a connection by what it means, and leaves its label', async () => {
+  const label = (): string | undefined =>
+    useAppStore.getState().workflows[0]?.definition.edges[0]?.label;
+  await openStep(
+    'condition',
+    { condition: { logic: 'and', clauses: [] } },
+    { edges: [{ id: 'way', source: 'one', target: 'end', label: 'No' }] },
+  );
+  act(() => useAppStore.setState({ selectedNodeId: null, selectedEdgeId: 'way' }));
+  const way = screen.getByLabelText('When does it go this way?');
+  expect(way).toHaveDisplayValue('When the answer is no');
+  expect(label()).toBe('No');
+  fireEvent.change(way, { target: { value: 'failure' } });
+  expect(way).toHaveDisplayValue('If there is no answer');
+  expect(label()).toBe('failure');
+});
+
+it('keeps a pause of less than a second exact', async () => {
+  const config = await openStep('command', {
+    executable: 'echo',
+    retry: { maxAttempts: 2, delayMs: 250 },
+  });
+  const wait = screen.getByLabelText('Wait before the next try');
+  expect(wait).toHaveValue(0.25);
+  expect(screen.getByLabelText('Wait before the next try: unit')).toHaveValue('seconds');
+  fireEvent.change(wait, { target: { value: '0.7' } });
+  expect(config()?.retry).toEqual({ maxAttempts: 2, delayMs: 700 });
+});
+
+it('names only a question that was just made after its words', async () => {
+  await openStep(
+    'command',
+    { executable: 'echo' },
+    {
+      inputs: [{ name: 'input1', label: 'Customer', default: 'Ana' }],
+    },
+  );
+  act(() => useAppStore.setState({ selectedNodeId: null }));
+  const names = (): string[] | undefined =>
+    useAppStore.getState().workflows[0]?.definition.inputs?.map(({ name }) => name);
+  fireEvent.blur(screen.getByLabelText('Question'));
+  expect(names()).toEqual(['input1']);
+  expect(screen.getByText(/· usual answer/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '+ Ask for something' }));
+  const made = screen.getAllByLabelText('Question')[1]!;
+  fireEvent.change(made, { target: { value: 'Which room?' } });
+  fireEvent.blur(made);
+  expect(names()).toEqual(['input1', 'whichRoom']);
+});
+
+it('names the choice for what may leave, and lets a person vouch for a program', async () => {
+  const backend = __setMockBackendForTests();
+  const workflow = withPrivacy(createEmptyWorkflow('Stays here'), { mayLeave: 'local' });
+  workflow.nodes.push({
+    id: 'tidy',
+    type: 'command',
+    label: 'Tidy',
+    position: { x: 0, y: 0 },
+    config: { executable: 'my-tool' },
+  });
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'tidy',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  expect(screen.getByText(/this step does not start/)).toHaveTextContent(
+    'With “Nothing leaves this computer” this step does not start. Orchevia cannot see whether the program of this step uses the internet.',
+  );
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: /This step stays on this computer/ }),
+  );
+  await waitFor(() => expect(screen.queryByText(/this step does not start/)).toBeNull());
+  await waitFor(async () =>
+    expect(
+      (await backend.getWorkflow(stored.id))?.definition.nodes.find(
+        (n) => n.id === 'tidy',
+      )?.config.staysLocal,
+    ).toBe(true),
+  );
+  // Another program is another promise.
+  fireEvent.change(screen.getByLabelText('Program'), { target: { value: 'curl' } });
+  expect(await screen.findByText(/this step does not start/)).toBeVisible();
 });

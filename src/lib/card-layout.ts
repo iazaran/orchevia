@@ -2,7 +2,6 @@
 // disclosures or independent panels (editor, report, notices, etc.).
 const cards = [
   '.tool-grid > .tool-card',
-  '.tool-grid > .automation-pair > .tool-card',
   '.tool-grid > .mcp-pair > .tool-card',
   '.usage-cards > .usage-card',
   '.home-col > .home-card',

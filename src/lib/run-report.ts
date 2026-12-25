@@ -1,6 +1,22 @@
+import { shown } from './language';
 import { nestedProgress, readableOutput } from './nested';
+import { isRecord, resultMetadata, type RunOptions } from './run-controls';
 import { parseTestCounts } from './step-summary';
-import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
+import {
+  reachableFrom,
+  stepMeta,
+  type StoredNodeResult,
+  type StoredRun,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
+
+/** A step that a rehearsal only showed, and whose answer nobody knows. */
+const hasNoAnswer = (row: StoredNodeResult): boolean => {
+  const about = resultMetadata(row);
+  const shown = about.rehearsed;
+  return (isRecord(shown) && shown.unknown === true) || about.unknownAnswer === true;
+};
 
 /** Kinds whose output is a routing decision ("true", an approval), never a report. */
 const ROUTING = new Set(['start', 'end', 'condition', 'approval']);
@@ -36,6 +52,19 @@ export function finalStepIds(workflow: Workflow | null): Set<string> {
 export function reportResult(
   workflow: Workflow | null,
   results: StoredNodeResult[],
+  printed?: (row: StoredNodeResult, type: string) => boolean,
+): StoredNodeResult | undefined {
+  return lastWords(
+    workflow,
+    results.filter((row) => !hasNoAnswer(row)),
+    printed,
+  );
+}
+
+/** The same row, also when a rehearsal does not know its answer. */
+export function lastWords(
+  workflow: Workflow | null,
+  results: StoredNodeResult[],
   printed: (row: StoredNodeResult, type: string) => boolean = (row) =>
     row.stdout.trim() !== '',
 ): StoredNodeResult | undefined {
@@ -57,6 +86,21 @@ export function reportResult(
     withOutput.find((row) => nodes.get(row.nodeId)?.type === 'agent') ??
     withOutput[0]
   );
+}
+
+/** The row that a run ended with, also when a rehearsal does not know its answer
+ * (`run_report::end`; `src/test/final-result.json` pins both). */
+export function endOf(
+  workflow: Workflow,
+  rows: readonly StoredNodeResult[],
+): StoredNodeResult | undefined {
+  const finals = finalStepIds(workflow);
+  return [...rows]
+    .reverse()
+    .find(
+      ({ nodeId, status, stdout }) =>
+        status === 'succeeded' && stdout.trim() !== '' && finals.has(nodeId),
+    );
 }
 
 /**
@@ -97,18 +141,6 @@ export function resultStepIds(workflow: Workflow): Set<string> {
   return finals;
 }
 
-function canReach(workflow: Workflow, from: string, target: string): boolean {
-  const seen = new Set<string>();
-  const stack = [from];
-  for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
-    if (seen.has(current)) continue;
-    seen.add(current);
-    for (const edge of workflow.edges)
-      if (edge.source === current) stack.push(edge.target);
-  }
-  return seen.has(target);
-}
-
 /** Mirror of Rust `work_follows`: a working step follows `id` directly. */
 function workFollows(
   workflow: Workflow,
@@ -124,7 +156,7 @@ function workFollows(
       type !== 'condition' &&
       type !== 'approval' &&
       type !== 'start';
-    return working && edge.target !== id && !canReach(workflow, edge.target, id);
+    return working && edge.target !== id && !reachableFrom(workflow, edge.target).has(id);
   });
 }
 
@@ -142,7 +174,9 @@ function outputIsRead(workflow: Workflow, id: string): boolean {
   });
 }
 
-const RESULT_HEADING = /^#{1,3}[ \t]+Result[ \t]*:?[ \t]*$/i;
+/** Asked for as `Result`. An AI that writes in another language may translate it. */
+const RESULT_HEADING =
+  /^#{1,3}[ \t]+(?:Result|R[ée]sultat|Resultaat|Ergebnis|Resultado)[ \t]*:?[ \t]*$/i;
 
 /**
  * The short result a final AI step ended its reply with: the text under its
@@ -175,6 +209,16 @@ const VERDICT = /^(?:PASS|FAIL)$/i;
 /** Stands in every report of a dry run, in the app or outside it
  * (`DRY_RUN_NOTE` in `run_report.rs`; `src/test/final-result.json` pins both). */
 export const DRY_RUN_NOTE = '**Dry run. These results are simulated.**';
+/** The same for a rehearsal (`REHEARSAL_NOTE`). */
+export const REHEARSAL_NOTE = '**Rehearsal. Nothing was sent or changed.**';
+
+/** What a report of this run starts with, or null for a real run. */
+export const practiceNote = (options: RunOptions | undefined): string | null =>
+  options?.dryRun === true
+    ? DRY_RUN_NOTE
+    : options?.rehearsal === true
+      ? REHEARSAL_NOTE
+      : null;
 
 /** How the items of a list went, for a step that runs a workflow for each. */
 function itemCounts(row: StoredNodeResult): string | null {
@@ -200,7 +244,7 @@ function itemCounts(row: StoredNodeResult): string | null {
 export function stepOutcomeReport(
   workflow: Workflow,
   results: StoredNodeResult[],
-  dryRun: boolean,
+  note: string | null,
 ): string | null {
   const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
   const latest = new Map<string, StoredNodeResult>();
@@ -213,11 +257,12 @@ export function stepOutcomeReport(
   if (latest.size === 0) return null;
   const rows = [...latest].map(([id, row]) => {
     const node = nodes.get(id);
-    const label = stepLabel(id, node?.label)
+    const label = stepName(id, node)
       .replace(/\s+/g, ' ')
       .replaceAll('`', '’')
       .replaceAll('|', '\\|');
-    const ran = row.status !== 'skipped' && !dryRun;
+    const shown = isRecord(resultMetadata(row).rehearsed);
+    const ran = row.status !== 'skipped' && note !== DRY_RUN_NOTE && !shown;
     const tests =
       ran && node?.type === 'command'
         ? parseTestCounts(`${row.stdout}\n${row.stderr}`)
@@ -228,11 +273,11 @@ export function stepOutcomeReport(
       tests === null
         ? (items ?? said)
         : `${String(tests.passed)} passed, ${String(tests.failed)} failed, ${String(tests.skipped)} skipped`;
-    const outcome = stepStatusText(row.status);
+    const outcome = shown ? 'only shown' : stepStatusText(row.status);
     return `| \`${label}\` | ${detail === null ? outcome : `${outcome} · ${detail}`} |`;
   });
   return [
-    dryRun ? DRY_RUN_NOTE : '**How each step ended, from the run’s own records**',
+    note ?? '**How each step ended, from the run’s own records**',
     '',
     '| Step | Outcome |',
     '| --- | --- |',
@@ -303,7 +348,7 @@ const isTestLog = (row: StoredNodeResult, type: string | undefined): boolean =>
 export function runReport(
   workflow: Workflow | null,
   results: StoredNodeResult[],
-  run: { succeeded: boolean; dryRun: boolean },
+  run: { succeeded: boolean; note: string | null },
 ): RunReport | null {
   // Some test runners write everything to stderr.
   const row = reportResult(
@@ -319,14 +364,14 @@ export function runReport(
     run.succeeded && workflow !== null ? outcomePlace(output, workflow, results) : 'hide';
   const table =
     workflow !== null && place !== 'hide'
-      ? stepOutcomeReport(workflow, results, run.dryRun)
+      ? stepOutcomeReport(workflow, results, run.note)
       : null;
   const parts: ReportPart[] = [];
   if (table !== null) parts.push({ text: table, own: true });
-  else if (run.dryRun && output !== undefined)
-    parts.push({ text: DRY_RUN_NOTE, own: true });
+  else if (run.note !== null && output !== undefined)
+    parts.push({ text: run.note, own: true });
   if (output !== undefined) {
-    const label = stepLabel(output.nodeId, node?.label);
+    const label = stepName(output.nodeId, node);
     if (output.stdout.trim() !== '')
       parts.push({
         ...(table === null ? {} : { heading: label }),
@@ -347,9 +392,10 @@ export const reportMarkdown = ({ parts }: RunReport): string =>
     )
     .join('\n\n');
 
-/** What a report link holds: what the step printed, marked after a dry run. */
-export const sharedReportText = (stdout: string, dryRun: boolean): string =>
-  dryRun && stdout.trim() !== '' ? `${DRY_RUN_NOTE}\n\n${stdout}` : stdout;
+/** What a report link holds: what the step printed, marked when nothing of it
+ * was real. */
+export const sharedReportText = (stdout: string, note: string | null): string =>
+  note !== null && stdout.trim() !== '' ? `${note}\n\n${stdout}` : stdout;
 
 export interface ReportField {
   key: string;
@@ -400,6 +446,31 @@ export function isBookkeeping(row: StoredNodeResult): boolean {
 }
 
 /**
+ * The number of the step of each row, by the id of the row. It is the number
+ * that the plan of the workflow shows, so a step that asked, waited or worked
+ * again keeps its own. What the plan does not know comes after it, in the order
+ * of the run. The start, the end and what the engine writes itself have none.
+ */
+export function stepNumbers(
+  results: readonly StoredNodeResult[],
+  workflow: Pick<Workflow, 'nodes'> | null,
+  planned: ReadonlyMap<string, number> = new Map(),
+): ReadonlyMap<number, number> {
+  const types = new Map(workflow?.nodes.map(({ id, type }) => [id, type]));
+  const numbers = new Map(planned);
+  const rows = new Map<number, number>();
+  for (const { id, nodeId } of results) {
+    const type = types.get(nodeId);
+    if (type === 'start' || type === 'end') continue;
+    if (type === undefined && Object.hasOwn(ENGINE_ROWS, nodeId)) continue;
+    const number = numbers.get(nodeId) ?? Math.max(0, ...numbers.values()) + 1;
+    numbers.set(nodeId, number);
+    rows.set(id, number);
+  }
+  return rows;
+}
+
+/**
  * How many recorded rows ended in each outcome. The run header uses
  * `runProgress` instead whenever the run's workflow is known, so it counts the
  * same steps as the progress bar; this is the fallback without one.
@@ -432,17 +503,41 @@ export function stepCounts(
 }
 
 /** Readable names for the rows the engine records for its own guards. */
-const GUARD_LABELS: Record<string, string> = {
+const ENGINE_ROWS: Record<string, string> = {
   __spend_guard: 'Spend guard',
   __usage_guard: 'Usage guard',
   __feedback: 'Feedback round',
   __feedback_guard: 'Feedback pause',
+  run: 'End of the run',
 };
 
 /** A step's display name: its label, a guard's name, or the node id. */
 export function stepLabel(nodeId: string, label: string | undefined): string {
-  return label ?? GUARD_LABELS[nodeId] ?? nodeId;
+  return label ?? ENGINE_ROWS[nodeId] ?? nodeId;
 }
+
+/** The name of a step on the page: its own, else what it does. An id only when
+ * the workflow does not have the step any more. What the person wrote stays as
+ * it is, so only the words of the app are translated here. */
+export function stepName(nodeId: string, step: WorkflowNode | undefined): string {
+  if (step !== undefined) return step.label?.trim() || shown(stepMeta(step).label);
+  return Object.hasOwn(ENGINE_ROWS, nodeId)
+    ? shown(stepLabel(nodeId, undefined))
+    : nodeId;
+}
+
+/** Whether a round of corrections only looks again at something that changed. */
+export const looksAgain = (row: StoredNodeResult): boolean => {
+  const round = resultMetadata(row).feedbackRound;
+  return isRecord(round) && round.reason === 'newVersion';
+};
+
+/** The name of a row in a run. */
+export const rowLabel = (
+  row: StoredNodeResult,
+  step: WorkflowNode | undefined,
+): string =>
+  looksAgain(row) ? shown('Check of the new version') : stepName(row.nodeId, step);
 
 /** A step status in words; the engine's own names read as they are. */
 export function stepStatusText(status: string): string {
@@ -524,6 +619,12 @@ export interface RunProgress {
   toGo: number;
 }
 
+/** How far a run is, in words. */
+export const stepsDone = (done: number, total: number): string =>
+  total === 1
+    ? `${String(done)} of 1 step done`
+    : `${String(done)} of ${String(total)} steps done`;
+
 /**
  * Where a run stands, from each step's latest result. A step a loop or a
  * correction runs again counts once, by its latest result. `paused` says that
@@ -537,7 +638,7 @@ export function runProgress(
   const work = new Map(
     workflow.nodes
       .filter((node) => node.type !== 'start' && node.type !== 'end')
-      .map((node) => [node.id, node.label ?? node.id]),
+      .map((node) => [node.id, stepName(node.id, node)]),
   );
   const latest = new Map<string, string>();
   const running: string[] = [];

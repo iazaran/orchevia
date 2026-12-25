@@ -11,6 +11,7 @@ import {
   type PairedBrowser,
 } from './lib/backend';
 import { RunFilesPanel } from './components/RunFiles';
+import liveReads from './lib/live-reads.json';
 import commands from './lib/paired-commands.json';
 import { createEmptyWorkflow } from './lib/workflow';
 import { useAppStore, viewAllowed, type View } from './store';
@@ -18,16 +19,20 @@ import { useAppStore, viewAllowed, type View } from './store';
 const kinds = commands as Record<string, string>;
 const PAGES: View[] = [
   'home',
+  'advisor',
+  'assistants',
   'workflows',
   'runs',
   'automations',
   'inbox',
+  'sent',
+  'records',
   'settings',
   'usage',
 ];
-const START = /^(▶ Run|Run(?! time)|Dry run|Cancel run|Approve|Reject|Mark)\b/;
+const START = /^(▶ Run|Run(?! time)|Dry run|Rehearse|Cancel run|Approve|Reject|Mark)\b/;
 const CHANGE =
-  /^(\+|New|Create|Save|Edit|Delete|Remove|Import|Generate|Refine|Remember|Clear finished|Personalize|Run setup|Draft|Browse templates|Set budget|Restore|Undo|Redo|Quit)\b/;
+  /^(\+|New|Create|Save|Edit|Delete|Remove|Import|Generate|Refine|Remember|Clear finished|Personalize|Run setup|Draft|Browse templates|Set budget|Restore|Undo|Redo|Quit|Show what is new|Collect|Tell me)\b/;
 
 /** A paired browser of the web app; its level changes between tests. */
 const browser: PairedBrowser = {
@@ -47,6 +52,17 @@ let refused: string[] = [];
 
 /** The mock backend, with a note of every call this browser may not make. */
 function watch(level: AccessLevel): void {
+  note(
+    (command) => !levelAllows(level, command),
+    (command) => refused.push(command),
+  );
+}
+
+/** Tell about the calls of the page that `counts` names. */
+function note(
+  counts: (command: string) => boolean,
+  tell: (command: string) => void,
+): void {
   const backend = getBackend();
   for (
     let proto = Object.getPrototypeOf(backend) as object;
@@ -55,7 +71,7 @@ function watch(level: AccessLevel): void {
   )
     for (const name of Object.getOwnPropertyNames(proto)) {
       const command = name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
-      if (kinds[command] === undefined || levelAllows(level, command)) continue;
+      if (kinds[command] === undefined || !counts(command)) continue;
       const target = backend as unknown as Record<
         string,
         (...args: unknown[]) => unknown
@@ -63,7 +79,7 @@ function watch(level: AccessLevel): void {
       const real = target[name]?.bind(backend);
       if (real === undefined) continue;
       target[name] = (...args) => {
-        refused.push(command);
+        tell(command);
         return real(...args);
       };
     }
@@ -141,7 +157,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// A question over the live channel costs nothing. Every other one is stored by
+// the service first, and an open page would use up the day in about an hour.
+it.each<View>([...PAGES, 'agents', 'apps', 'keys', 'templates', 'memory', 'runMemory'])(
+  'asks again by itself only over the live channel: %s',
+  async (view) => {
+    // A window on top holds every refresh back.
+    await getBackend().setSetting('onboarding.completed', '1');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let asked = new Set<string>();
+      note(
+        (command) => kinds[command] !== 'live' && kinds[command] !== 'local',
+        (command) => asked.add(command),
+      );
+      render(<App />);
+      act(() => useAppStore.getState().setView(view));
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      asked = new Set();
+      for (let round = 0; round < 3; round += 1) {
+        act(() => void window.dispatchEvent(new Event('orchevia-workspace-changed')));
+        await act(() => vi.advanceTimersByTimeAsync(40_000));
+      }
+      expect([...asked]).toContain('list_agent_profiles');
+      expect([...asked].filter((command) => !liveReads.includes(command))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
 describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level) => {
+  it('does not look for new files or headlines on the computer', () => {
+    browser.level = level;
+    useAppStore.getState().setLookout({ kind: 'folder' });
+    expect(useAppStore.getState().lookout).toBeNull();
+  });
+
   it('sees every page it may use, without actions it may not take', async () => {
     browser.level = level;
     watch(level);
@@ -154,7 +206,9 @@ describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level
       act(() => {
         useAppStore.getState().setView(view);
       });
-      await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+      await waitFor(() => expect(screen.queryAllByText('Loading…')).toHaveLength(0), {
+        timeout: 5000,
+      });
       if (view === 'workflows') {
         const id = useAppStore
           .getState()
@@ -165,7 +219,7 @@ describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level
         });
         // The settings of a step are there to read.
         expect(
-          await screen.findByLabelText('Label', {}, { timeout: 10_000 }),
+          await screen.findByLabelText('Name', {}, { timeout: 10_000 }),
         ).toBeDisabled();
       }
       if (view === 'automations')
@@ -225,8 +279,22 @@ it('shows a run-and-approve browser how to run a workflow, but not how to change
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent.trim())).toEqual([
     'Run options…',
+    'Check before running',
+    'What it can touch',
     'History',
   ]);
+  // It shows what the computer finds in the saved workflow, without ways to change it.
+  await user.click(screen.getByRole('menuitem', { name: 'Check before running' }));
+  const list = await screen.findByRole('dialog', { name: 'Check before running' });
+  expect(
+    await within(list).findByText(/^(Ready|\d+ things? to fix first)/),
+  ).toBeVisible();
+  expect(
+    within(list)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['✕', 'Check again', 'Close']);
+  expect(refused).toEqual([]);
 });
 
 it('lets a person close the note about access, except in Settings', async () => {
@@ -307,4 +375,39 @@ it('looks less often when little is left, and never on a hidden page', () => {
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   expect(mayRefresh(0)).toBe(false);
   hidden.mockRestore();
+});
+
+it('shows a view-only browser what the advisor found, but lets it look nowhere', async () => {
+  const look = { source: 'folder', path: '/home/demo/Documents' } as const;
+  await getBackend().lookWithAdvisor(look, true);
+  browser.level = 'view';
+  watch('view');
+  render(<App />);
+  act(() => {
+    useAppStore.getState().setView('advisor');
+  });
+  const found = await screen.findByRole('article', { name: 'Invoice … Mill.pdf' });
+  expect(found).toHaveTextContent('How this is calculated');
+  expect(screen.getByRole('button', { name: 'Report for others' })).toBeEnabled();
+  const offered = actions().join('|');
+  for (const name of [
+    'A folder',
+    'A mailbox',
+    'Use this',
+    'Your numbers',
+    'Forget',
+    'Show what was seen',
+  ])
+    expect(offered).not.toContain(name);
+  expect(refused).toEqual([]);
+});
+
+it('keeps the questions to an AI on the computer, also with full control', async () => {
+  browser.level = 'full';
+  render(<App />);
+  act(() => {
+    useAppStore.getState().setView('advisor');
+  });
+  expect(await screen.findByRole('button', { name: /^A folder/ })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /^Your questions to an AI/ })).toBeNull();
 });

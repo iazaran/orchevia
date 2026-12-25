@@ -6,6 +6,7 @@
  * the actual argv; this module mirrors validation, previews, and prompt
  * templating for a responsive UI.
  */
+import { capital } from './capital';
 import {
   MAX_TIMEOUT_SECS,
   type StoredNodeResult,
@@ -18,6 +19,15 @@ import type { System } from './system';
 import { uniqueName } from './unique-name';
 import { validateToolRules } from './permissions';
 import { isQuestionRow } from './questions';
+import { isKeptBack } from './run-controls';
+import {
+  aiService,
+  connectionProblems,
+  newConnection,
+  serviceName,
+  type AiConnection,
+  type AiService,
+} from './ai-services';
 import effortDescriptions from './agent-effort.json';
 import cliPresets from './cli-presets.json';
 import {
@@ -59,6 +69,11 @@ export const ADAPTERS = {
     executable: 'opencode',
     notes: 'Runs opencode run with your connected provider and CLI settings.',
   },
+  direct: {
+    name: 'AI service',
+    executable: 'orchevia:ai',
+    notes: 'Needs no other program: a saved key, or a model on this computer.',
+  },
   custom: {
     name: 'Custom CLI',
     executable: '',
@@ -68,7 +83,12 @@ export const ADAPTERS = {
 
 export type AdapterKind = keyof typeof ADAPTERS;
 export const ADAPTER_KINDS = Object.keys(ADAPTERS) as AdapterKind[];
-export const BUILTIN_ADAPTERS = ADAPTER_KINDS.filter((id) => id !== 'custom');
+/** The kinds that are a program Orchevia knows how to start. */
+export type CliAdapter = Exclude<AdapterKind, 'custom' | 'direct'>;
+export function isCliAdapter(id: AdapterKind): id is CliAdapter {
+  return id !== 'custom' && id !== 'direct';
+}
+export const BUILTIN_ADAPTERS = ADAPTER_KINDS.filter(isCliAdapter);
 
 export function supportsProfileControls(adapter: AdapterKind): boolean {
   return adapter === 'claude' || adapter === 'codex';
@@ -99,7 +119,7 @@ export function supportsEffort(adapter: AdapterKind): boolean {
 export const AGENT_SETUP_GUIDE =
   'https://github.com/iazaran/orchevia/blob/main/docs/agents.md#supported-clis';
 
-const AGENT_SIGN_IN: Record<Exclude<AdapterKind, 'custom'>, string> = {
+const AGENT_SIGN_IN: Record<CliAdapter, string> = {
   claude: 'Open `claude` and complete sign-in.',
   codex: 'Run `codex login` in a terminal.',
   muse: 'Open `muse` and complete Meta sign-in.',
@@ -109,7 +129,7 @@ const AGENT_SIGN_IN: Record<Exclude<AdapterKind, 'custom'>, string> = {
   opencode: 'Open `opencode` and use `/connect` to configure a model provider.',
 };
 /** How to install each built-in CLI (checked against vendor docs, Nov 2026). */
-export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
+export const AGENT_INSTALL: Record<CliAdapter, string> = {
   claude: 'curl -fsSL https://claude.ai/install.sh | bash',
   codex: 'npm install -g @openai/codex',
   muse: 'curl -fsSL https://dev.meta.ai/install.sh | bash',
@@ -127,10 +147,7 @@ function inPowerShell(command: string): string {
 export function installNeedsNode(install: string): boolean {
   return /^(npm|npx)(\.cmd)? /.test(install);
 }
-export function agentSignIn(
-  adapter: Exclude<AdapterKind, 'custom'>,
-  system: System | null,
-): string {
+export function agentSignIn(adapter: CliAdapter, system: System | null): string {
   return adapter === 'codex' && system === 'windows'
     ? 'Run `codex.cmd login` in PowerShell, or `codex login` in Command Prompt.'
     : AGENT_SIGN_IN[adapter];
@@ -147,10 +164,7 @@ const WINDOWS_INSTALL: Partial<typeof AGENT_INSTALL> = {
 
 /** `system` is the one of the computer that runs the workflows, or `null` while
  * a paired browser does not know it. */
-export function agentInstall(
-  adapter: Exclude<AdapterKind, 'custom'>,
-  system: System | null,
-): string {
+export function agentInstall(adapter: CliAdapter, system: System | null): string {
   const windows = WINDOWS_INSTALL[adapter];
   if (windows === undefined)
     return system === 'windows'
@@ -289,7 +303,8 @@ export function modelSuggestions(adapter: AdapterKind, catalog?: ModelCatalog): 
 }
 
 function effortOptions(adapter: AdapterKind): Record<string, string> {
-  return adapter === 'codex' ||
+  return adapter === 'direct' ||
+    adapter === 'codex' ||
     adapter === 'claude' ||
     adapter === 'antigravity' ||
     adapter === 'muse'
@@ -303,7 +318,9 @@ export function effortChoices(
 ): { value: string; label: string; description: string }[] {
   const model = selectedModel(profile, catalog);
   const options = effortOptions(profile.adapter);
+  const own = aiService(profile.connection?.service)?.efforts;
   const levels =
+    own?.map((value) => ({ value, description: '' })) ??
     model?.efforts ??
     (catalog?.models.length && !model
       ? []
@@ -319,15 +336,15 @@ export function modelNotice(
   profile: AgentProfile,
   catalog?: ModelCatalog,
 ): string | null {
-  if (profile.adapter === 'custom') return null;
+  if (!isCliAdapter(profile.adapter)) return null;
   if (!catalog?.models.length && profile.executable?.trim())
-    return 'Model access unverified. Choose Edit and check the full executable path.';
+    return 'The program did not list its models. Choose Edit and check where it is.';
   if (!catalog?.models.length)
-    return 'Model access unverified. Check the executable and sign-in, then refresh detection. New helpers use CLI defaults.';
+    return 'The program did not list its models. Check that it is installed and that you are signed in, then choose Look again.';
   if (profile.model?.trim() && !selectedModel(profile, catalog))
-    return 'This model was not listed by the selected CLI. Update it and refresh, or choose a listed model. Your selection is unchanged.';
+    return 'The program does not list this model. Update the program and choose Look again, or take another model.';
   if (!catalog.signedIn)
-    return 'The CLI listed models without confirming sign-in. Check access in the CLI before use.';
+    return 'The program listed its models, but not if you are signed in. Try it with Check setup.';
   return null;
 }
 
@@ -362,14 +379,16 @@ export function permissionLevels(adapter: AdapterKind): PermissionLevel[] {
   if (adapter === 'claude')
     return ['appDefault', 'cliSettings', 'allowedTools', 'fullAccess'];
   if (adapter === 'codex') return ['appDefault', 'cliSettings', 'fullAccess'];
-  if (adapter === 'custom') return ['appDefault'];
+  if (!isCliAdapter(adapter)) return ['appDefault'];
   return ['cliSettings'];
 }
 
 /** Label of the app-wide level, `null` meaning not chosen yet. */
 export function permissionDefaultLabel(appDefault: AppPermissionDefault | null): string {
-  if (appDefault === 'fullAccess') return 'Full access';
-  return appDefault === null ? 'CLI settings, not chosen yet' : 'CLI settings';
+  if (appDefault === 'fullAccess') return 'full access';
+  return appDefault === null
+    ? 'as set in the program, not chosen yet'
+    : 'as set in the program';
 }
 
 export function permissionLevelLabel(
@@ -379,13 +398,13 @@ export function permissionLevelLabel(
 ): string {
   switch (level ?? 'appDefault') {
     case 'appDefault':
-      return `App default (${permissionDefaultLabel(appDefault)})`;
+      return `As for all my AIs (${permissionDefaultLabel(appDefault)})`;
     case 'allowedTools':
-      return 'Allowed tools';
+      return 'Also what I name';
     case 'fullAccess':
       return 'Full access';
     default:
-      return `Use ${ADAPTERS[adapter].name} settings`;
+      return `As set in ${ADAPTERS[adapter].name}`;
   }
 }
 
@@ -617,6 +636,7 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'openai/gpt-6.2-sol',
     'ollama/gemma4:e4b',
   ],
+  direct: [],
   custom: [],
 };
 
@@ -667,6 +687,10 @@ export interface AgentProfile {
    * the app-wide abilities (`agents.abilities`).
    */
   browser?: boolean | undefined;
+  /** `direct` only: the AI service and what its model may do. */
+  connection?: AiConnection | undefined;
+  /** The AI that does a step when this one does not answer (`no-answer.ts`). */
+  secondChoice?: string | undefined;
 }
 
 export interface AdapterInfo {
@@ -705,7 +729,7 @@ export interface SetupCheckReport {
 }
 
 export const SETUP_CHECK_LABELS: Record<SetupCheckItem['id'], string> = {
-  installed: 'CLI installed',
+  installed: 'Program installed',
   answered: 'Signed in and answering',
   readFile: 'Reads files in its working folder',
   editFile: 'Edits files without asking',
@@ -771,6 +795,26 @@ export function claudeInputFormatArg(profile: AgentProfile): string | null {
   );
 }
 
+/** What an AI step gets of the result of the step at `index` of its `refs`: its
+ * beginning and its end when it is longer than its part of the limit. An AI that
+ * checks the answer gets the same. */
+export function contextExcerpt(
+  row: StoredNodeResult,
+  index: number,
+  refs: number,
+  maxChars = 12000,
+): string {
+  if (isKeptBack(row))
+    return '(The AIs did not agree about this answer, so it is not passed on.)';
+  const chars = Array.from(
+    row.stderr ? `${row.stdout}\n[stderr]\n${row.stderr}` : row.stdout,
+  );
+  const limit = Math.floor(maxChars / refs) + (index < maxChars % refs ? 1 : 0);
+  if (chars.length <= limit) return chars.join('');
+  const head = Math.ceil(limit / 2);
+  return `${chars.slice(0, head).join('')}\n… [context truncated; see full run output] …\n${chars.slice(chars.length - (limit - head)).join('')}`;
+}
+
 /** Native prompt.rs mirror; handoffs never modify the stored node results. */
 export function composeAgentContext(
   prompt: string,
@@ -794,18 +838,9 @@ export function composeAgentContext(
       .reverse()
       .find((r) => r.nodeId === id && r.status !== 'checked' && !isQuestionRow(r.status));
     if (!row || !['succeeded', 'failed', 'cancelled', 'skipped'].includes(row.status))
-      throw new Error(`Context reference '${id}' needs a completed node result.`);
-    const chars = Array.from(
-      row.stderr ? `${row.stdout}\n[stderr]\n${row.stderr}` : row.stdout,
-    );
-    const limit =
-      Math.floor(budget / refs.length) + (index < budget % refs.length ? 1 : 0);
+      throw new Error(`The result of '${id}' is not there yet.`);
     out += `\n\nNode ${Array.from(id).slice(0, 64).join('')} (${row.status}):\n`;
-    const head = Math.ceil(limit / 2);
-    out +=
-      chars.length <= limit
-        ? chars.join('')
-        : `${chars.slice(0, head).join('')}\n… [context truncated; see full run output] …\n${chars.slice(chars.length - (limit - head)).join('')}`;
+    out += contextExcerpt(row, index, refs.length, budget);
   }
   return out;
 }
@@ -864,6 +899,7 @@ function isWellKnownRole(role: string): role is WellKnownRole {
 }
 
 export function profileProviderName(profile: AgentProfile): string {
+  if (profile.adapter === 'direct') return serviceName(profile.connection?.service);
   return profile.adapter === 'custom'
     ? (profilePreset(profile)?.name ?? ADAPTER_LABELS.custom)
     : ADAPTER_LABELS[profile.adapter];
@@ -885,7 +921,7 @@ export function profileOptionLabel(profile: AgentProfile): string {
   const model = profileModelName(profile);
   const level = profile.effort?.trim() ? ' · ' + effortLabel(profile) : '';
   if (profile.name.startsWith(`${cli} — `))
-    return `${profile.name} (${model || 'CLI default'})${level}`;
+    return `${profile.name} (${model || 'its usual model'})${level}`;
   return `${profile.name} (${cli}${model ? ` · ${model}` : ''})${level}`;
 }
 
@@ -901,6 +937,27 @@ export function profilesForRole(
   ];
 }
 
+/** The helpers of one AI for these kinds of steps, each the best one it has. */
+export function helpersOf(
+  ai: string,
+  roles: readonly string[],
+  profiles: readonly AgentProfile[],
+): Record<string, string> {
+  const own = profiles.filter((profile) => profileProviderName(profile) === ai);
+  const found: Record<string, string> = {};
+  for (const role of roles) {
+    const fallbacks: readonly string[] = isWellKnownRole(role)
+      ? (ROLE_FALLBACKS[role] ?? [])
+      : [];
+    const helper =
+      [role, ...fallbacks, 'generalPurpose']
+        .map((wanted) => own.find((profile) => profile.role === wanted))
+        .find((profile) => profile !== undefined) ?? own[0];
+    if (helper !== undefined) found[role] = helper.id;
+  }
+  return found;
+}
+
 /** A role's label, or the role itself when it is not a well-known one. */
 export function roleLabel(role: string): string {
   return isWellKnownRole(role) ? ROLE_LABELS[role] : role;
@@ -910,8 +967,15 @@ export function roleLabel(role: string): string {
  * The roles a role's steps use until a profile takes the role itself
  * (Rust `role_fallbacks`): work beyond code falls back to the role those
  * template steps used before v0.5.2, so older setups run them unchanged.
+ * Every other role ends at General purpose, so one helper is enough to start.
  */
 export const ROLE_FALLBACKS: Partial<Record<WellKnownRole, readonly WellKnownRole[]>> = {
+  planning: ['generalPurpose'],
+  implementation: ['generalPurpose'],
+  fastReview: ['generalPurpose'],
+  deepReview: ['generalPurpose'],
+  workflowGenerator: ['generalPurpose'],
+  workflowAssistance: ['generalPurpose'],
   writer: ['implementation', 'generalPurpose'],
   researcher: ['implementation', 'generalPurpose'],
   analyst: ['implementation', 'generalPurpose'],
@@ -936,6 +1000,7 @@ export function withRoleFallbacks(map: Record<string, string>): Record<string, s
  * does not look for the program (a CLI of the user's own).
  */
 export function profileToolId(profile: AgentProfile): string | null {
+  if (profile.adapter === 'direct') return null;
   const exe = effectiveExecutable(profile);
   if (profile.adapter !== 'custom' && exe === ADAPTERS[profile.adapter].executable)
     return profile.adapter;
@@ -1017,6 +1082,37 @@ export function createDefaultProfile(adapter: AdapterKind): AgentProfile {
   };
 }
 
+/** `Anthropic — Writer`, told apart from the profiles that are here. */
+export function serviceProfileName(
+  profile: AgentProfile,
+  existing: readonly Pick<AgentProfile, 'id' | 'name'>[],
+): string {
+  const service = serviceName(profile.connection?.service);
+  const role = (profile.role ?? '').trim();
+  return uniqueProfileName(
+    role === '' ? service : `${service} — ${roleLabel(role)}`,
+    existing,
+    profile.id,
+  );
+}
+
+/** An agent for an AI service. The first one does every kind of work. */
+export function serviceProfile(
+  service: AiService,
+  existing: readonly AgentProfile[],
+): AgentProfile {
+  const profile: AgentProfile = {
+    ...createDefaultProfile('direct'),
+    connection: newConnection(service),
+    // An agent of another system is only for the steps that name it.
+    role:
+      service.agent !== undefined || existing.some((p) => p.role === 'generalPurpose')
+        ? undefined
+        : 'generalPurpose',
+  };
+  return { ...profile, name: serviceProfileName(profile, existing) };
+}
+
 /** Use CLI ordering and current aliases. An unverified preset is never a new
  * profile's pinned model. Keep the effort unset so CLI settings still apply. */
 export function recommendedModel(
@@ -1071,7 +1167,7 @@ export function roleProfileLabel(
   role: string,
   tools: readonly ToolStatus[],
 ): string {
-  return `${roleProfileName(adapter, role)} (${recommendedModel(adapter, role, tools) ?? 'CLI default'})`;
+  return `${roleProfileName(adapter, role)} (${recommendedModel(adapter, role, tools) ?? 'its usual model'})`;
 }
 
 export function roleProfileName(adapter: AdapterKind, role: string): string {
@@ -1122,7 +1218,7 @@ export function adapterFromProfileName(name: string): AdapterKind | null {
   // Helpers made before v0.5.2 were named `Claude — …` for Claude Code.
   return (
     ADAPTER_KINDS.find(
-      (id) => id !== 'custom' && ADAPTERS[id].name.toLowerCase().startsWith(`${head} `),
+      (id) => isCliAdapter(id) && ADAPTERS[id].name.toLowerCase().startsWith(`${head} `),
     ) ?? null
   );
 }
@@ -1187,6 +1283,7 @@ export function switchProfileAdapter(
     allowedTools: adapter === 'claude' ? form.allowedTools : undefined,
     browser: adapter === 'claude' ? form.browser : undefined,
     model: model !== '' && options.knownModels.includes(model) ? form.model : undefined,
+    connection: adapter === 'direct' ? form.connection : undefined,
     // A program path and its arguments belong to the CLI they were set for.
     executable: undefined,
     extraArgs: [],
@@ -1293,16 +1390,16 @@ export function fastSpeedIssue(profile: AgentProfile): string | null {
 export function speedIssue(profile: AgentProfile): string | null {
   if (profile.speed === undefined) return null;
   if (!supportsProfileControls(profile.adapter))
-    return 'Speed applies only to Claude Code and Codex profiles.';
+    return 'Only Claude Code and Codex have a speed to choose.';
   if (speedConflict(profile))
-    return 'An extra argument conflicts with Speed. Remove the override or choose CLI settings.';
+    return 'An option sets the speed too. Remove it there, or choose As set in the program.';
   return profile.speed === 'fast' ? fastSpeedIssue(profile) : null;
 }
 
 /** Mirror of the Rust profile validation. Returns error strings. */
 export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): string[] {
   const errors: string[] = [];
-  if (profile.name.trim() === '') errors.push('Profile name must not be empty.');
+  if (profile.name.trim() === '') errors.push('Give the AI a name.');
   const hint = profile.bestFor ?? '';
   if (
     Array.from(hint).length > 160 ||
@@ -1313,6 +1410,8 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
   )
     errors.push('Best for must be one line up to 160 characters, without credentials.');
   if (profile.id.trim() === '') errors.push('Profile id must not be empty.');
+  if (profile.secondChoice !== undefined && profile.secondChoice === profile.id)
+    errors.push('An AI cannot be asked in its own place. Choose another one.');
   if (
     !Number.isInteger(profile.defaultTimeoutSecs) ||
     profile.defaultTimeoutSecs < 1 ||
@@ -1335,13 +1434,13 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     ]) {
       if (lower.includes(forbidden)) {
         errors.push(
-          `Extra argument '${arg}' looks like a credential flag and is not allowed.`,
+          `The option '${arg}' looks like a key or a password. Those must not be in the options.`,
         );
         break;
       }
     }
     if (arg.includes('\0') || arg.includes('\n')) {
-      errors.push(`Extra argument '${arg}' contains invalid characters.`);
+      errors.push(`The option '${arg}' contains invalid characters.`);
     }
   }
   const speedError = speedIssue(profile);
@@ -1363,10 +1462,21 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     }
   }
   if (profile.adapter === 'custom' && (profile.executable ?? '').trim() === '') {
-    errors.push('Custom CLI profiles need an explicit executable path.');
+    errors.push('Enter the program with its full path.');
+  }
+  if (profile.adapter === 'direct') {
+    if (profile.connection === undefined) errors.push('Choose an AI service.');
+    else
+      errors.push(
+        ...connectionProblems(profile.connection, profile.model, profile.effort),
+      );
+    if (profile.extraArgs.length > 0 || profile.executable !== undefined)
+      errors.push('An AI service has no program and no extra arguments.');
+  } else if (profile.connection !== undefined) {
+    errors.push('Only an AI service has a connection.');
   }
   if (profile.workingDirMode === 'profile' && (profile.workingDir ?? '').trim() === '') {
-    errors.push('Profile working directory mode requires a directory.');
+    errors.push('Choose the folder it always works in.');
   }
   if (profile.model !== undefined) {
     if (profile.model.trim() === '') errors.push('Model must not be blank when set.');
@@ -1375,38 +1485,40 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
   }
   const allowedTools = profile.allowedTools ?? [];
   if (profile.adapter !== 'claude' && allowedTools.length > 0)
-    errors.push('Allowed tools apply only to Claude Code profiles.');
+    errors.push('“Also what I name” works only with Claude Code.');
   errors.push(...validateToolRules(allowedTools, 'Allowed tools'));
   if (profile.browser === true && profile.adapter !== 'claude')
-    errors.push('Browser use applies only to Claude Code profiles.');
+    errors.push('Only Claude Code can use your browser.');
   if (profile.browser !== undefined) {
     const conflict = browserArgument(profile);
     if (conflict !== null)
       errors.push(
-        `Extra argument '${conflict}' conflicts with the profile's browser setting. Remove it or follow the app default.`,
+        `The option '${conflict}' sets the browser too. Remove it, or choose As for all my AIs.`,
       );
   }
   const level = profile.permissionLevel ?? 'appDefault';
   if (level !== 'cliSettings' && level !== 'appDefault') {
     if (!supportsProfileControls(profile.adapter))
-      errors.push('Permission levels apply only to Claude Code and Codex profiles.');
+      errors.push('Only Claude Code and Codex let Orchevia choose what they may do.');
     else if (profile.adapter === 'codex' && level === 'allowedTools')
       errors.push('Codex has no tool allow-list. Use Codex settings or Full access.');
     else if (level === 'allowedTools' && allowedTools.length === 0)
-      errors.push('Allowed tools needs at least one tool.');
+      errors.push('Name at least one thing it may use.');
     const conflict = permissionArgument(profile);
     if (conflict !== null)
       errors.push(
-        `Extra argument '${conflict}' conflicts with the profile's permission setting. Remove it or use the CLI settings level.`,
+        `The option '${conflict}' sets what it may do too. Remove it, or choose the settings of the program.`,
       );
   }
   if (profile.effort !== undefined) {
     const trimmed = profile.effort.trim().toLowerCase();
     if (trimmed === '') errors.push('Effort must not be blank when set.');
     else if (trimmed.length > 24) errors.push('Effort value is too long (max 24 chars).');
-    else if (!Object.hasOwn(effortOptions(profile.adapter), trimmed))
+    else if (profile.adapter === 'direct') {
+      // Each service has its own levels, checked with the connection.
+    } else if (!Object.hasOwn(effortOptions(profile.adapter), trimmed))
       errors.push(
-        'This CLI does not support that effort. Choose CLI default or a listed level.',
+        'This program does not know that level of thinking. Choose another one.',
       );
     else if (
       profile.extraArgs.some((arg, i) =>
@@ -1417,22 +1529,20 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
       )
     )
       errors.push(
-        'Effort also appears in extra arguments. Remove the override or choose CLI default.',
+        'The options name a level of thinking too. Remove it there, or choose As usual.',
       );
     else if (selectedModel(profile, catalog)?.efforts?.every((e) => e.value !== trimmed))
-      errors.push(
-        'This model does not support that effort. Choose CLI default or a listed level.',
-      );
+      errors.push('This model does not know that level of thinking. Choose another one.');
   }
   return errors;
 }
 
 export function effortLabel(profile: Pick<AgentProfile, 'adapter' | 'effort'>): string {
   const value = profile.effort?.trim().toLowerCase();
-  if (!value) return 'CLI default';
+  if (!value) return 'As usual';
   if (!Object.hasOwn(effortOptions(profile.adapter), value)) return value;
   if (value === 'xhigh') return 'Extra High (xhigh)';
-  return value.charAt(0).toUpperCase() + value.slice(1);
+  return capital(value);
 }
 
 export function effectiveExecutable(profile: AgentProfile): string {
@@ -1443,10 +1553,38 @@ export function effectiveExecutable(profile: AgentProfile): string {
 
 // -- Prompt templating --------------------------------------------------------
 
-const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\}\}/g;
+const PLACEHOLDER =
+  /\{\{\s*((?:item|node\.[A-Za-z0-9_-]+\.output)\.[^{}\n\r]*[^{}\s]|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\}\}/g;
 const ESCAPED_OPEN = /\\\{\{/g;
 
-const VARIABLE_NAME = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
+// A field has the name its table or its data gives it: `item.First Name`,
+// `node.read.output.Prénom`.
+const VARIABLE_NAME =
+  /^(?:(?:item|node\.[A-Za-z0-9_-]+\.output)\.[^{}\n\r]*[^{}\s]|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$/;
+
+export const isVariableName = (name: string): boolean =>
+  name.length <= 128 && VARIABLE_NAME.test(name);
+
+/** `node.<step>.output.<field>`: the step and the name of the field. */
+export function fieldOf(name: string): { step: string; field: string } | null {
+  const [, step, field] = /^node\.([^.]+)\.output\.([\s\S]*)$/.exec(name) ?? [];
+  return step === undefined || field === undefined ? null : { step, field };
+}
+
+/**
+ * The step whose words a value holds, or a part of them. `{{node.step}}` is short
+ * for `{{node.step.output}}`. Mirrors Rust `step_of_result`.
+ */
+export const stepOfResult = (name: string): string | null =>
+  fieldOf(name)?.step ??
+  /^node\.(.+?)(?:\.(?:output|summary|details|report|claims))?$/.exec(name)?.[1] ??
+  null;
+
+/** Values in a text, to put something else in their place. */
+export const replaceVariables = (
+  text: string,
+  write: (name: string, whole: string) => string,
+): string => text.replace(PLACEHOLDER, (whole, name: string) => write(name, whole));
 
 /**
  * Placeholder names a template references, sorted and unique. Scans exactly
@@ -1471,7 +1609,7 @@ export function referencedVariables(template: string): string[] {
           .slice(i + 2, end)
           .join('')
           .trim();
-        if (name.length <= 128 && VARIABLE_NAME.test(name)) names.add(name);
+        if (isVariableName(name)) names.add(name);
         i = end + 2;
         continue;
       }
@@ -1522,7 +1660,9 @@ function renderPrompt(
 /** Managed nodes own these arguments; mirror the core adapter restrictions. */
 export function validateSessionProfile(profile: AgentProfile): string[] {
   if (!supportsProfileControls(profile.adapter))
-    return [`${ADAPTERS[profile.adapter].name} profiles do not support session groups.`];
+    return [
+      `${ADAPTERS[profile.adapter].name} cannot go on with an earlier conversation.`,
+    ];
   const flags =
     profile.adapter === 'claude'
       ? [
@@ -1570,6 +1710,6 @@ export function validateSessionProfile(profile: AgentProfile): string[] {
     )
     .map(
       (arg) =>
-        `Extra argument '${arg}' conflicts with managed session groups. Remove it or use a fresh-session node.`,
+        `The option '${arg}' conflicts with managed session groups. Remove it or use a fresh-session node.`,
     );
 }

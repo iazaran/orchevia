@@ -1,3 +1,8 @@
+import { appActionTitle } from './business-apps';
+import { writesFile } from './file-step';
+import { connectionOnlyAnswers, mayAct } from './ai-services';
+import { messageTarget, siteOf } from './plain-steps';
+import { draftPlace } from './outlook';
 import {
   ADAPTERS,
   BUILTIN_ADAPTERS,
@@ -16,12 +21,22 @@ import type { McpServerConfig } from './integrations';
 import { clauseOp } from './conditions';
 import { exerciseRoutes, type ExampleRoute } from './example-routes';
 import type { WorkflowLookup } from './nested';
-import { isFullPath } from './paths';
 import {
+  conflictsIn,
+  EVERYTHING,
+  MAY_LEAVE,
+  ownPrivacy,
+  type Privacy,
+} from './private-mode';
+import { isFullPath } from './paths';
+import { namesOf, opinionOn } from './second-opinion';
+import {
+  issueLine,
   classifyEdgeLabel,
   commandArgv,
   commandPublishes,
   findLoopEdges,
+  inputFiles,
   inputPathKind,
   isPublicationStep,
   validateWorkflowLocal,
@@ -153,8 +168,11 @@ function needsPerson(
 ): boolean {
   if (seen.has(workflow.id)) return false;
   seen.add(workflow.id);
-  return workflow.nodes.some(({ type, config }) => {
+  return workflow.nodes.some((node) => {
+    const { type, config } = node;
+    const setting = opinionOn(node);
     if (type === 'approval' || config.askQuestions) return true;
+    if (setting !== null && (setting.whenOpen ?? 'ask') === 'ask') return true;
     const below = type === 'workflow' ? find(config.workflowId ?? '') : undefined;
     return below !== undefined && needsPerson(below, find, seen);
   });
@@ -173,12 +191,19 @@ export function reviewDraft(
   abilities: AppAbilities,
   checkedExecutables: ToolStatus[] = [],
   find: WorkflowLookup = () => undefined,
+  /** What may leave this computer for a workflow without its own choice. */
+  forAll: Privacy = EVERYTHING,
 ): DraftReview {
   const wf = preview.workflow;
   const risks = new Set<string>();
+  const privacy = ownPrivacy(wf) ?? forAll;
+  for (const { node, conflict } of conflictsIn(privacy, wf, { profiles, servers }))
+    risks.add(`${label(node)}: ${conflict.problem} ${conflict.fix}`);
   if (preview.blocking.length || preview.setupNeeded.length || preview.unavailable.length)
-    risks.add('Resolve the outstanding setup and validation items below.');
-  const details = new Set<string>();
+    risks.add('First set up or correct what is listed below.');
+  const details = new Set<string>([
+    `What may leave this computer: ${MAY_LEAVE[privacy.mayLeave].name}.`,
+  ]);
   const resources: Requirement[] = [];
   const writers = new Map<string, WorkflowNode[]>();
   const inputs: { resource: Requirement; node: WorkflowNode }[] = [];
@@ -226,11 +251,13 @@ export function reviewDraft(
   };
   const normal = trace(start?.id ?? '');
   if (!start || !wf.nodes.some((n) => n.type === 'end' && normal.has(n.id)))
-    risks.add('No normal route from Start to End.');
+    risks.add('No way leads from Start to End.');
   if (loops.size)
-    risks.add('Review loop exits and exhausted visit limits manually before scheduling.');
+    risks.add(
+      'Some steps repeat. Look at when they stop, and at what happens when they reach their limit.',
+    );
   for (const issue of validateWorkflowLocal(wf))
-    if (issue.severity === 'error') risks.add(issue.message);
+    if (issue.severity === 'error') risks.add(issueLine(wf, issue));
   const fileKey = (r: DraftResource): string =>
     JSON.stringify([
       isFullPath(r.name) ? '' : (r.directory ?? ''),
@@ -252,13 +279,21 @@ export function reviewDraft(
           : (c.workingDir ?? wf.defaults?.repoDir);
     const directory = dir ? { directory: dir } : {};
     const below = node.type === 'workflow' ? find(c.workflowId ?? '') : undefined;
-    if (publishes(node, find) || hint?.publishes) publishers.add(node);
+    const acts = node.type === 'agent' && mayAct(profile?.connection);
+    if (publishes(node, find) || hint?.publishes || acts) publishers.add(node);
+    if (acts)
+      risks.add(
+        step +
+          ' works in another system. Orchevia cannot see what its agent changes there.',
+      );
     if (
       node.type === 'agent' &&
       profile?.workingDirMode === 'inherit' &&
       (reads.size || hint?.requiresFiles?.length)
     )
-      risks.add(step + ' inherits an unknown folder. Verify file locations.');
+      risks.add(
+        step + ' works in a folder that is not known here. Check where its files are.',
+      );
     for (const clause of c.condition?.clauses ?? []) {
       const source = nodes.get(
         /^node\.([^.]+)(?:\.output)?$/.exec(clause.left)?.[1] ?? '',
@@ -286,23 +321,42 @@ export function reviewDraft(
         );
     }
     if (node.type === 'approval' || c.askQuestions)
-      risks.add(step + ' needs a person to respond.');
+      risks.add(step + ' waits for a person.');
+    const opinion = opinionOn(node);
+    if (opinion !== null) {
+      const names = opinion.by.map(
+        (id) => profiles.find((one) => one.id === id)?.name ?? id,
+      );
+      risks.add(
+        (opinion.whenOpen ?? 'ask') === 'ask'
+          ? `${step} lets ${namesOf(names)} check its answer, and asks you when they do not agree.`
+          : `${step} lets ${namesOf(names)} check its answer.`,
+      );
+    }
     const commands = new Set(hint?.requiresCommands ?? []);
     if (node.type === 'command') {
       const [exe] = commandArgv(c);
       if (exe && exe !== 'compose') commands.add(exe);
       for (const name of checks) commands.add(name);
       if (c.scriptFile)
-        risks.add(step + ' runs a script whose internal requirements are unverified.');
+        risks.add(step + ' runs a script. What the script itself needs is not checked.');
     }
+    if (
+      node.type === 'agent' &&
+      profile?.connection !== undefined &&
+      connectionOnlyAnswers(profile.connection)
+    )
+      risks.add(step + ' can only answer. It cannot read or change files.');
     if (node.type === 'agent' && profile?.adapter === 'custom')
-      risks.add(step + ' uses a custom CLI. Verify the required tools and access.');
+      risks.add(
+        step + ' uses a program that Orchevia does not know. Check what it may do.',
+      );
     if (node.type === 'git') commands.add('git');
     if (node.type === 'github') commands.add('gh');
     if (node.type === 'workflow')
       risks.add(
         c.workflowId === undefined
-          ? step + ' runs a workflow you choose on the canvas.'
+          ? step + ' runs a workflow that you choose in the step.'
           : below === undefined
             ? step + ' runs a workflow that is not saved here.'
             : step +
@@ -311,7 +365,38 @@ export function reviewDraft(
               '”. The files and tools it needs are not checked here.',
       );
     if (below && needsPerson(below, find))
-      risks.add(step + ' runs “' + below.name + '”, which needs a person to respond.');
+      risks.add(step + ' runs “' + below.name + '”, which waits for a person.');
+    if (node.type === 'http' && c.appAction !== undefined) {
+      const account = c.appAction.account.trim();
+      details.add(
+        `${step}: ${appActionTitle(c.appAction)}${account === '' ? '' : `, with your connection “${account}”`}.`,
+      );
+    } else if (node.type === 'http' && c.website !== undefined)
+      details.add(`${step} reads a website that you showed.`);
+    else if (node.type === 'http') {
+      const site = siteOf(c.http?.url ?? '');
+      details.add(
+        c.http?.auth
+          ? `${step} contacts ${site} with your saved key “${c.http.auth.key}”.`
+          : `${step} contacts ${site}.`,
+      );
+    }
+    if (node.type === 'file' && writesFile(c.file))
+      details.add(`${step} writes to ${c.file?.path.trim() ?? 'a file'}.`);
+    if (node.type === 'message' && c.draft !== undefined)
+      details.add(
+        `${step} writes a reply draft into ${draftPlace(c.draft, undefined)}. Nothing is sent.`,
+      );
+    else if (node.type === 'message') {
+      const to = messageTarget(c);
+      details.add(
+        to === 'inbox'
+          ? `${step} writes to your Inbox.`
+          : to === ''
+            ? `${step} writes to your Inbox and the services you turned on.`
+            : `${step} writes to one of your services, which you see on the step.`,
+      );
+    }
     if (node.type === 'ticket' || node.type === 'mcp') {
       const app = matchingApps(node, preview, servers).find(
         (s) => s.id === c.mcpServerId,
@@ -321,7 +406,7 @@ export function reviewDraft(
       else risks.add(usage + '. Check the selected app.');
     }
     if (node.type === 'agent') {
-      if (!profile) risks.add(step + ' needs a saved profile. Check again after setup.');
+      if (!profile) risks.add(step + ' needs an AI that is set up.');
       else {
         agents.set(node.id, profile);
         const exe = effectiveExecutable(profile);
@@ -349,7 +434,7 @@ export function reviewDraft(
           const usage = step + ' needs ' + rule + ' with ' + profile.name;
           if (profileGrants(profile, rule, permissionDefault, abilities))
             details.add(usage + ' · allowed');
-          else risks.add(usage + ' · permission unverified');
+          else risks.add(usage + ' · maybe not allowed yet');
         }
       }
     }
@@ -362,7 +447,9 @@ export function reviewDraft(
       const key = fileKey({ kind: 'file', name, ...directory });
       const producers = writers.get(key) ?? [];
       writers.set(key, [...producers, node]);
-      details.add(step + ' creates ' + name + (writes.has(name) ? ' (inferred)' : ''));
+      details.add(
+        step + ' creates ' + name + (writes.has(name) ? ' (found in its text)' : ''),
+      );
     }
     for (const name of new Set([...(hint?.requiresFiles ?? []), ...reads])) {
       if (
@@ -385,15 +472,22 @@ export function reviewDraft(
       const kind = inputPathKind(input);
       if (!kind || !JSON.stringify(c).includes('input.' + input.name)) continue;
       if (input.default)
-        resources.push({
-          name: input.default,
-          kind,
-          step,
-          inferred: false,
-          ...directory,
-        });
+        for (const name of kind === 'files' ? inputFiles(input.default) : [input.default])
+          resources.push({
+            name,
+            kind: kind === 'folder' ? kind : 'file',
+            step,
+            inferred: false,
+            ...directory,
+          });
       else
-        risks.add(step + ' needs ' + kind + ' input “' + input.name + '” at run time.');
+        risks.add(
+          kind === 'folder'
+            ? `${step} needs a folder for “${input.name}” when it runs.`
+            : kind === 'files'
+              ? `${step} needs files for “${input.name}” when it runs.`
+              : `${step} needs a file for “${input.name}” when it runs.`,
+        );
     }
     for (const ref of new Set([
       ...(c.inputRefs ?? []),
@@ -405,7 +499,12 @@ export function reviewDraft(
         normal.has(node.id) &&
         trace(start?.id ?? '', undefined, ref).has(node.id)
       )
-        risks.add(step + ' may run without the output of ' + ref + '.');
+        risks.add(
+          step +
+            ' may run before the result of ' +
+            (nodes.get(ref)?.label ?? ref) +
+            ' is there.',
+        );
     }
   }
   for (const { step, cli } of gates) {
@@ -449,18 +548,25 @@ export function reviewDraft(
           resource.step +
             ' may read ' +
             resource.name +
-            ' before a single producer has created it.',
+            ' before another step has made it.',
         );
     }
   }
   for (const input of wf.inputs ?? []) {
     if (input.required && !input.default)
-      risks.add('Provide a value for ' + input.name + ' before scheduling.');
+      risks.add(
+        `It asks for “${input.label ?? input.name}”. Write a usual answer before it starts by itself.`,
+      );
   }
   for (const p of publishers) {
     if (!normal.has(p.id))
-      risks.add(label(p) + ' publishes outside the normal success route.');
-    else details.add('Normal route can reach ' + label(p) + ' (publishes).');
+      risks.add(label(p) + ' sends or changes something only after another step failed.');
+    else
+      details.add(
+        'When all goes well, it comes to ' +
+          label(p) +
+          ', which sends or changes something.',
+      );
   }
   // Exhaust the failing step's attempts, then take only failure edges from it.
   // An independent branch can also reach a publisher while a sibling fails.
@@ -490,8 +596,13 @@ export function reviewDraft(
             n.type === 'end' && recovery.has(n.id) && after(recoveryStep.id).has(n.id),
         )
       )
-        risks.add(label(node) + ' has no complete recovery route after failure.');
-      else details.add(label(node) + ' can recover via ' + label(recoveryStep) + '.');
+        risks.add(
+          'When ' + label(node) + ' fails, the run stops. You can add what to do then.',
+        );
+      else
+        details.add(
+          'When ' + label(node) + ' fails, it goes on with ' + label(recoveryStep) + '.',
+        );
     }
     for (const p of publishers) {
       if (p.id === node.id || after(p.id).has(node.id)) continue;
@@ -501,24 +612,24 @@ export function reviewDraft(
       if (!handled && normal.has(p.id) && !after(node.id).has(p.id))
         risks.add(
           label(p) +
-            ' may already be publishing in parallel when ' +
+            ' may have sent something already when ' +
             label(node) +
-            ' fails.',
+            ' fails at the same time.',
         );
       else if (failed?.has(p.id))
-        risks.add(label(p) + ' can still publish when ' + label(node) + ' fails.');
+        risks.add(label(p) + ' can still send something when ' + label(node) + ' fails.');
       else if (node.type === 'agent')
-        details.add(label(node) + ' failure blocks ' + label(p) + '.');
+        details.add('When ' + label(node) + ' fails, ' + label(p) + ' does not start.');
     }
   }
   const routes =
     start === undefined || preview.blocking.length ? [] : exerciseRoutes(wf, publishers);
   for (const route of routes) {
     if (route.kind === 'works' && !route.reachesEnd && !route.cut)
-      risks.add('With every step working, the example run does not reach End.');
+      risks.add('Even when every step works, the example does not reach the end.');
     if (route.kind === 'unclear' && route.reachesEnd)
       risks.add(
-        'A run can still reach End after a review that is not PASS or FAIL. Check its failure route.',
+        'It can reach the end although a check said neither PASS nor FAIL. Look at what happens when that step fails.',
       );
   }
   return {

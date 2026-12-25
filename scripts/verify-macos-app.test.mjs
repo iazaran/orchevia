@@ -40,15 +40,31 @@ Runtime Version=15.5.0
 Sealed Resources version=2 rules=13 files=1
 Internal requirements count=0 size=12
 `;
+const entitlements = readFileSync('src-tauri/Entitlements.plist', 'utf8');
 // Launch behaviours of the fake executable. It records its PID, and opens its
 // database where Orchevia does on macOS, under the HOME it was started with.
-const data =
-  'echo $$ > "$FAKE_PIDFILE"; data="$HOME/Library/Application Support/dev.orchevia.app"';
+// Started with `list`, it names its workflows.
+const fake = (body, list = `printf 'First steps\\n  id:     first\\n'`) =>
+  `if [ "$1" = list ]; then
+echo "$HOME" > "$FAKE_PIDFILE.list"
+${list}
+exit; fi
+echo $$ > "$FAKE_PIDFILE"
+data="$HOME/Library/Application Support/dev.orchevia.app"
+opens() { echo $$ > "$FAKE_PIDFILE.window"; }
+creates() { mkdir -p "$data" && echo db > "$data/orchevia.db"; }
+${body}`;
 const app = {
-  stays: `${data}; mkdir -p "$data" && echo db > "$data/orchevia.db" && exec sleep 30`,
-  hangs: `${data}; exec sleep 30`,
-  crashes: `${data}; echo "dyld: missing symbol" >&2; exit 1`,
-  crashesAfterDatabase: `${data}; mkdir -p "$data" && echo db > "$data/orchevia.db" && exit 1`,
+  stays: fake('creates; opens; exec sleep 30'),
+  hangs: fake('exec sleep 30'),
+  // The database is there, and nothing follows.
+  hangsAfterDatabase: fake('creates; exec sleep 30'),
+  knowsNoWorkflow: fake('creates; opens; exec sleep 30', 'true'),
+  neverLists: fake('creates; opens; exec sleep 30', 'exec sleep 30'),
+  crashes: fake('echo "dyld: missing symbol" >&2; exit 1'),
+  crashesAfterDatabase: fake('creates && exit 1'),
+  cannotOpenData: fake(`creates; opens
+echo "Failed to open database: file is not a database" >&2; exec sleep 30`),
 };
 
 const tool = (dir, name, body) =>
@@ -68,6 +84,9 @@ printf 'codesign %s\\n' "$*" >> "$FAKE_LOG"
 if [ "$1" = --verify ]; then
   [ -f "$target/Contents/verify-error" ] || exit 0
   echo "$target: $(cat "$target/Contents/verify-error")" >&2; exit 1
+fi
+if [ "$2 $3 $4" = '--entitlements - --xml' ]; then
+  echo "Executable=$target" >&2; cat "$target/Contents/entitlements"; exit 0
 fi
 if [[ "$target" == *.dmg ]]; then echo "$FAKE_DMG_SIGNATURE" >&2; exit 0; fi
 cat "$target/Contents/signature" >&2`,
@@ -104,11 +123,13 @@ echo "source=\${SOURCE:-Notarized Developer ID}" >&2
   tool(bin, 'uname', 'echo "$FAKE_HOST_ARCH"');
   tool(bin, 'arch', '[ "$FAKE_ROSETTA" = yes ]');
   tool(bin, 'ditto', 'cp -R "$1" "$2"');
-  // Compiles the Mac helper of the walk, and stands for the walk itself.
+  // Compiles the helpers, one that sees windows and one for the walk, and
+  // stands for the walk itself.
   tool(
     bin,
     'swiftc',
-    'printf "swiftc %s\\n" "$*" >> "$FAKE_LOG"; [ -f "$5" ] && : > "$4"',
+    `printf "swiftc %s\\n" "$*" >> "$FAKE_LOG"; [ -f "$5" ] || exit 1
+printf '#!/bin/bash\\n[ "$(cat "$FAKE_PIDFILE.window" 2>/dev/null)" = "$1" ]\\n' > "$4" && chmod +x "$4"`,
   );
   tool(
     bin,
@@ -125,8 +146,9 @@ echo "source=\${SOURCE:-Notarized Developer ID}" >&2
     mkdirSync(join(path, 'Contents/MacOS'), { recursive: true });
     writeFileSync(
       join(path, 'Contents/Info.plist'),
-      'CFBundleIdentifier=dev.orchevia.app\nCFBundleExecutable=orchevia\n',
+      'CFBundleIdentifier=dev.orchevia.app\nCFBundleExecutable=orchevia\nNSAppleEventsUsageDescription=Why\n',
     );
+    writeFileSync(join(path, 'Contents/entitlements'), entitlements);
     writeFileSync(join(path, 'Contents/signature'), signature);
     tool(join(path, 'Contents/MacOS'), 'orchevia', launch);
   };
@@ -151,6 +173,7 @@ echo "source=\${SOURCE:-Notarized Developer ID}" >&2
         FAKE_ROSETTA: 'no',
         VERIFY_SETTLE_SECONDS: '1',
         VERIFY_STARTUP_SECONDS: '2',
+        VERIFY_LIST_SECONDS: '1',
         ...env,
       },
     });
@@ -160,7 +183,8 @@ echo "source=\${SOURCE:-Notarized Developer ID}" >&2
     rmSync(volume, { recursive: true, force: true });
     makeApp(built, signature, launch);
     cpSync(built, join(volume, 'Orchevia.app'), { recursive: true });
-    rmSync(join(dir, 'app.pid'), { force: true });
+    for (const more of ['', '.window', '.list'])
+      rmSync(join(dir, `app.pid${more}`), { force: true });
     rmSync(join(dir, 'commands'), { force: true });
   };
   const commands = () => readFileSync(join(dir, 'commands'), 'utf8');
@@ -289,22 +313,125 @@ test('accepts a bundle signed as a whole only when the DMG holds the same app', 
   }
 });
 
+test('refuses an app that cannot ask to control other apps, or is open to debuggers', () => {
+  const { dir, built, volume, run, ship } = fixture();
+  const debug = entitlements.replace(
+    '<dict>',
+    '<dict><key>com.apple.security.get-task-allow</key><true/>',
+  );
+  try {
+    for (const copy of [built, join(volume, 'Orchevia.app')]) {
+      for (const [file, text, reason] of [
+        ['entitlements', '', /not signed for asking to control other apps/],
+        ['entitlements', debug, /signed for debugging/],
+        [
+          'Info.plist',
+          'CFBundleIdentifier=dev.orchevia.app\nCFBundleExecutable=orchevia\n',
+          /not signed for asking to control other apps/,
+        ],
+      ]) {
+        ship(sealed());
+        writeFileSync(join(copy, 'Contents', file), text);
+        const result = run();
+        assert.notEqual(result.status, 0, `${copy}: ${file}`);
+        assert.match(result.stderr, reason);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an update archive must hold the app that ships, with its ticket', () => {
+  const { dir, bundle, built, run, ship, commands, leftovers } = fixture();
+  const identity = 'Developer ID Application: Test (ABCD123456)';
+  const signed = (hash) =>
+    sealed(hash)
+      .replace('Signature=adhoc', `Authority=${identity}\nTimestamp=2026-01-01`)
+      .replace('adhoc,runtime', 'runtime');
+  const pack = () => {
+    const result = spawnSync('tar', [
+      '-czf',
+      join(bundle, 'macos/Orchevia.app.tar.gz'),
+      '-C',
+      join(bundle, 'macos'),
+      'Orchevia.app',
+    ]);
+    assert.equal(result.status, 0);
+  };
+  try {
+    ship(signed());
+    pack();
+    let result = run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Update archive matches/);
+    const env = {
+      MACOS_NOTARIZE: 'true',
+      APPLE_SIGNING_IDENTITY: identity,
+      FAKE_DMG_SIGNATURE: signed(),
+    };
+    result = run([], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(commands(), /^xcrun stapler validate .*\/update\/Orchevia\.app$/m);
+    assert.match(result.stdout, /app, the DMG and the update\./);
+    for (const failure of [
+      { MISSING_TICKET: '/update/Orchevia.app' },
+      { REJECT: '/update/Orchevia.app' },
+    ])
+      assert.notEqual(run([], { ...env, ...failure }).status, 0, JSON.stringify(failure));
+    // The archive was made from the app before its last signature.
+    writeFileSync(join(built, 'Contents/signature'), signed('ffff0000'));
+    pack();
+    ship(signed());
+    result = run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /tar\.gz holds another signature \(ffff0000\)/);
+    assert.deepEqual(leftovers(), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('launches the DMG copy and requires it to keep running with its database', () => {
   const { dir, home, run, ship, appRunning, leftovers } = fixture();
   try {
     ship(sealed(), app.stays);
     let result = run(['--launch']);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Launched from the DMG and opened its database/);
+    assert.match(
+      result.stdout,
+      /Launched from the DMG: it opened its window and its database and knows its workflows/,
+    );
+    assert.match(readFileSync(join(dir, 'app.pid.list'), 'utf8'), /\/tmp[./].*\/home\n$/);
     assert.equal(appRunning(), false, 'the launched app is stopped afterwards');
     // It ran with an empty home folder: the caller's data is never touched.
     assert.equal(existsSync(join(home, 'Library')), false);
-    for (const launch of [app.crashes, app.crashesAfterDatabase, app.hangs]) {
+    for (const launch of [
+      app.crashes,
+      app.crashesAfterDatabase,
+      app.hangs,
+      app.hangsAfterDatabase,
+    ]) {
       ship(sealed(), launch);
       result = run(['--launch']);
       assert.notEqual(result.status, 0, launch);
-      assert.match(result.stderr, /did not keep running with its database open/);
+      assert.match(
+        result.stderr,
+        /did not keep running with its window and its database/,
+      );
+      if (launch !== app.crashes) assert.equal(appRunning(), false);
     }
+    for (const launch of [app.knowsNoWorkflow, app.neverLists]) {
+      ship(sealed(), launch);
+      result = run(['--launch']);
+      assert.notEqual(result.status, 0, launch);
+      assert.match(result.stderr, /does not know its workflows/);
+      assert.equal(appRunning(), false);
+    }
+    ship(sealed(), app.cannotOpenData);
+    result = run(['--launch']);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /could not open its database/);
     assert.equal(appRunning(), false, 'a failed launch check stops the app too');
     assert.deepEqual(leftovers(), [], 'and still detaches and cleans up');
     // A database left by an earlier run cannot pass for an app that hangs.
@@ -329,7 +456,7 @@ test('clicks through the app only with --use, after it launched, in a new home f
     ship(sealed(), app.stays);
     const result = run(['--use', '/tmp/pictures']);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Launched from the DMG and opened its database/);
+    assert.match(result.stdout, /Launched from the DMG: it opened its window/);
     assert.match(commands(), /^swiftc -swift-version 5 -o .*app-walk\/mac\.swift$/m);
     assert.match(
       commands(),

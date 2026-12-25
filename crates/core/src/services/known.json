@@ -1,0 +1,247 @@
+[
+  {
+    "name": "Asana",
+    "about": "Tasks and projects of a team.",
+    "source": "https://raw.githubusercontent.com/Asana/openapi/master/defs/asana_oas.yaml",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In Asana, open Settings, Apps, then Developer apps, and create a personal access token."
+  },
+  {
+    "name": "Brevo",
+    "about": "Email campaigns, contacts and messages to customers.",
+    "source": "https://api.brevo.com/v3/swagger_definition_v3.yml",
+    "base": "https://api.brevo.com/v3",
+    "signIn": {
+      "type": "header",
+      "name": "api-key"
+    },
+    "keyHelp": "In Brevo, open your account menu, then SMTP & API, and create an API key."
+  },
+  {
+    "name": "Cal.com",
+    "about": "Bookings and free times in your calendar.",
+    "source": "https://raw.githubusercontent.com/calcom/cal.com/main/docs/api-reference/v2/openapi.json",
+    "base": "https://api.cal.com",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In Cal.com, open Settings, then API keys."
+  },
+  {
+    "name": "ClickUp",
+    "about": "Tasks, lists and documents of a team.",
+    "source": "https://developer.clickup.com/openapi/clickup-api-v2-reference.json",
+    "keyHelp": "In ClickUp, open Settings, then Apps, and create an API token."
+  },
+  {
+    "name": "Confluence",
+    "about": "Pages and spaces of a team.",
+    "source": "https://dac-static.atlassian.com/cloud/confluence/openapi-v2.v3.json",
+    "base": "https://{site}.atlassian.net/wiki/api/v2",
+    "signIn": {
+      "type": "basic"
+    },
+    "keyHelp": "Use your Atlassian email as the user name. Create an API token in your Atlassian account under Security."
+  },
+  {
+    "name": "DigitalOcean",
+    "about": "Servers, databases and domains.",
+    "source": "https://api-engineering.nyc3.digitaloceanspaces.com/spec-ci/DigitalOcean-public.v2.yaml",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In DigitalOcean, open API and create a personal access token."
+  },
+  {
+    "name": "Discord",
+    "about": "Messages, channels and members of a server.",
+    "source": "https://raw.githubusercontent.com/discord/discord-api-spec/main/specs/openapi.json",
+    "signIn": {
+      "type": "header",
+      "name": "Authorization",
+      "prefix": "Bot"
+    },
+    "keyHelp": "Create a bot in the Discord developer portal and copy its token."
+  },
+  {
+    "name": "ElevenLabs",
+    "about": "Voices and speech from text.",
+    "source": "https://api.elevenlabs.io/openapi.json",
+    "base": "https://api.elevenlabs.io",
+    "signIn": {
+      "type": "header",
+      "name": "xi-api-key"
+    },
+    "keyHelp": "In ElevenLabs, open Developers, then API keys."
+  },
+  {
+    "name": "Figma",
+    "about": "Files, comments and versions of designs.",
+    "source": "https://raw.githubusercontent.com/figma/rest-api-spec/main/openapi/openapi.yaml",
+    "signIn": {
+      "type": "header",
+      "name": "X-Figma-Token"
+    },
+    "keyHelp": "In Figma, open Settings, then Security, and create a personal access token."
+  },
+  {
+    "name": "GitHub",
+    "about": "Code, issues, releases and discussions.",
+    "source": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In GitHub, open Settings, Developer settings, then Personal access tokens."
+  },
+  {
+    "name": "Immich",
+    "about": "Your own photo library.",
+    "source": "https://raw.githubusercontent.com/immich-app/immich/main/open-api/immich-openapi-specs.json",
+    "base": "{address}/api",
+    "signIn": {
+      "type": "header",
+      "name": "x-api-key"
+    },
+    "keyHelp": "In Immich, open Account settings, then API keys."
+  },
+  {
+    "name": "Intercom",
+    "about": "Conversations with customers, contacts and articles.",
+    "source": "https://raw.githubusercontent.com/intercom/Intercom-OpenAPI/main/descriptions/2.11/api.intercom.io.yaml",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In the Intercom developer hub, open your app, then Authentication."
+  },
+  {
+    "name": "Jira",
+    "about": "Work items, projects and boards of a team.",
+    "source": "https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json",
+    "base": "https://{site}.atlassian.net",
+    "signIn": {
+      "type": "basic"
+    },
+    "keyHelp": "Use your Atlassian email as the user name. Create an API token in your Atlassian account under Security."
+  },
+  {
+    "name": "Linode",
+    "about": "Servers and storage in the Akamai cloud.",
+    "source": "https://raw.githubusercontent.com/linode/linode-api-docs/development/openapi.json",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In the Cloud Manager, open your profile, then API tokens."
+  },
+  {
+    "name": "Mastodon",
+    "about": "Posts, notifications and people you follow.",
+    "source": "https://raw.githubusercontent.com/abraham/mastodon-openapi/main/dist/schema.json",
+    "base": "https://{your_server}",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "On your Mastodon server, open Preferences, then Development, create an application and copy its access token."
+  },
+  {
+    "name": "OpenAI",
+    "about": "Texts, images and speech from AI models.",
+    "source": "https://raw.githubusercontent.com/openai/openai-openapi/manual_spec/openapi.yaml",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "On the OpenAI platform page, open API keys."
+  },
+  {
+    "name": "Pipedrive",
+    "about": "Deals, contacts and activities of a sales team.",
+    "source": "https://developers.pipedrive.com/docs/api/v1/openapi.yaml",
+    "signIn": {
+      "type": "header",
+      "name": "x-api-token"
+    },
+    "keyHelp": "In Pipedrive, open Personal preferences, then API."
+  },
+  {
+    "name": "Resend",
+    "about": "Email to customers from your own address.",
+    "source": "https://raw.githubusercontent.com/resend/resend-openapi/main/resend.yaml",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In Resend, open API keys."
+  },
+  {
+    "name": "SendGrid",
+    "about": "Email to customers from your own address.",
+    "source": "https://raw.githubusercontent.com/twilio/sendgrid-oai/main/spec/json/tsg_mail_v3.json",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In SendGrid, open Settings, then API keys."
+  },
+  {
+    "name": "Slack",
+    "about": "Messages, channels and people of a workspace.",
+    "source": "https://raw.githubusercontent.com/slackapi/slack-api-specs/master/web-api/slack_web_openapi_v2.json",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "Create an app at api.slack.com/apps, add it to your workspace and copy the token under OAuth & Permissions."
+  },
+  {
+    "name": "Square",
+    "about": "Payments, orders, stock and bookings of a shop.",
+    "source": "https://raw.githubusercontent.com/square/connect-api-specification/master/api.json",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In the Square developer dashboard, open your application and copy the production access token."
+  },
+  {
+    "name": "Stripe",
+    "about": "Payments, invoices and customers.",
+    "source": "https://raw.githubusercontent.com/stripe/openapi/master/openapi/spec3.json",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In Stripe, open Developers, then API keys. A restricted key can do only what you allow."
+  },
+  {
+    "name": "Todoist",
+    "about": "Your tasks and projects.",
+    "source": "https://developer.todoist.com/openapi.json",
+    "signIn": {
+      "type": "bearer"
+    },
+    "keyHelp": "In Todoist, open Settings, Integrations, then Developer, and copy the API token."
+  },
+  {
+    "name": "Twilio",
+    "about": "Text messages and phone calls.",
+    "source": "https://raw.githubusercontent.com/twilio/twilio-oai/main/spec/json/twilio_api_v2010.json",
+    "signIn": {
+      "type": "basic"
+    },
+    "keyHelp": "The Twilio console shows both: the Account SID is the user name, the Auth Token is the key."
+  },
+  {
+    "name": "US National Weather Service",
+    "about": "Forecasts and warnings in the United States. Free, without a key.",
+    "source": "https://api.weather.gov/openapi.json",
+    "signIn": {
+      "type": "none"
+    }
+  },
+  {
+    "name": "Zendesk",
+    "about": "Support tickets, customers and articles.",
+    "source": "https://developer.zendesk.com/zendesk/oas.yaml",
+    "base": "https://{your_company}.zendesk.com",
+    "signIn": {
+      "type": "basic"
+    },
+    "keyHelp": "In the Zendesk Admin Center, open Apps and integrations, then APIs. The user name is your email followed by /token."
+  }
+]

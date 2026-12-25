@@ -158,8 +158,13 @@ export function checkJsonSyntax(text: string): JsonSyntaxError | null {
     const c = text.charAt(at);
     return c === '\n' ? 'a line break' : `'${c}'`;
   };
-  const parseString = (what: string): void => {
-    if (text.charAt(i) !== '"') fail(`Expected ${what} in double quotes`);
+  const parseString = (what: 'name' | 'value'): void => {
+    if (text.charAt(i) !== '"')
+      fail(
+        what === 'name'
+          ? 'Expected a property name in double quotes'
+          : 'Expected a value in double quotes',
+      );
     const start = i;
     i += 1;
     while (i < text.length) {
@@ -199,7 +204,7 @@ export function checkJsonSyntax(text: string): JsonSyntaxError | null {
       return;
     }
     if (c === '"') {
-      parseString('a value');
+      parseString('value');
       return;
     }
     if (c === '-' || (c >= '0' && c <= '9')) {
@@ -238,7 +243,7 @@ export function checkJsonSyntax(text: string): JsonSyntaxError | null {
       skipSpace();
       if (text.charAt(i) === '}') fail('Remove the comma before this }', lastComma);
       if (i >= text.length) fail('This { is never closed', open);
-      parseString('a property name');
+      parseString('name');
       skipSpace();
       if (text.charAt(i) !== ':')
         fail(`Expected ':' after the property name, found ${describe(i)}`);

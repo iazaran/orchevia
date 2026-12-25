@@ -381,18 +381,25 @@ const RESULT_STATUSES = [
 /** The question rounds of a step's current visit, in order. */
 export function visitHistory(rows: StoredNodeResult[], nodeId: string): AskedRound[] {
   let history: AskedRound[] = [];
+  // A question about a second opinion is one of Orchevia, not of the step.
+  let theirs = false;
   for (const row of rows) {
     if (row.nodeId !== nodeId) continue;
     if (row.status === ASKING) {
-      const round = roundOf(row);
+      theirs = asksAboutOpinions(row);
+      const round = theirs ? null : roundOf(row);
       if (round) history.push({ resultId: row.id, round, answers: null });
     } else if (row.status === ANSWERED) {
-      const last = history[history.length - 1];
+      const last = theirs ? undefined : history[history.length - 1];
       if (last) last.answers = answersOf(row) ?? [];
     } else if (RESULT_STATUSES.includes(row.status)) history = [];
   }
   return history;
 }
+
+/** Whether a row asks the person about opinions that do not agree. */
+export const asksAboutOpinions = (row: StoredNodeResult): boolean =>
+  row.status === ASKING && metadataOf(row)?.secondOpinion !== undefined;
 
 /** What a step is told about asking, or about not asking any more. */
 export function protocolSection(asked: number, allowed: number): string {
@@ -442,6 +449,18 @@ export interface PendingQuestions {
   round: QuestionRound;
   /** Rounds this visit asked before, with their answers. */
   earlier: AskedRound[];
+  /** The step can send or change something, and may have done so before it asked. */
+  mayHaveActed: boolean;
+}
+
+/** Whether a step that asks was at something that others see (`program_ended`). */
+function mayHaveActed(row: StoredNodeResult | undefined): boolean {
+  const about = row === undefined ? null : metadataOf(row);
+  return (
+    typeof about?.sent === 'number' &&
+    about.notDispatched !== true &&
+    about.untouched !== true
+  );
 }
 
 /** Every step of a run that waits for answers, in the order they asked. */
@@ -449,6 +468,21 @@ export function pendingQuestions(rows: StoredNodeResult[]): PendingQuestions[] {
   const open = openQuestions(rows);
   const out: PendingQuestions[] = [];
   for (const nodeId of open) {
+    const asked = rows
+      .filter((row) => row.nodeId === nodeId && row.status === ASKING)
+      .at(-1);
+    if (asked !== undefined && asksAboutOpinions(asked)) {
+      const round = roundOf(asked);
+      if (round)
+        out.push({
+          nodeId,
+          resultId: asked.id,
+          round,
+          earlier: [],
+          mayHaveActed: mayHaveActed(asked),
+        });
+      continue;
+    }
     const history = visitHistory(rows, nodeId);
     const last = history[history.length - 1];
     if (!last || last.answers !== null) continue;
@@ -457,6 +491,7 @@ export function pendingQuestions(rows: StoredNodeResult[]): PendingQuestions[] {
       resultId: last.resultId,
       round: last.round,
       earlier: history.slice(0, -1),
+      mayHaveActed: mayHaveActed(asked),
     });
   }
   return out.sort((a, b) => a.resultId - b.resultId);

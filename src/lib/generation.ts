@@ -3,18 +3,29 @@
  * generation/templates/memory).
  */
 
+import { appActionTitle } from './business-apps';
+import { fileText } from './file-step';
+import { gitText, githubText } from './git-words';
+import { dataChangeText, messageTarget, waitText } from './plain-steps';
+import { replyDraftText } from './outlook';
+import { websiteText } from './web-export';
 import {
   BUILTIN_ADAPTERS,
   applySupportedSessions,
   type AdapterKind,
+  type CliAdapter,
+  isCliAdapter,
   type AgentProfile,
+  roleLabel,
 } from './agents';
 import type { Backend } from './backend';
 import { READER_ROLE } from './first-result';
 import { TICKET_TOOLS, mayBeSameService, type McpServerConfig } from './integrations';
 import { nestedBelow, nestedSaveProblem } from './nested';
+import type { TemplateStart } from './template-start';
 import { trimLikeRust } from './trim';
 import {
+  issueLine,
   commandArgv,
   comparisonJson,
   isValidInputName,
@@ -138,9 +149,7 @@ export function draftSources(
     parts.length === 0
       ? 'The draft can use the programs on this computer.'
       : `The draft can use your ${parts.join(' and ')}, and the programs on this computer.`;
-  return apps > 0
-    ? uses
-    : `${uses} Apps you connect in Settings → Apps (MCP) are used too.`;
+  return apps > 0 ? uses : `${uses} Apps you connect in Settings → Apps are used too.`;
 }
 
 /** The saved workflows with this name. Same comparison as in `draft_context.rs`. */
@@ -198,7 +207,7 @@ export function suggestedPicks(
 }
 
 function roleMappingMessage(role: string): string {
-  return `Role '${role}' has no Agent Profile mapping.`;
+  return `No AI does the work '${role}' yet.`;
 }
 
 /** Derive the approval view from the original on each change. Resetting a pick
@@ -237,18 +246,19 @@ export function reviewAssignments(
     const pick = picks.get(node.id);
     if (node.type === 'agent') {
       const role = node.config.agentRole;
-      // A custom CLI's executable, flags and access belong to its saved
-      // profile. Reuse it for a missing role, never clone its permissions.
+      // The program, service and access of a custom CLI or an AI service
+      // belong to its saved profile. Reuse it for a missing role, never clone its permissions.
       const fallback =
         role !== undefined &&
         original.unmappedRoles.includes(role) &&
-        drafter?.adapter === 'custom'
+        drafter !== undefined &&
+        !isCliAdapter(drafter.adapter)
           ? drafter.id
           : undefined;
       const id = pick ?? fallback ?? node.config.agentProfileId;
       if (id === undefined) continue;
       if (!profiles.some((p) => p.id === id)) {
-        blocking.push(`${node.label ?? node.id} needs a profile. Choose another helper.`);
+        blocking.push(`${node.label ?? node.id} needs an AI. Choose another one.`);
         continue;
       }
       node.config.agentProfileId = id;
@@ -276,7 +286,7 @@ export function reviewAssignments(
   }
   for (const name of applySupportedSessions({ ...workflow, nodes: assigned }, profiles))
     repairs.push(
-      `${name} starts a fresh session because this profile cannot resume a managed session.`,
+      `${name} starts without the earlier conversation, because this AI cannot go on with one.`,
     );
   const pending = original.unmappedRoles.filter((role) =>
     workflow.nodes.some(
@@ -291,7 +301,9 @@ export function reviewAssignments(
     ].includes(i.code),
   );
   const setupNeeded = original.setupNeeded.filter((message) => {
-    const matching = choiceIssues.filter((i) => i.message === message);
+    const matching = choiceIssues.filter(
+      (i) => issueLine(original.workflow, i) === message,
+    );
     return (
       !matching.length || matching.some((i) => !i.nodeId || !connected.has(i.nodeId))
     );
@@ -368,7 +380,11 @@ export function generationRequest(
   repair?: string | null,
 ): string {
   let request = goal.trim();
-  if (!request && mode !== null) {
+  if (mode === 'repair')
+    request = `Repair this workflow so that the failed run works next time.${
+      request === '' ? '' : `\n\nWhat the person knows about it: ${request}`
+    }`;
+  else if (!request && mode !== null) {
     request =
       mode === 'arrange'
         ? 'Arrange this workflow for readability.'
@@ -398,6 +414,10 @@ export interface WorkflowTemplate {
   description: string;
   category: string;
   workflow: Workflow;
+  /** How its workflow can start by itself. The person decides. */
+  start?: TemplateStart;
+  /** The names of the made-up examples that come with a built-in one. */
+  samples?: string[];
 }
 
 export interface InstantiationPreview {
@@ -463,48 +483,18 @@ export function describeGeneratedStep(
   node: WorkflowNode,
   profiles: Pick<AgentProfile, 'id' | 'name' | 'adapter' | 'model'>[] = [],
 ): string {
-  if (node.type === 'git') {
-    const op = node.config.gitOp;
-    if (op === undefined) return 'Operation missing';
-    if (op.op === 'branchCreate' || op.op === 'checkout') return op.op + ': ' + op.name;
-    if (op.op === 'commit') return 'commit: ' + op.message;
-    if (op.op === 'stage') return 'stage: ' + (op.paths?.join(', ') || 'paths missing');
-    if (op.op === 'worktreeAdd' || op.op === 'worktreeRemove')
-      return op.op + ': ' + op.path;
-    return op.op;
-  }
-  if (node.type === 'github') {
-    const op = node.config.githubOp;
-    if (op === undefined) return 'Operation missing';
-    if (op.op === 'createPr') {
-      return `createPr${op.draft === true ? ' draft' : ''}: ${op.title} (${op.head} → ${op.base})`;
-    }
-    if (
-      op.op === 'postComment' ||
-      op.op === 'prDetails' ||
-      op.op === 'prFiles' ||
-      op.op === 'prChecks' ||
-      op.op === 'issueDetails' ||
-      op.op === 'commentIssue'
-    ) {
-      return op.op + ': #' + String(op.number);
-    }
-    if (op.op === 'waitChecks')
-      return (op.number ?? 0) > 0
-        ? `waitChecks: #${String(op.number)}`
-        : 'waitChecks: current commit';
-    if (op.op === 'runWorkflow')
-      return `runWorkflow: ${op.workflow}${op.ref ? ` @ ${op.ref}` : ''}`;
-    return op.op;
-  }
+  if (node.type === 'git') return gitText(node.config.gitOp);
+  if (node.type === 'github') return githubText(node.config.githubOp);
   if (node.type === 'agent') {
     if (node.config.agentProfileId) {
       const profile = profiles.find((p) => p.id === node.config.agentProfileId);
       return profile
-        ? `Agent: ${profile.name} (${profile.adapter}, ${profile.model ?? 'CLI default'})`
-        : 'Agent Profile unavailable — check Agents.';
+        ? `The AI “${profile.name}” (${profile.model ?? 'its usual model'})`
+        : 'The AI of this step is not there. Choose another one.';
     }
-    return 'Agent role: ' + (node.config.agentRole ?? 'missing');
+    return node.config.agentRole === undefined
+      ? 'No AI chosen yet'
+      : `The AI for ${roleLabel(node.config.agentRole)}`;
   }
   if (node.type === 'ticket') return 'Ticket: ' + (node.config.ticketKey ?? 'missing');
   if (node.type === 'mcp') {
@@ -546,15 +536,51 @@ export function describeGeneratedStep(
       ].join(' ')
     );
   }
+  if (node.type === 'http' && node.config.appAction !== undefined) {
+    const { appAction } = node.config;
+    const account = appAction.account.trim();
+    return `${appActionTitle(appAction)}${account === '' ? '' : ` · with the connection ${account}`}`;
+  }
+  if (node.type === 'http' && node.config.website !== undefined)
+    return websiteText(node.config.website);
+  if (node.type === 'http') {
+    const { http } = node.config;
+    return (
+      `${(http?.method ?? 'get').toUpperCase()} ${http?.url ?? 'missing address'}` +
+      (http?.auth ? ` · signs in with the key ${http.auth.key}` : '')
+    );
+  }
+  if (node.type === 'data') return dataChangeText(node.config.data);
+  if (node.type === 'file') {
+    const { file } = node.config;
+    return file === undefined
+      ? fileText(file)
+      : `${fileText(file)} (${file.path.trim()})`;
+  }
+  if (node.type === 'wait') return `Waits ${waitText(node.config.waitSecs ?? 0)}`;
+  if (node.type === 'message' && node.config.draft !== undefined)
+    return `${replyDraftText(node.config.draft)}: ${node.config.message ?? 'missing text'}`;
+  if (node.type === 'message') {
+    const to = messageTarget(node.config);
+    const place =
+      to === 'inbox'
+        ? 'your Inbox'
+        : to === ''
+          ? 'your Inbox and services'
+          : 'one of your services';
+    return `To ${place}: ${node.config.message ?? 'missing text'}`;
+  }
   if (node.type === 'approval') return 'Human approval';
   if (node.type === 'condition') return 'True / false decision';
   return '';
 }
 
-export type AssistanceMode = 'arrange' | 'optimize';
+export type AssistanceMode = 'arrange' | 'optimize' | 'repair';
 export interface WorkflowAssistance {
   workflowId: string;
   mode: AssistanceMode;
+  /** The failed run that a repair is for. */
+  runId?: string;
 }
 
 export function resolveAssistanceProfile(
@@ -706,30 +732,34 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
       node.type,
       `Change “${label}” from ${oldKind} to ${kind}`,
     );
-    let settings = 'settings';
+    let part: 'prompt' | 'command' | null = null;
     let namedFields: string[] = [];
     if (node.type === 'agent' && old.config.prompt !== node.config.prompt) {
-      settings = 'the prompt';
+      part = 'prompt';
       namedFields = ['prompt'];
     }
     if (
       node.type === 'command' &&
       JSON.stringify(commandArgv(old.config)) !== JSON.stringify(commandArgv(node.config))
     ) {
-      settings = 'the command';
+      part = 'command';
       namedFields = ['executable', 'scriptFile', 'args'];
     }
-    if (
-      namedFields.length > 0 &&
-      otherSettings(old.config, namedFields) !== otherSettings(node.config, namedFields)
-    ) {
-      settings += ' and other settings';
-    }
+    const more =
+      otherSettings(old.config, namedFields) !== otherSettings(node.config, namedFields);
     add(
       `${node.id}.config`,
       old.config,
       node.config,
-      `Change ${settings} for “${label}”`,
+      part === 'prompt'
+        ? more
+          ? `Change the prompt and other settings for “${label}”`
+          : `Change the prompt for “${label}”`
+        : part === 'command'
+          ? more
+            ? `Change the command and other settings for “${label}”`
+            : `Change the command for “${label}”`
+          : `Change settings for “${label}”`,
     );
     if (add(`${node.id}.position`, old.position, node.position)) moved += 1;
   }
@@ -748,7 +778,7 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
   if (moved > 0) {
     result.summary.push({
       field: 'layout',
-      text: `Move ${String(moved)} ${moved === 1 ? 'step' : 'steps'} on the canvas`,
+      text: `Move ${String(moved)} ${moved === 1 ? 'step' : 'steps'} on the map`,
     });
   }
   return result;
@@ -761,8 +791,7 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
  * could draft with Codex while the picker said Claude).
  */
 export type DrafterChoice =
-  | { kind: 'profile'; id: string }
-  | { kind: 'new'; adapter: Exclude<AdapterKind, 'custom'> };
+  { kind: 'profile'; id: string } | { kind: 'new'; adapter: CliAdapter };
 
 type DrafterProfile = Pick<AgentProfile, 'id' | 'adapter' | 'role'>;
 
@@ -857,9 +886,7 @@ export function defaultDrafter<T extends DrafterProfile>(
   }
   const found = profiles.find((p) => available(p) === true);
   if (found) return { kind: 'profile', id: found.id };
-  const first = installed.find(
-    (a): a is Exclude<AdapterKind, 'custom'> => a !== 'custom',
-  );
+  const first = installed.find(isCliAdapter);
   if (first !== undefined) {
     const onIt = profiles.find((p) => p.adapter === first);
     return onIt !== undefined

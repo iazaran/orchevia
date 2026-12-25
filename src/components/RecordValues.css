@@ -1,0 +1,18 @@
+/* The values of an entry, each under the name of its field. */
+.record-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 13px;
+}
+.record-values dt {
+  color: var(--text-2);
+}
+.record-values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.record-values dd .field-hint {
+  display: block;
+}

@@ -10,7 +10,7 @@ const said = [
   ...SECTIONS.flat(),
   ...[...steps.matchAll(/(?:press|sees)\('([^']+)'/g)].map(([, text]) => text),
 ];
-const seen = said.join(' ') + ' 5 of 5 steps done';
+const seen = said.join(' ') + ' First Workflow succeeded Started';
 /** An app that shows every text and has every button at once. */
 const app = (changes = {}) => ({
   problems: [],
@@ -35,9 +35,12 @@ test('the walk uses words that the app still has', () => {
   const source = words('src') + readFileSync('crates/core/src/templates.rs', 'utf8');
   assert.ok(said.length > 25);
   for (const text of said)
-    for (const part of text.split(' Local approval demo'))
-      assert.ok(source.includes(part.replace(/^ · /, '')), part);
+    // One button has a name and a note, another names the steps beside it.
+    for (const part of text.split(/ (?=See how it works)|\. Between “|” and “|”$/))
+      assert.ok(source.includes(part), part);
+  // `ALL_DONE` counts on these.
   assert.ok(source.includes('} steps done`'));
+  assert.ok(source.includes('progress.done === progress.total) return null'));
 });
 
 test('a walk starts the app twice and quits it each time', async () => {
@@ -74,8 +77,14 @@ test('a walk fails on a crash, touching buttons and errors of the page', async (
 });
 
 test('only a run that did every step well counts', () => {
-  for (const good of ['100% 5 of 5 steps done', '12 of 12 steps done Steps'])
-    assert.match(good, ALL_DONE);
-  for (const bad of ['0 of 0', '4 of 5', '1 of 11', '5 of 5'])
-    assert.doesNotMatch(`100% ${bad} steps done · 1 failed`, ALL_DONE);
+  const run = (status, rest = 'Steps 4') =>
+    `First Workflow ${status} Started 12/24/2026 Took 3s ${rest}`;
+  assert.match(run('SUCCEEDED'), ALL_DONE);
+  assert.match('Runs\nFirst Workflow\nsucceeded\nStarted', ALL_DONE);
+  for (const status of ['FAILED', 'WAITING', 'RUNNING', 'CANCELLED'])
+    assert.doesNotMatch(run(status), ALL_DONE);
+  assert.doesNotMatch(run('SUCCEEDED', '3 of 4 steps done · 1 skipped'), ALL_DONE);
+  assert.doesNotMatch(run('SUCCEEDED', '0 of 1 step done'), ALL_DONE);
+  // A card of the list has the same name and status.
+  assert.doesNotMatch('First Workflow SUCCEEDED 12/24/2026 · took 3s', ALL_DONE);
 });

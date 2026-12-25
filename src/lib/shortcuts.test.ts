@@ -14,7 +14,7 @@ function press(key: string, mods: Partial<ShortcutKeyEvent> = {}): ShortcutKeyEv
 }
 
 describe('shortcutFor', () => {
-  it('opens the sidebar pages with Ctrl + 1–5 and Settings with Ctrl + ,', () => {
+  it('opens the sidebar pages with Ctrl + 1–6 and Settings with Ctrl + ,', () => {
     expect(shortcutFor(press('1', { ctrlKey: true }), false, false)).toEqual({
       kind: 'view',
       view: 'home',
@@ -27,7 +27,11 @@ describe('shortcutFor', () => {
       kind: 'view',
       view: 'settings',
     });
-    expect(shortcutFor(press('6', { ctrlKey: true }), false, false)).toBeNull();
+    expect(shortcutFor(press('6', { ctrlKey: true }), false, false)).toEqual({
+      kind: 'view',
+      view: 'assistants',
+    });
+    expect(shortcutFor(press('7', { ctrlKey: true }), false, false)).toBeNull();
     expect(shortcutFor(press('0', { ctrlKey: true }), false, false)).toBeNull();
   });
 

@@ -1,0 +1,217 @@
+/* Entries of a table that wait for a person, and what a run did with them. */
+.records-count {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+.records-about {
+  display: block;
+}
+.records-about > time {
+  margin-inline-start: 8px;
+}
+.run-records {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.run-records > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.run-records > li > span {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.records-head :is(h2, p) {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.records-head h2:focus {
+  outline: none;
+}
+.records-said {
+  min-height: 20px;
+  margin: 4px 0 8px;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.record-group {
+  display: grid;
+  gap: 10px;
+  margin-block: 22px;
+}
+.record-group > :is(h2, p) {
+  margin: 0;
+}
+.record-group > h2 {
+  font-size: 16px;
+}
+.record-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.record-list > li {
+  min-width: 0;
+}
+.record-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.record-card p {
+  margin: 0;
+}
+.record-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.record-card-head h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.record-source {
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.record-problems {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 18px;
+  overflow-wrap: anywhere;
+}
+/* Positioned, so that the hidden caption scrolls with the table. */
+.record-differences {
+  position: relative;
+  overflow-x: auto;
+}
+.record-differences table {
+  min-width: min(100%, 300px);
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.record-differences :is(th, td) {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.record-differences :is(thead th, tbody th) {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.record-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.record-row + .record-row {
+  margin-top: 8px;
+}
+.record-values .is-unclear dd {
+  color: var(--warning);
+}
+.record-more > summary {
+  color: var(--text-1);
+  font-size: 13px;
+  cursor: pointer;
+}
+.record-more[open] > summary {
+  margin-bottom: 8px;
+}
+.record-more[open] {
+  display: grid;
+  gap: 8px;
+}
+.record-buttons,
+.record-may {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.record-may {
+  margin-top: 4px;
+}
+.record-correction {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 10px 14px;
+  align-items: start;
+}
+.record-correction > .field {
+  min-width: 0;
+  margin: 0;
+}
+.record-correction > :is(.record-effect, .record-buttons, .notice) {
+  grid-column: 1 / -1;
+}
+.record-effect {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.records-settled {
+  margin-top: 24px;
+}
+.records-settled > summary {
+  cursor: pointer;
+}
+.records-settled ul {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.records-settled li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.records-settled li > span {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .records-view :is(.btn, .input, summary),
+  .run-records .btn {
+    min-height: 44px;
+  }
+  .records-view summary {
+    align-content: center;
+  }
+  .record-buttons > .btn {
+    flex: 1 1 100%;
+    white-space: normal;
+  }
+}

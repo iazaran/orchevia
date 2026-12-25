@@ -11,6 +11,9 @@ authenticated — never through Orchevia-owned credentials.
 3. Direct provider APIs: not used. If a future integration needs one, it gets
    an explicit design review first.
 
+The other way around, Claude Desktop, Codex, Cursor and other apps can start your workflows:
+[Use your workflows from other AIs](./use-from-other-ais.md).
+
 ## Git (`git` node)
 
 Operations: status, diff summary, branch create/checkout, stage explicit
@@ -28,8 +31,8 @@ Safety rules enforced by the adapter (not just the UI):
 
 ## A worktree for each run (v1.1.0)
 
-Select the canvas background and turn on **Give each run its own Git worktree** below
-the project folder. It is off unless you choose it, or create a workflow from the
+Press the start in **Steps**, or the background of the **Map**, and turn on **Give each run its
+own Git worktree** below the project folder. It is off unless you choose it, or create a workflow from the
 **Ticket to Draft PR** template.
 
 - Each run works in its own folder:
@@ -40,7 +43,9 @@ the project folder. It is off unless you choose it, or create a workflow from th
   in it, and neither are files that Git ignores, such as `node_modules` or `.env`. Add
   a step that installs what the run needs.
 - Every step that works in the project folder, or in a folder inside it, uses the
-  worktree. Folders elsewhere stay as they are.
+  worktree. Folders elsewhere stay as they are. A **Read or save a file** step does the
+  same, also when you wrote the whole path of a file in the project. A file that Git
+  does not have is not in the worktree, and the step says so.
 - Approvals, questions, limits and a restart of Orchevia change nothing: the run
   continues in the same folder. A recovery continues there too.
 - After a run succeeds or is cancelled, Orchevia removes the folder only when nothing
@@ -116,7 +121,7 @@ finds its run, waits for it, and with **Download artifacts to** saves its
 artifacts into a folder of the repository (`gh run download`). Use it for builds
 that need CI machines (mobile app builds, signed bundles), releases and store
 uploads that run in Actions. The step publishes by default, so feedback is handled
-first; put a Human Approval before it when it releases anything. A failed run
+first; put a Approval before it when it releases anything. A failed run
 fails the step with its failed jobs and log end as output. Stopping the Orchevia
 run stops waiting; the GitHub run keeps going.
 
@@ -132,8 +137,8 @@ Nothing pushes or comments unless the workflow explicitly contains that node.
 
 ## Tickets (`ticket` node, Jira or Shortcut over MCP)
 
-Register an MCP server in **Settings → Apps (MCP)** (command + args only — no secrets
-stored), then reference it with a key like `{{input.ticket}}`. The ticket is
+Register an MCP server in **Settings → Apps** (choose a saved key there when it
+needs one), then reference it with a key like `{{input.ticket}}`. The ticket is
 normalized (`key`, `title`, `description`, `acceptanceCriteria`, `status`,
 `url`, `labels`) into `ticket.*` prompt variables with a bounded context
 (default 8000 chars). Non-Jira field layouts degrade gracefully (unknown
@@ -150,8 +155,8 @@ story's tasks its acceptance criteria. The result records `jira-mcp` or
 Shortcut's own server is hosted (`https://mcp.shortcut.com/mcp`) and signs in with
 OAuth, so the **Shortcut** setup runs it through `mcp-remote`: the first connection
 opens Shortcut sign-in in the browser, and the token is kept by `mcp-remote` (in
-`~/.mcp-auth`), not by Orchevia. Run **Check server** once to sign in before a run
-needs the server. MCP Tool steps on the same server can comment on a story
+`~/.mcp-auth`), not by Orchevia. Run **Check this app** once to sign in before a run
+needs the server. App tool steps on the same server can comment on a story
 (`stories-create-comment`) or move it (`stories-update`).
 
 No Jira credentials live in Orchevia: authenticate inside your MCP server setup.
@@ -160,7 +165,7 @@ variables are `JIRA_URL`, `JIRA_USERNAME`, and `JIRA_API_TOKEN`, as documented
 by [mcp-atlassian](https://github.com/sooperset/mcp-atlassian/blob/main/docs/configuration.mdx).
 `JIRA_BASE_URL` and `JIRA_EMAIL` may be used by a custom shell script, but
 `mcp-atlassian` does not read them. A generated raw Command using those names
-is a separate integration path. If Settings → Apps (MCP) → **List tools** shows Jira
+is a separate integration path. If Settings → Apps → **List tools** shows Jira
 tools, use Ticket/MCP nodes and keep the working MCP configuration.
 
 ## Generic MCP (`mcp` node)
@@ -177,7 +182,7 @@ schema asks for when it reads as one: `5` for a number, `true` for true/false,
 `["a","b"]` or a single value for a list, `{"key": 1}` for an object. Properties the
 schema allows as text, and values that do not read as the asked type, stay text.
 
-**Settings → Apps (MCP) → Check server** checks one server when you click it: the
+**Settings → Apps → Check this app** checks one app when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and
 the tools your saved workflows use on it are there (MCP steps' tools and the
 `jira_get_issue` or `stories-get-by-id` lookup Ticket steps call, of which one is
@@ -190,7 +195,7 @@ data or credentials.
 ## Choose an app in a draft
 
 In setup, choose **Apps → + Connect an app**. You can also use
-**Settings → Apps (MCP) → + New MCP server**. Review the program and its
+**Settings → Apps → + Add an app**. Review the program and its
 access before connecting. Follow the preset’s sign-in instructions and
 check the tools the server offers.
 
@@ -216,18 +221,17 @@ server and lists tools. It does not fetch the page.
 Choose each app explicitly, even with a single connection. Saved assignments
 are listed separately. If an app changes before you save, review its updated
 settings and check it again. You can also leave the choice blank and complete
-setup on the canvas before running.
+setup in the workflow before running.
 
 ## Connection recipes
 
-Open **Settings → Apps (MCP) → + New MCP server** and pick a setup, or start from a blank
-server. A setup fills in the command and arguments, lists how to sign in, writes
+Open **Settings → Apps → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.
-Save the server, choose **Check server**, then select the server and one of its
-tools in an **MCP Tool** step. Jira and Shortcut also work in a **Ticket** step.
+Save the server, choose **Check this app**, then select the server and one of its
+tools in an **App tool** step. Jira and Shortcut also work in a **Ticket** step.
 
-![Saved MCP servers including Microsoft Learn and OpenAI Docs](./images/settings-apps.webp)
+![Business apps, mailboxes, and the apps that an AI step can use](./images/settings-apps.webp)
 
 The list leaves out setups you already saved (they are named under it, with
 **Add another one** for a second copy), and each saved server says which setup it
@@ -236,15 +240,33 @@ came from. A server saved from an earlier version of a setup, such as the v0.3.0
 offers **Review the update**: the form opens with the current name and arguments,
 and nothing changes until you save. Servers saved from the earlier Gmail and Google
 Docs setups run a different server (`gws-mcp-server`) with fewer services, so they
-are not offered Google Workspace as an update. **List tools** and **Check server** can be
+are not offered Google Workspace as an update. **List tools** and **Check this app** can be
 hidden again with the same button.
 
-These servers are Orchevia's own, for MCP Tool and Ticket steps. Agent steps also
+### More apps from the public registry
+
+Type a name in the same list and press **Search the public registry**. It searches the
+[official MCP registry](https://registry.modelcontextprotocol.io), where companies and
+developers publish thousands of apps. Orchevia has not checked them, so it shows what helps
+you decide:
+
+- **Who published it.** The registry checks that a publisher owns the website or the GitHub
+  account in this name. `stripe.com` is Stripe itself; another name with "Stripe" in the title
+  is somebody else.
+- **Where it runs.** An **online** app gets what your steps send to it. One that **runs on this
+  computer** is a program with your own permissions. It is saved in the one version you saw.
+  After you save it, a step, **Check this app** or a new workflow draft can start it.
+- **Which keys it needs.** Choose saved keys for them. Values never go into the arguments.
+
+Apps that need unusual rights on the computer, have no fixed version, want a secret in their
+arguments, or have an address in your own network are left out. Add such an app by hand with **Another app**.
+
+These servers are Orchevia's own, for App tool and Ticket steps. Agent steps also
 reach the connectors and MCP servers set up in Claude Code or Codex; see
 [Abilities from your own setup](agents.md#abilities-from-your-own-setup).
 
-Credentials never enter Orchevia: servers read them from the environment the app
-was started from. Remote services run through
+A server gets its keys from **Settings → Keys** (since 1.2.0), or from the environment the
+app was started from. Remote services run through
 [`mcp-remote`](https://github.com/punkpeye/mcp-remote), which signs in through your
 browser and keeps its tokens in `~/.mcp-auth`; a header such as
 `Authorization:Bearer ${STRIPE_AGENT_API_KEY}` holds only the variable name, and
@@ -280,6 +302,16 @@ credentials, private code and personal data out of the query.
 |                  | DeepL                  | `npx -y deepl-mcp-server`                                                                                                | `DEEPL_API_KEY`                                                                                         |
 |                  | n8n                    | `npx -y mcp-remote https://YOUR_N8N_HOST/mcp-server/http --header Authorization:Bearer ${N8N_MCP_TOKEN}`                 | `N8N_MCP_TOKEN`                                                                                         |
 |                  | Excel workbooks        | `uvx excel-mcp-server stdio --allow-dir /path/to/workbooks --read-only`                                                  | None                                                                                                    |
+|                  | Basecamp               | `npx -y mcp-remote https://mcp.basecamp.com/mcp`                                                                         | Browser                                                                                                 |
+|                  | Evernote               | `npx -y mcp-remote https://mcp.evernote.com/mcp`                                                                         | Browser                                                                                                 |
+|                  | Fathom                 | `npx -y mcp-remote https://api.fathom.ai/mcp`                                                                            | Browser                                                                                                 |
+|                  | Wave                   | `npx -y mcp-remote https://mcp.wave.co`                                                                                  | Browser                                                                                                 |
+|                  | Jotform                | `npx -y mcp-remote https://mcp.jotform.com/`                                                                             | Browser                                                                                                 |
+|                  | Typeform               | `npx -y mcp-remote https://api.typeform.com/mcp`                                                                         | Browser                                                                                                 |
+|                  | PandaDoc               | `npx -y mcp-remote https://mcp.pandadoc.com/v1/mcp`                                                                      | Browser                                                                                                 |
+|                  | Egnyte                 | `npx -y mcp-remote https://mcp-server.egnyte.com/mcp`                                                                    | Browser                                                                                                 |
+|                  | IFTTT                  | `npx -y mcp-remote https://ifttt.com/mcp`                                                                                | Browser                                                                                                 |
+|                  | Make                   | `npx -y mcp-remote https://mcp.make.com/v2`                                                                              | Browser                                                                                                 |
 | Business & sales | Attio                  | `npx -y mcp-remote https://mcp.attio.com/mcp`                                                                            | Browser                                                                                                 |
 |                  | HubSpot                | `npx -y mcp-remote https://mcp.hubspot.com 3334 --static-oauth-client-info …`                                            | `HUBSPOT_MCP_CLIENT_ID` and `HUBSPOT_MCP_CLIENT_SECRET` of your own MCP connector, then browser sign-in |
 |                  | Pipedrive              | `npx -y mcp-remote https://mcp.pipedrive.ai/mcp`                                                                         | Browser                                                                                                 |
@@ -287,16 +319,28 @@ credentials, private code and personal data out of the query.
 |                  | Google Analytics       | `pipx run analytics-mcp`                                                                                                 | `gcloud` login; `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_PROJECT`                                |
 |                  | Square                 | `npx -y mcp-remote https://mcp.squareup.com/mcp`                                                                         | Browser (live data)                                                                                     |
 |                  | Xero                   | `npx -y @xeroapi/xero-mcp-server@latest`                                                                                 | `XERO_CLIENT_ID`, `XERO_CLIENT_SECRET` (Custom Connection)                                              |
+|                  | beehiiv                | `npx -y mcp-remote https://mcp.beehiiv.com/mcp`                                                                          | Browser                                                                                                 |
+|                  | Buffer                 | `npx -y mcp-remote https://mcp.buffer.com/mcp`                                                                           | Browser                                                                                                 |
+|                  | Ahrefs                 | `npx -y mcp-remote https://api.ahrefs.com/mcp/mcp`                                                                       | Browser                                                                                                 |
+|                  | Close                  | `npx -y mcp-remote https://mcp.close.com/mcp`                                                                            | Browser                                                                                                 |
+|                  | Lusha                  | `npx -y mcp-remote https://mcp.lusha.com/mcp`                                                                            | Browser                                                                                                 |
+|                  | Instantly              | `npx -y mcp-remote https://mcp.instantly.ai`                                                                             | Browser                                                                                                 |
+|                  | PayPal                 | `npx -y mcp-remote https://mcp.paypal.com/mcp`                                                                           | Browser                                                                                                 |
 | Travel & sports  | Kiwi.com flights       | `npx -y mcp-remote https://mcp.kiwi.com`                                                                                 | None                                                                                                    |
 |                  | Airbnb search          | `npx -y @openbnb/mcp-server-airbnb`                                                                                      | None                                                                                                    |
 |                  | Open-Meteo weather     | `npx -y -p open-meteo-mcp-server open-meteo-mcp-server`                                                                  | None                                                                                                    |
 |                  | Strava                 | `npx -y mcp-remote https://mcp.strava.com/mcp`                                                                           | Browser (paid Strava plan)                                                                              |
+|                  | trivago hotels         | `npx -y mcp-remote https://mcp.trivago.com/mcp`                                                                          | None                                                                                                    |
 | Media & design   | Hugging Face           | `npx -y mcp-remote https://huggingface.co/mcp?login`                                                                     | Browser                                                                                                 |
 |                  | Canva                  | `npx -y mcp-remote https://mcp.canva.com/mcp`                                                                            | Browser                                                                                                 |
 |                  | Replicate              | `npx -y mcp-remote https://mcp.replicate.com/sse`                                                                        | Browser (paste your Replicate token there)                                                              |
 |                  | Miro                   | `npx -y mcp-remote https://mcp.miro.com/`                                                                                | Browser                                                                                                 |
 |                  | Mermaid Chart          | `npx -y mcp-remote https://mcp.mermaid.ai/mcp`                                                                           | Browser                                                                                                 |
 |                  | YouTube transcripts    | `uvx --from git+https://github.com/jkawamoto/mcp-youtube-transcript@v0.8.5 mcp-youtube-transcript`                       | None (needs `git`)                                                                                      |
+|                  | Wix                    | `npx -y mcp-remote https://mcp.wix.com/mcp`                                                                              | Browser                                                                                                 |
+|                  | HeyGen video           | `npx -y mcp-remote https://mcp.heygen.com/mcp/hyperframes/`                                                              | Browser                                                                                                 |
+|                  | Whimsical              | `npx -y mcp-remote https://mcp.whimsical.com/mcp`                                                                        | Browser                                                                                                 |
+|                  | Lucid                  | `npx -y mcp-remote https://mcp.lucid.app/mcp`                                                                            | Browser                                                                                                 |
 | Code & tickets   | Jira & Confluence      | `uvx mcp-atlassian --read-only`                                                                                          | `JIRA_URL`, `JIRA_USERNAME`, `JIRA_API_TOKEN`                                                           |
 |                  | GitHub                 | `docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server stdio --read-only …`                | `GITHUB_PERSONAL_ACCESS_TOKEN`                                                                          |
 |                  | GitLab                 | `npx -y mcp-remote https://gitlab.com/api/v4/mcp`                                                                        | Browser                                                                                                 |
@@ -306,6 +350,7 @@ credentials, private code and personal data out of the query.
 |                  | Chrome DevTools        | `npx -y chrome-devtools-mcp@latest --headless --isolated --no-usage-statistics --no-performance-crux`                    | None                                                                                                    |
 |                  | Postman                | `npx -y @postman/postman-mcp-server`                                                                                     | `POSTMAN_API_KEY`                                                                                       |
 |                  | SonarQube              | `docker run -i --rm --init -e SONARQUBE_TOKEN -e SONARQUBE_ORG --env=SONARQUBE_READ_ONLY=true sonarsource/sonarqube-mcp` | `SONARQUBE_TOKEN`; optional `SONARQUBE_ORG`                                                             |
+|                  | Mintlify               | `npx -y mcp-remote https://mcp.mintlify.com`                                                                             | Browser                                                                                                 |
 | Web & research   | Fetch web pages        | `uvx mcp-server-fetch`                                                                                                   | None                                                                                                    |
 |                  | AWS Knowledge          | `uvx fastmcp run https://knowledge-mcp.global.api.aws`                                                                   | None                                                                                                    |
 |                  | Context7               | `npx -y @upstash/context7-mcp`                                                                                           | Optional `CONTEXT7_API_KEY`                                                                             |
@@ -324,6 +369,7 @@ credentials, private code and personal data out of the query.
 |                  | DuckDuckGo search      | `uvx --with duckduckgo-mcp-server[browser] duckduckgo-mcp-server`                                                        | None                                                                                                    |
 |                  | Apify                  | `npx -y mcp-remote https://mcp.apify.com`                                                                                | Browser (scraper runs are billed by Apify)                                                              |
 |                  | Zotero                 | `zotero-mcp`                                                                                                             | `ZOTERO_LOCAL=true`, with Zotero running                                                                |
+|                  | scite                  | `npx -y mcp-remote https://api.scite.ai/mcp`                                                                             | Browser                                                                                                 |
 | Data & cloud     | Supabase               | `npx -y @supabase/mcp-server-supabase@latest --read-only --project-ref=…`                                                | `SUPABASE_ACCESS_TOKEN`                                                                                 |
 |                  | PostgreSQL             | `uvx postgres-mcp --access-mode=restricted`                                                                              | `DATABASE_URI`                                                                                          |
 |                  | Stripe                 | `npx -y mcp-remote https://mcp.stripe.com --header Authorization:Bearer ${STRIPE_AGENT_API_KEY}`                         | `STRIPE_AGENT_API_KEY`                                                                                  |
@@ -336,6 +382,12 @@ credentials, private code and personal data out of the query.
 |                  | Elasticsearch          | `npx -y mcp-remote https://YOUR_KIBANA_HOST/api/agent_builder/mcp --header Authorization:ApiKey ${ELASTIC_API_KEY}`      | `ELASTIC_API_KEY`                                                                                       |
 |                  | Kubernetes             | `npx -y kubernetes-mcp-server@latest --config /path/to/kubernetes-mcp.toml`                                              | Your kubeconfig                                                                                         |
 |                  | Terraform Registry     | `docker run -i --rm hashicorp/terraform-mcp-server --toolsets=registry`                                                  | None                                                                                                    |
+|                  | Resend                 | `npx -y mcp-remote https://mcp.resend.com/mcp`                                                                           | Browser                                                                                                 |
+|                  | Sanity                 | `npx -y mcp-remote https://mcp.sanity.io`                                                                                | Browser                                                                                                 |
+|                  | Amplitude              | `npx -y mcp-remote https://mcp.amplitude.com/mcp`                                                                        | Browser                                                                                                 |
+|                  | New Relic              | `npx -y mcp-remote https://mcp.newrelic.com/mcp`                                                                         | Browser                                                                                                 |
+|                  | Honeycomb              | `npx -y mcp-remote https://mcp.honeycomb.io/mcp`                                                                         | Browser                                                                                                 |
+|                  | Prisma                 | `npx -y mcp-remote https://mcp.prisma.io/mcp`                                                                            | Browser                                                                                                 |
 | Local            | Filesystem             | `npx -y @modelcontextprotocol/server-filesystem --read-only /path/to/folder`                                             | None                                                                                                    |
 |                  | Git                    | `uvx mcp-server-git --repository /path/to/repo`                                                                          | None                                                                                                    |
 |                  | Memory graph           | `npx -y @modelcontextprotocol/server-memory`                                                                             | Optional `MEMORY_FILE_PATH`                                                                             |
@@ -371,13 +423,13 @@ setup; servers you already saved keep working. Notion's local server
 (`@notionhq/notion-mcp-server` with `NOTION_TOKEN`) is no longer maintained, so the
 Notion setup uses Notion's hosted server since 0.5.2; a server saved from the old
 setup offers **Review the update**. MarkItDown turns a document of almost any kind
-into Markdown for an MCP Tool step: pass the file as a `file:///…` URI. If you use the `gws` CLI, `npx -y gws-mcp-server --read-only --services
-docs,drive,gmail` still works as a blank server.
+into Markdown for an App tool step: pass the file as a `file:///…` URI. If you use the `gws` CLI, `npx -y gws-mcp-server --read-only --services
+docs,drive,gmail` still works with **Another app**.
 
 Use the provider's own setup for agent-managed MCP, such as the [Slack MCP
 server for coding agents](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/)
 or [Google Workspace remote MCP](https://developers.google.com/workspace/guides/configure-mcp-servers).
-Settings → Apps (MCP) registers the local servers used by workflow nodes.
+Settings → Apps registers the local servers used by workflow nodes.
 
 ### Apps, releases and app stores
 
@@ -394,14 +446,14 @@ Build, test and ship from workflows with the pieces above:
   (Google Play, with a service-account JSON key), `fastlane pilot upload` or
   `fastlane deliver` (TestFlight and the App Store, with an App Store Connect API
   key file), `eas submit`, `firebase deploy`, `netlify deploy`. They count as
-  publishing steps; put a Human Approval before them. Keys stay in files or
+  publishing steps; put a Approval before them. Keys stay in files or
   environment variables your tools read: Orchevia never stores them, and steps
   launched from the desktop see the variables of your desktop session (use
   `bash -lc '…'` to load a login shell's profile).
 
 There is no official MCP server for App Store Connect or Google Play yet;
 community servers exist (for example `@mgcrea/mcp-appstore-connect` and
-`@w3wide/play-console-mcp`) and can be added as blank servers at your own risk.
+`@w3wide/play-console-mcp`) and can be added with **Another app** at your own risk.
 
 ### MCP templates
 
@@ -418,8 +470,8 @@ data. They need no repository; the Use dialog names the setup each expects.
 
 **Workflows → More → Import / Export** exports the open workflow as n8n workflow JSON or
 Orchevia Simple JSON, and imports either as a new workflow (laid out
-automatically). Templates → **Import JSON…** accepts n8n JSON too, and **Export
-JSON** offers both formats. Paste exported n8n JSON onto an n8n canvas (Ctrl+V or
+automatically). Templates → **Import…** accepts n8n JSON too, and
+**Share** on a card offers both formats. Paste exported n8n JSON onto an n8n canvas (Ctrl+V or
 ⌘V), or save it as a `.json` file and use _Import from File_.
 
 ![The n8n export preview lists conversion notes before copying the JSON](./images/n8n-export.webp)
@@ -433,6 +485,9 @@ JSON** offers both formats. Paste exported n8n JSON onto an n8n canvas (Ctrl+V o
 | Failure edge         | error output                                  | The node uses “continue (using error output)”.                               |
 | Approval             | `wait`                                        | Resumes on its webhook; swap in a “send and wait” node to approve from chat. |
 | Ticket               | `jira` (issue → get)                          | Connect Jira credentials in n8n; Shortcut needs an HTTP Request node.        |
+| Web page or service  | `httpRequest`                                 | The saved key is not exported.                                               |
+| Wait                 | `wait`                                        | The same time.                                                               |
+| List, message        | `noOp` placeholder                            | The note says what the step did.                                             |
 | MCP tool             | `noOp` placeholder                            | n8n calls MCP only from an AI Agent; the note keeps the tool and arguments.  |
 
 Values a step inserts (`{{input.x}}`, `{{node.x.output}}`) are exported inside
@@ -440,21 +495,103 @@ single quotes with their own quotes escaped, so in n8n a value stays one argumen
 as it is in Orchevia; a step's own `sh -c` script keeps inserting values as shell
 text, as it does in Orchevia.
 
-Import maps triggers to Start (schedule and webhook triggers get a note). An
-Execute Command becomes an argv Command step when it needs no shell, an Agent step
-when it calls a known agent CLI with only the flags Orchevia itself writes
-(`--model`, the prompt flag), and a `sh -c` step otherwise. `httpRequest` becomes a
-`curl` Command without headers or credentials, `if` and `filter` become Conditions
-(a filter's non-matching path ends the run), `wait`, `form` and “send and wait”
-nodes become Approvals, Jira “get issue” becomes a Ticket, and AI Agent, LLM chain
-and model nodes become an Agent step for your Implementation profile. Set nodes
-become run inputs with their values as defaults. Merge, split, sort and other
-data-shaping nodes are left out and their neighbours joined; a loop through one runs
-its steps once. Code nodes and anything else without an equivalent become a step
-that stops the run until you replace it, so nothing after it runs by accident.
-Nodes no trigger reaches are left out, as n8n never runs them. Every conversion
-lists what changed, and an n8n expression Orchevia cannot read is kept as visible
-text (`[[…]]`) for you to replace.
+A step that is [not finished](#steps-that-are-not-finished) becomes a `noOp` placeholder with the reason
+in its note. n8n goes past it, so replace that node first.
+
+### Bring a workflow from n8n
+
+1. In n8n, open the workflow and choose **Download**. Or select its nodes and copy them.
+2. In Orchevia, open **Workflows → More → Import / Export**, choose **Import** and open the file, or paste it.
+   Before you create the workflow, you see how many nodes work the same and how many do not.
+3. Choose **Create workflow**. The **report** opens. It has one line for each node, in the order of the
+   workflow, and one for each setting of the whole workflow that matters.
+4. Go through the lines and finish the steps that are not finished. Tick a line when you have dealt with it.
+
+The report stays with the workflow, also after a restart: **More → Report of the import**. **Save as a
+file** writes it as Markdown. An import under **Templates** shows only what is not the same, without the
+report.
+
+Each line says one of these:
+
+| Result                       | Meaning                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Works the same               | The step gives what the node gave in n8n. Orchevia says this only for cases that its own tests compare.      |
+| Works a little differently   | The line says what is different, such as one message for a whole list in place of one for each item.         |
+| You have to connect it again | The line names the key, account, AI or app. An n8n file does not have them, and Orchevia never guesses them. |
+| Not supported                | The line says what you can do instead. A node that does work becomes a step that stops the run.              |
+
+**Nothing starts by itself.** A schedule, a mail trigger, a feed or a folder that n8n watched becomes a
+proposal in the report, and it is off. **Set it up…** opens the form with the time and the time zone of
+n8n, and it starts only after you save it. A webhook is not supported, because Orchevia does not open your
+computer to calls from the internet. Its values become questions at the start of a run. Switch the workflow
+off in n8n before you switch it on here, or both do the work.
+
+What the nodes become:
+
+| n8n                                                                                             | Orchevia                                                                                                                          |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Triggers                                                                                        | **Start**, and a proposal in the report                                                                                           |
+| HTTP Request, RSS Read                                                                          | **Web page or service**, without the key                                                                                          |
+| Limit, Sort, Remove Duplicates, Split Out, Filter                                               | **Work on a list**. A Filter for one record becomes a Condition                                                                   |
+| If                                                                                              | **Condition**                                                                                                                     |
+| Edit Fields (Set)                                                                               | No step. The steps after it use its values. A fixed value becomes a question at the start with that answer                        |
+| Slack, Discord, Telegram, Mattermost, Teams                                                     | **Send a message**. You choose who gets it                                                                                        |
+| Wait, up to 12 hours                                                                            | **Wait**                                                                                                                          |
+| Send and wait, Wait for a call, waits of more than 12 hours                                     | **Approval**. When it shows a text that a later step sends, you [approve the exact words](./execution.md#approve-the-exact-words) |
+| AI Agent, LLM chain and the nodes of the AI services                                            | **AI step**. You choose the AI. Its memory and tools of n8n are not taken over                                                    |
+| Execute Command                                                                                 | **Command**, which waits until you have read it and choose **Use this command**                                                   |
+| Execute Workflow                                                                                | **Run a workflow**. Import that workflow too, and choose it                                                                       |
+| Jira "get issue"                                                                                | **Ticket**                                                                                                                        |
+| Merge, Aggregate, No Operation, sticky notes                                                    | No step                                                                                                                           |
+| Switch, Loop Over Items, Code, Google Sheets, Gmail and all others, also nodes of the community | A step that stops the run and says what you can do                                                                                |
+| Disabled nodes, and nodes that no trigger reaches                                               | Left out, as n8n does not run them                                                                                                |
+
+Orchevia follows only simple n8n expressions, such as `{{ $json.title }}` and
+`{{ $('Get rates').item.json.total }}`. It never runs JavaScript of a file. The report names every other
+expression, and the step that needs it is not finished. `first()` and `last()` are taken over only where
+it is certain that one item comes. The answer of a web address can have several, so there you finish the
+step yourself. An AI gets no more fields of the items than its task names in n8n. When a node reads several fields that Orchevia
+cannot know, each one becomes a question of its own, with the name of the field.
+
+Files of more than 5 MB, files that are not complete and files with several nodes of the same name are
+refused with the reason. Remove pinned data in n8n when a file is too large.
+
+### Steps that are not finished
+
+A step that needs you has a dashed frame and the words **Not finished yet**. Every kind of run stops there,
+also a rehearsal and a start by itself, and says why. Nothing after it runs. The failure way of the step is
+not used, so a run cannot look as if it worked.
+
+Open the step, make your choices and press **It is ready**. For a command, read it and press **Use this
+command**, or write another one. You can also add another step and delete this one.
+
+### Compare with n8n
+
+The report can show whether the workflow does the same as n8n did in a real run. Give it one of these:
+
+- **Pinned data.** Pin the output of the nodes in n8n and download the workflow. The import keeps the pinned
+  data when you leave the tick there. Later, choose **Add a saved run…** and open that file.
+- **A saved execution.** n8n has no button for this, but its
+  [API](https://docs.n8n.io/api/) gives one: `GET /api/v1/executions/123?includeData=true`, with the number
+  of the execution. Save the answer as a file and open it with **Add a saved run…**. A list of up to 10
+  executions works too.
+
+**Compare with n8n** goes through the workflow with the values of that run. Where a node read something or
+asked an AI, the test uses what n8n got. It sends nothing, changes nothing, and asks no service and no AI.
+For each step and for the end result you see **Same**, **Different** with both values, or **Not tested**
+with the reason. A step that only took over the answer of n8n counts as not tested, and so does a step that
+is not finished. When n8n has no answer for such a step, the test ends there. When several steps lead to the
+end, the end result is that of the last one, as in the report of every run. The whole is **Same** only
+when every step and the end result are. A step of your own that sends something has nothing in n8n to
+compare it with, so it counts as not tested.
+
+A run that was not over, whose data n8n has hidden, or that does not fit this workflow is refused with the
+reason. A node that ran several times, or that gave files, is left out of the comparison and named. Fields
+that look like keys or passwords are emptied before anything is kept.
+
+The run is kept as an [example](./execution.md#test-a-change-on-past-work) on this computer. You find it
+under **Examples and tests**, and later changes are tested on it too. An export of the workflow does not
+contain it.
 
 ## Example: ticket-to-draft-PR
 

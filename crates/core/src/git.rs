@@ -7,6 +7,7 @@
 
 use crate::process::{run_command, CommandSpec};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,11 +60,12 @@ pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String,
     let spec = CommandSpec {
         executable: "git".to_string(),
         // The folder of a run's worktree is long, and Git for Windows stops at
-        // 260 characters unless told otherwise.
+        // 260 characters unless told otherwise. Looking at a repository never
+        // writes to it, so it also keeps nobody else from working there.
         args: (if cfg!(windows) {
-            &["-c", "core.longpaths=true"][..]
+            &["--no-optional-locks", "-c", "core.longpaths=true"][..]
         } else {
-            &[]
+            &["--no-optional-locks"]
         })
         .iter()
         .chain(args)
@@ -96,6 +98,63 @@ pub fn inside_repository(dir: &std::path::Path) -> bool {
 /// The commit the folder's checkout is on.
 pub fn head_sha(dir: &str) -> Result<String, String> {
     git(dir, &["rev-parse", "HEAD"], 10).map(|s| s.trim().to_string())
+}
+
+/// The commit that a branch or another name stands for.
+pub(crate) fn commit_of(dir: &str, name: &str) -> Result<String, String> {
+    let name = format!("{}^{{commit}}", name.trim());
+    let args = [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        &name,
+    ];
+    git(dir, &args, 10).map(|s| s.trim().to_string())
+}
+
+/// Whether a run made every commit between two. `known` are those whose names
+/// its steps got back. `at_work` says when they worked in a copy of the project
+/// that only the run has, and is empty for a folder that others use too: the
+/// name of the person on a commit does not say who made it.
+pub(crate) fn made_here(
+    dir: &str,
+    (from, to): (&str, &str),
+    known: &HashSet<String>,
+    at_work: &[(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)],
+) -> bool {
+    let is_id = |id: &str| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if !is_id(from) || !is_id(to) {
+        return false;
+    }
+    let range = format!("{from}..{to}");
+    let Ok(all) = git(dir, &["rev-list", &range, "--"], 10) else {
+        return false;
+    };
+    let mut own = known.clone();
+    if !at_work.is_empty() {
+        // What was fetched is of somebody else, so only what Git itself calls a
+        // commit counts. It keeps no parts of a second.
+        let log = [
+            "log",
+            "-g",
+            "--date=unix",
+            "--format=%H %gd %gs",
+            "HEAD",
+            "--",
+        ];
+        let log = git(dir, &log, 10).unwrap_or_default();
+        own.extend(log.lines().filter_map(|line| {
+            let (id, rest) = line.split_once(" HEAD@{")?;
+            let (at, did) = rest.split_once("} ")?;
+            let at: i64 = at.parse().ok()?;
+            let mut times = at_work.iter();
+            let is_in = times.any(|(from, to)| from.timestamp() <= at && at <= to.timestamp());
+            let is_new = did.starts_with("commit") || did.starts_with("revert");
+            (is_in && is_new).then(|| id.to_string())
+        }));
+    }
+    !all.trim().is_empty() && all.lines().all(|id| own.contains(id.trim()))
 }
 
 /// Whether a remote-tracking branch holds `sha`, that is, whether the commit
@@ -324,7 +383,7 @@ fn in_index(root: &str, batch: &[(usize, &str)]) -> Option<Vec<Option<bool>>> {
 
 /// Tracked files under `scope` (relative to the root, empty for all) that
 /// differ from the last commit or the index. One status, no untracked walk.
-fn changed_tracked(root: &str, scope: &str) -> Option<std::collections::HashSet<String>> {
+fn changed_tracked(root: &str, scope: &str) -> Option<HashSet<String>> {
     let spec = format!(":(literal){scope}");
     let mut args = vec![
         "--no-optional-locks",
@@ -385,13 +444,13 @@ fn classify_untracked(root: &str, batch: &[(usize, &str)], states: &mut [FileSta
         }
         _ => return,
     };
-    let new: std::collections::HashSet<&str> = new.iter().map(String::as_str).collect();
+    let new: HashSet<&str> = new.iter().map(String::as_str).collect();
     let ignored_dirs: Vec<&str> = ignored
         .iter()
         .map(String::as_str)
         .filter(|path| path.ends_with('/'))
         .collect();
-    let ignored: std::collections::HashSet<&str> = ignored.iter().map(String::as_str).collect();
+    let ignored: HashSet<&str> = ignored.iter().map(String::as_str).collect();
     for (index, rel) in batch {
         // Another repository inside this one is listed as a folder; its
         // files stay unknown.
@@ -446,7 +505,7 @@ pub fn status(root: &str) -> Result<GitStatus, String> {
         if line.len() >= 4 {
             changed_files.push(ChangedFile {
                 status: line[..2].to_string(),
-                path: line[3..].trim().to_string(),
+                path: line[3..].to_string(),
             });
         }
     }
@@ -605,25 +664,27 @@ pub fn remotes(root: &str) -> Result<Vec<RemoteInfo>, String> {
 /// is capped to `max_lines` lines / 40k chars so the UI never loads a whole
 /// repo into memory. Never executes file content.
 pub fn file_diff(root: &str, path: &str, max_lines: usize) -> Result<String, String> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
+    if path.trim().is_empty() {
         return Err("File path must not be empty.".to_string());
     }
-    if trimmed.len() > 500 {
+    if path.len() > 500 {
         return Err("File path is too long.".to_string());
     }
-    let p = std::path::Path::new(trimmed);
-    if !crate::paths::is_relative(p) || trimmed.contains("..") || trimmed.starts_with('~') {
+    let p = std::path::Path::new(path);
+    if !crate::paths::is_relative(p) || path.contains("..") || path.starts_with('~') {
         return Err("File path must be repo-relative without '..'.".to_string());
     }
-    let out = git(root, &["diff", "HEAD", "--", trimmed], 15)?;
+    // `app/[id].tsx` is this file, not a pattern for others, and a space at the
+    // end of a name belongs to it.
+    let only = format!(":(literal){path}");
+    let out = git(root, &["diff", "HEAD", "--", &only], 15)?;
     let cap_lines = max_lines.clamp(1, 500);
     let mut lines: Vec<&str> = out.lines().take(cap_lines + 1).collect();
     let truncated = lines.len() > cap_lines;
     lines.truncate(cap_lines);
     let mut text = lines.join("\n");
     if text.len() > 40_000 {
-        text.truncate(40_000);
+        text.truncate(text.floor_char_boundary(40_000));
         text.push_str("\n… [diff truncated]");
     } else if truncated {
         text.push_str("\n… [diff truncated]");
@@ -655,7 +716,7 @@ pub fn worktree_list(root: &str) -> Result<Vec<WorktreeInfo>, String> {
     for line in out.lines() {
         if let Some(p) = line.strip_prefix("worktree ") {
             flush(&mut path, &mut branch, &mut bare);
-            path = p.trim().to_string();
+            path = p.to_string();
         } else if let Some(b) = line.strip_prefix("branch ") {
             branch = b.trim().trim_start_matches("refs/heads/").to_string();
         } else if line.trim() == "bare" {
@@ -935,6 +996,40 @@ mod tests {
         stage(&root, &["a.txt".to_string()]).expect("stage");
         commit_staged(&root, "second").expect("commit");
         assert!(status(&root).expect("status").clean);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_picked_name_is_one_file_and_no_pattern() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        let names = [":(literal)notes.txt", "notes.txt", "[id].txt", "i.txt"];
+        for name in names {
+            std::fs::write(dir.path().join(name), "one\n").expect("write");
+        }
+        // As the editor writes them after the file window (`gitPathFromPicked`).
+        let picked = [":(literal):(literal)notes.txt", ":(literal)[id].txt"];
+        stage(&root, &picked.map(String::from)).expect("stage");
+        let staged = git(&root, &["diff", "--cached", "--name-only", "-z"], 15).expect("diff");
+        let mut staged: Vec<_> = staged.split('\0').filter(|name| !name.is_empty()).collect();
+        staged.sort_unstable();
+        assert_eq!(staged, [":(literal)notes.txt", "[id].txt"]);
+        // The page of one file shows this file only.
+        stage(&root, &["i.txt".to_string()]).expect("stage");
+        let diff = file_diff(&root, "[id].txt", 200).expect("diff");
+        assert!(
+            diff.contains("b/[id].txt") && !diff.contains("b/i.txt"),
+            "{diff}"
+        );
+        // Not the file with almost the same name.
+        std::fs::write(dir.path().join("i.txt "), "two\n").expect("write");
+        let staged = "Staged 1 path(s).";
+        assert_eq!(stage(&root, &["i.txt ".to_string()]).as_deref(), Ok(staged));
+        let diff = file_diff(&root, "i.txt ", 200).expect("diff");
+        assert!(diff.contains("+two") && !diff.contains("+one"), "{diff}");
     }
 
     #[test]

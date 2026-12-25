@@ -1,0 +1,73 @@
+.touch-label {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.touch-group {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--border);
+}
+.touch-group.touch-sends {
+  border-color: var(--warning);
+}
+.touch-group.touch-changes {
+  border-color: var(--accent);
+}
+.touch-group.touch-reads {
+  border-color: var(--success);
+}
+.touch-group dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.touch-group dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.touch-asks {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.touch-details summary {
+  cursor: pointer;
+}
+.touch-details summary .field-hint {
+  margin-inline-start: 6px;
+}
+.touch-details .touch-label {
+  margin-top: 12px;
+}
+.approval-after {
+  margin: 0 0 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.approval-offer {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.approval-offer p {
+  margin: 0;
+}
+.standing-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.touch-privacy {
+  margin: 12px 0 0;
+  font-size: 14px;
+}

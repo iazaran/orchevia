@@ -1,0 +1,767 @@
+[
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "weather",
+      "title": "Weather",
+      "description": "Forecast for any place in the world, from Open-Meteo. Free for personal use, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.open-meteo.com/v1"
+      }
+    ],
+    "paths": {
+      "/forecast": {
+        "get": {
+          "summary": "Get the weather forecast",
+          "description": "The days ahead for one place.",
+          "parameters": [
+            {
+              "name": "latitude",
+              "in": "query",
+              "description": "North or south. Look up your town above to fill it in.",
+              "schema": {
+                "type": "number",
+                "example": 52.52
+              },
+              "required": true
+            },
+            {
+              "name": "longitude",
+              "in": "query",
+              "description": "East or west. Look up your town above to fill it in.",
+              "schema": {
+                "type": "number",
+                "example": 13.41
+              },
+              "required": true
+            },
+            {
+              "name": "daily",
+              "in": "query",
+              "description": "What you want for each day, with commas.",
+              "schema": {
+                "type": "string",
+                "default": "temperature_2m_max,temperature_2m_min,precipitation_sum"
+              },
+              "required": true
+            },
+            {
+              "name": "current",
+              "in": "query",
+              "description": "What you want for this moment, with commas.",
+              "schema": {
+                "type": "string",
+                "example": "temperature_2m,wind_speed_10m"
+              }
+            },
+            {
+              "name": "forecast_days",
+              "in": "query",
+              "description": "How many days, up to 16.",
+              "schema": {
+                "type": "integer",
+                "example": 7
+              }
+            },
+            {
+              "name": "timezone",
+              "in": "query",
+              "description": "The time zone of the days.",
+              "schema": {
+                "type": "string",
+                "default": "auto"
+              },
+              "required": true
+            },
+            {
+              "name": "temperature_unit",
+              "in": "query",
+              "description": "Celsius unless you choose Fahrenheit.",
+              "schema": {
+                "type": "string",
+                "enum": ["celsius", "fahrenheit"]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "places",
+      "title": "Places",
+      "description": "The position, country and time zone of a town, from Open-Meteo. Free for personal use, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://geocoding-api.open-meteo.com/v1"
+      }
+    ],
+    "paths": {
+      "/search": {
+        "get": {
+          "summary": "Find a place",
+          "description": "Search for a town or a postcode.",
+          "parameters": [
+            {
+              "name": "name",
+              "in": "query",
+              "description": "Name of the town, or a postcode.",
+              "schema": {
+                "type": "string",
+                "example": "Berlin"
+              },
+              "required": true
+            },
+            {
+              "name": "count",
+              "in": "query",
+              "description": "How many results.",
+              "schema": {
+                "type": "integer",
+                "example": 1
+              }
+            },
+            {
+              "name": "language",
+              "in": "query",
+              "description": "Language of the names, such as en or de.",
+              "schema": {
+                "type": "string",
+                "example": "en"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "air",
+      "title": "Air quality and pollen",
+      "description": "Air quality and pollen for a place, from Open-Meteo. Free for personal use, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://air-quality-api.open-meteo.com/v1"
+      }
+    ],
+    "paths": {
+      "/air-quality": {
+        "get": {
+          "summary": "Get the air quality",
+          "description": "Air and pollen at this moment. Pollen only in Europe.",
+          "parameters": [
+            {
+              "name": "latitude",
+              "in": "query",
+              "description": "North or south. Look up your town above to fill it in.",
+              "schema": {
+                "type": "number",
+                "example": 52.52
+              },
+              "required": true
+            },
+            {
+              "name": "longitude",
+              "in": "query",
+              "description": "East or west. Look up your town above to fill it in.",
+              "schema": {
+                "type": "number",
+                "example": 13.41
+              },
+              "required": true
+            },
+            {
+              "name": "current",
+              "in": "query",
+              "description": "What you want, with commas.",
+              "schema": {
+                "type": "string",
+                "default": "european_aqi,pm2_5,birch_pollen,grass_pollen"
+              },
+              "required": true
+            },
+            {
+              "name": "timezone",
+              "in": "query",
+              "description": "The time zone of the times.",
+              "schema": {
+                "type": "string",
+                "default": "auto"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "exchange-rates",
+      "title": "Exchange rates",
+      "description": "Daily rates of about 30 currencies from the European Central Bank, from Frankfurter. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.frankfurter.dev/v1"
+      }
+    ],
+    "paths": {
+      "/latest": {
+        "get": {
+          "summary": "Get the exchange rates of today",
+          "description": "Changes on working days.",
+          "parameters": [
+            {
+              "name": "base",
+              "in": "query",
+              "description": "The currency you have.",
+              "schema": {
+                "type": "string",
+                "example": "EUR"
+              }
+            },
+            {
+              "name": "symbols",
+              "in": "query",
+              "description": "The currencies you want, with commas.",
+              "schema": {
+                "type": "string",
+                "example": "USD,GBP"
+              }
+            }
+          ]
+        }
+      },
+      "/{date}": {
+        "get": {
+          "summary": "Get the exchange rates of a day",
+          "description": "Any day since 1999.",
+          "parameters": [
+            {
+              "name": "date",
+              "in": "path",
+              "description": "The day, such as 2026-12-01.",
+              "schema": {
+                "type": "string",
+                "example": "2026-12-01"
+              },
+              "required": true
+            },
+            {
+              "name": "base",
+              "in": "query",
+              "description": "The currency you have.",
+              "schema": {
+                "type": "string",
+                "example": "EUR"
+              }
+            },
+            {
+              "name": "symbols",
+              "in": "query",
+              "description": "The currencies you want, with commas.",
+              "schema": {
+                "type": "string",
+                "example": "USD,GBP"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "holidays",
+      "title": "Public holidays",
+      "description": "Public holidays in more than 100 countries, from Nager.Date. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://date.nager.at/api/v3"
+      }
+    ],
+    "paths": {
+      "/PublicHolidays/{year}/{countryCode}": {
+        "get": {
+          "summary": "Get the public holidays of a year",
+          "description": "All holidays of one country.",
+          "parameters": [
+            {
+              "name": "year",
+              "in": "path",
+              "description": "The year.",
+              "schema": {
+                "type": "integer",
+                "example": 2027
+              },
+              "required": true
+            },
+            {
+              "name": "countryCode",
+              "in": "path",
+              "description": "Two letters of the country, such as DE, FR or US.",
+              "schema": {
+                "type": "string",
+                "example": "DE"
+              },
+              "required": true
+            }
+          ]
+        }
+      },
+      "/NextPublicHolidays/{countryCode}": {
+        "get": {
+          "summary": "Get the next public holidays",
+          "description": "The holidays of the next 12 months.",
+          "parameters": [
+            {
+              "name": "countryCode",
+              "in": "path",
+              "description": "Two letters of the country, such as DE, FR or US.",
+              "schema": {
+                "type": "string",
+                "example": "DE"
+              },
+              "required": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "wikipedia",
+      "title": "Wikipedia",
+      "description": "A short summary of any article. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://{language}.wikipedia.org/api/rest_v1",
+        "variables": {
+          "language": {
+            "default": "en",
+            "description": "Language of Wikipedia, such as en, fr or de."
+          }
+        }
+      }
+    ],
+    "paths": {
+      "/page/summary/{title}": {
+        "get": {
+          "summary": "Get the summary of an article",
+          "description": "The first lines of an article, as text.",
+          "parameters": [
+            {
+              "name": "title",
+              "in": "path",
+              "description": "Title of the article.",
+              "schema": {
+                "type": "string",
+                "example": "Tea"
+              },
+              "required": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "books",
+      "title": "Books",
+      "description": "Search millions of books, from Open Library. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://openlibrary.org"
+      }
+    ],
+    "paths": {
+      "/search.json": {
+        "get": {
+          "summary": "Search for books",
+          "description": "By title, author or topic.",
+          "parameters": [
+            {
+              "name": "q",
+              "in": "query",
+              "description": "Title, author or topic.",
+              "schema": {
+                "type": "string",
+                "example": "gardening"
+              },
+              "required": true
+            },
+            {
+              "name": "sort",
+              "in": "query",
+              "description": "The order.",
+              "schema": {
+                "type": "string",
+                "enum": ["new", "old", "rating", "random"]
+              }
+            },
+            {
+              "name": "limit",
+              "in": "query",
+              "description": "How many results.",
+              "schema": {
+                "type": "integer",
+                "example": 10
+              }
+            },
+            {
+              "name": "fields",
+              "in": "query",
+              "description": "What you want of each book, with commas.",
+              "schema": {
+                "type": "string",
+                "example": "title,author_name,first_publish_year"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "food",
+      "title": "Food products",
+      "description": "What is in a packaged product, from Open Food Facts. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://world.openfoodfacts.org/api/v2"
+      }
+    ],
+    "paths": {
+      "/product/{barcode}.json": {
+        "get": {
+          "summary": "Look up a product by its barcode",
+          "description": "Name, brand, ingredients, allergens and Nutri-Score.",
+          "parameters": [
+            {
+              "name": "barcode",
+              "in": "path",
+              "description": "The number under the barcode.",
+              "schema": {
+                "type": "string",
+                "example": "3017624010701"
+              },
+              "required": true
+            },
+            {
+              "name": "fields",
+              "in": "query",
+              "description": "What you want, with commas.",
+              "schema": {
+                "type": "string",
+                "example": "product_name,brands,ingredients_text,allergens,nutriscore_grade"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "tv",
+      "title": "TV shows",
+      "description": "Shows, episodes and air dates, from TVmaze. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.tvmaze.com"
+      }
+    ],
+    "paths": {
+      "/singlesearch/shows": {
+        "get": {
+          "summary": "Find a TV show",
+          "description": "The best match, with its next episode if you ask for it.",
+          "parameters": [
+            {
+              "name": "q",
+              "in": "query",
+              "description": "Name of the show.",
+              "schema": {
+                "type": "string",
+                "example": "Planet Earth"
+              },
+              "required": true
+            },
+            {
+              "name": "embed",
+              "in": "query",
+              "description": "Adds more about the show.",
+              "schema": {
+                "type": "string",
+                "enum": ["episodes", "nextepisode"]
+              }
+            }
+          ]
+        }
+      },
+      "/schedule": {
+        "get": {
+          "summary": "Get the TV schedule of a day",
+          "description": "What is on in one country.",
+          "parameters": [
+            {
+              "name": "country",
+              "in": "query",
+              "description": "Two letters of the country, such as US or GB.",
+              "schema": {
+                "type": "string",
+                "example": "GB"
+              }
+            },
+            {
+              "name": "date",
+              "in": "query",
+              "description": "The day, such as 2026-12-24. Today when empty.",
+              "schema": {
+                "type": "string",
+                "example": "2026-12-24"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "recipes",
+      "title": "Recipes",
+      "description": "Recipes with ingredients and steps, from TheMealDB. Free for personal use, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://www.themealdb.com/api/json/v1/1"
+      }
+    ],
+    "paths": {
+      "/search.php": {
+        "get": {
+          "summary": "Search for recipes",
+          "description": "By the name of the dish.",
+          "parameters": [
+            {
+              "name": "s",
+              "in": "query",
+              "description": "Name of the dish.",
+              "schema": {
+                "type": "string",
+                "example": "pasta"
+              },
+              "required": true
+            }
+          ]
+        }
+      },
+      "/filter.php": {
+        "get": {
+          "summary": "Find recipes with an ingredient",
+          "description": "Names and pictures of matching dishes.",
+          "parameters": [
+            {
+              "name": "i",
+              "in": "query",
+              "description": "One ingredient, in English.",
+              "schema": {
+                "type": "string",
+                "example": "chicken_breast"
+              },
+              "required": true
+            }
+          ]
+        }
+      },
+      "/random.php": {
+        "get": {
+          "summary": "Get a random recipe",
+          "description": "A different dish each time.",
+          "parameters": []
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "earthquakes",
+      "title": "Earthquakes",
+      "description": "Earthquakes in the whole world, from the US Geological Survey. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://earthquake.usgs.gov/fdsnws/event/1"
+      }
+    ],
+    "paths": {
+      "/query": {
+        "get": {
+          "summary": "Get recent earthquakes",
+          "description": "Newest first.",
+          "parameters": [
+            {
+              "name": "format",
+              "in": "query",
+              "description": "Keep this value.",
+              "schema": {
+                "type": "string",
+                "default": "geojson"
+              },
+              "required": true
+            },
+            {
+              "name": "orderby",
+              "in": "query",
+              "description": "The order.",
+              "schema": {
+                "type": "string",
+                "default": "time",
+                "enum": ["time", "magnitude"]
+              },
+              "required": true
+            },
+            {
+              "name": "minmagnitude",
+              "in": "query",
+              "description": "Only this strong or stronger.",
+              "schema": {
+                "type": "number",
+                "example": 4.5
+              }
+            },
+            {
+              "name": "limit",
+              "in": "query",
+              "description": "How many results.",
+              "schema": {
+                "type": "integer",
+                "example": 10
+              }
+            },
+            {
+              "name": "latitude",
+              "in": "query",
+              "description": "With a longitude and a distance: only near this place.",
+              "schema": {
+                "type": "number"
+              }
+            },
+            {
+              "name": "longitude",
+              "in": "query",
+              "description": "See latitude.",
+              "schema": {
+                "type": "number"
+              }
+            },
+            {
+              "name": "maxradiuskm",
+              "in": "query",
+              "description": "Distance in kilometres.",
+              "schema": {
+                "type": "number"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "peppol-directory",
+      "title": "Peppol Directory",
+      "description": "Which companies can receive e-invoices through the Peppol network. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://directory.peppol.eu/search/1.0"
+      }
+    ],
+    "paths": {
+      "/json": {
+        "get": {
+          "summary": "See who can receive e-invoices",
+          "description": "Search by address, name or country. A company that is not listed can still receive them, because not every company is listed. No more than 2 questions in a second.",
+          "parameters": [
+            {
+              "name": "participant",
+              "in": "query",
+              "description": "The Peppol address after iso6523-actorid-upis::, such as 0208:0123456749 for a company in Belgium.",
+              "schema": {
+                "type": "string",
+                "example": "iso6523-actorid-upis::0208:0123456749"
+              }
+            },
+            {
+              "name": "name",
+              "in": "query",
+              "description": "A part of the name of the company.",
+              "schema": {
+                "type": "string",
+                "example": "Atelier"
+              }
+            },
+            {
+              "name": "country",
+              "in": "query",
+              "description": "The country in two letters.",
+              "schema": {
+                "type": "string",
+                "example": "BE"
+              }
+            },
+            {
+              "name": "resultPageCount",
+              "in": "query",
+              "description": "How many results.",
+              "schema": {
+                "type": "integer",
+                "example": 20
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

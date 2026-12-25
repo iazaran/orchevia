@@ -1,0 +1,417 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultProfile } from '../lib/agents';
+import { ASSISTANTS, type AssistantView } from '../lib/assistants';
+import * as access from '../lib/backend';
+import { __setMockBackendForTests } from '../lib/backend';
+import { PERSONAL_SETTING } from '../lib/personal';
+import { useAppStore } from '../store';
+import { expectNoAxeViolations } from '../test/axe';
+import { AssistantsOffer } from './AssistantsOffer';
+import { AssistantsView } from './AssistantsView';
+
+let backend: ReturnType<typeof __setMockBackendForTests>;
+const pristine = useAppStore.getState();
+
+beforeEach(async () => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  useAppStore.setState(pristine, true);
+  backend = __setMockBackendForTests();
+  await backend.saveAgentProfile({ ...createDefaultProfile('claude'), name: 'Writer' });
+  await act(() => useAppStore.getState().refreshAll());
+});
+
+const button = (name: string | RegExp): HTMLElement =>
+  screen.getByRole('button', { name });
+const cardOf = async (name: string): Promise<HTMLElement> => {
+  const heading = await screen.findByRole('heading', { name });
+  const card = heading.closest('li');
+  if (card === null) throw new Error(name);
+  return card;
+};
+async function setUp(
+  id = 'front-desk',
+  jobs = ['guest-replies', 'arrivals'],
+): Promise<AssistantView> {
+  const writer = (await backend.listAgentProfiles())[0]?.id ?? '';
+  const view = await backend.setUpAssistant({
+    id,
+    jobs,
+    business: { about: 'We are Harbor House.', facts: {}, folder: '' },
+    extra: '',
+    profile: writer,
+  });
+  await act(() => useAppStore.getState().refreshWorkflows());
+  useAppStore.setState({ assistantOpen: id });
+  return view;
+}
+
+it('shows all seven with their jobs and what they never do', async () => {
+  const { container } = render(<AssistantsView />);
+  for (const { name, never, jobs } of ASSISTANTS) {
+    const card = within(await cardOf(name));
+    for (const line of never) expect(card.getByText(line)).toBeInTheDocument();
+    for (const job of jobs) expect(card.getByText(job.name)).toBeInTheDocument();
+    expect(card.getByRole('button', { name: 'Set it up' })).toBeInTheDocument();
+  }
+  await expectNoAxeViolations(container);
+});
+
+it('is set up in three steps, and nothing starts', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<AssistantsView />);
+  const card = within(await cardOf('Front desk'));
+  await user.click(card.getByRole('button', { name: 'Set it up' }));
+  const window = await screen.findByRole('dialog', { name: 'Set up Front desk' });
+  // The most useful jobs are chosen, and the only AI.
+  expect(screen.getByRole('checkbox', { name: /Answers to guests/ })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /Who arrives tomorrow/ })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /Answers to reviews/ })).not.toBeChecked();
+  expect(screen.getByLabelText('AI that writes the drafts')).toHaveDisplayValue(/Writer/);
+  await expectNoAxeViolations(window);
+  await user.click(button('Next'));
+  await user.type(screen.getByLabelText('About your business'), 'Nine rooms.');
+  await user.type(screen.getByLabelText('Parking'), 'Free');
+  await expectNoAxeViolations(window);
+  await user.click(button('Next'));
+  expect(window).toHaveTextContent('Nothing starts now.');
+  expect(window).toHaveTextContent('It confirms no booking, change or cancellation.');
+  await user.click(within(window).getByRole('button', { name: 'Set it up' }));
+
+  expect(await screen.findAllByText('Not started')).toHaveLength(2);
+  expect(screen.getByRole('heading', { name: 'Front desk' })).toBeInTheDocument();
+  expect(screen.getByText(/Parking: Free/)).toBeInTheDocument();
+  expect(await backend.listRuns()).toEqual([]);
+  await expectNoAxeViolations(container);
+});
+
+it('asks for a job, and for an AI only when a job needs one', async () => {
+  const user = userEvent.setup();
+  await act(async () => {
+    for (const { id } of await backend.listAgentProfiles())
+      await backend.deleteAgentProfile(id);
+    await useAppStore.getState().refreshAll();
+  });
+  render(<AssistantsView />);
+  const card = within(await cardOf('Bookkeeping'));
+  await user.click(card.getByRole('button', { name: 'Set it up' }));
+  await user.click(button('Next'));
+  expect(
+    screen.getByText('Set up an AI first, or choose only jobs that work without one.'),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('checkbox', { name: /Invoices from mails/ }));
+  await user.click(screen.getByRole('checkbox', { name: /Reminders for unpaid/ }));
+  await user.click(button('Next'));
+  expect(screen.getByText('Choose at least one job.')).toBeInTheDocument();
+  await user.click(screen.getByRole('checkbox', { name: /Reminders for unpaid/ }));
+  expect(screen.queryByText(/No AI is set up yet/)).toBeNull();
+  await user.click(button('Next'));
+  expect(screen.getByLabelText('About your business')).toBeInTheDocument();
+});
+
+it('keeps no AI that nobody chose, and shows who gets the first task', async () => {
+  const user = userEvent.setup();
+  render(<AssistantsView />);
+  const card = within(await cardOf('Bookkeeping'));
+  await user.click(card.getByRole('button', { name: 'Set it up' }));
+  await user.click(screen.getByRole('checkbox', { name: /Invoices from mails/ }));
+  // Only a job without an AI is left, so there is nothing to choose.
+  expect(screen.getByRole('checkbox', { name: /Reminders for unpaid/ })).toBeChecked();
+  expect(screen.queryByLabelText('AI that writes the drafts')).toBeNull();
+  await user.click(button('Next'));
+  await user.click(button('Next'));
+  const window = screen.getByRole('dialog');
+  await user.click(within(window).getByRole('button', { name: 'Set it up' }));
+  await screen.findByText('Not started');
+  expect((await backend.listAssistants()).list[0]?.profile).toBe('');
+
+  await user.click(screen.getByRole('button', { name: 'Give it a task' }));
+  expect(screen.getByLabelText('AI that writes the drafts')).toHaveDisplayValue(/Writer/);
+  expect(screen.getByText(/and nothing is sent/)).toBeInTheDocument();
+});
+
+it('says that an agent of another system can act there', async () => {
+  const user = userEvent.setup();
+  await setUp();
+  await act(async () => {
+    const [writer] = await backend.listAgentProfiles();
+    if (writer === undefined) throw new Error('writer');
+    await backend.saveAgentProfile({
+      ...writer,
+      adapter: 'direct',
+      extraArgs: [],
+      executable: undefined,
+      speed: undefined,
+      connection: {
+        service: 'n8n-agent',
+        address: 'https://n8n.example.com/webhook/x/chat',
+      },
+    });
+    await useAppStore.getState().refreshAll();
+  });
+  render(<AssistantsView />);
+  await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+  // The AI of the jobs is named too, so nobody has to remember it.
+  expect(screen.getByLabelText('AI that writes the drafts')).toHaveDisplayValue(/Writer/);
+  expect(screen.getByText(/can send or change things there/)).toBeInTheDocument();
+  expect(screen.queryByText(/nothing is sent/)).toBeNull();
+  await expectNoAxeViolations(screen.getByRole('dialog'));
+});
+
+describe('the page of one', () => {
+  it('offers the way from trying to repeating', async () => {
+    const user = userEvent.setup();
+    const { jobs } = await setUp();
+    render(<AssistantsView />);
+    const replies = within(await cardOf('Answers to guests'));
+    await user.click(replies.getByRole('button', { name: /made-up examples/ }));
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'workflows',
+      activeWorkflowId: jobs[0]?.workflowId,
+      pendingIntent: { kind: 'examples' },
+    });
+    const more = async (name: string): Promise<void> => {
+      await user.click(replies.getByRole('button', { name: /^More for/ }));
+      await user.click(replies.getByRole('menuitem', { name }));
+    };
+    await more('Work alongside me');
+    expect(useAppStore.getState().alongside).toEqual({
+      kind: 'begin',
+      workflowId: jobs[0]?.workflowId,
+      watcher: { kind: 'newMail' },
+    });
+    await more('Let it repeat');
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'automations',
+      pendingAutomation: { kind: 'watcher', workflowId: jobs[0]?.workflowId },
+    });
+  });
+
+  it('finds the columns of a table and keeps the choice', async () => {
+    const user = userEvent.setup();
+    await setUp('bookkeeping', ['payment-reminders']);
+    render(<AssistantsView />);
+    await user.click(
+      await screen.findByRole('button', { name: /^Choose Your invoices/ }),
+    );
+    const window = await screen.findByRole('dialog', { name: /Your invoices/ });
+    await user.type(screen.getByLabelText('File'), '/work/open.csv');
+    await user.click(button('Look at its columns'));
+    const amount = await screen.findByLabelText('Amount');
+    expect(amount).toHaveValue('Total');
+    expect(window).toHaveTextContent('1.250,50 · 86,40');
+    expect(screen.getByLabelText('How amounts are written')).toHaveValue('comma');
+    expect(screen.getByLabelText('How dates are written')).toHaveValue('dayFirst');
+    await expectNoAxeViolations(window);
+    // Nothing is guessed: what it does not know stays open.
+    await user.selectOptions(screen.getByLabelText('Invoice'), '');
+    await user.click(button('Use this table'));
+    expect(screen.getByText('Choose the column for “Invoice”.')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Invoice'), 'Number');
+    await user.click(button('Use this table'));
+    expect(await screen.findByText('/work/open.csv')).toBeInTheDocument();
+  });
+
+  it('gives a task, or offers the job that fits', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    render(<AssistantsView />);
+    await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+    const text = screen.getByLabelText('What should it prepare?');
+    await user.type(text, 'Who arrives tomorrow, all arrivals');
+    expect(screen.getByRole('button', { name: 'Use this job' })).toBeInTheDocument();
+    await user.clear(text);
+    await user.type(text, 'Write a sign for the pool');
+    await user.type(screen.getByLabelText(/Files that it may read/), '/work/pool.txt');
+    expect(screen.queryByRole('button', { name: 'Use this job' })).toBeNull();
+    const window = screen.getByRole('dialog');
+    await expectNoAxeViolations(window);
+    await user.click(within(window).getByRole('button', { name: 'Do it now' }));
+    await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+    const [run] = await backend.listRuns();
+    expect(run?.inputs?.['task']).toBe('Write a sign for the pool');
+  });
+
+  it('changes what it knows and removes itself', async () => {
+    const user = userEvent.setup();
+    const { jobs } = await setUp();
+    render(<AssistantsView />);
+    await user.click(await screen.findByRole('button', { name: 'Change what it knows' }));
+    const about = screen.getByLabelText('About your business');
+    await user.clear(about);
+    await user.type(about, 'We moved.');
+    await user.click(button('Save'));
+    expect(await screen.findByText('We moved.')).toBeInTheDocument();
+
+    await user.click(button('Remove it'));
+    const window = screen.getByRole('dialog', { name: 'Remove Front desk' });
+    expect(screen.getByRole('radio', { name: /Keep them/ })).toBeChecked();
+    await expectNoAxeViolations(window);
+    await user.click(screen.getByRole('radio', { name: /Delete them too/ }));
+    await user.click(button('Remove it and delete its workflows'));
+    expect(
+      await screen.findByRole('heading', { name: 'Assistants' }),
+    ).toBeInTheDocument();
+    expect(await backend.getWorkflow(jobs[0]?.workflowId ?? '')).toBeNull();
+  });
+
+  it('names the AI and what it can do to a browser that only starts tasks', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    vi.spyOn(access, 'mayEdit').mockReturnValue(false);
+    const setsUp = vi.spyOn(backend, 'setUpAssistant');
+    const gives = vi.spyOn(backend, 'giveAssistantTask');
+    const writer = useAppStore.getState().profiles[0];
+    if (writer === undefined) throw new Error('no AI');
+    const open = async (): Promise<HTMLElement> => {
+      await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+      return screen.getByRole('dialog', { name: 'A task for Front desk' });
+    };
+    const acts = /can send or change things there/;
+    const { unmount } = render(<AssistantsView />);
+    let window = within(await open());
+    expect(window.getByText(/^Writer/)).toBeInTheDocument();
+    expect(window.getByText(/It gets the texts that a job works with/)).toBeVisible();
+    expect(window.queryByText(acts)).toBeNull();
+    expect(window.queryByRole('combobox')).toBeNull();
+    unmount();
+
+    // This one works in its own system.
+    const connection = {
+      service: 'n8n-agent',
+      address: 'https://n8n.example.com/webhook/x/chat',
+      files: 'none' as const,
+      web: false,
+    };
+    useAppStore.setState({ profiles: [{ ...writer, connection }] });
+    const second = render(<AssistantsView />);
+    const dialog = await open();
+    window = within(dialog);
+    expect(window.getByText(acts)).toBeInTheDocument();
+    expect(window.queryByText(/nothing is sent/)).toBeNull();
+    await expectNoAxeViolations(dialog);
+    second.unmount();
+
+    // The AI is gone. The only other one is not taken for it, and this browser
+    // cannot choose it.
+    useAppStore.setState({ profiles: [{ ...writer, id: 'other' }] });
+    render(<AssistantsView />);
+    window = within(await open());
+    expect(
+      window.getByText(/A device with full control has to choose one/),
+    ).toBeInTheDocument();
+    await user.type(window.getByLabelText('What should it prepare?'), 'A sign');
+    expect(window.getByRole('button', { name: 'Do it now' })).toBeDisabled();
+    expect(setsUp).not.toHaveBeenCalled();
+    expect(gives).not.toHaveBeenCalled();
+  });
+
+  it('shows a task that has begun, also when the first look at it fails', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    render(<AssistantsView />);
+    await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+    const dialog = screen.getByRole('dialog', { name: 'A task for Front desk' });
+    await user.type(
+      within(dialog).getByLabelText('What should it prepare?'),
+      'A sign for the pool',
+    );
+    const gives = vi.spyOn(backend, 'giveAssistantTask');
+    vi.spyOn(backend, 'listRuns').mockRejectedValue(new Error('Offline.'));
+    await user.click(within(dialog).getByRole('button', { name: 'Do it now' }));
+    await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+    expect(gives).toHaveBeenCalledOnce();
+    const started = (await gives.mock.results[0]?.value) as { runId: string };
+    expect(useAppStore.getState().activeRunId).toBe(started.runId);
+    expect(useAppStore.getState().uiNotices.map(({ content }) => content)).toEqual([
+      expect.stringMatching(/^The run has started, but it could not be shown yet\./),
+    ]);
+  });
+
+  it('only shows itself to a browser that may look', async () => {
+    await setUp();
+    vi.spyOn(access, 'mayEdit').mockReturnValue(false);
+    vi.spyOn(access, 'mayRun').mockReturnValue(false);
+    render(<AssistantsView />);
+    await screen.findByRole('heading', { name: 'Front desk' });
+    for (const name of [
+      'Give it a task',
+      'Do it now',
+      'Remove it',
+      'Change what it knows',
+      'Add jobs',
+    ])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Open the workflow' })).toHaveLength(2);
+  });
+});
+
+describe('the offer on Home', () => {
+  it('names the assistant for the work of the person', async () => {
+    const user = userEvent.setup();
+    render(<AssistantsOffer work={['writer', 'hospitality']} />);
+    expect(
+      await screen.findByText(/such as “Answers to guests”/, { exact: false }),
+    ).toBeInTheDocument();
+    await user.click(button('Look at it'));
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'assistants',
+      assistantOpen: 'front-desk',
+    });
+  });
+
+  it('is general for somebody with a business, and closes for good', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<AssistantsOffer work={['founder']} />);
+    await user.click(
+      await screen.findByRole('button', { name: 'Look at the assistants' }),
+    );
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'assistants',
+      assistantOpen: null,
+    });
+    await user.click(button('Dismiss the assistants'));
+    expect(screen.queryByText('Do you run a small business?')).toBeNull();
+    unmount();
+    render(<AssistantsOffer work={['founder']} />);
+    await act(() => Promise.resolve());
+    expect(screen.queryByText('Do you run a small business?')).toBeNull();
+  });
+
+  it('is not there for other work, or when one is set up', async () => {
+    const { container, unmount } = render(<AssistantsOffer work={['developer']} />);
+    await act(() => Promise.resolve());
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+    await setUp();
+    const again = render(<AssistantsOffer work={['hospitality']} />);
+    await act(() => Promise.resolve());
+    expect(again.container).toBeEmptyDOMElement();
+  });
+});
+
+it('shows the assistant for the work of the person first', async () => {
+  await access
+    .getBackend()
+    .setSetting(PERSONAL_SETTING, JSON.stringify({ roles: ['hr'], tasks: [] }));
+  render(<AssistantsView />);
+  await waitFor(() =>
+    expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent(
+      'Recruitment',
+    ),
+  );
+});
+
+it('opens the window of an assistant that another page asked for', async () => {
+  const user = userEvent.setup();
+  useAppStore.setState({ assistantOpen: 'bookkeeping' });
+  render(<AssistantsView />);
+  const window = await screen.findByRole('dialog');
+  expect(window).toHaveAccessibleName(/Bookkeeping/);
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(useAppStore.getState().assistantOpen).toBeNull();
+});

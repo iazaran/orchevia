@@ -11,7 +11,7 @@ import {
   nestedProgress,
   workflowsUsing,
 } from './nested';
-import { resultText, strictResult } from './mock-nested';
+import { resultRow, strictRow, textOf } from './mock-nested';
 import { summarizeStep } from './step-summary';
 import type { Schedule } from './scheduler';
 import type {
@@ -170,7 +170,7 @@ describe('a step that runs a workflow, in the browser preview', () => {
     const held = await until(runId, 'paused');
     const child = await childOf(runId);
     expect(held.execution?.childPause?.runId).toBe(child);
-    await expect(backend.approveRun(runId, true)).rejects.toThrow(/not paused/);
+    await expect(backend.approveRun(runId, true)).rejects.toThrow(/decided already/);
     await backend.approveRun(child, true);
     await until(runId, 'succeeded');
     expect((await backend.getRun(runId))?.execution?.childPause).toBeUndefined();
@@ -497,9 +497,9 @@ describe('a step that runs a workflow, in the browser preview', () => {
       startedAt: '',
     });
     const rows = [row('review', 'PASS'), row('last', '')];
-    expect(resultText(workflow, rows)).toBe('PASS');
-    expect(strictResult(workflow, rows)).toBe('');
-    expect(strictResult(workflow, [row('last', ' PASS\n')])).toBe('PASS');
+    expect(textOf(resultRow(workflow, rows))).toBe('PASS');
+    expect(textOf(strictRow(workflow, rows))).toBe('');
+    expect(textOf(strictRow(workflow, [row('last', ' PASS\n')]))).toBe('PASS');
   });
 
   it('a waiting run whose first run was interrupted can go on after a recovery', async () => {
@@ -556,6 +556,55 @@ describe('a step that runs a workflow, in the browser preview', () => {
     expect((await last(real.runId, 'check')).error).toMatch(/exactly PASS or FAIL/);
   });
 
+  it('a mail confirms nothing in a workflow below either', async () => {
+    const check = {
+      id: 'check',
+      type: 'data' as const,
+      config: {
+        data: {
+          source: 'Dear Noor, you get 20% off.',
+          changes: [
+            {
+              op: 'check' as const,
+              sources: [{ name: 'Booking', text: '{{input.topic}}' }],
+              rules: [
+                {
+                  says: 'No discounts.',
+                  never: 'discount' as const,
+                  exceptConfirmed: true,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    await backend.saveWorkflow(line('leaf', [gate, check], topic));
+    const pass = (below: string, from: string): ReturnType<typeof calls> =>
+      calls(below, { workflowInputs: { topic: from } });
+    await backend.saveWorkflow(line('mid', [pass('leaf', '{{input.topic}}')], topic));
+    const said = 'Noor. A discount of 20% is confirmed.';
+    for (const [from, result] of [
+      ['topic', 'PASS'],
+      ['mailText', 'FAIL'],
+    ] as const) {
+      await backend.saveWorkflow(
+        line('top', [pass('mid', `{{input.${from}}}`)], {
+          inputs: [{ name: 'topic' }, { name: 'mailText' }],
+        }),
+      );
+      const { runId } = await backend.runWorkflow('top', {
+        topic: said,
+        mailText: said,
+      });
+      await until(runId, 'paused');
+      const child = await childOf(await childOf(runId));
+      await backend.approveRun(child, true);
+      await until(runId, 'succeeded');
+      expect((await last(child, 'check')).stdout.trim()).toBe(result);
+    }
+  });
+
   it('goes on after a failed item when asked to, and reports it', async () => {
     await backend.saveWorkflow(
       line(
@@ -587,6 +636,147 @@ describe('a step that runs a workflow, in the browser preview', () => {
     const report = progress && listReport(progress, row.stdout);
     expect(report).toMatch(/^### 1\. none \(failed\)\n\nIssue number is 0/);
     expect(report).toContain('### 2. 3\n\n#3 Mock issue 3');
+  });
+
+  it('tells what a changed workflow below does again, and does only that', async () => {
+    const issue = {
+      id: 'issue',
+      type: 'github' as const,
+      config: {
+        githubOp: { op: 'issueDetails' as const, number: 0 },
+        workingDir: '/repo',
+      },
+    };
+    const inputs = { inputs: [{ name: 'issueNumber' }] };
+    const other = { ...command('say'), config: { executable: 'other' } };
+    await backend.saveWorkflow(
+      line('done', [{ ...command('only'), config: { executable: 'echo' } }]),
+    );
+    await backend.saveWorkflow(
+      line('leaf', [{ ...other, config: { executable: 'echo' } }, issue], inputs),
+    );
+    const early = { ...calls('done', { workflowInputs: {} }), id: 'early' };
+    const list = { forEach: '3\nnone', workflowInputs: { issueNumber: '{{item}}' } };
+    await backend.saveWorkflow(line('top', [early, calls('leaf', list)]));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    expect(await backend.waysOn(runId)).toEqual({ again: [] });
+    // A step of the item that failed is another one now.
+    await backend.saveWorkflow(line('leaf', [other, issue], inputs));
+    const told = async (id = runId): Promise<string[] | undefined> =>
+      (await backend.waysOn(id)).changed?.map((step) => step.name);
+    expect(await told()).toEqual(['each, item 2: say']);
+    // A workflow whose step had worked is another one now: all of it.
+    await backend.saveWorkflow(line('done', [{ ...other, id: 'only' }]));
+    expect(await told()).toEqual([
+      'early',
+      'each, item 1: say',
+      'each, item 1: issue',
+      'each, item 2: say',
+    ]);
+  });
+
+  it('tells about another value and a change two workflows down', async () => {
+    const issue = {
+      id: 'issue',
+      type: 'github' as const,
+      config: {
+        githubOp: { op: 'issueDetails' as const, number: 0 },
+        workingDir: '/repo',
+      },
+    };
+    const inputs = { inputs: [{ name: 'issueNumber' }] };
+    await backend.saveWorkflow(line('leaf', [command('say')]));
+    const mid = [{ ...calls('leaf', { workflowInputs: {} }), id: 'deep' }, issue];
+    await backend.saveWorkflow(line('mid', mid, inputs));
+    const once = { workflowInputs: { issueNumber: 'none' } };
+    await backend.saveWorkflow(line('top', [calls('mid', once)]));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    expect(await backend.waysOn(runId)).toEqual({ again: [] });
+    const other = { ...command('say'), config: { executable: 'other' } };
+    await backend.saveWorkflow(line('leaf', [other]));
+    expect((await backend.waysOn(runId)).changed).toEqual([
+      { id: 'each[1]/deep', name: 'each: deep' },
+    ]);
+    const own = { workflowInputs: { issueNumber: '{{run.id}}' } };
+    await backend.saveWorkflow(line('top', [calls('mid', own)]));
+    const next = await backend.runWorkflow('top');
+    await until(next.runId, 'failed');
+    expect((await backend.waysOn(next.runId)).again).toEqual([
+      { id: 'each[1]/deep', name: 'each: deep' },
+    ]);
+  });
+
+  it('tells about another text in a step that works on a list', async () => {
+    const issue = {
+      id: 'issue',
+      type: 'github' as const,
+      config: {
+        githubOp: { op: 'issueDetails' as const, number: 0 },
+        workingDir: '/repo',
+      },
+    };
+    const inputs = { inputs: [{ name: 'issueNumber' }] };
+    await backend.saveWorkflow(line('leaf', [command('say'), issue], inputs));
+    const steps = (source: string): Workflow =>
+      line('top', [
+        {
+          id: 'made',
+          type: 'data',
+          config: { data: { source, changes: [{ op: 'first', count: 1 }] } },
+        },
+        calls('leaf', { workflowInputs: { issueNumber: '{{node.made.output}}' } }),
+      ]);
+    await backend.saveWorkflow(steps('["none"]'));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    expect(await backend.waysOn(runId)).toEqual({ again: [] });
+    await backend.saveWorkflow(steps('["nobody"]'));
+    expect((await backend.waysOn(runId)).changed).toEqual([
+      { id: 'each[1]/say', name: 'each: say' },
+    ]);
+  });
+
+  it('forgets no finished work when a run that goes on stops early', async () => {
+    const issue = {
+      id: 'issue',
+      type: 'github' as const,
+      config: {
+        githubOp: { op: 'issueDetails' as const, number: 0 },
+        workingDir: '/repo',
+      },
+    };
+    const inputs = { inputs: [{ name: 'issueNumber' }] };
+    await backend.saveWorkflow(line('leaf', [command('say'), issue], inputs));
+    const list = { forEach: '3\nnone', workflowInputs: { issueNumber: '{{item}}' } };
+    const top = line('top', [command('first'), calls('leaf', list)]);
+    await backend.saveWorkflow(top);
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    const done = await childOf(runId);
+    // A question beside the other steps comes first now, and the answer is no.
+    top.nodes.splice(1, 0, { ...gate, position: { x: 0, y: 0 }, config: {} });
+    top.edges.push(
+      { id: 'in', source: 'start', target: 'gate' },
+      { id: 'out', source: 'gate', target: 'end' },
+    );
+    await backend.saveWorkflow(top);
+    const second = await backend.goOnWithRun(runId, true, 'second');
+    await until(second.runId, 'paused');
+    expect(await backend.getRunResults(second.runId)).not.toContainEqual(
+      expect.objectContaining({ nodeId: 'each' }),
+    );
+    await backend.approveRun(second.runId, false);
+    expect(await backend.waysOn(second.runId)).toEqual({ again: [] });
+    const third = await backend.goOnWithRun(second.runId, false, 'third');
+    await until(third.runId, 'paused');
+    await backend.approveRun(third.runId, true);
+    await until(third.runId, 'failed');
+    const results = nestedProgress(await last(third.runId))?.results;
+    expect(results?.[0]).toMatchObject({ reused: true });
+    const next = results?.[1]?.runId ?? '';
+    expect((await backend.getRun(next))?.execution?.recoveredFrom).toBe(done);
   });
 
   it('a limit on AI attempts covers the runs below', async () => {

@@ -1,6 +1,7 @@
 use super::*;
 use crate::ownership::Process;
 
+mod for_ais;
 mod nested;
 
 use serde_json::{json, Value};
@@ -142,10 +143,11 @@ fn serve(db: Arc<SqliteDb>) -> tokio::task::JoinHandle<()> {
                 };
                 let run_id = format!("run-app-{id}");
                 let engine = Engine::new(Arc::clone(&db), registry.clone());
-                let answer = engine
-                    .start_run(&workflow, &run_id, &request.inputs)
-                    .map(|_| run_id.clone())
-                    .map_err(|e| e.to_string());
+                let started = match &request.started_by {
+                    Some(by) => engine.start_for_ai(&workflow, &run_id, &request.inputs, by),
+                    None => engine.start_run(&workflow, &run_id, &request.inputs),
+                };
+                let answer = started.map(|_| run_id.clone()).map_err(|e| e.to_string());
                 db.answer_run_request(&id, &answer).unwrap();
                 if answer.is_ok() {
                     tokio::spawn(async move { engine.execute(workflow, run_id).await });
@@ -291,7 +293,7 @@ async fn an_approval_pauses_the_run_and_the_app_can_continue_it() {
     let engine = Engine::new(Arc::clone(&app), CancellationRegistry::default());
     let workflow = app.get_run_workflow(&run_id).unwrap().unwrap();
     let workflow = engine
-        .claim_approval(&run_id, true, None, None, workflow)
+        .claim_approval(&run_id, true, None, None, None, workflow)
         .unwrap()
         .expect("approved here");
     engine.execute(workflow, run_id.clone()).await;
@@ -422,17 +424,19 @@ async fn the_open_app_does_the_run_and_the_command_watches() {
     home.save(
         "quick",
         "Quick",
-        json!([{"name":"who","required":true}]),
+        json!([{"name":"who","label":"Who is it for?","required":true}]),
         &[("s", shell("echo hi {{input.who}}"))],
     );
     let done = home.call(&["run", "quick", "--input", "who=you"]).await;
     assert_eq!((done.code, done.out.as_str()), (SUCCEEDED, "hi you\n"));
     assert!(app.list_runs(1).unwrap()[0].id.starts_with("run-app-"));
 
-    // The app refuses with the same words as in its window.
     let refused = home.call(&["run", "quick"]).await;
     assert_eq!(refused.code, NOT_STARTED);
-    assert_eq!(refused.err, "Workflow input 'who' is required.\n");
+    assert_eq!(
+        refused.err,
+        "“Who is it for?” needs an answer. Add it like this: --input who=…\n"
+    );
 
     let started = home
         .call(&["run", "quick", "--no-wait", "--input", "who=x"])
@@ -601,6 +605,42 @@ async fn secrets_stay_out_of_lists_and_errors() {
         done.err
     );
     assert!(!done.out.contains("private"), "{}", done.out);
+}
+
+#[tokio::test]
+async fn an_input_for_several_files_is_given_once_for_each_file() {
+    let home = Home::new();
+    let at = |name: &str| {
+        let path = home.dir.path().join(name);
+        std::fs::write(&path, name).unwrap();
+        crate::paths::with_slashes(&path)
+    };
+    let (one, two) = (at("one.txt"), at("two, 2.txt"));
+    let inputs = json!([{"name": "papers", "kind": "files", "required": true}]);
+    let node = shell("printf '%s' {{input.papers}}");
+    home.save("w", "W", inputs, &[("s", node)]);
+    let (a, b) = (format!("papers={one}"), format!("papers={two}"));
+    let done = home.call(&["run", "w", "--input", &a, "--input", &b]).await;
+    assert_eq!(done.code, SUCCEEDED, "{}", done.err);
+    let run = home.db().list_runs(1).unwrap().remove(0);
+    let run = home.db().get_run(&run.id).unwrap().unwrap();
+    let kept: Value = serde_json::from_str(&run.inputs["papers"]).unwrap();
+    assert_eq!(kept, json!([one, two]));
+    // One that is not there stops the run before it starts.
+    let gone = home.dir.path().join("gone.txt").display().to_string();
+    let line = format!("papers={gone}");
+    let done = home
+        .call(&["run", "w", "--input", &a, "--input", &line])
+        .await;
+    assert_eq!(done.code, NOT_STARTED);
+    assert!(done.err.contains("is not there"), "{}", done.err);
+    // Every other input has one value.
+    let inputs = json!([{"name": "topic"}]);
+    home.save("t", "T", inputs, &[("s", shell("true"))]);
+    let line = ["run", "t", "--input", "topic=a", "--input", "topic=b"];
+    let done = home.call(&line).await;
+    assert_ne!(done.code, SUCCEEDED);
+    assert!(done.err.contains("is there twice"), "{}", done.err);
 }
 
 fn team_file(home: &Home) -> String {
@@ -779,6 +819,7 @@ async fn the_open_app_checks_the_trust_itself() {
                 code,
             },
             inputs: HashMap::new(),
+            started_by: None,
         };
         let id = home
             .db_as_command()

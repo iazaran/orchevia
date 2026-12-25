@@ -1,0 +1,118 @@
+.fact-check {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.fact-check p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.fact-summary {
+  font-weight: 600;
+}
+.fact-lines {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fact-line {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--border-card);
+  font-size: 14px;
+}
+.fact-line > .btn {
+  justify-self: start;
+}
+.fact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.fact-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fact-passage {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+.fact-passage blockquote {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--bg-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.fact-passage figcaption {
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.fact-allow {
+  margin: 0;
+}
+.fact-allow > .btn {
+  align-self: start;
+  justify-self: start;
+}
+.fact-allowed {
+  color: var(--text-2);
+}
+.fact-fine > summary {
+  color: var(--text-1);
+  font-size: 14px;
+  cursor: pointer;
+}
+.fact-fine > .fact-lines {
+  margin-top: 10px;
+}
+.fact-mark {
+  border-bottom: 2px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: inherit;
+}
+.fact-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fact-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.fact-item > .field {
+  margin: 0;
+}
+.fact-item > .btn {
+  justify-self: start;
+}
+@media (max-width: 640px) {
+  .fact-line > .btn,
+  .fact-allow > .btn,
+  .fact-item > .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+  .fact-fine > summary {
+    padding-block: 12px;
+    line-height: 20px;
+  }
+}

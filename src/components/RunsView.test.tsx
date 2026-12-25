@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
+import { setLanguage, setWordsForTests } from '../lib/language';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
 import type {
@@ -53,9 +54,9 @@ it('opens finished runs on the canvas through exact snapshot navigation', async 
   expect(details).toHaveAttribute('tabindex', '0');
   expect(history).not.toContainElement(details);
   expect(details).toContainElement(
-    await screen.findByRole('button', { name: 'Show on canvas' }),
+    await screen.findByRole('button', { name: 'Show on the map' }),
   );
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Show on canvas' }));
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Show on the map' }));
   expect(showRunOverlay).toHaveBeenCalledWith('finished-run');
   expect(screen.queryByRole('button', { name: 'Cancel run' })).toBeNull();
 });
@@ -535,7 +536,9 @@ it('waits for final steps when the sidebar sees completion before the Runs poll'
   expect(screen.getByRole('region', { name: 'Run report' })).toHaveTextContent(
     'Approval received',
   );
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
+  // Every step is done, so there is no progress left to show.
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.getByText('Steps').closest('div')).toHaveTextContent('2');
   // Let the idle poll run. It must reuse the completed steps.
   await advance(10_000);
   expect(results).toHaveBeenCalledTimes(2);
@@ -567,7 +570,9 @@ it('keeps paused runs and spend pauses current without refetching unchanged find
   await advance(4500);
   expect(results).toHaveBeenCalledTimes(4);
   expect(findings).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('button', { name: 'Review spend pause' })).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Decide about the limit' }),
+  ).toBeInTheDocument();
   rows = [...rows, resultRow('paused', 2)];
   await advance(1500);
   expect(findings).toHaveBeenCalledTimes(2);
@@ -704,20 +709,55 @@ async function renderLiveOutput(
   return result;
 }
 
+it('says which AI did a step in the place of another one', async () => {
+  const row = await renderLiveOutput('');
+  const first = { id: 'a', name: 'Claude' };
+  const by = { id: 'b', name: 'Ollama' };
+  const why = 'planLimit';
+  const raw = 'Claude reached its limit, so the step goes on with Ollama.';
+  act(() =>
+    useAppStore.setState({
+      profiles: [{ ...createDefaultProfile('claude'), ...by }],
+      runResults: {
+        [row.runId]: [
+          {
+            ...row,
+            status: 'retrying',
+            error: raw,
+            structuredJson: JSON.stringify({ noAnswer: { why, first, next: by } }),
+          },
+          {
+            ...row,
+            id: 502,
+            status: 'succeeded',
+            stdout: 'Soup.',
+            structuredJson: JSON.stringify({ standsIn: { why, first, by } }),
+          },
+        ],
+      },
+    }),
+  );
+  // Once, and not as an error.
+  expect(await screen.findAllByText(raw)).toHaveLength(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  const did = screen.getByText('Claude reached its limit, so Ollama did this step.');
+  expect(did.closest('li')).toHaveTextContent('via Ollama (claude)');
+});
+
 it('expands full live output without claiming a count of visual lines', async () => {
   const text = Array.from(
     { length: 30 },
     (_, i) => `Line ${String(i)} ${'long wrapped text '.repeat(30)}`,
   ).join('\n');
   await renderLiveOutput(text);
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse stdout, step 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Output, step 1' }));
   const expand = screen.getByRole('button', {
-    name: 'Show full output of stdout, step 1',
+    name: 'Show full output of Output, step 1',
   });
   expect(expand).toHaveTextContent('Show full output');
   expect(expand).not.toHaveTextContent('lines');
   fireEvent.click(expand);
-  expect(screen.getByRole('region', { name: 'stdout output, step 1' })).toHaveTextContent(
+  expect(screen.getByRole('region', { name: 'Output, step 1' })).toHaveTextContent(
     'Line 29',
   );
 });
@@ -726,14 +766,14 @@ it('follows new live output, pauses on scroll-up and resumes explicitly', async 
   const result = await renderLiveOutput(
     Array.from({ length: 20 }, (_, i) => `line ${String(i)}`).join('\n'),
   );
-  const output = screen.getByRole('region', { name: 'stdout output, step 1' });
+  const output = screen.getByRole('region', { name: 'Output, step 1' });
   Object.defineProperties(output, {
     scrollHeight: { value: 1000, configurable: true },
     clientHeight: { value: 200, configurable: true },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse stdout, step 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Output, step 1' }));
   fireEvent.click(
-    screen.getByRole('button', { name: 'Show full output of stdout, step 1' }),
+    screen.getByRole('button', { name: 'Show full output of Output, step 1' }),
   );
   expect(output.scrollTop).toBe(1000);
   output.scrollTop = 100;
@@ -746,7 +786,7 @@ it('follows new live output, pauses on scroll-up and resumes explicitly', async 
     }),
   );
   expect(output.scrollTop).toBe(100);
-  fireEvent.click(screen.getByRole('button', { name: 'Follow latest stdout, step 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Follow latest Output, step 1' }));
   expect(output.scrollTop).toBe(1000);
   Object.defineProperty(output, 'scrollHeight', { value: 1400 });
   act(() =>
@@ -764,10 +804,10 @@ it('follows new live output, pauses on scroll-up and resumes explicitly', async 
 it('follows expanded agent activity as it streams', async () => {
   const activity = 'tool update\n'.repeat(30);
   const result = await renderLiveOutput('', JSON.stringify({ agentActivity: activity }));
-  const output = screen.getByRole('region', { name: 'Agent activity output, step 1' });
+  const output = screen.getByRole('region', { name: 'What the AI did, step 1' });
   Object.defineProperty(output, 'scrollHeight', { value: 900, configurable: true });
   fireEvent.click(
-    screen.getByRole('button', { name: 'Show full output of Agent activity, step 1' }),
+    screen.getByRole('button', { name: 'Show full output of What the AI did, step 1' }),
   );
   expect(output.scrollTop).toBe(900);
   Object.defineProperty(output, 'scrollHeight', { value: 1200 });
@@ -829,7 +869,7 @@ it('places deduplicated findings at their source steps and keeps unknown sources
     nodes: ['review', 'review-2'].map((id) => ({
       id,
       type: 'agent',
-      label: id,
+      label: id === 'review' ? 'Check the text' : 'Check it again',
       position: { x: 0, y: 0 },
       config: {},
     })),
@@ -854,11 +894,15 @@ it('places deduplicated findings at their source steps and keeps unknown sources
   expect(within(latest).getByText('Shared finding')).toBeInTheDocument();
   expect(within(other).getByText('Shared finding')).toBeInTheDocument();
   expect(screen.getByText('Unknown origin').closest('.run-step')).toBeNull();
+  // Steps by their names, and an id only when the step is gone.
+  expect(within(latest).getByText(/^Reported by/)).toHaveTextContent(
+    'Reported by Check the text (Claude), Check it again (Codex)',
+  );
 });
 
 it('follows the final output update when a running step finishes', async () => {
   const result = await renderLiveOutput('running output\n'.repeat(20));
-  const output = screen.getByRole('region', { name: 'stdout output, step 1' });
+  const output = screen.getByRole('region', { name: 'Output, step 1' });
   Object.defineProperty(output, 'scrollHeight', { value: 1800 });
   act(() =>
     useAppStore.setState({
@@ -874,7 +918,7 @@ it('follows the final output update when a running step finishes', async () => {
 
 it('keeps a paused reader in place when the final output arrives', async () => {
   const result = await renderLiveOutput('running output\n'.repeat(20));
-  const output = screen.getByRole('region', { name: 'stdout output, step 1' });
+  const output = screen.getByRole('region', { name: 'Output, step 1' });
   Object.defineProperties(output, {
     scrollHeight: { value: 1800 },
     clientHeight: { value: 200 },
@@ -899,7 +943,7 @@ it('keeps unverified plain-text dollar hints inside collapsed usage details', as
   const details = hint.closest('details');
   expect(details).not.toBeNull();
   expect(details).not.toHaveAttribute('open');
-  expect(details).toHaveTextContent('Unverified text hints');
+  expect(details).toHaveTextContent('not checked');
   expect(details).toHaveTextContent('On a monthly plan you pay the plan fee instead');
 });
 
@@ -983,15 +1027,20 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
       <ConfirmHost />
     </>,
   );
-  const panel = await screen.findByRole('region', { name: 'Refused tool calls' });
+  const panel = await screen.findByRole('region', {
+    name: 'What the AI was not allowed to do',
+  });
   expect(panel).toHaveTextContent('mcp__claude_ai_Atlassian_Rovo_2__getJiraIssue');
   expect(panel).toHaveTextContent('git status');
   expect(screen.getByText('tools refused')).toBeInTheDocument();
   const user = userEvent.setup();
+  expect(panel).toHaveTextContent('needs your permission to run “git status');
+  await user.click(within(panel).getByRole('button', { name: 'Allow these' }));
   await user.click(
-    within(panel).getByRole('button', { name: 'Add 2 rules to Ticket reader' }),
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Allow these',
+    }),
   );
-  await user.click(await screen.findByRole('button', { name: 'Add to allowed tools' }));
   await waitFor(async () => {
     const saved = (await backend.listAgentProfiles()).find((p) => p.id === 'prof-jira');
     expect(saved?.permissionLevel).toBe('allowedTools');
@@ -1001,7 +1050,7 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
     ]);
   });
   expect(
-    await within(panel).findByText(/Ticket reader now allows these tools/),
+    await within(panel).findByText(/Ticket reader may do this now/),
   ).toBeInTheDocument();
 });
 
@@ -1273,6 +1322,8 @@ it('reports the final summary step and numbers every step in its own card', asyn
     edges: [
       { id: 'a', source: 'start', target: 'coderabbit' },
       { id: 'b', source: 'coderabbit', target: 'summary' },
+      { id: 'f', source: 'coderabbit', target: 'fallback', label: 'failure' },
+      { id: 'g', source: 'fallback', target: 'summary' },
       { id: 'c', source: 'summary', target: 'end' },
     ],
   });
@@ -1285,7 +1336,7 @@ it('reports the final summary step and numbers every step in its own card', asyn
   });
   render(<RunsView />);
   const report = await screen.findByRole('region', { name: 'Run report' });
-  await waitFor(() => expect(report).toHaveTextContent('from step 4 · Summary'));
+  await waitFor(() => expect(report).toHaveTextContent('from step 3 · Summary'));
   expect(report).not.toHaveTextContent('No new review has arrived.');
   const fields = within(report).getByText('Ticket').closest('dl');
   expect(fields).toHaveTextContent('DEV-6195');
@@ -1299,7 +1350,8 @@ it('reports the final summary step and numbers every step in its own card', asyn
   const facts = screen.getByText('Steps').closest('div');
   expect(facts).toHaveTextContent('3 · 1 skipped');
   expect(screen.getByText('2 of 3 steps done · 1 skipped')).toBeInTheDocument();
-  expect(screen.getByText('100%')).toBeInTheDocument();
+  // A percentage is only for a run that still goes on.
+  expect(screen.queryByText('100%')).toBeNull();
   const bar = screen.getByRole('progressbar', { name: 'Steps finished' });
   expect(bar).toHaveAttribute('aria-valuenow', '3');
   expect(bar).toHaveAttribute('aria-valuemax', '3');
@@ -1310,11 +1362,11 @@ it('reports the final summary step and numbers every step in its own card', asyn
   );
   expect(steps).toHaveLength(5);
   expect(steps[3]).toHaveClass('run-step', 'step-succeeded');
-  expect(within(steps[3]!).getByText('4')).toHaveClass('step-index');
+  expect(within(steps[3]!).getByText('3')).toHaveClass('step-index');
   expect(steps[2]).toHaveClass('step-skipped');
   // The timeline numbers its rows the same way and links to each card.
   const timeline = screen.getByRole('region', { name: 'Run timeline' });
-  const link = within(timeline).getByRole('link', { name: /^Step 4:\s*Summary$/ });
+  const link = within(timeline).getByRole('link', { name: /^Step 3:\s*Summary$/ });
   expect(link).toHaveAttribute('href', '#run-result-4');
 });
 
@@ -1363,11 +1415,12 @@ it('names the step a failed run stopped at in its report', async () => {
     profiles: [],
   });
   render(<RunsView />);
-  const report = await screen.findByRole('region', { name: 'Run report' });
-  await waitFor(() =>
-    expect(report).toHaveTextContent('Stopped at step 1 · Run tests: exit status 2'),
-  );
-  expect(within(report).queryByRole('button', { name: 'Open full report' })).toBeNull();
+  const card = await screen.findByRole('region', { name: 'What went wrong' });
+  expect(card).toHaveTextContent('Stopped at step 1 · Run tests');
+  expect(card).toHaveTextContent('The command ended with a problem.');
+  expect(card).toHaveTextContent('exit status 2');
+  // There is nothing to report, so no empty report is shown.
+  expect(screen.queryByRole('region', { name: 'Run report' })).toBeNull();
 });
 
 it('names a rejected approval as the step a run stopped at', async () => {
@@ -1414,13 +1467,14 @@ it('names a rejected approval as the step a run stopped at', async () => {
     profiles: [],
   });
   render(<RunsView />);
-  const report = await screen.findByRole('region', { name: 'Run report' });
-  await waitFor(() =>
-    expect(report).toHaveTextContent('Stopped at step 1 · Approve the plan (rejected)'),
-  );
+  const card = await screen.findByRole('region', { name: 'What went wrong' });
+  expect(card).toHaveTextContent('Stopped at step 1 · Approve the plan');
+  expect(card).toHaveTextContent('The approval was declined, so the run stopped here.');
+  // Nothing in the workflow is wrong, so no AI is offered to change it.
+  expect(within(card).queryByRole('button', { name: 'Suggest a repair' })).toBeNull();
   expect(screen.getByText('Steps').closest('div')).toHaveTextContent('1 · 1 rejected');
   // Rejected is its own outcome on the progress line too, not "1 failed".
-  expect(screen.getByText('0 of 1 steps done · 1 rejected')).toBeInTheDocument();
+  expect(screen.getByText('0 of 1 step done · 1 rejected')).toBeInTheDocument();
 });
 
 async function renderRunWith(
@@ -1941,7 +1995,9 @@ it('reads a paused run as still going and its approval prompt as a prompt', asyn
   const [question, ...message] = await screen.findAllByText(
     'Check the plan before tests run.',
   );
-  expect(question?.nextElementSibling).toBe(document.getElementById('run-actions'));
+  // Between the question and its answer is only what a yes does.
+  expect(question?.nextElementSibling).toHaveTextContent(/^After your yes:/);
+  expect(document.getElementById('run-actions')).toContainElement(question!);
   expect(message).toHaveLength(1);
   expect(message[0]?.closest('[role="alert"]')).toBeNull();
   expect(screen.getByRole('button', { name: /All runs/ })).toBeInTheDocument();
@@ -1956,8 +2012,8 @@ it('reads a paused run as still going and its approval prompt as a prompt', asyn
   await waitFor(() => expect(stepCards()).toHaveLength(2));
   const [asked, decision] = stepCards();
   expect(asked).toHaveClass('step-waited');
-  expect(within(asked!).getByText('waited')).toBeInTheDocument();
-  expect(decision).toHaveTextContent('approved');
+  expect(within(asked!).getByText('Waited')).toBeInTheDocument();
+  expect(decision).toHaveTextContent('Approved');
 });
 
 it('keeps an approval note with the run it was typed for', async () => {
@@ -2159,9 +2215,9 @@ it('leads each step with what it did and keeps logs under Details', async () => 
   expect(within(impl).getByText('Changed 1 file (1 edited)')).toBeInTheDocument();
   expect(within(impl).getByText('Tests passed: cargo test')).toBeInTheDocument();
   // The agent's answer stays in view; its activity and stderr are in Details.
-  expect(
-    within(impl).getByRole('region', { name: 'Result output, step 1' }),
-  ).toHaveTextContent('Fixed the session check.');
+  expect(within(impl).getByRole('region', { name: 'Result, step 1' })).toHaveTextContent(
+    'Fixed the session check.',
+  );
   const details = within(impl).getByText('Details and log').closest('details');
   expect(details).not.toHaveAttribute('open');
   expect(details).toHaveTextContent('deprecation warning');
@@ -2169,7 +2225,7 @@ it('leads each step with what it did and keeps logs under Details', async () => 
   expect(within(tests).getByText('Details and log').closest('details')).toHaveTextContent(
     'pnpm test',
   );
-  expect(screen.getByText('2 of 2 steps done')).toBeInTheDocument();
+  expect(screen.getByText('Steps').closest('div')).toHaveTextContent('2');
 });
 
 it('shows what running steps do now, including parallel ones', async () => {
@@ -2377,11 +2433,11 @@ it('offers no feedback on finished runs and links checks and corrections', async
   expect(screen.queryByRole('button', { name: /Send feedback/ })).toBeNull();
   const list = await screen.findByRole('list', { name: 'Feedback on this step' });
   expect(within(list).getByText('Addressed')).toBeInTheDocument();
-  expect(within(list).getByRole('link', { name: 'Check (step 2)' })).toHaveAttribute(
+  expect(within(list).getByRole('link', { name: 'Check (step 1)' })).toHaveAttribute(
     'href',
     '#run-result-2',
   );
-  expect(within(list).getByRole('link', { name: 'Correction (step 3)' })).toHaveAttribute(
+  expect(within(list).getByRole('link', { name: 'Correction (step 1)' })).toHaveAttribute(
     'href',
     '#run-result-3',
   );
@@ -2425,7 +2481,7 @@ it('shows a feedback pause apart from approvals and continues it', async () => {
     },
   );
   expect(screen.queryByRole('button', { name: 'Approve & continue' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Review feedback pause' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Decide about the corrections' }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Feedback needs your attention',
   });
@@ -2605,7 +2661,7 @@ it('keeps opening an older run while updates arrive', async () => {
   const user = userEvent.setup();
   await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'failed');
   const history = screen.getByRole('region', { name: 'Run history' });
-  await user.click(await within(history).findByRole('button', { name: /failed/ }));
+  await user.click(await within(history).findByRole('button', { name: /Failed/ }));
   results.mockClear();
   // The next update comes before the older run has loaded.
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -2653,10 +2709,10 @@ it('updates unfinished runs outside the recent list and names a deleted workflow
     const box = screen.getByRole('combobox', { name: 'Workflow' });
     await user.selectOptions(box, 'wf-a');
     const history = screen.getByRole('region', { name: 'Run history' });
-    await waitFor(() => expect(history).toHaveTextContent('paused'));
+    await waitFor(() => expect(history).toHaveTextContent('Waiting'));
     search.mockResolvedValue([{ ...older, status: 'succeeded' }]);
     await act(() => vi.advanceTimersByTimeAsync(6_000));
-    await waitFor(() => expect(history).toHaveTextContent('succeeded'));
+    await waitFor(() => expect(history).toHaveTextContent('Succeeded'));
     const calls = search.mock.calls.length;
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(search).toHaveBeenCalledTimes(calls);
@@ -2693,4 +2749,56 @@ it('returns from a run to the list, which a phone shows one at a time', async ()
   await waitFor(() => {
     expect(screen.getByRole('region', { name: 'Run history' })).toHaveFocus();
   });
+});
+
+it('keeps the name that a person gave a step in every language', async () => {
+  const backend = __setMockBackendForTests();
+  const run: StoredRun = {
+    id: 'german-run',
+    workflowId: 'german',
+    status: 'succeeded',
+    startedAt: '2026-12-24T10:00:00.000Z',
+    finishedAt: '2026-12-24T10:01:00.000Z',
+  };
+  const position = { x: 0, y: 0 };
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue(
+    ['own', 'unnamed'].map((nodeId, id) => ({
+      id,
+      runId: run.id,
+      nodeId,
+      status: 'succeeded',
+      stdout: '',
+      stderr: '',
+      startedAt: run.startedAt,
+    })),
+  );
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue({
+    ...createEmptyWorkflow('Letters'),
+    id: 'german',
+    nodes: [
+      { id: 'own', type: 'agent', label: 'Saved', position, config: {} },
+      { id: 'unnamed', type: 'agent', position, config: {} },
+    ],
+    edges: [{ id: 'e', source: 'own', target: 'unnamed' }],
+  });
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: run.id,
+    runResults: {},
+    workflows: [],
+    profiles: [],
+  });
+  await setLanguage('de');
+  setWordsForTests('de', { Saved: 'Gespeichert', 'AI step': 'KI-Schritt' });
+  try {
+    render(<RunsView />);
+    const names = (): (string | null)[] =>
+      [...document.querySelectorAll('.run-step-title')].map((one) => one.textContent);
+    await waitFor(() => expect(names()).toEqual(['Saved', 'KI-Schritt']));
+  } finally {
+    setWordsForTests('de', null);
+    await setLanguage('en');
+  }
 });

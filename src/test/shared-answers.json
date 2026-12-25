@@ -1,0 +1,96 @@
+[
+  {
+    "name": "the named values of an app stay, without whose they were",
+    "noted": {
+      "app": {
+        "app": "pennylane",
+        "action": "find-customer",
+        "account": "Shop",
+        "company": "Noor's shop",
+        "values": {
+          "name": "Boulangerie Martin",
+          "count": 1
+        }
+      },
+      "askedAi": "0a1b",
+      "tookMs": 120
+    },
+    "kept": {
+      "app": {
+        "app": "pennylane",
+        "action": "find-customer",
+        "values": {
+          "name": "Boulangerie Martin",
+          "count": 1
+        }
+      }
+    }
+  },
+  {
+    "name": "what the next steps use stays",
+    "noted": {
+      "severity": "P1",
+      "branch": "true",
+      "ticket": {
+        "key": "A-1"
+      },
+      "recordsKept": {
+        "summary": "1 added.",
+        "stores": "Supplier: Pine"
+      },
+      "invoicesChecked": {
+        "problems": 0
+      },
+      "facts": {
+        "report": {
+          "claims": []
+        }
+      }
+    },
+    "kept": {
+      "severity": "P1",
+      "branch": "true",
+      "ticket": {
+        "key": "A-1"
+      },
+      "recordsKept": {
+        "summary": "1 added."
+      },
+      "invoicesChecked": {
+        "problems": 0
+      },
+      "facts": {
+        "report": {
+          "claims": []
+        }
+      }
+    }
+  },
+  {
+    "name": "what tells about this computer and its AI goes",
+    "noted": {
+      "agentSession": {
+        "id": "s-1"
+      },
+      "agentUsage": {
+        "costUsd": 1
+      },
+      "asked": "abc",
+      "invoiceSent": {
+        "file": "/home/noor/out.xml"
+      },
+      "checks": {
+        "broken": []
+      },
+      "secondOpinion": {
+        "part": "result"
+      }
+    },
+    "kept": {}
+  },
+  {
+    "name": "a step that noted nothing",
+    "noted": {},
+    "kept": {}
+  }
+]

@@ -521,6 +521,40 @@ async fn a_recovery_continues_in_the_failed_runs_worktree() {
 }
 
 #[tokio::test]
+async fn a_changed_workflow_goes_on_only_where_its_run_began() {
+    let b = Bench::new();
+    let (kind, write) = command("echo work > new.txt");
+    let (_, check) = command("cat new.txt && false");
+    let own = b.workflow(&[("write", kind, write), ("check", kind, check)]);
+    let mut plain = own.clone();
+    plain.defaults.as_mut().unwrap().worktree = false;
+    b.db.upsert_workflow(&plain).unwrap();
+    b.run(&plain, "run-plain").await;
+    assert_eq!(b.status("run-plain"), RunStatus::Failed);
+
+    // Its files are in the project, not in a new checkout.
+    b.db.upsert_workflow(&own).unwrap();
+    let error = b
+        .engine
+        .go_on("run-plain", "run-own", true, None, "run-own");
+    let error = error.unwrap_err().to_string();
+    assert!(error.contains("Start a new run instead"), "{error}");
+    assert!(b.db.get_run("run-own").unwrap().is_none());
+    let same = b
+        .engine
+        .go_on("run-plain", "run-same", false, None, "run-same");
+    assert_eq!(same.unwrap(), "run-same");
+
+    // The other way round it goes on in its own checkout.
+    b.run(&own, "run-first").await;
+    b.db.upsert_workflow(&plain).unwrap();
+    b.engine
+        .go_on("run-first", "run-next", true, None, "run-next")
+        .unwrap();
+    assert_eq!(b.worktree("run-next").path, b.worktree("run-first").path);
+}
+
+#[tokio::test]
 async fn an_interrupted_run_keeps_its_worktree_for_recovery() {
     let b = Bench::new();
     let (kind, config) = command("pwd; echo more >> a.txt");
@@ -628,6 +662,58 @@ async fn a_start_that_cannot_be_isolated_is_refused() {
     assert!(error.contains("inside a Git repository"), "{error}");
 }
 
+/// It would work on the person's own checkout.
+#[tokio::test]
+async fn a_second_choice_with_a_folder_of_its_own_is_not_asked() {
+    let b = Bench::new();
+    for (id, program, more) in [
+        ("p", "/nowhere/ai", json!({"secondChoice": "s"})),
+        (
+            "s",
+            "true",
+            json!({"workingDirMode": "profile", "workingDir": b.dir()}),
+        ),
+    ] {
+        let mut profile = json!({"id": id, "name": id, "adapter": "custom", "executable": program});
+        for (key, value) in more.as_object().unwrap() {
+            profile[key] = value.clone();
+        }
+        let profile: AgentProfile = serde_json::from_value(profile).unwrap();
+        b.db.upsert_agent_profile(&profile).unwrap();
+    }
+    let wf = b.workflow(&[("ai", "agent", json!({"agentProfileId":"p","prompt":"Hi"}))]);
+    b.run(&wf, "r").await;
+    assert_eq!(b.status("r"), RunStatus::Failed);
+    let errors = b.errors("r");
+    assert!(
+        errors.contains("s was not asked instead. AI agent 's' uses a folder of its own"),
+        "{errors}"
+    );
+    b.assert_project_untouched();
+}
+
+/// A letter that is saved elsewhere first says nothing about the project.
+#[tokio::test]
+async fn the_folder_of_a_file_step_is_not_the_project() {
+    let b = Bench::new();
+    let (kind, config) = command("pwd");
+    let mut wf = b.workflow(&[("work", kind, config)]);
+    let project = wf.defaults.as_mut().unwrap().repo_dir.take();
+    let work = (wf.nodes.iter().position(|node| node.id == "work")).unwrap();
+    wf.nodes[work].config.working_dir = project;
+    let mut letter = wf.nodes[work].clone();
+    letter.id = "letter".into();
+    letter.kind = NodeKind::File;
+    letter.config = serde_json::from_value(serde_json::json!({
+        "workingDir": b.workspace.path(),
+        "file": {"action": "save", "path": "letter.md", "text": "Dear"},
+    }))
+    .unwrap();
+    wf.nodes.insert(0, letter);
+    let planned = plan(&b.db, &wf, "run-x", &HashMap::new()).unwrap();
+    assert_eq!(planned.map(|one| one.repo), Some(b.dir()));
+}
+
 #[tokio::test]
 async fn a_project_folder_inside_the_repository_maps_to_the_same_folder() {
     let b = Bench::new();
@@ -666,6 +752,124 @@ async fn a_project_folder_inside_the_repository_maps_to_the_same_folder() {
         "{}",
         b.errors("run-draft")
     );
+}
+
+#[tokio::test]
+async fn a_file_step_works_in_the_copy_also_with_a_whole_path() {
+    let bench = Bench::new();
+    let file = |config: serde_json::Value| json!({"file": config});
+    let whole = format!("{}/app", bench.dir().replace('\\', "/"));
+    let wf = bench.workflow(&[
+        (
+            "read",
+            "file",
+            file(json!({"path": format!("{whole}/b.txt")})),
+        ),
+        (
+            "add",
+            "file",
+            file(json!({"action": "add", "path": format!("{whole}/b.txt"), "text": "three"})),
+        ),
+        (
+            "near",
+            "file",
+            file(json!({"action": "save", "path": "new.txt", "text": "x"})),
+        ),
+        ("back", "file", file(json!({"path": "{{node.add.output}}"}))),
+    ]);
+    bench.run(&wf, "r1").await;
+    assert_eq!(
+        bench.status("r1"),
+        RunStatus::Succeeded,
+        "{}",
+        bench.errors("r1")
+    );
+    let copy = bench.worktree("r1").path.replace('\\', "/");
+    assert_eq!(bench.stdout("r1", "read"), "two");
+    assert_eq!(bench.stdout("r1", "add"), format!("{copy}/app/b.txt"));
+    assert_eq!(bench.stdout("r1", "near"), format!("{copy}/new.txt"));
+    assert_eq!(
+        bench.stdout("r1", "back").replace("\r\n", "\n"),
+        "two\nthree"
+    );
+    bench.assert_project_untouched();
+
+    // A link in the project that leads elsewhere is only a name that is taken.
+    #[cfg(unix)]
+    {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let link = bench.project.path().join("report.md");
+        std::fs::write(elsewhere.path().join("report.md"), "theirs").unwrap();
+        std::os::unix::fs::symlink(elsewhere.path().join("report.md"), &link).unwrap();
+        let save = json!({"action": "save", "path": link, "text": "mine"});
+        let wf = bench.workflow(&[("save", "file", file(save))]);
+        bench.run(&wf, "linked").await;
+        let copy = bench.worktree("linked").path;
+        assert_eq!(bench.stdout("linked", "save"), format!("{copy}/report.md"));
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "theirs");
+        std::fs::remove_file(&link).unwrap();
+        bench.assert_project_untouched();
+        links_in_the_project_never_lead_a_file_out_of_the_copy(&bench).await;
+        bench.assert_project_untouched();
+    }
+
+    // What Git does not have is not in the copy. The step says so.
+    std::fs::write(bench.project.path().join(".env"), "KEY=1").unwrap();
+    let path = format!("{}/.env", bench.dir().replace('\\', "/"));
+    let wf = bench.workflow(&[("read", "file", file(json!({"path": path})))]);
+    bench.run(&wf, "r2").await;
+    let problem = bench.errors("r2");
+    assert!(problem.contains("not in the run's own copy"), "{problem}");
+}
+
+#[cfg(unix)]
+async fn links_in_the_project_never_lead_a_file_out_of_the_copy(bench: &Bench) {
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::write(elsewhere.path().join("in.txt"), "read me").unwrap();
+    let project = bench.project.path();
+    let one = |action: &str, path: &str| {
+        let work = json!({"action": action, "path": path, "text": "mine"});
+        bench.workflow(&[("file", "file", json!({"file": work}))])
+    };
+    let whole = |path: &str| project.join(path).to_string_lossy().into_owned();
+
+    // Git does not have the first link, so the copy gets a folder of its own.
+    std::os::unix::fs::symlink(elsewhere.path(), project.join("reports")).unwrap();
+    bench
+        .run(&one("save", &whole("reports/new.md")), "folder")
+        .await;
+    let copy = bench.worktree("folder").path;
+    assert_eq!(
+        bench.stdout("folder", "file"),
+        format!("{copy}/reports/new.md")
+    );
+    // What is only read may come through it.
+    bench
+        .run(&one("read", &whole("reports/in.txt")), "from")
+        .await;
+    assert_eq!(bench.stdout("from", "file"), "read me");
+
+    // Git has the link too, so it is in the copy as well.
+    std::os::unix::fs::symlink("app", project.join("same")).unwrap();
+    sh(project, "git add reports same && git commit -qm links");
+    for (run, path) in [
+        ("tracked", whole("reports/new.md")),
+        ("near", "reports/new.md".to_string()),
+        ("around", "app/../reports/deep/new.md".to_string()),
+        // The first folder is not there yet.
+        ("unmade", "made/../reports/new.md".to_string()),
+    ] {
+        bench.run(&one("save", &path), run).await;
+        let problem = bench.errors(run);
+        assert!(problem.contains("leads out"), "{run}: {problem}");
+    }
+    assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 1);
+    bench
+        .run(&one("save", &whole("same/new.md")), "inside")
+        .await;
+    let copy = bench.worktree("inside").path;
+    assert_eq!(bench.stdout("inside", "file"), format!("{copy}/app/new.md"));
+    sh(project, "git reset -q HEAD~1 && rm reports same");
 }
 
 #[tokio::test]

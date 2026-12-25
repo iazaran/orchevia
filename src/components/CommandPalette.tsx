@@ -1,15 +1,21 @@
 import { useId, useMemo, useState } from 'react';
+import { findable, shown, t } from '../lib/language';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
+import { statusWords } from '../lib/run-status';
 import { errorMessage } from '../lib/errors';
 import { mayEdit, mayRun } from '../lib/backend';
 import { useAppStore, viewAllowed, type View } from '../store';
+import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
+import { mayFindRepeats } from './RepeatedWork';
 import { Modal } from './Modal';
 
 export interface PaletteCommand {
   id: string;
   label: string;
+  /** The label is a name that somebody gave, so it is shown as it is. */
+  given?: boolean;
   /** Group shown on the right: Go to, Workflow, Template, Run, Action. */
   group: string;
   icon: IconName;
@@ -21,14 +27,20 @@ export interface PaletteCommand {
 /** Views the palette can open, in sidebar order. */
 export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'advisor', label: 'What could Orchevia do for you?', icon: 'search' },
   { id: 'workflows', label: 'Workflows', icon: 'workflows' },
   { id: 'templates', label: 'Templates', icon: 'templates' },
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
+  { id: 'assistants', label: 'Assistants', icon: 'briefcase' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
+  { id: 'sent', label: 'Sent and changed', icon: 'inbox' },
+  { id: 'records', label: 'Entries for your tables', icon: 'inbox' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'agents', label: 'AI agents', icon: 'agents' },
-  { id: 'apps', label: 'Apps (MCP)', icon: 'plug' },
+  { id: 'apps', label: 'Apps', icon: 'plug' },
+  { id: 'keys', label: 'Keys', icon: 'key' },
+  { id: 'websites', label: 'Websites', icon: 'compass' },
   { id: 'tools', label: 'Tools & folders', icon: 'terminal' },
   { id: 'memory', label: 'Playbooks', icon: 'playbooks' },
   { id: 'runMemory', label: 'Memory', icon: 'memory' },
@@ -37,8 +49,17 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
 
 /** Old page names people may still type. */
 const VIEW_KEYWORDS: Partial<Record<View, string>> = {
+  advisor:
+    'advisor automate repeat find ideas save time potential estimate mailbox folder process',
+  assistants:
+    'bookkeeping office front desk hotel sales customer care deliveries stock recruitment business',
+  sent: 'messages comments files record log history outside actions twice',
+  records:
+    'records review invoices orders csv duplicates changed missing unclear exceptions',
   agents: 'agents profiles settings cli permissions abilities setup check',
   apps: 'connections environment mcp servers integrations settings',
+  keys: 'api key token secret password credentials services settings',
+  websites: 'website export list table scrape sign in browser portal settings',
   tools: 'connections environment tools git gh media workspace folder settings',
   settings: 'preferences theme general setup version updates about diagnostics',
   memory: 'settings',
@@ -49,8 +70,10 @@ const VIEW_KEYWORDS: Partial<Record<View, string>> = {
 /** Every word of the query appears in the label, group or keywords. */
 export function paletteMatches(command: PaletteCommand, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const text =
-    `${command.label} ${command.group} ${command.keywords ?? ''}`.toLowerCase();
+  const text = [command.label, command.group, command.keywords ?? '']
+    .map(findable)
+    .join(' ')
+    .toLowerCase();
   return words.every((word) => text.includes(word));
 }
 
@@ -105,6 +128,66 @@ export function CommandPalette({
           go('workflows');
         },
       },
+      mayFindRepeats() && {
+        id: 'action-repeats',
+        label: 'Find the work you repeat',
+        group: 'Action',
+        icon: 'search' as const,
+        keywords: 'automate habits history chatgpt export save time',
+        run: () => {
+          store().setRepeatsOpen(true);
+        },
+      },
+      mayEdit() && {
+        id: 'action-teach',
+        label: 'Teach by example',
+        group: 'Action',
+        icon: 'wand' as const,
+        keywords: 'new workflow learn rule examples answers without ai',
+        run: () => {
+          store().setTeachOpen(true);
+        },
+      },
+      mayEdit() && {
+        id: 'action-new-files',
+        label: 'Show what is new in a folder',
+        group: 'Action',
+        icon: 'folder' as const,
+        keywords: 'files watch look downloads notify',
+        run: () => {
+          store().setLookout({ kind: 'folder' });
+        },
+      },
+      mayEdit() && {
+        id: 'action-new-headlines',
+        label: 'Collect new headlines',
+        group: 'Action',
+        icon: 'megaphone' as const,
+        keywords: 'news feed rss website blog watch look',
+        run: () => {
+          store().setLookout({ kind: 'feed' });
+        },
+      },
+      {
+        id: 'action-demos',
+        label: 'Watch it catch a mistake',
+        group: 'Action',
+        icon: 'eye' as const,
+        keywords: 'demo example try invoice review reply promise duplicate',
+        run: () => {
+          store().setDemo('reply');
+        },
+      },
+      {
+        id: 'action-help',
+        label: 'Help with this page',
+        group: 'Action',
+        icon: 'help' as const,
+        keywords: 'guide what how explain tutorial support question',
+        run: () => {
+          store().setHelpOpen(true);
+        },
+      },
       {
         id: 'action-shortcuts',
         label: 'Keyboard shortcuts',
@@ -127,6 +210,7 @@ export function CommandPalette({
         {
           id: `open-${workflow.id}`,
           label: workflow.name,
+          given: true,
           group: 'Workflow',
           icon: 'workflows' as const,
           keywords: 'open edit',
@@ -137,10 +221,11 @@ export function CommandPalette({
         },
         mayRun() && {
           id: `run-${workflow.id}`,
-          label: `Run ${workflow.name}`,
+          label: t('Run {0}', [workflow.name]),
+          given: true,
           group: 'Workflow',
           icon: 'play' as const,
-          keywords: 'start',
+          keywords: 'run\nstart',
           run: () => {
             store().selectWorkflow(workflow.id);
             store().setPendingIntent({ kind: 'run' });
@@ -151,9 +236,10 @@ export function CommandPalette({
       ...(mayEdit() ? [...builtinTemplates, ...userTemplates] : []).map((template) => ({
         id: `template-${template.id}`,
         label: template.name,
+        given: userTemplates.includes(template),
         group: 'Template',
         icon: 'templates' as const,
-        keywords: `${template.category} ${template.description}`,
+        keywords: `${template.category}\n${template.description}`,
         run: () => {
           store().setTemplateDomain('all');
           store().setTemplateQuery(template.name);
@@ -168,7 +254,14 @@ export function CommandPalette({
         .sort((a, b) => runPriority(b) - runPriority(a))
         .map((run) => ({
           id: `past-run-${run.id}`,
-          label: `${names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId} · ${!runsCurrent && unfinished(run) ? 'unconfirmed' : run.status} · ${formatTime(run.startedAt)}`,
+          label: [
+            names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId,
+            shown(
+              !runsCurrent && unfinished(run) ? 'unconfirmed' : statusWords(run.status),
+            ),
+            formatTime(run.startedAt),
+          ].join(' · '),
+          given: true,
           group: 'Run',
           icon: 'runs' as const,
           keywords: 'history result',
@@ -200,6 +293,31 @@ export function CommandPalette({
     const draft: PaletteCommand[] =
       trimmed.length >= 8 && mayEdit()
         ? [
+            {
+              id: 'action-do-now',
+              label: `Do it now: “${trimmed}”`,
+              group: 'Home',
+              icon: 'play',
+              // Home names the AI that does it and what it may do, then asks.
+              run: () => {
+                const { homeTask, setHomeTask, setView } = useAppStore.getState();
+                const left = homeTask.trim();
+                setView('home');
+                if (left === '' || left === trimmed) setHomeTask(trimmed);
+                else
+                  void confirmDialog({
+                    title: 'Replace the text on Home?',
+                    message: `You have not sent this yet: “${left.length > 200 ? `${left.slice(0, 200)}…` : left}”`,
+                    confirmLabel: 'Replace it',
+                    cancelLabel: 'Keep it',
+                  }).then((yes) => {
+                    if (!yes) return;
+                    setHomeTask(trimmed);
+                    // They belonged to the other text.
+                    useAppStore.setState({ homeFiles: [] });
+                  });
+              },
+            },
             {
               id: 'action-draft',
               label: `Draft a workflow: “${trimmed}”`,
@@ -268,7 +386,7 @@ export function CommandPalette({
       <ul className="palette-list" id={listId} role="listbox" aria-label="Results">
         {matches.length === 0 && (
           <li className="palette-empty" role="presentation">
-            Nothing found. Type a longer goal to draft a workflow from it.
+            Nothing found. Type a longer text to let an AI do it or to draft a workflow.
           </li>
         )}
         {matches.map((command, index) => (
@@ -292,7 +410,13 @@ export function CommandPalette({
             <span className="palette-item-icon" aria-hidden="true">
               <Icon name={command.icon} size={16} />
             </span>
-            <span className="palette-item-label">{command.label}</span>
+            {command.given === true ? (
+              <span className="palette-item-label" dir="auto">
+                {command.label}
+              </span>
+            ) : (
+              <span className="palette-item-label">{command.label}</span>
+            )}
             <span className="palette-item-group">{command.group}</span>
           </li>
         ))}

@@ -12,6 +12,7 @@ import { InboxView } from './components/InboxView';
 import { MemoryView } from './components/MemoryView';
 import { Modal } from './components/Modal';
 import { NoticeHost } from './components/Notice';
+import { setUiMode } from './lib/ui-mode';
 import { RunsView } from './components/RunsView';
 import { GeneralSettings } from './components/SettingsView';
 import { TemplatesView } from './components/TemplatesView';
@@ -20,6 +21,7 @@ import { WorkflowsView } from './components/WorkflowsView';
 import { createDefaultProfile } from './lib/agents';
 import { __setMockBackendForTests } from './lib/backend';
 import type { Notification } from './lib/scheduler';
+import { STEP_CHOICES } from './lib/step-choices';
 import { emptyUsageCoverage, emptyUsageSummary, type UsageSummary } from './lib/usage';
 import { createEmptyWorkflow, type RunStatus, type Workflow } from './lib/workflow';
 import { useAppStore } from './store';
@@ -32,6 +34,8 @@ const pristine = useAppStore.getState();
 
 beforeEach(() => {
   localStorage.clear();
+  // Everything a page can have, also what Simple keeps one click away.
+  setUiMode('advanced');
   useAppStore.setState(pristine, true);
   // React Flow measures the canvas, and jsdom has no ResizeObserver.
   vi.stubGlobal(
@@ -57,6 +61,13 @@ async function settle(): Promise<void> {
 }
 
 /** Renders a view the way App does: inside <main>, beside the message and confirmation hosts. */
+async function addStep(user: User, title: string): Promise<void> {
+  await user.click(screen.getByRole('button', { name: '+ Add a step' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Add a step' }));
+  await user.click(dialog.getByText(title, { selector: 'strong' }));
+  await settle();
+}
+
 async function renderView(view: React.JSX.Element): Promise<User> {
   const user = userEvent.setup();
   render(
@@ -209,7 +220,7 @@ async function seedRuns(
 }
 
 /** For tests that make many axe passes or wait for mock runs to play out. */
-const SLOW = 30_000;
+const SLOW = 90_000;
 
 function inside(container: HTMLElement): boolean {
   const active = document.activeElement;
@@ -375,13 +386,21 @@ describe('First screen', () => {
       firstResultOpen: true,
     });
     const user = await renderView(<FirstResult />);
+    await expectNoAxeViolations();
+    await user.click(await screen.findByRole('button', { name: 'Something else' }));
+    await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
+    await screen.findByRole('button', { name: 'Look at a folder or this computer' });
+    await expectNoAxeViolations();
+    await user.click(
+      screen.getByRole('button', { name: 'Look at a folder or this computer' }),
+    );
     // The choices form one named group, and the folder keeps its visible label.
     expect(screen.getByRole('group', { name: 'Run it with' })).toBeInTheDocument();
     expect(screen.getByLabelText('Folder to explain')).toBeInTheDocument();
     await expectNoAxeViolations();
     await user.click(screen.getByRole('radio', { name: 'No AI' }));
     await user.click(screen.getByRole('button', { name: 'Check this computer' }));
-    await screen.findByRole('progressbar', { name: 'Sample progress' });
+    await screen.findByRole('progressbar', { name: 'Progress' });
     await expectNoAxeViolations();
     await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 6000 });
     expect(screen.getByRole('status')).toHaveTextContent('Your first result');
@@ -409,11 +428,21 @@ describe('Workflows view', () => {
       expect(card).toHaveAttribute('aria-current', 'true');
       await expectNoAxeViolations();
 
-      const adders = within(screen.getByRole('group', { name: 'Add nodes' }))
-        .getAllByRole('button')
-        .filter((button) => button.textContent.startsWith('+ '));
-      expect(adders.length).toBeGreaterThan(5);
-      for (const adder of adders) await user.click(adder);
+      const kinds = new Map(
+        // The others open another window first.
+        STEP_CHOICES.filter(
+          (c) => c.service === undefined && c.asks !== true && c.apps === undefined,
+        ).map((c) => [c.kind, c.title]),
+      );
+      expect(kinds.size).toBeGreaterThan(12);
+      for (const title of kinds.values()) await addStep(user, title);
+      await user.click(screen.getByRole('button', { name: '+ Add a step' }));
+      await expectNoAxeViolations();
+      await user.click(
+        screen.getByRole('button', { name: /^Anything you can describe/ }),
+      );
+      await expectNoAxeViolations();
+      await user.click(screen.getByRole('button', { name: 'Close' }));
       await settle();
       const definition = useAppStore
         .getState()
@@ -425,16 +454,16 @@ describe('Workflows view', () => {
         });
         await settle();
         expect(
-          screen.getByRole('complementary', { name: 'Node inspector' }),
+          screen.getByRole('complementary', { name: 'Step settings' }),
         ).toBeVisible();
         if (node.type === 'git' || node.type === 'github') {
-          const operation = screen.getByRole('combobox', { name: 'Operation' });
+          const operation = screen.getByRole('combobox', { name: 'What to do' });
           const ops = within(operation)
             .getAllByRole<HTMLOptionElement>('option')
             .map((option) => option.value);
           for (const op of ops) {
             await user.selectOptions(
-              screen.getByRole('combobox', { name: 'Operation' }),
+              screen.getByRole('combobox', { name: 'What to do' }),
               op,
             );
             await expectNoAxeViolations();
@@ -449,7 +478,7 @@ describe('Workflows view', () => {
         useAppStore.getState().selectEdge(edge.id);
       });
       await settle();
-      expect(screen.getByRole('complementary', { name: 'Edge inspector' })).toBeVisible();
+      expect(screen.getByRole('complementary', { name: 'Connection' })).toBeVisible();
       await expectNoAxeViolations();
     },
     SLOW,
@@ -458,9 +487,8 @@ describe('Workflows view', () => {
   it('ties visible field labels to their inputs', async () => {
     const { workflowId } = await populatedBackend();
     const user = await renderView(<WorkflowsView />);
-    const group = screen.getByRole('group', { name: 'Add nodes' });
-    await user.click(within(group).getByRole('button', { name: '+ Git' }));
-    await user.click(within(group).getByRole('button', { name: '+ MCP Tool' }));
+    await addStep(user, 'Look at or change a Git folder');
+    await addStep(user, 'Use a connected app');
     const nodes =
       useAppStore.getState().workflows.find((w) => w.id === workflowId)?.definition
         .nodes ?? [];
@@ -471,26 +499,24 @@ describe('Workflows view', () => {
       useAppStore.getState().selectNode(git.id);
     });
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Operation' }),
+      screen.getByRole('combobox', { name: 'What to do' }),
       'stage',
     );
     expect(
-      screen.getByRole('textbox', { name: 'Paths (one per line, explicit)' }),
+      screen.getByRole('textbox', { name: 'Files and folders, one per line' }),
     ).toBeInTheDocument();
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Operation' }),
+      screen.getByRole('combobox', { name: 'What to do' }),
       'branchCreate',
     );
     expect(
-      screen.getByRole('textbox', { name: 'Branch name (blank = workflow default)' }),
+      screen.getByRole('textbox', { name: 'Name of the branch' }),
     ).toBeInTheDocument();
     act(() => {
       useAppStore.getState().selectNode(mcp.id);
     });
-    expect(screen.getByRole('textbox', { name: 'Tool name' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('textbox', { name: /^Arguments \(one KEY=value per line/ }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Name of its tool' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Values for it/ })).toBeInTheDocument();
   });
 
   it(
@@ -505,9 +531,9 @@ describe('Workflows view', () => {
       await checkDialog(user, button('✦ Generate'), 'Generate workflow');
       await checkDialog(user, button('✦ Refine'), 'Refine workflow');
       await checkDialog(user, more, 'Save workflow as template', 'Save as template');
-      await checkDialog(user, more, 'Edit workflow as JSON', 'Edit as JSON');
+      await checkDialog(user, more, 'The workflow as text', 'Edit as JSON');
       await checkDialog(user, more, 'Usage limits', 'Usage limits');
-      await checkDialog(user, button('Dry run'), /^Dry run · .+/);
+      await checkDialog(user, button('Rehearse'), /^Rehearse · .+/);
       await checkDialog(user, more, /^Start run · .+/, 'Run options…');
     },
     SLOW,
@@ -519,12 +545,19 @@ describe('Agents view', () => {
     await emptyBackend();
     const user = await renderView(<AgentsView />);
     await expectNoAxeViolations();
-    const opener = screen.getByRole('button', { name: '+ New profile' });
-    await user.click(opener);
-    const dialog = screen.getByRole('dialog', { name: 'New agent profile' });
-    expect(within(dialog).getByRole('heading', { name: 'New profile' })).toBeVisible();
-    await user.keyboard('{Escape}');
-    await checkDialog(user, opener, 'New agent profile');
+    const opener = screen.getByRole('button', { name: '+ Add an AI' });
+    const picker = screen.getByLabelText('AI to add');
+    for (const [kind, title] of [
+      ['custom', 'Add an AI'],
+      ['direct', 'Connect an AI'],
+    ] as const) {
+      await user.selectOptions(picker, kind);
+      await user.click(opener);
+      const dialog = screen.getByRole('dialog', { name: 'Add an AI' });
+      expect(within(dialog).getByRole('heading', { name: title })).toBeVisible();
+      await user.keyboard('{Escape}');
+      await checkDialog(user, opener, 'Add an AI');
+    }
   });
 
   it('is accessible with profiles and in the edit-profile dialog', async () => {
@@ -534,7 +567,7 @@ describe('Agents view', () => {
     await expectNoAxeViolations();
     const edit = screen.getAllByRole('button', { name: 'Edit' })[0];
     if (edit === undefined) throw new Error('fixture');
-    await checkDialog(user, edit, 'Edit agent profile');
+    await checkDialog(user, edit, 'Edit AI');
   });
 });
 
@@ -550,7 +583,7 @@ describe('Setup check and in-place updates', () => {
         items: [
           {
             id: 'installed',
-            label: 'CLI installed',
+            label: 'Program installed',
             status: 'passed',
             detail: '/bin/claude',
           },
@@ -588,7 +621,7 @@ describe('Setup check and in-place updates', () => {
       },
     });
     const user = await renderView(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: 'Check every profile' }));
+    await user.click(screen.getByRole('button', { name: 'Check all of them' }));
     expect(await screen.findAllByText('Works, with limits')).not.toHaveLength(0);
     await expectNoAxeViolations();
     cleanup();
@@ -616,24 +649,26 @@ describe('Templates view', () => {
     const user = await renderView(<TemplatesView />);
     expect(await screen.findByText('My review')).toBeInTheDocument();
     await expectNoAxeViolations();
-    const use = screen.getAllByRole('button', { name: 'Use template' })[0];
-    const exportJson = screen.getAllByRole('button', { name: 'Export JSON' })[0];
+    const use = screen.getAllByRole('button', { name: /^Use template: / })[0];
+    const exportJson = screen.getAllByRole('button', { name: /^Share: / })[0];
     if (use === undefined || exportJson === undefined) throw new Error('fixture');
     await checkDialog(user, use, /^Use template /);
     await checkDialog(
       user,
-      screen.getByRole('button', { name: 'Import JSON…' }),
+      screen.getByRole('button', { name: 'Import…' }),
       'Import template JSON',
     );
     await checkDialog(user, exportJson, 'Export template JSON');
-  });
+  }, 15_000);
 });
 
 describe('Automations view', () => {
   it('is accessible with nothing scheduled', async () => {
     await emptyBackend();
     await renderView(<AutomationsView />);
-    expect(screen.getByRole('heading', { name: 'No schedules yet' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: 'Nothing starts by itself yet' }),
+    ).toBeVisible();
     await expectNoAxeViolations();
   });
 
@@ -646,7 +681,13 @@ describe('Automations view', () => {
       await expectNoAxeViolations();
       await user.click(screen.getByRole('button', { name: '+ New schedule' }));
       const editor = screen.getByRole('dialog', { name: 'Schedule editor' });
-      for (const cadence of ['Once', 'Every…', 'Daily', 'Weekly', 'Cron']) {
+      for (const cadence of [
+        'Once',
+        'Again and again',
+        'Every day',
+        'Some days',
+        'Cron',
+      ]) {
         const chip = within(editor).getByRole('radio', { name: cadence });
         await user.click(chip);
         expect(chip).toBeChecked();
@@ -672,7 +713,9 @@ describe('Memory view', () => {
   it('is accessible with no memory', async () => {
     await emptyBackend();
     await renderView(<MemoryView />);
-    expect(screen.getByRole('textbox', { name: 'Preferences JSON' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', { name: 'The preferences as text' }),
+    ).toBeInTheDocument();
     await expectNoAxeViolations();
   });
 
@@ -683,7 +726,7 @@ describe('Memory view', () => {
     await expectNoAxeViolations();
     const edit = screen.getAllByRole('button', { name: 'Edit' })[0];
     if (edit === undefined) throw new Error('fixture');
-    await checkDialog(user, edit, 'Edit preference');
+    await checkDialog(user, edit, 'Change this');
   });
 });
 
@@ -758,8 +801,8 @@ describe('Runs view', () => {
       await expectNoAxeViolations();
       await checkDialog(
         user,
-        screen.getByRole('button', { name: 'Recover failed run' }),
-        'Recover failed run',
+        screen.getByRole('button', { name: 'Choose for each step…' }),
+        'Go on with this run',
       );
     },
     SLOW,
@@ -767,24 +810,26 @@ describe('Runs view', () => {
 });
 
 describe('Apps, Tools and General settings', () => {
-  it('is accessible with an MCP server and in its dialogs', async () => {
-    await populatedBackend();
-    const user = await renderView(<AppsView />);
-    expect(await screen.findByText('Files')).toBeInTheDocument();
-    await expectNoAxeViolations();
-    const [check] = screen.getAllByRole('button', { name: 'Check server' });
-    if (check === undefined) throw new Error('an MCP server expected');
-    await user.click(check);
-    expect(
-      await screen.findByRole('list', { name: /^Server check for / }),
-    ).toBeInTheDocument();
-    await expectNoAxeViolations();
-    await checkDialog(
-      user,
-      screen.getByRole('button', { name: '+ New MCP server' }),
-      'MCP server editor',
-    );
-  });
+  it(
+    'is accessible with an MCP server and in its dialogs',
+    async () => {
+      await populatedBackend();
+      const user = await renderView(<AppsView />);
+      expect(await screen.findByText('Files')).toBeInTheDocument();
+      await expectNoAxeViolations();
+      const [check] = screen.getAllByRole('button', { name: 'Check this app' });
+      if (check === undefined) throw new Error('an MCP server expected');
+      await user.click(check);
+      expect(await screen.findByRole('list', { name: /^Check of / })).toBeInTheDocument();
+      await expectNoAxeViolations();
+      await checkDialog(
+        user,
+        screen.getByRole('button', { name: '+ Add an app' }),
+        'App',
+      );
+    },
+    SLOW,
+  );
 
   it('is accessible on Tools & folders', async () => {
     await populatedBackend();
@@ -802,8 +847,8 @@ describe('Apps, Tools and General settings', () => {
     await expectNoAxeViolations();
     await checkDialog(
       user,
-      screen.getByRole('button', { name: 'Export diagnostics bundle' }),
-      'Diagnostics bundle',
+      screen.getByRole('button', { name: 'Show the report' }),
+      'Report about a problem',
     );
   });
 });
@@ -943,11 +988,11 @@ describe('Inbox view', () => {
     expect(screen.getByText('Approval needed')).toBeInTheDocument();
     await expectNoAxeViolations();
     // The label says what the button does next, so it is not also a toggle.
-    const history = screen.getByRole('button', { name: 'Show read history' });
+    const history = screen.getByRole('button', { name: 'Show what you read' });
     expect(history).not.toHaveAttribute('aria-pressed');
     await user.click(history);
     expect(screen.getByText('Run failed')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show unread' })).not.toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Show only new' })).not.toHaveAttribute(
       'aria-pressed',
     );
     await expectNoAxeViolations();

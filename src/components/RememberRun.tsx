@@ -1,3 +1,4 @@
+import { isPractice } from '../lib/run-controls';
 import { useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
@@ -35,10 +36,7 @@ export function RememberRunButton({
       alive = false;
     };
   }, [open]);
-  if (
-    (run.status !== 'succeeded' && run.status !== 'failed') ||
-    run.execution?.options.dryRun === true
-  )
+  if ((run.status !== 'succeeded' && run.status !== 'failed') || isPractice(run))
     return null;
   const close = (): void => {
     setOpen(false);

@@ -134,6 +134,8 @@ fn profile(
     effort: Option<&str>,
 ) -> AgentProfile {
     AgentProfile {
+        connection: None,
+        second_choice: None,
         id: format!("canary-{}", adapter.as_str()),
         name: format!("{} canary", adapter.display_name()),
         adapter,

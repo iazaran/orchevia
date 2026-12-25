@@ -1,7 +1,8 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { ConfirmHost } from './ConfirmDialog';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import type { Edge, Node } from '@xyflow/react';
 
@@ -120,7 +121,7 @@ it('composes the highlight with selection instead of overwriting it', () => {
   expect(edges().find((e) => e.id === 'e-start')?.className).toBeUndefined();
 });
 
-it('clears a stale hover after the hovered node is deleted', () => {
+it('clears a stale hover after the hovered node is deleted', async () => {
   const select = vi.fn();
   useAppStore.setState({
     selectedNodeId: null,
@@ -135,7 +136,9 @@ it('clears a stale hover after the hovered node is deleted', () => {
   render(<WorkflowCanvas workflow={wf} />);
   act(() => flow.current?.onNodeMouseEnter?.({}, { id: 'middle' }));
   expect(edges().filter((e) => e.className === 'edge-connected')).toHaveLength(2);
-  act(() => flow.current?.onDelete?.({ nodes: [{ id: 'middle' }], edges: [] }));
+  await act(async () => {
+    await flow.current?.onBeforeDelete?.({ nodes: [{ id: 'middle' }], edges: [] });
+  });
   expect(edges().filter((e) => e.className === 'edge-connected')).toHaveLength(0);
 });
 
@@ -170,7 +173,7 @@ it.each([false, true])(
   },
 );
 
-it('keeps the only Start and End and deletes a step with an edge in one update', () => {
+it('keeps the only Start and End and deletes a step with an edge in one update', async () => {
   const update = vi.fn();
   useAppStore.setState({
     selectedNodeId: null,
@@ -199,13 +202,23 @@ it('keeps the only Start and End and deletes a step with an edge in one update',
   expect(deletable.middle).toBe(true);
   // A step and an unrelated edge selected together both go, and the step
   // that read the deleted one's context forgets it.
-  act(() =>
-    flow.current?.onDelete?.({ nodes: [{ id: 'middle' }], edges: [{ id: 'e-review' }] }),
-  );
+  const chosen = { selected: true, source: start?.id ?? '', target: 'review' };
+  await act(async () => {
+    const flowDeletes = await flow.current?.onBeforeDelete?.({
+      nodes: [{ id: 'middle' }],
+      edges: [
+        { id: 'e-review', ...chosen },
+        // A box around the step chooses its connections, too.
+        ...wf.edges.slice(0, 2).map((edge) => ({ ...edge, selected: true })),
+      ],
+    });
+    expect(flowDeletes).toBe(false);
+  });
   expect(update).toHaveBeenCalledTimes(1);
   const saved = update.mock.calls[0]?.[0] as typeof wf;
   expect(saved.nodes.map((n) => n.id)).not.toContain('middle');
-  expect(saved.edges).toEqual([]);
+  // What led to the step leads on.
+  expect(saved.edges).toEqual([{ id: 'e-start', source: start?.id, target: end?.id }]);
   const review = saved.nodes.find((n) => n.id === 'review');
   expect(review?.config.contextRefs).toBeUndefined();
   expect(review?.config.contextMaxChars).toBeUndefined();
@@ -216,7 +229,7 @@ it('ignores canvas deletion shortcuts behind a modal workflow picker', async () 
     <>
       <WorkflowCanvas
         workflow={hoverWorkflow()}
-        compact={{ panel: 'graph', show: vi.fn() }}
+        compact={{ panel: 'map', show: vi.fn() }}
       />
       <div role="dialog" aria-modal="true" aria-label="Choose workflow" />
     </>,
@@ -227,22 +240,106 @@ it('ignores canvas deletion shortcuts behind a modal workflow picker', async () 
 });
 
 it('keeps one End when both Ends are selected for deletion', async () => {
+  const update = vi.fn();
   useAppStore.setState({
     selectedNodeId: null,
     selectedEdgeId: null,
     validation: [],
     overlayResults: [],
     profiles: [],
-    updateActiveWorkflow: vi.fn(),
+    updateActiveWorkflow: update,
   });
   const wf = hoverWorkflow();
   const end = wf.nodes[1];
   if (end === undefined) throw new Error('missing end');
   wf.nodes.push({ ...end, id: 'end-2' });
   render(<WorkflowCanvas workflow={wf} />);
-  const kept = await flow.current?.onBeforeDelete?.({
-    nodes: [{ id: end.id }, { id: 'end-2' }],
-    edges: [{ id: 'e-end', source: 'middle', target: end.id }],
+  await act(async () => {
+    await flow.current?.onBeforeDelete?.({
+      nodes: [{ id: end.id }, { id: 'end-2' }],
+      edges: [{ id: 'e-end', source: 'middle', target: end.id, selected: true }],
+    });
   });
-  expect(kept).toEqual({ nodes: [{ id: 'end-2' }], edges: [] });
+  const saved = update.mock.calls[0]?.[0] as typeof wf;
+  expect(saved.nodes.map(({ id }) => id)).toEqual([wf.nodes[0]?.id, end.id, 'middle']);
+  expect(saved.edges).toEqual(wf.edges);
+});
+
+it('lets an End go as soon as there is a second one', () => {
+  const wf = hoverWorkflow();
+  const end = wf.nodes[1];
+  if (end === undefined) throw new Error('missing end');
+  const { rerender } = render(<WorkflowCanvas workflow={wf} />);
+  const canGo = (): (boolean | undefined)[] =>
+    (flow.current?.nodes ?? [])
+      .filter((node) => node.data.kind === 'end')
+      .map(({ deletable }) => deletable);
+  expect(canGo()).toEqual([false]);
+  rerender(
+    <WorkflowCanvas
+      workflow={{ ...wf, nodes: [...wf.nodes, { ...end, id: 'end-2' }] }}
+    />,
+  );
+  expect(canGo()).toEqual([true, true]);
+  rerender(<WorkflowCanvas workflow={{ ...wf, nodes: [...wf.nodes] }} />);
+  expect(canGo()).toEqual([false]);
+});
+
+it('deletes only the connection when only that is chosen', async () => {
+  const update = vi.fn();
+  useAppStore.setState({
+    selectedNodeId: null,
+    selectedEdgeId: 'e-start',
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+    updateActiveWorkflow: update,
+  });
+  const wf = hoverWorkflow();
+  render(<WorkflowCanvas workflow={wf} />);
+  const [chosen] = wf.edges;
+  if (chosen === undefined) throw new Error('missing connection');
+  const edges = [{ ...chosen, selected: true }];
+  expect(await flow.current?.onBeforeDelete?.({ nodes: [], edges })).toEqual({
+    nodes: [],
+    edges,
+  });
+  act(() => flow.current?.onDelete?.({ nodes: [], edges }));
+  const saved = update.mock.calls[0]?.[0] as typeof wf;
+  expect(saved.nodes).toEqual(wf.nodes);
+  expect(saved.edges.map(({ id }) => id)).toEqual(['e-end']);
+});
+
+it('deletes on the map from the workflow that is there after the question', async () => {
+  const update = vi.fn();
+  useAppStore.setState({
+    selectedNodeId: null,
+    selectedEdgeId: null,
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+    updateActiveWorkflow: update,
+  });
+  const wf = hoverWorkflow();
+  const [start, end] = wf.nodes;
+  if (start === undefined || end === undefined) throw new Error('missing ends');
+  wf.nodes.push({ ...end, id: 'ask', type: 'condition', label: 'Ask' });
+  wf.edges = [
+    { id: 'a', source: start.id, target: 'ask' },
+    { id: 'b', source: 'ask', target: 'middle', label: 'true' },
+    { id: 'c', source: 'ask', target: end.id, label: 'false' },
+    { id: 'd', source: 'middle', target: end.id },
+  ];
+  const { rerender } = render(<WorkflowCanvas workflow={wf} />);
+  render(<ConfirmHost />);
+  const deleted = flow.current?.onBeforeDelete?.({ nodes: [{ id: 'ask' }], edges: [] });
+  const asked = await screen.findByRole('alertdialog', { name: 'Delete “Ask”?' });
+  rerender(<WorkflowCanvas workflow={{ ...wf, name: 'Changed elsewhere' }} />);
+  fireEvent.click(within(asked).getByRole('button', { name: 'Delete' }));
+  await act(async () => {
+    await deleted;
+  });
+  const saved = update.mock.calls[0]?.[0] as typeof wf;
+  expect(saved.name).toBe('Changed elsewhere');
+  expect(saved.nodes.map(({ id }) => id)).toEqual([start.id, end.id]);
 });

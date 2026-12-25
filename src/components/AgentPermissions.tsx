@@ -12,6 +12,7 @@ import {
   workflowAgentProfiles,
 } from '../lib/permissions';
 import type { Workflow } from '../lib/workflow';
+import { PHONE, useMedia } from '../lib/use-media';
 import { useAppStore } from '../store';
 import { Notice } from './Notice';
 
@@ -25,13 +26,13 @@ import { Notice } from './Notice';
 const OPTIONS: { level: AppPermissionDefault; title: string; hint: string }[] = [
   {
     level: 'fullAccess',
-    title: 'Let agents work without asking (full access)',
-    hint: 'Claude Code and Codex skip their permission checks: they can run any command, change any file and call any MCP tool. Use it for repositories and tools you trust.',
+    title: 'Allow everything, always',
+    hint: 'They can run any program, change any file and use any connected app. Choose it only for work you trust them with.',
   },
   {
     level: 'cliSettings',
-    title: 'Follow each CLI’s own settings',
-    hint: 'No permission flag. A tool the Claude Code or Codex settings do not allow is refused, and the step fails.',
+    title: 'Only what is allowed in the program',
+    hint: 'The settings of Claude Code or Codex decide. What they do not allow is refused, and the step fails. For Claude Code, Orchevia then offers to allow what the step needed, and shows you the rule.',
   },
 ];
 
@@ -100,18 +101,18 @@ export function AgentPermissionsSettings({
       </div>
       {appDefault === null && (
         <p className="field-hint">
-          Not chosen yet: agents follow each CLI’s own settings, and starting a workflow
-          asks once.
+          You have not chosen yet, so the settings of the programs count. Orchevia asks
+          you once when you start a workflow.
         </p>
       )}
       {own.length > 0 && (
         <div className="access-overrides">
           <p className="field-hint" style={{ margin: '8px 0 4px' }}>
             {own.length === 1
-              ? 'This profile sets its own level in AI agents and does not follow this choice:'
-              : 'These profiles set their own level in AI agents and do not follow this choice:'}
+              ? 'This one has its own permission and does not follow the choice above:'
+              : 'These have their own permission and do not follow the choice above:'}
           </p>
-          <ul className="tool-grant-list" aria-label="Profiles with their own level">
+          <ul className="tool-grant-list" aria-label="AIs with their own permission">
             {own.map((profile) => (
               <li key={profile.id}>
                 <strong>{profile.name}</strong>{' '}
@@ -131,13 +132,13 @@ export function AgentPermissionsSettings({
               }}
             >
               {own.length === 1
-                ? 'Make it follow the app default'
-                : `Make all ${String(own.length)} follow the app default`}
+                ? 'Let it follow too'
+                : `Let all ${String(own.length)} follow too`}
             </button>
           )}
           {appDefault === 'fullAccess' && limiting.length > 0 && (
             <p className="field-hint" style={{ marginBottom: 0 }}>
-              {profileList(limiting)} can still be refused tools.
+              {profileList(limiting)} can still be refused something.
             </p>
           )}
         </div>
@@ -161,12 +162,15 @@ export function AgentAccessChoice({
   roleMap,
   style,
   onDismiss,
+  onBusy,
 }: {
   workflow: Workflow;
   /** Role → profile id for nodes that name only a role (templates). */
   roleMap?: Record<string, string> | undefined;
   style?: React.CSSProperties;
   onDismiss?: () => void;
+  /** Whether the answer is being saved (`ToolGrantNotice`). */
+  onBusy?: (busy: boolean) => void;
 }): React.JSX.Element | null {
   const profiles = useAppStore((s) => s.profiles);
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
@@ -174,15 +178,33 @@ export function AgentAccessChoice({
   const [switchOwn, setSwitchOwn] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const phone = useMedia(PHONE);
+  const [asked, setAsked] = useState(false);
   if (
     appDefault !== null ||
     workflowAgentProfiles(workflow, profiles, roleMap).length === 0
   )
     return null;
   const limiting = profilesLimitingFullAccess(profiles);
+  // On a phone the workflow comes first: the question is one line until it is opened.
+  if (phone && !asked && onDismiss !== undefined)
+    return (
+      <Notice
+        inline
+        variant="info"
+        onDismiss={onDismiss}
+        dismissLabel="Close the question"
+      >
+        May your AIs do everything without asking?{' '}
+        <button type="button" className="btn btn-inline" onClick={() => setAsked(true)}>
+          Decide
+        </button>
+      </Notice>
+    );
 
   const choose = (level: AppPermissionDefault): void => {
     setBusy(true);
+    onBusy?.(true);
     setError(null);
     setDefault(level, level === 'fullAccess' && switchOwn ? limiting : [])
       .catch((err: unknown) => {
@@ -190,6 +212,7 @@ export function AgentAccessChoice({
       })
       .finally(() => {
         setBusy(false);
+        onBusy?.(false);
       });
   };
 
@@ -200,16 +223,18 @@ export function AgentAccessChoice({
       {...(style === undefined ? {} : { style })}
       {...(onDismiss === undefined
         ? {}
-        : { onDismiss, dismissLabel: 'Dismiss agent permissions question' })}
+        : { onDismiss, dismissLabel: 'Close the question' })}
     >
-      <strong>Let AI agents work without asking?</strong>
-      <p className="field-hint" style={{ margin: '4px 0 8px' }}>
-        Claude Code and Codex cannot ask for permission while a step runs: a tool their
-        settings do not allow is refused, and the step fails. Choose once for every
-        workflow. Full access lets them run any command, change any file and call any MCP
-        tool without asking. Change it anytime in Settings → AI agents → Agent
-        permissions, or per profile in Settings → AI agents.
+      <strong>May your AIs do everything without asking?</strong>
+      <p className="field-hint" style={{ margin: '4px 0 6px' }}>
+        They cannot stop and ask you while a step runs. If you allow everything, they can
+        run any program, change any file and use any connected app, in every workflow.
       </p>
+      <details className="field-hint" style={{ marginBottom: 8 }}>
+        <summary>What if I do not?</summary>A step that needs more then fails. For Claude
+        Code you can allow what it needed afterwards. You can change your answer in
+        Settings → AI agents.
+      </details>
       {limiting.length > 0 && (
         <label className="field-hint" style={{ display: 'block', marginBottom: 8 }}>
           <input
@@ -220,7 +245,7 @@ export function AgentAccessChoice({
               setSwitchOwn(e.target.checked);
             }}
           />{' '}
-          With full access, also switch {profileList(limiting)} to the app default
+          If you allow it, also for {profileList(limiting)}
         </label>
       )}
       {error !== null && (
@@ -236,7 +261,7 @@ export function AgentAccessChoice({
             choose('fullAccess');
           }}
         >
-          Let agents work without asking
+          Allow everything, always
         </button>
         <button
           className="btn"
@@ -245,7 +270,7 @@ export function AgentAccessChoice({
             choose('cliSettings');
           }}
         >
-          Keep each CLI’s settings
+          Only what is allowed in the program
         </button>
       </div>
     </Notice>

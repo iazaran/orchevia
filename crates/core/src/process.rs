@@ -62,6 +62,9 @@ impl CommandSpec {
     /// Human-readable preview with shell escaping (display only). Stdin
     /// content is summarized, never inlined.
     pub fn preview(&self) -> String {
+        if self.executable == crate::direct::PROGRAM {
+            return crate::direct::preview(&self.args);
+        }
         let mut parts = vec![shell_escape::escape(self.executable.clone().into()).to_string()];
         for arg in &self.args {
             parts.push(shell_escape::escape(arg.clone().into()).to_string());
@@ -83,19 +86,22 @@ pub const TERMINATE_GRACE: Duration = Duration::from_secs(2);
 static LIVE_GROUPS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 /// A command for the program at `exe` (see [`crate::tools::require_executable`])
-/// with the `PATH` that every child gets. Each argument arrives as it is.
+/// with the `PATH` that every child gets, and a note of the run that it works
+/// for. Each argument arrives as it is.
 pub fn command(exe: &str, args: &[String]) -> std::process::Command {
     #[cfg(windows)]
-    {
-        launch::command(exe, args)
-    }
+    let mut cmd = launch::command(exe, args);
     #[cfg(not(windows))]
-    {
+    let mut cmd = {
         let mut cmd = std::process::Command::new(exe);
         cmd.args(args);
         cmd.env("PATH", crate::tools::child_path());
         cmd
+    };
+    if let Some(runs) = crate::other_ais::mark::value() {
+        cmd.env(crate::other_ais::mark::VARIABLE, runs);
     }
+    cmd
 }
 
 /// Why `cmd` did not start, in words that help.
@@ -431,9 +437,17 @@ fn truncate_lossy(bytes: Vec<u8>) -> String {
             end -= 1;
         }
         s.truncate(end);
-        s.push_str("\n… [truncated]");
+        s.push_str(CUT);
     }
     s
+}
+
+/// What stands at the end of an output that is not whole.
+const CUT: &str = "\n… [truncated]";
+
+/// Whether an output was cut off, so what is missing there says nothing.
+pub(crate) fn is_cut(output: &str) -> bool {
+    output.ends_with(CUT)
 }
 
 /// Poll-based timeout that stops the child's process group on expiry

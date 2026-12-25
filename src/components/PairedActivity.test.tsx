@@ -230,6 +230,47 @@ it('hides cached live details and approvals through reconnect until fresh result
   expect(await screen.findByRole('button', { name: 'Approve & continue' })).toBeEnabled();
 });
 
+it('keeps the steps in view while newer ones are late, and allows nothing', async () => {
+  const mock = seed();
+  const step: StoredNodeResult = {
+    id: 1,
+    runId: paused.id,
+    nodeId: 'gate',
+    status: 'paused',
+    stdout: '',
+    stderr: '',
+    startedAt: paused.startedAt,
+  };
+  vi.spyOn(mock, 'getRunWorkflow').mockResolvedValue(null);
+  const results = vi.spyOn(mock, 'getRunResults').mockResolvedValue([step]);
+  const decide = vi.spyOn(mock, 'approveRun');
+  state().setPairedConnection(true, seen);
+  await state().refreshRuns();
+  await state().selectRun(paused.id);
+  render(<RunsView />);
+  const approve = await screen.findByRole('button', { name: 'Approve & continue' });
+  results.mockRejectedValueOnce(new Error('late'));
+  await act(async () => {
+    await expect(state().selectRun(paused.id)).rejects.toThrow('late');
+  });
+  expect(approve).toBeVisible();
+  expect(approve.closest('[inert]')).not.toBeNull();
+  fireEvent.click(approve);
+  expect(decide).not.toHaveBeenCalled();
+  expect(screen.getByText(/Last known · paused/i)).toBeVisible();
+  expect(screen.getByText('Waiting for updated steps from the computer.')).toBeVisible();
+  await act(async () => state().selectRun(paused.id));
+  expect(screen.queryByText(/Last known/)).toBeNull();
+  expect(approve.closest('[inert]')).toBeNull();
+  // Also after a look at another run.
+  await act(async () => state().selectRun('another'));
+  results.mockRejectedValueOnce(new Error('late'));
+  await act(async () => {
+    await expect(state().selectRun(paused.id)).rejects.toThrow('late');
+  });
+  expect(screen.getByText(/Last known · paused/i)).toBeVisible();
+});
+
 it('keeps a loaded final report visible offline without persisting new step data', async () => {
   const mock = seed();
   vi.spyOn(mock, 'getRunWorkflow').mockResolvedValue(null);
@@ -239,10 +280,10 @@ it('keeps a loaded final report visible offline without persisting new step data
   await state().selectRun(finished.id);
   render(<RunsView />);
   const details = screen.getByRole('region', { name: 'Run details' });
-  await within(details).findByText('succeeded');
+  await within(details).findByText('Succeeded');
   results.mockClear();
   act(() => state().setPairedConnection(false, seen));
-  expect(within(details).getByText('succeeded')).toBeVisible();
+  expect(within(details).getByText('Succeeded')).toBeVisible();
   expect(results).not.toHaveBeenCalled();
   cleanup();
   render(<RunsView />);
@@ -263,23 +304,23 @@ it('keeps the spend limit draft but blocks submission during failed polls and di
   await state().refreshRuns();
   await state().selectRun(spendRun.id);
   render(<RunsView />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Review spend pause' }));
-  const input = screen.getByLabelText('New spend limit USD');
+  fireEvent.click(await screen.findByRole('button', { name: 'Decide about the limit' }));
+  const input = screen.getByLabelText('New limit of the API value in USD');
   fireEvent.change(input, { target: { value: '13' } });
   vi.spyOn(mock, 'listRuns').mockRejectedValueOnce(new Error('timeout'));
   await act(async () => {
     await expect(state().refreshRuns()).rejects.toThrow('timeout');
   });
-  expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
+  expect(screen.getByLabelText('New limit of the API value in USD')).toHaveValue(13);
   expect(screen.getByRole('button', { name: 'Checking run…' })).toBeDisabled();
   await act(async () => {
     await state().refreshRuns();
     await state().selectRun(spendRun.id);
   });
-  expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
+  expect(screen.getByLabelText('New limit of the API value in USD')).toHaveValue(13);
   expect(screen.getByRole('button', { name: 'Continue run' })).toBeEnabled();
   act(() => state().setPairedConnection(false, seen));
-  expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
+  expect(screen.getByLabelText('New limit of the API value in USD')).toHaveValue(13);
   expect(screen.getByRole('button', { name: 'Checking run…' })).toBeDisabled();
   const reconnect = delayed<StoredNodeResult[]>();
   vi.spyOn(mock, 'getRunResults').mockReturnValue(reconnect.promise);
@@ -292,6 +333,6 @@ it('keeps the spend limit draft but blocks submission during failed polls and di
     reconnect.resolve([]);
     await reconnect.promise;
   });
-  expect(screen.getByLabelText('New spend limit USD')).toHaveValue(13);
+  expect(screen.getByLabelText('New limit of the API value in USD')).toHaveValue(13);
   expect(await screen.findByRole('button', { name: 'Continue run' })).toBeEnabled();
 });

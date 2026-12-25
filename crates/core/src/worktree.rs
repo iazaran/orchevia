@@ -23,7 +23,7 @@ use crate::run_controls::RunExecution;
 use crate::workflow::{Node, NodeKind, Workflow};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -181,7 +181,7 @@ pub(crate) const OWN_WORKTREE_STEP: &str = "Each run already gets its own worktr
 fn works_in_project(kind: NodeKind) -> bool {
     matches!(
         kind,
-        NodeKind::Agent | NodeKind::Command | NodeKind::Git | NodeKind::GitHub
+        NodeKind::Agent | NodeKind::Command | NodeKind::File | NodeKind::Git | NodeKind::GitHub
     )
 }
 
@@ -197,11 +197,15 @@ fn project_folder(workflow: &Workflow) -> Option<&str> {
             .and_then(|d| d.repo_dir.as_deref()),
     )
     .or_else(|| {
-        workflow
-            .nodes
-            .iter()
-            .filter(|n| works_in_project(n.kind))
-            .find_map(|n| filled(n.config.working_dir.as_deref()))
+        // A file can be anywhere, so its folder counts when no other step has
+        // one.
+        [false, true].into_iter().find_map(|file| {
+            let mut steps = workflow.nodes.iter();
+            steps
+                .by_ref()
+                .filter(|n| works_in_project(n.kind) && (n.kind == NodeKind::File) == file)
+                .find_map(|n| filled(n.config.working_dir.as_deref()))
+        })
     })
 }
 
@@ -216,15 +220,120 @@ fn folders(workflow: &Workflow) -> impl Iterator<Item = &str> {
 
 /// Where `dir` is inside the worktree, when it is part of the repository.
 fn moved(worktree: &RunWorktree, dir: &str) -> Option<String> {
-    let dir = Path::new(dir.trim());
-    let real = crate::paths::real(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let target = in_copy(worktree, Path::new(dir.trim()))?;
+    Some(target.to_string_lossy().into_owned())
+}
+
+/// The worktrees of the runs above this one, the nearest first. A run in
+/// between may have none, when no step of its own works in the project.
+pub(crate) fn above(
+    db: &SqliteDb,
+    origin: Option<&crate::nested::Origin>,
+) -> crate::db::DbResult<Vec<RunWorktree>> {
+    let mut found = Vec::new();
+    let mut next = origin.map(|origin| origin.parent_run_id.clone());
+    while let Some(run) = next.map(|id| db.get_run(&id)).transpose()?.flatten() {
+        found.extend(run.execution.worktree);
+        next = run.execution.nested.map(|origin| origin.parent_run_id);
+    }
+    Ok(found)
+}
+
+/// Where a file of a File step is in the run's own copy, when its name is one in
+/// the repository. A link in the repository that leads elsewhere is still a name
+/// in it, so the file never slips past the copy through it.
+pub(crate) fn file_in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBuf> {
+    if worktree.path.is_empty() {
+        return None;
+    }
+    let inside = |at: &Path| {
+        // `C:` alone is the folder that Orchevia works in on this drive.
+        if !at.is_absolute() {
+            return None;
+        }
+        let real = crate::paths::real(at).ok()?;
+        real.strip_prefix(&worktree.repo).map(PathBuf::from).ok()
+    };
+    // The way so far, and what it is called in the repository.
+    let mut at = PathBuf::new();
+    let mut named: Option<PathBuf> = None;
+    for part in path.components() {
+        if part == Component::ParentDir {
+            at = named.as_ref().map_or_else(
+                || crate::paths::real(&at).unwrap_or_else(|_| at.clone()),
+                |rel| Path::new(&worktree.repo).join(rel),
+            );
+            at.pop();
+            named = named.and_then(|mut rel| rel.pop().then_some(rel));
+            continue;
+        }
+        at.push(part);
+        named = inside(&at).or_else(|| named.map(|rel| rel.join(part)));
+    }
+    let rel = named?;
+    // The copy can be inside the project, when the workspace is.
+    let copy = Path::new(&worktree.path);
+    if worktree.path != worktree.repo && Path::new(&worktree.repo).join(&rel).starts_with(copy) {
+        return None;
+    }
+    Some(if rel.as_os_str().is_empty() {
+        copy.to_path_buf()
+    } else {
+        copy.join(rel)
+    })
+}
+
+/// The copy that this path names a place in.
+pub(crate) fn copy_with<'a>(
+    mut worktrees: impl Iterator<Item = &'a RunWorktree>,
+    path: &Path,
+) -> Option<PathBuf> {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                plain.pop();
+            }
+            part => plain.push(part),
+        }
+    }
+    let found = worktrees.find(|one| !one.path.is_empty() && plain.starts_with(&one.path));
+    found.map(|one| PathBuf::from(&one.path))
+}
+
+/// The same for a folder that a step works in, which may not be there yet.
+fn in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBuf> {
+    if worktree.path.is_empty() {
+        return None;
+    }
+    let real = |path: &Path| {
+        let found = path.ancestors().find_map(|above| {
+            let real = crate::paths::real(above).ok()?;
+            let rest = path.strip_prefix(above).ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            })
+        });
+        found.unwrap_or_else(|| path.to_path_buf())
+    };
+    let whole = real(path);
+    // A link in the project that leads elsewhere is still a name in it.
+    let as_named = || Some(real(path.parent()?).join(path.file_name()?));
+    let real = Some(whole)
+        .filter(|whole| whole.starts_with(&worktree.repo) || whole.starts_with(&worktree.path))
+        .or_else(as_named)?;
+    // The copy can be inside the project, when the workspace is.
+    if worktree.path != worktree.repo && real.starts_with(&worktree.path) {
+        return None;
+    }
     let rel = real.strip_prefix(&worktree.repo).ok()?;
-    let target = if rel.as_os_str().is_empty() {
+    Some(if rel.as_os_str().is_empty() {
         PathBuf::from(&worktree.path)
     } else {
         Path::new(&worktree.path).join(rel)
-    };
-    Some(target.to_string_lossy().into_owned())
+    })
 }
 
 /// The workflow with every folder of the repository replaced by the same
@@ -421,6 +530,20 @@ fn check_profiles(
     Ok(())
 }
 
+/// The paths of the File steps, as the person wrote them.
+fn files_of(workflow: &Workflow) -> impl Iterator<Item = &str> {
+    let steps = workflow.nodes.iter().filter(|n| n.kind == NodeKind::File);
+    steps.filter_map(|n| filled(n.config.file.as_ref().map(|work| work.path.as_str())))
+}
+
+/// Whether a File step names a whole path in the repository.
+fn names_file_in(workflow: &Workflow, worktree: &RunWorktree) -> bool {
+    files_of(workflow).any(|path| {
+        let path = PathBuf::from(crate::workspace::plain_path_input(path));
+        path.is_absolute() && file_in_copy(worktree, &path).is_some()
+    })
+}
+
 /// Where a run works that a step of another run starts: in its own worktree
 /// when its workflow asks for one, else in the one of the nearest run above that
 /// has the same repository, else in its usual folders.
@@ -438,6 +561,13 @@ pub(crate) fn plan_below(
     let nearest = above
         .iter()
         .find(|w| bind(workflow, Some(w)) != *workflow)
+        .or_else(|| above.iter().find(|w| names_file_in(workflow, w)))
+        // The path of a file can also come from the run above.
+        .or_else(|| {
+            above
+                .first()
+                .filter(|_| files_of(workflow).next().is_some())
+        })
         .copied();
     let Some(nearest) = nearest else {
         return Ok(None);
@@ -620,14 +750,9 @@ pub(crate) fn check_step(
     node: &Node,
     dir: Option<&str>,
 ) -> Result<(), String> {
-    let Some(worktree) = execution.worktree.as_ref().filter(|w| !w.path.is_empty()) else {
+    let Some(worktree) = its_worktree(execution, node, dir) else {
         return Ok(());
     };
-    if !works_in_project(node.kind)
-        || !dir.is_some_and(|dir| Path::new(dir).starts_with(&worktree.path))
-    {
-        return Ok(());
-    }
     verify(worktree)?;
     if node.kind == NodeKind::Agent {
         let id = node.config.agent_profile_id.as_deref().unwrap_or("");
@@ -636,6 +761,51 @@ pub(crate) fn check_step(
         }
     }
     Ok(())
+}
+
+/// The worktree of the run, when this step works in it.
+fn its_worktree<'a>(
+    execution: &'a RunExecution,
+    node: &Node,
+    dir: Option<&str>,
+) -> Option<&'a RunWorktree> {
+    let worktree = execution.worktree.as_ref().filter(|w| !w.path.is_empty())?;
+    let inside = dir.is_some_and(|dir| Path::new(dir).starts_with(&worktree.path));
+    (works_in_project(node.kind) && inside).then_some(worktree)
+}
+
+/// The same for an AI that the step does not name: it follows the folder too.
+pub(crate) fn check_ai(
+    execution: &RunExecution,
+    node: &Node,
+    dir: Option<&str>,
+    profile: &AgentProfile,
+) -> Result<(), String> {
+    match its_worktree(execution, node, dir) {
+        Some(_) => check_profile(profile),
+        None => Ok(()),
+    }
+}
+
+/// A run goes on in the place where it began. When the changed workflow wants
+/// to work somewhere else, the files of the finished steps are not there.
+pub(crate) fn check_change(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    source: &crate::db::StoredRun,
+    above: &[RunWorktree],
+) -> Result<(), String> {
+    if source.execution.options.practice() {
+        return Ok(());
+    }
+    let own = |worktree: Option<RunWorktree>| worktree.filter(|w| !w.path.is_empty());
+    let now = own(plan_below(db, workflow, &source.id, &source.inputs, above)?);
+    let then = own(source.execution.worktree.clone());
+    match (now, then) {
+        (None, _) => Ok(()),
+        (Some(now), Some(then)) if now.repo == then.repo => Ok(()),
+        _ => Err("The workflow now works in a separate copy of the project, and this run began somewhere else. Start a new run instead.".into()),
+    }
 }
 
 /// The worktree a recovery of `source` works in: the same folder, with the
@@ -649,7 +819,9 @@ pub(crate) fn for_recovery(
     above: &[RunWorktree],
 ) -> Result<Option<RunWorktree>, String> {
     let Some(worktree) = source.execution.worktree.as_ref() else {
-        return Ok(None);
+        // The changed workflow asks for one and cannot have it: say why.
+        let now = plan_below(db, workflow, new_id, &source.inputs, above)?;
+        return Ok(now.filter(|now| now.path.is_empty()));
     };
     if worktree.shared {
         return match plan_below(db, workflow, new_id, &source.inputs, above)? {
@@ -1169,6 +1341,23 @@ pub fn folders_leaving(db: &SqliteDb, leaving: Leaving<'_>) -> Vec<String> {
     folders.sort();
     folders.dedup();
     folders
+}
+
+/// The folders of all runs of this workflow, before it goes.
+pub(crate) fn of_workflow(db: &SqliteDb, id: &str) -> Vec<RunWorktree> {
+    let leaving = leaving_with(db, Leaving::Workflow(id)).into_iter();
+    leaving.map(|(_, worktree)| worktree).collect()
+}
+
+/// The same as [`release_deleted`] for the folders of runs that are gone by now.
+pub(crate) fn release_left(db: &SqliteDb, left: &[RunWorktree]) {
+    let mut done = std::collections::HashSet::new();
+    for worktree in left.iter().filter(|one| done.insert(&one.path)) {
+        let _one = CLEANING.lock().unwrap_or_else(|e| e.into_inner());
+        if !in_use(db, &worktree.path).unwrap_or(true) {
+            let _ = clean_up(db, worktree, false);
+        }
+    }
 }
 
 /// Before finished runs leave the history: remove their worktrees when Git

@@ -1,0 +1,1191 @@
+{
+  "steps": [
+    {
+      "type": "start",
+      "config": {},
+      "shown": null
+    },
+    {
+      "type": "condition",
+      "config": {},
+      "shown": null
+    },
+    {
+      "type": "data",
+      "config": {},
+      "shown": null
+    },
+    {
+      "type": "workflow",
+      "config": {
+        "workflowId": "x"
+      },
+      "shown": null
+    },
+    {
+      "type": "ticket",
+      "config": {},
+      "shown": null
+    },
+    {
+      "type": "approval",
+      "config": {},
+      "shown": "asks"
+    },
+    {
+      "type": "wait",
+      "config": {
+        "waitSecs": 5
+      },
+      "shown": "waits"
+    },
+    {
+      "type": "message",
+      "config": {
+        "message": "Hi"
+      },
+      "shown": "sends"
+    },
+    {
+      "type": "message",
+      "config": {
+        "message": "Hi",
+        "draft": {
+          "account": "{{input.mailAccount}}",
+          "replyTo": "{{input.mailId}}"
+        }
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": {
+          "method": "get",
+          "url": "https://a.example"
+        }
+      },
+      "shown": null
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": {
+          "method": "get",
+          "url": "https://a.example"
+        },
+        "publishes": true
+      },
+      "shown": "sends"
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": {
+          "method": "post",
+          "url": "https://a.example"
+        }
+      },
+      "shown": "sends"
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": {
+          "method": "post",
+          "url": "https://a.example"
+        },
+        "onlyReads": true
+      },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "git",
+        "args": ["diff", "main"]
+      },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "/usr/bin/git",
+        "args": ["log"]
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "git",
+        "args": ["diff", "--output=x"]
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "git",
+        "args": ["push"]
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "git",
+        "args": ["-c", "a.b=c", "diff"]
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "gh",
+        "args": ["pr", "view", "3"]
+      },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "gh",
+        "args": ["pr", "view", "--web"]
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "gh",
+        "args": ["pr", "merge", "3"]
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "cat",
+        "args": ["notes.txt"]
+      },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "cat",
+        "args": [],
+        "scriptFile": "x.sh"
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "bash",
+        "args": ["-c", "ls"]
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "bash",
+        "args": ["-c", "ls"],
+        "onlyReads": true
+      },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": {
+        "executable": "npm",
+        "args": ["test"]
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "mcp",
+      "config": {
+        "mcpServerId": "a",
+        "mcpTool": "b"
+      },
+      "shown": "app"
+    },
+    {
+      "type": "mcp",
+      "config": {
+        "mcpServerId": "a",
+        "mcpTool": "b",
+        "onlyReads": true
+      },
+      "shown": null
+    },
+    {
+      "type": "git",
+      "config": {
+        "gitOp": {
+          "op": "status"
+        }
+      },
+      "shown": null
+    },
+    {
+      "type": "git",
+      "config": {
+        "gitOp": {
+          "op": "commit",
+          "message": "x"
+        }
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "github",
+      "config": {
+        "githubOp": {
+          "op": "prStatus"
+        }
+      },
+      "shown": null
+    },
+    {
+      "type": "github",
+      "config": {
+        "githubOp": {
+          "op": "postComment",
+          "number": 1,
+          "body": "x"
+        }
+      },
+      "shown": "sends"
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "shown": null
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "claude",
+      "shown": null
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "codex",
+      "shown": null
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "direct",
+      "shown": null
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "direct",
+      "connection": {
+        "service": "n8n-agent"
+      },
+      "shown": "program"
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "direct",
+      "connection": {
+        "service": "n8n-agent",
+        "answersOnly": true
+      },
+      "shown": null
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "gemini",
+      "shown": "program"
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": {
+          "method": "get",
+          "url": "https://api.telegram.org/bot1/sendMessage"
+        }
+      },
+      "shown": "sends"
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": {
+          "method": "get",
+          "url": "https://api.telegram.org/bot1/sendMessage"
+        },
+        "onlyReads": true
+      },
+      "shown": null
+    },
+    {
+      "type": "ticket",
+      "config": {
+        "mcpServerId": "a",
+        "mcpTool": "jira_get_issue"
+      },
+      "shown": null
+    },
+    {
+      "type": "ticket",
+      "config": {
+        "mcpServerId": "a",
+        "mcpTool": "jira_create_issue"
+      },
+      "shown": "app"
+    },
+    {
+      "type": "ticket",
+      "config": {
+        "mcpServerId": "a",
+        "mcpTool": "whatever"
+      },
+      "shown": "app"
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "claude",
+      "executable": "/home/a/bin/my-claude.sh",
+      "shown": "program"
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "codex",
+      "executable": "/opt/codex/codex",
+      "shown": "program"
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "odoo",
+          "action": "find-customer",
+          "account": "Shop",
+          "fields": {
+            "name": "a"
+          }
+        }
+      },
+      "shown": null
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "odoo",
+          "action": "create-invoice-draft",
+          "account": "Shop",
+          "fields": {}
+        },
+        "onlyReads": true
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "pennylane",
+          "action": "get-invoice-file",
+          "account": "Shop",
+          "fields": {}
+        }
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "odoo",
+          "action": "from-the-future",
+          "account": "Shop",
+          "fields": {}
+        }
+      },
+      "shown": "changes"
+    }
+  ],
+  "commands": [
+    ["git", ["status", "-sb"], true],
+    ["git", ["log", "-n5", "--oneline"], true],
+    ["git", ["log", "-5"], true],
+    ["git", ["log", "--format=%G? %h"], false],
+    ["git", ["diff", "--ext-diff"], false],
+    ["git", ["diff", "--textconv"], false],
+    ["git", ["diff", "--outpu=x"], false],
+    ["git", ["diff", "--", "--output=x"], true],
+    ["git", ["show", "-O/x"], false],
+    ["git", [], false],
+    ["git", ["branch"], false],
+    ["gh", ["pr"], false],
+    ["gh", ["run", "view", "3", "--log"], false],
+    ["gh", ["run", "view", "3", "--json", "jobs"], true],
+    ["gh", ["pr", "view", "-w"], false],
+    ["gh", ["pr", "view", "-cw"], false],
+    ["gh", ["pr", "checks", "--watch"], false],
+    ["ls", ["-la", "--anything"], true],
+    ["Git.exe", ["status"], true],
+    ["rm", ["x"], false],
+    ["", [], false]
+  ],
+  "addresses": [
+    ["https://a.example/feed", false],
+    ["https://a.example/posts/7", false],
+    ["https://a.example/post/my-news", false],
+    ["https://a.example/post", true],
+    ["https://a.example/orders?since=2026", false],
+    ["https://a.example/updates#send", false],
+    ["https://a.example/bot1/getUpdates", false],
+    ["https://a.example/bot1/sendMessage?text=hi", true],
+    ["https://a.example/api/chat.postMessage", true],
+    ["https://a.example/lamp/toggle", true],
+    ["https://a.example/delete/7", true],
+    ["https://a.example/how-to-send-mail", false],
+    ["https://a.example/create-user", true],
+    ["https://a.example/SEND", true],
+    ["https://a.example/%73end", true],
+    ["https://a.example/%2Fsend", false],
+    ["https://a.example/100%/%zz", false],
+    ["https://a.example/x?action=delete", true],
+    ["https://a.example/x?Method=photos.delete", true],
+    ["https://a.example/x?name=delete", false],
+    ["https://hooks.a.example/x", true],
+    ["https://a.example/webhook/abc", true],
+    ["{{input.address}}", false],
+    ["{{input.address}}/send", true],
+    ["https://a.example/{{input.send}}", false],
+    ["https://a.example", false]
+  ],
+  "plans": [
+    {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "post",
+          "type": "http",
+          "config": {
+            "http": {
+              "method": "post",
+              "url": "https://a.example/items"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "look",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": "https://a.example/{{node.post.output}}"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "list",
+          "type": "data",
+          "config": {
+            "data": {
+              "source": "{{node.look}}",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "say",
+          "type": "command",
+          "config": {
+            "executable": "echo",
+            "args": ["{{node.post.status}}"]
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-post-",
+          "source": "start",
+          "target": "post"
+        },
+        {
+          "id": "post-look-",
+          "source": "post",
+          "target": "look"
+        },
+        {
+          "id": "look-list-",
+          "source": "look",
+          "target": "list"
+        },
+        {
+          "id": "list-say-",
+          "source": "list",
+          "target": "say"
+        },
+        {
+          "id": "say-end-",
+          "source": "say",
+          "target": "end"
+        }
+      ],
+      "shown": {
+        "post": "sends",
+        "look": "depends",
+        "list": "depends"
+      }
+    },
+    {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "made",
+          "type": "ticket",
+          "config": {
+            "mcpServerId": "a",
+            "mcpTool": "jira_create_issue"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "say",
+          "type": "command",
+          "config": {
+            "executable": "echo",
+            "args": ["{{ticket.key}}"]
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-made-",
+          "source": "start",
+          "target": "made"
+        },
+        {
+          "id": "made-say-",
+          "source": "made",
+          "target": "say"
+        },
+        {
+          "id": "say-end-",
+          "source": "say",
+          "target": "end"
+        }
+      ],
+      "shown": {
+        "made": "app",
+        "say": "depends"
+      }
+    },
+    {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "post",
+          "type": "http",
+          "config": {
+            "http": {
+              "method": "post",
+              "url": "https://a.example/items"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "fine",
+          "type": "condition",
+          "config": {
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.post.output",
+                  "op": "contains",
+                  "right": "ok"
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "there",
+          "type": "condition",
+          "config": {
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.post.status",
+                  "op": "contains",
+                  "right": "ok"
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-post-",
+          "source": "start",
+          "target": "post"
+        },
+        {
+          "id": "post-fine-",
+          "source": "post",
+          "target": "fine"
+        },
+        {
+          "id": "fine-there-true",
+          "source": "fine",
+          "target": "there",
+          "label": "true"
+        },
+        {
+          "id": "fine-end-false",
+          "source": "fine",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "there-end-true",
+          "source": "there",
+          "target": "end",
+          "label": "true"
+        },
+        {
+          "id": "there-end-false",
+          "source": "there",
+          "target": "end",
+          "label": "false"
+        }
+      ],
+      "shown": {
+        "post": "sends",
+        "fine": "depends"
+      }
+    },
+    {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "keep",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "record",
+              "path": "Invoices.csv",
+              "text": "[]",
+              "records": {
+                "fields": [
+                  {
+                    "name": "Number",
+                    "type": "text",
+                    "key": true
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "look",
+          "type": "condition",
+          "config": {
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.keep.toReview",
+                  "op": "contains",
+                  "right": "ok"
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "say",
+          "type": "data",
+          "config": {
+            "data": {
+              "source": "{{node.keep.summary}}",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-keep-",
+          "source": "start",
+          "target": "keep"
+        },
+        {
+          "id": "keep-look-",
+          "source": "keep",
+          "target": "look"
+        },
+        {
+          "id": "look-say-true",
+          "source": "look",
+          "target": "say",
+          "label": "true"
+        },
+        {
+          "id": "look-end-false",
+          "source": "look",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "say-end-",
+          "source": "say",
+          "target": "end"
+        }
+      ],
+      "shown": {
+        "keep": "changes",
+        "look": "depends",
+        "say": "depends"
+      }
+    }
+  ],
+  "ways": [
+    {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "a",
+          "type": "command",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "c",
+          "type": "condition",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-a-",
+          "source": "start",
+          "target": "a"
+        },
+        {
+          "id": "a-c-",
+          "source": "a",
+          "target": "c"
+        },
+        {
+          "id": "c-end-true",
+          "source": "c",
+          "target": "end",
+          "label": "true"
+        },
+        {
+          "id": "c-a-false",
+          "source": "c",
+          "target": "a",
+          "label": "false"
+        }
+      ],
+      "way": true
+    },
+    {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "a",
+          "type": "command",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "c",
+          "type": "condition",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-a-",
+          "source": "start",
+          "target": "a"
+        },
+        {
+          "id": "a-c-",
+          "source": "a",
+          "target": "c"
+        },
+        {
+          "id": "c-a-true",
+          "source": "c",
+          "target": "a",
+          "label": "true"
+        },
+        {
+          "id": "c-end-false",
+          "source": "c",
+          "target": "end",
+          "label": "false"
+        }
+      ],
+      "way": false
+    },
+    {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "a",
+          "type": "command",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "c",
+          "type": "condition",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-c-",
+          "source": "start",
+          "target": "c"
+        },
+        {
+          "id": "c-a-true",
+          "source": "c",
+          "target": "a",
+          "label": "true"
+        },
+        {
+          "id": "c-end-false",
+          "source": "c",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "a-end-",
+          "source": "a",
+          "target": "end"
+        }
+      ],
+      "way": true
+    }
+  ],
+  "branches": [
+    {
+      "name": "a worktree without a branch takes the one of the workflow",
+      "branch": "letters",
+      "gitOp": { "op": "worktreeAdd", "path": "../copy" },
+      "what": "Create the worktree ../copy with the branch letters"
+    },
+    {
+      "name": "a worktree with a branch keeps it",
+      "branch": "letters",
+      "gitOp": { "op": "worktreeAdd", "path": "../copy", "branch": "own" },
+      "what": "Create the worktree ../copy with the branch own"
+    },
+    {
+      "name": "nobody has a branch for the worktree",
+      "gitOp": { "op": "worktreeAdd", "path": "../copy" },
+      "what": "Create the worktree ../copy"
+    },
+    {
+      "name": "a new branch takes the name of the workflow",
+      "branch": "letters",
+      "gitOp": { "op": "branchCreate", "name": "" },
+      "what": "Create the branch letters"
+    },
+    {
+      "name": "a new branch with a name keeps it",
+      "branch": "letters",
+      "gitOp": { "op": "branchCreate", "name": "own" },
+      "what": "Create the branch own"
+    },
+    {
+      "name": "a switch takes the branch of the workflow",
+      "branch": "letters",
+      "gitOp": { "op": "checkout", "name": " " },
+      "what": "Switch to the branch letters"
+    }
+  ],
+  "names": [
+    {
+      "type": "file",
+      "config": { "file": { "action": "record", "path": "a.csv" } },
+      "names": ["node.step.summary", "node.step.added", "node.step.toReview"]
+    },
+    {
+      "type": "file",
+      "config": { "file": { "action": "invoice", "path": "a.xml" } },
+      "names": ["node.step.summary", "node.step.problems", "node.step.details"]
+    },
+    {
+      "type": "file",
+      "config": { "file": { "action": "makeInvoice", "path": "a.xml" } },
+      "names": ["node.step.summary", "node.step.problems", "node.step.details"]
+    },
+    {
+      "type": "file",
+      "config": { "file": { "action": "save", "path": "a.txt" } },
+      "names": []
+    },
+    {
+      "type": "data",
+      "config": {
+        "data": { "source": "x", "changes": [{ "op": "check", "sources": [] }] }
+      },
+      "names": ["node.step.report", "node.step.claims"]
+    },
+    {
+      "type": "data",
+      "config": { "data": { "source": "x", "changes": [] } },
+      "names": []
+    },
+    {
+      "type": "ticket",
+      "config": {},
+      "names": [
+        "ticket.key",
+        "ticket.title",
+        "ticket.description",
+        "ticket.acceptanceCriteria",
+        "ticket.status",
+        "ticket.url"
+      ]
+    },
+    {
+      "type": "github",
+      "config": { "githubOp": { "op": "issueDetails", "number": 4 } },
+      "names": [
+        "ticket.key",
+        "ticket.title",
+        "ticket.description",
+        "ticket.acceptanceCriteria",
+        "ticket.status",
+        "ticket.url"
+      ]
+    },
+    { "type": "message", "config": { "message": "Hi" }, "names": [] }
+  ]
+}

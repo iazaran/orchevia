@@ -1,0 +1,285 @@
+/* What the work brought, and pilots. */
+.benefit,
+.benefit section,
+.pilot,
+.pilot-result,
+.benefit-copy,
+.benefit-copy section {
+  display: grid;
+  gap: 10px;
+}
+.usage-view .benefit section {
+  margin-bottom: 0;
+}
+.benefit > *,
+.benefit section > *,
+.pilot > *,
+.benefit-copy > *,
+.benefit-copy section > * {
+  min-width: 0;
+}
+.benefit-copy {
+  gap: 16px;
+}
+.benefit :is(h2, h3, h4, p, ul),
+.benefit-copy :is(h3, p),
+.benefit-form :is(p, fieldset) {
+  margin: 0;
+}
+.benefit h3,
+.benefit-copy h3 {
+  font-size: 15px;
+}
+.benefit h4 {
+  font-size: 13px;
+}
+.benefit ul {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+.benefit-headline {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.benefit details > summary {
+  min-height: 32px;
+  align-content: center;
+  cursor: pointer;
+}
+.benefit > details > summary,
+.pilot > details > summary {
+  font-weight: 600;
+}
+.benefit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.benefit-kinds ~ h3 {
+  margin-block: 14px 8px;
+}
+.benefit-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 12px;
+  margin-block: 10px;
+  align-items: start;
+}
+.benefit-kind {
+  padding: 14px 16px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-l);
+  background: var(--bg-1);
+}
+/* What the person typed never looks like something that was measured. */
+.benefit-kind.is-estimated {
+  border: 1px dashed var(--warning);
+}
+.benefit .benefit-lines {
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+.benefit-lines > li + li {
+  border-top: 1px solid var(--border-soft);
+}
+.benefit-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 6px;
+}
+.benefit-line > strong {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.benefit-lines summary.benefit-line > span::before {
+  content: '▸';
+  display: inline-block;
+  width: 1.1em;
+  color: var(--text-2);
+}
+.benefit-lines [open] > summary.benefit-line > span::before {
+  content: '▾';
+}
+.benefit-lines summary::-webkit-details-marker {
+  display: none;
+}
+.benefit-behind {
+  display: grid;
+  gap: 8px;
+  padding-block-end: 10px;
+}
+.benefit-behind > button {
+  justify-self: start;
+}
+.benefit-run {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text, var(--accent));
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The numbers of a person, and the plan of a pilot. */
+/* The fields scroll, and the buttons below them stay in sight. */
+.benefit-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.benefit-form > .modal-body {
+  display: grid;
+  gap: 14px;
+}
+.benefit-form fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+}
+.benefit-form legend {
+  padding-inline: 4px;
+  font-weight: 600;
+}
+.benefit-number {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px;
+  gap: 12px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.benefit-text {
+  display: grid;
+  gap: 6px;
+}
+.benefit-form .field-hint {
+  display: block;
+}
+.benefit-preview {
+  max-height: 300px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.benefit-preview.is-report {
+  font-size: 13px;
+  white-space: normal;
+}
+.benefit-preview.is-table {
+  max-height: 160px;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.pilots {
+  margin-top: 8px;
+}
+.pilot {
+  padding: 14px 16px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-l);
+  background: var(--bg-1);
+}
+.pilot > h4 {
+  font-size: 15px;
+}
+.pilot-words {
+  white-space: pre-wrap;
+}
+.pilot-times,
+.pilot-stopwatch,
+.pilot-stopwatch form {
+  display: grid;
+  gap: 8px;
+}
+.pilot .pilot-times > ul,
+.pilot .pilot-goals {
+  padding: 0;
+  list-style: none;
+}
+.pilot-times > ul > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pilot-stopwatch,
+.pilot-stopwatch form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.pilot-stopwatch label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pilot-stopwatch input {
+  width: 90px;
+}
+.pilot-clock {
+  min-width: 4em;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pilot-goals > li {
+  display: grid;
+  gap: 2px;
+  padding-block: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+@media (max-width: 640px) {
+  .benefit :is(button, details > summary),
+  .benefit-form :is(button, input, select),
+  .benefit-window .btn,
+  .benefit-copy .check-row {
+    min-height: 44px;
+  }
+  .benefit-number {
+    grid-template-columns: minmax(0, 1fr) 100px;
+  }
+}
+.first-use {
+  display: grid;
+  gap: 12px;
+  padding-block: 8px;
+  justify-items: start;
+}
+.benefit .first-use-list {
+  width: 100%;
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+.first-use-list > li {
+  display: grid;
+  gap: 6px;
+  padding-block: 10px;
+}
+.first-use-list > li + li {
+  border-top: 1px solid var(--border-soft);
+}
+.first-use-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}

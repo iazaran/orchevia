@@ -17,6 +17,7 @@ import {
   suggestedProfiles,
   withUniqueName,
   type AdapterKind,
+  type CliAdapter,
   type AgentProfile,
   type WellKnownRole,
 } from './agents';
@@ -101,7 +102,7 @@ export const MAX_PERSONAL_BYTES = 8000;
 
 /** Mirror of Rust `validate_personal_setting`: an object of text lists. */
 export function validatePersonalSetting(value: string): void {
-  const invalid = 'The work profile must be a JSON object of text lists.';
+  const invalid = 'What you do must be a JSON object of text lists.';
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
@@ -383,7 +384,7 @@ export interface AiSubscription {
   /** A plan hint or the program name. */
   plans: string;
   /** The built-in CLI… */
-  adapter?: Exclude<AdapterKind, 'custom'>;
+  adapter?: CliAdapter;
   /** …or the More-CLIs preset (`CUSTOM_CLI_PRESETS` id). */
   preset?: string;
 }
@@ -393,7 +394,7 @@ export const FEATURED_AI: readonly AiSubscription[] = [
   {
     id: 'claude',
     label: 'Claude',
-    plans: 'Pro, Max, Team or Enterprise',
+    plans: 'Pro, Max, Ultra, Team or Enterprise',
     adapter: 'claude',
   },
   {

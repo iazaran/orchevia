@@ -3,7 +3,7 @@ import { nestedBelow, nestedSteps } from './nested';
 import { fileBeside, isProjectFileName } from './project-file-name';
 import { scrubSecrets } from './run-memory';
 import { RISK_LABELS, workflowRisks, type RiskCategory } from './scheduler';
-import { NODE_KIND_META, type StoredWorkflow, type Workflow } from './workflow';
+import { stepMeta, type StoredWorkflow, type Workflow } from './workflow';
 import {
   decodeDocument,
   encodeDocument,
@@ -432,7 +432,7 @@ export class MockProjectFiles {
       if (id === '' || fileBeside(id) !== null || this.fileOf(project, id) !== null)
         continue;
       const other = this.computer.workflows().find((w) => w.id === id);
-      const step = node.label?.trim() || NODE_KIND_META[node.type].label;
+      const step = node.label?.trim() || stepMeta(node).label;
       notes.push(
         `The step “${step}” runs ${other ? `“${other.name}”` : 'a workflow'}, which is not in this folder. Save that one here first, so that other people get both.`,
       );

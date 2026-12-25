@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useSimple } from '../lib/ui-mode';
 import { Icon, type IconName } from './Icon';
 
 export interface MenuItem {
@@ -6,10 +7,33 @@ export interface MenuItem {
   label: string;
   onSelect: () => void;
   icon?: IconName;
+  /** What it does, or why it is off: that stands under the name. */
   title?: string;
   disabled?: boolean;
   /** Destructive: red on hover, after a divider. */
   danger?: boolean;
+  /** Few people need it: in the simple view it waits behind “Show all”. */
+  rare?: boolean;
+}
+
+/** How far a menu stays from the edges of the page. */
+const EDGE = 8;
+/** Between the button and its menu, as in the styles. */
+const GAP = 6;
+
+/** What can be seen of the page around this button, from top to bottom. */
+function seen(anchor: Element): { top: number; bottom: number } {
+  let top = 0;
+  let bottom =
+    anchor.closest('.view')?.getBoundingClientRect().bottom ?? window.innerHeight;
+  for (let part = anchor.parentElement; part !== null; part = part.parentElement) {
+    if (!/auto|scroll|hidden|clip/.test(getComputedStyle(part).overflowY)) continue;
+    const box = part.getBoundingClientRect();
+    if (part === document.body || box.height === 0) continue;
+    top = Math.max(top, box.top);
+    bottom = Math.min(bottom, box.bottom);
+  }
+  return { top, bottom };
 }
 
 /**
@@ -35,8 +59,14 @@ export function MenuButton({
   className?: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
-  const items = allowed === undefined ? all : all.filter(allowed);
+  const simple = useSimple();
   const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const offered = allowed === undefined ? all : all.filter(allowed);
+  const hides = simple && !showAll && offered.some((item) => item.rare === true);
+  const items = hides ? offered.filter((item) => item.rare !== true) : offered;
+  const plain = items.filter((item) => item.danger !== true);
+  const risky = items.filter((item) => item.danger === true);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -66,6 +96,37 @@ export function MenuButton({
     };
   }, [open]);
 
+  // It opens below its button, with the ends of both at the same side. Near an
+  // edge of the page it moves over, or opens above the button. Where neither
+  // side has the room, it takes the larger one and scrolls.
+  useLayoutEffect(() => {
+    const menu = list.current;
+    const anchor = button.current;
+    if (!open || menu === null || anchor === null) return;
+    menu.style.transform = '';
+    menu.style.maxHeight = '';
+    menu.classList.remove('opens-up');
+    const box = menu.getBoundingClientRect();
+    const from = anchor.getBoundingClientRect();
+    const right = document.documentElement.clientWidth - EDGE;
+    const { top, bottom } = seen(anchor);
+    const above = from.top - GAP - EDGE - top;
+    const below = bottom - from.bottom - GAP - EDGE;
+    if (box.height > below) {
+      if (above > below) menu.classList.add('opens-up');
+      const room = Math.max(above, below);
+      if (box.height > room && room > 0)
+        menu.style.maxHeight = `${String(Math.max(room, 2 * from.height))}px`;
+    }
+    const over = box.left < EDGE ? EDGE - box.left : Math.min(0, right - box.right);
+    if (over !== 0) menu.style.transform = `translateX(${String(over)}px)`;
+  }, [open, showAll]);
+
+  // Each time it opens, it is short again.
+  const toggle = (next: boolean): void => {
+    setShowAll(false);
+    setOpen(next);
+  };
   const close = (): void => {
     setOpen(false);
     button.current?.focus();
@@ -89,6 +150,37 @@ export function MenuButton({
     } else if (event.key === 'Tab') setOpen(false);
   };
 
+  const entry = (item: MenuItem, divider = false): React.JSX.Element => (
+    <button
+      key={item.id}
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className={`menu-item${item.danger === true ? ' is-danger' : ''}${
+        divider ? ' has-divider' : ''
+      }`}
+      title={item.title}
+      disabled={item.disabled}
+      onClick={() => {
+        close();
+        item.onSelect();
+      }}
+    >
+      <span className="menu-item-icon" aria-hidden="true">
+        {item.icon !== undefined && <Icon name={item.icon} size={15} />}
+      </span>
+      {item.disabled === true && item.title !== undefined ? (
+        // A finger shows no tooltip. For a screen reader the title says it.
+        <span className="menu-item-text">
+          {item.label}
+          <small aria-hidden="true">{item.title}</small>
+        </span>
+      ) : (
+        item.label
+      )}
+    </button>
+  );
+
   return (
     <span className="menu-anchor">
       <button
@@ -102,12 +194,12 @@ export function MenuButton({
         aria-controls={open ? id : undefined}
         disabled={disabled}
         onClick={() => {
-          setOpen((v) => !v);
+          toggle(!open);
         }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' && !open) {
             event.preventDefault();
-            setOpen(true);
+            toggle(true);
           }
         }}
       >
@@ -122,30 +214,29 @@ export function MenuButton({
           aria-label={label}
           onKeyDown={onKeyDown}
         >
-          {items.map((item, i) => (
+          {plain.map((item) => entry(item))}
+          {hides && (
             <button
-              key={item.id}
               type="button"
               role="menuitem"
               tabIndex={-1}
-              className={`menu-item${item.danger === true ? ' is-danger' : ''}${
-                item.danger === true && i > 0 && items[i - 1]?.danger !== true
-                  ? ' has-divider'
-                  : ''
-              }`}
-              title={item.title}
-              disabled={item.disabled}
+              className="menu-item has-divider"
               onClick={() => {
-                close();
-                item.onSelect();
+                const next = plain.length;
+                setShowAll(true);
+                // The first of the new ones is where the eyes go next.
+                setTimeout(() =>
+                  enabled()[Math.min(next, enabled().length - 1)]?.focus(),
+                );
               }}
             >
               <span className="menu-item-icon" aria-hidden="true">
-                {item.icon !== undefined && <Icon name={item.icon} size={15} />}
+                <Icon name="more" size={15} />
               </span>
-              {item.label}
+              Show all
             </button>
-          ))}
+          )}
+          {risky.map((item, i) => entry(item, i === 0 && items.length > 1))}
         </div>
       )}
     </span>

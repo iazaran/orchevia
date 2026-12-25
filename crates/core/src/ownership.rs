@@ -118,10 +118,19 @@ fn open_private(path: &Path) -> std::io::Result<File> {
 }
 
 /// Wait until `path` can be locked. `None` after `wait`.
-fn lock_within(path: &Path, wait: Duration) -> std::io::Result<Option<File>> {
+pub(crate) fn lock_within(path: &Path, wait: Duration) -> std::io::Result<Option<File>> {
+    wait_for(path, wait, true)
+}
+
+/// The same for a lock that several can have, while nobody has it alone.
+pub(crate) fn share_within(path: &Path, wait: Duration) -> std::io::Result<Option<File>> {
+    wait_for(path, wait, false)
+}
+
+fn wait_for(path: &Path, wait: Duration, alone: bool) -> std::io::Result<Option<File>> {
     let file = open_private(path)?;
     let deadline = Instant::now() + wait;
-    while !try_lock(&file, true)? {
+    while !try_lock(&file, alone)? {
         if Instant::now() >= deadline {
             return Ok(None);
         }
@@ -383,6 +392,29 @@ fn close_runs(db: &SqliteDb, unowned: bool) {
     for run_id in closed {
         let _ = crate::run_memory::record_interrupted_run(db, &run_id);
     }
+    let _ = db.close_trials();
+    crate::notify::send_waiting(db);
+}
+
+/// What the Inbox says about a run that is cut short, and the name of its
+/// workflow. What a watcher found is known from the start of its run on, so
+/// nothing else would tell that nobody finished it.
+pub(crate) fn cut_short(
+    db: &SqliteDb,
+    run: &crate::db::StoredRun,
+) -> Option<(String, String, String)> {
+    // The run that started it tells, and a rehearsal leaves nothing undone.
+    if run.execution.nested.is_some() || run.execution.options.practice() {
+        return None;
+    }
+    let workflow = db.get_run_workflow(&run.id).ok().flatten();
+    let workflow = workflow.map_or_else(|| run.workflow_id.clone(), |workflow| workflow.name);
+    let (title, body, _) = crate::notify::render_event(&crate::notify::NotifyEvent::CutShort {
+        run_id: run.id.clone(),
+        workflow: workflow.clone(),
+        about: crate::watch::found(&run.inputs),
+    });
+    Some((title, body, workflow))
 }
 
 #[cfg(all(test, any(unix, windows)))]
@@ -504,6 +536,179 @@ mod tests {
         close_stopped_runs(&app);
         assert_eq!(status(&app, "run-1"), RunStatus::Running);
         assert_eq!(status(&app, "old"), RunStatus::Failed);
+    }
+
+    /// What a watcher found counts as known when its run starts.
+    #[test]
+    fn a_run_that_was_cut_short_is_told_with_what_it_worked_on() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        let workflow = crate::workflow::sample_workflow();
+        first.upsert_workflow(&workflow).expect("workflow");
+        let text = |values: [(&str, &str); 2]| {
+            values
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .into()
+        };
+        let mail = text([("watcherKind", "newMail"), ("mailSubject", "Late arrival")]);
+        for (id, inputs) in [("mail", &mail), ("hand", &HashMap::new())] {
+            first
+                .create_run_with_workflow(id, &workflow, inputs)
+                .expect("run");
+        }
+        let rehearsal = crate::run_controls::RunExecution {
+            options: crate::run_controls::RunOptions {
+                rehearsal: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        first
+            .create_run_with_execution("rehearsal", &workflow, &mail, &rehearsal)
+            .expect("run");
+        assert!(first
+            .list_notifications(10, false)
+            .expect("read")
+            .is_empty());
+        drop(first);
+        let again = app(&path);
+        let mut told: Vec<_> = (again.list_notifications(10, true).expect("read"))
+            .into_iter()
+            .map(|note| (note.run_id.unwrap_or_default(), note.kind, note.body))
+            .collect();
+        told.sort();
+        let name = &workflow.name;
+        let says = |id: &str, about: &str| {
+            let body = format!(
+                "'{name}' stopped in the middle, because Orchevia closed. {about}Open it to go on."
+            );
+            (id.to_string(), "failure".to_string(), body)
+        };
+        let wanted = [
+            says("hand", ""),
+            says("mail", "It was working on 'Late arrival'. "),
+        ];
+        assert_eq!(told, wanted);
+        close_stopped_runs(&again);
+        assert_eq!(again.list_notifications(10, true).expect("read").len(), 2);
+        // Others learn only that it stopped, as soon as somebody can tell them.
+        assert_eq!(told_outside(&again), [&*wanted[0].2, &*wanted[0].2]);
+        assert!(told_outside(&again).is_empty());
+    }
+
+    /// What the services of the person get now.
+    fn told_outside(db: &SqliteDb) -> Vec<String> {
+        let told = std::cell::RefCell::new(Vec::new());
+        crate::notify::hand_over(db, |event| {
+            told.borrow_mut().push(event.body);
+            true
+        });
+        told.into_inner()
+    }
+
+    /// The queue can be full, and the app can close another run meanwhile.
+    #[test]
+    fn a_message_outside_waits_until_somebody_takes_it() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        start(&first, "run-1");
+        drop(first);
+        let again = app(&path);
+        crate::notify::hand_over(&again, |_| false);
+        crate::notify::hand_over(&again, |event| {
+            assert_eq!(event.run_id.as_deref(), Some("run-1"));
+            let another = crate::notify::later_key("run-12");
+            again.set_setting(&another, "Another one").expect("later");
+            true
+        });
+        let left = told_outside(&again);
+        assert_eq!(left.len(), 1);
+        assert!(left[0].starts_with("'Another one' stopped"), "{left:?}");
+    }
+
+    /// Nor does anybody outside learn how many there are.
+    #[test]
+    fn what_stays_on_this_computer_is_not_counted_outside() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        let mut private = crate::workflow::sample_workflow();
+        private.id = "private".into();
+        private.limits = Some(crate::run_controls::WorkflowLimits {
+            privacy: Some(crate::private_mode::Privacy {
+                may_leave: crate::private_mode::MayLeave::Local,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        first.upsert_workflow(&private).expect("workflow");
+        for number in 1..=4 {
+            let id = format!("private-{number}");
+            (first.create_run_with_workflow(&id, &private, &HashMap::new())).expect("run");
+        }
+        start(&first, "open");
+        drop(first);
+        let again = app(&path);
+        assert_eq!(again.list_notifications(10, true).expect("read").len(), 5);
+        let told = told_outside(&again);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].starts_with(&format!(
+            "'{}' stopped",
+            crate::workflow::sample_workflow().name
+        )));
+        assert!(again
+            .settings_below("notify.later.")
+            .expect("read")
+            .is_empty());
+    }
+
+    /// The app can end again at any moment, so the message and the end of the
+    /// run are one step.
+    #[test]
+    fn a_run_is_not_closed_without_its_message() {
+        let (_dir, path) = scratch();
+        let terminal = command(&path);
+        start(&terminal, "run-1");
+        let app = app(&path);
+        drop(terminal);
+        let sql = |sql: &str| (app.connection().expect("db").execute_batch(sql)).expect("sql");
+        sql("CREATE TRIGGER full BEFORE INSERT ON notifications
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        assert!(!closes(&app, "run-1"));
+        assert_eq!(status(&app, "run-1"), RunStatus::Running);
+        sql("DROP TRIGGER full");
+        assert!(closes(&app, "run-1"));
+        assert_eq!(app.list_notifications(10, true).expect("read").len(), 1);
+    }
+
+    #[test]
+    fn many_runs_that_were_cut_short_are_one_message_outside() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        for number in 1..=4 {
+            start(&first, &format!("run-{number}"));
+        }
+        drop(first);
+        let again = app(&path);
+        assert_eq!(again.list_notifications(10, true).expect("read").len(), 4);
+        let told = told_outside(&again);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].starts_with("4 workflows stopped in the middle"));
+    }
+
+    #[test]
+    fn without_failure_alerts_the_inbox_still_tells() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        let quiet = crate::notify::NotificationPrefs {
+            on_failure: false,
+            ..first.get_notification_prefs().expect("read")
+        };
+        first.set_notification_prefs(&quiet).expect("save");
+        start(&first, "run-1");
+        drop(first);
+        let again = app(&path);
+        assert_eq!(again.list_notifications(10, true).expect("read").len(), 1);
+        assert!(told_outside(&again).is_empty());
     }
 
     #[test]

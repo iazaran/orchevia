@@ -1,0 +1,431 @@
+/**
+ * Ready actions for business apps (v1.2.0): “Create a draft invoice in Odoo”
+ * in place of an address and a body. What an app can do is data, which Rust
+ * turns into requests; the interface needs only its names, fields and helps.
+ * Mirrors `crates/core/src/business.rs` and its `connections.rs`.
+ */
+import { referencedVariables } from './agents';
+import catalog from './business-apps.json';
+import { appFieldProblem, MOST } from './business-fields';
+import type { WorkflowNode } from './workflow';
+
+export type AppFieldType =
+  | 'text'
+  | 'long'
+  | 'email'
+  | 'amount'
+  | 'number'
+  | 'percent'
+  | 'whole'
+  | 'date'
+  | 'time'
+  | 'yesNo'
+  | 'choice'
+  | 'country'
+  | 'currency'
+  | 'lines'
+  | 'pairs'
+  | 'file'
+  | 'folder'
+  | 'host'
+  | 'site';
+
+export interface AppChoice {
+  value: string;
+  label: string;
+  /** Other ways in which a list can write it. */
+  also?: string[];
+}
+
+export interface AppField {
+  name: string;
+  label: string;
+  help?: string;
+  /** Absent: a text on one line. */
+  type?: AppFieldType;
+  required?: boolean;
+  default?: string;
+  example?: string;
+  /** A host has to be under this one. */
+  under?: string;
+  /** The app wants the number of a thing, and people know its name. */
+  finds?: { with: string; ids: 'number' | 'uuid' | 'hex' | 'code' | 'long' };
+  choices?: AppChoice[];
+  columns?: AppField[];
+}
+
+/** Something that a step can do in an app. */
+export interface AppDeed {
+  id: string;
+  name: string;
+  help: string;
+  /** Other words people look for. */
+  words: string;
+  /** It changes nothing in the app. */
+  reads?: boolean;
+  /** Only for the fields of other actions. */
+  hidden?: boolean;
+  /** Not with a personal Microsoft account. */
+  work?: boolean;
+  /** What the person has to know before it is done. */
+  careful?: string;
+  note?: string;
+  fields: AppField[];
+  /** At least one of these fields is needed. */
+  oneOf?: string[];
+  /** Present: it gives a list. */
+  list?: string;
+  /** It puts a file on this computer. */
+  file?: { save: string };
+  results: Record<string, unknown>;
+  /** What the key must be allowed to do. */
+  needs: string;
+  docs?: string;
+}
+
+export interface BusinessApp {
+  id: string;
+  name: string;
+  about: string;
+  words: string;
+  docs: string;
+  /** The only places its key goes to. Absent: to the address in the settings. */
+  hosts?: string[];
+  signIn: {
+    kind: 'bearer' | 'header' | 'basic' | 'microsoft' | 'sage';
+    keyLabel: string;
+    /** Where the person finds the key. */
+    steps: string[];
+    link?: string;
+    note?: string;
+    /** What Microsoft calls the permissions that a step needs. */
+    scopes?: string[];
+    /** The same in plain words. */
+    allows?: string;
+  };
+  /** What a connection needs besides its key. */
+  settings?: AppField[];
+  /** Present: the key opens a company, or several with `list`. */
+  who?: { list?: string };
+  actions: AppDeed[];
+}
+
+/** One value that an action gives to the steps after it. */
+export interface AppValue {
+  name: string;
+  label: string;
+  type?: AppFieldType;
+  example: string;
+}
+
+/** What a web step does in a business app. */
+export interface AppAction {
+  app: string;
+  action: string;
+  /** The name of the connection. For Microsoft, the address of the account. */
+  account: string;
+  fields: Record<string, string>;
+}
+
+export interface AppCompany {
+  id: string;
+  name: string;
+}
+
+/** A connection as the interface knows it: never its key. */
+export interface AppConnection {
+  /** `microsoft` for all apps of Microsoft. */
+  app: string;
+  name: string;
+  settings: Record<string, string>;
+  company?: AppCompany;
+  checkedAt?: string;
+  /** What the person has to do before it works again. */
+  problem?: string;
+  /** The name of its key among the saved ones. */
+  keyName?: string;
+  /** The mailbox behind an account of Microsoft, and what it allows. */
+  mailbox?: string;
+  personal: boolean;
+  allowed: string[];
+}
+
+export interface NewAppConnection {
+  app: string;
+  name: string;
+  settings: Record<string, string>;
+  /** Null: the key that is saved stays. */
+  key: string | null;
+}
+
+/** With several companies the person still has to choose one. */
+export interface SavedAppConnection {
+  connection: AppConnection;
+  companies: AppCompany[];
+}
+
+/** What a person sees when they try an action. */
+export interface TriedAppAction {
+  output: string;
+  count: number;
+  more: boolean;
+  values: Record<string, unknown>;
+}
+
+const list = catalog as unknown as {
+  checked: string;
+  values: AppValue[];
+  apps: BusinessApp[];
+};
+
+export const BUSINESS_APPS: readonly BusinessApp[] = list.apps;
+/** The day on which the documentation of the apps was read. */
+export const APPS_CHECKED = list.checked;
+/** The connections of all apps of Microsoft are one kind. */
+export const MICROSOFT = 'microsoft';
+/** The address that Sage sends the browser back to. Mirrors `sage.rs`. */
+export const SAGE_CALLBACK = 'http://localhost:47813/sage';
+
+/** What every result has besides the values of the app. */
+const COUNT: AppValue = { name: 'count', label: 'How many it found', example: '3' };
+const TEXT: AppValue = {
+  name: 'text',
+  label: 'The result as a text to read',
+  example: 'Name: Bakery Janssens, Email: info@example.com',
+};
+/** Every name that a result can have. */
+export const APP_VALUES: readonly AppValue[] = [...list.values, COUNT, TEXT];
+
+export const businessApp = (id: string): BusinessApp | undefined =>
+  BUSINESS_APPS.find((app) => app.id === id.trim());
+
+/** Apps with the same sign-in share their connections. */
+export const appFamily = (app: BusinessApp): string =>
+  app.signIn.kind === 'microsoft' ? MICROSOFT : app.id;
+
+export const isMicrosoftApp = (app: BusinessApp): boolean =>
+  app.signIn.kind === 'microsoft';
+
+/** What a person can choose in an app. */
+export const appDeeds = (app: BusinessApp): AppDeed[] =>
+  app.actions.filter((deed) => deed.hidden !== true);
+
+export function knownAction(
+  action: Pick<AppAction, 'app' | 'action'>,
+): { app: BusinessApp; deed: AppDeed } | null {
+  const app = businessApp(action.app);
+  const deed =
+    app === undefined
+      ? undefined
+      : appDeeds(app).find((one) => one.id === action.action.trim());
+  return app === undefined || deed === undefined ? null : { app, deed };
+}
+
+/** It changes something in the app. Unknown actions count as changing. */
+export const appActionChanges = (action: AppAction): boolean =>
+  knownAction(action)?.deed.reads !== true;
+
+/** It puts a file on this computer. */
+export const appActionSaves = (action: AppAction): boolean =>
+  knownAction(action)?.deed.file !== undefined;
+
+/** “Create a draft invoice in Odoo” */
+export function appActionTitle(action: AppAction): string {
+  const known = knownAction(action);
+  return known === null
+    ? 'An action in an app'
+    : `${known.deed.name} in ${known.app.name}`;
+}
+
+/** What later steps can use by name. */
+export function deedGives(deed: AppDeed): AppValue[] {
+  const named = list.values.filter(
+    ({ name }) =>
+      Object.hasOwn(deed.results, name) || (deed.file !== undefined && name === 'file'),
+  );
+  return [...named, ...(deed.list === undefined ? [] : [COUNT]), TEXT];
+}
+
+export function appActionGives(action: AppAction): AppValue[] {
+  const known = knownAction(action);
+  return known === null ? [] : deedGives(known.deed);
+}
+
+const textOf = (value: unknown): string =>
+  typeof value === 'string' ? value : value === null ? '' : JSON.stringify(value);
+
+/** `node.X.customer` and the others, as the next steps read them. */
+export const appVars = (
+  node: string,
+  values: Record<string, unknown>,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [
+      `node.${node}.${name}`,
+      textOf(value),
+    ]),
+  );
+
+/** What a step left of these values. Null: it did nothing in an app. */
+export function appResult(structuredJson: string | undefined): {
+  app: string;
+  action: string;
+  account: string;
+  company: string | null;
+  values: Record<string, unknown>;
+} | null {
+  try {
+    const about = JSON.parse(structuredJson ?? '{}') as {
+      app?: ReturnType<typeof appResult>;
+    } | null;
+    return typeof about?.app?.values === 'object' ? about.app : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a step has this in its result. Mirrors `gives` in `workflow.rs`. */
+export const givesAppValue = (node: WorkflowNode, name: string): boolean =>
+  node.type === 'http' &&
+  node.config.appAction !== undefined &&
+  appActionGives(node.config.appAction).some((value) => value.name === name);
+
+export const appActionReferences = (action: AppAction): string[] =>
+  [
+    ...new Set(Object.values(action.fields).flatMap((text) => referencedVariables(text))),
+  ].sort();
+
+/** A step for an action, with nothing filled in yet. */
+export const newAppAction = (
+  app: BusinessApp,
+  deed: AppDeed,
+  account = '',
+): AppAction => ({
+  app: app.id,
+  action: deed.id,
+  account,
+  fields: {},
+});
+
+const MAX_FIELD = 50_000;
+
+/**
+ * Why this action cannot be saved, or what to look at. `true`: only a hint.
+ * Mirrors `problems` in `business.rs`.
+ */
+export function appActionProblems(action: AppAction): [boolean, string][] {
+  const app = businessApp(action.app);
+  if (app === undefined)
+    return [
+      [
+        false,
+        'Choose an app. If this workflow comes from a newer Orchevia, update Orchevia first.',
+      ],
+    ];
+  const deed = knownAction(action)?.deed;
+  if (deed === undefined)
+    return [
+      [
+        false,
+        `Choose what to do in ${app.name}. If this workflow comes from a newer Orchevia, update Orchevia first.`,
+      ],
+    ];
+  const out: [boolean, string][] = [];
+  if (action.account.trim() === '')
+    out.push([true, `Choose the connection to ${app.name} before you run this.`]);
+  else if (action.account.includes('{{'))
+    out.push([
+      false,
+      'The connection must be chosen in the step. It cannot come from another step.',
+    ]);
+  // Rust keeps the fields in the order of their names.
+  for (const name of Object.keys(action.fields).sort()) {
+    const ofList = name === MOST && deed.list !== undefined;
+    if (!ofList && !deed.fields.some((field) => field.name === name))
+      out.push([false, `“${deed.name}” has no field “${name}”. Remove it.`]);
+    else if (Array.from(action.fields[name] ?? '').length > MAX_FIELD)
+      out.push([false, `The field “${name}” is too long.`]);
+  }
+  const typed = (name: string): string => (action.fields[name] ?? '').trim();
+  for (const field of deed.fields) {
+    const text = typed(field.name) || (field.default ?? '');
+    if (text === '') {
+      if (field.required === true) out.push([false, `Fill in “${field.label}”.`]);
+    } else if (!text.includes('{{') && !text.includes('{today}')) {
+      // Values of other steps are read when the step runs.
+      const problem = appFieldProblem(field, text);
+      if (problem !== null) out.push([false, problem]);
+    }
+  }
+  const oneOf = deed.oneOf ?? [];
+  if (oneOf.length > 0 && oneOf.every((name) => typed(name) === ''))
+    out.push([
+      false,
+      `Fill in at least one of these: ${oneOf
+        .map((name) => deed.fields.find((field) => field.name === name))
+        .filter((field) => field !== undefined)
+        .map((field) => `“${field.label}”`)
+        .join(', ')}.`,
+    ]);
+  return out;
+}
+
+// -- Connections ------------------------------------------------------------------
+
+const same = (a: string, b: string): boolean =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export const findConnection = (
+  connections: readonly AppConnection[],
+  app: BusinessApp,
+  name: string,
+): AppConnection | undefined =>
+  connections.find((one) => one.app === appFamily(app) && same(one.name, name));
+
+/** What a Microsoft account does not allow yet. */
+export const lacksPermission = (app: BusinessApp, connection: AppConnection): string[] =>
+  (app.signIn.scopes ?? []).filter((scope) => !connection.allowed.includes(scope));
+
+/** Why a step with this connection cannot start. Mirrors `missing`. */
+export function connectionProblem(
+  app: BusinessApp,
+  name: string,
+  connections: readonly AppConnection[],
+): string | null {
+  const found = findConnection(connections, app, name);
+  if (found === undefined)
+    return `The connection “${name.trim()}” to ${app.name} is not on this computer. Choose another one in the step, or connect it again.`;
+  if (found.problem !== undefined && found.problem !== '')
+    return `${found.name}: ${found.problem}`;
+  if (lacksPermission(app, found).length > 0)
+    return `${found.name} may not use ${app.name} yet. Open the step and choose “Sign in to allow it”.`;
+  if (app.who?.list !== undefined && found.company === undefined)
+    return `Choose the company of the connection “${found.name}” to ${app.name} in Settings under Apps.`;
+  return null;
+}
+
+/** What this computer lacks for the action, before a run starts. */
+export function appSetupProblem(
+  action: AppAction,
+  connections: readonly AppConnection[],
+): string | null {
+  const known = knownAction(action);
+  // An unknown action is a problem of the workflow, and its check says so.
+  if (known === null) return null;
+  return action.account.trim() === ''
+    ? `Choose the connection to ${known.app.name} in the step.`
+    : connectionProblem(known.app, action.account, connections);
+}
+
+export function connectionNameProblem(name: string): string | null {
+  if (name.trim() === '') return 'Give the connection a name.';
+  return Array.from(name.trim()).length > 60 || /[\p{Cc}{}]/u.test(name.trim())
+    ? 'The name of a connection has up to 60 letters on one line.'
+    : null;
+}
+
+/** “Bakery Janssens BV”, or the name when the app told no company. */
+export const connectionLabel = (one: AppConnection): string =>
+  one.company === undefined || same(one.company.name, one.name)
+    ? one.name
+    : `${one.name} (${one.company.name})`;

@@ -1,0 +1,929 @@
+[
+  {
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "taught",
+      "name": "Taught",
+      "defaults": {
+        "language": "automatic"
+      },
+      "inputs": [
+        {
+          "name": "text",
+          "label": "The text",
+          "description": "A text like the ones in your examples.",
+          "multiline": true,
+          "required": true
+        }
+      ],
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "config": {},
+          "position": {
+            "x": 250,
+            "y": 60
+          }
+        },
+        {
+          "id": "read",
+          "type": "data",
+          "label": "Pick out the values",
+          "config": {
+            "data": {
+              "source": "{{input.text}}",
+              "read": "text",
+              "changes": [
+                {
+                  "op": "pick",
+                  "values": [
+                    {
+                      "name": "status",
+                      "from": {
+                        "place": "part",
+                        "number": 1
+                      },
+                      "known": [
+                        "Confirmed",
+                        "Cancelled"
+                      ]
+                    },
+                    {
+                      "name": "name",
+                      "from": {
+                        "place": "part",
+                        "number": 2
+                      }
+                    },
+                    {
+                      "name": "date",
+                      "from": {
+                        "place": "part",
+                        "number": 3
+                      },
+                      "shape": "date"
+                    },
+                    {
+                      "name": "check-in",
+                      "from": {
+                        "place": "after",
+                        "text": "check-in"
+                      },
+                      "shape": "time"
+                    }
+                  ],
+                  "usual": [
+                    "check-in"
+                  ]
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 250,
+            "y": 220
+          }
+        },
+        {
+          "id": "nothing",
+          "type": "condition",
+          "label": "Is nothing to do?",
+          "config": {
+            "condition": {
+              "logic": "or",
+              "clauses": [
+                {
+                  "left": "node.read.output.status",
+                  "op": "equals",
+                  "right": "Cancelled"
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 250,
+            "y": 380
+          }
+        },
+        {
+          "id": "none",
+          "type": "data",
+          "label": "Say that nothing is to do",
+          "config": {
+            "data": {
+              "source": "Nothing to do: “status” is “Cancelled”.",
+              "read": "text",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 80,
+            "y": 540
+          }
+        },
+        {
+          "id": "clear",
+          "type": "condition",
+          "label": "Is everything clear?",
+          "config": {
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.read.output.problems",
+                  "op": "equals",
+                  "right": ""
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 420,
+            "y": 540
+          }
+        },
+        {
+          "id": "answer",
+          "type": "data",
+          "label": "Write the answer",
+          "config": {
+            "data": {
+              "source": "Welcome, {{node.read.output.name}}. We look forward to seeing you on {{node.read.output.date}}. Check-in starts at {{node.read.output.check-in}}.",
+              "read": "text",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 250,
+            "y": 700
+          }
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "label": "Put it into my Inbox",
+          "config": {
+            "subject": "Taught",
+            "message": "{{node.answer.output}}",
+            "sendTo": "inbox"
+          },
+          "position": {
+            "x": 250,
+            "y": 860
+          }
+        },
+        {
+          "id": "look",
+          "type": "message",
+          "label": "Ask me to look",
+          "config": {
+            "subject": "Please look: Taught",
+            "message": "{{node.read.output.problems}}\n\n{{input.text}}",
+            "sendTo": "inbox"
+          },
+          "position": {
+            "x": 590,
+            "y": 700
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "config": {},
+          "position": {
+            "x": 306.6666666666667,
+            "y": 1020
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "read"
+        },
+        {
+          "id": "e2",
+          "source": "nothing",
+          "target": "none",
+          "label": "true"
+        },
+        {
+          "id": "e3",
+          "source": "read",
+          "target": "nothing"
+        },
+        {
+          "id": "e4",
+          "source": "nothing",
+          "target": "clear",
+          "label": "false"
+        },
+        {
+          "id": "e5",
+          "source": "clear",
+          "target": "answer",
+          "label": "true"
+        },
+        {
+          "id": "e6",
+          "source": "clear",
+          "target": "look",
+          "label": "false"
+        },
+        {
+          "id": "e7",
+          "source": "answer",
+          "target": "tell"
+        },
+        {
+          "id": "e8",
+          "source": "tell",
+          "target": "end"
+        },
+        {
+          "id": "e9",
+          "source": "look",
+          "target": "end"
+        },
+        {
+          "id": "e10",
+          "source": "none",
+          "target": "end"
+        }
+      ]
+    },
+    "examples": [
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "Confirmed, Lina, 4 May, check-in 15:00",
+        "inputs": {
+          "text": "Confirmed, Lina, 4 May, check-in 15:00"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "Welcome, Lina. We look forward to seeing you on 4 May. Check-in starts at 15:00.",
+          "actions": [
+            {
+              "nodeId": "tell",
+              "step": "Put it into my Inbox",
+              "what": "Send “Taught” to your Inbox",
+              "text": "Welcome, Lina. We look forward to seeing you on 4 May. Check-in starts at 15:00."
+            }
+          ]
+        },
+        "enabled": true
+      },
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "Confirmed, Jules, 9 May, check-in 16:00",
+        "inputs": {
+          "text": "Confirmed, Jules, 9 May, check-in 16:00"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "Welcome, Jules. We look forward to seeing you on 9 May. Check-in starts at 16:00.",
+          "actions": [
+            {
+              "nodeId": "tell",
+              "step": "Put it into my Inbox",
+              "what": "Send “Taught” to your Inbox",
+              "text": "Welcome, Jules. We look forward to seeing you on 9 May. Check-in starts at 16:00."
+            }
+          ]
+        },
+        "enabled": true
+      },
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "Cancelled, Vale, 8 May",
+        "inputs": {
+          "text": "Cancelled, Vale, 8 May"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "Nothing to do: “status” is “Cancelled”.",
+          "actions": []
+        },
+        "enabled": true
+      }
+    ]
+  },
+  {
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "taught",
+      "name": "Taught",
+      "defaults": {
+        "language": "automatic"
+      },
+      "inputs": [
+        {
+          "name": "text",
+          "label": "The text",
+          "description": "A text like the ones in your examples.",
+          "multiline": true,
+          "required": true
+        }
+      ],
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "config": {},
+          "position": {
+            "x": 250,
+            "y": 60
+          }
+        },
+        {
+          "id": "read",
+          "type": "data",
+          "label": "Pick out the values",
+          "config": {
+            "data": {
+              "source": "{{input.text}}",
+              "read": "text",
+              "changes": [
+                {
+                  "op": "pick",
+                  "values": [
+                    {
+                      "name": "kind",
+                      "from": {
+                        "place": "word",
+                        "number": 1
+                      },
+                      "known": [
+                        "fix",
+                        "chore"
+                      ]
+                    },
+                    {
+                      "name": "word",
+                      "from": {
+                        "place": "between",
+                        "after": "(",
+                        "before": "): "
+                      },
+                      "write": "capital"
+                    },
+                    {
+                      "name": "words",
+                      "from": {
+                        "place": "part",
+                        "number": 2,
+                        "by": ": "
+                      }
+                    }
+                  ],
+                  "usual": []
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 250,
+            "y": 220
+          }
+        },
+        {
+          "id": "nothing",
+          "type": "condition",
+          "label": "Is nothing to do?",
+          "config": {
+            "condition": {
+              "logic": "or",
+              "clauses": [
+                {
+                  "left": "node.read.output.kind",
+                  "op": "equals",
+                  "right": "chore"
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 250,
+            "y": 380
+          }
+        },
+        {
+          "id": "none",
+          "type": "data",
+          "label": "Say that nothing is to do",
+          "config": {
+            "data": {
+              "source": "Nothing to do: “kind” is “chore”.",
+              "read": "text",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 80,
+            "y": 540
+          }
+        },
+        {
+          "id": "clear",
+          "type": "condition",
+          "label": "Is everything clear?",
+          "config": {
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.read.output.problems",
+                  "op": "equals",
+                  "right": ""
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 420,
+            "y": 540
+          }
+        },
+        {
+          "id": "answer",
+          "type": "data",
+          "label": "Write the answer",
+          "config": {
+            "data": {
+              "source": "- {{node.read.output.word}}: {{node.read.output.words}}",
+              "read": "text",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 250,
+            "y": 700
+          }
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "label": "Put it into my Inbox",
+          "config": {
+            "subject": "Taught",
+            "message": "{{node.answer.output}}",
+            "sendTo": "inbox"
+          },
+          "position": {
+            "x": 250,
+            "y": 860
+          }
+        },
+        {
+          "id": "look",
+          "type": "message",
+          "label": "Ask me to look",
+          "config": {
+            "subject": "Please look: Taught",
+            "message": "{{node.read.output.problems}}\n\n{{input.text}}",
+            "sendTo": "inbox"
+          },
+          "position": {
+            "x": 590,
+            "y": 700
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "config": {},
+          "position": {
+            "x": 306.6666666666667,
+            "y": 1020
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "read"
+        },
+        {
+          "id": "e2",
+          "source": "nothing",
+          "target": "none",
+          "label": "true"
+        },
+        {
+          "id": "e3",
+          "source": "read",
+          "target": "nothing"
+        },
+        {
+          "id": "e4",
+          "source": "nothing",
+          "target": "clear",
+          "label": "false"
+        },
+        {
+          "id": "e5",
+          "source": "clear",
+          "target": "answer",
+          "label": "true"
+        },
+        {
+          "id": "e6",
+          "source": "clear",
+          "target": "look",
+          "label": "false"
+        },
+        {
+          "id": "e7",
+          "source": "answer",
+          "target": "tell"
+        },
+        {
+          "id": "e8",
+          "source": "tell",
+          "target": "end"
+        },
+        {
+          "id": "e9",
+          "source": "look",
+          "target": "end"
+        },
+        {
+          "id": "e10",
+          "source": "none",
+          "target": "end"
+        }
+      ]
+    },
+    "examples": [
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "fix(cart): take the discount once (#128)",
+        "inputs": {
+          "text": "fix(cart): take the discount once (#128)"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "- Cart: take the discount once (#128)",
+          "actions": [
+            {
+              "nodeId": "tell",
+              "step": "Put it into my Inbox",
+              "what": "Send “Taught” to your Inbox",
+              "text": "- Cart: take the discount once (#128)"
+            }
+          ]
+        },
+        "enabled": true
+      },
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "fix(search): find words with a hyphen (#131)",
+        "inputs": {
+          "text": "fix(search): find words with a hyphen (#131)"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "- Search: find words with a hyphen (#131)",
+          "actions": [
+            {
+              "nodeId": "tell",
+              "step": "Put it into my Inbox",
+              "what": "Send “Taught” to your Inbox",
+              "text": "- Search: find words with a hyphen (#131)"
+            }
+          ]
+        },
+        "enabled": true
+      },
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "chore: update the lockfile (#130)",
+        "inputs": {
+          "text": "chore: update the lockfile (#130)"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "Nothing to do: “kind” is “chore”.",
+          "actions": []
+        },
+        "enabled": true
+      }
+    ]
+  },
+  {
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "taught",
+      "name": "Taught",
+      "defaults": {
+        "language": "automatic"
+      },
+      "inputs": [
+        {
+          "name": "text",
+          "label": "The text",
+          "description": "A text like the ones in your examples.",
+          "multiline": true,
+          "required": true
+        }
+      ],
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "config": {},
+          "position": {
+            "x": 420,
+            "y": 60
+          }
+        },
+        {
+          "id": "read",
+          "type": "data",
+          "label": "Pick out the values",
+          "config": {
+            "data": {
+              "source": "{{input.text}}",
+              "read": "json",
+              "changes": [
+                {
+                  "op": "pick",
+                  "values": [
+                    {
+                      "name": "total",
+                      "from": {
+                        "place": "field",
+                        "path": "total"
+                      },
+                      "shape": "number",
+                      "write": "plain"
+                    },
+                    {
+                      "name": "name",
+                      "from": {
+                        "place": "field",
+                        "path": "customer.name"
+                      }
+                    },
+                    {
+                      "name": "order",
+                      "from": {
+                        "place": "field",
+                        "path": "order"
+                      }
+                    }
+                  ],
+                  "decimals": "point"
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 420,
+            "y": 220
+          }
+        },
+        {
+          "id": "nothing",
+          "type": "condition",
+          "label": "Is nothing to do?",
+          "config": {
+            "condition": {
+              "logic": "or",
+              "clauses": [
+                {
+                  "left": "node.read.output.total",
+                  "op": "less",
+                  "right": "120"
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 250,
+            "y": 540
+          }
+        },
+        {
+          "id": "none",
+          "type": "data",
+          "label": "Say that nothing is to do",
+          "config": {
+            "data": {
+              "source": "Nothing to do: “total” is below 120.",
+              "read": "text",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 80,
+            "y": 700
+          }
+        },
+        {
+          "id": "clear",
+          "type": "condition",
+          "label": "Is everything clear?",
+          "config": {
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.read.output.problems",
+                  "op": "equals",
+                  "right": ""
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 420,
+            "y": 380
+          }
+        },
+        {
+          "id": "answer",
+          "type": "data",
+          "label": "Write the answer",
+          "config": {
+            "data": {
+              "source": "Call {{node.read.output.name}} about order {{node.read.output.order}}.",
+              "read": "text",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 420,
+            "y": 700
+          }
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "label": "Put it into my Inbox",
+          "config": {
+            "subject": "Taught",
+            "message": "{{node.answer.output}}",
+            "sendTo": "inbox"
+          },
+          "position": {
+            "x": 420,
+            "y": 860
+          }
+        },
+        {
+          "id": "look",
+          "type": "message",
+          "label": "Ask me to look",
+          "config": {
+            "subject": "Please look: Taught",
+            "message": "{{node.read.output.problems}}\n\n{{input.text}}",
+            "sendTo": "inbox"
+          },
+          "position": {
+            "x": 590,
+            "y": 540
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "config": {},
+          "position": {
+            "x": 363.3333333333333,
+            "y": 1020
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "read"
+        },
+        {
+          "id": "e2",
+          "source": "nothing",
+          "target": "none",
+          "label": "true"
+        },
+        {
+          "id": "e3",
+          "source": "read",
+          "target": "clear"
+        },
+        {
+          "id": "e4",
+          "source": "clear",
+          "target": "nothing",
+          "label": "true"
+        },
+        {
+          "id": "e5",
+          "source": "nothing",
+          "target": "answer",
+          "label": "false"
+        },
+        {
+          "id": "e6",
+          "source": "clear",
+          "target": "look",
+          "label": "false"
+        },
+        {
+          "id": "e7",
+          "source": "answer",
+          "target": "tell"
+        },
+        {
+          "id": "e8",
+          "source": "tell",
+          "target": "end"
+        },
+        {
+          "id": "e9",
+          "source": "look",
+          "target": "end"
+        },
+        {
+          "id": "e10",
+          "source": "none",
+          "target": "end"
+        }
+      ]
+    },
+    "examples": [
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "{\"order\":\"A-7\",\"total\":\"120.00 EUR\",\"customer\":{\"name\":\"Zoë\"}}",
+        "inputs": {
+          "text": "{\"order\":\"A-7\",\"total\":\"120.00 EUR\",\"customer\":{\"name\":\"Zoë\"}}"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "Call Zoë about order A-7.",
+          "actions": [
+            {
+              "nodeId": "tell",
+              "step": "Put it into my Inbox",
+              "what": "Send “Taught” to your Inbox",
+              "text": "Call Zoë about order A-7."
+            }
+          ]
+        },
+        "enabled": true
+      },
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "{\"order\":\"A-9\",\"total\":\"310.00 EUR\",\"customer\":{\"name\":\"Åsa\"}}",
+        "inputs": {
+          "text": "{\"order\":\"A-9\",\"total\":\"310.00 EUR\",\"customer\":{\"name\":\"Åsa\"}}"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "Call Åsa about order A-9.",
+          "actions": [
+            {
+              "nodeId": "tell",
+              "step": "Put it into my Inbox",
+              "what": "Send “Taught” to your Inbox",
+              "text": "Call Åsa about order A-9."
+            }
+          ]
+        },
+        "enabled": true
+      },
+      {
+        "id": "",
+        "workflowId": "taught",
+        "name": "{\"order\":\"A-8\",\"total\":\"12.00 EUR\",\"customer\":{\"name\":\"Max\"}}",
+        "inputs": {
+          "text": "{\"order\":\"A-8\",\"total\":\"12.00 EUR\",\"customer\":{\"name\":\"Max\"}}"
+        },
+        "at": "2026-05-01T08:00:00Z",
+        "expected": {
+          "text": "Nothing to do: “total” is below 120.",
+          "actions": []
+        },
+        "enabled": true
+      }
+    ]
+  }
+]

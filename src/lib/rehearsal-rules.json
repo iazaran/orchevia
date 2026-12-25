@@ -1,0 +1,48 @@
+{
+  "plain": "ls cat head tail wc pwd whoami uname df du echo",
+  "programs": {
+    "git": {
+      "words": 1,
+      "commands": [
+        "status",
+        "diff",
+        "log",
+        "show",
+        "rev-parse",
+        "ls-files",
+        "blame",
+        "shortlog"
+      ],
+      "options": "-a -b -c -e -g -h -i -l -m -n -o -p -q -s -t -u -v -w -z -B -C -D -E -F -G -L -M -R -S -U --abbrev --abbrev-commit --abbrev-ref --after --all --author --before --boundary --branch --branches --cached --cherry-pick --color --column --committer --compact-summary --date --date-order --decorate --deleted --diff-algorithm --diff-filter --dirstat --exclude-standard --find-copies --find-renames --first-parent --follow --format --full-index --function-context --graph --grep --histogram --ignore-all-space --ignore-blank-lines --ignore-space-change --ignored --is-inside-work-tree --left-right --long --max-count --max-parents --merge-base --merges --min-parents --minimal --modified --name-only --name-status --no-color --no-decorate --no-merges --no-patch --no-renames --numbered --numstat --oneline --others --patch --patch-with-stat --patience --pickaxe-regex --porcelain --pretty --raw --relative --remotes --reverse --short --shortstat --show-current --show-prefix --show-toplevel --since --skip --staged --stage --stat --submodule --summary --tags --text --topo-order --unified --unmerged --until --untracked-files --verify --word-diff"
+    },
+    "gh": {
+      "words": 2,
+      "commands": [
+        "pr view",
+        "pr diff",
+        "pr list",
+        "pr checks",
+        "pr status",
+        "issue view",
+        "issue list",
+        "issue status",
+        "run view",
+        "run list",
+        "repo view",
+        "repo list",
+        "release view",
+        "release list"
+      ],
+      "options": "-A -B -H -L -R -S -a -b -c -e -j -l -m -q -s -t -u -v --app --assignee --attempt --author --base --branch --color --comments --commit --conflict-status --created --draft --event --exclude-drafts --exclude-pre-releases --exit-status --fork --head --job --jq --json --label --language --limit --mention --milestone --name-only --no-archived --order --patch --repo --required --search --source --state --status --template --topic --user --verbose --visibility --workflow"
+    }
+  },
+  "git": {
+    "first": "--no-pager --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false",
+    "after": "--no-ext-diff --no-textconv",
+    "shows": "diff log show blame"
+  },
+  "acts": "send post create delete remove destroy add insert update edit set upsert write upload publish unpublish trigger invoke execute exec run start stop restart reboot shutdown pause resume enable disable toggle turn activate deactivate cancel approve reject confirm submit pay charge refund transfer purchase subscribe unsubscribe join leave logout revoke reset rotate move rename merge lock unlock dial notify webhook webhooks hook hooks",
+  "things": "post set",
+  "verbs": "action cmd command method op operation do",
+  "tools": "get read fetch list find search view show describe lookup query"
+}

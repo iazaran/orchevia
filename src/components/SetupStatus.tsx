@@ -68,7 +68,7 @@ export function SetupStatus({
               <span className={`setup-issue-kind ${issue.severity}`}>
                 {issue.severity === 'error' ? 'Needed' : 'Note'}
               </span>
-              {label !== null && <strong>{label}</strong>}
+              {label !== null && <strong dir="auto">{label}</strong>}
               <span>{issue.message}</span>
             </>
           );

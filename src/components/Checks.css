@@ -1,0 +1,130 @@
+/* Checks from corrections: the list in a step, the form, and the offer. */
+.checks-field {
+  margin-top: 14px;
+}
+.checks-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checks-list > li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+  overflow-wrap: anywhere;
+}
+.checks-list > li[data-off='true'] .checks-item > span {
+  color: var(--text-2);
+}
+.checks-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 600;
+}
+.checks-item .switch {
+  flex: none;
+}
+.checks-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.check-form {
+  display: grid;
+  gap: 14px;
+}
+.check-form .field,
+.check-form p {
+  margin: 0;
+}
+.check-choices,
+.check-sources {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.check-choices legend {
+  padding: 0 0 8px;
+  font-weight: 600;
+}
+.check-sources legend {
+  padding: 0 0 4px;
+}
+.check-form .check-row {
+  overflow-wrap: anywhere;
+}
+.check-form .check-row > input {
+  flex: none;
+}
+.check-form > .btn-inline {
+  justify-self: start;
+}
+.check-fits {
+  color: var(--text-1);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.check-tried {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  font-size: 13px;
+}
+.check-tried ul {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+}
+
+.correction-offer {
+  margin-bottom: 14px;
+  border-inline-start: 3px solid var(--accent);
+}
+.correction-offer-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.correction-offer-head > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.correction-offer h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.correction-offer p {
+  margin: 6px 0 0;
+}
+.correction-offer .feedback-text {
+  margin: 8px 0 0;
+}
+.correction-offer-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 640px) {
+  .checks-buttons .btn,
+  .correction-offer-buttons .btn,
+  .check-tried .btn {
+    min-height: 44px;
+  }
+  .check-form .check-row {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,141 @@
+.start-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-soft);
+  border-inline-start: 3px solid var(--border);
+  border-radius: 8px;
+}
+.start-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.start-check-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.start-check-ready {
+  border-inline-start-color: var(--success);
+}
+.start-check-ready .icon {
+  color: var(--success);
+}
+.start-check-stops {
+  border-inline-start-color: var(--danger);
+}
+.start-check-stops .icon {
+  color: var(--danger);
+}
+.start-check-yes {
+  border-inline-start-color: var(--accent);
+}
+.start-check-yes .icon {
+  color: var(--accent);
+}
+.start-check-may-stop {
+  border-inline-start-color: var(--warning);
+}
+.start-check-may-stop .icon {
+  color: var(--warning);
+}
+.preflight-dialog .modal-body {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.preflight-dialog p {
+  margin: 0;
+}
+.preflight-status {
+  font-size: 16px;
+  font-weight: 600;
+}
+.preflight-group {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--border);
+}
+.preflight-group h4 {
+  margin: 0;
+}
+.preflight-group > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.preflight-group ul,
+.preflight-fine ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.preflight-group ul,
+.preflight-group [role='status'],
+.preflight-group > .preflight-item {
+  width: 100%;
+}
+.preflight-stops {
+  border-color: var(--danger);
+}
+.preflight-may-stop {
+  border-color: var(--warning);
+}
+.preflight-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.preflight-item .btn {
+  flex: none;
+}
+.preflight-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.preflight-fine summary {
+  cursor: pointer;
+}
+.preflight-fine ul {
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.inbox-actions .start-warning-error {
+  grid-column: 1 / -1;
+}
+@media (max-width: 640px) {
+  .start-offer .btn {
+    min-height: 44px;
+  }
+  .preflight-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .start-check .btn,
+  .preflight-dialog .btn,
+  .preflight-fine summary {
+    min-height: 44px;
+  }
+  .preflight-fine summary {
+    align-content: center;
+  }
+}

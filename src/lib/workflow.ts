@@ -1,3 +1,5 @@
+import { fileProblems, fileReferences, valuesOf, type FileWork } from './file-step';
+import type { Privacy } from './private-mode';
 import type { RunExecution } from './run-controls';
 /**
  * Workflow domain model (TypeScript mirror of `orchevia-core`).
@@ -10,9 +12,34 @@ import type { RunExecution } from './run-controls';
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
 import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
-import { joinPath } from './paths';
+import { shown } from './language';
+import { isFullPath, joinPath } from './paths';
 import { validateToolRules } from './permissions';
+import { pickedNameProblem } from './picked-names';
 import { trimLikeRust } from './trim';
+import {
+  dataChangeProblems,
+  dataChangeReferences,
+  factCheckOf,
+  type DataChange,
+} from './data-change';
+import {
+  appActionChanges,
+  appActionProblems,
+  appActionReferences,
+  givesAppValue,
+  type AppAction,
+  knownAction,
+} from './business-apps';
+import type { NotReady } from './fact-check';
+import { websiteStepProblems, type WebsiteUse } from './web-export';
+import { webRequestProblems, webRequestReferences, type WebRequest } from './web-request';
+import { plainStepShapes } from './plain-step-shape';
+import { replyDraftProblems, type ReplyDraft } from './outlook';
+import { checksProblems, type Check } from './checks';
+import { opinionProblems, type SecondOpinion } from './second-opinion';
+import { answerLanguageProblems, AUTOMATIC } from './answer-language';
+import { canBeUnfinished, unfinishedProblem } from './unfinished';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -32,6 +59,11 @@ export type NodeKind =
   | 'ticket'
   | 'mcp'
   | 'workflow'
+  | 'http'
+  | 'data'
+  | 'wait'
+  | 'message'
+  | 'file'
   | 'end';
 
 /** What a step that runs a workflow for each item does when an item fails. */
@@ -127,18 +159,66 @@ export interface WorkflowInput {
   /** The values a run may use; anything else is refused at run start. */
   options?: string[] | undefined;
   /**
-   * What the value names (v0.5.2): `file` or `folder` give the start form a
-   * Browse button, and a run refuses a full path that is not there. Absent
-   * means text. Any other string is a validation message (mirrors Rust).
+   * What the value names (v0.5.2): `file`, `files` or `folder` give the start
+   * form a Browse button, and a run refuses a full path that is not there.
+   * `files` holds a list (`inputFiles`). Absent means text. Any other string is a validation message (mirrors Rust).
    */
   kind?: string | undefined;
 }
 
 /** The kinds an input may name (Rust `INPUT_KINDS`). */
-export const INPUT_KINDS = ['file', 'folder'] as const;
+export const INPUT_KINDS = ['file', 'files', 'folder'] as const;
 export type InputPathKind = (typeof INPUT_KINDS)[number];
 
-/** `file` or `folder` when the input names a path (Rust `path_kind`). */
+/** The most files that one input can name (Rust `MAX_INPUT_FILES`). */
+export const MAX_INPUT_FILES = 200;
+
+/** The paths of a value that is a list of them: what a trigger found, the files
+ * of a mail, or a step that listed a folder (Rust `file_step::listed`). */
+export function listedFiles(value: string): string[] | null {
+  const text = trimLikeRust(value);
+  if (!text.startsWith('[')) return null;
+  try {
+    const list = JSON.parse(text) as unknown;
+    if (!Array.isArray(list)) return null;
+    const paths = list.map((one: unknown) =>
+      typeof one === 'object' && one !== null && 'path' in one ? one.path : one,
+    );
+    return paths.every((path) => typeof path === 'string') ? paths : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The files that an input of kind `files` names: a list, or one path in each
+ * line, as people type it (Rust `input_files`). */
+export function inputFiles(value: string): string[] {
+  const given = listedFiles(value) ?? value.split(/\r?\n/);
+  return [...new Set(given.filter((path) => trimLikeRust(path) !== ''))];
+}
+
+/** How a run keeps them: as a list, or nothing (Rust `file_list`). */
+export const listOfFiles = (files: readonly string[]): string =>
+  files.length === 0 ? '' : JSON.stringify(files);
+
+/** The value of an input that names one file, a folder or several files, as
+ * paths. Nothing is taken from a path itself: with a space at its end it is the
+ * path of another file, and the run says so. */
+export const cleanPaths = (kind: InputPathKind, value: string): string => {
+  if (kind !== 'files') return exactPathInput(value);
+  const files = inputFiles(value);
+  if (listedFiles(value) !== null) return listOfFiles(files);
+  const paths = files.map(exactPathInput).filter((path) => path !== '');
+  return listOfFiles([...new Set(paths)]);
+};
+
+/** An answer of the start form as people read it: a list shows its names. */
+export const inputInWords = (value: string): string =>
+  listedFiles(value)
+    ?.map((path) => path.split(/[\\/]/).at(-1) ?? path)
+    .join(', ') ?? value;
+
+/** `file`, `files` or `folder` when the input names a path (Rust `path_kind`). */
 export function inputPathKind(input: WorkflowInput): InputPathKind | null {
   const kind = trimLikeRust(input.kind ?? '');
   return INPUT_KINDS.find((k) => k === kind) ?? null;
@@ -158,13 +238,33 @@ export function inputValueKind(
  * A URI that does not decode stays as it was.
  */
 export function normalizePathInput(value: string): string {
-  let text = trimLikeRust(value);
-  for (const quote of ["'", '"']) {
-    if (text.length >= 2 && text.startsWith(quote) && text.endsWith(quote)) {
-      text = trimLikeRust(text.slice(1, -1));
-      break;
-    }
-  }
+  return fromUri(trimLikeRust(unquoted(trimLikeRust(value))));
+}
+
+/**
+ * What a typed or pasted path says, with nothing taken from the path itself
+ * (Rust `exact_path_input`): no quotes around it, no `file://`, no spaces in
+ * front of a full path, and not the line break that a program prints after it.
+ * A space at its end stays, because with it another file is meant.
+ */
+export function exactPathInput(value: string): string {
+  const text = trimLikeRust(value);
+  const inside = unquoted(text);
+  const uri = trimLikeRust(inside);
+  if (uri.startsWith('file://')) return fromUri(uri);
+  const path = inside === text ? value.replace(/[\r\n]+$/, '') : inside;
+  const full = path.replace(/^\p{White_Space}+/u, '');
+  return isFullPath(full) || full.startsWith('~/') ? full : path;
+}
+
+/** Without one pair of quotes around it. */
+function unquoted(text: string): string {
+  const quote = text.length >= 2 && /^['"]/.test(text) ? text.charAt(0) : null;
+  return quote !== null && text.endsWith(quote) ? text.slice(1, -1) : text;
+}
+
+/** A `file://` address of this computer as a path, and any other text as it is. */
+function fromUri(text: string): string {
   if (!text.startsWith('file://')) return text;
   let rest = text.slice('file://'.length);
   if (rest.startsWith('localhost')) rest = rest.slice('localhost'.length);
@@ -181,27 +281,49 @@ export function normalizePathInput(value: string): string {
 }
 
 /**
- * Run input values with every file or folder input's path cleaned. `exact`
- * holds paths the system picker returned, kept as they are: a file name may
- * really end in a space.
+ * Run input values with every file or folder input as a path. The usual answer
+ * goes as it stands in the workflow: the computer sees which file is there.
  */
 export function cleanPathInputs(
   workflow: Pick<Workflow, 'inputs'>,
   values: Record<string, string>,
-  exact: Record<string, string> = {},
 ): Record<string, string> {
   const out = { ...values };
   for (const input of workflow.inputs ?? []) {
     const value = out[input.name];
+    const kind = inputPathKind(input);
     if (
-      inputPathKind(input) !== null &&
+      kind !== null &&
       Object.hasOwn(out, input.name) &&
       value !== undefined &&
-      exact[input.name] !== value
+      value !== input.default
     )
-      out[input.name] = normalizePathInput(value);
+      out[input.name] = cleanPaths(kind, value);
   }
   return out;
+}
+
+/**
+ * Why a path that somebody gave cannot be used, or `null`. An older computer
+ * would take the file without the space. Of a usual answer the computer says it:
+ * it sees which file is there.
+ */
+export function pathInputProblem(
+  workflow: Pick<Workflow, 'inputs'>,
+  values: Record<string, string>,
+): string | null {
+  for (const input of workflow.inputs ?? []) {
+    const kind = inputPathKind(input);
+    const value = Object.hasOwn(values, input.name) ? values[input.name] : undefined;
+    if (kind === null || value === undefined) continue;
+    if (value === input.default && listedFiles(value) === null) continue;
+    const exact = cleanPaths(kind, value);
+    for (const path of kind === 'files' ? inputFiles(exact) : [exact]) {
+      const problem = pickedNameProblem(path);
+      if (problem !== null) return problem;
+    }
+  }
+  return null;
 }
 
 /** Merge defaults, clean paths and check choices like Engine::resolve_run_inputs.
@@ -209,17 +331,33 @@ export function cleanPathInputs(
 export function resolveRunInputs(
   declared: WorkflowInput[],
   inputs: Record<string, string> = {},
+  dryRun = false,
 ): Record<string, string> {
   const defaults = Object.fromEntries(
     declared.flatMap((field) =>
       field.default === undefined ? [] : [[field.name, field.default] as const],
     ),
   );
-  const values = cleanPathInputs({ inputs: declared }, { ...defaults, ...inputs });
+  const values: Record<string, string> = { ...defaults, ...inputs };
   for (const input of declared) {
+    const kind = inputPathKind(input);
+    const given = values[input.name];
+    if (kind !== null && given !== undefined && Object.hasOwn(values, input.name)) {
+      const wrong = dryRun ? null : pathInputProblem({ inputs: [input] }, values);
+      if (wrong !== null) throw new Error(wrong);
+      values[input.name] =
+        kind === 'files'
+          ? listOfFiles(inputFiles(cleanPaths(kind, given)).map(normalizePathInput))
+          : normalizePathInput(given);
+    }
     const value = Object.hasOwn(values, input.name) ? (values[input.name] ?? '') : '';
     if (input.required && !value.trim())
-      throw new Error(`Workflow input '${input.name}' is required.`);
+      throw new Error(`“${shownName(input)}” needs an answer.`);
+    const count = inputPathKind(input) === 'files' ? inputFiles(value).length : 0;
+    if (!dryRun && count > MAX_INPUT_FILES)
+      throw new Error(
+        `“${shownName(input)}” names ${String(count)} files, and ${String(MAX_INPUT_FILES)} is the most. Use an input that asks for a folder instead.`,
+      );
     const problem = inputChoiceProblem(input, value);
     if (problem !== null) throw new Error(problem);
     const named = (input.options ?? []).find((option) => option.trim() === value.trim());
@@ -239,11 +377,12 @@ export function inputSettingsProblem(input: WorkflowInput): string | null {
   if (input.kind !== undefined) {
     const kind = inputPathKind(input);
     if (kind === null)
-      return `Input '${name}' asks for '${trimLikeRust(input.kind)}'; use file, folder or leave it as text.`;
+      return `Input '${name}' asks for '${trimLikeRust(input.kind)}'; use file, files, folder or leave it as text.`;
+    const asked = kind === 'files' ? kind : `a ${kind}`;
     if ((input.options ?? []).length > 0)
-      return `Input '${name}' asks for a ${kind}, so it cannot also offer choices.`;
+      return `Input '${name}' asks for ${asked}, so it cannot also offer choices.`;
     if (input.multiline === true)
-      return `Input '${name}' asks for a ${kind}, so it cannot also be long text.`;
+      return `Input '${name}' asks for ${asked}, so it cannot also be long text.`;
   }
   if (Array.from(input.description ?? '').length > MAX_INPUT_DESCRIPTION_CHARS)
     return `Input '${name}' help text must be at most ${String(MAX_INPUT_DESCRIPTION_CHARS)} characters.`;
@@ -269,13 +408,17 @@ export function inputSettingsProblem(input: WorkflowInput): string | null {
   return null;
 }
 
+/** What people call an input: its label, or its name when it has none. */
+export const shownName = (input: Pick<WorkflowInput, 'name' | 'label'>): string =>
+  input.label?.trim() || input.name;
+
 /** A value outside an input's choices, as the message a run start shows. */
 export function inputChoiceProblem(input: WorkflowInput, value: string): string | null {
   const options = input.options ?? [];
   const trimmed = value.trim();
   if (options.length === 0 || trimmed === '') return null;
   if (options.some((o) => o.trim() === trimmed)) return null;
-  return `Workflow input '${input.name}' must be one of: ${options.map((o) => o.trim()).join(', ')}.`;
+  return `“${shownName(input)}” must be one of: ${options.map((o) => o.trim()).join(', ')}.`;
 }
 
 export interface NodeConfig {
@@ -327,6 +470,21 @@ export interface NodeConfig {
    */
   publishes?: boolean;
   /**
+   * Approval steps only: show the exact texts and places of the steps after it,
+   * and send only those (v1.2.0). Mirrors `exact`.
+   */
+  exact?: boolean;
+  /**
+   * The person says that this step only reads, so a rehearsal really does it.
+   * Mirrors `only_reads`.
+   */
+  onlyReads?: boolean;
+  /**
+   * The person says that this step uses nothing outside this computer, so it
+   * may run when nothing may leave it (v1.2.0). Mirrors `stays_local`.
+   */
+  staysLocal?: boolean;
+  /**
    * AI steps only: `false` leaves the run's memory out of this step's prompt
    * (v0.5.0). Absent or `true` includes it. Mirrors `include_memory`.
    */
@@ -352,6 +510,50 @@ export interface NodeConfig {
   forEach?: string;
   /** Only with `forEach`; absent stops at the first item that fails. */
   onItemFailure?: ItemFailure;
+  /** "Web page or service" steps only (v1.2.0). */
+  http?: WebRequest;
+  /** Instead of `http`: a website that the person showed (v1.2.0). */
+  website?: WebsiteUse;
+  /** Instead of `http`: a ready action of a business app (v1.2.0). */
+  appAction?: AppAction;
+  /** "Work on a list" steps only (v1.2.0). */
+  data?: DataChange;
+  /** "Wait" steps only (v1.2.0): 1 second to 12 hours. */
+  waitSecs?: number;
+  /** What a **Read or save a file** step does. */
+  file?: FileWork;
+  /** "Send a message" steps only (v1.2.0): its title. The text is `message`. */
+  subject?: string;
+  /**
+   * Where the message goes: `inbox`, the id of a service, or absent for the
+   * Inbox and every service that is on.
+   */
+  sendTo?: string;
+  /**
+   * The message becomes a reply draft in an Outlook mailbox. Nothing is sent,
+   * so `subject` and `sendTo` do not go with it.
+   */
+  draft?: ReplyDraft;
+  /**
+   * What is missing before this step can run (v1.2.0). A run stops here with
+   * these words. Mirrors `unfinished`.
+   */
+  unfinished?: string;
+  /**
+   * What the person corrected before (v1.2.0): an AI step is told these rules,
+   * and its answer is tested against them. Mirrors `checks`.
+   */
+  checks?: Check[];
+  /**
+   * AI steps only (v1.2.0): other AIs check the answer. Mirrors
+   * `second_opinion`.
+   */
+  secondOpinion?: SecondOpinion;
+  /**
+   * This AI step writes in another language than its workflow says (v1.2.0):
+   * `automatic`, or the code of a language of the app. Mirrors `language`.
+   */
+  language?: string;
 }
 
 export interface WorkflowNode {
@@ -389,6 +591,8 @@ export interface WorkflowLimits {
   spendLimitUsd?: number;
   /** Correction rounds feedback may start in one run (1–5, default 2). */
   maxCorrectionRounds?: number;
+  /** What may leave this computer (v1.2.0). Absent: the choice for all. */
+  privacy?: Privacy;
 }
 
 /** Hard bounds mirror Rust MAX_*_LIMIT. */
@@ -419,7 +623,7 @@ export function validateWorkflowLimits(limits: WorkflowLimits): string | null {
   }
   if (limits.maxToolCalls !== undefined) {
     const error = validateLimitValue(
-      'Tool-call allowance',
+      'The number of tool uses',
       limits.maxToolCalls,
       MAX_TOOL_CALL_LIMIT,
     );
@@ -427,7 +631,7 @@ export function validateWorkflowLimits(limits: WorkflowLimits): string | null {
   }
   if (limits.maxSubagents !== undefined) {
     const error = validateLimitValue(
-      'Subagent allowance',
+      'The number of helpers',
       limits.maxSubagents,
       MAX_SUBAGENT_LIMIT,
     );
@@ -463,6 +667,11 @@ export interface WorkflowDefaults {
    * (v1.1.0). Absent means off.
    */
   worktree?: boolean;
+  /**
+   * The language of what its AI steps write (v1.2.0): `automatic`, or the code
+   * of a language of the app. Absent: a question says nothing about it.
+   */
+  language?: string;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -495,6 +704,8 @@ export interface StoredRun {
   startedAt: string;
   finishedAt?: string;
   inputs?: Record<string, string>;
+  /** Why the text that waits for a yes cannot go out as it is. */
+  notReady?: NotReady;
 }
 
 export interface StoredNodeResult {
@@ -716,7 +927,8 @@ export function arrangeWorkflowPositions(
       }
       layerMajor = Math.max(layerMajor, bound.major);
     }
-    majorCursor += layerMajor + 100;
+    // Below each other the names of the connections need less room.
+    majorCursor += layerMajor + (horizontal ? 100 : 60);
   }
   // Only islands wrap into a compact grid; connected branches share their rank.
   // Keep them beyond the connected graph so large measured boxes cannot overlap.
@@ -752,6 +964,9 @@ export function setWorkflowDefaults(
       ? {}
       : { memory: workflow.defaults.memory }),
     ...(workflow.defaults?.worktree === true ? { worktree: true } : {}),
+    ...(workflow.defaults?.language === undefined
+      ? {}
+      : { language: workflow.defaults.language }),
   });
 }
 
@@ -815,6 +1030,7 @@ export function parseWorkflowJson(text: string): Workflow {
   }
   const unknown = unknownStepType(wf['nodes']);
   if (unknown !== null) throw new Error(unknown);
+  plainStepShapes(wf['nodes']);
   return parsed as Workflow;
 }
 
@@ -831,6 +1047,11 @@ export const NODE_KINDS: readonly string[] = [
   'ticket',
   'mcp',
   'workflow',
+  'http',
+  'data',
+  'wait',
+  'message',
+  'file',
   'end',
 ];
 
@@ -882,19 +1103,29 @@ export function createEmptyWorkflow(name: string): Workflow {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     id: newId('wf'),
     name,
+    defaults: { language: AUTOMATIC },
     nodes: [
       {
         id: startId,
         type: 'start',
         position: { x: 80, y: 80 },
         config: {},
-        label: 'Start',
+        label: shown('Start'),
       },
-      { id: endId, type: 'end', position: { x: 80, y: 320 }, config: {}, label: 'End' },
+      {
+        id: endId,
+        type: 'end',
+        position: { x: 80, y: 320 },
+        config: {},
+        label: shown('End'),
+      },
     ],
     edges: [{ id: newId('edge'), source: startId, target: endId }],
   };
 }
+
+/** The workflow that Orchevia itself puts on a new computer (`sample_workflow`). */
+export const SAMPLE_ID = 'wf-sample';
 
 /** The sample vertical-slice workflow: Start → Inspect Environment → Run Command → End. */
 export function createSampleWorkflow(): Workflow {
@@ -906,7 +1137,7 @@ export function createSampleWorkflow(): Workflow {
   };
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    id: newId('wf'),
+    id: SAMPLE_ID,
     name: 'Sample: Environment Check',
     nodes: [
       {
@@ -948,7 +1179,8 @@ export function planExecutionOrder(wf: Workflow): string[] {
   const visited = new Set<string>();
   let current: string | undefined = start.id;
   while (current !== undefined) {
-    if (visited.has(current)) throw new Error(`Cycle detected at node '${current}'.`);
+    if (visited.has(current))
+      throw new Error(`The steps go in a circle at '${current}'.`);
     visited.add(current);
     order.push(current);
     const node = wf.nodes.find((n) => n.id === current);
@@ -966,14 +1198,38 @@ export function issueNodeLabel(wf: Workflow, issue: ValidationIssue): string | n
   return node.label?.trim() || node.id;
 }
 
-const ROUTING_KINDS = new Set<NodeKind>(['start', 'end', 'condition', 'approval']);
+/** An issue in a list or an error, with the step it is about. Mirror of Rust `issue_line`. */
+export function issueLine(wf: Workflow, issue: ValidationIssue): string {
+  const label = issueNodeLabel(wf, issue);
+  return label === null || issue.message.includes(`'${label}'`)
+    ? issue.message
+    : `${label}: ${issue.message}`;
+}
+
+/** Steps that cannot publish anything. */
+const ROUTING_KINDS = new Set<NodeKind>([
+  'start',
+  'end',
+  'condition',
+  'approval',
+  'data',
+  'wait',
+  'file',
+]);
 
 /** Whether a step publishes outside the machine. Mirrors `publishes` in the core. */
 export function isPublicationStep(node: WorkflowNode): boolean {
   const explicit = node.config.publishes;
   if (explicit !== undefined) return explicit && !ROUTING_KINDS.has(node.type);
   // Another workflow can publish anything, so feedback is handled first.
-  if (node.type === 'workflow') return true;
+  if (node.type === 'workflow' || node.type === 'message') return true;
+  if (node.type === 'http') {
+    const { http, appAction } = node.config;
+    return (
+      (http?.method ?? 'get') !== 'get' ||
+      (appAction !== undefined && appActionChanges(appAction))
+    );
+  }
   const op = node.config.githubOp?.op;
   return (
     node.type === 'github' &&
@@ -1112,6 +1368,7 @@ export const VALIDATION_CODES = [
   'condition-required',
   'condition-unknown-ref',
   'condition-verdict-invalid',
+  'condition-value-required',
   'condition-branches-required',
   'git-op-required',
   'motif-invalid',
@@ -1137,6 +1394,22 @@ export const VALIDATION_CODES = [
   'nested-list-required',
   'nested-variable-unknown',
   'nested-settings-misplaced',
+  'http-invalid',
+  'http-key-in-header',
+  'app-connection-missing',
+  'data-invalid',
+  'file-invalid',
+  'wait-time-invalid',
+  'message-text-required',
+  'draft-invalid',
+  'step-variable-unknown',
+  'step-settings-misplaced',
+  'step-unfinished',
+  'step-unfinished-invalid',
+  'step-checks-invalid',
+  'step-second-opinion-invalid',
+  'answer-language-invalid',
+  'answer-language-misplaced',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -1222,6 +1495,18 @@ export function scriptPathFromPicked(picked: string, workingFolder?: string): st
       return picked.slice(prefix.length);
   }
   return picked;
+}
+
+/**
+ * A picked file or folder for `git add`, which reads `*`, `[` or a `:` in front
+ * as a pattern: such a name is marked, so that Git takes this file and no other.
+ */
+export function gitPathFromPicked(picked: string, workingFolder?: string): string {
+  const path = scriptPathFromPicked(picked, workingFolder);
+  // In a Windows path a backslash is no sign of a pattern.
+  const isWindows = /^([A-Za-z]:[\\/]|\\\\)/.test(picked);
+  const isPattern = path.startsWith(':') || (isWindows ? /[*?[]/ : /[*?[\\]/).test(path);
+  return isPattern ? `:(literal)${path}` : path;
 }
 
 /** A Windows batch file, by its name (mirrors Rust `is_batch_file`). */
@@ -1348,6 +1633,10 @@ export function toCommandMode(config: NodeConfig): NodeConfig {
 export type EdgeKind = 'success' | 'failure' | 'true' | 'false' | 'unknown';
 
 /** Classify an edge label (trimmed, ASCII case-insensitive). Mirrors Rust `classify_edge_label`. */
+/** Mirrors `CONDITION_NEEDS_VALUE` in the core. */
+const CONDITION_NEEDS_VALUE =
+  'Write the word to look for. Without one, this always goes the same way.';
+
 export function classifyEdgeLabel(label?: string): EdgeKind {
   const value = (label ?? '').trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
   if (['', 'success', 'ok', 'on success', 'default'].includes(value)) return 'success';
@@ -1394,8 +1683,15 @@ export function findLoopEdges(wf: Workflow): Set<string> {
   return loops;
 }
 
-/** Node ids reachable from `from` along edges, including `from`. */
-function reachableFrom(wf: Workflow, from: string): Set<string> {
+/** The steps as a person sees them and as the plan numbers them: the start and
+ * the end do nothing themselves. */
+export const realSteps = ({ nodes }: Pick<Workflow, 'nodes'>): WorkflowNode[] =>
+  nodes.filter(({ type }) => type !== 'start' && type !== 'end');
+export const stepCount = (workflow: Pick<Workflow, 'nodes'>): number =>
+  realSteps(workflow).length;
+
+/** This step and every step behind it. */
+export function reachableFrom(wf: Workflow, from: string): Set<string> {
   const seen = new Set<string>();
   const pending = [from];
   for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
@@ -1436,6 +1732,11 @@ const KIND_NAMES: Record<NodeKind, string> = {
   ticket: 'Ticket',
   mcp: 'Mcp',
   workflow: 'Workflow',
+  http: 'Http',
+  data: 'Data',
+  wait: 'Wait',
+  message: 'Message',
+  file: 'File',
   end: 'End',
 };
 
@@ -1444,7 +1745,7 @@ function nodeLabel(node: WorkflowNode): string {
   return label.trim() === '' ? `${KIND_NAMES[node.type]} (${node.id})` : label;
 }
 
-const TICKET_FIELDS = [
+export const TICKET_FIELDS: readonly string[] = [
   'key',
   'title',
   'description',
@@ -1453,6 +1754,12 @@ const TICKET_FIELDS = [
   'url',
 ];
 const NODE_FIELDS = ['output', 'status', 'exitCode', 'severity', 'visits'];
+/** What a step that checks facts gives besides PASS or FAIL. */
+export const CHECK_FIELDS: readonly string[] = ['report', 'claims'];
+
+/** Whether a step compares a text with its sources. */
+export const checksFacts = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>
+  node.type === 'data' && factCheckOf(node.config.data) !== undefined;
 
 /**
  * Check a `dotted.path` variable against workflow inputs, node ids and the
@@ -1463,7 +1770,7 @@ function variableRefProblem(
   name: string,
   nodeIds: ReadonlySet<string>,
 ): string | null {
-  if (name === 'run.id') return null;
+  if (name === 'run.id' || name === 'run.date') return null;
   const [head = '', second, third] = name.split('.');
   switch (head) {
     case 'workflow':
@@ -1482,16 +1789,24 @@ function variableRefProblem(
         : `'${name}': ticket has no field '${second}'.`;
     case 'node':
       if (second === undefined) return `'${name}': expected node.<id>[.field].`;
-      if (!nodeIds.has(second)) return `'${name}': no node '${second}'.`;
-      return third === undefined || NODE_FIELDS.includes(third)
+      if (!nodeIds.has(second)) return `'${name}': there is no step '${second}'.`;
+      return third === undefined ||
+        NODE_FIELDS.includes(third) ||
+        wf.nodes.some(
+          (node) =>
+            node.id === second &&
+            (valuesOf(node).includes(third) || givesAppValue(node, third)),
+        ) ||
+        (CHECK_FIELDS.includes(third) &&
+          wf.nodes.some((node) => node.id === second && checksFacts(node)))
         ? null
-        : `'${name}': node has no field '${third}'.`;
+        : `'${name}': a step gives no '${third}'.`;
     default:
       // Bare single-segment names are legacy shorthand for node outputs.
       if (!name.includes('.'))
         return nodeIds.has(head)
           ? null
-          : `'${name}': no node, input, or workflow field matches.`;
+          : `'${name}' is not a result, an answer or a value of this workflow.`;
       return `'${name}': must start with workflow., input., or node..`;
   }
 }
@@ -1535,6 +1850,88 @@ function workflowStepIssues(
           `The value for '${input}' uses an unknown variable: ${problem}`,
         ]);
     }
+  return issues;
+}
+
+/**
+ * Web page or service, Work on a list, Wait and Send a message.
+ * Mirrors Rust `validate_plain_step`.
+ */
+function plainStepIssues(
+  wf: Workflow,
+  node: WorkflowNode,
+  nodeIds: ReadonlySet<string>,
+): [ValidationCode, string, 'warning'?][] {
+  const { config } = node;
+  const issues: [ValidationCode, string, 'warning'?][] = [];
+  let names: string[] = [];
+  if (node.type === 'http' && config.appAction !== undefined) {
+    if ((config.http ?? config.website) !== undefined)
+      issues.push([
+        'http-invalid',
+        'This step works with an app, so it cannot have an address or a website too.',
+      ]);
+    for (const [hint, message] of appActionProblems(config.appAction))
+      issues.push(
+        hint ? ['app-connection-missing', message, 'warning'] : ['http-invalid', message],
+      );
+    names = appActionReferences(config.appAction);
+  } else if (node.type === 'http' && config.website !== undefined) {
+    for (const message of websiteStepProblems(config.website, config.http !== undefined))
+      issues.push(['http-invalid', message]);
+  } else if (node.type === 'http') {
+    const request = config.http ?? { url: '' };
+    for (const [warning, message] of webRequestProblems(request))
+      issues.push(
+        warning ? ['http-key-in-header', message, 'warning'] : ['http-invalid', message],
+      );
+    names = webRequestReferences(request);
+  } else if (node.type === 'data') {
+    const change = config.data ?? { source: '', changes: [] };
+    if (change.source.trim() === '')
+      issues.push(['data-invalid', 'Choose the data this step changes.']);
+    for (const message of dataChangeProblems(change))
+      issues.push(['data-invalid', message]);
+    names = dataChangeReferences(change);
+  } else if (node.type === 'file') {
+    const work = config.file ?? { action: 'read', path: '' };
+    for (const message of fileProblems(work)) issues.push(['file-invalid', message]);
+    names = fileReferences(work);
+  } else if (node.type === 'wait') {
+    const secs = config.waitSecs ?? 0;
+    if (!Number.isInteger(secs) || secs < 1 || secs > MAX_TIMEOUT_SECS)
+      issues.push([
+        'wait-time-invalid',
+        'Choose how long to wait, from 1 second to 12 hours.',
+      ]);
+  } else {
+    const text = config.message ?? '';
+    const { draft } = config;
+    if (text.trim() === '')
+      issues.push([
+        'message-text-required',
+        draft === undefined
+          ? 'Write the message to send.'
+          : 'Write the text of the reply.',
+      ]);
+    for (const message of draft === undefined ? [] : replyDraftProblems(draft, config))
+      issues.push(['draft-invalid', message]);
+    names = [
+      ...new Set(
+        [text, config.subject ?? '', draft?.account ?? '', draft?.replyTo ?? ''].flatMap(
+          (template) => referencedVariables(template),
+        ),
+      ),
+    ].sort();
+  }
+  for (const name of names) {
+    const problem = variableRefProblem(wf, name, nodeIds);
+    if (problem !== null)
+      issues.push([
+        'step-variable-unknown',
+        `This step uses an unknown variable: ${problem}`,
+      ]);
+  }
   return issues;
 }
 
@@ -1737,6 +2134,16 @@ function powershellCommand(args: string[], own: boolean): string[] {
  * as one command.
  */
 function shellRunDataProblem(node: WorkflowNode): string | null {
+  return shellScriptHolds(node, (text) => /\{\{\s*(node|ticket)\./.test(text));
+}
+
+/** The same warning for a script that holds any text `holds` finds. Mirrors
+ * `shell_script_holds`. */
+export function shellScriptHolds(
+  node: WorkflowNode,
+  holds: (script: string) => boolean,
+): string | null {
+  if (node.type !== 'command') return null;
   let base = programName(node.config.executable ?? '');
   let args = node.config.args ?? [];
   // `env [-i] [-u NAME] [NAME=value…] bash -c …` runs the shell too.
@@ -1752,14 +2159,13 @@ function shellRunDataProblem(node: WorkflowNode): string | null {
     base = programName(args[i] ?? '');
     args = args.slice(i + 1);
   }
-  const holdsRunData = (text: string): boolean => /\{\{\s*(node|ticket)\./.test(text);
   if (base === 'cmd' || POWERSHELL.includes(base)) {
     const runs = args.findIndex((arg) => /^\/(?:.*\/)?[ck]/is.test(arg));
     const command =
       base !== 'cmd'
         ? powershellCommand(args, base === 'powershell')
         : args.slice(runs === -1 ? args.length : runs);
-    return command.some(holdsRunData) ? WINDOWS_SHELL_RUN_DATA_MESSAGE : null;
+    return command.some(holds) ? WINDOWS_SHELL_RUN_DATA_MESSAGE : null;
   }
   if (!['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(base)) return null;
   const found = args.some((arg, i) => {
@@ -1771,7 +2177,7 @@ function shellRunDataProblem(node: WorkflowNode): string | null {
       /^[A-Za-z]+$/.test(flags) &&
       flags.includes('c') &&
       script !== undefined &&
-      holdsRunData(script)
+      holds(script)
     );
   });
   return found ? SHELL_RUN_DATA_MESSAGE : null;
@@ -1828,7 +2234,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
   if (starts.length !== 1)
     error(
       'single-start',
-      `Workflow must have exactly one Start node, found ${String(starts.length)}.`,
+      `A workflow needs exactly one start. This one has ${String(starts.length)}.`,
     );
   if (!wf.nodes.some((n) => n.type === 'end'))
     error('end-required', 'Workflow must have at least one End node.');
@@ -1838,21 +2244,21 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (!nodeIds.has(edge.source))
       error(
         'edge-unknown-source',
-        `Edge '${edge.id}' references unknown source node '${edge.source}'.`,
+        `The connection '${edge.id}' comes from a step that is not there ('${edge.source}').`,
         undefined,
         edge.id,
       );
     if (!nodeIds.has(edge.target))
       error(
         'edge-unknown-target',
-        `Edge '${edge.id}' references unknown target node '${edge.target}'.`,
+        `The connection '${edge.id}' leads to a step that is not there ('${edge.target}').`,
         undefined,
         edge.id,
       );
     if (edge.source === edge.target)
       error(
         'edge-self-loop',
-        `Edge '${edge.id}' connects a node to itself.`,
+        `The connection '${edge.id}' leads from a step to itself.`,
         edge.source,
         edge.id,
       );
@@ -1863,9 +2269,21 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
   const needsDir = (node: WorkflowNode): boolean =>
     (node.config.workingDir ?? '').trim() === '' && !hasDefaultDir;
 
+  for (const [code, message, id] of answerLanguageProblems(wf)) error(code, message, id);
+
   for (const node of wf.nodes) {
     const config = node.config;
     const at = node.id;
+    for (const problem of checksProblems(node)) error('step-checks-invalid', problem, at);
+    for (const problem of opinionProblems(node))
+      error('step-second-opinion-invalid', problem, at);
+    if (config.unfinished !== undefined && canBeUnfinished(node.type)) {
+      // A run never gets to its other settings.
+      const problem = unfinishedProblem(node);
+      if (problem !== null) error('step-unfinished-invalid', problem, at);
+      else warning('step-unfinished', 'This step is not finished. A run stops here.', at);
+      continue;
+    }
     const retry = (): void => {
       if (config.retry === undefined) return;
       const { maxAttempts, delayMs } = config.retry;
@@ -1879,7 +2297,11 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       maxVisits !== undefined &&
       (!Number.isInteger(maxVisits) || maxVisits < 1 || maxVisits > 100)
     )
-      error('loop-limit-invalid', 'Node max visits must be between 1 and 100.', at);
+      error(
+        'loop-limit-invalid',
+        'How often a step may run must be between 1 and 100.',
+        at,
+      );
 
     switch (node.type) {
       case 'command': {
@@ -1889,7 +2311,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if (exe === '' && script === undefined)
           error(
             'command-executable-required',
-            'Command node requires an executable or a script file.',
+            'Enter the command to run, or choose a script file.',
             at,
           );
         else if (exe === 'compose')
@@ -1918,7 +2340,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
           if (!scriptPathIsRooted(script) && needsDir(node))
             error(
               'command-script-dir-required',
-              'A relative script path needs a working folder: set one on the step or set a workflow default (select the canvas background to edit Workflow settings).',
+              'A relative script path needs a working folder: set one on the step, or one for the whole workflow in its settings.',
               at,
             );
         }
@@ -1951,7 +2373,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
           for (const name of referencedVariables(group)) {
             const problem = name.includes('.')
               ? variableRefProblem(wf, name, nodeIds)
-              : `Session variable '${name}' needs a namespace; use node.${name}.output for a node output.`;
+              : `'${name}' needs its step in front of it: node.${name}.output.`;
             if (problem !== null) error('agent-session-variable-invalid', problem, at);
           }
         }
@@ -2007,11 +2429,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         const profile = (config.agentProfileId ?? '').trim();
         const role = (config.agentRole ?? '').trim();
         if (profile === '' && role === '')
-          error(
-            'agent-profile-required',
-            'AI Agent node requires an Agent Profile (or a role for templates/proposals).',
-            at,
-          );
+          error('agent-profile-required', 'Choose the AI that does this step.', at);
         if (role !== '' && !(WELL_KNOWN_ROLES as readonly string[]).includes(role))
           warning(
             'agent-role-unknown',
@@ -2019,11 +2437,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
             at,
           );
         if ((config.prompt ?? '').trim() === '')
-          error(
-            'agent-prompt-required',
-            'AI Agent node requires a prompt/instruction.',
-            at,
-          );
+          error('agent-prompt-required', 'Say what the AI should do in this step.', at);
         if (!validTimeout(config.timeoutSecs))
           error(
             'agent-timeout-invalid',
@@ -2034,13 +2448,13 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
           if (!nodeIds.has(input))
             error(
               'agent-input-unknown',
-              `AI Agent node references unknown node '${input}'.`,
+              `This step uses the result of a step that is not there ('${input}').`,
               at,
             );
         }
         if (config.maxToolCalls !== undefined) {
           const problem = validateLimitValue(
-            'Node tool-call allowance',
+            'The number of tool uses',
             config.maxToolCalls,
             MAX_TOOL_CALL_LIMIT,
           );
@@ -2048,7 +2462,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         }
         if (config.maxSubagents !== undefined) {
           const problem = validateLimitValue(
-            'Node subagent allowance',
+            'The number of helpers',
             config.maxSubagents,
             MAX_SUBAGENT_LIMIT,
           );
@@ -2075,15 +2489,11 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       case 'condition': {
         const condition = config.condition;
         if (condition === undefined) {
-          error(
-            'condition-required',
-            'Condition node requires a condition expression.',
-            at,
-          );
+          error('condition-required', 'Say what this condition looks at.', at);
           break;
         }
         if (condition.clauses.length === 0)
-          error('condition-required', 'Condition node requires at least one clause.', at);
+          error('condition-required', 'Say what this condition looks at.', at);
         for (const clause of condition.clauses) {
           const problem = variableRefProblem(wf, clause.left, nodeIds);
           if (problem !== null)
@@ -2098,6 +2508,12 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
               'A strict condition compares with PASS or FAIL.',
               at,
             );
+          if (
+            ['contains', 'notContains'].includes(clauseOp(clause)) &&
+            clause.right === ''
+          )
+            // Older versions let it run, so it still does.
+            warning('condition-value-required', CONDITION_NEEDS_VALUE, at);
         }
         const outs = wf.edges.filter((e) => e.source === node.id);
         const hasTrue = outs.some((e) => classifyEdgeLabel(e.label) === 'true');
@@ -2105,14 +2521,14 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if (!hasTrue || !hasFalse)
           error(
             'condition-branches-required',
-            "Condition node needs one 'true' and one 'false' outgoing edge (labels).",
+            'A condition needs two ways: one for yes and one for no.',
             at,
           );
         break;
       }
       case 'git':
         if (config.gitOp === undefined)
-          error('git-op-required', 'Git node requires an operation.', at);
+          error('git-op-required', 'Choose what to do with Git.', at);
         else {
           for (const [code, message] of gitOpIssues(config.gitOp, defaultBranch))
             error(code, message, at);
@@ -2129,46 +2545,51 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if (needsDir(node))
           error(
             'git-dir-required',
-            'Git node requires a working directory: set it on the node or set a workflow default (select the canvas background to edit Workflow settings).',
+            'Choose the folder of the project, in this step or in the settings of the workflow.',
             at,
           );
         break;
       case 'github':
         if (config.githubOp === undefined)
-          error('github-op-required', 'GitHub node requires an operation.', at);
+          error('github-op-required', 'Choose what to do on GitHub.', at);
         else
           for (const [code, message] of githubOpIssues(config.githubOp, defaultBranch))
             error(code, message, at);
         if (needsDir(node))
           error(
             'git-dir-required',
-            'GitHub node requires a working directory: set it on the node or set a workflow default (select the canvas background to edit Workflow settings).',
+            'Choose the folder of the project, in this step or in the settings of the workflow.',
             at,
           );
         break;
       case 'ticket':
         if ((config.ticketKey ?? '').trim() === '')
-          error(
-            'ticket-key-required',
-            'Ticket node requires a ticket key ({{…}} templates allowed).',
-            at,
-          );
+          error('ticket-key-required', 'Enter which ticket, for example DEV-1234.', at);
         if ((config.mcpServerId ?? '').trim() === '')
           error(
             'ticket-server-required',
-            'Ticket node requires an MCP server (Jira or Shortcut).',
+            'Choose the app that has the ticket (Jira or Shortcut).',
             at,
           );
         break;
       case 'mcp':
         if ((config.mcpServerId ?? '').trim() === '')
-          error('mcp-server-required', 'MCP node requires a server.', at);
+          error('mcp-server-required', 'Choose the app.', at);
         if ((config.mcpTool ?? '').trim() === '')
-          error('mcp-tool-required', 'MCP node requires a tool name.', at);
+          error('mcp-tool-required', 'Choose the tool of the app.', at);
         break;
       case 'workflow':
         for (const [code, message] of workflowStepIssues(wf, node, nodeIds))
           error(code, message, at);
+        break;
+      case 'http':
+      case 'data':
+      case 'wait':
+      case 'message':
+      case 'file':
+        for (const [code, message, warn] of plainStepIssues(wf, node, nodeIds))
+          (warn === undefined ? error : warning)(code, message, node.id);
+        if (node.type === 'http') retry();
         break;
       case 'start':
       case 'end':
@@ -2186,6 +2607,22 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         }
         break;
     }
+    if (
+      (node.type !== 'http' &&
+        (config.http ?? config.website ?? config.appAction) !== undefined) ||
+      (node.type !== 'data' && config.data !== undefined) ||
+      (node.type !== 'wait' && config.waitSecs !== undefined) ||
+      (node.type !== 'file' && config.file !== undefined) ||
+      (node.type !== 'message' &&
+        (config.sendTo ?? config.subject ?? config.draft) !== undefined) ||
+      (node.type !== 'approval' && config.exact !== undefined) ||
+      config.unfinished !== undefined
+    )
+      error(
+        'step-settings-misplaced',
+        'This step has settings of another kind of step.',
+        at,
+      );
     if (
       node.type !== 'workflow' &&
       (config.workflowId ??
@@ -2205,7 +2642,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     )
       error(
         'agent-allowance-misplaced',
-        'Tool-call and subagent allowances only apply to AI Agent nodes.',
+        'Only an AI step has numbers of tool uses and helpers.',
         at,
       );
     if (node.type !== 'agent' && (config.requiredTools ?? []).length > 0)
@@ -2219,7 +2656,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (config.publishes !== undefined && ROUTING_KINDS.has(node.type))
       error(
         'publish-misplaced',
-        'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, other workflows) can publish.',
+        'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, web services, messages, other workflows) can publish.',
         at,
       );
   }
@@ -2257,7 +2694,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       push(
         'warning',
         'edge-label-unknown',
-        `Edge '${edge.id}' has an unrecognized label '${edge.label ?? ''}'; it will behave as a success edge.`,
+        `The connection '${edge.id}' has the unknown name '${edge.label ?? ''}'. It is followed when the step worked.`,
         undefined,
         edge.id,
       );
@@ -2267,7 +2704,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     ) {
       error(
         'edge-label-misplaced',
-        `Edge '${edge.id}' uses a true/false label but its source is not a Condition node.`,
+        `The connection '${edge.id}' is for yes or no, but does not come from a condition.`,
         undefined,
         edge.id,
       );
@@ -2286,7 +2723,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (!cycle.some((n) => n.type === 'condition'))
       error(
         'cycle-needs-condition',
-        `Cycle through edge '${edge.id}' has no Condition node to guard it; loops must branch on a Condition.`,
+        `The loop over the connection '${edge.id}' has no way out. Put a condition in it that can leave it.`,
         edge.source,
         edge.id,
       );
@@ -2295,7 +2732,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       unbounded.add(node.id);
       error(
         'cycle-unbounded',
-        `Node '${nodeLabel(node)}' is on a cycle but has no explicit loop bound (set max visits >= 2).`,
+        `'${nodeLabel(node)}' is in a loop. Say how often it may run, at least 2 times.`,
         node.id,
       );
     }
@@ -2304,7 +2741,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (byId.get(edge.target)?.type === 'end')
       error(
         'cycle-into-end',
-        `Loop edge '${edge.id}' targets an End node, which terminates the run.`,
+        `The connection '${edge.id}' of a loop leads to the end, which stops the run.`,
         edge.target,
         edge.id,
       );
@@ -2317,7 +2754,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       if (!reachable.has(node.id))
         warning(
           'unreachable-node',
-          `Node '${nodeLabel(node)}' is unreachable from Start and will not execute.`,
+          `'${nodeLabel(node)}' never runs: nothing leads to it from the start.`,
           node.id,
         );
     }
@@ -2325,7 +2762,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       if (node.type === 'end' || wf.edges.some((e) => e.source === node.id)) continue;
       warning(
         'dead-end-node',
-        `Node '${nodeLabel(node)}' has no outgoing connection; the run will stop there.`,
+        `Nothing comes after '${nodeLabel(node)}', so the run ends there.`,
         node.id,
       );
     }
@@ -2451,47 +2888,47 @@ export const NODE_KIND_META: Record<
 > = {
   start: {
     label: 'Start',
-    description: 'Entry point of the workflow.',
+    description: 'The workflow begins here.',
     accent: '#34d399',
   },
   command: {
-    label: 'CLI / Command',
-    description: 'Run a local executable with arguments.',
+    label: 'Command',
+    description: 'Runs a program on this computer.',
     accent: '#60a5fa',
   },
   approval: {
-    label: 'Human Approval',
-    description: 'Pause until a person approves or rejects.',
+    label: 'Approval',
+    description: 'Waits until a person says yes or no.',
     accent: '#fbbf24',
   },
   agent: {
-    label: 'AI Agent',
-    description: 'Run a local AI CLI via an Agent Profile.',
+    label: 'AI step',
+    description: 'An AI does what you write here.',
     accent: '#f472b6',
   },
   condition: {
     label: 'Condition',
-    description: 'Branch on a constrained expression (no scripting).',
+    description: 'Goes one way for yes and another way for no.',
     accent: '#22d3ee',
   },
   git: {
     label: 'Git',
-    description: 'Inspect or safely mutate a local repository.',
+    description: 'Looks at or changes a code project on this computer.',
     accent: '#f97316',
   },
   github: {
     label: 'GitHub',
-    description: 'PRs, checks, and comments via your gh CLI.',
+    description: 'Pull requests, checks and comments on GitHub.',
     accent: '#a78bfa',
   },
   ticket: {
     label: 'Ticket',
-    description: 'Load a Jira ticket via MCP into prompt variables.',
+    description: 'Loads a Jira or Shortcut ticket for the next steps.',
     accent: '#a3e635',
   },
   mcp: {
-    label: 'MCP Tool',
-    description: 'Invoke one tool on a configured MCP server.',
+    label: 'App tool',
+    description: 'Uses one tool of an app you connected (MCP).',
     accent: '#2dd4bf',
   },
   workflow: {
@@ -2499,12 +2936,64 @@ export const NODE_KIND_META: Record<
     description: 'Run another workflow, once or for each item of a list.',
     accent: '#818cf8',
   },
+  http: {
+    label: 'Web page or service',
+    description: 'Read a page, a news feed or an online service, or send to one.',
+    accent: '#38bdf8',
+  },
+  data: {
+    label: 'Work on a list',
+    description: 'Filter, sort, shorten or keep only what is new. No AI needed.',
+    accent: '#c084fc',
+  },
+  wait: {
+    label: 'Wait',
+    description: 'Pause for a while, then go on.',
+    accent: '#94a3b8',
+  },
+  message: {
+    label: 'Send a message',
+    description: 'Tell yourself or your team, in the Inbox, a chat or by email.',
+    accent: '#fb7185',
+  },
+  file: {
+    label: 'Read or save a file',
+    description: 'Read a file, list a folder, save a text or add a row to a table.',
+    accent: '#facc15',
+  },
   end: {
     label: 'End',
-    description: 'Terminal node of a flow.',
+    description: 'The workflow ends here.',
     accent: '#94a3b8',
   },
 };
+
+/**
+ * What a step is called. A message that only becomes a draft says so, and a
+ * step in a business app has the name of the app.
+ */
+export function stepMeta({
+  type,
+  config,
+}: Pick<WorkflowNode, 'type' | 'config'>): (typeof NODE_KIND_META)[NodeKind] {
+  if (type === 'message' && config.draft !== undefined)
+    return {
+      ...NODE_KIND_META.message,
+      label: 'Prepare a reply draft',
+      description: 'It waits in Outlook, in the same conversation. You send it yourself.',
+    };
+  const known =
+    type === 'http' && config.appAction !== undefined
+      ? knownAction(config.appAction)
+      : null;
+  return known === null
+    ? NODE_KIND_META[type]
+    : {
+        ...NODE_KIND_META.http,
+        label: known.app.name,
+        description: known.deed.help,
+      };
+}
 
 /**
  * Demo multi-agent workflow (Milestone 2):
@@ -2697,6 +3186,7 @@ export function createReviewWorkflow(profileIds: {
       config: {
         message:
           'The reviews found P0/P1 problems. Approve to post a note on the PR; reject to stop without posting.',
+        exact: true,
       },
       label: 'Post findings?',
     },
@@ -3002,6 +3492,7 @@ export function validateMotif(
       node.type !== 'agent' ||
       c.sessionGroup !== undefined ||
       c.askQuestions ||
+      c.secondOpinion !== undefined ||
       c.retry !== undefined ||
       (c.maxVisits ?? 1) !== 1 ||
       c.includeMemory !== false

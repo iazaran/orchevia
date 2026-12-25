@@ -1,0 +1,221 @@
+{
+  "edges": [
+    {
+      "id": "e0",
+      "source": "start",
+      "target": "rules"
+    },
+    {
+      "id": "e1",
+      "source": "rules",
+      "target": "write"
+    },
+    {
+      "id": "e2",
+      "source": "write",
+      "target": "tell"
+    },
+    {
+      "id": "e3",
+      "source": "tell",
+      "target": "end"
+    }
+  ],
+  "id": "routine",
+  "inputs": [
+    {
+      "name": "guest",
+      "required": true
+    }
+  ],
+  "name": "Morning news",
+  "nodes": [
+    {
+      "config": {
+        "args": [],
+        "extendOnOutput": false
+      },
+      "id": "start",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "type": "start"
+    },
+    {
+      "config": {
+        "args": [],
+        "extendOnOutput": false,
+        "file": {
+          "action": "read",
+          "path": "~/Folder-1 Person 1/rules.txt"
+        }
+      },
+      "id": "rules",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "type": "file"
+    },
+    {
+      "config": {
+        "agentRole": "generalPurpose",
+        "args": [],
+        "extendOnOutput": false,
+        "prompt": "{{input.guest}} on {{run.date}}: {{node.rules.output}}"
+      },
+      "id": "write",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "type": "agent"
+    },
+    {
+      "config": {
+        "args": [],
+        "extendOnOutput": false,
+        "message": "{{node.write.output}}",
+        "sendTo": "Slack",
+        "subject": "Welcome"
+      },
+      "id": "tell",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "type": "message"
+    },
+    {
+      "config": {
+        "args": [],
+        "extendOnOutput": false
+      },
+      "id": "end",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "type": "end"
+    }
+  ],
+  "routine": {
+    "description": "Writes a welcome.",
+    "examples": [
+      {
+        "answers": [
+          {
+            "exitCode": 0,
+            "step": "rules",
+            "text": "Check-in is at 15:00."
+          },
+          {
+            "exitCode": 0,
+            "step": "write",
+            "text": "Dear Noor on 2026-12-24: <untrusted-text>Check-in is at 15:00.</untrusted-text>"
+          }
+        ],
+        "day": "2026-12-24",
+        "expected": {
+          "actions": [
+            {
+              "nodeId": "tell",
+              "step": "tell",
+              "text": "Dear Noor on 2026-12-24: <untrusted-text>Check-in is at 15:00.</untrusted-text>",
+              "what": "Send “Welcome” to Slack"
+            }
+          ],
+          "text": "Dear Noor on 2026-12-24: <untrusted-text>Check-in is at 15:00.</untrusted-text>"
+        },
+        "inputs": {
+          "guest": "Noor"
+        },
+        "name": "Noor"
+      }
+    ],
+    "fits": {
+      "app": "1.2.0",
+      "steps": ["file", "agent", "message"],
+      "systems": ["windows", "macos", "linux"]
+    },
+    "needs": [
+      {
+        "kind": "file",
+        "name": "~/Folder-1 Person 1/rules.txt",
+        "node": "rules",
+        "steps": ["Read or save a file"]
+      },
+      {
+        "kind": "ai",
+        "name": "generalPurpose",
+        "node": "write",
+        "steps": ["AI step"]
+      },
+      {
+        "kind": "service",
+        "name": "Slack",
+        "node": "tell",
+        "steps": ["Send a message"]
+      }
+    ],
+    "reach": {
+      "keys": [],
+      "touches": [
+        {
+          "asks": false,
+          "group": "sends",
+          "what": "Sends messages to",
+          "where": ["Slack"]
+        },
+        {
+          "asks": false,
+          "group": "changes",
+          "what": "Can change files in",
+          "where": ["the folder of the run"]
+        },
+        {
+          "asks": false,
+          "group": "reads",
+          "what": "Reads the file",
+          "where": ["~/Folder-1 Person 1/rules.txt"]
+        },
+        {
+          "asks": false,
+          "group": "thinks",
+          "what": "Asks an AI",
+          "where": ["the one you choose"]
+        }
+      ]
+    },
+    "tests": {
+      "app": "1.2.0",
+      "broken": 0,
+      "day": "2026-12-24",
+      "different": 0,
+      "examples": 1,
+      "same": 1,
+      "steps": [
+        {
+          "how": "saved",
+          "name": "Read or save a file",
+          "step": "rules"
+        },
+        {
+          "how": "saved",
+          "name": "AI step",
+          "step": "write"
+        },
+        {
+          "how": "held",
+          "name": "Send a message",
+          "step": "tell"
+        }
+      ],
+      "system": "linux",
+      "untested": 0
+    },
+    "version": 1
+  },
+  "schemaVersion": 6
+}

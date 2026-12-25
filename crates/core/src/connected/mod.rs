@@ -728,13 +728,14 @@ impl State {
         if !watched.is_empty() {
             use crate::db::RunStatus;
             const MAX_RUNS: usize = 16;
-            for (id, workflow_id, run) in db.workspace_run_stamps(&watched).map_err(storage)? {
+            for (id, run) in db.workspace_run_stamps(&watched).map_err(storage)? {
+                let workflow_id = &run.workflow_id;
                 let active = matches!(run.status, RunStatus::Running | RunStatus::Paused);
                 if active && runs.len() == MAX_RUNS {
                     continue;
                 }
                 let Some(l) = self.links.iter().find(|l| {
-                    l.local_id == workflow_id
+                    &l.local_id == workflow_id
                         && run.started_at.timestamp_millis() >= l.shared_at
                         && l.grant.can_watch
                         && shares.contains(&l.grant)
@@ -876,7 +877,7 @@ impl State {
             return Ok(vec![]);
         }
         let mut result = vec![];
-        for (id, _, run) in db.workspace_run_stamps(&ids).map_err(storage)? {
+        for (id, run) in db.workspace_run_stamps(&ids).map_err(storage)? {
             if run.finished_at.is_none() || run.status != crate::db::RunStatus::Succeeded {
                 continue;
             }

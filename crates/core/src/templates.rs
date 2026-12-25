@@ -7,12 +7,17 @@
 //! this machine) is stripped to role refs where unambiguous, else rejected
 //! with guidance.
 
+use crate::schedule::{ScheduleKind, WatcherKind};
 use crate::workflow::{
     resolve_agent_roles, validate_workflow, ConditionConfig, Edge, Node, NodeConfig, NodeKind,
     Position, Workflow, CURRENT_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+mod business;
+mod everyday;
+pub mod samples;
 
 pub const TEMPLATE_SCHEMA_VERSION: u32 = 1;
 
@@ -29,6 +34,67 @@ pub struct Template {
     #[serde(default = "general_scope")]
     pub category: String,
     pub workflow: Workflow,
+    /// How its workflow can start by itself (v1.2.0). The person decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<TemplateStart>,
+    /// The names of the made-up examples that come with it (`samples.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<String>,
+}
+
+/// Mirrors `TemplateStart` in `src/lib/template-start.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "by")]
+pub enum TemplateStart {
+    /// Again and again, at these times.
+    Time { at: ScheduleKind },
+    /// When something happens.
+    Event {
+        kind: WatcherKind,
+        /// Only for an entry, page or mail with one of these words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        /// Only for files with such a name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pattern: Option<String>,
+        /// The person chooses a folder: the one to watch, or the one for the
+        /// files of a mail. The workflow works in it too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        folder: bool,
+    },
+}
+
+impl TemplateStart {
+    fn problem(&self) -> Option<String> {
+        match self {
+            Self::Time {
+                at: ScheduleKind::OneTime { .. },
+            } => Some("A template starts again and again, not at one moment.".into()),
+            Self::Time { at } => at.problem(),
+            Self::Event {
+                kind,
+                words,
+                pattern,
+                folder,
+            } => {
+                use WatcherKind as Kind;
+                let mail = *kind == Kind::NewMail;
+                let files = *kind == Kind::FolderChanged;
+                let web = matches!(kind, Kind::NewEntry | Kind::PageChanged);
+                if (words.is_some() && !(mail || web))
+                    || (pattern.is_some() && !files)
+                    || (*folder && !(mail || files))
+                {
+                    return Some(
+                        "The template looks for something that its start cannot find.".into(),
+                    );
+                }
+                let words = words.as_deref().and_then(crate::watch::words_problem);
+                let pattern = pattern.as_deref().and_then(crate::watch::pattern_problem);
+                words.or(pattern).map(String::from)
+            }
+        }
+    }
 }
 
 fn template_schema_version() -> u32 {
@@ -55,7 +121,7 @@ impl Template {
             ));
         }
         // Credential scan: templates must never carry secrets.
-        let flat = serde_json::to_string(&self.workflow)
+        let flat = serde_json::to_string(&(&self.workflow, &self.start))
             .unwrap_or_default()
             .to_ascii_lowercase();
         for marker in ["api-key", "apikey", "bearer", "password"] {
@@ -65,6 +131,7 @@ impl Template {
                 ));
             }
         }
+        errors.extend(self.start.as_ref().and_then(TemplateStart::problem));
         errors
     }
 }
@@ -103,9 +170,9 @@ pub fn instantiate(
     {
         // Machine-local configuration, not structural breakage.
         if crate::workflow::SETUP_ISSUE_CODES.contains(&issue.code.as_str()) {
-            setup_needed.push(issue.message.clone());
+            setup_needed.push(crate::workflow::issue_line(&workflow, issue));
         } else {
-            blocking.push(issue.message.clone());
+            blocking.push(crate::workflow::issue_line(&workflow, issue));
         }
     }
     if !blocking.is_empty() {
@@ -158,8 +225,10 @@ pub fn export_template(template: &Template) -> Result<String, String> {
 }
 
 pub fn import_template(json: &str) -> Result<Template, String> {
-    let template: Template =
+    let mut template: Template =
         serde_json::from_str(json).map_err(|e| format!("Invalid template JSON: {e}"))?;
+    // Only a built-in one has them.
+    template.samples.clear();
     let errors = template.validate();
     if !errors.is_empty() {
         return Err(errors.join("; "));
@@ -221,7 +290,7 @@ pub fn import_developer_template(
         {
             node.config.agent_profile_id = None;
         } else {
-            return Err(format!("Agent Profile '{id}' is missing. Set a portable agentRole or configure the profile in Settings → AI agents."));
+            return Err(format!("The AI '{id}' is not there. Add it in Settings → AI agents, or give the step a kind of work (agentRole)."));
         }
     }
     if workflow.nodes.is_empty() {
@@ -233,7 +302,7 @@ pub fn import_developer_template(
             issue.severity == crate::workflow::ValidationSeverity::Error
                 && !crate::workflow::SETUP_ISSUE_CODES.contains(&issue.code.as_str())
         })
-        .map(|issue| issue.message)
+        .map(|issue| crate::workflow::issue_line(&workflow, &issue))
         .collect();
     if !blocking.is_empty() {
         return Err(blocking.join("; "));
@@ -562,17 +631,19 @@ fn template(
             id: format!("tpl-{id}"),
             name: name.to_string(),
             inputs,
-            defaults: None,
+            defaults: Some(crate::answer_language::automatic()),
             limits: None,
             nodes,
             edges,
         },
+        start: None,
+        samples: Vec::new(),
     }
 }
 
 /// Portable built-in templates for preview and desktop.
 pub fn builtin_templates() -> Vec<Template> {
-    vec![
+    let mut all = vec![
         implement_task(),
         review_pull_request(),
         investigate_bug(),
@@ -612,7 +683,15 @@ pub fn builtin_templates() -> Vec<Template> {
         release_notes(),
         triage_log(),
         quick_follow_up(),
-    ]
+    ];
+    all.extend(everyday::all());
+    all.extend(business::all());
+    for template in &mut all {
+        crate::engine::mark_exact(&mut template.workflow, |_| true);
+        let samples = samples::of(&template.id);
+        template.samples = samples.iter().map(|one| one.name.clone()).collect();
+    }
+    all
 }
 
 fn motif(ai: bool) -> Template {
@@ -1999,7 +2078,7 @@ fn web_page_brief() -> Template {
         "web-page-brief",
         "Summarize a Web Page",
         "research",
-        "Read a page with the Fetch web pages MCP server (no account needed), then get a brief with key points, decisions, breaking changes and action items. Good for release notes, RFCs and incident reports.",
+        "Read a page with the app Fetch web pages (no account needed), then get a brief with key points, decisions, breaking changes and action items. Good for release notes, RFCs and incident reports.",
         vec![
             input("url", "Page URL (e.g. https://example.com/changelog)", None),
             input(
@@ -2039,7 +2118,7 @@ fn aws_docs_answer() -> Template {
         "aws-docs-answer",
         "Answer from AWS Docs",
         "research",
-        "Search current AWS documentation with the AWS Knowledge MCP server (no AWS account needed) and get an answer that cites its sources.",
+        "Search current AWS documentation with the app AWS Knowledge (no AWS account needed) and get an answer that cites its sources.",
         vec![input(
             "question",
             "Your AWS question (e.g. How do I rotate an S3 access key?)",
@@ -2076,7 +2155,7 @@ fn slack_digest() -> Template {
         "slack-digest",
         "Slack Channel Digest",
         "integration",
-        "Read a channel with the Slack MCP server and turn it into decisions, open questions and action items with owners. Nothing is posted to Slack.",
+        "Read a channel with the app Slack and turn it into decisions, open questions and action items with owners. Nothing is posted to Slack.",
         vec![
             input("channel", "Channel ID or #name (e.g. #releases)", None),
             input("period", "How far back (e.g. 1d or 7d)", Some("1d")),
@@ -2978,7 +3057,7 @@ fn ticket_to_pr() -> Template {
     );
     template.workflow.defaults = Some(crate::workflow::WorkflowDefaults {
         worktree: true,
-        ..Default::default()
+        ..crate::answer_language::automatic()
     });
     for node in &mut template.workflow.nodes {
         if node.id == "impl" || node.id == "fix" {
@@ -3019,9 +3098,12 @@ mod tests {
             for (a, b) in imported.workflow.nodes.iter().zip(&template.workflow.nodes) {
                 assert_eq!(a.config, b.config);
             }
+            // A file for others has no examples. “Share with examples” is for that.
+            let mut plain = template.clone();
+            plain.samples.clear();
             assert_eq!(
                 import_developer_template(&export_template(&template).unwrap(), &[]).unwrap(),
-                template
+                plain
             );
         }
     }
@@ -3072,7 +3154,7 @@ mod tests {
         reviewer.config.agent_role = None;
         let error =
             import_developer_template(&template.workflow.to_json().unwrap(), &[]).unwrap_err();
-        assert!(error.contains("missing"));
+        assert!(error.contains("is not there"));
         let reviewer = template
             .workflow
             .nodes
@@ -3170,6 +3252,26 @@ mod tests {
         assert!(codes.contains(&"agent-required-tools-misplaced".to_string()));
     }
 
+    /// `src/lib/template-start.test.ts` holds the interface to the same answers.
+    #[test]
+    fn a_start_is_checked_like_in_the_interface() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../src/test/template-start.json")).unwrap();
+        let known = builtin_templates()
+            .into_iter()
+            .find(|template| template.id == "website-check")
+            .unwrap();
+        for case in cases {
+            let mut value = serde_json::to_value(&known).unwrap();
+            value["start"] = case["start"].clone();
+            let read = import_developer_template(&value.to_string(), &[]);
+            assert_eq!(read.is_ok(), case["ok"] == true, "{case} {read:?}");
+        }
+        let text = export_developer_template(&known, &[]).unwrap();
+        let read = import_developer_template(&text, &[]).unwrap();
+        assert_eq!(read.start, known.start);
+    }
+
     /// Replays every built-in template in the real engine: stub Claude/Codex,
     /// a fake Jira MCP server, a fake `gh`, and a temp repository with a local
     /// `origin`. Each must finish as a new user would run it after "Use
@@ -3230,6 +3332,9 @@ case "$prompt" in
       text='No P0/P1 issues found.'
     fi ;;
   *"finding block"*) text='No P0/P1 issues found.' ;;
+  *"Answer only with JSON"*)
+    text='Here it is.\n```json\n[{{\"date\":\"2026-12-01\",\"supplier\":\"Shop\",\"number\":\"7\",\"amount\":\"1.249,90 €\",\"file\":\"a.pdf\"}},{{\"supplier\":\"Shop\",\"number\":\"8\"}}]\n```' ;;
+  *"answer with one word only: URGENT"*) text='URGENT' ;;
   *"(round 1 of"*)
     text='I need one choice first.\n```orchevia-questions\n{{\"questions\":[{{\"id\":\"scope\",\"header\":\"Scope\",\"question\":\"How big should this be?\",\"options\":[{{\"label\":\"Small\"}},{{\"label\":\"Large\"}}]}}]}}\n```' ;;
   *) echo change >> stub-change.txt; text='Done.' ;;
@@ -3244,8 +3349,9 @@ printf '{{"type":"result","subtype":"success","is_error":false,"session_id":"%s"
                 r#"#!/bin/sh
 case "$1 $2" in
   "api --hostname") echo '[{{"number":41,"title":"Handle retries","state":"open","updated_at":"2026-12-01"}}]' ;;
+  "auth status") echo 'Logged in to github.com account reviewer (keyring)' ;;
   "pr view")
-    if [ "$5" = files ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
+    if [ "$5" = files,headRefOid ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
     echo '{{"number":7,"title":"Fix cart","state":"open","author":{{"login":"bob"}},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc","url":"https://github.com/acme/shop/pull/7","isDraft":false,"reviewRequests":[],"labels":[],"reviews":[{{"author":{{"login":"alice"}},"body":"Please handle an empty cart.","submittedAt":"2026-10-01T00:00:00Z"}}],"comments":[]}}' ;;
   "pr diff") printf 'diff --git a/src/cart.ts b/src/cart.ts\n+export const total = 0;\n' ;;
   "pr checkout") echo "Switched to fix-cart" ;;
@@ -3328,6 +3434,7 @@ done
             command: jira,
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         })
         .unwrap();
         let roles: HashMap<String, String> = crate::workflow::well_known_roles()
@@ -3335,6 +3442,11 @@ done
             .map(|r| (r, "stub".to_string()))
             .collect();
 
+        let site = crate::watch_web::tests::Site::new(
+            "<rss version=\"2.0\"><channel><title>News</title><item><title>Late trains</title>\
+             <link>https://a.example/1</link><description>Until May</description></item></channel></rss>"
+                .into(),
+        );
         for template in builtin_templates() {
             for entry in std::fs::read_dir(&state).unwrap() {
                 std::fs::remove_file(entry.unwrap().path()).unwrap();
@@ -3386,10 +3498,39 @@ done
             std::fs::create_dir_all(data_file.parent().unwrap()).unwrap();
             std::fs::write(&data_file, "month,total\nJan,10\n").unwrap();
             let data_file = data_file.to_string_lossy().into_owned();
+            // One good e-invoice, and the same one with a wrong sum.
+            let good = crate::einvoice::tests::UBL;
+            let wrong = crate::einvoice::tests::changed(
+                good,
+                &[(">984.86<", ">985.86<"), (">2026-0417<", ">2026-0418<")],
+            );
+            let invoices = [("a.xml", good), ("b.xml", wrong.as_str())].map(|(name, xml)| {
+                let path = case.join("input").join(name);
+                std::fs::write(&path, xml).unwrap();
+                path
+            });
+            let invoices = serde_json::json!(invoices).to_string();
             let video_file = case.join("input").join("talk.mp4");
             std::fs::write(&video_file, "video").unwrap();
             let video_file = video_file.to_string_lossy().into_owned();
+            // A table with one row, in the columns that the template picks.
+            let tables = ["table", "payments", "prices"].map(|name| {
+                let path = case.join("input").join(format!("{name}.csv"));
+                std::fs::write(&path, one_row(&workflow, name)).unwrap();
+                path.to_string_lossy().into_owned()
+            });
             let inputs: HashMap<String, String> = [
+                ("customer", "Ada Lind"),
+                ("order", "Order A-204, two oak shelves"),
+                ("decision", "We want to meet you"),
+                ("review", "Lovely rooms, but breakfast was cold. Ada"),
+                ("message", "Hello, when do I hear from you? Ada"),
+                ("job", "Baker, 38 hours, in Ghent"),
+                ("application", "I have baked bread for six years. Ada"),
+                ("facts", "Baker, 38 hours, in Ghent, from March"),
+                ("table", tables[0].as_str()),
+                ("payments", tables[1].as_str()),
+                ("prices", tables[2].as_str()),
                 ("task", "Add a cart total"),
                 ("testCommand", "true"),
                 ("installCommand", "true"),
@@ -3430,6 +3571,22 @@ done
                 ("business", "A beauty salon in Lyon"),
                 ("motifLimit", "1"),
                 ("motifGitHub", "acme/shop"),
+                ("site", site.address.as_str()),
+                ("wish", "A price below 300 euros"),
+                ("pageUrl", site.address.as_str()),
+                ("pageChanges", "Now 290 euros"),
+                ("entryTitle", "Late trains: until May?"),
+                ("entryUrl", site.address.as_str()),
+                ("entryText", "Until May"),
+                ("mailFrom", "Ana <ana@example.com>"),
+                ("mailSubject", "Booking 12/2026"),
+                ("mailText", "We arrive on Friday."),
+                ("mailFiles", "[]"),
+                ("place", "Check-in from 3 pm"),
+                ("filePath", data_file.as_str()),
+                ("fileNames", "it's new.txt"),
+                ("entryList", "Late trains\nhttps://a.example/1"),
+                ("filePaths", invoices.as_str()),
             ]
             .into_iter()
             .filter(|(name, _)| workflow.inputs.iter().any(|i| i.name == *name))
@@ -3437,6 +3594,12 @@ done
             .collect();
             let run_id = format!("run-{}", template.id);
             db.upsert_workflow(&workflow).unwrap();
+            // What a watcher finds comes from others, so it is only a name.
+            let mut inputs = inputs;
+            if let Some(TemplateStart::Event { kind, .. }) = &template.start {
+                inputs.insert("automationKind".into(), "watcher".into());
+                inputs.insert("watcherKind".into(), format!("{kind:?}"));
+            }
             engine.start_run(&workflow, &run_id, &inputs).unwrap();
             engine.execute(workflow.clone(), run_id.clone()).await;
             for round in 0..8 {
@@ -3473,10 +3636,28 @@ done
                         .submit_feedback(&run_id, "revA", None, "Also cover the empty cart.")
                         .unwrap();
                 }
-                engine
-                    .approve_run(&run_id, true, None, workflow.clone())
-                    .await
+                let rows = db.list_node_results(&run_id).unwrap();
+                let asked = rows.iter().rev().find(|row| row.status == "paused");
+                let exact = asked.and_then(|row| crate::exact::exact_in(&row.structured_json));
+                let reviewed = exact.map(|exact| {
+                    assert_eq!(exact.blocked, None, "{}", template.id);
+                    crate::exact::Reviewed {
+                        seen: exact.seen,
+                        edits: Vec::new(),
+                        allow: Vec::new(),
+                    }
+                });
+                let next = engine
+                    .claim_approval(
+                        &run_id,
+                        true,
+                        None,
+                        None,
+                        reviewed.as_ref(),
+                        workflow.clone(),
+                    )
                     .unwrap();
+                engine.execute(next.unwrap(), run_id.clone()).await;
             }
             let rows = db.list_node_results(&run_id).unwrap();
             let summary: Vec<String> = rows
@@ -3649,6 +3830,78 @@ done
                     assert!(prompts.contains("- Cover the empty cart."), "{prompts}");
                 }
                 "multi-agent-review" => assert_eq!(visits("triage"), 0),
+                "morning-news" => {
+                    let prompts = std::fs::read_to_string(state.join("prompts")).unwrap();
+                    assert!(prompts.contains("Late trains"), "{prompts}");
+                    // The next morning there is nothing new.
+                    engine.start_run(&workflow, "news-2", &inputs).unwrap();
+                    engine.execute(workflow.clone(), "news-2".into()).await;
+                    let rows = db.list_node_results("news-2").unwrap();
+                    let none = |id: &str| {
+                        !rows
+                            .iter()
+                            .any(|r| r.node_id == id && r.status == "succeeded")
+                    };
+                    assert!(none("brief") && none("tell"), "{rows:?}");
+                    let run = db.get_run("news-2").unwrap().unwrap();
+                    assert_eq!(run.status, RunStatus::Succeeded);
+                }
+                "mail-replies" => assert_eq!((visits("ring"), visits("tell")), (1, 1)),
+                "mail-invoices" => {
+                    let table = std::fs::read_to_string(repo.join("Invoices.csv")).unwrap();
+                    assert_eq!(
+                        table.trim_start_matches('\u{feff}'),
+                        "Date,Supplier,Number,Amount,Currency,Due,File\n2026-12-01,Shop,7,1249.90,EUR,,a.pdf\n"
+                    );
+                    let line = rows.iter().find(|r| r.node_id == "line").unwrap();
+                    assert_eq!(line.stdout, "Shop 7: 1,249.90 EUR");
+                    let told = db.list_notifications(20, false).unwrap();
+                    let said = |text: &str| told.iter().any(|one| one.body.starts_with(text));
+                    assert!(said("1 added, 1 needs a look.\n\nShop 7"), "{told:?}");
+                }
+                "folder-table" => assert!(repo.join("Table.csv").is_file()),
+                "invoice-check" => {
+                    let table = std::fs::read_to_string(repo.join("Invoices.csv")).unwrap();
+                    let lines: Vec<&str> = table.lines().collect();
+                    assert_eq!(lines.len(), 2, "{table}");
+                    assert!(
+                        lines[1].starts_with(
+                            "2026-12-01,invoice,Molenbos Print BV,2026-0417,984.86,EUR,2026-12-31,PO-2026-88,BE0123456749,BE21001234567803,"
+                        ),
+                        "{table}"
+                    );
+                    let told = db.list_notifications(20, false).unwrap();
+                    let body = "2 files: 1 is good, 1 is wrong.\nYour table: 1 added, 1 needs a look.\n\nInvoice 2026-0418";
+                    assert!(
+                        told.iter().any(|one| one.body.starts_with(body)),
+                        "{told:?}"
+                    );
+                }
+                "entry-notes" => assert!(
+                    repo.join("Notes/Late trains- until May.md").is_file(),
+                    "{:?}",
+                    std::fs::read_dir(repo.join("Notes"))
+                        .map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
+                ),
+                "article-posts" => assert!(repo.join("Posts/Late trains- until May.md").is_file()),
+                "guest-welcome" => assert!(repo.join("Letters/Booking 12-2026.md").is_file()),
+                "website-check" => {
+                    assert_eq!(visits("tell"), 0);
+                    // It tells once a day that nobody answers.
+                    let gone =
+                        HashMap::from([("site".to_string(), "http://127.0.0.1:9/".to_string())]);
+                    for (id, told) in [("down-1", 1), ("down-2", 0)] {
+                        engine.start_run(&workflow, id, &gone).unwrap();
+                        engine.execute(workflow.clone(), id.into()).await;
+                        let rows = db.list_node_results(id).unwrap();
+                        let said = |r: &&crate::db::StoredNodeResult| {
+                            r.node_id == "tell" && r.status == "succeeded"
+                        };
+                        assert_eq!(rows.iter().filter(said).count(), told, "{rows:?}");
+                        let run = db.get_run(id).unwrap().unwrap();
+                        assert_eq!(run.status, RunStatus::Succeeded, "{rows:?}");
+                    }
+                }
                 "change-report" => {
                     let report = &rows
                         .iter()
@@ -3916,12 +4169,50 @@ done
         }
     }
 
+    /// The columns that a workflow picks from the table of this input, and one
+    /// row that fits them.
+    fn one_row(workflow: &Workflow, input: &str) -> String {
+        use crate::pick::{Place, Shape};
+        let named = format!("{{{{input.{input}}}}}");
+        let file = (workflow.nodes.iter())
+            .find(|node| (node.config.file.as_ref()).is_some_and(|file| file.path == named));
+        let Some(file) = file else {
+            return String::new();
+        };
+        let source = format!("{{{{node.{}.output}}}}", file.id);
+        let picks = (workflow.nodes.iter())
+            .filter_map(|node| node.config.data.as_ref())
+            .filter(|data| data.source == source)
+            .flat_map(|data| &data.changes)
+            .find_map(|change| match change {
+                crate::data::DataOp::Pick(picks) => Some(picks),
+                _ => None,
+            })
+            .unwrap();
+        let cells = picks.values.iter().filter_map(|pick| match &pick.from {
+            Place::Field { path } => Some((
+                path.as_str(),
+                match pick.shape {
+                    Shape::Number => "12",
+                    Shape::Date => "2026-12-20",
+                    Shape::Time => "10:30",
+                    Shape::Done => "",
+                    _ => "Ada",
+                },
+            )),
+            _ => None,
+        });
+        let (names, values): (Vec<&str>, Vec<&str>) = cells.unzip();
+        format!("{}\n{}\n", names.join(","), values.join(","))
+    }
+
     #[test]
     fn file_inputs_take_any_document_and_offer_browse() {
         for template in builtin_templates() {
             for input in &template.workflow.inputs {
                 let help = input.description.as_deref().unwrap_or("");
-                let names_a_path = ["file", "video"].contains(&input.name.as_str());
+                let names_a_path =
+                    ["file", "video", "table", "payments", "prices"].contains(&input.name.as_str());
                 assert_eq!(
                     input.path_kind() == Some("file"),
                     names_a_path,
@@ -4302,7 +4593,7 @@ done
                 template.id
             );
         }
-        assert_eq!(builtin_templates().len(), 39);
+        assert_eq!(builtin_templates().len(), 69);
     }
 
     #[test]
@@ -4337,12 +4628,14 @@ done
 
     #[test]
     fn export_import_round_trips_and_strips_nothing_secret() {
-        let template = builtin_templates()
+        let mut template = builtin_templates()
             .into_iter()
             .find(|t| t.id == "review-pr")
             .expect("template");
+        assert!(!template.samples.is_empty());
         let json = export_template(&template).expect("export");
         let back = import_template(&json).expect("import");
+        template.samples.clear();
         assert_eq!(back, template);
     }
 

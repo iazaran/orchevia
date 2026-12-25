@@ -1,0 +1,77 @@
+[
+  {
+    "name": "the same steps in the same order",
+    "before": [
+      ["first", "kept", "100"],
+      ["second", "kept", "200"]
+    ],
+    "now": [
+      ["first", "kept", "100"],
+      ["second", "kept", "200"]
+    ],
+    "untested": [],
+    "verdict": "same"
+  },
+  {
+    "name": "the other order, which would keep the other amount",
+    "before": [
+      ["first", "kept", "100"],
+      ["second", "kept", "200"]
+    ],
+    "now": [
+      ["second", "kept", "200"],
+      ["first", "kept", "100"]
+    ],
+    "untested": ["second", "first"],
+    "verdict": "untested"
+  },
+  {
+    "name": "the other order with two tables",
+    "before": [
+      ["first", "kept", "100"],
+      ["second", "other", "200"]
+    ],
+    "now": [
+      ["second", "other", "200"],
+      ["first", "kept", "100"]
+    ],
+    "untested": [],
+    "verdict": "same"
+  },
+  {
+    "name": "other entries before",
+    "before": [
+      ["first", "kept", "100"],
+      ["second", "kept", "200"]
+    ],
+    "now": [
+      ["first", "kept", "150"],
+      ["second", "kept", "200"]
+    ],
+    "untested": ["second"],
+    "verdict": "untested"
+  },
+  {
+    "name": "the step before is gone",
+    "before": [
+      ["first", "kept", "100"],
+      ["second", "kept", "200"]
+    ],
+    "now": [["second", "kept", "200"]],
+    "untested": ["second"],
+    "verdict": "untested"
+  },
+  {
+    "name": "the step before writes in another table",
+    "before": [
+      ["first", "kept", "100"],
+      ["second", "kept", "200"]
+    ],
+    "now": [
+      ["first", "other", "100"],
+      ["second", "kept", "200"]
+    ],
+    "untested": ["second"],
+    "verdict": "untested"
+  }
+]

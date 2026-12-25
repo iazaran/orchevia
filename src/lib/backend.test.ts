@@ -1,10 +1,12 @@
+import { NEEDS_A_READER } from './rehearsal';
+import { UNDO_SETTING } from './file-changes';
 import { claudeTool } from '../test/cli-models';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, mockTicketKey } from './backend';
 import { createDefaultProfile } from './agents';
 import { createEmptyWorkflow } from './workflow';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
-import type { StoredNodeResult, StoredRun } from './workflow';
+import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
 import type { RunFilter } from './run-search';
 import type { RunWorktree } from './run-controls';
 import type { Schedule } from './scheduler';
@@ -517,6 +519,76 @@ it('records the argv a script step runs, like the core, in real and dry runs', a
 });
 
 describe('mock backend (browser dev)', () => {
+  it('keeps new items and a finished wait when a run goes on', async () => {
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Watch');
+    const start = workflow.nodes[0]!;
+    const end = workflow.nodes[1]!;
+    const at = { x: 0, y: 0 };
+    // The message has no text, so its step fails.
+    workflow.inputs = [
+      { name: 'list', label: 'List' },
+      { name: 'note', label: 'Note' },
+    ];
+    workflow.nodes.splice(
+      1,
+      0,
+      {
+        id: 'new',
+        type: 'data',
+        position: at,
+        config: {
+          data: { source: '{{input.list}}', changes: [{ op: 'new' }] },
+        },
+      },
+      { id: 'rest', type: 'wait', position: at, config: { waitSecs: 1 } },
+      {
+        id: 'tell',
+        type: 'message',
+        position: at,
+        config: { message: '{{input.note}}' },
+      },
+    );
+    workflow.edges = [
+      { id: '1', source: start.id, target: 'new' },
+      { id: '2', source: 'new', target: 'rest' },
+      { id: '3', source: 'rest', target: 'tell' },
+      { id: '4', source: 'tell', target: end.id },
+    ];
+    await backend.saveWorkflow(workflow);
+    const run = async (list: string): Promise<string> => {
+      const { runId } = await backend.runWorkflow(workflow.id, { list });
+      await over(runId);
+      return runId;
+    };
+    const over = (id: string): Promise<void> =>
+      vi.waitFor(async () =>
+        expect((await backend.getRun(id))?.status).toMatch(/failed|succeeded/),
+      );
+    const result = async (id: string, node: string): Promise<string | undefined> =>
+      (await backend.getRunResults(id)).filter((r) => r.nodeId === node).at(-1)?.stdout;
+
+    const first = await run('a\nb');
+    expect(await result(first, 'new')).toBe('a\nb');
+    // It failed, so its items come again.
+    const again = await run('a\nb\nc');
+    expect(await result(again, 'new')).toBe('a\nb\nc');
+
+    const plan = await backend.previewRecovery(again);
+    const { runId } = await backend.recoverRun(
+      again,
+      { tell: 'skip' },
+      plan.fingerprint,
+      'go-on',
+    );
+    await over(runId);
+    expect((await backend.getRun(runId))?.status).toBe('succeeded');
+    expect(await result(runId, 'new')).toBe('a\nb\nc');
+    expect(await result(runId, 'rest')).toBe('Waited 1 second.');
+    // The deleted run handled nothing, the one that went on did.
+    await backend.deleteRun(again);
+    expect(await result(await run('c\nd'), 'new')).toBe('d');
+  });
   it('dry-runs all branches without profiles and recovers with explicit choices', async () => {
     const backend = __setMockBackendForTests();
     const workflow = createEmptyWorkflow('Dry');
@@ -558,6 +630,10 @@ describe('mock backend (browser dev)', () => {
     await vi.waitFor(async () =>
       expect((await backend.getRun(runId))?.status).toBe('failed'),
     );
+    const once = { name: 'Dry', path: '' };
+    const { runs } = backend as unknown as { runs: StoredRun[] };
+    const failed = runs.find((run) => run.id === runId);
+    if (failed?.execution) failed.execution.file = once;
     const plan = await backend.previewRecovery(runId);
     await expect(
       backend.recoverRun(runId, {}, plan.fingerprint, 'bad'),
@@ -574,6 +650,8 @@ describe('mock backend (browser dev)', () => {
     expect(
       (await backend.getRunResults(child.runId)).find((r) => r.nodeId === 'a')?.stdout,
     ).toBe('kept');
+    // A task that was done once stays one, so it can still be kept.
+    expect((await backend.getRun(child.runId))?.execution?.file).toEqual(once);
     expect(
       await backend.recoverRun(
         runId,
@@ -595,6 +673,168 @@ describe('mock backend (browser dev)', () => {
     await vi.waitFor(async () =>
       expect((await reopened.getRun(replacement.runId))?.status).toBe('succeeded'),
     );
+  });
+  it('goes on with a failed run, as it was or with the repaired workflow', async () => {
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Repaired');
+    const [start, end] = workflow.nodes;
+    if (!start || !end) throw new Error('fixture');
+    const step = (id: string): Workflow['nodes'][number] => ({
+      id,
+      type: 'command',
+      position: { x: 0, y: 0 },
+      config: { executable: 'tool' },
+    });
+    workflow.nodes = [start, step('a'), step('b'), step('c'), end];
+    workflow.edges = [start.id, 'a', 'b', 'c'].map((source, at) => ({
+      id: source,
+      source,
+      target: ['a', 'b', 'c', end.id][at] ?? '',
+    }));
+    await backend.saveWorkflow(workflow);
+    const { runId } = await backend.runWorkflow(
+      workflow.id,
+      {},
+      {
+        dryRun: true,
+        fixtures: {
+          a: [{ status: 'succeeded' }],
+          b: [{ status: 'failed' }],
+        },
+      },
+    );
+    const done = async (id: string): Promise<Record<string, boolean>> => {
+      await vi.waitFor(async () =>
+        expect((await backend.getRun(id))?.status).toMatch(/failed|succeeded/),
+      );
+      return Object.fromEntries(
+        (await backend.getRunResults(id))
+          .filter((r) => 'abc'.includes(r.nodeId))
+          .map((r) => [r.nodeId, r.structuredJson?.includes('reusedFrom') === true]),
+      );
+    };
+    await done(runId);
+    const again = await backend.goOnWithRun(runId, false, 'one');
+    expect(await done(again.runId)).toEqual({ a: true, b: false });
+    // The same request does not start another run.
+    expect(await backend.goOnWithRun(runId, false, 'one')).toEqual(again);
+
+    const change = async (id: string, args: string[]): Promise<void> => {
+      const saved = structuredClone(workflow);
+      const node = saved.nodes.find((n) => n.id === id);
+      if (!node) throw new Error('fixture');
+      node.config.args = args;
+      await backend.saveWorkflow(saved);
+    };
+    await change('b', ['repaired']);
+    const repaired = await backend.goOnWithRun(runId, true, 'two');
+    expect(await done(repaired.runId)).toMatchObject({ a: true, b: false });
+    expect(
+      (await backend.getRunWorkflow(repaired.runId))?.nodes.find((n) => n.id === 'b')
+        ?.config.args,
+    ).toEqual(['repaired']);
+    // An earlier step that is not as it was runs again too.
+    await change('a', ['new']);
+    const earlier = await backend.goOnWithRun(runId, true, 'three');
+    expect(await done(earlier.runId)).toMatchObject({ a: false, b: false });
+
+    await expect(backend.goOnWithRun(runId, false, ' ')).rejects.toThrow(/request id/);
+    await expect(
+      backend.goOnWithRun(runId, true, 'four', '2020-01-01T00:00:00Z'),
+    ).rejects.toThrow('changed just before the start');
+  });
+  it('repeats nothing after a way that was not taken', async () => {
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Two ways');
+    const [start, end] = workflow.nodes;
+    if (!start || !end) throw new Error('fixture');
+    const step = (id: string): Workflow['nodes'][number] => ({
+      id,
+      type: 'command',
+      label: id.toUpperCase(),
+      position: { x: 0, y: 0 },
+      config: { executable: 'echo', args: ['yes'] },
+    });
+    workflow.nodes = [
+      start,
+      step('a'),
+      {
+        id: 'gate',
+        type: 'condition',
+        position: { x: 0, y: 0 },
+        config: {
+          condition: {
+            logic: 'and',
+            clauses: [{ left: 'node.a.output', op: 'contains', right: 'yes' }],
+          },
+        },
+      },
+      step('yes'),
+      step('no'),
+      step('both'),
+      step('last'),
+      end,
+    ];
+    workflow.edges = [
+      [start.id, 'a'],
+      ['a', 'gate'],
+      ['gate', 'yes', 'true'],
+      ['gate', 'no', 'false'],
+      ['yes', 'both'],
+      ['no', 'both'],
+      ['both', 'last'],
+      ['last', end.id],
+    ].map(([source = '', target = '', label], index) => ({
+      id: String(index),
+      source,
+      target,
+      ...(label !== undefined && { label }),
+    }));
+    await backend.saveWorkflow(workflow);
+    const { runId } = await backend.runWorkflow(
+      workflow.id,
+      {},
+      {
+        dryRun: true,
+        fixtures: Object.fromEntries(
+          ['a', 'yes', 'no', 'both', 'last'].map((id) => [
+            id,
+            [{ status: id === 'last' ? 'failed' : 'succeeded', stdout: 'yes' }],
+          ]),
+        ),
+      },
+    );
+    await vi.waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).toBe('failed'),
+    );
+    expect(await backend.waysOn(runId)).toEqual({ again: [] });
+    const change = async (id: string): Promise<void> => {
+      const saved = structuredClone(workflow);
+      const node = saved.nodes.find((n) => n.id === id);
+      if (!node) throw new Error('fixture');
+      node.config.args = ['changed'];
+      await backend.saveWorkflow(saved);
+    };
+    // Another version of the step that never ran changes nothing.
+    await change('no');
+    expect(await backend.waysOn(runId)).toEqual({ again: [], changed: [] });
+    await change('a');
+    expect(await backend.waysOn(runId)).toEqual({
+      again: [],
+      changed: ['A', 'YES', 'BOTH'].map((name) => ({ id: name.toLowerCase(), name })),
+    });
+  });
+  it('asks only an AI for a repair that can be held to reading', async () => {
+    const backend = __setMockBackendForTests();
+    const other = await backend.saveAgentProfile(createDefaultProfile('gemini'));
+    await expect(
+      backend.generateWorkflow(
+        other.id,
+        'Repair it.',
+        {},
+        { workflowId: 'w', mode: 'repair', runId: 'r' },
+      ),
+    ).rejects.toThrow(NEEDS_A_READER);
   });
   it('closes interrupted attempt rows when browser history reopens', async () => {
     const backend = __setMockBackendForTests();
@@ -676,6 +916,9 @@ describe('mock backend (browser dev)', () => {
       async () => expect((await backend.getRun(runId))?.status).toBe('paused'),
       { timeout: 2000 },
     );
+    // Who would be asked in its place does not end its conversation.
+    await backend.saveAgentProfile({ ...createDefaultProfile('codex'), id: 'other' });
+    await backend.saveAgentProfile({ ...profile, secondChoice: 'other' });
     await backend.approveRun(runId, true);
     await vi.waitFor(
       async () => expect((await backend.getRun(runId))?.status).toBe('succeeded'),
@@ -987,7 +1230,7 @@ describe('mock backend (browser dev)', () => {
     ]);
     await expect(
       backend.saveAgentProfile({ ...full, extraArgs: ['--sandbox', 'read-only'] }),
-    ).rejects.toThrow('conflicts with the profile');
+    ).rejects.toThrow('sets what it may do too');
     // A profile at the app default previews what a run would use.
     const follows = { ...createDefaultProfile('codex'), id: 'prof-follows' };
     await backend.saveAgentProfile(follows);
@@ -1239,7 +1482,7 @@ describe('mock backend (browser dev)', () => {
       (await backend.getRunResults(runId)).find((r) => r.nodeId === 'after-approval')
         ?.stdout,
     ).not.toContain('edited after pause');
-    await expect(backend.approveRun(runId, true)).rejects.toThrow('not paused');
+    await expect(backend.approveRun(runId, true)).rejects.toThrow('decided already');
     await backend.deleteWorkflow(wf.id);
     expect((await backend.listRuns()).some((r) => r.id === runId)).toBe(false);
   });
@@ -1381,13 +1624,13 @@ it('mock rejects blank required project commands before creating a run', async (
   workflow.inputs = [{ name: 'testCommand', required: true }];
   await backend.saveWorkflow(workflow);
   await expect(backend.runWorkflow(workflow.id, { testCommand: '  ' })).rejects.toThrow(
-    /required/,
+    /needs an answer/,
   );
   expect(await backend.listRuns()).toEqual([]);
   workflow.inputs[0]!.default = 'printf REAL_TEST';
   await backend.saveWorkflow(workflow);
   await expect(backend.runWorkflow(workflow.id, { testCommand: '  ' })).rejects.toThrow(
-    /required/,
+    /needs an answer/,
   );
   expect(await backend.listRuns()).toEqual([]);
 });
@@ -1578,7 +1821,7 @@ it('refuses a required file input that is blank once cleaned', async () => {
   workflow.inputs = [{ name: 'doc', kind: 'file', required: true }];
   await backend.saveWorkflow(workflow);
   await expect(backend.runWorkflow(workflow.id, { doc: "''" })).rejects.toThrow(
-    "Workflow input 'doc' is required.",
+    '“doc” needs an answer.',
   );
 });
 
@@ -1741,9 +1984,11 @@ it('enforces the mock attempt budget and continues only with an explicit extensi
   expect(paused?.execution?.usagePause?.consumedAttempts).toBe(1);
   expect(paused?.execution?.resolvedLimits?.maxAgentAttempts).toBe(1);
   // Ordinary approval cannot clear a usage pause.
-  await expect(backend.approveRun(runId, true)).rejects.toThrow('not paused');
+  await expect(backend.approveRun(runId, true)).rejects.toThrow('decided already');
   // Stale pause ids and non-extending budgets are rejected.
-  await expect(backend.continueUsageRun(runId, 9999, 2)).rejects.toThrow('not paused');
+  await expect(backend.continueUsageRun(runId, 9999, 2)).rejects.toThrow(
+    'decided already',
+  );
   await expect(
     backend.continueUsageRun(runId, paused?.execution?.usagePause?.id ?? 0, 1),
   ).rejects.toThrow('exceeding');
@@ -1791,6 +2036,22 @@ it('aggregates usage over more than fifty runs with date boundaries', async () =
 }, 20000);
 
 describe('mock parity with the desktop backend', () => {
+  it('runs for real only what was rehearsed', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Rehearsed');
+    await backend.saveWorkflow(workflow);
+    const { runId } = await backend.runWorkflow(workflow.id, {}, { rehearsal: true });
+    const again = (id: string): Promise<{ runId: string }> =>
+      backend.runWorkflow(workflow.id, {}, {}, undefined, id);
+    await expect(again('gone')).rejects.toThrow('Rehearse it again');
+    const { runId: real } = await again(runId);
+    // A real run is no rehearsal.
+    await expect(again(real)).rejects.toThrow('Rehearse it again');
+    await backend.saveWorkflow({ ...workflow, name: 'Another' });
+    await expect(again(runId)).rejects.toThrow('Rehearse it again');
+  });
+
   it('keeps schedules, notification choices and custom models across a reload', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();
@@ -1862,7 +2123,7 @@ describe('mock setup check', () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();
     await expect(backend.checkAgentSetup('missing')).rejects.toThrow(
-      "Unknown Agent Profile 'missing'.",
+      "The AI 'missing' is not there any more.",
     );
     const saved = await backend.saveAgentProfile({
       ...createDefaultProfile('codex'),
@@ -2066,6 +2327,7 @@ it('mock run stamps list every run in the window, newest first, like the core', 
   const stamps = await backend.runStamps(at(14));
   expect(stamps).toHaveLength(150);
   expect(stamps[0]).toEqual({
+    workflowId: 'w',
     status: 'failed',
     startedAt: runs[0]?.startedAt,
     finishedAt: runs[0]?.finishedAt,
@@ -2103,4 +2365,228 @@ it('removes a deleted workflow’s schedules and leaves the others', async () =>
   await backend.saveSchedule(schedule('other', 'wf-2'));
   expect(await backend.deleteWorkflow('wf-1')).toBe(true);
   expect((await backend.listSchedules()).map((s) => s.id)).toEqual(['other']);
+});
+
+it('takes files of a run back and brings them again', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Writer');
+  const position = { x: 0, y: 0 };
+  await backend.saveAgentProfile({ ...createDefaultProfile('claude'), id: 'p' });
+  workflow.nodes = [
+    { id: 'start', type: 'start', position, config: {} },
+    {
+      id: 'write',
+      type: 'agent',
+      position,
+      config: { agentProfileId: 'p', prompt: 'Write it to outputs/{{run.id}}/a.md' },
+    },
+    { id: 'end', type: 'end', position, config: {} },
+  ];
+  workflow.edges = [
+    { id: 'a', source: 'start', target: 'write' },
+    { id: 'b', source: 'write', target: 'end' },
+  ];
+  await backend.saveWorkflow(workflow);
+  const { runId } = await backend.runWorkflow(workflow.id, {});
+  await expect
+    .poll(async () => (await backend.getRun(runId))?.status, { timeout: 4000 })
+    .toBe('succeeded');
+  const [made] = (await backend.runChanges(runId)).files;
+  expect(made).toMatchObject({ kind: 'new', state: 'ready' });
+  const path = made?.path ?? '';
+  const old = await backend.putFilesBack(runId, [{ path, seen: 'another' }], false);
+  expect(old.files).toMatchObject([{ path, state: 'ready' }]);
+  expect(old.problems).toHaveLength(1);
+  const seen = made?.seen ?? '';
+  const back = await backend.putFilesBack(runId, [{ path, seen }], false);
+  expect(back.files).toMatchObject([{ path, state: 'undone' }]);
+  expect((await backend.listRunFiles(runId)).files).toEqual([]);
+  expect(await backend.undoSpace()).toBeGreaterThan(0);
+  const [undone] = back.files;
+  await backend.putFilesBack(runId, [{ path, seen: undone?.seen ?? '' }], true);
+  expect((await backend.listRunFiles(runId)).files).toMatchObject([{ path }]);
+  // Off deletes the copies, and on does not bring them back.
+  await backend.setSetting(UNDO_SETTING, '0');
+  await backend.setSetting(UNDO_SETTING, '1');
+  expect((await backend.runChanges(runId)).files).toEqual([]);
+  expect(await backend.undoSpace()).toBe(0);
+});
+
+it('saves, adds to and lists files without a project folder', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const empty = createEmptyWorkflow('Notes');
+  const [start, end] = empty.nodes;
+  if (start === undefined || end === undefined) throw new Error('no steps');
+  const files = [
+    { action: 'save' as const, path: 'week.md', text: 'One' },
+    { action: 'save' as const, path: 'other.md', text: 'Two' },
+    { action: 'add' as const, path: 'week.md', text: 'Three' },
+    { action: 'list' as const, path: '.' },
+  ];
+  const steps = files.map((file, index) => ({
+    id: `f${String(index)}`,
+    type: 'file' as const,
+    position: { x: 0, y: 0 },
+    config: { file },
+  }));
+  const all = [start, ...steps, end];
+  const workflow: Workflow = {
+    ...empty,
+    nodes: all,
+    edges: all.slice(1).map((node, index) => ({
+      id: `e${String(index)}`,
+      source: all[index]?.id ?? '',
+      target: node.id,
+    })),
+  };
+  await backend.saveWorkflow(workflow);
+  const { runId } = await backend.runWorkflow(workflow.id);
+  await vi.waitFor(
+    async () => expect((await backend.getRun(runId))?.status).not.toBe('running'),
+    { timeout: 5000 },
+  );
+  const rows = await backend.getRunResults(runId);
+  expect(rows.filter((row) => row.status === 'failed')).toEqual([]);
+  const list = JSON.parse(rows.find((row) => row.nodeId === 'f3')?.stdout ?? '[]') as {
+    name: string;
+  }[];
+  expect(list.map(({ name }) => name).sort()).toEqual(['other.md', 'week.md']);
+});
+
+it('reads listed files in the folder of the step, as the desktop does', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const empty = createEmptyWorkflow('Letters');
+  const [start, end] = empty.nodes;
+  if (start === undefined || end === undefined) throw new Error('no steps');
+  const steps = [
+    { action: 'save' as const, path: '/work/shop/a.txt', text: 'Dear Ana' },
+    { action: 'read' as const, path: '{{input.letters}}' },
+  ].map((file, index) => ({
+    id: `f${String(index)}`,
+    type: 'file' as const,
+    position: { x: 0, y: 0 },
+    config: { file, workingDir: '/work/shop' },
+  }));
+  const all = [start, ...steps, end];
+  const workflow: Workflow = {
+    ...empty,
+    inputs: [{ name: 'letters', kind: 'files' }],
+    nodes: all,
+    edges: all.slice(1).map((node, index) => ({
+      id: `e${String(index)}`,
+      source: all[index]?.id ?? '',
+      target: node.id,
+    })),
+  };
+  await backend.saveWorkflow(workflow);
+  const { runId } = await backend.runWorkflow(workflow.id, { letters: '["a.txt"]' });
+  await vi.waitFor(
+    async () => expect((await backend.getRun(runId))?.status).not.toBe('running'),
+    { timeout: 5000 },
+  );
+  const rows = await backend.getRunResults(runId);
+  expect(rows.find((row) => row.nodeId === 'f1')?.stdout).toContain('Dear Ana');
+});
+
+it('takes a saved mail for no proof, however its path is written', async () => {
+  const proof = 'Confirmed, Sam, 14 May, 20 % discount confirmed';
+  const verdict = async (path: string): Promise<string | undefined> => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const empty = createEmptyWorkflow('Answers');
+    const [start, end] = empty.nodes;
+    if (start === undefined || end === undefined) throw new Error('no steps');
+    const configs: WorkflowNode['config'][] = [
+      { file: { action: 'save', path: 'in/a.txt', text: '{{input.mail}}' } },
+      { file: { action: 'save', path: 'proof.txt', text: proof } },
+      {
+        data: {
+          source: 'Dear Sam, you get 20 % off your stay.',
+          changes: [
+            {
+              op: 'check',
+              sources: [{ name: 'Bookings', from: 'file', text: path }],
+              rules: [
+                {
+                  says: 'Do not offer discounts, unless the booking confirms one.',
+                  never: 'discount',
+                  exceptConfirmed: true,
+                  source: 'Bookings',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ];
+    const steps = configs.map((config, index): WorkflowNode => ({
+      id: `s${String(index)}`,
+      type: config.data === undefined ? 'file' : 'data',
+      position: { x: 0, y: 0 },
+      config,
+    }));
+    const all = [start, ...steps, end];
+    const workflow: Workflow = {
+      ...empty,
+      inputs: [{ name: 'mail' }],
+      defaults: { repoDir: '/work/shop' },
+      nodes: all,
+      edges: all.slice(1).map((node, index) => ({
+        id: `e${String(index)}`,
+        source: all[index]?.id ?? '',
+        target: node.id,
+      })),
+    };
+    await backend.saveWorkflow(workflow);
+    const { runId } = await backend.runWorkflow(workflow.id, { mail: proof });
+    await vi.waitFor(
+      async () => expect((await backend.getRun(runId))?.status).not.toBe('running'),
+      { timeout: 5000 },
+    );
+    const rows = await backend.getRunResults(runId);
+    return rows.find((row) => row.nodeId === 's2')?.stdout;
+  };
+  for (const path of ['in/a.txt', './in/a.txt', '/work/shop/in/a.txt', 'in/../in/a.txt'])
+    expect([path, await verdict(path)]).toEqual([path, 'FAIL']);
+  for (const path of ['proof.txt', '/work/shop/proof.txt'])
+    expect([path, await verdict(path)]).toEqual([path, 'PASS']);
+});
+
+it('keeps a family of runs whole when one in its middle is deleted', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await backend.saveWorkflow({
+    schemaVersion: 6,
+    id: 'family',
+    name: 'Family',
+    nodes: [
+      { id: 'start', type: 'start', position: { x: 0, y: 0 }, config: {} },
+      { id: 'end', type: 'end', position: { x: 0, y: 100 }, config: {} },
+    ],
+    edges: [{ id: 'e', source: 'start', target: 'end' }],
+  });
+  const ids: string[] = [];
+  for (let at = 0; at < 4; at += 1) {
+    const { runId } = await backend.runWorkflow('family', {}, {});
+    await vi.waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+    );
+    ids.push(runId);
+  }
+  const { runs } = backend as unknown as { runs: StoredRun[] };
+  const before = (at: number): string | undefined =>
+    runs.find((run) => run.id === ids[at])?.execution?.recoveredFrom;
+  for (const at of [1, 2, 3]) {
+    const execution = runs.find((run) => run.id === ids[at])?.execution;
+    if (execution) execution.recoveredFrom = ids[at - 1] ?? '';
+  }
+  await backend.deleteRun(ids[1] ?? '');
+  expect([before(2), before(3)]).toEqual([ids[0], ids[2]]);
+  // The first one leaves its name to the others.
+  await backend.deleteRun(ids[0] ?? '');
+  await backend.deleteRun(ids[2] ?? '');
+  expect(before(3)).toBe(ids[0]);
 });

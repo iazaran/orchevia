@@ -242,7 +242,7 @@ describe('the saved setting', () => {
     expect(() => validatePersonalSetting('{}')).not.toThrow();
     for (const bad of ['', '[]', '"text"', '{"roles":"creator"}', '{"tasks":[1]}'])
       expect(() => validatePersonalSetting(bad), bad).toThrow(
-        'The work profile must be a JSON object of text lists.',
+        'What you do must be a JSON object of text lists.',
       );
   });
 });

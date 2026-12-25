@@ -62,6 +62,9 @@ an installed Orchevia first, or the dev build just focuses it and exits.
   ternaries; guarded `localStorage` goes through `readLocal`/`writeLocal`
   (`src/lib/storage.ts`). Inline destructive-adjacent buttons:
   `.btn-ghost.danger-hover`.
+- Buttons of a window (`.modal-footer`, at the right): the error first, then
+  Cancel, Close or Back, and the main button last. In a row inside a page the
+  main button comes first.
 - Status pills: `status-running/succeeded/failed/paused/cancelled` (+ LIVE
   `.live-badge`). Node accents live in `NODE_KIND_META` (keep hues distinct).
 - Dark-first via CSS vars in `src/styles.css`; light theme is

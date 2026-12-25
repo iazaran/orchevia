@@ -7,7 +7,7 @@
 
 use keyring::{Error, Result};
 
-pub(super) trait Entries {
+pub(crate) trait Entries {
     fn read(&self, name: &str) -> Result<Vec<u8>>;
     fn write(&self, name: &str, value: &[u8]) -> Result<()>;
     fn delete(&self, name: &str) -> Result<()>;
@@ -23,7 +23,7 @@ fn piece(name: &str, set: u8, number: usize) -> String {
     format!("{name}.{set}.{number}")
 }
 
-pub(super) fn get(entries: &impl Entries, name: &str) -> Result<String> {
+pub(crate) fn get(entries: &impl Entries, name: &str) -> Result<String> {
     let entry = entries.read(name)?;
     let secret = match entry.as_slice() {
         [HERE, secret @ ..] => secret.to_vec(),
@@ -39,7 +39,7 @@ pub(super) fn get(entries: &impl Entries, name: &str) -> Result<String> {
     String::from_utf8(secret).map_err(|error| Error::BadEncoding(error.into_bytes()))
 }
 
-pub(super) fn put(entries: &impl Entries, name: &str, secret: &str) -> Result<()> {
+pub(crate) fn put(entries: &impl Entries, name: &str, secret: &str) -> Result<()> {
     let used = match entries.read(name) {
         Ok(entry) => entry.first().copied().unwrap_or(HERE),
         Err(Error::NoEntry) => HERE,
@@ -85,7 +85,7 @@ pub(super) fn put(entries: &impl Entries, name: &str, secret: &str) -> Result<()
 }
 
 /// Also finishes a deletion that stopped halfway, so a missing entry is fine.
-pub(super) fn delete(entries: &impl Entries, name: &str) -> Result<()> {
+pub(crate) fn delete(entries: &impl Entries, name: &str) -> Result<()> {
     let entry = gone(entries.delete(name));
     let pieces = SETS.map(|set| clear(entries, name, set));
     pieces.into_iter().fold(entry, Result::and)

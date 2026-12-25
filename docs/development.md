@@ -33,6 +33,12 @@ cargo check -p orchevia
   CI (`desktop` job) and on contributor machines with system deps. Keep business
   logic in core so it stays covered regardless.
 
+## Texts
+
+Write them in English, in the component or in the core, then run
+`node scripts/languages.mjs collect`. [Languages](./languages.md) explains how they are
+translated.
+
 ## Shared fixtures between the core and the UI
 
 Several JSON files under `src/test/` are read by both `cargo test` and vitest, so
@@ -182,6 +188,48 @@ pnpm tauri build --debug --no-bundle
 HOME=$(mktemp -d) node scripts/app-walk/walk.mjs target/debug/orchevia pictures
 ```
 
+### A list on a website
+
+`scripts/app-walk/website.mjs` shows the app a list on a made-up shop
+(`scripts/fixtures/website-export/server.mjs`) and lets it read the list again: with a sign-in, a
+filter, several pages, renamed and swapped columns, two equal tables, a session that is over, and a
+count of requests that could change something, which has to stay 0. The website takes only a real
+mouse and keyboard as a person, so the walk runs in a GNOME session without a screen. That session
+has its own home folder and message buses, and does not touch an Orchevia that is open:
+
+```sh
+pnpm tauri build --debug --no-bundle
+scripts/app-walk/headless.sh "$(mktemp -d)" \
+  node scripts/app-walk/website.mjs target/debug/orchevia pictures
+```
+
+It needs `gnome-shell` 41 or newer and `gdbus`. It is not part of CI. macOS and Windows have no
+such walk yet, so how the window shows, hides and signs in is not checked there.
+
+### The 18 cases of the comparison
+
+`scripts/app-walk/field.mjs` goes through the cases of `comparison/cases.json` in the finished
+app, as a person does: it presses buttons by their words, fills in forms and looks at the real
+files, table rows and comments afterwards. The AIs, GitHub and the place for comments are small
+programs of this computer, so it needs no account and no network. It prints one line for each case
+and ends with an error when one failed:
+
+```sh
+scripts/app-walk/headless.sh "$(mktemp -d)" \
+  node scripts/app-walk/field.mjs target/debug/orchevia pictures
+```
+
+Add `a`, `b`, `c` or `d` at the end for some of the four jobs, or `x` for two short moments that
+it tries many times: the app ends, or somebody pauses, while a watcher tells about a file.
+`APP_WALK_VIEW=simple` goes through everything in the simple view. All words that it looks for
+are in `scripts/app-walk/field/words.mjs`. The walk is not part of CI.
+
+Case B5 needs phones that are paired with the computer. Give it `APP_WALK_SERVICE`, a folder with a
+copy of the web service, and an app that was built with
+[the address of a local service](./connected-workspace.md#developer-checks). It then starts the
+service, a password store and two Chrome windows of its own, and needs `google-chrome` and
+`gnome-keyring-daemon`. Without the folder, B5 says that it is not possible here.
+
 ## Windows preview (`.github/workflows/windows.yml`)
 
 Pull requests that touch Rust or packaging files also run on Windows: Clippy and the
@@ -192,11 +240,38 @@ picture of every page for five days. A second job repeats this on Windows 11. Th
 of the required **CI result**. No Windows computer is needed to change the code: push,
 and read the run.
 
-A release builds the preview in two jobs of its own, `windows-build` and
-`windows-publish`. They add the installer and its `.sha256` file after the Linux and
-macOS files are published. When one of them fails, the run is red, but the release is
-complete without Windows. Run the failed jobs again to add it. The update manifest has
-no Windows entry, so the app only tells people about a new version.
+A release builds the preview in jobs of its own: `windows-build`, `windows-sign` (only when
+[signing](./windows-signing.md) is on), `windows-update` and `windows-publish`. They add the
+installer, its `.sha256` file and, with the update signing secret, its `.sig` and
+`latest-windows.json` after the Linux and macOS files are published. When one of them fails,
+the run is red, but the release is complete without Windows. Run the failed jobs again to add
+it. Windows has its own update manifest, so copies before 1.2.0 see no change and only tell
+people about a new version.
+
+## Linux packages (`.github/workflows/linux.yml`)
+
+`scripts/verify-linux-install.sh` installs the `.deb` in a new container of each system that
+the README promises, the way people do, and starts it as an ordinary person. It checks the
+libraries, the menu entry and its icon, removing with the data left alone, a damaged database,
+the AppImage, the install script, and an apt repository with a throwaway key: install the
+last release, add a workflow, update, go back and update again. A start only counts when the
+window of the app opens and `orchevia list` names that workflow. The window that offers a copy
+has its own title, and only the damaged database may bring it. On Debian 12, apt has to refuse
+the package. The release runs it before anything is published. This workflow runs it for pull
+requests that change the packaging, and by hand. It is not part of **CI result**.
+
+It has already found two problems: the package did not say that it needs glibc 2.38, so it
+installed on Debian 12 and never started. And one more recommended package made
+`apt upgrade` on Ubuntu 24.04 hold Orchevia back. So **do not add a dependency or a
+recommendation lightly**: people would stay on their version without a word.
+
+## Data of older versions
+
+`crates/core/src/fixtures/databases/` has databases that the code of 1.0.2 and 1.1.1 wrote from
+invented data. `upgrade_tests.rs` opens them, interrupts the first start at many points, goes
+on with a waiting approval and restores them as backups. When a release changes a table, add a
+database of the version before it: build an example with its code (`git show v<version>:…`),
+dump it as SQL, and write `{{folder}}` for the folder of the runs.
 
 ## Releases (`.github/workflows/release.yml`)
 
@@ -210,6 +285,9 @@ alone, Tauri deletes the `.app` after packaging and there would be nothing to ch
 too. Each build uploads only its staged installers. A transient upload failure gets
 one upload-only retry in the same job, without rebuilding. Release concurrency
 serializes attempts for the same tag without cancelling an active build.
+
+The variable `ORCHEVIA_MICROSOFT_CLIENT_ID` of the repository goes into every release build. Without
+it, the app cannot sign in to Outlook and says so. [How to get one](./microsoft-sign-in.md).
 
 Release builds keep no dependency caches: a tag run can restore only caches saved
 by the same tag or by `main`, so a cache saved by one release is never reused by
@@ -227,12 +305,15 @@ and macOS reported every downloaded copy as damaged. `scripts/verify-macos-app.s
 runs before staging and refuses an app whose signature does not bind
 `Info.plist`, seal the resources and carry the bundle identifier, checks that the
 DMG holds the same signature, and launches the DMG's copy until it opens its
-database (the Intel build under Rosetta). Pull requests that change packaging
+window and its database and `orchevia list` names the sample workflow (the Intel
+build under Rosetta). Pull requests that change packaging
 inputs run the same build and checks for Apple Silicon in CI
 (`Desktop macOS`). On Linux, `scripts/verify-linux-app.sh` starts the app from
 the unpacked `.deb` (the program its desktop entry names) and the AppImage on an
-Xvfb display, each with an empty home folder, and requires it to open its database
-and keep running. The Linux packaging runner is pinned to Ubuntu 24.04 because
+Xvfb display, each with an empty home folder, and requires it to open its window and
+its database, to keep running, and to name its workflows. A database alone is not
+enough, because an app that hangs right after it leaves one too. A log that says that
+the database could not be opened fails both checks. The Linux packaging runner is pinned to Ubuntu 24.04 because
 bundled libraries inherit the runner's glibc requirements. Release installer
 artifacts are kept for one
 day (publication follows within minutes); packaging failure logs and the generated
@@ -318,14 +399,14 @@ reference the same files. Keep each filename stable when refreshing a view.
 1. Seed `orchevia.mock-backend.v1` with demo workflows, profiles, MCP setups,
    plan estimates and saved runs. Use fictional paths, links and output. Never
    copy a personal database, sign-in, terminal history or customer data.
-2. In the dark theme, open the real views and dialogs. Capture **Activity** and
-   **Timing** on the same run. Include an approval, parallel reviews, a
+2. In the dark theme, open the real views and dialogs. Capture the steps
+   and **Timing** of the same run. Include an approval, parallel reviews, a
    return to the reviewer and a run with named files. The Generate preview
    uses a sample proposal because the browser backend cannot invoke an AI CLI.
 3. Capture WebP directly with Chrome DevTools `Page.captureScreenshot` at
    1440 × 1000 CSS pixels and 2× device scale. Verify **2880 × 2000** in the
    output. For Generate, capture just the panel and set the website dimensions
-   to its CSS size. For the hero, Activity and schedule editor, capture a
+   to its CSS size. For the hero, the run and the schedule editor, capture a
    second WebP at 1× (1440 × 1000) with the `-1x` suffix for smaller displays.
    Check each caption and alt text against the new image.
 4. Check the page at phone and desktop widths. Scroll to lazy-loaded images,

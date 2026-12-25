@@ -1,0 +1,262 @@
+[
+  {
+    "id": "anthropic",
+    "name": "Anthropic (Claude)",
+    "protocol": "messages",
+    "address": "https://api.anthropic.com/v1",
+    "page": "https://platform.claude.com/keys/api-keys",
+    "efforts": ["low", "medium", "high", "xhigh", "max"],
+    "prices": {
+      "claude-fable-5-2": [8, 40, 0.2, 10],
+      "claude-fable-5-1": [10, 50, 0.25, 12.5],
+      "claude-fable-5": [10, 50, 1, 12.5],
+      "claude-opus-5-6": [4, 20, 0.2, 5],
+      "claude-opus-5-5": [4, 20, 0.2, 5],
+      "claude-opus-5": [5, 25, 0.5, 6.25],
+      "claude-opus-4-8": [5, 25, 0.5, 6.25],
+      "claude-opus-4-7": [5, 25, 0.5, 6.25],
+      "claude-opus-4-6": [5, 25, 0.5, 6.25],
+      "claude-opus-4-5": [5, 25, 0.5, 6.25],
+      "claude-sonnet-5-6": [2, 10, 0.1, 2.5],
+      "claude-sonnet-5-5": [2, 10, 0.1, 2.5],
+      "claude-sonnet-5": [2, 10, 0.2, 2.5],
+      "claude-sonnet-4-6": [3, 15, 0.3, 3.75],
+      "claude-haiku-5-5": [0.1, 0.5, 0.01, 0.125],
+      "claude-haiku-4-5": [1, 5, 0.1, 1.25]
+    },
+    "suggested": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI (GPT)",
+    "protocol": "responses",
+    "address": "https://api.openai.com/v1",
+    "page": "https://platform.openai.com/api-keys",
+    "efforts": ["low", "medium", "high", "xhigh"]
+  },
+  {
+    "id": "google",
+    "name": "Google (Gemini)",
+    "protocol": "chat",
+    "address": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "page": "https://aistudio.google.com/apikey",
+    "efforts": ["low", "medium", "high"]
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter (many models)",
+    "protocol": "chat",
+    "address": "https://openrouter.ai/api/v1",
+    "page": "https://openrouter.ai/settings/keys",
+    "efforts": ["low", "medium", "high"],
+    "echo": ["reasoning_details"]
+  },
+  {
+    "id": "mistral",
+    "name": "Mistral",
+    "protocol": "chat",
+    "address": "https://api.mistral.ai/v1",
+    "page": "https://console.mistral.ai/api-keys",
+    "efforts": []
+  },
+  {
+    "id": "groq",
+    "name": "Groq",
+    "protocol": "chat",
+    "address": "https://api.groq.com/openai/v1",
+    "page": "https://console.groq.com/keys",
+    "efforts": ["low", "medium", "high"]
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "protocol": "chat",
+    "address": "https://api.deepseek.com/v1",
+    "page": "https://platform.deepseek.com/api_keys",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "xai",
+    "name": "xAI (Grok)",
+    "protocol": "chat",
+    "address": "https://api.x.ai/v1",
+    "page": "https://console.x.ai",
+    "efforts": ["low", "high"]
+  },
+  {
+    "id": "perplexity",
+    "name": "Perplexity (searches the web)",
+    "protocol": "chat",
+    "address": "https://api.perplexity.ai",
+    "page": "https://console.perplexity.ai",
+    "efforts": [],
+    "tools": false,
+    "models": ["sonar", "sonar-pro", "sonar-reasoning-pro", "sonar-deep-research"]
+  },
+  {
+    "id": "together",
+    "name": "Together AI",
+    "protocol": "chat",
+    "address": "https://api.together.xyz/v1",
+    "page": "https://api.together.ai/settings/api-keys",
+    "efforts": []
+  },
+  {
+    "id": "fireworks",
+    "name": "Fireworks AI",
+    "protocol": "chat",
+    "address": "https://api.fireworks.ai/inference/v1",
+    "page": "https://app.fireworks.ai/settings/users/api-keys",
+    "efforts": [],
+    "maxTokens": 16000
+  },
+  {
+    "id": "cerebras",
+    "name": "Cerebras",
+    "protocol": "chat",
+    "address": "https://api.cerebras.ai/v1",
+    "page": "https://cloud.cerebras.ai",
+    "efforts": []
+  },
+  {
+    "id": "cohere",
+    "name": "Cohere",
+    "protocol": "chat",
+    "address": "https://api.cohere.ai/compatibility/v1",
+    "page": "https://dashboard.cohere.com/api-keys",
+    "efforts": []
+  },
+  {
+    "id": "moonshot",
+    "name": "Moonshot (Kimi)",
+    "protocol": "chat",
+    "address": "https://api.moonshot.ai/v1",
+    "page": "https://platform.kimi.ai/console/api-keys",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face",
+    "protocol": "chat",
+    "address": "https://router.huggingface.co/v1",
+    "page": "https://huggingface.co/settings/tokens",
+    "efforts": []
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA",
+    "protocol": "chat",
+    "address": "https://integrate.api.nvidia.com/v1",
+    "page": "https://build.nvidia.com/settings/api-keys",
+    "efforts": []
+  },
+  {
+    "id": "zai",
+    "name": "Z.ai (GLM)",
+    "protocol": "chat",
+    "address": "https://api.z.ai/api/paas/v4",
+    "page": "https://z.ai/manage-apikey/apikey-list",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "qwen",
+    "name": "Alibaba Cloud (Qwen)",
+    "protocol": "chat",
+    "address": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "page": "https://modelstudio.console.alibabacloud.com",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "meta",
+    "name": "Meta (Llama)",
+    "protocol": "chat",
+    "address": "https://api.llama.com/compat/v1",
+    "page": "https://llama.developer.meta.com",
+    "efforts": []
+  },
+  {
+    "id": "ollama",
+    "name": "Ollama",
+    "protocol": "chat",
+    "address": "http://localhost:11434/v1",
+    "page": "https://ollama.com/download",
+    "efforts": ["low", "medium", "high"],
+    "local": true
+  },
+  {
+    "id": "lmstudio",
+    "name": "LM Studio",
+    "protocol": "chat",
+    "address": "http://localhost:1234/v1",
+    "page": "https://lmstudio.ai/download",
+    "efforts": ["low", "medium", "high"],
+    "local": true
+  },
+  {
+    "id": "other",
+    "name": "Another service or address",
+    "protocol": "chat",
+    "address": "",
+    "page": "",
+    "efforts": ["low", "medium", "high"],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "a2a",
+    "name": "An agent that speaks A2A",
+    "agent": "a2a",
+    "address": "",
+    "page": "https://a2a-protocol.org",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "mistral-agent",
+    "name": "Mistral agent",
+    "agent": "mistral",
+    "address": "https://api.mistral.ai/v1",
+    "page": "https://console.mistral.ai/api-keys",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "dify",
+    "name": "Dify",
+    "agent": "dify",
+    "address": "",
+    "page": "https://docs.dify.ai",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "n8n-agent",
+    "name": "n8n",
+    "agent": "n8n",
+    "address": "",
+    "page": "https://docs.n8n.io",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "flowise",
+    "name": "Flowise",
+    "agent": "flowise",
+    "address": "",
+    "page": "https://docs.flowiseai.com",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "langflow",
+    "name": "Langflow",
+    "agent": "langflow",
+    "address": "",
+    "page": "https://docs.langflow.org",
+    "efforts": [],
+    "tools": false
+  }
+]

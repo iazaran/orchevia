@@ -1,0 +1,230 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
+import example from '../test/evidence.json';
+import { __setMockBackendForTests, getBackend } from '../lib/backend';
+import * as backendModule from '../lib/backend';
+import type { Evidence } from '../lib/evidence';
+import type { RunStatus, StoredRun } from '../lib/workflow';
+import { ConfirmHost } from './ConfirmDialog';
+import { RunProof } from './RunProof';
+
+const evidence = example as unknown as Evidence;
+const EMPTY: Evidence = {
+  ...evidence,
+  counts: { ran: 0, failed: 0, skipped: 0, repaired: 0, outdated: 0, open: 0 },
+  about: [],
+  checks: [],
+  statements: [],
+  disagreements: [],
+  languages: [],
+  instead: [],
+  decisions: [],
+  outside: [],
+  open: [],
+  canAsk: false,
+};
+const run = (status: RunStatus = 'succeeded'): StoredRun => ({
+  id: 'run-1',
+  workflowId: 'w',
+  status,
+  startedAt: evidence.startedAt,
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  __setMockBackendForTests();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function open(
+  found: Evidence,
+  status?: RunStatus,
+): MockInstance<(runId: string) => Promise<Evidence>> {
+  const look = vi.spyOn(getBackend(), 'runEvidence').mockResolvedValue(found);
+  render(
+    <>
+      <ConfirmHost />
+      <RunProof run={run(status)} workflow={null} version="1" />
+    </>,
+  );
+  return look;
+}
+const group = (name: RegExp): HTMLElement => {
+  const found = screen.getByText(name).closest('details');
+  if (found === null) throw new Error(`No group ${String(name)}`);
+  return found;
+};
+
+it('says that nothing was checked, without empty groups', async () => {
+  open(EMPTY);
+  expect(
+    await screen.findByText('No step of this run checked anything. Nothing is open.'),
+  ).toBeVisible();
+  expect(document.querySelector('details')).toBeNull();
+});
+
+it('says in which language an AI was asked to write', async () => {
+  open({ ...EMPTY, languages: evidence.languages ?? [] });
+  const languages = await waitFor(() => group(/^In which language an AI was asked/));
+  expect(languages).not.toHaveAttribute('open');
+  expect(languages).toHaveTextContent(
+    'Orchevia did not test the language of the answers',
+  );
+  expect(languages).toHaveTextContent(
+    'The text is in French, so the AI was asked to reply in this language.',
+  );
+  expect(languages).toHaveTextContent('Second reviewer');
+});
+
+it('says that all is fine when it is', async () => {
+  const [, passed] = evidence.checks;
+  if (passed === undefined) throw new Error('No check');
+  const { changed: _, ...fine } = passed;
+  open({ ...EMPTY, counts: { ...EMPTY.counts, ran: 1 }, checks: [fine] });
+  expect(await screen.findByText('1 check ran. Nothing is open.')).toBeVisible();
+  expect(screen.queryByText('What is still open')).toBeNull();
+  const checks = group(/^What was checked$/);
+  expect(checks).not.toHaveAttribute('open');
+  await userEvent.click(screen.getByText('What was checked'));
+  expect(within(checks).getByText('Passed')).toBeVisible();
+  expect(within(checks).getByText('pytest tests/test_shipping.py')).toBeVisible();
+});
+
+it('shows open things, a disagreement and what changed since', async () => {
+  open(evidence);
+  expect(
+    await screen.findByText(
+      '5 checks ran, 2 were skipped. 1 check failed. 1 check failed at first and passed later. 2 things changed since. 7 things are open.',
+    ),
+  ).toBeVisible();
+  const names = [...document.querySelectorAll('summary')].map((one) => one.textContent);
+  expect(names[0]).toBe('What is still open 7');
+  const differ = group(/^Where reviewers disagree$/);
+  expect(within(differ).getByText('Not the same')).toBeInTheDocument();
+  expect(differ).toHaveTextContent('A proposed test. It was not run:');
+  const about = group(/^What this is about$/);
+  expect(within(about).getAllByText('Changed since')).toHaveLength(2);
+  expect(group(/^What an AI says$/)).toHaveTextContent('They are not results');
+});
+
+it('labels a rehearsal so that it never looks real', async () => {
+  open({ ...EMPTY, practice: 'rehearsal' });
+  expect(await screen.findByText('Rehearsal')).toHaveClass('status-pill');
+  expect(screen.getByText(/nothing here proves/)).toBeVisible();
+});
+
+it('asks GitHub only on the button', async () => {
+  const user = userEvent.setup();
+  const look = open(evidence);
+  const ask = vi.spyOn(getBackend(), 'lookAtEvidenceAgain').mockResolvedValue({
+    ...evidence,
+    askProblem: 'GitHub cannot be reached.',
+  });
+  await screen.findByText(/“Look again” asks GitHub too/);
+  expect(look).toHaveBeenCalledTimes(1);
+  expect(ask).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Look again' }));
+  expect(
+    await screen.findByText(/GitHub did not answer the last time: GitHub cannot/),
+  ).toBeVisible();
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+
+it('never asks GitHub from a browser that may only look', async () => {
+  vi.spyOn(backendModule, 'mayRun').mockReturnValue(false);
+  const user = userEvent.setup();
+  const look = open({ ...evidence, hidden: 2 });
+  const ask = vi.spyOn(getBackend(), 'lookAtEvidenceAgain');
+  await screen.findByText(/This browser may only look, so it cannot ask GitHub/);
+  expect(screen.getByText(/2 more files changed/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Look again' }));
+  await waitFor(() => expect(look).toHaveBeenCalledTimes(2));
+  expect(ask).not.toHaveBeenCalled();
+});
+
+it('does not look while the run still works', () => {
+  const look = open(evidence, 'running');
+  expect(document.querySelector('.run-proof')).toBeNull();
+  expect(look).not.toHaveBeenCalled();
+});
+
+it('says when an older computer does not know this', async () => {
+  vi.spyOn(getBackend(), 'runEvidence').mockRejectedValue('Unknown command');
+  render(<RunProof run={run()} workflow={null} version="1" />);
+  expect(await screen.findByText(/cannot be shown now: Unknown command/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Look again' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Prepare a copy to share' })).toBeNull();
+});
+
+it('prepares a copy, and looks at the words of the person before it saves', async () => {
+  const user = userEvent.setup();
+  open(evidence);
+  const save = vi
+    .spyOn(getBackend(), 'saveTextAs')
+    .mockResolvedValue('/home/x/copy-to-share.html');
+  await user.click(
+    await screen.findByRole('button', { name: 'Prepare a copy to share' }),
+  );
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Prepare a copy to share' }),
+  );
+  const box = await dialog.findByRole<HTMLTextAreaElement>('textbox', {
+    name: /Text of the copy/,
+  });
+  expect(box.value).toContain('Mail address 1');
+  expect(box.value).not.toMatch(/noor\.haddad@example\.com|\/home\/noor|Phone of Noor/);
+  expect(dialog.getByText(/^This is a copy to share, with private/)).toBeVisible();
+
+  // Off and on again.
+  const mail = dialog.getByRole('checkbox', { name: /noor\.haddad@example\.com/ });
+  await user.click(mail);
+  expect(box.value).toContain('noor.haddad@example.com');
+  await user.click(mail);
+  expect(box.value).not.toContain('noor.haddad@example.com');
+
+  // Something that no rule knows.
+  const own = dialog.getByRole('textbox', { name: 'Something else to replace' });
+  await user.type(own, 'nowhere{Enter}');
+  expect(dialog.getByText('These words are not in the text.')).toBeVisible();
+  await user.clear(own);
+  await user.type(own, 'guests.csv{Enter}');
+  expect(box.value).toContain('Hidden 1');
+  expect(box.value).not.toContain('guests.csv');
+
+  // A new mail address in the words of the person.
+  await user.type(box, 'Ask sam@example.com');
+  const web = dialog.getByRole('button', { name: 'Save as a web page…' });
+  await user.click(web);
+  expect(await dialog.findByText(/There were more private details/)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  expect(box.value).toContain('Ask Mail address 2');
+  await user.click(web);
+  expect(
+    await dialog.findByText('Saved the copy to /home/x/copy-to-share.html.'),
+  ).toBeVisible();
+  const [name, page] = save.mock.calls[0] ?? [];
+  expect(name).toBe('copy-to-share.html');
+  expect(page).toContain('This is a copy to share, with private details replaced');
+  expect(page).not.toMatch(/example\.com|guests\.csv/);
+  // Nothing of the original changed.
+  expect(group(/^What the outside confirmed$/)).toHaveTextContent(
+    'noor.haddad@example.com',
+  );
+});
+
+it('asks before it throws away what the person wrote', async () => {
+  const user = userEvent.setup();
+  open(evidence);
+  await user.click(
+    await screen.findByRole('button', { name: 'Prepare a copy to share' }),
+  );
+  const box = await screen.findByRole('textbox', { name: /Text of the copy/ });
+  await user.type(box, 'x');
+  await user.click(screen.getByRole('button', { name: /^Close/ }));
+  expect(await screen.findByText('Close without a copy?')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Go on' }));
+  expect(box).toBeInTheDocument();
+});

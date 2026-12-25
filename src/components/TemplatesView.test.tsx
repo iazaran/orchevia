@@ -4,9 +4,10 @@ import type { McpServerConfig } from '../lib/integrations';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { __setMockBackendForTests } from '../lib/backend';
+import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { useAppStore } from '../store';
 import { createDefaultProfile, suggestedProfiles } from '../lib/agents';
+import { builtinTemplates } from '../lib/templates';
 import { TemplatesView } from './TemplatesView';
 
 afterEach(() => vi.restoreAllMocks());
@@ -22,7 +23,7 @@ it('creates a template from pasted workflow JSON with no selected workflow', asy
   const before = await backend.listWorkflows();
   render(<TemplatesView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Import JSON…' }));
+  await user.click(screen.getByRole('button', { name: 'Import…' }));
   const text = JSON.stringify({
     version: 1,
     name: 'Direct template',
@@ -32,7 +33,7 @@ it('creates a template from pasted workflow JSON with no selected workflow', asy
     ],
     edges: [{ from: 'start', to: 'end' }],
   });
-  await user.click(screen.getByRole('textbox', { name: 'Workflow or template JSON' }));
+  await user.click(screen.getByRole('textbox', { name: 'The workflow or template' }));
   await user.paste(text);
   await user.click(screen.getByRole('button', { name: 'Import into my library' }));
   expect(
@@ -55,8 +56,8 @@ it('leaves invalid pasted JSON editable with a clear validation error', async ()
   });
   render(<TemplatesView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Import JSON…' }));
-  const input = screen.getByRole('textbox', { name: 'Workflow or template JSON' });
+  await user.click(screen.getByRole('button', { name: 'Import…' }));
+  const input = screen.getByRole('textbox', { name: 'The workflow or template' });
   await user.click(input);
   const text = JSON.stringify({ version: 1, name: 'Broken', nodes: [], edges: [] });
   await user.paste(text);
@@ -85,8 +86,8 @@ it('lists declared tools the mapped profile lacks right after import', async () 
   });
   render(<TemplatesView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Import JSON…' }));
-  await user.click(screen.getByRole('textbox', { name: 'Workflow or template JSON' }));
+  await user.click(screen.getByRole('button', { name: 'Import…' }));
+  await user.click(screen.getByRole('textbox', { name: 'The workflow or template' }));
   await user.paste(
     JSON.stringify({
       version: 1,
@@ -112,12 +113,10 @@ it('lists declared tools the mapped profile lacks right after import', async () 
     }),
   );
   await user.click(screen.getByRole('button', { name: 'Import into my library' }));
-  const list = await screen.findByRole('list', { name: 'Tools not granted' });
+  const list = await screen.findByRole('list', { name: 'Not allowed yet' });
   expect(list).toHaveTextContent('Reviewer');
-  expect(list).toHaveTextContent('mcp__jira');
-  expect(
-    screen.getByRole('button', { name: 'Add to allowed tools' }),
-  ).toBeInTheDocument();
+  expect(list).toHaveTextContent('use the app jira');
+  expect(screen.getByRole('button', { name: 'Allow these' })).toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
 
@@ -145,7 +144,7 @@ it('asks for the repository before creating a workflow from a template', async (
     .getByRole('heading', { name: 'Ticket to Draft PR' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Ticket to Draft PR',
   });
@@ -166,16 +165,16 @@ it('asks for the repository before creating a workflow from a template', async (
   expect(dialog).toHaveTextContent('Expects the Jira & Confluence or Shortcut setup');
   expect(dialog).toHaveTextContent('Jira ticket key or URL');
   // The one-time agent permissions question comes with the first template.
-  expect(dialog).toHaveTextContent('Let AI agents work without asking?');
+  expect(dialog).toHaveTextContent('May your AIs do everything without asking?');
   await user.click(
-    within(dialog).getByRole('button', { name: 'Let agents work without asking' }),
+    within(dialog).getByRole('button', { name: 'Allow everything, always' }),
   );
   await waitFor(() =>
-    expect(dialog).not.toHaveTextContent('Let AI agents work without asking?'),
+    expect(dialog).not.toHaveTextContent('May your AIs do everything without asking?'),
   );
   expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess');
   // Full access covers the template's declared tools: nothing left to grant.
-  expect(dialog).not.toHaveTextContent('declares tools');
+  expect(dialog).not.toHaveTextContent('need more than');
   await user.type(
     within(dialog).getByRole('textbox', { name: 'Repository folder (required)' }),
     '/work/shop',
@@ -233,7 +232,7 @@ it('keeps a saved template’s repository and default branch when it is used', a
   });
   render(<TemplatesView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Use template' }));
+  await user.click(screen.getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Saved defaults',
   });
@@ -281,8 +280,8 @@ it('creates an MCP research workflow without asking for a repository', async () 
     .getByRole('heading', { name: 'Summarize a Web Page' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  expect(within(card).getByText('MCP')).toBeInTheDocument();
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  expect(within(card).getByText('App')).toBeInTheDocument();
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Summarize a Web Page',
   });
@@ -342,22 +341,27 @@ it('filters templates by kind and search, and content needs no repository', asyn
   fireEvent.change(screen.getByLabelText('Search templates'), {
     target: { value: 'nothing-matches-this' },
   });
-  expect(screen.getByText('No templates match.')).toBeInTheDocument();
+  expect(screen.getByText('No template fits.')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Search templates'), {
-    target: { value: 'blog' },
+    target: { value: 'blog post from' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Use template' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Use template: / }));
   const dialog = screen.getByRole('dialog', { name: /Use template Blog Post/ });
   // A content template never borrows a code repository.
   const folder = within(dialog).getByLabelText('Project folder (optional)');
   expect(folder).toHaveValue('');
-  const workspace = within(dialog).getByText('Project folder · Use a separate workspace');
+  const workspace = within(dialog).getByText('Project folder · A folder of its own');
   expect(workspace.closest('details')).not.toHaveAttribute('open');
   fireEvent.click(workspace);
   expect(workspace.closest('details')).toHaveAttribute('open');
   expect(folder).toHaveAttribute(
     'placeholder',
-    'Blank: a new folder in /home/me/Documents/Orchevia',
+    'Empty: a new folder in /home/me/Documents/Orchevia',
+  );
+  // What it can touch is about the folder that is chosen here.
+  fireEvent.change(folder, { target: { value: '/home/me/blog' } });
+  await waitFor(() =>
+    expect(dialog.querySelector('.touch-details')).toHaveTextContent('files in blog'),
   );
 });
 
@@ -400,12 +404,12 @@ it('lets each kind of step pick its profile, falling back to the Maker', async (
     .getByRole('heading', { name: 'Blog Post from a Brief' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Blog Post from a Brief',
   });
   const picks = await within(dialog).findByRole('group', {
-    name: 'Profiles for this template',
+    name: 'The AIs for this template',
   });
   // Writing steps use the Maker until a Writer profile exists.
   const writer = within(picks).getByLabelText(/Writer · Write the draft/);
@@ -456,18 +460,16 @@ it('waits for a profile choice when no profile can do a kind of step', async () 
     .getByRole('heading', { name: 'Translate a Document' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Translate a Document',
   });
-  expect(dialog).toHaveTextContent(
-    'Document to translate (a file: Browse or paste a path)',
-  );
+  expect(dialog).toHaveTextContent('Document to translate (a file)');
   const writer = await within(dialog).findByLabelText(/Writer · Translate/);
   expect(writer).toHaveValue('');
   const create = within(dialog).getByRole('button', { name: 'Create workflow' });
   expect(create).toBeDisabled();
-  expect(create).toHaveAttribute('title', 'Choose a profile for: Writer');
+  expect(create).toHaveAttribute('title', 'Choose an AI for: Writer');
   await user.selectOptions(writer, 'Reviewer (Claude Code)');
   expect(create).toBeEnabled();
 });
@@ -495,7 +497,7 @@ it('keeps the setup a new workflow still needs in view after the page changes', 
     .getByRole('heading', { name: 'Summarize a Web Page' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Summarize a Web Page',
   });
@@ -506,7 +508,7 @@ it('keeps the setup a new workflow still needs in view after the page changes', 
     .getState()
     .uiNotices.find((n) => n.text?.startsWith('Setup needed for Summarize a Web Page'));
   expect(notice?.variant).toBe('warn');
-  expect(notice?.text).toMatch(/MCP/);
+  expect(notice?.text).toMatch(/: Choose the app\./);
 });
 
 it('says which profiles cannot run here when picking them for a template', async () => {
@@ -537,15 +539,15 @@ it('says which profiles cannot run here when picking them for a template', async
     .getByRole('heading', { name: 'Blog Post from a Brief' })
     .closest<HTMLElement>('.template-card');
   if (!card) throw new Error('template card');
-  await user.click(within(card).getByRole('button', { name: 'Use template' }));
+  await user.click(within(card).getByRole('button', { name: /^Use template: / }));
   const dialog = await screen.findByRole('dialog', { name: /Use template Blog Post/ });
   const [picker] = await within(dialog).findAllByRole('combobox', { name: /Writer/ });
   if (!picker) throw new Error('role picker');
   const labels = Array.from((picker as HTMLSelectElement).options).map(
     (o) => o.textContent,
   );
-  expect(labels.find((l) => l.startsWith('Codex'))).toMatch(/CLI not found here$/);
-  expect(labels.find((l) => l.startsWith('Claude — Maker'))).not.toMatch(/not found/);
+  expect(labels.find((l) => l.startsWith('Codex'))).toMatch(/\(not on this computer\)$/);
+  expect(labels.find((l) => l.startsWith('Claude — Maker'))).not.toMatch(/not on this/);
   useAppStore.setState({ tools: [] });
 });
 
@@ -592,21 +594,21 @@ async function templateSetup(): Promise<{
       .getByRole('heading', { name })
       .closest<HTMLElement>('.template-card');
     if (!card) throw new Error('template card');
-    await user.click(within(card).getByRole('button', { name: 'Use template' }));
+    await user.click(within(card).getByRole('button', { name: /^Use template: / }));
     return screen.findByRole('dialog', { name: 'Use template ' + name });
   };
   return { backend, user, open, writer, app, builtin };
 }
 
-it('offers no-AI and email shortcuts and can turn an empty search result into a draft', async () => {
+it('offers shortcuts that need no AI and can turn an empty search result into a draft', async () => {
   const { user } = await templateSetup();
   render(<TemplatesView />);
   const quick = within(screen.getByRole('group', { name: 'Quick start' }));
   await user.click(quick.getByRole('button', { name: /First Workflow/ }));
   expect(await screen.findByRole('dialog', { name: /First Workflow/ })).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
-  await user.click(quick.getByRole('button', { name: /Notes to a Follow-up Email/ }));
-  expect(await screen.findByText('Weekly email')).toBeVisible();
+  await user.click(quick.getByRole('button', { name: /Is My Website Up/ }));
+  expect(await screen.findByText(/Start by itself: Every 15 minutes/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   const search = screen.getByLabelText('Search templates');
   fireEvent.change(search, { target: { value: 'prepare a store opening speech' } });
@@ -685,7 +687,7 @@ it('recovers from a failed role lookup without losing the template and retries a
   expect(await dialog.findByText(/Could not read preferences/)).toBeVisible();
   const create = dialog.getByRole('button', { name: 'Create workflow' });
   expect(create).toBeDisabled();
-  await user.click(dialog.getByRole('button', { name: 'Retry profiles' }));
+  await user.click(dialog.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(create).toBeEnabled());
   await user.click(create);
   expect(await dialog.findByText(/No space left/)).toBeVisible();
@@ -820,7 +822,7 @@ it('refreshes a changed helper in place and requires an explicit new selection',
     extraArgs: ['--test'],
   });
   await user.click(create);
-  expect(await dialog.findByText(/selected helper changed/i)).toBeVisible();
+  expect(await dialog.findByText(/the AI changed for/i)).toBeVisible();
   expect(save).not.toHaveBeenCalled();
   expect(create).toBeDisabled();
   await user.selectOptions(
@@ -849,22 +851,140 @@ it('allows creating an unbound workflow while a slow first check is still runnin
   ).toBeUndefined();
 });
 
-it('offers review and bug shortcuts first and a blank workflow for any other field', async () => {
+it('offers everyday shortcuts first and a blank workflow for any other field', async () => {
   const { user } = await templateSetup();
   render(<TemplatesView />);
   const quick = within(screen.getByRole('group', { name: 'Quick start' })).getAllByRole(
     'button',
   );
-  expect(quick[0]).toHaveTextContent('Review Pull Request');
-  expect(quick[1]).toHaveTextContent('Investigate Bug');
+  expect(quick[0]).toHaveTextContent('A Draft Reply for Every Mail');
+  expect(quick[1]).toHaveTextContent('Morning News Brief');
   await user.click(quick[0]!);
   expect(
-    await screen.findByRole('dialog', { name: 'Use template Review Pull Request' }),
+    await screen.findByRole('dialog', {
+      name: 'Use template A Draft Reply for Every Mail',
+    }),
   ).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(screen.getByRole('button', { name: 'Start from scratch' }));
   expect(useAppStore.getState().pendingIntent).toEqual({ kind: 'new' });
   expect(useAppStore.getState().view).toBe('workflows');
+});
+
+it('goes on with the form of the start, and only when the person wants it', async () => {
+  const { backend, user, open } = await templateSetup();
+  render(<TemplatesView />);
+  const dialog = within(await open('Invoices from Mail into a Table'));
+  // The mail brings all its inputs, so nothing else is asked.
+  expect(dialog.queryByText(/fill in|Each run asks for/)).toBeNull();
+  const create = dialog.getByRole('button', { name: 'Create and set the start' });
+  expect(create).toBeDisabled();
+  const helper = 'My Writer (Claude Code)';
+  await user.selectOptions(await dialog.findByLabelText(/Analyst/), helper);
+  expect(create).toBeDisabled();
+  await user.type(dialog.getByLabelText('Folder for the files'), '/home/ana/Invoices');
+  await user.click(create);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('automations'));
+  const stored = (await backend.listWorkflows()).find(
+    (w) => w.name === 'Invoices from Mail into a Table',
+  );
+  expect(stored?.definition.defaults?.repoDir).toBe('/home/ana/Invoices');
+  expect(useAppStore.getState().pendingAutomation).toMatchObject({
+    kind: 'watcher',
+    workflowId: stored?.id,
+    preset: { kind: 'newMail', repoDir: '/home/ana/Invoices' },
+  });
+  useAppStore.setState({ pendingAutomation: null, view: 'templates' });
+
+  const page = within(await open('Tell Me When a Page Shows It'));
+  expect(page.getByText('Next you also fill in')).toBeVisible();
+  expect(page.queryByText('New text')).toBeNull();
+  await user.click(page.getByRole('checkbox', { name: /Start by itself/ }));
+  expect(page.getByText('Each run asks for')).toBeVisible();
+  expect(page.getByText('New text')).toBeVisible();
+  const boxes = await page.findAllByRole('combobox');
+  await user.selectOptions(
+    boxes.find(({ id }) => id !== 'tpl-send-to')!,
+    helper,
+  );
+  await user.click(page.getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  expect(useAppStore.getState().pendingAutomation).toBeNull();
+});
+
+it('brings made-up examples along and offers to test the workflow with them', async () => {
+  const { backend, user, open } = await templateSetup();
+  useAppStore.setState({ uiNotices: [] });
+  render(<TemplatesView />);
+  const dialog = within(await open('A Draft Reply for Every Mail'));
+  expect(dialog.getByText('It comes with made-up examples.')).toBeVisible();
+  expect(dialog.getByText('A discount that nobody confirmed')).toBeVisible();
+  const boxes = await dialog.findAllByRole('combobox');
+  for (const box of boxes)
+    if (within(box).queryByRole('option', { name: 'My Writer (Claude Code)' }) !== null)
+      await user.selectOptions(box, 'My Writer (Claude Code)');
+  const byItself = dialog.queryByRole('checkbox', { name: /Start by itself/ });
+  if (byItself !== null) await user.click(byItself);
+  await user.click(dialog.getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  const id = useAppStore.getState().activeWorkflowId ?? '';
+  expect(await backend.listExamples(id)).toHaveLength(5);
+
+  act(() => useAppStore.setState({ view: 'home' }));
+  expect(screen.getByText(/has 5 made-up examples/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Test it' }));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    activeWorkflowId: id,
+    pendingIntent: { kind: 'examples' },
+  });
+  useAppStore.setState({ pendingIntent: null, uiNotices: [] });
+});
+
+it('keeps drafts and invoices for the person, unless they choose a service', async () => {
+  const { backend, user, open } = await templateSetup();
+  const team = {
+    id: 'team',
+    kind: 'slack',
+    name: 'Team',
+    enabled: true,
+    target: 'hooks.slack.com',
+  } as const;
+  backend.listAlertChannels = () => Promise.resolve([team]);
+  render(<TemplatesView />);
+  const sent = async (choice?: string): Promise<unknown[]> => {
+    useAppStore.setState({ view: 'templates' });
+    const dialog = within(await open('Is My Website Up?'));
+    const to = dialog.getByLabelText('Where should it tell you?');
+    expect(to).toHaveDisplayValue('Only my Inbox in Orchevia');
+    await dialog.findByRole('option', { name: 'Team' });
+    if (choice !== undefined) await user.selectOptions(to, choice);
+    await user.click(dialog.getByRole('button', { name: 'Create and set the start' }));
+    await waitFor(() => expect(useAppStore.getState().view).toBe('automations'));
+    const made = (await backend.listWorkflows()).filter(
+      ({ name }) => name === 'Is My Website Up?',
+    );
+    const newest = made.find(({ id }) => !known.has(id));
+    known.add(newest?.id ?? '');
+    return (newest?.definition.nodes ?? [])
+      .filter(({ type }) => type === 'message')
+      .map(({ config }) => config.sendTo);
+  };
+  const known = new Set((await backend.listWorkflows()).map(({ id }) => id));
+  expect(await sent()).toEqual(['inbox']);
+  expect(await sent('Team')).toEqual([team.id]);
+  expect(await sent('My Inbox and every service I turned on')).toEqual([undefined]);
+});
+
+it('ships no message that goes to a service nobody chose', async () => {
+  const { builtin } = await templateSetup();
+  const steps = builtin.flatMap(({ workflow }) => workflow.nodes);
+  const all = steps.filter(({ type }) => type === 'message');
+  // A reply draft waits in the mailbox that the mail came to.
+  const messages = all.filter(({ config }) => config.draft === undefined);
+  expect(all.filter(({ config }) => config.draft !== undefined)).toHaveLength(1);
+  expect(messages.length).toBeGreaterThan(5);
+  expect(messages.every(({ config }) => config.sendTo === 'inbox')).toBe(true);
 });
 
 it('keeps software before other matching templates when searching across fields', async () => {
@@ -878,4 +998,65 @@ it('keeps software before other matching templates when searching across fields'
   const headings = screen.getAllByRole('heading', { level: 3 });
   expect(headings[0]).toHaveTextContent('Review Pull Request');
   expect(headings[1]).toHaveTextContent('Notes to a Follow-up Email');
+});
+
+it('asks for the language of the results where a template writes for people', async () => {
+  const { backend, user, open } = await templateSetup();
+  render(<TemplatesView />);
+  const dialog = within(await open('Notes to a Follow-up Email'));
+  const language = dialog.getByRole('combobox', { name: 'Language of the results' });
+  expect(language).toHaveValue('automatic');
+  await user.selectOptions(language, 'nl');
+  const create = dialog.getByRole('button', { name: 'Create workflow' });
+  await waitFor(() => expect(create).toBeEnabled());
+  await user.click(create);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  const made = (await backend.listWorkflows()).find(
+    ({ name }) => name === 'Notes to a Follow-up Email',
+  );
+  expect(made?.definition.defaults?.language).toBe('nl');
+
+  // Code keeps the language of its repository, so there is nothing to choose.
+  act(() => {
+    useAppStore.setState({ view: 'templates' });
+  });
+  const code = within(await open('Refactor'));
+  expect(code.queryByLabelText('Language of the results')).toBeNull();
+});
+
+it('proposes only a folder that is a repository, and else leaves it empty', async () => {
+  const backend = __setMockBackendForTests();
+  const branches = vi
+    .spyOn(backend as Backend, 'gitBranches')
+    .mockImplementation((folder) =>
+      folder === '/work/site'
+        ? Promise.resolve({ current: 'main', branches: ['main'] })
+        : Promise.reject(new Error('Not a git repository.')),
+    );
+  useAppStore.setState({
+    builtinTemplates: builtinTemplates(),
+    userTemplates: [],
+    templateDomain: 'all',
+    templateQuery: 'Ticket to Draft PR',
+    tools: [],
+    knownFolders: ['/home/ana/Invoices', '/work/site'],
+    view: 'templates',
+  });
+  render(<TemplatesView />);
+  const user = userEvent.setup();
+  const open = async (): Promise<HTMLElement> => {
+    await user.click(
+      screen.getByRole('button', { name: 'Use template: Ticket to Draft PR' }),
+    );
+    return screen.findByRole('dialog', { name: 'Use template Ticket to Draft PR' });
+  };
+  const field = (): HTMLElement => screen.getByLabelText('Repository folder (required)');
+  await open();
+  await waitFor(() => expect(field()).toHaveValue('/work/site'));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  useAppStore.setState({ knownFolders: ['/home/ana/Invoices'] });
+  branches.mockClear();
+  await open();
+  await waitFor(() => expect(branches).toHaveBeenCalledWith('/home/ana/Invoices'));
+  expect(field()).toHaveValue('');
 });

@@ -70,7 +70,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: { gitOp: { op: 'branchCreate', name: 'feature/x' } },
       }),
-    ).toBe('branchCreate: feature/x');
+    ).toBe('Make the branch feature/x');
     expect(
       describeGeneratedStep({
         id: 'pr',
@@ -86,7 +86,7 @@ describe('describeGeneratedStep', () => {
           },
         },
       }),
-    ).toBe('createPr draft: Feature x (feature/x → main)');
+    ).toBe('Open a draft pull request: Feature x (feature/x → main)');
     expect(
       describeGeneratedStep({
         id: 'stage',
@@ -94,7 +94,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: { gitOp: { op: 'stage', paths: ['src/a.ts', 'src/b.ts'] } },
       }),
-    ).toBe('stage: src/a.ts, src/b.ts');
+    ).toBe('For the commit: src/a.ts, src/b.ts');
     expect(
       describeGeneratedStep({
         id: 'stage-empty',
@@ -102,7 +102,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: { gitOp: { op: 'stage' } },
       }),
-    ).toBe('stage: paths missing');
+    ).toBe('For the commit: no files chosen yet');
     expect(
       describeGeneratedStep({
         id: 'missing',
@@ -110,7 +110,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: {},
       }),
-    ).toBe('Operation missing');
+    ).toBe('Nothing chosen yet');
   });
 
   it('identifies ticket, MCP, Agent, and CLI steps', () => {
@@ -148,7 +148,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: { agentRole: 'implementation', prompt: 'Implement' },
       }),
-    ).toBe('Agent role: implementation');
+    ).toBe('The AI for Maker');
     expect(
       describeGeneratedStep({
         id: 'cmd',
@@ -387,20 +387,20 @@ describe('assistanceChanges', () => {
       nodes: [
         {
           ...step,
-          label: 'AI Agent',
+          label: 'AI step',
           config: { workingDir: '/project', agentProfileId: 'writer', prompt: 'Write' },
         },
       ],
     };
     expect(assistanceChanges(base, proposed)).toEqual({
       summary: [],
-      details: [{ field: 'work.label', before: null, after: 'AI Agent' }],
+      details: [{ field: 'work.label', before: null, after: 'AI step' }],
     });
     const config = { workingDir: '/project', prompt: 'Review', agentProfileId: 'writer' };
     Reflect.set(config, 'timeoutSecs', undefined);
     expect(
       assistanceChanges(base, { ...base, nodes: [{ ...step, config }] }).summary,
-    ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI Agent”' }]);
+    ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI step”' }]);
   });
 
   it('names changed usage limits', () => {
@@ -509,10 +509,10 @@ describe('assistanceChanges', () => {
       'Rename “Draft” to “Write note”',
       'Change the prompt for “Write note”',
       'Change the command for “Check”',
-      'Add “Review” (Human Approval)',
-      'Add CLI / Command',
+      'Add “Review” (Approval)',
+      'Add Command',
       'Change step connections',
-      'Move 2 steps on the canvas',
+      'Move 2 steps on the map',
     ]);
     expect(result.details).toContainEqual({
       field: 'check.config',
@@ -606,7 +606,7 @@ it('never guesses an app and keeps the original bindings of assisted steps', () 
     wf,
   );
   expect(assist.workflow).toEqual(wf);
-  const warning = "Role 'writer' has no Agent Profile mapping.";
+  const warning = "No AI does the work 'writer' yet.";
   const locked = structuredClone(wf);
   locked.nodes.push({ ...agent, id: 'lost', config: { agentRole: 'writer' } });
   const unfinished = reviewAssignments(
@@ -636,7 +636,7 @@ it('never guesses an app and keeps the original bindings of assisted steps', () 
   expect(
     draft.workflow.nodes.find((n) => n.id === 'm')?.config.mcpServerId,
   ).toBeUndefined();
-  expect(draft.blocking.join()).toContain('needs a profile');
+  expect(draft.blocking.join()).toContain('needs an AI');
 });
 
 it('prefers a detected CLI over an unverified custom path when there is no explicit pick', () => {
@@ -821,6 +821,6 @@ describe('suggestedPicks', () => {
     expect(draftSources([app('a'), app('b')], [stored('One')])).toBe(
       'The draft can use your 2 connected apps and 1 saved workflow, and the programs on this computer.',
     );
-    expect(draftSources([], [])).toContain('Settings → Apps (MCP)');
+    expect(draftSources([], [])).toContain('Settings → Apps');
   });
 });

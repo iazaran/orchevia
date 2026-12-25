@@ -13,6 +13,9 @@ Usage:
   orchevia run --file <path>        Run a workflow file without importing it
   orchevia list                     List your workflows
   orchevia status <run id>          Show how a run is doing
+  orchevia mcp                      Let another AI use the workflows that you switched
+                                    on for it, in Settings, Apps. The other app starts
+                                    this command, and you find what to enter there too
 
 Options for run:
   --input <name>=<value>            Set an input of the workflow. Repeat it for more
@@ -53,6 +56,8 @@ pub enum Invocation {
         json: bool,
     },
     Run(RunArgs),
+    /// Another AI talks to it.
+    Mcp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,7 +96,7 @@ impl Invocation {
         match self {
             Self::List { json } | Self::Status { json, .. } => *json,
             Self::Run(args) => args.json,
-            Self::Open | Self::Help | Self::Version => false,
+            Self::Open | Self::Help | Self::Version | Self::Mcp => false,
         }
     }
 }
@@ -181,6 +186,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let invocation = match command.as_str() {
         "help" | "--help" | "-h" => return Ok(Invocation::Help),
         "--version" | "-V" => Invocation::Version,
+        "mcp" => Invocation::Mcp,
         "list" => Invocation::List {
             json: only_json(&mut words, None)?.1,
         },
@@ -232,11 +238,8 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
                     .split_once('=')
                     .filter(|(name, _)| !name.trim().is_empty())
                     .ok_or("Write an input as --input name=value.")?;
-                let name = name.trim();
-                if inputs.iter().any(|(known, _)| known == name) {
-                    return Err(format!("The input '{name}' is there twice."));
-                }
-                inputs.push((name.to_string(), value.to_string()));
+                // Only an input for several files may come more than once.
+                inputs.push((name.trim().to_string(), value.to_string()));
             }
             "--file" => {
                 if file.replace(words.value(word)?.to_string()).is_some() {
@@ -341,6 +344,7 @@ mod tests {
             (vec!["list", "x"], "There is one word too many: 'x'."),
             (vec!["list", "--all"], "Unknown option --all."),
             (vec!["--version", "x"], "--version does not take 'x'."),
+            (vec!["mcp", "--port=80"], "mcp does not take '--port'."),
             (vec!["status"], "Give a run id."),
             (vec!["status", "a", "b"], "There is one word too many: 'b'."),
             (vec![""], "Unknown command ''."),
@@ -364,6 +368,8 @@ mod tests {
         }
         assert_eq!(read(&["--version"]), Ok(Invocation::Version));
         assert_eq!(read(&["-V"]), Ok(Invocation::Version));
+        assert_eq!(read(&["mcp"]), Ok(Invocation::Mcp));
+        assert!(!Invocation::Mcp.json());
     }
 
     #[test]
@@ -412,7 +418,6 @@ mod tests {
             (vec!["w", "--input"], "--input needs a value"),
             (vec!["w", "--input", "topic"], "name=value"),
             (vec!["w", "--input", "=x"], "name=value"),
-            (vec!["w", "--input", "a=1", "--input", "a=2"], "twice"),
             (vec!["w", "--wait", "--no-wait"], "not both"),
             (vec!["w", "--no-wait", "--timeout", "5"], "needs --wait"),
             (vec!["w", "--trust"], "needs --file"),

@@ -36,6 +36,9 @@ On Windows, see [Use it in a terminal](./windows.md#use-it-in-a-terminal).
   [trust the file first](./project-workflows.md#run-a-file-without-importing-it).
 - `orchevia list` shows your workflows with their ids and inputs.
 - `orchevia status <run id>` shows how a run is doing.
+- `orchevia mcp` lets other AIs start the workflows that you switched on for them. You do not
+  type it yourself: another app starts it. See
+  [Use your workflows from other AIs](./use-from-other-ais.md).
 - `orchevia --help` and `orchevia --version`.
 
 Options for `run`:
@@ -49,6 +52,9 @@ Options for `run`:
 | `--trust=<code>`         | With `--file`: trust the version with this code, which Orchevia shows when it asks |
 | `--trust`                | With `--file`: trust whatever is in the file now, for CI                           |
 | `--json`                 | Print one JSON object, also for `list` and `status`                                |
+
+For an input that asks for several files, repeat it with the same name:
+`--input letters=a.txt --input letters=b.txt`.
 
 An input that you leave out has its default value. A file or folder may be
 relative to the folder you are in. Do not pass passwords or keys as an input:

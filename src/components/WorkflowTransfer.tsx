@@ -2,10 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { checkJsonSyntax } from '../lib/json-syntax';
-import { prepareImportText, toN8n } from '../lib/n8n';
+import { toN8n } from '../lib/n8n';
+import type { ImportReport } from '../lib/import-report';
+import { prepareImportText } from '../lib/n8n-import';
+import { hasPinned, readSamples, type Sample } from '../lib/n8n-sample';
+import { isRoutine } from '../lib/routine';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { CopyButton } from './CopyButton';
+import { ImportCounts } from './ImportReport';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -13,7 +18,30 @@ import { Segmented } from './Segmented';
 import { decodeAsNew } from './importWorkflow';
 
 type Direction = 'export' | 'import';
+/** What stays with a workflow that comes from n8n. */
+export interface FromN8nFile {
+  report: ImportReport;
+  /** The pinned data, to compare with. */
+  pinned?: Sample;
+}
 type Format = 'orchevia' | 'n8n';
+
+/** The pinned data as an example. The import goes on without it. */
+function pinnedOf(
+  text: string,
+  report: ImportReport,
+  workflow: Workflow,
+): { pinned: Sample | undefined; refused: string[] } {
+  try {
+    const { samples, refused } = readSamples(text, report, workflow);
+    return { pinned: samples[0], refused };
+  } catch (error) {
+    return {
+      pinned: undefined,
+      refused: [`The pinned data is not kept. ${errorMessage(error)}`],
+    };
+  }
+}
 
 /**
  * Move workflows in and out of Orchevia: export the open workflow as Simple
@@ -26,12 +54,18 @@ export function WorkflowTransfer({
   initialDirection,
   onClose,
   onImport,
+  onShare,
+  onRoutine,
 }: {
   workflow: Workflow | null;
   initialDirection?: Direction;
   onClose: () => void;
   /** Save the decoded workflow; resolves once it is stored and selected. */
-  onImport: (workflow: Workflow, notes: string[]) => Promise<void>;
+  onImport: (workflow: Workflow, notes: string[], from?: FromN8nFile) => Promise<void>;
+  /** Make a file with examples and tests of the workflow. */
+  onShare: () => void;
+  /** Look at such a file. It is not imported before the person has seen it. */
+  onRoutine: (file: string) => void;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
   const [direction, setDirection] = useState<Direction>(
@@ -43,6 +77,7 @@ export function WorkflowTransfer({
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [keepPins, setKeepPins] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -72,19 +107,38 @@ export function WorkflowTransfer({
     format === 'n8n' ? JSON.stringify(n8n?.workflow ?? {}, null, 2) : (simple ?? '');
 
   const prepared = useMemo(() => prepareImportText(importText), [importText]);
+  const pins = useMemo(
+    () => prepared.report !== undefined && hasPinned(JSON.parse(importText)),
+    [prepared, importText],
+  );
   const syntaxError = useMemo(
     () => (importText.trim() === '' ? null : checkJsonSyntax(importText)),
     [importText],
   );
 
+  const withExamples = useMemo(() => isRoutine(importText), [importText]);
+
   const runImport = (): void => {
     if (importText.trim() === '') return;
+    if (withExamples) {
+      onRoutine(importText);
+      return;
+    }
     setBusy(true);
     setImportError(null);
     void (async () => {
       try {
+        if (prepared.problem !== undefined) throw new Error(prepared.problem);
         const { workflow: created, notes } = await decodeAsNew(prepared.json);
-        await onImport(created, [...prepared.notes, ...notes]);
+        const { report } = prepared;
+        if (report === undefined) await onImport(created, [...prepared.notes, ...notes]);
+        else {
+          const kept = pins && keepPins ? pinnedOf(importText, report, created) : null;
+          await onImport(created, [...notes, ...(kept?.refused ?? [])], {
+            report,
+            ...(kept?.pinned !== undefined && { pinned: kept.pinned }),
+          });
+        }
       } catch (err) {
         setImportError(errorMessage(err));
       } finally {
@@ -104,6 +158,10 @@ export function WorkflowTransfer({
     void file
       .text()
       .then((text) => {
+        if (isRoutine(text)) {
+          onRoutine(text);
+          return;
+        }
         setImportText(text);
         setImportError(null);
       })
@@ -159,9 +217,16 @@ export function WorkflowTransfer({
 
         {direction === 'export' &&
           (workflow === null ? (
-            <p className="field-hint">Select a workflow on the canvas to export it.</p>
+            <p className="field-hint">Select a workflow first, and then export it.</p>
           ) : (
             <>
+              <p>
+                For somebody who uses Orchevia, a file with examples is better: they see
+                what the workflow does and that it works.{' '}
+                <button type="button" className="btn btn-inline" onClick={onShare}>
+                  Share with examples
+                </button>
+              </p>
               {format === 'n8n' && (
                 <p className="field-hint">
                   In n8n, open an empty workflow and paste (Ctrl+V or ⌘V) onto the canvas,
@@ -200,7 +265,11 @@ export function WorkflowTransfer({
                   <span
                     className={`format-badge ${prepared.source === 'n8n' ? 'is-n8n' : ''}`}
                   >
-                    {prepared.source === 'n8n' ? 'n8n workflow' : 'Orchevia JSON'}
+                    {withExamples
+                      ? 'Workflow with examples'
+                      : prepared.source === 'n8n'
+                        ? 'n8n workflow'
+                        : 'Orchevia JSON'}
                   </span>
                 )}
               </div>
@@ -219,14 +288,42 @@ export function WorkflowTransfer({
                 Orchevia Simple/Advanced JSON.
               </span>
             </div>
-            {prepared.source === 'n8n' && prepared.notes.length > 0 && (
+            {prepared.problem !== undefined && (
+              <Notice variant="error" inline>
+                {prepared.problem}
+              </Notice>
+            )}
+            {prepared.report !== undefined && (
               <div className="transfer-notes">
-                <span className="field-label">Conversion notes</span>
-                <ul>
-                  {prepared.notes.map((note) => (
-                    <li key={note}>{note}</li>
-                  ))}
-                </ul>
+                <span className="field-label">What comes along</span>
+                <ImportCounts report={prepared.report} />
+                <p className="field-hint">
+                  After the import you see the whole report, with one line for each node.
+                  It stays with the workflow. Nothing starts by itself, and you choose
+                  every key, account and AI again.
+                </p>
+                {prepared.notes.length > 0 && (
+                  <details>
+                    <summary>What is not the same</summary>
+                    <ul>
+                      {prepared.notes.map((note) => (
+                        <li key={note} dir="auto">
+                          {note}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {pins && (
+                  <label className="import-done">
+                    <input
+                      type="checkbox"
+                      checked={keepPins}
+                      onChange={(e) => setKeepPins(e.target.checked)}
+                    />
+                    <span>Keep the pinned data, so that I can compare with n8n</span>
+                  </label>
+                )}
               </div>
             )}
             <input
@@ -250,13 +347,8 @@ export function WorkflowTransfer({
             </Notice>
           )}
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy || importText.trim() === '' || syntaxError !== null}
-            onClick={runImport}
-          >
-            {busy ? 'Importing…' : 'Create workflow'}
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
           </button>
           <button
             type="button"
@@ -265,22 +357,32 @@ export function WorkflowTransfer({
           >
             Open file…
           </button>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={
+              busy ||
+              importText.trim() === '' ||
+              syntaxError !== null ||
+              prepared.problem !== undefined
+            }
+            onClick={runImport}
+          >
+            {busy ? 'Importing…' : withExamples ? 'Look at it' : 'Create workflow'}
           </button>
         </div>
       ) : (
         workflow !== null && (
           <div className="modal-footer">
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Close
+            </button>
             <CopyButton
               className="btn btn-primary"
               text={exported}
               label={format === 'n8n' ? 'Copy n8n JSON' : 'Copy JSON'}
               disabled={exported === '' || exportError !== null}
             />
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Close
-            </button>
           </div>
         )
       )}

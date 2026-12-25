@@ -298,6 +298,35 @@ export function inheritedAbilities(
   return (abilities.allowedTools ?? []).filter((rule) => !own.includes(rule));
 }
 
+const TOOL_TEXT: Record<string, string> = {
+  Read: 'read files',
+  Glob: 'look for files',
+  Grep: 'search in files',
+  Write: 'write files',
+  Edit: 'change files',
+  MultiEdit: 'change files',
+  NotebookEdit: 'change files',
+  WebSearch: 'search the web',
+  WebFetch: 'open web pages',
+  Bash: 'run any program',
+};
+
+/** What an allow rule lets an agent do, in a few words. */
+export function ruleText(rule: string): string {
+  const server = /^mcp__(.+?)(?:__(.+))?$/.exec(rule);
+  if (server !== null) {
+    const app = (server[1] ?? '').replace(/^claude_ai_/, '').replaceAll('_', ' ');
+    const tool = server[2];
+    return tool === undefined || tool === '*'
+      ? `use the app ${app}`
+      : `use ${tool.replaceAll('_', ' ')} of the app ${app}`;
+  }
+  const command = /^Bash\((.+?)(:\*| \*)?\)$/.exec(rule);
+  if (command !== null)
+    return `run “${command[1] ?? ''}”${command[2] === undefined ? '' : ' with anything after it'}`;
+  return Object.hasOwn(TOOL_TEXT, rule) ? (TOOL_TEXT[rule] ?? rule) : `use ${rule}`;
+}
+
 /** Declared tools one profile does not grant, and the nodes that need them. */
 export interface MissingToolGrant {
   profile: AgentProfile;

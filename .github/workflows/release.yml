@@ -114,6 +114,8 @@ jobs:
         shell: bash
         env:
           ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
+          # Public, and empty until the owner registers the app: docs/microsoft-sign-in.md
+          ORCHEVIA_MICROSOFT_CLIENT_ID: ${{ vars.ORCHEVIA_MICROSOFT_CLIENT_ID }}
           RELEASE_BUNDLES: ${{ matrix.bundles }}
           MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
           RELEASE_TARGET: ${{ matrix.target }}
@@ -192,14 +194,22 @@ jobs:
         run: bash scripts/verify-macos-app.sh "target/$RELEASE_TARGET/release/bundle" --launch
       # The Linux counterpart: start the app from the .deb (unpacked) and the
       # AppImage on a virtual display, each with an empty home folder, and
-      # require it to open its database and keep running before anything ships.
+      # require it to open its window and its database, to keep running and to
+      # know its workflows before anything ships.
       - name: Verify the Linux packages launch
         if: runner.os == 'Linux'
         timeout-minutes: 10
         run: |
           command -v Xvfb >/dev/null || sudo apt-get install -y --no-install-recommends xvfb
+          command -v xwininfo >/dev/null || sudo apt-get install -y --no-install-recommends x11-utils
           command -v dbus-run-session >/dev/null || sudo apt-get install -y --no-install-recommends dbus
           bash scripts/verify-linux-app.sh target/release/bundle
+      # New containers of the systems that the README names, with the package of
+      # the last release for the update. Each one is a person's first install.
+      - name: Install the Linux packages on clean systems
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        run: bash scripts/verify-linux-install.sh target/release/bundle latest
       - name: Stage artifacts
         env:
           RELEASE_ARCH: ${{ matrix.arch }}
@@ -363,7 +373,47 @@ jobs:
     needs: [validate]
     runs-on: windows-latest
     timeout-minutes: 60
+    outputs:
+      sign: ${{ steps.winmode.outputs.sign }}
     steps:
+      # Without WINDOWS_SIGN the installer stays unsigned, as before. A typo or a
+      # missing value stops here, before the long build: docs/windows-signing.md.
+      - name: Select Windows signing mode
+        id: winmode
+        shell: bash
+        env:
+          WINDOWS_SIGN: ${{ vars.WINDOWS_SIGN }}
+          WINDOWS_SIGN_PUBLISHER: ${{ vars.WINDOWS_SIGN_PUBLISHER }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
+          WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+          WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
+          WINDOWS_SIGN_KEY_VAULT_URL: ${{ vars.WINDOWS_SIGN_KEY_VAULT_URL }}
+          WINDOWS_SIGN_KEY_VAULT_CERTIFICATE: ${{ vars.WINDOWS_SIGN_KEY_VAULT_CERTIFICATE }}
+        run: |
+          case "$WINDOWS_SIGN" in
+            true) ;;
+            false|'') echo 'sign=false' >> "$GITHUB_OUTPUT"; exit 0 ;;
+            *) echo 'WINDOWS_SIGN must be true, false or unset.' >&2; exit 1 ;;
+          esac
+          needed=(WINDOWS_SIGN_PUBLISHER AZURE_CLIENT_ID AZURE_TENANT_ID)
+          if [ -n "$WINDOWS_SIGN_KEY_VAULT_URL" ]; then
+            needed+=(WINDOWS_SIGN_KEY_VAULT_CERTIFICATE)
+            if [ -n "$WINDOWS_SIGN_ENDPOINT" ]; then
+              echo 'Set WINDOWS_SIGN_ENDPOINT or WINDOWS_SIGN_KEY_VAULT_URL, not both.' >&2
+              exit 1
+            fi
+          else
+            needed+=(WINDOWS_SIGN_ENDPOINT WINDOWS_SIGN_ACCOUNT WINDOWS_SIGN_PROFILE)
+          fi
+          for name in "${needed[@]}"; do
+            if [ -z "${!name}" ]; then
+              echo "WINDOWS_SIGN is true, but the variable $name is missing." >&2
+              exit 1
+            fi
+          done
+          echo 'sign=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -376,6 +426,8 @@ jobs:
       - name: Build the Windows installer
         env:
           ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
+          # Public, and empty until the owner registers the app: docs/microsoft-sign-in.md
+          ORCHEVIA_MICROSOFT_CLIENT_ID: ${{ vars.ORCHEVIA_MICROSOFT_CLIENT_ID }}
         run: pnpm tauri build --ci --bundles nsis -- --locked
       - name: Install, start, use and uninstall it
         timeout-minutes: 10
@@ -387,25 +439,187 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           compression-level: 0
+      # The app alone, for the job that signs it and packages it again.
+      - if: steps.winmode.outputs.sign == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-program
+          path: target/release/orchevia.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  # Only with WINDOWS_SIGN. Its own job, so that nothing which compiles the app
+  # can ask for the signing identity: only this job may request a token, for the
+  # environment that Azure trusts. No password or certificate is stored.
+  windows-sign:
+    name: Sign the Windows preview
+    needs: [windows-build]
+    if: needs.windows-build.outputs.sign == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    environment: windows-signing
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-program
+          path: target/release
+      # Microsoft's Sign CLI. Always name its version: the newest stable package
+      # called "sign" is an old one of somebody else.
+      - name: Install the signing tool
+        run: |
+          dotnet tool install sign --version 0.9.1-beta.26552.4 --tool-path "$env:RUNNER_TEMP/sign"
+          if ($LASTEXITCODE -ne 0) { throw 'The signing tool could not be installed.' }
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Sign the app, the uninstaller and the installer
+        env:
+          WINDOWS_SIGN_PUBLISHER: ${{ vars.WINDOWS_SIGN_PUBLISHER }}
+          WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
+          WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+          WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
+          WINDOWS_SIGN_KEY_VAULT_URL: ${{ vars.WINDOWS_SIGN_KEY_VAULT_URL }}
+          WINDOWS_SIGN_KEY_VAULT_CERTIFICATE: ${{ vars.WINDOWS_SIGN_KEY_VAULT_CERTIFICATE }}
+        run: |
+          $env:WINDOWS_SIGN_TOOL = "$env:RUNNER_TEMP/sign/sign.exe"
+          ./scripts/package-windows.ps1
+      - name: Give the signing identity back
+        if: always()
+        run: az account clear
+      # Every file has to be signed by the expected publisher, or this release has
+      # no Windows installer at all. It never falls back to the unsigned one.
+      - name: Check the signatures, install, start, use and uninstall it
+        timeout-minutes: 10
+        env:
+          WINDOWS_SIGN_PUBLISHER: ${{ vars.WINDOWS_SIGN_PUBLISHER }}
+        run: ./scripts/verify-windows-app.ps1 target/release/bundle -Publisher $env:WINDOWS_SIGN_PUBLISHER
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-signed
+          path: target/release/bundle/nsis/*-setup.exe
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  # What a running copy needs to install this version itself: a signature made with
+  # the update key and the list that names the file. Without the key the release has
+  # the installer alone, and copies offer the download.
+  windows-update:
+    name: Prepare the Windows files
+    needs: [windows-build, windows-sign]
+    if: >-
+      !cancelled() && needs.windows-build.result == 'success' &&
+      (needs.windows-sign.result == 'success' || needs.windows-build.outputs.sign == 'false')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.windows-build.outputs.sign == 'true' && 'windows-signed' || 'windows-preview' }}
+          path: windows-files
+      # Its own checksum file: SHA256SUMS is published without waiting for Windows.
+      # The update signature comes last, over the file as people get it.
+      - name: Name, sum and sign the Windows installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          installer=Orchevia-windows-x86_64-setup.exe
+          mv -- windows-files/*-setup.exe "windows-files/$installer"
+          (cd windows-files && sha256sum "$installer" > "$installer.sha256")
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo 'No update key: copies on Windows will offer the download.'
+            exit 0
+          fi
+          pnpm tauri signer sign --app-version "${GITHUB_REF_NAME#v}" "windows-files/$installer"
+          test -s "windows-files/$installer.sig"
+      # The signature must verify with the public key built into the app.
+      - name: Windows update manifest
+        run: node scripts/updater-manifest.mjs windows-files "$GITHUB_REF_NAME" windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-files
+          path: windows-files/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
 
   windows-publish:
     name: Add the Windows preview to the release
-    needs: [publish, windows-build]
+    needs: [publish, windows-sign, windows-update]
+    # A skipped signing job must not skip this one.
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      needs.windows-update.result == 'success'
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: windows-preview
-          path: windows-preview
-      # Its own checksum file: SHA256SUMS is already published.
-      - name: Upload the Windows installer and its checksum
+          name: windows-files
+          path: windows-files
+      # The list comes last: copies only hear of files that are there.
+      - name: Upload the Windows files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd windows-preview
-          mv -- *-setup.exe Orchevia-windows-x86_64-setup.exe
-          sha256sum Orchevia-windows-x86_64-setup.exe > Orchevia-windows-x86_64-setup.exe.sha256
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
-            Orchevia-windows-x86_64-setup.exe Orchevia-windows-x86_64-setup.exe.sha256
+          cd windows-files
+          files=(Orchevia-windows-x86_64-setup.exe Orchevia-windows-x86_64-setup.exe.sha256)
+          if [ -f latest-windows.json ]; then
+            files+=(Orchevia-windows-x86_64-setup.exe.sig)
+          fi
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          if [ -f latest-windows.json ]; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber latest-windows.json
+          fi
+      # Written from what happened in this run, not from a setting.
+      - name: Add the Windows preview to the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.windows-sign.result == 'success' }}
+          PUBLISHER: ${{ vars.WINDOWS_SIGN_PUBLISHER }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+          # A second run replaces the part of the first.
+          sed -i '/^<!-- windows -->$/,/^<!-- end windows -->$/d' notes.md
+          {
+            echo '<!-- windows -->'
+            echo '## Windows preview'
+            echo
+            if [ "$SIGNED" = true ]; then
+              printf '%s\n' "The installer and the app in it are signed by **$PUBLISHER**." \
+                'Windows may still ask before it opens a file that few people have downloaded.'
+            else
+              printf '%s\n' 'The installer is not signed with a certificate, so Windows may show' \
+                '**Windows protected your PC**. Check the download first.'
+            fi
+            if [ -f windows-files/latest-windows.json ]; then
+              printf '%s\n' 'Copies of 1.2.0 and later can install this version from' \
+                '**Settings → General → Updates**.'
+            fi
+            echo
+            echo "[Install, check and update on Windows](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/windows.md)"
+            echo '<!-- end windows -->'
+          } >> notes.md
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md

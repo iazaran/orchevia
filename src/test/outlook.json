@@ -1,0 +1,68 @@
+{
+  "about": "Rules for connected Outlook mailboxes and reply drafts. Read by crates/core/src/outlook/tests.rs and src/lib/outlook.test.ts.",
+  "apps": [
+    [{ "clientId": "", "tenant": "" }, null],
+    [{ "clientId": "00001111-aaaa-2222-bbbb-3333cccc4444", "tenant": "" }, null],
+    [
+      { "clientId": "00001111-AAAA-2222-bbbb-3333cccc4444", "tenant": "example.com" },
+      null
+    ],
+    [
+      {
+        "clientId": "00001111-aaaa-2222-bbbb-3333cccc4444",
+        "tenant": "44443333-cccc-bbbb-2222-aaaa11110000"
+      },
+      null
+    ],
+    [{ "clientId": "", "tenant": "example.com" }, "Enter the application ID too."],
+    [
+      { "clientId": "orchevia", "tenant": "" },
+      "The application ID looks like 00001111-aaaa-2222-bbbb-3333cccc4444."
+    ],
+    [
+      { "clientId": "00001111aaaa2222bbbb3333cccc4444", "tenant": "" },
+      "The application ID looks like 00001111-aaaa-2222-bbbb-3333cccc4444."
+    ],
+    [
+      { "clientId": "00001111-aaaa-2222-bbbb-3333cccc4444", "tenant": "example" },
+      "The directory ID looks like 00001111-aaaa-2222-bbbb-3333cccc4444, or like example.com."
+    ],
+    [
+      {
+        "clientId": "00001111-aaaa-2222-bbbb-3333cccc4444",
+        "tenant": "example.com/../x"
+      },
+      "The directory ID looks like 00001111-aaaa-2222-bbbb-3333cccc4444, or like example.com."
+    ],
+    [
+      { "clientId": "00001111-aaaa-2222-bbbb-3333cccc4444", "tenant": "*.example.com" },
+      "The directory ID looks like 00001111-aaaa-2222-bbbb-3333cccc4444, or like example.com."
+    ]
+  ],
+  "ids": [
+    "AAMkAGI2THVSAAA=",
+    "AAkALgAAAAAAHYQDEapmEc2byACqAC/EWg0A+x/_-.",
+    "outlook-0123456789abcdef"
+  ],
+  "badIds": ["", "-x", ".", "..", "a b", "a'b", "a?b", "{{x}}", "a%2F", "é", "a\nb"],
+  "drafts": [
+    [{ "draft": { "account": "outlook-1", "replyTo": "AAMk" } }, []],
+    [
+      { "draft": { "account": " ", "replyTo": "" } },
+      ["Choose the mailbox for the draft.", "Choose the mail that the draft answers."]
+    ],
+    [
+      { "subject": "Re", "draft": { "account": "outlook-1", "replyTo": "AAMk" } },
+      [
+        "A reply draft has the title and the people of the mail that it answers. Remove the title and the service."
+      ]
+    ],
+    [
+      { "sendTo": "inbox", "draft": { "account": "", "replyTo": "AAMk" } },
+      [
+        "Choose the mailbox for the draft.",
+        "A reply draft has the title and the people of the mail that it answers. Remove the title and the service."
+      ]
+    ]
+  ]
+}

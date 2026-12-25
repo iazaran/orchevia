@@ -4,6 +4,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Notice } from './Notice';
 import { Modal } from './Modal';
+import { useAppStore } from '../store';
 import { ConfirmHost, confirmDialog } from './ConfirmDialog';
 
 describe('notice banner', () => {
@@ -95,8 +96,12 @@ describe('modal shell', () => {
     await user.tab();
     expect(save).toHaveFocus();
     await user.click(save);
+    // Only the question on top takes the key.
     await user.keyboard('{Escape}');
     expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(save).toHaveFocus();
+    await user.click(save);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(save).toHaveFocus();
   });
@@ -142,16 +147,18 @@ describe('modal shell', () => {
   });
 });
 
-it('allows keyboard access to message dismiss buttons above a modal', async () => {
+it('allows keyboard access to message dismiss buttons in a modal', async () => {
   const user = userEvent.setup();
   render(
     <>
       <Modal label="Notification access">
         <input aria-label="Name" />
-        <Notice variant="warn">Needs setup</Notice>
       </Modal>
       <button>Background action</button>
     </>,
+  );
+  act(() =>
+    useAppStore.getState().pushUiNotice({ content: 'Needs setup', variant: 'warn' }),
   );
   expect(screen.getByLabelText('Name')).toHaveFocus();
   await user.tab();
@@ -256,4 +263,30 @@ it('tabs to a closed section’s summary and skips the fields hidden inside it',
   (screen.getByText('Limits').parentElement as HTMLDetailsElement).open = true;
   await user.tab({ shift: true });
   expect(screen.getByLabelText('Hidden')).toHaveFocus();
+});
+
+it('begins at the top when its first field is further down', async () => {
+  const box = (top: number, bottom: number): (() => DOMRect) => {
+    return () => ({ top, bottom }) as DOMRect;
+  };
+  const where = vi
+    .spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: Element) {
+      return this.tagName === 'INPUT' ? box(600, 640)() : box(0, 400)();
+    });
+  render(
+    <Modal label="Use it" onClose={() => {}}>
+      <div style={{ overflowY: 'auto' }}>
+        <p>What it does</p>
+        <input aria-label="Name" />
+      </div>
+    </Modal>,
+  );
+  expect(screen.getByLabelText('Name')).not.toHaveFocus();
+  expect(screen.getByRole('dialog', { name: 'Use it' })).toContainElement(
+    document.activeElement as HTMLElement,
+  );
+  await userEvent.setup().tab();
+  expect(screen.getByRole('button', { name: /Close/ })).toHaveFocus();
+  where.mockRestore();
 });

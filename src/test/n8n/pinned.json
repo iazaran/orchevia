@@ -1,0 +1,163 @@
+{
+  "name": "News for the team",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "00001eef-0000-4000-8000-000000000001",
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://news.example/feed",
+        "options": {}
+      },
+      "id": "00003dde-0000-4000-8000-000000000002",
+      "name": "Read the news",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "maxItems": 2
+      },
+      "id": "00005ccd-0000-4000-8000-000000000003",
+      "name": "Newest two",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0000000009",
+          "mode": "list",
+          "cachedResultName": "news"
+        },
+        "text": "={{ $json.title }}: {{ $json.link }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "00007bbc-0000-4000-8000-000000000004",
+      "name": "Tell the team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [880, 300]
+    }
+  ],
+  "pinData": {
+    "Read the news": [
+      {
+        "json": {
+          "title": "New oven",
+          "link": "https://news.example/1",
+          "isoDate": "2026-12-20T08:00:00.000Z",
+          "creator": "Ada",
+          "contentSnippet": "It is hot.",
+          "guid": "n-1"
+        }
+      },
+      {
+        "json": {
+          "title": "Rye bread",
+          "link": "https://news.example/2",
+          "isoDate": "2026-12-19T08:00:00.000Z",
+          "creator": "Ben",
+          "contentSnippet": "It is dark.",
+          "guid": "n-2"
+        }
+      },
+      {
+        "json": {
+          "title": "Closed",
+          "link": "https://news.example/3",
+          "isoDate": "2026-12-18T08:00:00.000Z",
+          "creator": "Ada",
+          "contentSnippet": "On Monday.",
+          "guid": "n-3"
+        }
+      }
+    ],
+    "Newest two": [
+      {
+        "json": {
+          "title": "New oven",
+          "link": "https://news.example/1",
+          "isoDate": "2026-12-20T08:00:00.000Z",
+          "creator": "Ada",
+          "contentSnippet": "It is hot.",
+          "guid": "n-1"
+        }
+      },
+      {
+        "json": {
+          "title": "Rye bread",
+          "link": "https://news.example/2",
+          "isoDate": "2026-12-19T08:00:00.000Z",
+          "creator": "Ben",
+          "contentSnippet": "It is dark.",
+          "guid": "n-2"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Read the news",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the news": {
+      "main": [
+        [
+          {
+            "node": "Newest two",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newest two": {
+      "main": [
+        [
+          {
+            "node": "Tell the team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "00000000-0000-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "tags": []
+}

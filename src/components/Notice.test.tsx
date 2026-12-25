@@ -10,15 +10,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it('floats messages above dialogs without reserving space and expires information after five seconds', async () => {
-  const source = render(
-    <Modal label="Setup">
-      <Notice>Saved</Notice>
-    </Modal>,
-  );
+it('floats messages in the corner without reserving space and expires information after five seconds', async () => {
+  const source = render(<Notice>Saved</Notice>);
   const stack = screen.getByRole('region', { name: 'Messages' });
   expect(stack.parentElement).toBe(document.body);
-  expect(within(screen.getByRole('dialog')).queryByText('Saved')).toBeNull();
   expect(within(stack).getByText('Saved')).toBeInTheDocument();
   source.unmount();
   await act(() => vi.advanceTimersByTime(4999));
@@ -29,7 +24,141 @@ it('floats messages above dialogs without reserving space and expires informatio
   expect(screen.queryByText('Saved')).toBeNull();
 });
 
-it('stacks persistent warnings and errors with independent user dismissal', async () => {
+const push = (
+  notice: Parameters<ReturnType<typeof useAppStore.getState>['pushUiNotice']>[0],
+): void => act(() => useAppStore.getState().pushUiNotice(notice));
+
+/** Time goes on, and a message that ends then has slid out. */
+const pass = async (ms: number): Promise<void> => {
+  await act(() => vi.advanceTimersByTime(ms - 200));
+  await act(() => vi.advanceTimersByTime(200));
+};
+
+it('lets every message go by itself, a problem later than news and a long one last', async () => {
+  render(<Notice>Saved</Notice>);
+  push({ content: 'The folder is not there', variant: 'warn' });
+  push({ content: 'The mail could not be sent', variant: 'error' });
+  push({ content: 'x'.repeat(300), variant: 'error' });
+  await pass(9_800);
+  expect(screen.queryByText('Saved')).toBeNull();
+  expect(screen.getByText('The folder is not there')).toBeInTheDocument();
+  await pass(500);
+  expect(screen.queryByText('The folder is not there')).toBeNull();
+  expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
+  await pass(5_000);
+  expect(screen.queryByText('The mail could not be sent')).toBeNull();
+  await pass(3_000);
+  expect(screen.queryByText('x'.repeat(300))).toBeNull();
+});
+
+it('keeps a message while the pointer or the keyboard is on it', async () => {
+  render(<Notice variant="error">No answer</Notice>);
+  const message = screen.getByText('No answer').closest('.notice')!;
+  fireEvent.pointerEnter(message);
+  await act(() => vi.advanceTimersByTime(60_000));
+  expect(message).not.toHaveClass('notice-exiting');
+  act(() =>
+    within(message as HTMLElement)
+      .getByRole('button')
+      .focus(),
+  );
+  fireEvent.pointerLeave(message);
+  await act(() => vi.advanceTimersByTime(60_000));
+  expect(message).not.toHaveClass('notice-exiting');
+  act(() =>
+    within(message as HTMLElement)
+      .getByRole('button')
+      .blur(),
+  );
+  await act(() => vi.advanceTimersByTime(15_000));
+  expect(message).toHaveClass('notice-exiting');
+});
+
+it('never covers a window: what it says stays in it, and news wait behind it', async () => {
+  const view = render(
+    <Modal label="Setup">
+      <Notice variant="error">Choose a folder first</Notice>
+      <button>Go on</button>
+    </Modal>,
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Setup' });
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('Choose a folder first');
+  expect(screen.queryByRole('region', { name: 'Messages' })).toBeNull();
+  push({ content: 'The invoice is done', waits: true });
+  expect(screen.queryByText('The invoice is done')).toBeNull();
+  push({ content: 'It could not be saved', variant: 'error' });
+  const stack = within(dialog).getByRole('region', { name: 'Messages' });
+  expect(stack).toHaveClass('in-window');
+  expect(stack).toHaveTextContent('It could not be saved');
+  // It is about this window, so it stays there as long as it is true.
+  await act(() => vi.advanceTimersByTime(60_000));
+  expect(within(dialog).getByText('Choose a folder first')).toBeInTheDocument();
+  view.unmount();
+  expect(screen.getByText('The invoice is done')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Messages' }).parentElement).toBe(
+    document.body,
+  );
+});
+
+it('gives time to press the button of an offer, and lets it be closed', async () => {
+  render(<Notice>Saved</Notice>);
+  act(() =>
+    useAppStore
+      .getState()
+      .pushUiNotice({ content: <button>Test it</button>, offers: true }),
+  );
+  await act(() => vi.advanceTimersByTime(20_000));
+  const offer = screen.getByRole('button', { name: 'Test it' }).closest('.notice');
+  fireEvent.click(
+    within(offer as HTMLElement).getByRole('button', { name: 'Dismiss message' }),
+  );
+  await act(() => vi.advanceTimersByTime(200));
+  expect(screen.queryByRole('button', { name: 'Test it' })).toBeNull();
+});
+
+it('begins to count when a message below the others comes into sight', async () => {
+  const watched = new Map<Element, (ratio: number, height: number) => void>();
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(
+        private readonly tell: (
+          entries: { intersectionRatio: number; intersectionRect: { height: number } }[],
+        ) => void,
+      ) {}
+      observe(element: Element): void {
+        watched.set(element, (intersectionRatio, height) =>
+          act(() => this.tell([{ intersectionRatio, intersectionRect: { height } }])),
+        );
+      }
+      disconnect(): void {}
+    },
+  );
+  render(<Notice variant="warn">The folder is not there</Notice>);
+  push({ content: 'The mail could not be sent', variant: 'error' });
+  const see = (text: string, ratio: number, height = 40): void =>
+    watched.get(screen.getByText(text).closest('.notice')!)?.(ratio, height);
+  see('The folder is not there', 1);
+  see('The mail could not be sent', 0.1, 4);
+  await pass(10_200);
+  expect(screen.queryByText('The folder is not there')).toBeNull();
+  // Nobody could read the other one yet.
+  await pass(60_000);
+  expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
+  see('The mail could not be sent', 1);
+  await pass(14_800);
+  expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
+  await pass(400);
+  expect(screen.queryByText('The mail could not be sent')).toBeNull();
+  // A long one in a small window counts when a good part of it is there.
+  push({ content: 'It is done' });
+  see('It is done', 0.3, 90);
+  await pass(5_200);
+  expect(screen.queryByText('It is done')).toBeNull();
+  vi.unstubAllGlobals();
+});
+
+it('stacks warnings and errors, each with its own time and its own button', async () => {
   const source = render(
     <>
       <Notice variant="warn">Needs setup</Notice>
@@ -37,10 +166,12 @@ it('stacks persistent warnings and errors with independent user dismissal', asyn
     </>,
   );
   source.unmount();
-  await act(() => vi.advanceTimersByTime(10000));
+  await pass(9_500);
   const stack = screen.getByRole('region', { name: 'Messages' });
-  expect(within(stack).getByText('Needs setup')).toBeInTheDocument();
-  expect(within(stack).getByText('Failed to save')).toBeInTheDocument();
+  for (const text of ['Needs setup', 'Failed to save'])
+    expect(within(stack).getByText(text).closest('.notice')).not.toHaveClass(
+      'notice-exiting',
+    );
   fireEvent.click(
     within(screen.getByText('Needs setup').closest('.notice') as HTMLElement).getByRole(
       'button',
@@ -49,7 +180,13 @@ it('stacks persistent warnings and errors with independent user dismissal', asyn
   );
   await act(() => vi.advanceTimersByTime(200));
   expect(screen.queryByText('Needs setup')).toBeNull();
-  expect(screen.getByText('Failed to save')).toBeInTheDocument();
+  // Closing one neither takes the other nor gives it more time.
+  await pass(5_100);
+  expect(screen.getByText('Failed to save').closest('.notice')).not.toHaveClass(
+    'notice-exiting',
+  );
+  await pass(500);
+  expect(screen.queryByText('Failed to save')).toBeNull();
 });
 
 it('does not replay or restart a notification on unrelated rerenders', async () => {
@@ -87,7 +224,7 @@ it('publishes repeated action errors after dismissal and while a prior one is vi
     const [message, setMessage, variant, eventId] = useNoticeMessage('error');
     return (
       <>
-        <button onClick={() => setMessage('Pick a repository')}>Create</button>
+        <button onClick={() => setMessage('Choose a project')}>Create</button>
         {message !== null && (
           <Notice variant={variant} eventId={eventId}>
             {message}
@@ -100,18 +237,18 @@ it('publishes repeated action errors after dismissal and while a prior one is vi
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
   await act(() => vi.advanceTimersByTime(200));
-  expect(screen.queryByText('Pick a repository')).toBeNull();
+  expect(screen.queryByText('Choose a project')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   const dismiss = screen.getByRole('button', { name: 'Dismiss message' });
-  const text = screen.getByText('Pick a repository');
+  const text = screen.getByText('Choose a project');
   dismiss.focus();
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   // Only the text is replaced, so the live region announces it again.
-  expect(screen.getByText('Pick a repository')).not.toBe(text);
-  expect(screen.getByText('Pick a repository')).toHaveClass('notice-repeated');
+  expect(screen.getByText('Choose a project')).not.toBe(text);
+  expect(screen.getByText('Choose a project')).toHaveClass('notice-repeated');
   // The repeat updates the visible message in place (v0.3.2): one copy, and a
   // focused Dismiss button keeps its focus while a failing action repeats.
-  expect(screen.getAllByText('Pick a repository')).toHaveLength(1);
+  expect(screen.getAllByText('Choose a project')).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Dismiss message' })).toBe(dismiss);
   expect(dismiss).toHaveFocus();
 });

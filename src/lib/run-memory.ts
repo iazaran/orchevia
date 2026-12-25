@@ -6,6 +6,7 @@
 import type { NodeKind, StoredNodeResult, StoredRun, Workflow } from './workflow';
 import { renderPromptStrict } from './agents';
 import { isQuestionRow } from './questions';
+import { errorToPassOn, isKeptBack } from './run-controls';
 
 export const MEMORY_MAX_NAME_CHARS = 80;
 export const MEMORY_MAX_SUMMARY_CHARS = 16_000;
@@ -291,6 +292,11 @@ const KIND_LABEL: Record<NodeKind, string> = {
   ticket: 'ticket',
   mcp: 'MCP tool',
   workflow: 'workflow',
+  http: 'web page or service',
+  data: 'list',
+  wait: 'wait',
+  message: 'message',
+  file: 'file',
   start: 'start',
   end: 'end',
 };
@@ -352,7 +358,8 @@ export function buildMemoryEntry(
     const exitCode = row.exitCode ?? 0;
     if (exitCode !== 0) status += `, exit ${String(exitCode)}`;
     // Cleaned before excerpting, so a cut never leaves half a token.
-    const stdout = cleanForMemory(row.stdout);
+    // No later run works from an answer that did not count.
+    const stdout = isKeptBack(row) ? '' : cleanForMemory(row.stdout);
     const body = compactLines(stdout);
     const excerpt =
       kind === 'agent'
@@ -362,7 +369,7 @@ export function buildMemoryEntry(
           : kind === 'condition'
             ? ''
             : tail(body, COMMAND_EXCERPT_CHARS);
-    const errorText = row.error ?? '';
+    const errorText = errorToPassOn(row) ?? '';
     const error =
       errorText.trim() !== '' && row.status !== 'succeeded'
         ? ` Error: ${head(oneLine(cleanForMemory(errorText)), 200)}`

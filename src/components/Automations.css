@@ -4,7 +4,8 @@
   margin-bottom: 14px;
 }
 
-.automation-inputs h4 {
+.automation-inputs h4,
+.automation-inputs > .section-title {
   margin: 12px 0 6px;
 }
 
@@ -20,33 +21,85 @@
   gap: 12px;
 }
 
-.automation-pair {
-  min-width: 0;
-}
-
-.automation-risks {
-  padding-top: 8px;
-  position: relative;
-  overflow-wrap: anywhere;
-}
-
-.automation-risks::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 18px;
-  height: 8px;
-  border-left: 2px solid var(--accent);
-}
-
-.automation-risks .notice {
-  margin: 0;
-}
-
 .weekday-picker {
   margin-bottom: 8px;
 }
 
 .weekday-picker .chip-toggle[aria-disabled='true'] {
   cursor: default;
+}
+
+.watch-group h4 {
+  margin: 14px 0 8px;
+}
+
+.watch-group:first-child h4 {
+  margin-top: 0;
+}
+
+.watch-when {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.watch-when > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.watch-when .field-label {
+  display: block;
+  margin: 0;
+}
+
+.watch-try {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.watch-try .notice {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+.watch-try ul {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+  overflow-wrap: anywhere;
+}
+
+.watch-checks {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 14px 0 12px;
+}
+
+.time-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.time-fields .input {
+  width: auto;
+  min-width: 92px;
+}
+
+.time-fields input.input {
+  width: 92px;
+}
+
+.next-starts {
+  margin: -4px 0 14px;
+}
+
+.background-card {
+  margin-top: 28px;
 }

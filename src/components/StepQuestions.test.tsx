@@ -9,6 +9,7 @@ const pending: PendingQuestions = {
   nodeId: 'write',
   resultId: 7,
   earlier: [],
+  mayHaveActed: false,
   round: {
     round: 1,
     intro: 'I read the brief.',
@@ -39,6 +40,23 @@ afterEach(() => {
 });
 
 describe('QuestionsPanel', () => {
+  it('says when the step may have done something before it asked', () => {
+    const panel = (mayHaveActed: boolean): React.JSX.Element => (
+      <QuestionsPanel
+        runId="run-1"
+        pending={{ ...pending, mayHaveActed }}
+        stepName="Book the room"
+        allowed={null}
+        onAnswered={vi.fn()}
+      />
+    );
+    const says = /may have sent or changed something already, and your answer starts it/;
+    const { rerender } = render(panel(true));
+    expect(screen.getByText(says)).toBeInTheDocument();
+    rerender(panel(false));
+    expect(screen.queryByText(says)).not.toBeInTheDocument();
+  });
+
   it('answers one question at a time, reviews, then sends', async () => {
     const backend = __setMockBackendForTests();
     const answer = vi.spyOn(backend, 'answerQuestions').mockResolvedValue(undefined);

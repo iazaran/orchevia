@@ -12,7 +12,7 @@ import {
   type ProjectLink,
   type ProjectSave,
 } from '../lib/project-files';
-import type { StoredWorkflow } from '../lib/workflow';
+import { stepCount, type StoredWorkflow } from '../lib/workflow';
 import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
 import { JsonView } from './JsonEditor';
@@ -27,8 +27,6 @@ const STATES: Record<ProjectFileState, { label: string; tag: string }> = {
   hereChanged: { label: 'Changed here', tag: 'tag-violet' },
   bothChanged: { label: 'Changed in both', tag: 'tag-red' },
 };
-
-const steps = (count: number): string => `${String(count)} step${count === 1 ? '' : 's'}`;
 
 function confirmNewer(name: string): Promise<boolean> {
   return confirmDialog({
@@ -47,6 +45,9 @@ interface DialogProps {
 }
 
 /** The workflow files of a project folder: review one, then import it. */
+const stepsIn = ({ steps }: ProjectFile): string =>
+  steps === 1 ? '1 step' : `${String(steps)} steps`;
+
 export function OpenFromProject({
   initialFolder,
   onClose,
@@ -114,8 +115,12 @@ export function OpenFromProject({
         .catch((err: unknown) => {
           notes.push(errorMessage(err));
         });
-      const count = steps(workflow.nodes.length);
-      await onOpen({ stored, intro: `Imported '${stored.name}' with ${count}.`, notes });
+      const count = stepCount(workflow);
+      const intro =
+        count === 1
+          ? `Imported '${stored.name}' with 1 step.`
+          : `Imported '${stored.name}' with ${String(count)} steps.`;
+      await onOpen({ stored, intro, notes });
     });
   };
 
@@ -164,6 +169,17 @@ export function OpenFromProject({
               {error}
             </Notice>
           )}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setReview(null);
+            }}
+          >
+            Back
+          </button>
           {file.state === 'new' ? (
             <button
               type="button"
@@ -201,17 +217,6 @@ export function OpenFromProject({
               )}
             </>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={busy}
-            onClick={() => {
-              setError(null);
-              setReview(null);
-            }}
-          >
-            Back
-          </button>
         </div>
       </Modal>
     );
@@ -261,9 +266,7 @@ export function OpenFromProject({
                   <strong>{file.name}</strong>
                   <span className="field-hint">
                     {file.problem ??
-                      [file.file, steps(file.steps), ...projectFileRisks(file)].join(
-                        ' · ',
-                      )}
+                      [file.file, stepsIn(file), ...projectFileRisks(file)].join(' · ')}
                   </span>
                 </div>
                 {file.problem === undefined ? (
@@ -317,6 +320,9 @@ export function OpenFromProject({
         )}
       </div>
       <div className="modal-footer">
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
         <button
           type="button"
           className="btn btn-primary"
@@ -326,9 +332,6 @@ export function OpenFromProject({
           }}
         >
           Show workflows
-        </button>
-        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
-          Cancel
         </button>
       </div>
     </Modal>
@@ -503,6 +506,9 @@ export function SaveToProject({
         )}
       </div>
       <div className="modal-footer">
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
         {error === CHANGED_IN_FOLDER ? (
           <>
             <button
@@ -547,9 +553,6 @@ export function SaveToProject({
             {busy ? 'Saving…' : 'Save file'}
           </button>
         )}
-        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
-          Cancel
-        </button>
       </div>
     </Modal>
   );

@@ -45,6 +45,148 @@ pub(crate) fn open_itself(options: &mut OpenOptions, path: &Path) -> io::Result<
     }
 }
 
+/// Write a file that may exist already. The new one is written beside it first,
+/// so a full disk or a crash never leaves the old one half overwritten.
+pub fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    // The file that a link leads to, not the link.
+    let path = if path.is_symlink() {
+        real(path)?
+    } else {
+        path.to_path_buf()
+    };
+    let name = uuid::Uuid::new_v4().simple().to_string();
+    let new = path.with_file_name(format!(".orchevia-{}.tmp", &name[..12]));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&new)?;
+    let written = write(&mut file)
+        .and_then(|()| {
+            // Who may read it stays as it was.
+            #[cfg(unix)]
+            if let Ok(before) = std::fs::metadata(&path) {
+                file.set_permissions(before.permissions())?;
+            }
+            file.sync_all()
+        })
+        .and_then(|()| {
+            drop(file);
+            std::fs::rename(&new, &path)
+        });
+    written.inspect_err(|_| {
+        let _ = std::fs::remove_file(&new);
+    })
+}
+
+/// Give a file another name in one step, and never over something that has
+/// this name already.
+pub(crate) fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
+    match move_exclusively(from, to) {
+        // This disk or system cannot do it.
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
+        done => return done,
+    }
+    // A second name for the same file is refused when the name is taken.
+    match std::fs::hard_link(from, to) {
+        Ok(()) => return std::fs::remove_file(from),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
+        Err(_) => {}
+    }
+    // Neither can this disk, such as some USB sticks. An empty file takes the
+    // name first, which fails when anything has it, and only that one is
+    // replaced.
+    let taken = OpenOptions::new().write(true).create_new(true).open(to)?;
+    drop(taken);
+    if std::fs::symlink_metadata(to).is_ok_and(|ours| ours.is_file() && ours.len() == 0) {
+        return std::fs::rename(from, to).inspect_err(|_| {
+            let _ = std::fs::remove_file(to);
+        });
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// Whether the file at `to` has this very name, when `here` is the same name
+/// in other letters.
+pub(crate) fn is_spelled(here: &Path, to: &Path) -> bool {
+    let low = |path: &Path| path.to_string_lossy().to_lowercase();
+    if here == to || low(here) != low(to) {
+        return true;
+    }
+    let names = to.parent().map(std::fs::read_dir);
+    names.is_some_and(|names| {
+        names.is_ok_and(|names| {
+            let mut names = names.flatten();
+            names.any(|name| Some(name.file_name().as_os_str()) == to.file_name())
+        })
+    })
+}
+
+/// Give folders on the way to a file the letters they have in `to`, where the
+/// disk takes `Docs` and `docs` for one folder. Both files are in `folder`.
+pub(crate) fn spell_folders(folder: &Path, here: &Path, to: &Path) -> io::Result<()> {
+    let inside = |path: &Path| path.parent()?.strip_prefix(folder).ok().map(PathBuf::from);
+    let (Some(here), Some(to)) = (inside(here), inside(to)) else {
+        return Ok(());
+    };
+    let mut at = folder.to_path_buf();
+    for (now, then) in here.components().zip(to.components()) {
+        let (now, then) = (now.as_os_str(), then.as_os_str());
+        let new = at.join(then);
+        if now != then {
+            let old = at.join(now);
+            let one = now.to_string_lossy().to_lowercase() == then.to_string_lossy().to_lowercase()
+                && matches!((real(&old), real(&new)), (Ok(a), Ok(b)) if a == b);
+            if !one {
+                return Ok(());
+            }
+            std::fs::rename(&old, &new)?;
+        }
+        at = new;
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn move_exclusively(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let name = |path: &Path| {
+        std::ffi::CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
+    };
+    let (from, to) = (name(from)?, name(to)?);
+    // SAFETY: both names end with a zero and live longer than the call, which
+    // keeps neither of them.
+    #[cfg(target_os = "linux")]
+    let done = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    // SAFETY: as above.
+    #[cfg(target_vendor = "apple")]
+    let done = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    if done == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP) => Err(io::ErrorKind::Unsupported.into()),
+        _ => Err(error),
+    }
+}
+
+#[cfg(windows)]
+fn move_exclusively(from: &Path, to: &Path) -> io::Result<()> {
+    windows::move_exclusively(from, to)
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+fn move_exclusively(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Where an open file really is, as the system reports it.
 #[cfg(target_os = "linux")]
 pub(crate) fn of_open_file(file: &File) -> Option<PathBuf> {
@@ -156,6 +298,16 @@ pub(crate) fn same_file(a: &File, b: &File) -> io::Result<bool> {
 #[cfg(windows)]
 pub(crate) use windows::same_file;
 
+/// How many names an open file has. A second one can be anywhere else.
+#[cfg(unix)]
+pub(crate) fn names_of(file: &File) -> io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(file.metadata()?.nlink())
+}
+
+#[cfg(windows)]
+pub(crate) use windows::names_of;
+
 /// A name that Windows keeps for a device (`CON`, `nul.txt`) or changes when
 /// it stores it (`report.`). A file with such a name cannot be made there, or
 /// ends up somewhere else.
@@ -197,14 +349,14 @@ mod windows {
     use std::ffi::OsString;
     use std::fs::{File, OpenOptions};
     use std::io;
-    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     use std::os::windows::io::AsRawHandle;
     use std::path::{Component, Path, PathBuf, Prefix};
     use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
-        VOLUME_NAME_DOS,
+        GetFileInformationByHandle, GetFinalPathNameByHandleW, MoveFileExW,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_NAME_NORMALIZED, VOLUME_NAME_DOS,
     };
 
     /// `\\?\C:\a` as `C:\a`, and `\\?\UNC\server\share` as `\\server\share`.
@@ -262,15 +414,36 @@ mod windows {
         }
     }
 
+    pub(super) fn move_exclusively(from: &Path, to: &Path) -> io::Result<()> {
+        let name =
+            |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+        let (from, to) = (name(from), name(to));
+        // SAFETY: both names end with a zero and live longer than the call.
+        // Without the flag to replace, a name that is taken is refused.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn about(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: `file` keeps the handle open, and `info` is a valid place
+        // for the structure that this call writes.
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info)
+    }
+
+    pub(crate) fn names_of(file: &File) -> io::Result<u64> {
+        Ok(u64::from(about(file)?.nNumberOfLinks))
+    }
+
     pub(crate) fn same_file(a: &File, b: &File) -> io::Result<bool> {
         let id = |file: &File| {
-            let mut info = BY_HANDLE_FILE_INFORMATION::default();
-            // SAFETY: `file` keeps the handle open, and `info` is a valid place
-            // for the structure that this call writes.
-            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok((
+            let info = about(file)?;
+            Ok::<_, io::Error>((
                 info.dwVolumeSerialNumber,
                 info.nFileIndexHigh,
                 info.nFileIndexLow,
@@ -302,6 +475,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_is_replaced_whole_or_not_at_all() {
+        use std::io::Write;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("orders.csv");
+        replace(&path, |file| file.write_all(b"first")).unwrap();
+        // The disk is full in the middle.
+        let failed = replace(&path, |file| {
+            file.write_all(b"sec")?;
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let own = std::fs::Permissions::from_mode(0o600);
+            std::fs::set_permissions(&path, own).unwrap();
+            let link = folder.path().join("link.csv");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            replace(&link, |file| file.write_all(b"second")).unwrap();
+            assert!(link.is_symlink());
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        #[cfg(not(unix))]
+        replace(&path, |file| file.write_all(b"second")).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+    }
+
+    #[test]
     fn names_that_windows_cannot_keep_are_known_everywhere() {
         for name in [
             "CON",
@@ -323,6 +527,19 @@ mod tests {
         for name in ["console", "com0", "com10", "nulls.txt", ".env", "a.b", "é"] {
             assert!(!unusable_on_windows(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_file_never_takes_the_name_of_another_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::write(&a, "a").unwrap();
+        move_to_free(&a, &b).unwrap();
+        assert!(!a.exists());
+        std::fs::write(&a, "new").unwrap();
+        assert!(move_to_free(&a, &b).is_err());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "a");
     }
 
     #[test]

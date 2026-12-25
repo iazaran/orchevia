@@ -3,10 +3,11 @@ import { createEmptyWorkflow } from '../lib/workflow';
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setUiMode } from '../lib/ui-mode';
 import { useAppStore } from '../store';
 import { AutomationsView } from './AutomationsView';
 import { ConfirmHost } from './ConfirmDialog';
-import type { RiskCategory, Schedule } from '../lib/scheduler';
+import type { Schedule } from '../lib/scheduler';
 
 describe('watcher status', () => {
   it('shows the next poll and quiet result while reserving the dismiss area', async () => {
@@ -52,6 +53,42 @@ describe('watcher status', () => {
   });
 });
 
+it.each([
+  ['deferred: run limit reached', /As many runs as may work at once are open/],
+  [
+    'deferred: the monthly AI budget is used up',
+    /The AI budget of this month is used up/,
+  ],
+  ['deferred: an update is installing', /An update was being installed/],
+  ['deferred: something new', /It waits for its turn/],
+])('says why a start is held back: %s', async (lastStatus, says) => {
+  __setMockBackendForTests();
+  const at = '2026-10-05T08:00:00Z';
+  useAppStore.setState({
+    workflows: [],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+    schedules: [
+      {
+        id: 'held',
+        name: 'Held',
+        workflowId: 'wf',
+        kind: { kind: 'oneTime', at },
+        missedPolicy: 'skip',
+        timezone: 'UTC',
+        trusted: true,
+        enabled: true,
+        nextRunAt: at,
+        deferredSlot: at,
+        lastStatus,
+      },
+    ],
+  });
+  render(<AutomationsView />);
+  expect(await screen.findByText(says)).toBeInTheDocument();
+});
+
 it('shows repository validation before allowing an enabled watcher save', async () => {
   const backend = __setMockBackendForTests();
   const workflow = createEmptyWorkflow('Review');
@@ -82,16 +119,55 @@ it('shows repository validation before allowing an enabled watcher save', async 
   const user = userEvent.setup();
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: 'Edit' }));
-  await user.click(screen.getByRole('checkbox', { name: /Enabled/ }));
+  await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
   const save = screen.getByRole('button', { name: 'Save watcher' });
   // The scope check finishes before Save is offered; its problem waits for Save.
   await waitFor(() => expect(save).toBeEnabled());
-  expect(screen.queryByText(/Watcher repository does not match/)).toBeNull();
+  expect(screen.queryByText(/works in another folder/)).toBeNull();
   await user.click(save);
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    /Watcher repository does not match workflow node/,
+    /works in another folder than the one that is watched/,
   );
   expect((await backend.listWatchers())[0]?.enabled).toBe(false);
+});
+
+it('goes to the empty address of a new watcher', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  useAppStore.setState({ schedules: [], watchers: [], notifications: [] });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  const [add] = screen.getAllByRole('button', { name: '+ New watcher' });
+  await user.click(add as HTMLElement);
+  await user.click(screen.getByRole('button', { name: /^A page changes/ }));
+  const save = screen.getByRole('button', { name: 'Save watcher' });
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Enter the address');
+  expect(screen.getByLabelText('Address of the page')).toHaveFocus();
+});
+
+it('asks for an answer with the name of something that every object has', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Letters');
+  workflow.id = 'wf';
+  workflow.inputs = [{ name: 'constructor', required: true, label: 'Who builds it' }];
+  useAppStore.setState({
+    workflows: [await backend.saveWorkflow(workflow)],
+    schedules: [],
+    watchers: [],
+    notifications: [],
+  });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  const [add] = screen.getAllByRole('button', { name: '+ New schedule' });
+  await user.click(add as HTMLElement);
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '“Who builds it” needs an answer.',
+  );
 });
 
 it('waits for Save before naming a missing schedule field', async () => {
@@ -109,12 +185,11 @@ it('waits for Save before naming a missing schedule field', async () => {
   const [newSchedule] = screen.getAllByRole('button', { name: '+ New schedule' });
   await user.click(newSchedule as HTMLElement);
   const name = screen.getByLabelText('Name');
+  expect(name).toHaveValue('Review');
   await user.clear(name);
   expect(screen.queryByRole('alert')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Schedule name must not be empty.',
-  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Give the schedule a name.');
   expect(await backend.listSchedules()).toEqual([]);
   // Once shown, the message follows the form and clears when it is fixed.
   await user.type(name, 'Nightly');
@@ -133,7 +208,9 @@ it('keeps automation reference guidance in the view rather than expiring it', as
   });
   const rendered = render(<AutomationsView />);
   await screen.findByRole('switch', { name: 'Keep running when the window closes' });
-  expect(rendered.container).toHaveTextContent('Orchevia must be running');
+  expect(rendered.container).toHaveTextContent(
+    'while Orchevia is running on this computer',
+  );
   expect(localStorage.getItem('orchevia.automationsHint.v1')).toBeNull();
 });
 
@@ -215,7 +292,9 @@ it('explains a refused resume instead of flipping the switch', async () => {
   const user = userEvent.setup();
   render(<AutomationsView />);
   await user.click(screen.getByRole('switch', { name: "Run schedule 'Review PRs'" }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(/trust/i);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'needs your permission first',
+  );
   expect((await backend.listSchedules())[0]?.enabled).toBe(false);
   expect(
     screen.getByRole('switch', { name: "Run schedule 'Review PRs'" }),
@@ -319,19 +398,24 @@ it('shows and edits a one-time schedule in local time', async () => {
   const user = userEvent.setup();
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: 'Edit' }));
-  expect(screen.getByLabelText('Run once at (local time)')).toHaveValue(
-    '2030-01-02T09:30',
-  );
+  expect(screen.getByLabelText('Start once at')).toHaveValue('2030-01-02T09:30');
   // The date is typed in the time of this device, whatever zone is chosen.
   expect(screen.queryByLabelText('Time zone')).toBeNull();
-  await user.click(screen.getByRole('radio', { name: 'Daily' }));
+  await user.click(screen.getByRole('radio', { name: 'Every day' }));
   const zone = screen.getByLabelText('Time zone');
   // Half a city name must not block a schedule that does not show the field.
   await user.clear(zone);
   await user.type(zone, 'Bru');
   await user.click(screen.getByRole('radio', { name: 'Once' }));
+  await user.click(screen.getByRole('radio', { name: 'Every day' }));
+  // Nor does another zone stay behind a date.
+  await user.clear(screen.getByLabelText('Time zone'));
+  await user.type(screen.getByLabelText('Time zone'), 'Tokyo');
+  await user.click(screen.getByRole('radio', { name: 'Once' }));
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(useAppStore.getState().schedules[0]?.timezone).toBe('local');
+  expect(screen.queryByText(/Tokyo/)).toBeNull();
 });
 
 it('shows only the preview of the settings on the screen', async () => {
@@ -346,15 +430,14 @@ it('shows only the preview of the settings on the screen', async () => {
   const user = userEvent.setup();
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: 'Edit' }));
-  const preview = screen.getByRole('button', { name: 'Preview next runs' });
-  await user.click(preview);
-  await user.click(screen.getByRole('radio', { name: 'Daily' }));
-  await user.click(preview);
+  await waitFor(() => expect(answers).toHaveLength(1));
+  await user.click(screen.getByRole('radio', { name: 'Every day' }));
   await waitFor(() => expect(answers).toHaveLength(2));
   act(() => answers[1]?.([]));
-  expect(await screen.findByText('No upcoming slots.')).toBeInTheDocument();
+  const never = 'It would never start with this setting.';
+  expect(await screen.findByText(never)).toBeInTheDocument();
   act(() => answers[0]?.(['2030-01-02T09:30:00Z']));
-  await waitFor(() => expect(screen.getByText('No upcoming slots.')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(never)).toBeInTheDocument());
 });
 
 it('shows a finished one-time schedule as done instead of a dead switch', async () => {
@@ -381,32 +464,119 @@ it('shows a finished one-time schedule as done instead of a dead switch', async 
   );
 });
 
-it('refuses a fractional interval and drops a preview when the timezone changes', async () => {
+it('asks how often in minutes, hours or days', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
   await storedReadOnlyWorkflow();
+  const schedule = await backend.saveSchedule(readOnlySchedule(false));
   useAppStore.setState({
-    schedules: [readOnlySchedule(false)],
+    schedules: [schedule],
     watchers: [],
     notifications: [],
     notificationPrefs: null,
   });
-  const save = vi.spyOn(backend, 'saveSchedule');
   const user = userEvent.setup();
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: 'Edit' }));
-  await user.click(screen.getByRole('button', { name: 'Preview next runs' }));
-  await waitFor(() => expect(document.querySelector('.log-block')).toBeInTheDocument());
-  const zone = screen.getByLabelText('Time zone');
-  await user.clear(zone);
-  await user.type(zone, 'UTC');
-  expect(document.querySelector('.log-block')).toBeNull();
-  const every = screen.getByLabelText(/^Every \(seconds/);
+  const every = screen.getByLabelText('How many');
+  const unit = screen.getByLabelText('Minutes, hours or days');
+  expect(every).toHaveValue(5);
+  expect(unit).toHaveDisplayValue('minutes');
+  // Nobody starts a workflow every few seconds.
+  expect(within(unit).queryByRole('option', { name: 'seconds' })).toBeNull();
   await user.clear(every);
-  await user.type(every, '90.5');
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('whole number of seconds');
-  expect(save).not.toHaveBeenCalled();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Type how often it starts');
+  await user.type(every, '1.5');
+  await user.selectOptions(unit, 'hours');
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect((await backend.listSchedules())[0]?.kind).toEqual({
+    kind: 'interval',
+    everySecs: 5400,
+  });
+});
+
+it('takes the time along, and asks once for what is more than reading', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const sends = createEmptyWorkflow('Sends');
+  sends.nodes.push({
+    id: 'tell',
+    type: 'message',
+    position: { x: 0, y: 0 },
+    config: { message: 'Hello' },
+  });
+  const [reads] = useAppStore.getState().workflows;
+  const stored = await backend.saveWorkflow(sends);
+  useAppStore.setState({
+    workflows: [reads!, stored],
+    schedules: [],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+  });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  await user.click(screen.getByRole('button', { name: 'At a time' }));
+  await user.selectOptions(screen.getByLabelText('Hour'), '21');
+  await user.selectOptions(screen.getByLabelText('Minute'), '05');
+  await user.click(screen.getByRole('radio', { name: 'Some days' }));
+  await user.click(screen.getByRole('button', { name: 'Thursday' }));
+  expect(await screen.findByText(/^Next starts: .*9:05 PM/)).toBeVisible();
+  const asked = { name: 'It may do this without asking me each time' };
+  // Reading asks for nothing.
+  expect(screen.queryByRole('checkbox', asked)).toBeNull();
+  await user.selectOptions(screen.getByLabelText('Workflow to run'), stored.id);
+  expect(screen.getByLabelText('Name')).toHaveValue('Sends');
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Tick “It may do this');
+  // It goes to what is missing.
+  expect(screen.getByRole('checkbox', asked)).toHaveFocus();
+  await user.click(screen.getByRole('checkbox', asked));
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect((await backend.listSchedules())[0]).toMatchObject({
+    name: 'Sends',
+    kind: { kind: 'cron', expr: '5 21 * * 1,4' },
+    enabled: true,
+    trusted: true,
+    missedPolicy: 'runOnce',
+  });
+});
+
+it('says that a workflow from another page stays without its start', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  useAppStore.setState({
+    schedules: [],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+    pendingAutomation: {
+      kind: 'watcher',
+      workflowId: 'wf',
+      preset: { kind: 'pageChanged', words: 'free' },
+    },
+  });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  // What starts it is known, so the form does not ask.
+  expect(await screen.findByText('A page changes')).toBeVisible();
+  expect(screen.getByDisplayValue('free')).toBeVisible();
+  expect(useAppStore.getState().pendingAutomation).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(
+    await screen.findByText(
+      "The workflow 'Review' is saved. It does not start by itself yet.",
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'When something happens' }));
+  expect(
+    screen.getByRole('heading', { name: 'What should start the workflow?' }),
+  ).toBeVisible();
 });
 
 it('starts at the computer time zone and finds others by city, name or offset', async () => {
@@ -445,8 +615,7 @@ it('starts at the computer time zone and finds others by city, name or offset', 
   await user.type(zone, 'new york');
   await user.tab();
   expect(zone).toHaveValue('America/New York');
-  await user.click(screen.getByRole('button', { name: 'Preview next runs' }));
-  expect(await screen.findByText(/Shown in your own time\.$/)).toBeInTheDocument();
+  expect(await screen.findByText(/\(in your own time\)$/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect((await backend.listSchedules())[0]?.timezone).toBe('America/New_York');
@@ -469,7 +638,7 @@ it('runs a weekly schedule on any set of days, one at least', async () => {
   });
   const user = userEvent.setup();
   render(<AutomationsView />);
-  expect(screen.getByText('fri 09:00 (local)')).toBeInTheDocument();
+  expect(screen.getByText('Every Friday at 9:00 AM')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   const friday = screen.getByRole('button', { name: 'Friday' });
   expect(friday).toHaveAttribute('aria-pressed', 'true');
@@ -485,55 +654,21 @@ it('runs a weekly schedule on any set of days, one at least', async () => {
     kind: 'cron',
     expr: '0 9 * * 1,0',
   });
-  expect(await screen.findByText('mon, sun 09:00 (local)')).toBeInTheDocument();
+  expect(
+    await screen.findByText('Every Monday and Sunday at 9:00 AM'),
+  ).toBeInTheDocument();
   // It opens as a weekly schedule again, not as a cron.
   await user.click(screen.getByRole('button', { name: 'Edit' }));
-  expect(screen.getByRole('radio', { name: 'Weekly' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'Some days' })).toBeChecked();
+  // A line for experts is only for the view that shows every setting.
+  expect(screen.getByRole('radio', { name: 'Cron' })).toBeVisible();
+  act(() => setUiMode('simple'));
+  expect(screen.queryByRole('radio', { name: 'Cron' })).toBeNull();
+  act(() => setUiMode('advanced'));
   expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-});
-
-it('keeps the fields of a weekly schedule while a time is typed', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  await storedReadOnlyWorkflow();
-  const schedule = await backend.saveSchedule({
-    ...readOnlySchedule(false),
-    kind: { kind: 'cron', expr: '0 9 * * 1,3' },
-  });
-  useAppStore.setState({
-    schedules: [schedule],
-    watchers: [],
-    notifications: [],
-    notificationPrefs: null,
-  });
-  const user = userEvent.setup();
-  render(<AutomationsView />);
-  await user.click(screen.getByRole('button', { name: 'Edit' }));
-  // 9 to 21: the last digit is taken away only after the new ones are typed.
-  const hour = screen.getByRole('spinbutton', { name: 'Hour' });
-  await user.type(hour, '21', { initialSelectionStart: 0, initialSelectionEnd: 0 });
-  expect(hour).toHaveValue(219);
-  expect(screen.getByRole('button', { name: 'Monday' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  // Not saved: the computer could never start it.
-  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
-  expect(await screen.findByText(/Value out of range 0-23/)).toBeInTheDocument();
-  await user.type(hour, '{Backspace}', {
-    initialSelectionStart: 3,
-    initialSelectionEnd: 3,
-  });
-  expect(hour).toHaveValue(21);
-  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect((await backend.listSchedules())[0]?.kind).toEqual({
-    kind: 'cron',
-    expr: '0 21 * * 1,3',
-  });
 });
 
 it('edits declared inputs, clears them on a workflow change and saves only overrides', async () => {
@@ -564,15 +699,28 @@ it('edits declared inputs, clears them on a workflow change and saves only overr
   expect(screen.queryByRole('textbox', { name: /automationId/ })).toBeNull();
   await user.type(screen.getByLabelText('topic (required)'), 'Private draft');
   await user.selectOptions(screen.getByLabelText('tone'), 'Long');
-  await user.selectOptions(screen.getByLabelText('Workflow'), second.id);
+  await user.selectOptions(screen.getByLabelText('Workflow to run'), second.id);
   expect(screen.getByLabelText('topic')).toHaveValue('Other');
-  await user.selectOptions(screen.getByLabelText('Workflow'), workflow.id);
+  await user.selectOptions(screen.getByLabelText('Workflow to run'), workflow.id);
   expect(screen.getByLabelText('topic (required)')).toHaveValue('');
-  await user.click(screen.getByRole('checkbox', { name: 'Enabled' }));
+  await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(/topic.*required/);
+  expect(await screen.findByRole('alert')).toHaveTextContent('“topic” needs an answer.');
+  // It goes to the empty field.
+  expect(screen.getByLabelText('topic (required)')).toHaveFocus();
   await user.type(screen.getByLabelText('topic (required)'), 'Release');
   await user.selectOptions(screen.getByLabelText('tone'), 'Long');
+  // A name that an older computer would take for another one, switched off or not.
+  const starts = screen.getByRole('checkbox', { name: /starts by itself/ });
+  await user.type(screen.getByLabelText('document'), "'/tmp/one two '");
+  for (const _ of ['on', 'off']) {
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The name “one two ” begins or ends with a space.',
+    );
+    await user.click(starts);
+  }
+  await user.clear(screen.getByLabelText('document'));
   await user.type(screen.getByLabelText('document'), 'file:///tmp/one%20two');
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -583,7 +731,7 @@ it('edits declared inputs, clears them on a workflow change and saves only overr
   });
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   expect(screen.getByLabelText('tone')).toHaveValue('Long');
-  await user.click(screen.getByRole('button', { name: /Reset tone/ }));
+  await user.click(screen.getByRole('button', { name: /usual answer for tone/ }));
   expect(screen.getByLabelText('tone')).toHaveFocus();
   expect(screen.getByLabelText('tone')).toHaveValue('Short');
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
@@ -619,169 +767,14 @@ it('labels watcher-supplied PR fields and leaves only user inputs editable', asy
   const user = userEvent.setup();
   render(<AutomationsView />);
   await user.click(screen.getByRole('button', { name: 'Edit' }));
-  expect(screen.getByText(/prNumber.*supplied by the trigger/i)).toBeInTheDocument();
+  expect(screen.getByText(/prNumber.*comes from what starts it/i)).toBeInTheDocument();
   expect(screen.queryByLabelText('prHeadSha (required)')).toBeNull();
   expect(screen.queryByLabelText('repoDir (required)')).toBeNull();
   await user.type(screen.getByLabelText('reviewer (required)'), 'Alice');
-  await user.click(screen.getByRole('checkbox', { name: /Enabled/ }));
+  await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
   const save = screen.getByRole('button', { name: 'Save watcher' });
   await waitFor(() => expect(save).toBeEnabled());
   await user.click(save);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect((await backend.listWatchers())[0]?.inputs).toEqual({ reviewer: 'Alice' });
-});
-
-it('keeps Risks attached to each schedule through late replies, closing and workflow changes', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  await storedReadOnlyWorkflow();
-  const first = readOnlySchedule(false);
-  const second = { ...first, id: 'another', name: 'Other' };
-  useAppStore.setState({ schedules: [first, second], watchers: [] });
-  const replies: ((value: RiskCategory[]) => void)[] = [];
-  vi.spyOn(backend, 'workflowRisks').mockImplementation(
-    () => new Promise((resolve) => replies.push(resolve)),
-  );
-  const user = userEvent.setup();
-  render(<AutomationsView />);
-  const a = screen.getByRole('button', { name: /Risks.*Review PRs/ });
-  const b = screen.getByRole('button', { name: /Risks.*Other/ });
-  await user.click(a);
-  await user.click(b);
-  const one = a.closest('.tool-card')?.nextElementSibling;
-  const two = b.closest('.tool-card')?.nextElementSibling;
-  expect(one).toHaveTextContent(/Checking/i);
-  expect(a).toHaveAttribute('aria-controls', one?.id);
-  expect(b).toHaveAttribute('aria-controls', two?.id);
-  await act(async () => {
-    replies[1]!(['localWrite']);
-    await Promise.resolve();
-  });
-  await act(async () => {
-    replies[0]!(['readOnly']);
-    await Promise.resolve();
-  });
-  expect(one).toHaveTextContent('Read repository');
-  expect(two).toHaveTextContent('Modify local files');
-  expect(b).toHaveFocus();
-  await user.keyboard('{Enter}');
-  await user.click(b);
-  await user.click(b);
-  await act(async () => {
-    replies[2]!(['remoteWrite']);
-    await Promise.resolve();
-  });
-  expect(b).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.queryByText(/Publish, push/)).toBeNull();
-  expect(one).toHaveTextContent('Read repository');
-  await user.click(b);
-  act(() =>
-    useAppStore.setState({ schedules: [first, { ...second, workflowId: 'changed' }] }),
-  );
-  await act(async () => {
-    replies[3]!(['remoteWrite']);
-    await Promise.resolve();
-  });
-  expect(screen.queryByText(/Publish, push/)).toBeNull();
-  expect(one).toHaveTextContent('Read repository');
-});
-
-it('keeps a failed risk check at its toggle and allows a retry', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  await storedReadOnlyWorkflow();
-  useAppStore.setState({ schedules: [readOnlySchedule(false)], watchers: [] });
-  vi.spyOn(backend, 'workflowRisks').mockRejectedValueOnce(
-    new Error('Cannot load profiles.'),
-  );
-  const user = userEvent.setup();
-  render(<AutomationsView />);
-  const toggle = screen.getByRole('button', { name: /Risks.*Review PRs/ });
-  await user.click(toggle);
-  const region = screen.getByRole('region', { name: /Risks.*Review PRs/ });
-  expect(await within(region).findByRole('alert')).toHaveTextContent(
-    'Cannot load profiles.',
-  );
-  expect(toggle).toHaveFocus();
-  await user.click(toggle);
-  await user.click(toggle);
-  expect(await screen.findByText(/Read repository/)).toBeInTheDocument();
-});
-
-it('sets up a folder watcher in plain words and shows it on the card', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  const stored = await backend.saveWorkflow(createEmptyWorkflow('Sort files'));
-  useAppStore.setState({ workflows: [stored], schedules: [], watchers: [] });
-  const user = userEvent.setup();
-  render(<AutomationsView />);
-  await user.click(screen.getAllByRole('button', { name: '+ New watcher' })[0]!);
-  const dialog = within(screen.getByRole('dialog'));
-  // A wrong value of another trigger is gone with its field.
-  await user.type(dialog.getByLabelText('PR number (for PR scopes)'), '0');
-  await user.selectOptions(dialog.getByLabelText('Trigger'), 'folderChanged');
-  expect(dialog.getByLabelText('Name')).toHaveValue('New files');
-  await user.clear(dialog.getByLabelText('Name'));
-  await user.type(dialog.getByLabelText('Name'), 'Downloads');
-  expect(dialog.queryByLabelText('PR number (for PR scopes)')).toBeNull();
-  expect(dialog.getByLabelText('Check every (seconds, ≥30)')).toHaveValue(60);
-  expect(dialog.getByText(/filePaths/)).toBeInTheDocument();
-  expect(dialog.getByText(/only records what is already there/)).toBeInTheDocument();
-  await user.type(dialog.getByLabelText('File names (optional)'), 'docs/*.pdf');
-  const save = dialog.getByRole('button', { name: 'Save watcher' });
-  await user.click(save);
-  expect(dialog.getByText(/A folder to watch is required/)).toBeInTheDocument();
-  await user.type(dialog.getByLabelText('Folder to watch'), '/home/ana/Downloads');
-  await user.click(save);
-  expect(dialog.getByText(/without folders/)).toBeInTheDocument();
-  await user.clear(dialog.getByLabelText('File names (optional)'));
-  await user.type(dialog.getByLabelText('File names (optional)'), '*.pdf');
-  await user.click(save);
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(await screen.findByText('New files')).toHaveAttribute(
-    'title',
-    'New or changed files in a folder',
-  );
-  expect(screen.getByText('*.pdf')).toBeInTheDocument();
-  expect(screen.getByText('/home/ana/Downloads')).toBeInTheDocument();
-  const [saved] = await backend.listWatchers();
-  expect(saved).toMatchObject({
-    kind: 'folderChanged',
-    pattern: '*.pdf',
-    checkIntervalSecs: 60,
-    enabled: false,
-  });
-});
-
-it('offers a branch or a label, and goes back to a GitHub interval', async () => {
-  localStorage.clear();
-  const backend = __setMockBackendForTests();
-  const stored = await backend.saveWorkflow(createEmptyWorkflow('Triage'));
-  const watcher = await backend.saveWatcher({
-    id: 'files',
-    name: 'Files',
-    workflowId: stored.id,
-    enabled: false,
-    repoDir: '/in',
-    kind: 'folderChanged',
-    checkIntervalSecs: 30,
-  });
-  useAppStore.setState({ workflows: [stored], schedules: [], watchers: [watcher] });
-  const user = userEvent.setup();
-  render(<AutomationsView />);
-  expect(screen.getByText('30 s')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Edit' }));
-  const dialog = within(screen.getByRole('dialog'));
-  await user.selectOptions(dialog.getByLabelText('Trigger'), 'newIssue');
-  expect(dialog.getByLabelText('Name')).toHaveValue('Files');
-  expect(dialog.getByLabelText('Label (optional)')).toBeInTheDocument();
-  expect(dialog.getByLabelText('Check every (seconds, ≥300)')).toHaveValue(900);
-  await user.selectOptions(dialog.getByLabelText('Trigger'), 'checksFailed');
-  expect(dialog.getByText(/of your PR/)).toBeInTheDocument();
-  await user.type(dialog.getByLabelText('Branch (optional)'), 'main');
-  expect(dialog.queryByText(/of your PR/)).toBeNull();
-  await user.click(dialog.getByRole('button', { name: 'Save watcher' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(await screen.findByText('Failed checks')).toBeInTheDocument();
-  expect(screen.getByText('main')).toBeInTheDocument();
 });

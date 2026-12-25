@@ -1,0 +1,2639 @@
+[
+  {
+    "name": "what a new mail puts into a run",
+    "nodes": [],
+    "theirs": [
+      "{{input.mail}}",
+      "{{input.mailText}}",
+      "From: {{ input.mailFrom }}",
+      "{{input.mailFiles}}",
+      "{{input.mailThread}}"
+    ],
+    "others": [
+      "{{input.booking}}",
+      "{{input.theMail}}",
+      "{{input.mailPolicy}}",
+      "{{input.mailingRates}}",
+      "{{input.mailAccount}}",
+      "{{run.date}}",
+      "The mail"
+    ]
+  },
+  {
+    "name": "every kind of step that reads a mail",
+    "nodes": [
+      {
+        "id": "start",
+        "type": "start",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {}
+      },
+      {
+        "id": "end",
+        "type": "end",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {}
+      },
+      {
+        "id": "command",
+        "type": "command",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "executable": "echo",
+          "args": ["{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "folder",
+        "type": "command",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "executable": "ls",
+          "args": [],
+          "workingDir": "/guests/{{input.mailFrom}}"
+        }
+      },
+      {
+        "id": "git",
+        "type": "git",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "gitOp": {
+            "op": "commit",
+            "message": "{{input.mailSubject}}"
+          }
+        }
+      },
+      {
+        "id": "github",
+        "type": "github",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "githubOp": {
+            "op": "commentIssue",
+            "number": 1,
+            "body": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "ticket",
+        "type": "ticket",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "ticketKey": "{{input.mailSubject}}"
+        }
+      },
+      {
+        "id": "mcp",
+        "type": "mcp",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "mcpServerId": "notes",
+          "mcpTool": "find",
+          "mcpArgs": {
+            "words": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "workflow",
+        "type": "workflow",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "workflowId": "other",
+          "workflowInputs": {
+            "booking": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "each",
+        "type": "workflow",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "workflowId": "other",
+          "workflowInputs": {
+            "booking": "{{item}}"
+          },
+          "forEach": "{{input.mailFiles}}"
+        }
+      },
+      {
+        "id": "http",
+        "type": "http",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "http": {
+            "method": "get",
+            "url": "https://example.test/{{input.mailFrom}}"
+          }
+        }
+      },
+      {
+        "id": "body",
+        "type": "http",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "http": {
+            "method": "post",
+            "url": "https://example.test",
+            "body": {
+              "type": "text",
+              "text": "{{input.mailText}}"
+            }
+          }
+        }
+      },
+      {
+        "id": "data",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": []
+          }
+        }
+      },
+      {
+        "id": "message",
+        "type": "message",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "message": "Look at this",
+          "subject": "{{input.mailSubject}}"
+        }
+      },
+      {
+        "id": "file",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "/guests/{{input.mailFrom}}.txt"
+          }
+        }
+      },
+      {
+        "id": "agent",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "prompt": "Answer {{input.mailText}}"
+        }
+      },
+      {
+        "id": "approval",
+        "type": "approval",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "message": "{{input.mailText}}"
+        }
+      },
+      {
+        "id": "condition",
+        "type": "condition",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "condition": {
+            "logic": "and",
+            "clauses": [
+              {
+                "left": "{{input.mailText}}",
+                "op": "contains",
+                "right": "20%"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "wait",
+        "type": "wait",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "waitSecs": 5
+        }
+      }
+    ],
+    "theirs": [
+      "{{node.command.output}}",
+      "{{node.folder.output}}",
+      "{{node.git.output}}",
+      "{{node.github.output}}",
+      "{{node.ticket.output}}",
+      "{{node.mcp.output}}",
+      "{{node.workflow.output}}",
+      "{{node.each.output}}",
+      "{{node.http.output}}",
+      "{{node.body.output}}",
+      "{{node.data.output}}",
+      "{{node.message.output}}",
+      "{{node.file.output}}",
+      "{{ticket.title}}",
+      "{{node.http}}",
+      "{{node.http.id}}",
+      "{{node.data.output.name}}"
+    ],
+    "others": [
+      "{{node.start.output}}",
+      "{{node.end.output}}",
+      "{{node.agent.output}}",
+      "{{node.approval.output}}",
+      "{{node.condition.output}}",
+      "{{node.wait.output}}",
+      "{{node.command.status}}",
+      "{{node.command.exitCode}}",
+      "{{node.http.count}}"
+    ]
+  },
+  {
+    "name": "the same kinds of steps without a mail",
+    "nodes": [
+      {
+        "id": "command",
+        "type": "command",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "executable": "echo",
+          "args": ["{{input.bookings}}"]
+        }
+      },
+      {
+        "id": "ticket",
+        "type": "ticket",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "ticketKey": "{{input.ticket}}"
+        }
+      },
+      {
+        "id": "mcp",
+        "type": "mcp",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "mcpServerId": "notes",
+          "mcpTool": "find",
+          "mcpArgs": {
+            "words": "{{node.agent.output}}"
+          }
+        }
+      },
+      {
+        "id": "http",
+        "type": "http",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "http": {
+            "method": "get",
+            "url": "https://example.test"
+          }
+        }
+      },
+      {
+        "id": "message",
+        "type": "message",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "message": "{{input.bookings}}"
+        }
+      },
+      {
+        "id": "workflow",
+        "type": "workflow",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "workflowId": "other",
+          "workflowInputs": {
+            "booking": "{{item}}"
+          },
+          "forEach": "{{input.bookings}}"
+        }
+      },
+      {
+        "id": "agent",
+        "type": "agent",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "prompt": "Answer {{input.mailText}}"
+        }
+      },
+      {
+        "id": "data",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.agent.output}}",
+            "changes": []
+          }
+        }
+      },
+      {
+        "id": "file",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "/rules.txt"
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": [
+      "{{node.command.output}}",
+      "{{node.ticket.output}}",
+      "{{node.mcp.output}}",
+      "{{node.http.output}}",
+      "{{node.message.output}}",
+      "{{node.workflow.output}}",
+      "{{node.data.output}}",
+      "{{node.file.output}}",
+      "{{ticket.title}}"
+    ]
+  },
+  {
+    "name": "every change of data that reads a mail",
+    "nodes": [
+      {
+        "id": "take",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "take",
+                "path": "items"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "keep",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.bookings}}",
+            "changes": [
+              {
+                "op": "keep",
+                "field": "mail",
+                "test": "is",
+                "value": "{{input.mailFrom}}"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "fields",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "fields",
+                "fields": [
+                  {
+                    "from": "name"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "sort",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "sort",
+                "field": "name"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "first",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "first",
+                "count": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "unique",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "unique"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "new",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "new"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "sum",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "total",
+                "what": "sum",
+                "field": "discount"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "groups",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "total",
+                "what": "count",
+                "by": "name"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "days",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "days",
+                "field": "day",
+                "to": "days"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "calc",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "calc",
+                "to": "sum",
+                "left": "a",
+                "how": "times",
+                "right": "b"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "match",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.bookings}}",
+            "changes": [
+              {
+                "op": "match",
+                "with": "{{input.mailText}}",
+                "pairs": [
+                  {
+                    "own": "name",
+                    "other": "name"
+                  }
+                ],
+                "take": [
+                  {
+                    "from": "discount"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "pick",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "pick",
+                "values": [
+                  {
+                    "name": "discount",
+                    "from": {
+                      "place": "after",
+                      "text": "discount:"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "text",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.bookings}}",
+            "changes": [
+              {
+                "op": "text",
+                "template": "{{item.name}}: {{input.mailText}}"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "empty",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.bookings}}",
+            "changes": [
+              {
+                "op": "text",
+                "template": "{{item.name}}",
+                "empty": "{{input.mailText}}"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "again",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "total",
+                "what": "count"
+              },
+              {
+                "op": "text",
+                "template": "{{input.mailText}}"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "count",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "total",
+                "what": "count"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "check",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "check",
+                "sources": [
+                  {
+                    "name": "Rules",
+                    "text": "{{input.rules}}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "theirs": [
+      "{{node.take.output}}",
+      "{{node.keep.output}}",
+      "{{node.fields.output}}",
+      "{{node.sort.output}}",
+      "{{node.first.output}}",
+      "{{node.unique.output}}",
+      "{{node.new.output}}",
+      "{{node.sum.output}}",
+      "{{node.groups.output}}",
+      "{{node.days.output}}",
+      "{{node.calc.output}}",
+      "{{node.match.output}}",
+      "{{node.pick.output}}",
+      "{{node.text.output}}",
+      "{{node.empty.output}}",
+      "{{node.again.output}}",
+      "{{node.check.report}}",
+      "{{node.check.claims}}"
+    ],
+    "others": ["{{node.count.output}}", "{{node.check.output}}", "{{node.check}}"]
+  },
+  {
+    "name": "what a check of facts quotes",
+    "nodes": [
+      {
+        "id": "source",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.draft.output}}",
+            "changes": [
+              {
+                "op": "check",
+                "sources": [
+                  {
+                    "name": "Guest",
+                    "text": "{{input.mailText}}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "said",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.draft.output}}",
+            "changes": [
+              {
+                "op": "check",
+                "sources": [
+                  {
+                    "name": "Guest",
+                    "text": "{{input.words}}",
+                    "theirs": true
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "mails",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.draft.output}}",
+            "changes": [
+              {
+                "op": "check",
+                "about": "Noor",
+                "sources": [
+                  {
+                    "name": "Mails",
+                    "from": "mail"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "attached",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.draft.output}}",
+            "changes": [
+              {
+                "op": "check",
+                "sources": [
+                  {
+                    "name": "Offer",
+                    "from": "file",
+                    "text": "{{input.mailFiles}}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "own",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.draft.output}}",
+            "changes": [
+              {
+                "op": "check",
+                "about": "{{node.draft.output}}",
+                "sources": [
+                  {
+                    "name": "Bookings",
+                    "from": "folder",
+                    "text": "/bookings"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "next",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.source.report}}",
+            "changes": []
+          }
+        }
+      }
+    ],
+    "theirs": [
+      "{{node.source.report}}",
+      "{{node.said.claims}}",
+      "{{node.mails.report}}",
+      "{{node.attached.report}}",
+      "{{node.next.output}}"
+    ],
+    "others": [
+      "{{node.source.output}}",
+      "{{node.said.output}}",
+      "{{node.mails.output}}",
+      "{{node.attached.output}}",
+      "{{node.own.output}}",
+      "{{node.own.report}}"
+    ]
+  },
+  {
+    "name": "every work with files that reads a mail",
+    "nodes": [
+      {
+        "id": "read",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{input.mailFiles}}"
+          }
+        }
+      },
+      {
+        "id": "list",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "list",
+            "path": "/guests/{{input.mailFrom}}"
+          }
+        }
+      },
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "/out/answer.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "add",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "add",
+            "path": "/out/log.csv",
+            "text": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "record",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "record",
+            "path": "/out/bookings.csv",
+            "text": "{{input.mailText}}",
+            "records": {
+              "fields": []
+            }
+          }
+        }
+      },
+      {
+        "id": "invoice",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "invoice",
+            "path": "{{input.mailFiles}}"
+          }
+        }
+      },
+      {
+        "id": "compared",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "invoice",
+            "path": "/invoices",
+            "text": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "makeInvoice",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "makeInvoice",
+            "path": "/out/invoices/new.xml",
+            "text": "{{input.mailText}}"
+          }
+        }
+      }
+    ],
+    "theirs": [
+      "{{node.read.output}}",
+      "{{node.list.output}}",
+      "{{node.save.output}}",
+      "{{node.add.output}}",
+      "{{node.record.output}}",
+      "{{node.invoice.output}}",
+      "{{node.compared.output}}",
+      "{{node.makeInvoice.output}}",
+      "{{node.record.summary}}",
+      "{{node.invoice.details}}"
+    ],
+    "others": [
+      "{{node.record.added}}",
+      "{{node.record.toReview}}",
+      "{{node.invoice.problems}}"
+    ]
+  },
+  {
+    "name": "the words that another work with files left behind do not count",
+    "nodes": [
+      {
+        "id": "read",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "/rules.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "list",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "list",
+            "path": "/rules",
+            "text": "{{input.mailText}}"
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": ["{{node.read.output}}", "{{node.list.output}}"]
+  },
+  {
+    "name": "a file that an earlier step found in the mail",
+    "nodes": [
+      {
+        "id": "first",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailFiles}}",
+            "changes": [
+              {
+                "op": "first",
+                "count": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "booking",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{node.first.output}}"
+          }
+        }
+      },
+      {
+        "id": "rows",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.booking.output}}",
+            "read": "csv",
+            "changes": []
+          }
+        }
+      }
+    ],
+    "theirs": ["{{node.booking.output}}", "{{node.rows.output}}"],
+    "others": [],
+    "sources": [
+      [
+        {
+          "name": "Booking",
+          "from": "file",
+          "text": "{{node.first.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Booking",
+          "from": "file",
+          "text": "{{input.mailFiles}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Booking",
+          "from": "file",
+          "text": "/bookings/{{input.mailFrom}}.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Booking",
+          "from": "folder",
+          "text": "{{node.first.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Booking",
+          "text": "{{node.rows.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Mails",
+          "from": "mail"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Rules",
+          "text": "The house rules",
+          "theirs": true
+        },
+        true
+      ],
+      [
+        {
+          "name": "Rules",
+          "from": "file",
+          "text": "/rules.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Rules",
+          "from": "folder",
+          "text": "/rules"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Rules",
+          "text": "{{input.rules}}"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "a file that an earlier step filled with the mail",
+    "nodes": [
+      {
+        "id": "later",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "/out/table.csv"
+          }
+        }
+      },
+      {
+        "id": "all",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "list",
+            "path": "/out"
+          }
+        }
+      },
+      {
+        "id": "beside",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "/outside.txt"
+          }
+        }
+      },
+      {
+        "id": "record",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "record",
+            "path": "/out/table.csv",
+            "text": "{{input.mailText}}",
+            "records": {
+              "fields": []
+            }
+          }
+        }
+      },
+      {
+        "id": "place",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{node.record.output}}"
+          }
+        }
+      }
+    ],
+    "theirs": ["{{node.later.output}}", "{{node.all.output}}", "{{node.place.output}}"],
+    "others": ["{{node.beside.output}}"],
+    "sources": [
+      [
+        {
+          "name": "Table",
+          "from": "file",
+          "text": "/out/table.csv"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Table",
+          "from": "folder",
+          "text": "/out/"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Other",
+          "from": "file",
+          "text": "/outside.txt"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "an input that a workflow above filled with the mail",
+    "given": ["booking"],
+    "nodes": [
+      {
+        "id": "line",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.booking}}",
+            "changes": [
+              {
+                "op": "take",
+                "path": "0"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "each",
+        "type": "workflow",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "workflowId": "other",
+          "workflowInputs": {
+            "room": "{{item}}"
+          },
+          "forEach": "{{input.booking}}"
+        }
+      }
+    ],
+    "theirs": ["{{input.booking}}", "{{node.line.output}}", "{{node.each.output}}"],
+    "others": ["{{input.rules}}"]
+  },
+  {
+    "name": "steps in a loop",
+    "nodes": [
+      {
+        "id": "second",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.first.output}}",
+            "changes": [
+              {
+                "op": "first",
+                "count": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "first",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.third.output}}",
+            "changes": []
+          }
+        }
+      },
+      {
+        "id": "third",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.second.output}}",
+            "changes": [
+              {
+                "op": "text",
+                "template": "{{item}}",
+                "empty": "{{input.mailText}}"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "theirs": [
+      "{{node.first.output}}",
+      "{{node.second.output}}",
+      "{{node.third.output}}",
+      "{{node.second}}"
+    ],
+    "others": []
+  },
+  {
+    "name": "a file with the mail in another writing of its path",
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "evidence.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "dot",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "./evidence.txt"
+          }
+        }
+      },
+      {
+        "id": "up",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "sub/../Evidence.TXT"
+          }
+        }
+      },
+      {
+        "id": "here",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "list",
+            "path": "."
+          }
+        }
+      },
+      {
+        "id": "below",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "list",
+            "path": "sub"
+          }
+        }
+      },
+      {
+        "id": "next",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "sub/evidence.txt"
+          }
+        }
+      },
+      {
+        "id": "other",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "evidence.csv"
+          }
+        }
+      }
+    ],
+    "theirs": ["{{node.dot.output}}", "{{node.up.output}}", "{{node.here.output}}"],
+    "others": ["{{node.below.output}}", "{{node.next.output}}", "{{node.other.output}}"],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "./evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "././/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "sub/../evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "EVIDENCE.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": ".\\evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "\"evidence.txt\""
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "~/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "C:\\shop\\evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "file:///shop/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "../shop/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "evidence (2).txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{node.save.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "."
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "/shop"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "sub"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "sub/evidence.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/evidence.csv"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "my-evidence.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/my-evidence.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "evidence.txt.bak"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "evidence (new).txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": ""
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "a file with the mail in the folder of the project",
+    "defaults": {
+      "repoDir": "/shop/"
+    },
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "in/evidence.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": [],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "in/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/in/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/prices/../in/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop//in/./evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "../shop/in/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "~/in/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "/shop"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": ".."
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "/"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "/shop/prices"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/other/in/evidence.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "evidence.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "../in/evidence.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/in/evidence.txt"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "a file with the mail, and steps that work in two folders",
+    "defaults": {
+      "repoDir": "/shop"
+    },
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "evidence.txt",
+            "text": "{{input.mailText}}"
+          },
+          "workingDir": "/mails"
+        }
+      },
+      {
+        "id": "check",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "x",
+            "changes": []
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": [],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/mails/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "prices.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/mails/prices.txt"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "a letter in two ways that look the same",
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "/Müller/Übersicht.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": [],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/Müller/übersicht.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/Muller/Ubersicht.txt"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "a file that a step adds the mail to by the result of the step before",
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "/out/answers.txt",
+            "text": "Answers"
+          }
+        }
+      },
+      {
+        "id": "add",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "add",
+            "path": "{{node.save.output}}",
+            "text": "{{input.mailText}}"
+          }
+        }
+      }
+    ],
+    "theirs": ["{{node.add.output}}"],
+    "others": ["{{node.save.output}}"],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/out/answers.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/out/../out/answers.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{node.save.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/out/prices.txt"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "the editor only says what it knows about a value",
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "{{input.folder}}/offer.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "read",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{node.pick.output}}"
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": ["{{node.read.output}}"],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{ input.folder }}/offer.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{input.folder}}/./offer.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{input.folder}}/a/../offer.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{input.prices}}"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{input.folder}}/prices.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/prices.txt"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "the values of a run say where a file is",
+    "values": {
+      "input.folder": "/shop",
+      "input.name": "offer",
+      "input.same": "/shop/Offer.txt",
+      "input.prices": "/shop/prices.txt",
+      "input.files": "[\"/shop/a.txt\",\"/shop/./offer.txt\"]",
+      "input.others": "[\"/shop/a.txt\",\"/shop/b.txt\"]",
+      "node.pick.output": "/shop/prices.txt",
+      "node.find.output": "/shop/offer.txt",
+      "node.climb.output": "../shop/offer.txt",
+      "node.long.output": "one\ntwo"
+    },
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "{{input.folder}}/{{input.name}}.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "price",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{node.pick.output}}"
+          }
+        }
+      },
+      {
+        "id": "found",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{node.find.output}}"
+          }
+        }
+      },
+      {
+        "id": "all",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{input.files}}"
+          }
+        }
+      },
+      {
+        "id": "free",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{input.others}}"
+          }
+        }
+      },
+      {
+        "id": "later",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{node.unknown.output}}"
+          }
+        }
+      }
+    ],
+    "theirs": ["{{node.found.output}}", "{{node.all.output}}", "{{node.later.output}}"],
+    "others": ["{{node.price.output}}", "{{node.free.output}}"],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/offer.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{input.same}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{node.find.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/other/{{node.climb.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{node.unknown.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/prices/{{node.unknown.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{node.long.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{input.prices}}"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{node.pick.output}}"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{input.folder}}/prices.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{node.unknown.output}}.csv"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "a name with a text of somebody else stays in its folder",
+    "values": {
+      "input.watcherKind": "NewMail",
+      "input.mailSubject": "Offer / 20%",
+      "input.mailText": "Hello",
+      "node.title.output": "prices"
+    },
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "/mails/{{input.mailSubject}}.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      },
+      {
+        "id": "more",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "/notes/{{node.title.output}}.md",
+            "text": "{{input.mailText}}"
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": [],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/mails/Offer - 20%.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/notes/prices.md"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/notes/other.md"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "/mails"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "/notes"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "folder",
+          "text": "/shop"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/mails/prices.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/notes/old/prices.md"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/notes/prices.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/prices.md"
+        },
+        false
+      ]
+    ]
+  },
+  {
+    "name": "the run's own copy of the project is the project",
+    "defaults": {
+      "repoDir": "/copies/run-1"
+    },
+    "copy": {
+      "repo": "/shop",
+      "path": "/copies/run-1"
+    },
+    "values": {
+      "node.find.output": "/copies/run-1/evidence.txt"
+    },
+    "nodes": [
+      {
+        "id": "save",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "save",
+            "path": "evidence.txt",
+            "text": "{{input.mailText}}"
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": [],
+    "sources": [
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "evidence.txt"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "{{node.find.output}}"
+        },
+        true
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/shop/prices.txt"
+        },
+        false
+      ],
+      [
+        {
+          "name": "Proof",
+          "from": "file",
+          "text": "/copies/evidence.txt"
+        },
+        false
+      ]
+    ]
+  }
+]

@@ -41,7 +41,7 @@ project accepts. Honest limitations beat aspirational claims.
 
 ## Diagnostics
 
-Settings → General → Export diagnostics bundle: versions, counts, tool presence,
+Settings → General → Help with a problem → **Show the report**: versions, counts, tool presence,
 recent error titles. No prompts, files, or credentials. Review before sharing;
 nothing ever uploads automatically.
 
@@ -68,6 +68,13 @@ update bundle's minisign signature against the public key pinned in
 `src-tauri/tauri.conf.json`, replaces the app and restarts. It refuses while a
 workflow is running, and Debian packages never update this way: apt (or a
 downloaded `.deb`) owns their files. Never weaken the signature check.
+
+Since 1.2.0 a copy that the Windows installer put there does the same with
+`latest-windows.json`. The signature covers the installer and its version, so an older
+signed installer cannot be offered as an update. The installer then runs with a small
+progress window and opens Orchevia again. Copies before 1.2.0 never read that file. The
+certificate of Windows ([`WINDOWS_SIGN`](./windows-signing.md)) is a second signature, and
+the update does not depend on it.
 
 Releases sign the update bundles with the `TAURI_SIGNING_PRIVATE_KEY` secret
 (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). The publish job writes `latest.json`

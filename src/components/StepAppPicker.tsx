@@ -1,6 +1,7 @@
 import { getBackend } from '../lib/backend';
 import { matchingApps, type AppDiscovery } from '../lib/generation';
 import { MCP_SETUP_GUIDE, TICKET_TOOLS } from '../lib/integrations';
+import { stepName } from '../lib/run-report';
 import type { WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 
@@ -21,19 +22,19 @@ export function StepAppPicker({
   showStep?: boolean;
 }): React.JSX.Element {
   const servers = useAppStore((s) => s.mcpServers);
-  const label = node.label ?? node.id;
+  const label = stepName(node.id, node);
   if (node.type === 'workflow')
     return (
       <div className="draft-binding">
         {showStep && <span className="field-label">{label}</span>}
-        <small>Choose the workflow it runs on the canvas before running.</small>
+        <small>Choose the workflow that it runs later, in the step.</small>
       </div>
     );
   if (node.type === 'mcp' && !node.config.mcpTool?.trim())
     return (
       <div className="draft-binding">
         {showStep && <span className="field-label">{label}</span>}
-        <small>Choose the app and tool on the canvas before running.</small>
+        <small>Choose the app and its tool later, in the step.</small>
       </div>
     );
   const apps = matchingApps(node, discovery, servers);
@@ -76,7 +77,7 @@ export function StepAppPicker({
           {node.type === 'ticket'
             ? 'Jira or Shortcut ticket lookup'
             : node.config.mcpTool}
-          . Add or check connections in Settings → Apps (MCP).{' '}
+          . Add or check connections in Settings → Apps.{' '}
           <button
             type="button"
             className="btn btn-ghost btn-inline"

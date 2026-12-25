@@ -1,0 +1,123 @@
+{
+  "name": "Large orders",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orders",
+        "options": {}
+      },
+      "id": "00001eef-0000-4000-8000-000000000001",
+      "name": "Order received",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "11111111-0000-4000-8000-000000000001"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.body.total }}",
+              "rightValue": 1000,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00003dde-0000-4000-8000-000000000002",
+      "name": "Large order?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0000000001",
+          "mode": "list",
+          "cachedResultName": "sales"
+        },
+        "text": "=Order {{ $json.body.id }} from {{ $json.body.customer }}: {{ $json.body.total }} EUR",
+        "otherOptions": {}
+      },
+      "id": "00005ccd-0000-4000-8000-000000000003",
+      "name": "Tell sales",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [660, 300],
+      "webhookId": "11111111-0000-4000-8000-000000000002",
+      "credentials": {
+        "slackApi": {
+          "id": "aaaa1111",
+          "name": "Slack of the shop"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "00007bbc-0000-4000-8000-000000000004",
+      "name": "Nothing to do",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [880, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Order received": {
+      "main": [
+        [
+          {
+            "node": "Large order?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Large order?": {
+      "main": [
+        [
+          {
+            "node": "Tell sales",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing to do",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "00000000-0000-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "tags": []
+}

@@ -1,0 +1,86 @@
+[
+  {
+    "start": { "by": "time", "at": { "kind": "daily", "hour": 8, "minute": 0 } },
+    "ok": true
+  },
+  {
+    "start": { "by": "time", "at": { "kind": "interval", "everySecs": 900 } },
+    "ok": true
+  },
+  {
+    "start": {
+      "by": "time",
+      "at": { "kind": "weekly", "weekday": "mon", "hour": 8, "minute": 0 }
+    },
+    "ok": true
+  },
+  {
+    "start": { "by": "time", "at": { "kind": "cron", "expr": "0 8 * * 1,2,3,4,5" } },
+    "ok": true
+  },
+  {
+    "start": { "by": "time", "at": { "kind": "oneTime", "at": "2026-12-24T08:00:00Z" } },
+    "ok": false
+  },
+  {
+    "start": { "by": "time", "at": { "kind": "interval", "everySecs": 5 } },
+    "ok": false
+  },
+  {
+    "start": { "by": "time", "at": { "kind": "daily", "hour": 25, "minute": 0 } },
+    "ok": false
+  },
+  {
+    "start": {
+      "by": "time",
+      "at": { "kind": "weekly", "weekday": "someday", "hour": 8, "minute": 0 }
+    },
+    "ok": false
+  },
+  { "start": { "by": "time", "at": { "kind": "cron", "expr": "often" } }, "ok": false },
+  { "start": { "by": "time", "at": { "kind": "always" } }, "ok": false },
+  { "start": { "by": "time", "at": null }, "ok": false },
+  { "start": { "by": "event", "kind": "newMail" }, "ok": true },
+  {
+    "start": {
+      "by": "event",
+      "kind": "newMail",
+      "words": "invoice, receipt",
+      "folder": true
+    },
+    "ok": true
+  },
+  { "start": { "by": "event", "kind": "newMail", "words": null }, "ok": true },
+  {
+    "start": {
+      "by": "event",
+      "kind": "folderChanged",
+      "pattern": "*.pdf",
+      "folder": true
+    },
+    "ok": true
+  },
+  { "start": { "by": "event", "kind": "pageChanged", "words": "free" }, "ok": true },
+  { "start": { "by": "event", "kind": "newEntry", "folder": true }, "ok": false },
+  {
+    "start": { "by": "event", "kind": "newMail", "words": "invoice,,receipt" },
+    "ok": false
+  },
+  { "start": { "by": "event", "kind": "newMail", "pattern": "*.pdf" }, "ok": false },
+  {
+    "start": { "by": "event", "kind": "folderChanged", "words": "invoice" },
+    "ok": false
+  },
+  {
+    "start": { "by": "event", "kind": "folderChanged", "pattern": "../*.pdf" },
+    "ok": false
+  },
+  { "start": { "by": "event", "kind": "newMail", "folder": "yes" }, "ok": false },
+  { "start": { "by": "event", "kind": "newMail", "words": 3 }, "ok": false },
+  { "start": { "by": "event", "kind": "newMail", "words": "my password" }, "ok": false },
+  { "start": { "by": "event", "kind": "somethingElse" }, "ok": false },
+  { "start": { "by": "magic" }, "ok": false },
+  { "start": { "kind": "newMail" }, "ok": false },
+  { "start": "newMail", "ok": false },
+  { "start": null, "ok": true }
+]

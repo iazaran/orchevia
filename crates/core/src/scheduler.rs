@@ -9,6 +9,7 @@
 
 use crate::db::SqliteDb;
 use crate::github::{PrComment, PullRequest};
+use crate::run_controls::StartEvent;
 use crate::schedule::{CheckWindow, Schedule, ScheduleDecision, Watcher, WatcherKind};
 use crate::workflow::Workflow;
 use chrono::{DateTime, Utc};
@@ -22,6 +23,22 @@ pub trait RunStarter: Send + Sync {
         workflow_id: &str,
         inputs: &HashMap<String, String>,
     ) -> Result<String, String>;
+
+    /// Start the run of an event, and note `event` with it. After a crash that
+    /// tells whether the event had its run.
+    fn start_event_run(
+        &self,
+        workflow_id: &str,
+        inputs: &HashMap<String, String>,
+        _event: &StartEvent,
+    ) -> Result<String, String> {
+        self.start_workflow_run(workflow_id, inputs)
+    }
+
+    /// A watcher of this workflow found something new. Texts of it that wait
+    /// for a yes may be over now, so they are looked at again. This does not
+    /// hold up the watcher.
+    fn look_at_waiting(&self, _workflow_id: &str) {}
 }
 
 /// What a watcher poll decided.
@@ -63,7 +80,7 @@ pub fn review_requested_updates<'a>(
 }
 
 /// Pure: new actionable feedback since last handled state.
-/// `handled_comment_ids` uses author+timestamp+body-prefix keys; own comments
+/// `handled` has the keys of [`comment_key`]; own comments
 /// (by login or Orchevia marker) are ignored to avoid bot loops.
 pub fn feedback_updates<'a>(
     comments: &'a [PrComment],
@@ -83,7 +100,7 @@ pub fn feedback_updates<'a>(
             if comment.body.contains(orchevia_marker) {
                 return false;
             }
-            if handled.contains(&comment_key(comment)) {
+            if handled.contains(&comment_key(comment)) || handled.contains(&text_key(comment)) {
                 return false;
             }
             match (since, parse_time(&comment.created_at)) {
@@ -95,7 +112,17 @@ pub fn feedback_updates<'a>(
         .collect()
 }
 
+/// Its id, which stays the same when somebody edits it.
 fn comment_key(comment: &PrComment) -> String {
+    if comment.id.is_empty() {
+        text_key(comment)
+    } else {
+        comment.id.clone()
+    }
+}
+
+/// How feedback was noted before 1.2.0.
+fn text_key(comment: &PrComment) -> String {
     let head: String = comment.body.chars().take(80).collect();
     format!("{}|{}|{}", comment.author, comment.created_at, head)
 }
@@ -109,6 +136,13 @@ fn parse_time(raw: &str) -> Option<DateTime<Utc>> {
 pub const MAX_CHECK_WAIT_SECS: u64 = 60;
 /// Re-check delay for work that is due but waiting (run limit, active run).
 pub const DUE_RECHECK_SECS: u64 = 30;
+/// Feedback is looked at again for this long: GitHub gives its time in whole
+/// seconds and by another clock. What was handled is known by its id.
+const OVERLAP: chrono::Duration = chrono::Duration::minutes(5);
+/// Handled feedback that a watcher remembers.
+const MAX_HANDLED: usize = 500;
+/// After this time the other watchers wait for the next check.
+const MAX_WATCHING: std::time::Duration = std::time::Duration::from_secs(40);
 
 /// Pure core of [`Scheduler::next_wait`].
 pub fn next_wait_for(
@@ -165,7 +199,8 @@ fn automation_inputs(
                 .or_insert_with(|| value.clone());
         }
     }
-    let (values, issues) = crate::engine::Engine::resolve_run_inputs(declared, &trigger, false);
+    let (mut values, issues) =
+        crate::engine::Engine::resolve_run_inputs(declared.clone(), &trigger, false);
     if let Some(issue) = issues.first() {
         return Err(format!(
             "{} Edit the automation or update the workflow.",
@@ -174,6 +209,13 @@ fn automation_inputs(
     }
     if crate::motif::enabled(workflow) {
         crate::motif::validate(workflow, &values)?;
+    }
+    // A usual path goes as it is saved: the run looks once more for its file, in
+    // the folders of its steps.
+    for field in declared.filter(|field| field.path_kind().is_some()) {
+        if let (Some(usual), false) = (&field.default, trigger.contains_key(&field.name)) {
+            values.insert(field.name.clone(), usual.clone());
+        }
     }
     Ok(values)
 }
@@ -253,9 +295,9 @@ pub fn validate_dispatch_inputs(
                 .ok_or("Watcher was removed during dispatch.")?;
             if !watcher.enabled
                 || watcher.workflow_id != workflow.id
-                || inputs.get("repoDir") != Some(&watcher.repo_dir)
+                || (watcher.kind.gives_place() && inputs.get("repoDir") != Some(&watcher.repo_dir))
             {
-                return Err("Watcher was disabled or changed during dispatch.".into());
+                return Err(WATCHER_CHANGED.into());
             }
             validate_watcher_definition(db, workflow, &watcher)?;
             watcher_inputs(workflow, &watcher, Some(inputs))?
@@ -269,6 +311,17 @@ pub fn validate_dispatch_inputs(
         );
     }
     Ok(())
+}
+
+/// The person paused or changed a watcher in the moment it started a run.
+pub(crate) const WATCHER_CHANGED: &str = "Watcher was disabled or changed during dispatch.";
+
+/// Whether the run of an event may begin, in the step that creates it: the
+/// watcher still looks for that, and nobody paused it since it looked.
+pub(crate) fn still_wanted(watcher: &Watcher, workflow_id: &str, event: &StartEvent) -> bool {
+    watcher.enabled
+        && watcher.workflow_id == workflow_id
+        && crate::standing::digest(&watcher.scope()) == event.scope
 }
 
 /// The last look at the workflows below, on the copies the run keeps: one of
@@ -550,7 +603,7 @@ impl Scheduler {
                             if changed {
                                 self.notify(
                                     "schedule-blocked",
-                                    "Scheduled run blocked",
+                                    "A schedule could not start",
                                     &format!("Schedule '{}': {message}", schedule.name),
                                     None,
                                 );
@@ -606,7 +659,7 @@ impl Scheduler {
                             if changed {
                                 self.notify(
                                     "schedule-failed",
-                                    "Scheduled run failed to start",
+                                    "A schedule could not start",
                                     &format!("Schedule '{}': {e}", schedule.name),
                                     None,
                                 );
@@ -659,25 +712,61 @@ impl Scheduler {
         budget: &mut usize,
     ) -> Vec<String> {
         let mut notes = Vec::new();
-        let watchers = self.db.list_watchers().unwrap_or_default();
+        let mut watchers = self.db.list_watchers().unwrap_or_default();
+        // The one that waited longest first, so that none is left out when a
+        // site is slow.
+        watchers.sort_by_key(|watcher| watcher.last_checked_at);
+        let began = std::time::Instant::now();
         for mut watcher in watchers {
             if !watcher.poll_due(now) {
                 continue;
             }
+            // A schedule may be due by now. The others stay due.
+            if began.elapsed() > MAX_WATCHING {
+                break;
+            }
+            // A person can look at the same place at this moment.
+            let mut _held = None;
+            if crate::lookout::remembers(watcher.kind) {
+                _held = Some(crate::lookout::hold(&self.db, &watcher.id).await);
+                match self.db.get_watcher(&watcher.id) {
+                    Ok(Some(current)) if current.poll_due(now) => watcher = current,
+                    _ => continue,
+                }
+            }
             // last_checked_at also advances on failures for backoff. Preserve
             // the successful feedback watermark separately in the existing
             // watcher-scoped settings before a poll can overwrite that field.
-            let before = watcher.clone();
+            let mut before = watcher.clone();
             let feedback_since_key = watcher_setting_key(&watcher, "feedbackSince");
             if watcher.kind.records_first() {
                 // Just created, resumed or pointed elsewhere: what is there
-                // now is known, it is not news.
+                // now is known, it is not news. That is noted before the first
+                // look: whatever happens during it, nothing starts over again.
                 if watcher.last_checked_at.is_none() {
-                    let _ = self.forget_watch_state(&watcher);
+                    match self.start_over(&watcher) {
+                        // Something waits already, so nothing needs to be there
+                        // to begin with.
+                        Ok(true) => watcher.start_with_newest = false,
+                        Ok(false) => {}
+                        Err(e) => {
+                            // It stays due.
+                            eprintln!("[scheduler] watcher '{}': {e}", watcher.name);
+                            continue;
+                        }
+                    }
+                    watcher.last_checked_at = Some(now);
+                    if !matches!(self.db.record_watcher_check(&before, &watcher), Ok(true)) {
+                        continue;
+                    }
+                    before = watcher.clone();
                 }
             } else {
-                self.remember_shas(&watcher, &HashMap::new());
-                self.remember_comments(&watcher, &[]);
+                let noted = self.remember(&watcher, &HashMap::new(), Vec::new(), None);
+                if noted.is_err() {
+                    // It could not tell what is new. It stays due.
+                    continue;
+                }
             }
             if watcher.kind == WatcherKind::Feedback {
                 let since = self
@@ -691,10 +780,18 @@ impl Scheduler {
                 // still new to the first check after that.
                 watcher.last_checked_at = Some(now);
                 watcher.last_result = Some(format!("waiting: {}", crate::budget::HELD));
+                watcher.more = false;
                 let _ = self.db.record_watcher_check(&before, &watcher);
                 continue;
             }
             let outcome = self.poll_watcher(starter, &watcher, now, budget).await;
+            if let Err(e) = self.put_back(&watcher) {
+                eprintln!("[scheduler] watcher '{}': {e}", watcher.name);
+            }
+            watcher.more = self.keeps_waiting(&watcher);
+            if outcome.is_ok() {
+                watcher.start_with_newest = false;
+            }
             match outcome {
                 Ok((action, detail)) => {
                     if watcher.kind == WatcherKind::Feedback && !detail.starts_with("deferred:") {
@@ -709,7 +806,7 @@ impl Scheduler {
                             watcher.last_head_sha = Some(sha.clone());
                         }
                     }
-                    let _ = self.db.record_watcher_check(&before, &watcher);
+                    self.record_watcher(&before, &watcher);
                     if !detail.starts_with("quiet") {
                         notes.push(detail);
                     }
@@ -727,7 +824,7 @@ impl Scheduler {
                         "an update is installing"
                     };
                     watcher.last_result = Some(format!("waiting: {reason}"));
-                    let _ = self.db.record_watcher_check(&before, &watcher);
+                    self.record_watcher(&before, &watcher);
                 }
                 Err(e) if e.contains(crate::engine::WORKSPACE_BUSY) => {
                     // The workflow's folder is busy: check again next time,
@@ -735,14 +832,17 @@ impl Scheduler {
                     watcher.last_checked_at = Some(now);
                     watcher.last_result =
                         Some("waiting: a run is still open in its workspace folder".into());
-                    let _ = self.db.record_watcher_check(&before, &watcher);
+                    self.record_watcher(&before, &watcher);
                 }
+                // The person paused or changed it while it looked. What it was
+                // about to start waits for the next check.
+                Err(_) if self.changed_since(&before) => {}
                 Err(e) => {
                     // Back off: push next check out instead of hammering.
                     watcher.last_checked_at = Some(now);
                     watcher.last_result = Some(format!("error: {e}"));
                     let changed = before.last_result != watcher.last_result;
-                    let _ = self.db.record_watcher_check(&before, &watcher);
+                    self.record_watcher(&before, &watcher);
                     notes.push(format!("watcher '{}' error: {e}", watcher.name));
                     // Failures must be visible: the Inbox shows this with
                     // details, once per new error rather than every poll.
@@ -760,6 +860,28 @@ impl Scheduler {
         notes
     }
 
+    /// Note what a check did. The person can give the watcher another name or
+    /// interval meanwhile: that stays, and the note still arrives.
+    fn record_watcher(&self, before: &Watcher, after: &Watcher) {
+        if !matches!(self.db.record_watcher_check(before, after), Ok(false)) {
+            return;
+        }
+        if let Ok(Some(current)) = self.db.get_watcher(&after.id) {
+            if !current.same_scope(after) || current.last_checked_at != before.last_checked_at {
+                return;
+            }
+            let noted = Watcher {
+                last_checked_at: after.last_checked_at,
+                last_result: after.last_result.clone(),
+                last_head_sha: after.last_head_sha.clone(),
+                more: after.more,
+                start_with_newest: after.start_with_newest,
+                ..current.clone()
+            };
+            let _ = self.db.record_watcher_check(&current, &noted);
+        }
+    }
+
     async fn poll_watcher(
         &self,
         starter: &Arc<dyn RunStarter>,
@@ -772,8 +894,28 @@ impl Scheduler {
         }
         // Invalid input or repository edits should surface before contacting GitHub.
         validate_watcher_workflow(&self.db, watcher)?;
-        if watcher.kind == WatcherKind::FolderChanged {
-            return self.poll_folder(starter, watcher, now, budget);
+        if watcher.kind.records_first() {
+            self.recover_dispatch(watcher)?;
+        } else {
+            self.recover_seen(watcher)?;
+        }
+        match watcher.kind {
+            WatcherKind::FolderChanged => {
+                return self.poll_folder(starter, watcher, now, budget);
+            }
+            WatcherKind::NewEntry => {
+                return self.poll_entries(starter, watcher, now, budget).await;
+            }
+            WatcherKind::PageChanged => {
+                return self.poll_page(starter, watcher, now, budget).await;
+            }
+            WatcherKind::NewMail => {
+                return self.poll_mail(starter, watcher, now, budget).await;
+            }
+            WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
+                return self.poll_runs(starter, watcher, budget);
+            }
+            _ => {}
         }
         let runner = crate::github::GhRunner::default();
         // Auth once for own-login filtering (bot-loop guard).
@@ -786,18 +928,15 @@ impl Scheduler {
             WatcherKind::NewIssue => {
                 self.poll_issues(starter, watcher, &runner, auth.user.as_deref(), budget)
             }
-            // Needs no GitHub: handled above.
-            WatcherKind::FolderChanged => self.poll_folder(starter, watcher, now, budget),
             WatcherKind::ReviewRequested => {
                 let prs = crate::github::list_requested_reviews(&runner, &watcher.repo_dir)?;
-                let mut known = HashMap::new();
+                let mut known_all = self.known_shas(watcher)?;
                 if let (Some(number), Some(sha)) =
                     (watcher.pr_number, watcher.last_head_sha.clone())
                 {
-                    known.insert(number, sha);
+                    // From before it knew each pull request. It can be older.
+                    known_all.entry(number).or_insert(sha);
                 }
-                let mut known_all = self.known_shas(watcher);
-                known_all.extend(known);
                 let fresh: Vec<_> =
                     review_requested_updates(&prs, &known_all, auth.user.as_deref())
                         .into_iter()
@@ -829,12 +968,9 @@ impl Scheduler {
                         let mut inputs = HashMap::new();
                         inputs.insert("prNumber".into(), pr.number.to_string());
                         inputs.insert("prHeadSha".into(), pr.head_sha.clone());
-                        let run = self.start_watcher(starter, watcher, inputs)?;
-                        *budget -= 1;
                         let revision = HashMap::from([(pr.number, pr.head_sha.clone())]);
-                        // Persist each accepted dispatch immediately; a later failure
-                        // must not cause the already-started PR to run again.
-                        self.remember_shas(watcher, &revision);
+                        let run = self.start_seen(starter, watcher, inputs, &revision, &[])?;
+                        *budget -= 1;
                         shas.extend(revision);
                         runs.push(format!("#{}/{} → {run}", pr.number, pr.head_sha));
                     }
@@ -862,10 +998,9 @@ impl Scheduler {
                         )
                         .map_err(|e| e.to_string())?,
                     );
-                    let run = self.start_watcher(starter, watcher, inputs)?;
-                    *budget -= 1;
                     shas.extend(fresh.iter().map(|pr| (pr.number, pr.head_sha.clone())));
-                    self.remember_shas(watcher, &shas);
+                    let run = self.start_seen(starter, watcher, inputs, &shas, &[])?;
+                    *budget -= 1;
                     runs.push(format!("repository scan → {run}"));
                 }
                 if shas.is_empty() {
@@ -888,7 +1023,8 @@ impl Scheduler {
                     detail,
                 ))
             }
-            WatcherKind::PrUpdated | WatcherKind::Feedback => {
+            // `PrUpdated` and `Feedback`: the others need no GitHub.
+            _ => {
                 let number = watcher
                     .pr_number
                     .ok_or_else(|| "PR-scoped watcher needs a PR number.".to_string())?;
@@ -902,7 +1038,7 @@ impl Scheduler {
                     ));
                 }
                 let pr = crate::github::pr_details(&runner, &watcher.repo_dir, number)?;
-                let known = self.known_shas(watcher);
+                let known = self.known_shas(watcher)?;
                 let changed = known
                     .get(&number)
                     .map(|sha| sha != &pr.head_sha)
@@ -921,11 +1057,9 @@ impl Scheduler {
                                 .into(),
                         ));
                     }
-                    let run_id = self.start_watcher(starter, watcher, inputs)?;
+                    let shas = HashMap::from([(number, pr.head_sha.clone())]);
+                    let run_id = self.start_seen(starter, watcher, inputs, &shas, &[])?;
                     *budget -= 1;
-                    let mut shas = HashMap::new();
-                    shas.insert(number, pr.head_sha.clone());
-                    self.remember_shas(watcher, &shas);
                     return Ok((
                         WatcherAction::Trigger {
                             pr_numbers: vec![number],
@@ -940,10 +1074,10 @@ impl Scheduler {
                 }
                 // Feedback: comments/checks newer than the last handled state.
                 let comments = crate::github::pr_comments(&runner, &watcher.repo_dir, number)?;
-                let handled = self.handled_comments(watcher);
+                let handled = self.handled_comments(watcher)?.into_iter().collect();
                 let fresh = feedback_updates(
                     &comments,
-                    self.feedback_since(watcher),
+                    self.feedback_since(watcher).map(|since| since - OVERLAP),
                     &handled,
                     auth.user.as_deref(),
                     "posted by Orchevia",
@@ -961,22 +1095,23 @@ impl Scheduler {
                         "deferred: watcher disabled, removed or scope changed during check".into(),
                     ));
                 }
-                let run_id = self.start_watcher(starter, watcher, inputs)?;
+                let shas = HashMap::from([(number, pr.head_sha.clone())]);
+                let run_id = self.start_seen(starter, watcher, inputs, &shas, &fresh)?;
                 *budget -= 1;
-                let mut shas = HashMap::new();
-                shas.insert(number, pr.head_sha.clone());
-                self.remember_shas(watcher, &shas);
-                self.remember_comments(watcher, &fresh);
                 Ok((
                     WatcherAction::Trigger {
                         pr_numbers: vec![number],
                         head_shas: shas,
-                        reason: format!("{} new feedback item(s)", fresh.len()),
+                        reason: crate::watch_poll::count(
+                            fresh.len(),
+                            "new comment",
+                            "new comments",
+                        ),
                     },
                     format!(
-                        "watcher '{}' triggered: {} new feedback item(s) on #{number}: {run_id}",
+                        "watcher '{}' triggered: {} on #{number}: {run_id}",
                         watcher.name,
-                        fresh.len()
+                        crate::watch_poll::count(fresh.len(), "new comment", "new comments")
                     ),
                 ))
             }
@@ -997,14 +1132,20 @@ impl Scheduler {
     }
 
     pub(crate) fn watcher_current(&self, watcher: &Watcher) -> Result<bool, String> {
-        let current = self
-            .db
-            .get_watcher(&watcher.id)
-            .map_err(|e| e.to_string())?;
         // Looking at GitHub takes a while: the budget may be used up since.
+        Ok(self.is_as_it_was(watcher)?
+            && !crate::budget::holds(&self.db, &watcher.workflow_id, Utc::now()))
+    }
+
+    fn is_as_it_was(&self, watcher: &Watcher) -> Result<bool, String> {
+        let current = (self.db.get_watcher(&watcher.id)).map_err(|e| e.to_string())?;
         Ok(current.is_some_and(|current| {
             current.enabled && current.same_scope(watcher) && current.inputs == watcher.inputs
-        }) && !crate::budget::holds(&self.db, &watcher.workflow_id, Utc::now()))
+        }))
+    }
+
+    fn changed_since(&self, watcher: &Watcher) -> bool {
+        matches!(self.is_as_it_was(watcher), Ok(false))
     }
 
     pub(crate) fn start_watcher(
@@ -1012,6 +1153,7 @@ impl Scheduler {
         starter: &Arc<dyn RunStarter>,
         watcher: &Watcher,
         event: HashMap<String, String>,
+        id: &str,
     ) -> Result<String, String> {
         let workflow = self
             .db
@@ -1021,7 +1163,60 @@ impl Scheduler {
             .definition;
         validate_watcher_definition(&self.db, &workflow, watcher)?;
         let inputs = watcher_inputs(&workflow, watcher, Some(&event))?;
-        starter.start_workflow_run(&watcher.workflow_id, &inputs)
+        let event = event_of(id, &workflow, watcher);
+        starter.start_event_run(&watcher.workflow_id, &inputs, &event)
+    }
+
+    /// Start the run of new revisions and comments, and remember them once it
+    /// began. A note goes first: when the app ends in between,
+    /// [`Self::recover_seen`] still knows what the run was about, so that no
+    /// second one starts for it.
+    fn start_seen(
+        &self,
+        starter: &Arc<dyn RunStarter>,
+        watcher: &Watcher,
+        inputs: HashMap<String, String>,
+        shas: &HashMap<u64, String>,
+        comments: &[&PrComment],
+    ) -> Result<String, String> {
+        let key = watcher_setting_key(watcher, "seen");
+        let seen = Seen {
+            id: uuid::Uuid::new_v4().to_string(),
+            shas: shas.clone(),
+            comments: comments
+                .iter()
+                .map(|comment| comment_key(comment))
+                .collect(),
+        };
+        let raw = serde_json::to_string(&seen).map_err(|e| e.to_string())?;
+        self.db.set_setting(&key, &raw).map_err(|e| e.to_string())?;
+        let started = self.start_watcher(starter, watcher, inputs, &seen.id);
+        if started.is_ok() {
+            // The note stays when this fails, and the next check reads it.
+            self.remember(watcher, &seen.shas, seen.comments, Some(&key))
+                .map_err(|error| {
+                    format!("Its run began, but Orchevia could not note it: {error}")
+                })?;
+        } else {
+            // Left behind, it does no harm: the next check looks whether it began.
+            let _ = self.db.delete_settings(&key);
+        }
+        started
+    }
+
+    /// The app ended while it started a run for a pull request.
+    fn recover_seen(&self, watcher: &Watcher) -> Result<(), String> {
+        let key = watcher_setting_key(watcher, "seen");
+        let Some(raw) = self.db.get_setting(&key).map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        if let Ok(seen) = serde_json::from_str::<Seen>(&raw) {
+            let began = self.db.has_event_run(&seen.id);
+            if began.map_err(|e| e.to_string())? {
+                return self.remember(watcher, &seen.shas, seen.comments, Some(&key));
+            }
+        }
+        self.db.delete_settings(&key).map_err(|e| e.to_string())
     }
 
     pub(crate) fn overlaps(
@@ -1096,76 +1291,73 @@ impl Scheduler {
             })
     }
 
+    /// What this watcher noted under `name`, also before its notes had the
+    /// scope of the watcher in their name.
+    fn noted(&self, watcher: &Watcher, name: &str) -> Result<Option<String>, String> {
+        let read = |key: &str| self.db.get_setting(key).map_err(|e| e.to_string());
+        let own = read(&watcher_setting_key(watcher, name))?;
+        let is_new = watcher.last_checked_at.is_none() && watcher.last_head_sha.is_none();
+        if own.is_some() || is_new {
+            return Ok(own);
+        }
+        read(&format!("watcher.{}.{name}", watcher.id))
+    }
+
     /// Known head SHAs, persisted as settings (watcher-scoped).
-    fn known_shas(&self, watcher: &Watcher) -> HashMap<u64, String> {
-        self.db
-            .get_setting(&watcher_setting_key(watcher, "shas"))
-            .ok()
-            .flatten()
-            .or_else(|| {
-                (watcher.last_checked_at.is_some() || watcher.last_head_sha.is_some())
-                    .then(|| {
-                        self.db
-                            .get_setting(&format!("watcher.{}.shas", watcher.id))
-                            .ok()
-                            .flatten()
-                    })
-                    .flatten()
-            })
+    fn known_shas(&self, watcher: &Watcher) -> Result<HashMap<u64, String>, String> {
+        Ok(self
+            .noted(watcher, "shas")?
             .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 
-    fn remember_shas(&self, watcher: &Watcher, shas: &HashMap<u64, String>) {
-        let mut known = self.known_shas(watcher);
+    /// The feedback that runs were started for, the oldest first.
+    fn handled_comments(&self, watcher: &Watcher) -> Result<Vec<String>, String> {
+        Ok(self
+            .noted(watcher, "handled")?
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default())
+    }
+
+    /// Note revisions and feedback as handled, all or nothing, and remove the
+    /// setting `done` with it.
+    fn remember(
+        &self,
+        watcher: &Watcher,
+        shas: &HashMap<u64, String>,
+        comments: Vec<String>,
+        done: Option<&str>,
+    ) -> Result<(), String> {
+        let mut known = self.known_shas(watcher)?;
         known.extend(shas.clone());
-        if let Ok(raw) = serde_json::to_string(&known) {
-            let _ = self
-                .db
-                .set_setting(&watcher_setting_key(watcher, "shas"), &raw);
-        }
-    }
-
-    fn handled_comments(&self, watcher: &Watcher) -> HashSet<String> {
+        let mut handled = self.handled_comments(watcher)?;
+        handled.retain(|key| !comments.contains(key));
+        handled.extend(comments);
+        // The newest are the ones that can still show up.
+        handled.drain(..handled.len().saturating_sub(MAX_HANDLED));
+        let notes = [
+            (
+                watcher_setting_key(watcher, "shas"),
+                serde_json::to_string(&known).map_err(|e| e.to_string())?,
+            ),
+            (
+                watcher_setting_key(watcher, "handled"),
+                serde_json::to_string(&handled).map_err(|e| e.to_string())?,
+            ),
+        ];
         self.db
-            .get_setting(&watcher_setting_key(watcher, "handled"))
-            .ok()
-            .flatten()
-            .or_else(|| {
-                (watcher.last_checked_at.is_some() || watcher.last_head_sha.is_some())
-                    .then(|| {
-                        self.db
-                            .get_setting(&format!("watcher.{}.handled", watcher.id))
-                            .ok()
-                            .flatten()
-                    })
-                    .flatten()
-            })
-            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-            .map(|v| v.into_iter().collect())
-            .unwrap_or_default()
+            .replace_settings(&notes, done)
+            .map_err(|e| e.to_string())
     }
+}
 
-    fn remember_comments(&self, watcher: &Watcher, fresh: &[&PrComment]) {
-        let mut handled = self.handled_comments(watcher);
-        for comment in fresh {
-            handled.insert(format!(
-                "{}|{}|{}",
-                comment.author,
-                comment.created_at,
-                comment.body.chars().take(80).collect::<String>()
-            ));
-        }
-        // Bound the set.
-        let mut vec: Vec<String> = handled.into_iter().collect();
-        vec.sort();
-        vec.truncate(500);
-        if let Ok(raw) = serde_json::to_string(&vec) {
-            let _ = self
-                .db
-                .set_setting(&watcher_setting_key(watcher, "handled"), &raw);
-        }
-    }
+/// What a run on its way is about ([`Scheduler::start_seen`]).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Seen {
+    /// The run carries it (`RunExecution::event`).
+    id: String,
+    shas: HashMap<u64, String>,
+    comments: Vec<String>,
 }
 
 /// Validate declared execution directories against the repository being polled.
@@ -1180,12 +1372,24 @@ pub fn validate_watcher_workflow(db: &SqliteDb, watcher: &Watcher) -> Result<(),
     watcher_inputs(&workflow, watcher, None).map(|_| ())
 }
 
+/// The folder that an AI works in when its step has this one.
+fn place_of<'a>(
+    profile: &'a crate::agents::AgentProfile,
+    of_step: Option<&'a str>,
+) -> Option<&'a str> {
+    use crate::agents::WorkingDirMode;
+    match profile.working_dir_mode {
+        WorkingDirMode::Node => of_step,
+        WorkingDirMode::Profile => profile.working_dir.as_deref(),
+        WorkingDirMode::Inherit => None,
+    }
+}
+
 pub fn validate_watcher_definition(
     db: &SqliteDb,
     workflow: &crate::workflow::Workflow,
     watcher: &Watcher,
 ) -> Result<(), String> {
-    use crate::agents::WorkingDirMode;
     use crate::workflow::NodeKind;
     let below = crate::nested::below(db, workflow);
     if !below.is_empty() {
@@ -1194,9 +1398,24 @@ pub fn validate_watcher_definition(
             .map_err(|e| e.to_string())?;
         crate::trust::may_run_nested(&below, &effective, &watcher.approved_risks)?;
     }
-    // A folder of files is not a repository: the workflow's steps work where
-    // they are set up to work.
-    if watcher.kind == WatcherKind::FolderChanged {
+    let origins = crate::outside::Origins::of_watcher(workflow, watcher.kind);
+    for node in &workflow.nodes {
+        origins
+            .check_script(node)
+            .map_err(|problem| format!("Step '{}': {problem}", node.id))?;
+    }
+    // Only the names of the files reach the steps, so the folder may have any
+    // name as well.
+    let reads_place =
+        !crate::lookout::names_only(workflow) || workflow_consumes_input(workflow, "repoDir");
+    if watcher.kind == WatcherKind::FolderChanged
+        && reads_place
+        && !crate::watch::safe_value(&crate::watch::full_path(&watcher.repo_dir, ""))
+    {
+        return Err(crate::schedule::UNSAFE_FOLDER.into());
+    }
+    // Only a repository says where the steps must work.
+    if !watcher.kind.is_github() {
         return Ok(());
     }
     let mut roots: HashMap<String, String> = HashMap::new();
@@ -1227,24 +1446,29 @@ pub fn validate_watcher_definition(
             .and_then(|defaults| defaults.repo_dir.as_deref())
             .map(str::trim)
             .filter(|dir| !dir.is_empty());
-        let directory = match node.kind {
-            NodeKind::Git | NodeKind::GitHub | NodeKind::Command => explicit.or(fallback),
-            NodeKind::Agent => profiles
-                .iter()
-                .find(|profile| Some(&profile.id) == node.config.agent_profile_id.as_ref())
-                .and_then(|profile| match profile.working_dir_mode {
-                    WorkingDirMode::Node => explicit,
-                    WorkingDirMode::Profile => profile.working_dir.as_deref(),
-                    WorkingDirMode::Inherit => None,
-                }),
-            _ => None,
-        };
-        if let Some(directory) = directory {
-            if scope(directory)? != expected {
-                return Err(format!("Watcher repository does not match workflow node '{}'. Set its working directory (or applicable workflow/profile default) to the watched repository.", node.id));
+        let directories: Vec<&str> = match node.kind {
+            NodeKind::Git | NodeKind::GitHub | NodeKind::Command => {
+                explicit.or(fallback).into_iter().collect()
             }
-        } else if matches!(node.kind, NodeKind::Git | NodeKind::GitHub) {
-            return Err(format!("Workflow node '{}' needs a repository directory matching the watcher; input.repoDir does not override directories.", node.id));
+            NodeKind::Agent => {
+                let id = node.config.agent_profile_id.as_deref();
+                let first = profiles.iter().find(|one| Some(one.id.as_str()) == id);
+                // Its second choice can do the step as well.
+                let second = first.and_then(|first| crate::no_answer::second_of(first, &profiles));
+                let usual = explicit.or(fallback);
+                let both = first.into_iter().chain(second);
+                both.filter_map(|profile| place_of(profile, usual))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        for directory in &directories {
+            if scope(directory)? != expected {
+                return Err(format!("The step '{}' works in another folder than the one that is watched. Choose the watched folder there, or in the settings of the workflow.", node.id));
+            }
+        }
+        if directories.is_empty() && matches!(node.kind, NodeKind::Git | NodeKind::GitHub) {
+            return Err(format!("The step '{}' needs the watched folder. Choose it there, or in the settings of the workflow.", node.id));
         }
     }
     Ok(())
@@ -1253,6 +1477,28 @@ pub fn validate_watcher_definition(
 pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
     // Include the actual scope so an old in-flight check cannot consume a
     // revision in a newly edited watcher scope with the same id.
+    if !watcher.kind.gives_place() {
+        return format!(
+            "watcher.{}.scope.{:?}.{suffix}",
+            watcher.id,
+            (
+                watcher.kind,
+                &watcher.workflow_id,
+                &watcher.address,
+                &watcher.words,
+                watcher.mailbox.as_ref().map(|mailbox| (
+                    if mailbox.is_outlook() {
+                        &mailbox.account
+                    } else {
+                        &mailbox.host
+                    },
+                    &mailbox.user,
+                    &mailbox.folder
+                )),
+                &watcher.after_workflow
+            )
+        );
+    }
     if watcher.kind.records_first() {
         return format!(
             "watcher.{}.scope.{:?}.{suffix}",
@@ -1279,49 +1525,99 @@ pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
     )
 }
 
-/// At enable time only known values (including a pinned PR) are checked.
-/// At dispatch require the full event matching the current workflow's scope.
-fn watcher_inputs(
-    workflow: &Workflow,
-    watcher: &Watcher,
-    event: Option<&HashMap<String, String>>,
-) -> Result<HashMap<String, String>, String> {
+/// The inputs that hold what this watcher found, so that they are other ones
+/// with every event. What the person set in the watcher is not among them, such
+/// as the one pull request that it follows.
+pub(crate) fn brought_by_event(workflow: &Workflow, watcher: &Watcher) -> &'static [&'static str] {
+    match watcher.kind {
+        WatcherKind::ReviewRequested if !workflow_consumes_pr_number(workflow) => {
+            &["prNumbers", "prHeadShas"]
+        }
+        WatcherKind::ReviewRequested => &["prNumber", "prHeadSha"],
+        WatcherKind::Feedback => &["prHeadSha", "feedbackCount"],
+        WatcherKind::PrUpdated => &["prHeadSha"],
+        WatcherKind::ChecksFailed if watcher.branch.is_some() => &["headSha", "failedCount"],
+        WatcherKind::ChecksFailed => &["prNumber", "prHeadSha", "branch", "headSha", "failedCount"],
+        WatcherKind::NewIssue => &["issueNumber", "issueUrl"],
+        WatcherKind::FolderChanged => {
+            let reads = |input| workflow_consumes_input(workflow, input);
+            match (reads("fileNames"), reads("filePath"), reads("filePaths")) {
+                (false, true, _) => &["filePath"],
+                (false, false, _) => &["filePaths"],
+                (true, true, _) => &["filePath", "fileNames"],
+                (true, false, true) => &["filePaths", "fileNames"],
+                (true, false, false) => &["fileNames"],
+            }
+        }
+        WatcherKind::NewEntry if workflow_consumes_input(workflow, "entryList") => &["entryList"],
+        WatcherKind::NewEntry if workflow_consumes_input(workflow, "entries") => &["entries"],
+        WatcherKind::NewEntry => &["entryTitle", "entryUrl", "entryText"],
+        WatcherKind::PageChanged => &["pageUrl", "pageChanges"],
+        WatcherKind::NewMail if watcher.outlook_account().is_some() => &[
+            "mailFrom",
+            "mailSubject",
+            "mailText",
+            "mailFiles",
+            "mailId",
+            "mailThread",
+        ],
+        WatcherKind::NewMail => &["mailFrom", "mailSubject", "mailText", "mailFiles"],
+        WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
+            &["endedWorkflow", "endedRunId", "endedResult"]
+        }
+    }
+}
+
+/// What is noted with the run that it starts.
+pub(crate) fn event_of(id: &str, workflow: &Workflow, watcher: &Watcher) -> StartEvent {
+    StartEvent {
+        id: id.to_string(),
+        scope: crate::standing::digest(&watcher.scope()),
+        brought: (brought_by_event(workflow, watcher).iter())
+            .map(|name| (*name).to_string())
+            .collect(),
+    }
+}
+
+/// The values that a watcher gives by itself, whatever it finds.
+pub(crate) fn watcher_trigger(watcher: &Watcher) -> Result<HashMap<String, String>, String> {
     let mut trigger = HashMap::from([
         ("automationKind".into(), "watcher".into()),
         ("automationId".into(), watcher.id.clone()),
         ("automationTrigger".into(), "watcher".into()),
         ("watcherKind".into(), format!("{:?}", watcher.kind)),
-        ("repoDir".into(), watcher.repo_dir.clone()),
     ]);
-    let dynamic: &[&str] = match watcher.kind {
-        WatcherKind::ReviewRequested if !workflow_consumes_pr_number(workflow) => {
-            &["prNumbers", "prHeadShas"]
-        }
-        WatcherKind::ReviewRequested => &["prNumber", "prHeadSha"],
-        WatcherKind::Feedback | WatcherKind::PrUpdated => {
+    if watcher.kind.gives_place() {
+        trigger.insert("repoDir".into(), watcher.repo_dir.clone());
+    }
+    match (watcher.kind, &watcher.branch) {
+        (WatcherKind::Feedback | WatcherKind::PrUpdated, _) => {
             let number = watcher
                 .pr_number
                 .ok_or("PR-scoped watcher needs a PR number.")?;
             trigger.insert("prNumber".into(), number.to_string());
-            if watcher.kind == WatcherKind::Feedback {
-                &["prHeadSha", "feedbackCount"]
-            } else {
-                &["prHeadSha"]
-            }
         }
-        WatcherKind::ChecksFailed => match &watcher.branch {
-            Some(branch) => {
-                trigger.insert("branch".into(), branch.clone());
-                &["headSha", "failedCount"]
-            }
-            None => &["prNumber", "prHeadSha", "branch", "headSha", "failedCount"],
-        },
-        WatcherKind::NewIssue => &["issueNumber", "issueUrl"],
-        WatcherKind::FolderChanged if workflow_consumes_input(workflow, "filePath") => {
-            &["filePath"]
+        (WatcherKind::ChecksFailed, Some(branch)) => {
+            trigger.insert("branch".into(), branch.clone());
         }
-        WatcherKind::FolderChanged => &["filePaths"],
-    };
+        _ => {}
+    }
+    // The person's own choice: a step can write a reply draft there.
+    if let Some(account) = watcher.outlook_account() {
+        trigger.insert("mailAccount".into(), account.into());
+    }
+    Ok(trigger)
+}
+
+/// At enable time only known values (including a pinned PR) are checked.
+/// At dispatch require the full event matching the current workflow's scope.
+pub(crate) fn watcher_inputs(
+    workflow: &Workflow,
+    watcher: &Watcher,
+    event: Option<&HashMap<String, String>>,
+) -> Result<HashMap<String, String>, String> {
+    let mut trigger = watcher_trigger(watcher)?;
+    let dynamic = brought_by_event(workflow, watcher);
     if let Some(event) = event {
         for &key in dynamic {
             let value = event
@@ -1351,20 +1647,7 @@ pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool
 
 /// Whether a step reads `{{input.<input>}}`.
 pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, input: &str) -> bool {
-    use crate::workflow::{GitHubOp, GitOp, NodeKind};
-    fn consumes(value: &serde_json::Value, wanted: &str) -> bool {
-        match value {
-            serde_json::Value::String(template) => {
-                crate::prompt::render_prompt(template, &HashMap::new())
-                    .1
-                    .iter()
-                    .any(|name| name == wanted)
-            }
-            serde_json::Value::Array(values) => values.iter().any(|v| consumes(v, wanted)),
-            serde_json::Value::Object(values) => values.values().any(|v| consumes(v, wanted)),
-            _ => false,
-        }
-    }
+    use crate::workflow::{GitHubOp, NodeKind};
     let wanted = format!("input.{input}");
     let reachable = workflow
         .nodes
@@ -1392,29 +1675,14 @@ pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, inpu
             {
                 return true;
             }
-            let value = match node.kind {
-                NodeKind::Condition => {
-                    return config.condition.as_ref().is_some_and(|condition| {
-                        condition.clauses.iter().any(|clause| clause.left == wanted)
-                    })
-                }
-                NodeKind::Command => serde_json::to_value(&config.args),
-                NodeKind::Agent => serde_json::to_value(&config.prompt),
-                NodeKind::Approval => serde_json::to_value(&config.message),
-                NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
-                NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
-                NodeKind::Workflow => {
-                    serde_json::to_value((&config.workflow_inputs, &config.for_each))
-                }
-                NodeKind::Git if !matches!(config.git_op, Some(GitOp::Stage { .. })) => {
-                    serde_json::to_value(&config.git_op)
-                }
-                NodeKind::GitHub if !matches!(config.github_op, Some(GitHubOp::ListPrs { .. })) => {
-                    serde_json::to_value(&config.github_op)
-                }
-                _ => return false,
-            };
-            value.is_ok_and(|value| consumes(&value, &wanted))
+            if node.kind == NodeKind::Condition {
+                return config.condition.as_ref().is_some_and(|condition| {
+                    condition.clauses.iter().any(|clause| clause.left == wanted)
+                });
+            }
+            crate::workflow::templates_of(node)
+                .iter()
+                .any(|template| crate::prompt::referenced_variables(template).contains(&wanted))
         })
 }
 
@@ -1466,6 +1734,7 @@ mod tests {
 
     fn comment(author: &str, body: &str, at: &str) -> PrComment {
         PrComment {
+            id: String::new(),
             author: author.into(),
             body: body.into(),
             path: String::new(),
@@ -1496,6 +1765,16 @@ mod tests {
     }
 
     #[test]
+    fn feedback_that_was_edited_does_not_refire() {
+        let mut one = comment("bot", "Looking at it", "2026-03-04T10:00:00Z");
+        one.id = "IC_1".into();
+        let handled = HashSet::from([comment_key(&one)]);
+        one.body = "Two problems".into();
+        let comments = [one];
+        assert!(feedback_updates(&comments, None, &handled, None, "by Orchevia").is_empty());
+    }
+
+    #[test]
     fn handled_ids_never_refire() {
         let comments = vec![comment("bob", "please fix", "2026-03-04T10:00:00Z")];
         let mut handled = HashSet::new();
@@ -1509,6 +1788,12 @@ mod tests {
         use crate::schedule::{Watcher, WatcherKind};
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "w".into(),
             name: "W".into(),
@@ -1528,11 +1813,23 @@ mod tests {
         };
         assert!(!watcher.poll_due(now));
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             enabled: true,
             ..watcher
         };
         assert!(watcher.poll_due(now));
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             last_checked_at: Some(now),
             ..watcher
         };
@@ -1664,6 +1961,35 @@ mod tick_tests {
             .last_status
             .expect("status");
         assert!(last.contains("tone") && last.contains("Long"), "{last}");
+    }
+
+    /// Schedules and watchers both get their answers here.
+    #[test]
+    fn automation_inputs_never_take_the_file_without_the_space() {
+        let dir = tempfile::tempdir().expect("folder");
+        let folder = crate::paths::real(dir.path()).expect("folder");
+        let near = crate::paths::with_slashes(&folder.join("report.txt"));
+        std::fs::write(&near, "x").expect("file");
+        let mut workflow = linear_workflow("wf-1");
+        workflow.inputs =
+            serde_json::from_value(serde_json::json!([{"name":"doc", "kind":"file"}]))
+                .expect("inputs");
+        let given = |path: &str| {
+            let answers = HashMap::from([("doc".to_string(), path.to_string())]);
+            automation_inputs(&workflow, &answers, HashMap::new(), &[])
+        };
+        assert_eq!(given(&near).expect("the file is there")["doc"], near);
+        for path in [format!("{near} "), format!("'{near} '")] {
+            let refused = given(&path).expect_err("another file");
+            assert!(
+                refused.contains("“report.txt ” begins or ends"),
+                "{refused}"
+            );
+        }
+        // Only the run knows the folders in which it looks for a usual answer.
+        workflow.inputs[0].default = Some("report.txt ".into());
+        let usual = automation_inputs(&workflow, &HashMap::new(), HashMap::new(), &[]);
+        assert_eq!(usual.expect("it may be there")["doc"], "report.txt ");
     }
 
     #[test]
@@ -1832,6 +2158,12 @@ mod tick_tests {
     fn next_wait_counts_watcher_polls() {
         let now = Utc::now();
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "w".into(),
             name: "W".into(),
@@ -1854,6 +2186,12 @@ mod tick_tests {
             std::time::Duration::from_secs(10)
         );
         let fresh = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             last_checked_at: None,
             ..watcher
         };
@@ -1964,6 +2302,12 @@ fi
         let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
         db.upsert_watcher(&Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "feedback-retry".into(),
             name: "Feedback retry".into(),
@@ -2000,7 +2344,41 @@ fi
         let quiet = scheduler
             .tick_once(&starter, now + chrono::Duration::minutes(10))
             .await;
+        // The app ended after a run began, before it noted what it was about.
+        let watcher = db.list_watchers().expect("watchers").remove(0);
+        let key = |name| watcher_setting_key(&watcher, name);
+        let handled = db.get_setting(&key("handled")).expect("read").expect("one");
+        assert_eq!(db.get_setting(&key("seen")).expect("read"), None);
+        let forget = |id: &str| {
+            let comments: Vec<String> = serde_json::from_str(&handled).expect("list");
+            let seen = serde_json::json!({"id": id, "shas": {"7": "stable"}, "comments": comments});
+            db.set_setting(&key("seen"), &seen.to_string())
+                .expect("note");
+            db.set_setting(&key("handled"), "[]").expect("forgotten");
+            let since = "2026-03-04T09:00:00+00:00";
+            db.set_setting(&key("feedbackSince"), since).expect("since");
+        };
+        db.create_run("began", "wf", &HashMap::new()).expect("run");
+        db.finish_run("began", crate::db::RunStatus::Succeeded)
+            .expect("done");
+        db.note_event("began", "event-1");
+        forget("event-1");
+        let began = scheduler
+            .tick_once(&starter, now + chrono::Duration::minutes(15))
+            .await;
+        assert_eq!(concrete.started.lock().expect("started").len(), 1);
+        assert_eq!(db.get_setting(&key("seen")).expect("read"), None);
+        // The same, but it had not begun.
+        forget("event-2");
+        let not_begun = scheduler
+            .tick_once(&starter, now + chrono::Duration::minutes(20))
+            .await;
         std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert!(began.is_empty(), "{began:?}");
+        assert!(
+            not_begun.iter().any(|n| n.contains("triggered")),
+            "{not_begun:?}"
+        );
         assert!(first.iter().any(|note| note.contains("error")), "{first:?}");
         assert!(
             retry.iter().any(|note| note.contains("triggered")),
@@ -2011,7 +2389,7 @@ fi
             "handled feedback must stay quiet: {quiet:?}"
         );
         let started = concrete.started.lock().expect("started");
-        assert_eq!(started.len(), 1);
+        assert_eq!(started.len(), 2);
         assert_eq!(
             started[0].get("feedbackCount").map(String::as_str),
             Some("1")
@@ -2029,6 +2407,12 @@ fi
         // Point ORCHEVIA_GH_BIN at a missing binary so auth fails fast.
         std::env::set_var("ORCHEVIA_GH_BIN", "orchevia-definitely-missing-gh-xyz");
         db.upsert_watcher(&Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "w1".into(),
             name: "W".into(),
@@ -2124,6 +2508,12 @@ fi
         }
         db.upsert_workflow(&wf).expect("wf");
         let watcher = Watcher {
+            address: None,
+            words: None,
+            mailbox: None,
+            after_workflow: None,
+            start_with_newest: false,
+            more: false,
             approved_risks: Vec::new(),
             id: "requested".into(),
             name: "Requested".into(),
@@ -2235,7 +2625,8 @@ fi
         let mut workflow = sample_workflow();
         workflow.nodes[0].kind = crate::workflow::NodeKind::Agent;
         db.upsert_workflow(&workflow).unwrap();
-        let now = Utc::now();
+        // A budget is for one month, and this looks a week ahead.
+        let now = chrono::Datelike::with_day(&Utc::now(), 2).unwrap();
         db.create_run("spent", &workflow.id, &HashMap::new())
             .unwrap();
         db.finish_run("spent", crate::db::RunStatus::Succeeded)
@@ -2343,7 +2734,7 @@ fi
                 _inputs: &HashMap<String, String>,
             ) -> Result<String, String> {
                 Err(format!(
-                    "validation failed: 'Due' {}. Let it finish.",
+                    "'Due' {}. Let it finish.",
                     crate::engine::WORKSPACE_BUSY
                 ))
             }
@@ -2683,6 +3074,55 @@ fi
         assert!(db.get_schedule("delete-me").expect("get").is_none());
     }
 
+    #[test]
+    fn a_second_choice_works_in_the_watched_folder_too() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (dir, db, watcher) = setup(false);
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        let other = tempfile::tempdir().expect("other");
+        let (here, there) = (dir.path().to_str(), other.path().to_str());
+        let save = |id: &str, mode: &str, folder: Option<&str>, second: Option<&str>| {
+            let profile = serde_json::json!({
+                "id": id, "name": id, "adapter": "claude",
+                "workingDirMode": mode, "workingDir": folder, "secondChoice": second,
+            });
+            db.upsert_agent_profile(&serde_json::from_value(profile).expect("profile"))
+                .expect("saved");
+        };
+        let mut wf = db.get_workflow("wf").expect("get").expect("wf").definition;
+        // Other steps have a folder of their own, which is not asked here.
+        wf.nodes.truncate(2);
+        wf.nodes[1].kind = crate::workflow::NodeKind::Agent;
+        wf.nodes[1].config.agent_profile_id = Some("first".into());
+        let mut check = |step: Option<&str>, workflow: Option<&str>| {
+            wf.nodes[1].config.working_dir = step.map(str::to_string);
+            wf.defaults = Some(crate::workflow::WorkflowDefaults {
+                repo_dir: workflow.map(str::to_string),
+                ..Default::default()
+            });
+            validate_watcher_definition(&db, &wf, &watcher).is_ok()
+        };
+        save("second", "profile", there, None);
+        save("first", "node", None, None);
+        assert!(check(here, None));
+        save("first", "node", None, Some("second"));
+        assert!(!check(here, None));
+        save("second", "profile", here, None);
+        assert!(check(here, None));
+        // The first one stays in its own folder, the second one takes that of
+        // the step, or that of the workflow when the step has none.
+        save("second", "node", None, None);
+        save("first", "profile", here, Some("second"));
+        assert!(check(here, None));
+        assert!(!check(there, None));
+        assert!(!check(None, there));
+        // The first one works in the folder of the workflow as well.
+        save("first", "node", None, None);
+        assert!(!check(None, there));
+        assert!(check(None, here));
+        assert!(check(here, there));
+    }
+
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn a_workflow_pointing_to_another_repository_is_not_dispatched() {
@@ -2702,10 +3142,15 @@ fi
             .await;
         assert!(concrete.inputs.lock().expect("inputs").is_empty());
         assert!(
-            notes.iter().any(|note| note.contains("repository")),
+            notes
+                .iter()
+                .any(|note| note.contains("works in another folder")),
             "{notes:?}"
         );
-        assert!(Scheduler::new(db).known_shas(&watcher).is_empty());
+        assert!(Scheduler::new(db)
+            .known_shas(&watcher)
+            .expect("known")
+            .is_empty());
         std::env::remove_var("ORCHEVIA_GH_BIN");
     }
 
@@ -3054,10 +3499,160 @@ fi
         let scheduler = Scheduler::new(db);
         scheduler.tick_once(&starter, Utc::now()).await;
         assert_eq!(
-            scheduler.known_shas(&watcher).get(&1).map(String::as_str),
+            scheduler
+                .known_shas(&watcher)
+                .expect("known")
+                .get(&1)
+                .map(String::as_str),
             Some("a")
         );
-        assert!(!scheduler.known_shas(&watcher).contains_key(&2));
+        assert!(!scheduler
+            .known_shas(&watcher)
+            .expect("known")
+            .contains_key(&2));
         std::env::remove_var("ORCHEVIA_GH_BIN");
+    }
+
+    /// Notes the event of each run that it starts, and then the disk is full.
+    struct Noting {
+        db: Arc<SqliteDb>,
+        started: Mutex<Vec<String>>,
+        refuses: &'static str,
+    }
+
+    impl RunStarter for Noting {
+        fn start_workflow_run(
+            &self,
+            _: &str,
+            _: &HashMap<String, String>,
+        ) -> Result<String, String> {
+            Err("Only for an event.".into())
+        }
+
+        fn start_event_run(
+            &self,
+            workflow: &str,
+            inputs: &HashMap<String, String>,
+            event: &StartEvent,
+        ) -> Result<String, String> {
+            let event = event.id.as_str();
+            self.db.create_run(event, workflow, inputs).expect("run");
+            self.db.note_event(event, event);
+            self.db
+                .finish_run(event, crate::db::RunStatus::Succeeded)
+                .expect("done");
+            self.db.refuse_settings(self.refuses);
+            self.started.lock().expect("runs").push(event.into());
+            Ok(event.into())
+        }
+    }
+
+    fn noting(db: &Arc<SqliteDb>, refuses: &'static str) -> Arc<Noting> {
+        Arc::new(Noting {
+            db: Arc::clone(db),
+            started: Mutex::default(),
+            refuses,
+        })
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_revision_that_was_recovered_does_not_start_again() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (_dir, db, mut watcher) = setup(true);
+        // The app ended before the watcher's own row knew the newest one.
+        watcher.pr_number = Some(1);
+        watcher.last_head_sha = Some("older".into());
+        db.upsert_watcher(&watcher).expect("watcher");
+        let key = watcher_setting_key(&watcher, "shas");
+        db.set_setting(&key, r#"{"1":"a"}"#).expect("known");
+        let concrete = noting(&db, "nothing");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        Scheduler::new(db).tick_once(&starter, Utc::now()).await;
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert!(concrete.started.lock().expect("runs").is_empty());
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_run_that_could_not_be_noted_does_not_start_again() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (_dir, db, mut watcher) = setup(true);
+        watcher.pr_number = Some(1);
+        db.upsert_watcher(&watcher).expect("watcher");
+        let concrete = noting(&db, "handled");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let now = Utc::now();
+        let minutes = chrono::Duration::minutes;
+        let first = scheduler.tick_once(&starter, now).await;
+        let full = scheduler.tick_once(&starter, now + minutes(5)).await;
+        // Nothing is noted by half.
+        let known = scheduler.known_shas(&watcher).expect("known");
+        db.refuse_settings("nothing");
+        let later = scheduler.tick_once(&starter, now + minutes(10)).await;
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert!(first[0].contains("could not note it"), "{first:?}");
+        assert!(known.is_empty(), "{known:?}");
+        assert!(full.is_empty() && later.is_empty(), "{full:?} {later:?}");
+        assert_eq!(concrete.started.lock().expect("runs").len(), 1);
+        let known = scheduler.known_shas(&watcher).expect("known");
+        assert_eq!(known.get(&1).map(String::as_str), Some("a"));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn feedback_of_the_second_of_the_last_check_is_not_lost() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (dir, db, mut watcher) = setup(true);
+        let gh = |comments: &str| {
+            let text = format!(
+                r#"#!/bin/sh
+if [ "$1" = "auth" ]; then
+  echo 'Logged in to github.com account alice (keyring)'
+elif [ "$5" = "reviews,comments" ]; then
+  echo '{{"reviews":[],"comments":[{comments}]}}'
+else
+  echo '{{"number":7,"headRefOid":"stable"}}'
+fi
+"#
+            );
+            std::fs::write(dir.path().join("gh"), text).expect("script");
+        };
+        let said = |id: &str, body: &str| {
+            format!(
+                r#"{{"id":"{id}","author":{{"login":"bob"}},"body":"{body}","createdAt":"2026-03-04T10:00:00Z"}}"#
+            )
+        };
+        let now: DateTime<Utc> = "2026-03-04T10:00:00.300Z".parse().expect("now");
+        watcher.kind = crate::schedule::WatcherKind::Feedback;
+        watcher.pr_number = Some(7);
+        watcher.last_head_sha = Some("stable".into());
+        watcher.last_checked_at = Some(now - chrono::Duration::hours(1));
+        watcher.last_result = Some("quiet".into());
+        db.upsert_watcher(&watcher).expect("watcher");
+        db.set_setting(&watcher_setting_key(&watcher, "shas"), r#"{"7":"stable"}"#)
+            .expect("known");
+        let concrete = noting(&db, "nothing");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let mut counts = Vec::new();
+        for (minutes, comments) in [
+            (0, String::new()),
+            // Written in the same second, after the check had looked.
+            (5, said("IC_1", "Please fix")),
+            (10, said("IC_1", "Please fix this, too")),
+            (
+                15,
+                format!("{},{}", said("IC_1", "Please"), said("IC_2", "Second")),
+            ),
+        ] {
+            gh(&comments);
+            let at = now + chrono::Duration::minutes(minutes);
+            scheduler.tick_once(&starter, at).await;
+            counts.push(concrete.started.lock().expect("runs").len());
+        }
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert_eq!(counts, [0, 1, 1, 1]);
     }
 }

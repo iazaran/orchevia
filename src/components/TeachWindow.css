@@ -1,0 +1,121 @@
+/* Teach by example: the lessons, what was learned and a try. */
+.teach-form {
+  display: contents;
+}
+.teach {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.teach > * {
+  flex: none;
+  margin-block: 0;
+}
+.teach .textarea {
+  font-family: inherit;
+}
+.teach .field,
+.teach .notice {
+  margin: 0;
+}
+.teach section {
+  display: grid;
+  gap: 8px;
+}
+.teach section > * {
+  margin-block: 0;
+}
+.teach-samples,
+.teach-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.teach-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+}
+.teach-card.is-silent {
+  border-style: dashed;
+}
+.teach-card legend {
+  padding-inline: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.teach-card .field-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.teach-values,
+.teach-stuck,
+.teach-rules {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.teach-values {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.teach-values > li {
+  display: grid;
+  grid-template-columns: minmax(110px, 180px) 1fr;
+  gap: 4px 12px;
+  align-items: center;
+}
+.teach-values .field-hint {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.teach-answer {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.teach-answer mark {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: inherit;
+}
+.teach-questions fieldset {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.teach-questions legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.teach-changed ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.teach-wrong {
+  display: grid;
+  gap: 8px;
+}
+@media (max-width: 480px) {
+  .teach-values > li {
+    grid-template-columns: 1fr;
+  }
+}

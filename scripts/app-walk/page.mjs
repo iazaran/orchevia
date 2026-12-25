@@ -155,11 +155,18 @@ export async function chromium(port) {
   };
 }
 
-/** WebKitGTK with WEBKIT_INSPECTOR_HTTP_SERVER, which needs a debug build. */
-export async function webkit(port) {
+/**
+ * WebKitGTK with WEBKIT_INSPECTOR_HTTP_SERVER, which needs a debug build. With more
+ * than one window, `address` says how the address of the wanted page starts.
+ */
+export async function webkit(port, address = '') {
   const path = await until('the page of the app', 60, async () => {
     const list = await (await fetch(`http://127.0.0.1:${port}/`)).text();
-    return /socket\/\d+\/\d+\/WebPage/.exec(list)?.[0];
+    return list
+      .split('<tr')
+      .filter((row) => row.includes(`>${address}`))
+      .map((row) => /socket\/\d+\/\d+\/WebPage/.exec(row)?.[0])
+      .find((found) => found);
   });
   const socket = await connect(`ws://127.0.0.1:${port}/${path}`);
   let target;

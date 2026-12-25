@@ -11,21 +11,23 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use orchevia_core::db::SqliteDb;
-use orchevia_core::notify::Outgoing;
+use orchevia_core::language::say;
+use orchevia_core::notify::{Delivered, Message, Outgoing, Receipt, Received};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 type Result<T> = std::result::Result<T, String>;
 
-const SETTING: &str = "alerts.channels";
+const SETTING: &str = orchevia_core::notify::SERVICES_SETTING;
 /// Paired browsers have their own list: a version from before them could not
 /// read a list that names them, and would then send no alert at all.
-const BROWSERS: &str = "alerts.browsers";
+const BROWSERS: &str = orchevia_core::notify::BROWSERS_SETTING;
 const MAX_CHANNELS: usize = 10;
 /// Paired phones and browsers, on top of the services.
 const MAX_BROWSERS: usize = 16;
 /// Waiting alerts. More than this at once is a flood, not news.
 const QUEUE: usize = 50;
+const LEFT_OUT: &str = "It was changed or switched off at that moment.";
 /// Pauses before another try when a service cannot be reached.
 #[cfg(not(test))]
 const RETRIES: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(30)];
@@ -142,6 +144,8 @@ pub enum Standing {
     Later,
     /// It lost its access.
     Gone,
+    /// Only the open app is connected to the web.
+    AppClosed,
 }
 pub type Answer<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Standing> + Send + 'a>>;
 pub trait Access: Send + Sync {
@@ -163,9 +167,10 @@ impl Alerts {
     pub fn start(db: Arc<SqliteDb>, access: Arc<dyn Access>) -> Arc<Self> {
         let alerts = Arc::new(Self::new(db, Arc::new(Keychain), access));
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<Outgoing>(QUEUE);
-        orchevia_core::notify::set_forwarder(move |event| {
-            let _ = sender.try_send(event);
-        });
+        orchevia_core::notify::set_forwarder(move |event| sender.try_send(event).is_ok());
+        // What was found out before anybody could send it.
+        orchevia_core::notify::send_waiting(&alerts.db);
+        alerts.carry_messages();
         let worker = Arc::clone(&alerts);
         tauri::async_runtime::spawn(async move {
             let mut lines = Lines::new();
@@ -174,6 +179,25 @@ impl Alerts {
             }
         });
         alerts
+    }
+
+    /// For a run in a terminal while the app is closed: only the messages of
+    /// its steps.
+    pub fn deliver_only(db: Arc<SqliteDb>) {
+        struct NoWeb;
+        impl Access for NoWeb {
+            fn standing<'a>(&'a self, _browser: &'a str) -> Answer<'a> {
+                Box::pin(async { Standing::AppClosed })
+            }
+        }
+        Arc::new(Self::new(db, Arc::new(Keychain), Arc::new(NoWeb))).carry_messages();
+    }
+
+    fn carry_messages(self: &Arc<Self>) {
+        let courier = Arc::clone(self);
+        orchevia_core::notify::set_messenger(move |message| {
+            Box::pin(Arc::clone(&courier).message(message))
+        });
     }
 
     fn new(db: Arc<SqliteDb>, vault: Arc<dyn Vault>, access: Arc<dyn Access>) -> Self {
@@ -386,20 +410,20 @@ impl Alerts {
         let event = if channel.kind == ChannelKind::Browser {
             Outgoing {
                 kind: "sample".into(),
-                title: "Sample: approval needed".into(),
-                body: "This is how a workflow asks for you. Tap to see it.".into(),
+                title: say("Sample: approval needed"),
+                body: say("This is how a workflow asks for you. Tap to see it."),
                 run_id: None,
             }
         } else {
             Outgoing {
                 kind: "test".into(),
-                title: "Orchevia is connected".into(),
-                body: "You get a message here when a workflow needs you.".into(),
+                title: say("Orchevia is connected"),
+                body: say("You get a message here when a workflow needs you."),
                 run_id: None,
             }
         };
         match self.send(&channel, &event).await {
-            Ok(()) => {
+            Ok(_) => {
                 self.record(id, None);
                 Ok(())
             }
@@ -440,6 +464,131 @@ impl Alerts {
         }
     }
 
+    /// What a Send a message step sends. The run waits for the answer, so a
+    /// step only succeeds when the message arrived.
+    async fn message(self: Arc<Self>, message: Message) -> Result<Delivered> {
+        let mut channels = self.list()?;
+        let mut missed = Vec::new();
+        let mut left_out = Vec::new();
+        if let Some(id) = &message.to {
+            channels.retain(|channel| &channel.id == id);
+            match channels.first() {
+                None => return Err(
+                    "The service this message goes to was removed. Choose another one in the step."
+                        .into(),
+                ),
+                Some(channel) if !channel.enabled => {
+                    return Err(format!(
+                        "{} is switched off. Switch it on in Settings under Alerts.",
+                        channel.name
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+        let listed = channels.clone();
+        channels.retain(|channel| channel.enabled);
+        // Somebody that was added or changed since the engine looked gets
+        // nothing. `send` leaves out who is removed from now on.
+        if let Some(only) = &message.only {
+            let known = |channel: &Channel| {
+                (only.iter())
+                    .any(|(id, address)| (id, address) == (&channel.id, &channel.address_id))
+            };
+            channels.retain(known);
+            for (id, _) in only {
+                if message.to.is_none() && !channels.iter().any(|channel| &channel.id == id) {
+                    left_out.push(Receipt {
+                        to: id.clone(),
+                        result: Received::No(LEFT_OUT.into()),
+                    });
+                    let name = (listed.iter().find(|channel| &channel.id == id))
+                        .map_or("A service that is removed now", |channel| &channel.name);
+                    missed.push(format!(
+                        "{name} did not get it: it was changed or switched off at that moment."
+                    ));
+                }
+            }
+            if message.to.is_some() && channels.is_empty() {
+                return Err(
+                    "Who gets this message changed at that moment, so nothing was sent. Run the workflow again."
+                        .into(),
+                );
+            }
+        }
+        let event = Outgoing {
+            kind: "message".into(),
+            title: message.title,
+            body: message.body,
+            run_id: Some(message.run_id),
+        };
+        let mut sends = tokio::task::JoinSet::new();
+        for channel in channels {
+            let (alerts, event) = (Arc::clone(&self), event.clone());
+            sends.spawn(async move {
+                let result = alerts.post_message(&channel, &event).await;
+                let error = match &result {
+                    Received::Yes => None,
+                    Received::No(problem) | Received::Maybe(problem) => Some(problem.clone()),
+                };
+                if channel.last_error != error {
+                    alerts.record(&channel.id, error.as_ref());
+                }
+                (channel, result)
+            });
+        }
+        let mut done = Delivered {
+            missed,
+            receipts: left_out,
+            ..Delivered::default()
+        };
+        while let Some(sent) = sends.join_next().await {
+            // One that broke off has no receipt, and then nobody can tell.
+            let Ok((channel, result)) = sent else {
+                continue;
+            };
+            let name = &channel.name;
+            match &result {
+                Received::Yes => done.to.push(name.clone()),
+                Received::No(problem) => {
+                    done.missed
+                        .push(format!("{name} did not get it: {problem}"));
+                }
+                Received::Maybe(problem) => done
+                    .missed
+                    .push(format!("{name} may not have got it: {problem}")),
+            }
+            done.receipts.push(Receipt {
+                to: channel.id,
+                result,
+            });
+        }
+        done.to.sort();
+        done.missed.sort();
+        Ok(done)
+    }
+
+    async fn post_message(&self, channel: &Channel, event: &Outgoing) -> Received {
+        let mut waits = RETRIES.iter();
+        loop {
+            match self.send(channel, event).await {
+                Ok(true) => return Received::Yes,
+                Ok(false) => {
+                    return Received::No(LEFT_OUT.into());
+                }
+                // A missed alert is worse than a second one. A message can go
+                // to customers, so it is not sent again when it may be there.
+                Err(failure) => match waits.next() {
+                    Some(wait) if failure.passing && !failure.unsure => {
+                        tokio::time::sleep(*wait).await;
+                    }
+                    _ if failure.unsure => return Received::Maybe(failure.text),
+                    _ => return Received::No(failure.text),
+                },
+            }
+        }
+    }
+
     /// The service as it is now, unless it was removed or switched off.
     fn active(&self, id: &str) -> Option<Channel> {
         let mut channels = self.list().ok()?.into_iter();
@@ -453,7 +602,7 @@ impl Alerts {
                 return;
             };
             let failure = match self.send(&channel, event).await {
-                Ok(()) => break None,
+                Ok(_) => break None,
                 Err(failure) if failure.gone => {
                     let _ = self.forget(&channel).await;
                     return;
@@ -486,15 +635,27 @@ impl Alerts {
                 false,
             ),
             Standing::Gone => ("This browser no longer has access.", true),
+            Standing::AppClosed => {
+                return Err(Failure {
+                    text: "Open Orchevia to reach a phone or browser.".into(),
+                    ..Failure::default()
+                })
+            }
         };
         Err(Failure {
             text: text.into(),
             passing: !gone,
             gone,
+            ..Failure::default()
         })
     }
 
-    async fn send(&self, channel: &Channel, event: &Outgoing) -> std::result::Result<(), Failure> {
+    /// `false` when the service was removed, changed or switched off meanwhile.
+    async fn send(
+        &self,
+        channel: &Channel,
+        event: &Outgoing,
+    ) -> std::result::Result<bool, Failure> {
         self.allowed(channel).await?;
         let address = self.address(&channel.address_id).await;
         // The credential store can ask the person first and take long. What
@@ -507,7 +668,7 @@ impl Alerts {
             .list()
             .is_ok_and(|all| all.iter().any(|now| now.id == channel.id && same(now)))
         {
-            return Ok(());
+            return Ok(false);
         }
         match address.map_err(|text| Failure {
             text,
@@ -517,6 +678,7 @@ impl Alerts {
             address @ Address::Email { .. } => mail(&address, event).await,
             Address::Browser(browser) => push(&browser, event, &computer).await,
         }
+        .map(|()| true)
     }
 
     fn record(&self, id: &str, error: Option<&String>) {
@@ -661,6 +823,29 @@ struct Failure {
     passing: bool,
     /// This address will never work again.
     gone: bool,
+    /// The message may have arrived.
+    unsure: bool,
+}
+
+/// Why no answer came. The error text of the library holds the address.
+fn no_answer(error: &reqwest::Error, who: &str) -> Failure {
+    let unsure = !error.is_connect();
+    Failure {
+        text: if unsure {
+            format!("{who} did not answer in time. The message may have arrived.")
+        } else {
+            format!("{who} could not be reached.")
+        },
+        passing: true,
+        unsure,
+        ..Failure::default()
+    }
+}
+
+/// What a service can also answer after it took the message. Some send whoever
+/// asks on to another address then.
+fn is_unsure(code: u16) -> bool {
+    code == 408 || code >= 500 || (300..400).contains(&code)
 }
 
 fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
@@ -680,11 +865,19 @@ fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
             };
             json!({"text": format!("*{}*\n{}", plain(title), plain(body))})
         }
-        // A workflow name must not call people in a channel.
-        ChannelKind::Discord => json!({
-            "content": format!("**{title}**\n{body}").chars().take(2000).collect::<String>(),
-            "allowed_mentions": {"parse": []},
-        }),
+        // A workflow name must not call people in a channel. Discord takes
+        // 2,000 characters as a message and 4,096 in a box below it. A step
+        // sends less than that, so nothing is ever cut.
+        ChannelKind::Discord => {
+            let content = format!("**{title}**\n{body}");
+            let mut message = json!({"allowed_mentions": {"parse": []}});
+            if content.encode_utf16().count() <= 2000 {
+                message["content"] = content.into();
+            } else {
+                message["embeds"] = json!([{"title": title, "description": body}]);
+            }
+            message
+        }
         ChannelKind::Teams => json!({
             "type": "message",
             "attachments": [{
@@ -761,12 +954,7 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
         .body(message.to_string())
         .send()
         .await
-        // The error text of the library holds the address.
-        .map_err(|_| Failure {
-            text: "The service could not be reached.".into(),
-            passing: true,
-            ..Failure::default()
-        })?;
+        .map_err(|error| no_answer(&error, "The service"))?;
     let status = response.status();
     if status.is_success() {
         return Ok(());
@@ -777,10 +965,14 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
             400..=404 | 410 => {
                 format!("The service refused the message ({code}). Check its address.")
             }
+            300..=399 => {
+                format!("The service answered with another address ({code}) and did not say whether it took the message.")
+            }
             429 => "The service asks for fewer messages.".into(),
             _ => format!("The service answered with an error ({code})."),
         },
         passing: code == 408 || code == 429 || code >= 500,
+        unsure: is_unsure(code),
         ..Failure::default()
     })
 }
@@ -802,22 +994,23 @@ async fn push(
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|_| failure("Alerts are unavailable on this computer.".into()))?;
-    let response = request.build(&client).send().await.map_err(|_| Failure {
-        text: "The browser's push service could not be reached.".into(),
-        passing: true,
-        ..Failure::default()
-    })?;
+    let response = request
+        .build(&client)
+        .send()
+        .await
+        .map_err(|error| no_answer(&error, "The browser's push service"))?;
     match response.status().as_u16() {
         200..=299 => Ok(()),
         // The answer of RFC 8030 for a subscription that ended.
         404 | 410 => Err(Failure {
             text: "Alerts are off in this browser. Turn them on again there.".into(),
-            passing: false,
             gone: true,
+            ..Failure::default()
         }),
         code => Err(Failure {
             text: format!("The browser's push service answered with an error ({code})."),
             passing: code == 408 || code == 429 || code >= 500,
+            unsure: is_unsure(code),
             ..Failure::default()
         }),
     }
@@ -877,6 +1070,8 @@ async fn mail(address: &Address, event: &Outgoing) -> std::result::Result<(), Fa
                 "The mail server could not be reached. Check its name and port.".into()
             },
             passing: !refused,
+            // Only an answer of the server says that it did not take it.
+            unsure: !refused && !error.is_transient() && !error.is_tls(),
             ..Failure::default()
         }
     })?;
@@ -1109,6 +1304,10 @@ mod tests {
         );
         let discord = payload(ChannelKind::Discord, &event("approval"));
         assert_eq!(discord["allowed_mentions"]["parse"], json!([]));
+        assert_eq!(
+            discord["content"],
+            "**Approval needed**\nWorkflow '<Ship> & @everyone' waits for approval."
+        );
         let teams = payload(ChannelKind::Teams, &event("approval"));
         let card = &teams["attachments"][0]["content"];
         assert_eq!(card["body"][0]["text"], "Approval needed");
@@ -1165,6 +1364,130 @@ mod tests {
             .unwrap();
         alerts.test(&topic.id).await.unwrap();
         assert!(works.await.unwrap()[0].contains("Orchevia is connected"));
+    }
+
+    /// The longest message that a step can send, to every service.
+    #[test]
+    fn nothing_of_a_long_message_is_left_out() {
+        let end = "This offer ends on Friday.";
+        for length in [100, 2_000, 2_500, 3_500] {
+            let filler = "a".repeat(length - end.len());
+            let long = Outgoing {
+                title: "Offer".into(),
+                body: format!("{filler}{end}"),
+                ..event("message")
+            };
+            for kind in [
+                ChannelKind::Slack,
+                ChannelKind::Discord,
+                ChannelKind::Teams,
+                ChannelKind::Ntfy,
+                ChannelKind::Webhook,
+            ] {
+                let sent = payload(kind, &long);
+                assert!(sent.to_string().contains(&long.body), "{kind:?} {length}");
+                assert!(sent.to_string().contains("Offer"), "{kind:?} {length}");
+                // Discord takes 2,000 characters as a message and 4,096 in a box.
+                let content = sent["content"].as_str().unwrap_or_default();
+                assert!(content.chars().count() <= 2_000, "{length}");
+                if kind == ChannelKind::Discord {
+                    assert_eq!(sent["allowed_mentions"]["parse"], json!([]));
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_message_is_not_sent_twice_and_says_who_missed_it() {
+        let (_, alerts) = alerts();
+        let alerts = Arc::new(alerts);
+        let message = |to: Option<&str>| Message {
+            to: to.map(String::from),
+            only: None,
+            title: "News".into(),
+            body: "Two new orders.".into(),
+            run_id: "run-1".into(),
+        };
+        // It was not taken, so it can be sent again.
+        let (address, busy) = service(vec![429, 429, 200]).await;
+        let mut team = channel(ChannelKind::Webhook);
+        team.name = "Team".into();
+        let team = alerts.save(team, Some(url(&address))).unwrap();
+        let sent = Arc::clone(&alerts).message(message(None)).await.unwrap();
+        assert_eq!((sent.to, sent.missed), (vec!["Team".to_string()], vec![]));
+        assert_eq!(busy.await.unwrap().len(), 3);
+
+        // Only those that the approval was about get it, at the same address.
+        let known = |address: &str| Some(vec![(team.id.clone(), address.to_string())]);
+        for only in [Some(vec![]), known("another")] {
+            let to_all = Message {
+                only: only.clone(),
+                ..message(None)
+            };
+            let expected: Vec<String> = (only.iter().flatten())
+                .map(|_| {
+                    "Team did not get it: it was changed or switched off at that moment.".into()
+                })
+                .collect();
+            let left_out = expected.len();
+            let sent = Arc::clone(&alerts).message(to_all).await.unwrap();
+            assert_eq!((sent.to, sent.missed), (vec![], expected));
+            // It surely did not go there, and the record can say so.
+            let told = |one: &Receipt| matches!(one.result, Received::No(_)) && one.to == team.id;
+            assert!(sent.receipts.iter().all(told));
+            assert_eq!(sent.receipts.len(), left_out);
+            let to_one = Message {
+                only,
+                ..message(Some(&team.id))
+            };
+            let error = Arc::clone(&alerts).message(to_one).await.unwrap_err();
+            assert!(error.contains("nothing was sent"), "{error}");
+        }
+        let (address, taken) = service(vec![200]).await;
+        let team = alerts.save(team.clone(), Some(url(&address))).unwrap();
+        let to_known = Message {
+            only: Some(vec![(team.id.clone(), team.address_id.clone())]),
+            ..message(None)
+        };
+        let sent = Arc::clone(&alerts).message(to_known).await.unwrap();
+        assert_eq!(sent.to, vec!["Team".to_string()]);
+        assert_eq!(taken.await.unwrap().len(), 1);
+
+        // It may be there already.
+        let (address, broken) = service(vec![503]).await;
+        alerts.save(team.clone(), Some(url(&address))).unwrap();
+        let only = message(Some(&team.id));
+        let told = Arc::clone(&alerts).message(only).await.unwrap();
+        assert!(told.to.is_empty());
+        assert!(
+            told.missed[0].starts_with("Team may not have got it"),
+            "{told:?}"
+        );
+        assert!(matches!(told.receipts[0].result, Received::Maybe(_)));
+        assert_eq!(broken.await.unwrap().len(), 1);
+
+        // Some take a message and answer with another address.
+        for status in [302, 307] {
+            let (address, moved) = service(vec![status]).await;
+            alerts.save(team.clone(), Some(url(&address))).unwrap();
+            let only = message(Some(&team.id));
+            let told = Arc::clone(&alerts).message(only).await.unwrap();
+            assert!(
+                matches!(told.receipts[0].result, Received::Maybe(_)),
+                "{status} {told:?}"
+            );
+            assert_eq!(moved.await.unwrap().len(), 1);
+        }
+
+        // It was switched off while the message was on its way.
+        let mut off = team.clone();
+        off.enabled = false;
+        alerts.save(off, None).unwrap();
+        let outgoing = event("message");
+        let Received::No(problem) = alerts.post_message(&team, &outgoing).await else {
+            panic!("nobody was asked");
+        };
+        assert!(problem.contains("switched off"), "{problem}");
     }
 
     #[tokio::test]

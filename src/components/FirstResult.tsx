@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { agentSignIn } from '../lib/agents';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { getBackend, mayRefresh } from '../lib/backend';
 import { formatSpan } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
 import {
@@ -11,12 +11,28 @@ import {
   type ReaderAdapter,
   type SampleId,
 } from '../lib/first-result';
+import { shown } from '../lib/language';
 import { completeOnboarding } from '../lib/onboarding';
+import {
+  parsePersonalProfile,
+  PERSONAL_SETTING,
+  type PersonalProfile,
+} from '../lib/personal';
 import { isFullPath } from '../lib/paths';
-import { reportResult, runProgress } from '../lib/run-report';
-import type { StoredNodeResult, StoredRun, StoredWorkflow } from '../lib/workflow';
+import { pickedNameProblem } from '../lib/picked-names';
+import { NO_DRAFTS } from '../lib/role-examples';
+import { reportResult, runProgress, stepsDone } from '../lib/run-report';
+import { inYourWords } from '../lib/your-words';
+import {
+  exactPathInput,
+  type StoredNodeResult,
+  type StoredRun,
+  type StoredWorkflow,
+  type Workflow,
+} from '../lib/workflow';
 import { useAppStore } from '../store';
 import { BrowseButton, canBrowse, DirPicker } from './DirPicker';
+import { FirstTask, WhatYouDo } from './FirstTask';
 import { MarkdownText } from './Markdown';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -28,33 +44,69 @@ const RUN_LABELS: Record<SampleId, string> = {
   'computer-check': 'Check this computer',
 };
 
-interface StartedSample {
+interface Started {
   runId: string;
-  workflow: StoredWorkflow;
+  definition: Workflow;
+  /** The workflow that stays. A task leaves none, unless the person keeps it. */
+  workflowId: string | null;
   adapter: ReaderAdapter | null;
 }
 
+type Page = 'work' | 'task' | 'sample';
+
 /**
- * The first screen: one button runs a ready sample that only reads, then its
- * result shows here. The sample is an ordinary workflow and the setup
- * questions stay available from here, Home and Settings.
+ * The first screen: what the person does, then a real task from that work with
+ * its result right here. Samples that look at a folder or at this computer, and
+ * the setup questions, stay available from here, Home and Settings.
  */
 export function FirstResult(): React.JSX.Element {
   const setOpen = useAppStore((s) => s.setFirstResultOpen);
-  const [started, setStarted] = useState<StartedSample | null>(null);
+  const [started, setStarted] = useState<Started | null>(null);
+  const [page, setPage] = useState<Page | null>(null);
+  const [personal, setPersonal] = useState<PersonalProfile | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [folder, setFolder] = useState('');
+  const drafts = useAppStore((s) => s.taskDrafts);
   const [choice, setChoice] = useState<ReaderAdapter | 'none' | null>(null);
   // Running a sample again changes its workflow instead of adding another one.
   const [made] = useState(() => new Map<SampleId, StoredWorkflow>());
   // The button that starts or repeats a sample is gone afterwards: keep focus
   // in the dialog, on its title.
   const title = useRef<HTMLHeadingElement>(null);
-  const shown = useRef(started);
+  const shown = useRef<Started | Page | null>(null);
   useEffect(() => {
-    if (shown.current === started) return;
-    shown.current = started;
-    title.current?.focus();
-  }, [started]);
+    const now = started ?? page;
+    if (shown.current === now) return;
+    // Not on the first page: the window itself takes the focus there.
+    if (shown.current !== null) title.current?.focus();
+    shown.current = now;
+  }, [started, page]);
+  useEffect(() => {
+    let alive = true;
+    getBackend()
+      .getSetting(PERSONAL_SETTING)
+      .then(parsePersonalProfile)
+      .catch(() => null)
+      .then((saved) => {
+        if (!alive) return;
+        setPersonal(saved);
+        setPage((saved?.roles.length ?? 0) > 0 ? 'task' : 'work');
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const skip = (then?: () => void): void => {
+    void completeOnboarding('later')
+      .then(() => {
+        setOpen(false);
+        then?.();
+      })
+      .catch((err: unknown) => {
+        setError(errorMessage(err));
+      });
+  };
   return (
     <Modal
       label="First result"
@@ -65,10 +117,47 @@ export function FirstResult(): React.JSX.Element {
         : {
             onClose: () => {
               setOpen(false);
+              useAppStore.setState({ taskDrafts: NO_DRAFTS });
             },
           })}
     >
-      {started === null ? (
+      {error !== null && <Notice variant="error">{error}</Notice>}
+      {started !== null ? (
+        <SampleRun
+          titleRef={title}
+          started={started}
+          onAgain={(withoutAi) => {
+            if (withoutAi) {
+              setChoice('none');
+              setPage('sample');
+            }
+            setStarted(null);
+          }}
+        />
+      ) : page === 'work' ? (
+        <WhatYouDo
+          titleRef={title}
+          profile={personal}
+          onNext={(now) => {
+            setPersonal(now);
+            setPage('task');
+          }}
+          onSkip={skip}
+        />
+      ) : page === 'task' ? (
+        <FirstTask
+          titleRef={title}
+          profile={personal}
+          drafts={drafts}
+          onDrafts={(taskDrafts) => useAppStore.setState({ taskDrafts })}
+          choice={choice === 'none' ? null : choice}
+          onChoice={setChoice}
+          onStarted={(task) => setStarted({ ...task, workflowId: null })}
+          onBack={() => setPage('work')}
+          onFolder={() => setPage('sample')}
+          onSkip={skip}
+        />
+      ) : page === 'sample' ? (
         <ChooseSample
           titleRef={title}
           folder={folder}
@@ -77,17 +166,9 @@ export function FirstResult(): React.JSX.Element {
           onChoice={setChoice}
           made={made}
           onStarted={setStarted}
+          onBack={() => setPage('task')}
         />
-      ) : (
-        <SampleRun
-          titleRef={title}
-          started={started}
-          onAgain={(withoutAi) => {
-            if (withoutAi) setChoice('none');
-            setStarted(null);
-          }}
-        />
-      )}
+      ) : null}
     </Modal>
   );
 }
@@ -102,6 +183,7 @@ function ChooseSample({
   onChoice,
   made,
   onStarted,
+  onBack,
 }: {
   titleRef: TitleRef;
   folder: string;
@@ -109,7 +191,8 @@ function ChooseSample({
   choice: ReaderAdapter | 'none' | null;
   onChoice: (choice: ReaderAdapter | 'none') => void;
   made: Map<SampleId, StoredWorkflow>;
-  onStarted: (started: StartedSample) => void;
+  onStarted: (started: Started) => void;
+  onBack: () => void;
 }): React.JSX.Element {
   const tools = useAppStore((s) => s.tools);
   const toolsChecked = useAppStore((s) => s.toolsChecked);
@@ -127,8 +210,9 @@ function ChooseSample({
   // Until the person picks, a signed-in tool runs the sample.
   const picked = choice ?? (toolsChecked ? (signedIn?.adapter ?? 'none') : null);
   const reader = readers.find((r) => r.adapter === picked);
-  const folder = typed.trim();
-  const folderOk = isFullPath(folder);
+  const folder = typed.trim() === '' ? '' : exactPathInput(typed);
+  const problem = pickedNameProblem(folder);
+  const folderOk = isFullPath(folder) && problem === null;
 
   // Without AI the folder decides which sample runs, so look at it first.
   const lookForGit = picked === 'none' && folderOk;
@@ -181,7 +265,7 @@ function ChooseSample({
             )
           ).workflow;
         const workflow = await backend.saveWorkflow(
-          prepareSample(definition, sample, target, readerId),
+          inYourWords(prepareSample(definition, sample, target, readerId)),
           before?.updatedAt,
         );
         made.set(sample, workflow);
@@ -191,7 +275,12 @@ function ChooseSample({
           {},
           workflow.updatedAt,
         );
-        onStarted({ runId, workflow, adapter: reader?.adapter ?? null });
+        onStarted({
+          runId,
+          definition: workflow.definition,
+          workflowId: workflow.id,
+          adapter: reader?.adapter ?? null,
+        });
         // The first start is over once something runs. If saving that fails,
         // the next start only offers this screen again.
         await Promise.allSettled([
@@ -205,21 +294,12 @@ function ChooseSample({
       }
     })();
   };
-  const skip = (): void => {
-    void completeOnboarding('later')
-      .then(() => {
-        setOpen(false);
-      })
-      .catch((err: unknown) => {
-        setError(errorMessage(err));
-      });
-  };
 
   const waiting =
     picked === null || (lookForGit && lookedAt === null) || template === undefined;
   const folderHint =
     folder !== '' && !folderOk
-      ? 'Use the full path of the folder.'
+      ? (problem ?? 'Use the full path of the folder.')
       : reader !== undefined
         ? 'It can be a code project or any other folder with documents.'
         : folder === ''
@@ -234,7 +314,7 @@ function ChooseSample({
     <>
       <div className="wizard-heading">
         <h2 className="wizard-title" ref={titleRef} tabIndex={-1}>
-          See a first result
+          Look at a folder or this computer
         </h2>
       </div>
       <div className="modal-body">
@@ -278,7 +358,7 @@ function ChooseSample({
                 {!toolsChecked || checking
                   ? 'Looking for your AI tools…'
                   : readers.length === 0
-                    ? 'Claude Code and Codex were not found, so this sample runs without AI. You can connect these or other AI tools later.'
+                    ? 'Claude Code and Codex are not on this computer, so this sample runs without AI. You can connect an AI later.'
                     : 'Orchevia could not confirm that you are signed in, so this sample runs without AI unless you choose otherwise.'}
               </p>
               {toolsChecked && (
@@ -339,7 +419,7 @@ function ChooseSample({
                 <dt>With</dt>
                 <dd>
                   {reader === undefined
-                    ? 'Ordinary commands. No AI and no cost.'
+                    ? 'Two or three commands of this computer. No AI and no cost.'
                     : `${reader.name}, one AI step. It uses your own plan, with the limits and charges of your provider.`}
                 </dd>
               </div>
@@ -380,6 +460,14 @@ function ChooseSample({
         )}
       </div>
       <div className="modal-footer wizard-nav">
+        <button
+          type="button"
+          className="btn btn-ghost first-result-skip"
+          disabled={starting}
+          onClick={onBack}
+        >
+          Back
+        </button>
         {needsFolder && canBrowse() ? (
           <BrowseButton
             pick="folder"
@@ -420,14 +508,6 @@ function ChooseSample({
         >
           Answer setup questions
         </button>
-        <button
-          type="button"
-          className="btn btn-ghost first-result-skip"
-          disabled={starting}
-          onClick={skip}
-        >
-          Skip
-        </button>
       </div>
     </>
   );
@@ -441,51 +521,56 @@ function SampleRun({
   onAgain,
 }: {
   titleRef: TitleRef;
-  started: StartedSample;
+  started: Started;
   onAgain: (withoutAi: boolean) => void;
 }): React.JSX.Element {
-  const { runId, workflow, adapter } = started;
+  const { runId, definition, workflowId, adapter } = started;
   const system = useSystem();
   const setOpen = useAppStore((s) => s.setFirstResultOpen);
   const setView = useAppStore((s) => s.setView);
   const [run, setRun] = useState<StoredRun | null>(null);
   const [results, setResults] = useState<StoredNodeResult[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [startedAt] = useState(() => Date.now());
   const status = run?.status ?? 'running';
-  const finished = FINISHED.includes(status);
+  const finished = gone || FINISHED.includes(status);
 
   useEffect(() => {
     if (finished) return;
     let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let busy = false;
+    let last = 0;
     const read = async (): Promise<void> => {
+      setNow(Date.now());
+      // The connection can be quick again long before the next look was due.
+      if (busy || (last !== 0 && !mayRefresh(last))) return;
+      busy = true;
       try {
         const backend = getBackend();
         // The run first: a finished run's results are then complete.
         const next = await backend.getRun(runId);
         const rows = await backend.getRunResults(runId);
         if (!alive) return;
+        // Somebody deleted it on another page or device.
+        if (next === null) setGone(true);
         setResults(rows);
         setRun(next);
         setError(null);
       } catch (err) {
         if (alive) setError(errorMessage(err));
       }
-      if (!alive) return;
-      setNow(Date.now());
-      timer = setTimeout(
-        () => {
-          void read();
-        },
-        Math.max(1000, pairedBrowser()?.refreshDelayMs?.() ?? 0),
-      );
+      busy = false;
+      last = Date.now();
     };
     void read();
+    const timer = setInterval(() => {
+      void read();
+    }, 1000);
     return () => {
       alive = false;
-      clearTimeout(timer);
+      clearInterval(timer);
     };
   }, [runId, finished]);
   // Home and Runs show the finished run as soon as this closes.
@@ -509,8 +594,8 @@ function SampleRun({
         setError(errorMessage(err));
       });
   };
-  const change = (): void => {
-    useAppStore.getState().selectWorkflow(workflow.id);
+  const change = (id: string): void => {
+    useAppStore.getState().selectWorkflow(id);
     setView('workflows');
     close();
   };
@@ -520,20 +605,20 @@ function SampleRun({
     close();
   };
 
-  const progress = runProgress(workflow.definition, results);
-  const report =
-    status === 'succeeded' ? reportResult(workflow.definition, results) : undefined;
+  const progress = runProgress(definition, results);
+  const report = status === 'succeeded' ? reportResult(definition, results) : undefined;
   const failedRow = [...results].reverse().find((r) => r.status === 'failed');
-  const heading =
-    status === 'succeeded'
+  const heading = gone
+    ? 'It is not there any more'
+    : status === 'succeeded'
       ? 'Your first result'
       : status === 'cancelled'
-        ? 'You stopped the sample'
+        ? 'You stopped it'
         : status === 'failed'
-          ? 'The sample did not finish'
+          ? 'It did not finish'
           : status === 'paused'
-            ? 'The sample is waiting for you'
-            : 'Running the sample';
+            ? 'It is waiting for you'
+            : 'Working on it';
   const done = progress.total - progress.toGo - progress.running.length;
 
   return (
@@ -550,17 +635,17 @@ function SampleRun({
         {!finished && status !== 'paused' && (
           <div className="first-result-progress">
             <p>
-              <strong>{progress.running[0] ?? workflow.name}</strong>{' '}
+              <strong dir="auto">{progress.running[0] ?? definition.name}</strong>{' '}
               <span className="field-hint">{formatSpan(now - startedAt)}</span>
             </p>
             <div
               className="home-progress"
               role="progressbar"
-              aria-label="Sample progress"
+              aria-label="Progress"
               aria-valuemin={0}
               aria-valuemax={progress.total}
               aria-valuenow={done}
-              aria-valuetext={`${String(done)} of ${String(progress.total)} steps done`}
+              aria-valuetext={stepsDone(done, progress.total)}
             >
               <span
                 style={{
@@ -573,6 +658,7 @@ function SampleRun({
             </p>
           </div>
         )}
+        {gone && <p>That run is not there any more. It may have been deleted.</p>}
         {status === 'paused' && <p>Open it in Runs to see what it needs.</p>}
         {status === 'succeeded' &&
           (report === undefined ? (
@@ -590,16 +676,19 @@ function SampleRun({
             {adapter !== null && (
               <p className="field-hint">
                 If you are not signed in:{' '}
-                {agentSignIn(adapter, system).replaceAll('`', '')} Or run a sample without
-                AI.
+                {shown(agentSignIn(adapter, system)).replaceAll('`', '')} Or run a sample
+                without AI.
               </p>
             )}
           </>
         )}
         {finished && (
           <p className="field-hint first-result-later">
-            Setup questions about your work, permissions, notifications and apps wait on
-            Home and in Settings.
+            {workflowId === null &&
+              status === 'succeeded' &&
+              'Open it in Runs to keep it as a workflow or to let it repeat. '}
+            The setup questions about permissions, notifications and apps wait on Home and
+            in Settings.
           </p>
         )}
         {error !== null && (
@@ -616,9 +705,27 @@ function SampleRun({
       <div className="modal-footer wizard-nav">
         {status === 'succeeded' ? (
           <>
-            <button type="button" className="btn btn-primary" onClick={change}>
-              Change this workflow
-            </button>
+            {workflowId === null ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  onAgain(false);
+                }}
+              >
+                Try another one
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  change(workflowId);
+                }}
+              >
+                Change this workflow
+              </button>
+            )}
             <button type="button" className="btn" onClick={describe}>
               Describe your own work
             </button>
@@ -663,9 +770,11 @@ function SampleRun({
             </button>
           )
         )}
-        <button type="button" className="btn btn-ghost" onClick={openRun}>
-          Open in Runs
-        </button>
+        {!gone && (
+          <button type="button" className="btn btn-ghost" onClick={openRun}>
+            Open in Runs
+          </button>
+        )}
       </div>
     </>
   );

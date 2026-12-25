@@ -1,0 +1,76 @@
+.start-mode {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+.rehearsal-plan {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 4px 20px;
+  margin-bottom: 14px;
+}
+.rehearsal-plan h3,
+.rehearsal-summary h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.rehearsal-plan ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-1);
+}
+.rehearsal-plan > .field-hint {
+  grid-column: 1 / -1;
+}
+.rehearsal-summary {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-card);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.rehearsal-summary ol {
+  margin: 0 0 10px;
+  padding-inline-start: 20px;
+}
+.rehearsal-summary li {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.rehearsal-summary li {
+  color: var(--text-1);
+}
+.rehearsal-summary li strong {
+  margin-inline-end: 6px;
+  color: var(--text-0);
+}
+.rehearsal-summary summary {
+  cursor: pointer;
+}
+.rehearsal-summary .rehearsed-text {
+  margin: 6px 0;
+}
+.rehearsal-summary p {
+  margin: 0;
+}
+.rehearsed-step p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.rehearsed-text {
+  max-height: 260px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--radius-s);
+  background: var(--bg-2);
+  font: 12.5px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

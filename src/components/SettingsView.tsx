@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSimple } from '../lib/ui-mode';
 import { useAppStore, viewAllowed, type View } from '../store';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
@@ -15,10 +16,13 @@ import { BrandMark, Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import { UpdatesSection, useDesktopInfo } from './Updates';
 import { BackupSection } from './BackupSection';
+import { PrivacySection } from './PrivacyChoice';
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
 import { SharedReports } from './SharedReports';
 import { Notice, useNoticeMessage } from './Notice';
+import { ModeSwitch } from './ModeSwitch';
+import { LanguageSelect } from './LanguageSelect';
 import { ThemeToggle } from './ThemeToggle';
 import type { ThemeChoice } from '../lib/theme';
 import { version } from '../../package.json';
@@ -34,6 +38,8 @@ export const SETTINGS_SECTIONS: {
   label: string;
   icon: IconName;
   hint: string;
+  /** The simple view shows it after “More”, or while it is open. */
+  rare?: true;
 }[] = [
   {
     id: 'settings',
@@ -45,37 +51,54 @@ export const SETTINGS_SECTIONS: {
     id: 'agents',
     label: 'AI agents',
     icon: 'agents',
-    hint: 'The AI CLIs you use, the job each does and what they may do',
+    hint: 'Who does your work: the AIs, the job of each one, and what they may do',
   },
   {
     id: 'apps',
-    label: 'Apps (MCP)',
+    label: 'Apps',
     icon: 'plug',
-    hint: 'Apps your workflows read and act in: Google, GitHub, Slack, Jira and more',
+    hint: 'What your workflows can open: business apps, mailboxes, and apps for your AI',
+  },
+  {
+    id: 'keys',
+    rare: true,
+    label: 'Keys',
+    icon: 'key',
+    hint: 'Keys of online services, kept safely on this computer',
+  },
+  {
+    id: 'websites',
+    rare: true,
+    label: 'Websites',
+    icon: 'compass',
+    hint: 'Lists on websites that you showed once and Orchevia reads for you',
   },
   {
     id: 'tools',
+    rare: true,
     label: 'Tools & folders',
     icon: 'terminal',
-    hint: 'Git, the GitHub CLI, media tools and where runs keep their files',
+    hint: 'Programs that some workflows need, and the folder for their files',
   },
   {
     id: 'memory',
+    rare: true,
     label: 'Playbooks',
     icon: 'playbooks',
-    hint: 'What Orchevia should know about each project',
+    hint: 'What Orchevia knows about each of your projects',
   },
   {
     id: 'runMemory',
+    rare: true,
     label: 'Memory',
     icon: 'memory',
-    hint: 'What earlier runs carry into the next ones',
+    hint: 'What a run remembers for the next one',
   },
   {
     id: 'usage',
     label: 'Usage & costs',
     icon: 'usage',
-    hint: 'Tokens, time and estimated cost',
+    hint: 'What the work of your AIs costs, and what it brings',
   },
 ];
 
@@ -99,6 +122,13 @@ export function SettingsHeader({
   const setView = useAppStore((s) => s.setView);
   const pending = useAppStore((s) => s.pendingSettingsSection);
   const section = SETTINGS_SECTIONS.find((item) => item.id === current);
+  const simple = useSimple();
+  const [all, setAll] = useState(false);
+  const offered = SETTINGS_SECTIONS.filter((item) => viewAllowed(item.id));
+  const shown =
+    simple && !all
+      ? offered.filter((item) => item.rare !== true || item.id === current)
+      : offered;
   useEffect(() => {
     const tab = document.querySelector<HTMLElement>('.settings-tab[aria-current="page"]');
     if (tab && tab.offsetWidth > 0)
@@ -116,7 +146,7 @@ export function SettingsHeader({
         <h1>Settings</h1>
       </div>
       <nav className="settings-tabs" aria-label="Settings sections">
-        {SETTINGS_SECTIONS.filter((item) => viewAllowed(item.id)).map((item) => (
+        {shown.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -134,6 +164,18 @@ export function SettingsHeader({
             {item.label}
           </button>
         ))}
+        {shown.length < offered.length && (
+          <button
+            type="button"
+            className="settings-tab"
+            aria-label="More sections"
+            title="Keys, websites, folders, playbooks and memory"
+            onClick={() => setAll(true)}
+          >
+            <Icon name="more" size={15} />
+            More
+          </button>
+        )}
       </nav>
       {section && (
         <div className="settings-section-head">
@@ -247,16 +289,16 @@ export function GeneralSettings({
               >
                 {newer === null
                   ? updateCheck?.updateAvailable !== false
-                    ? 'Local-first'
+                    ? 'On this computer'
                     : 'Up to date'
                   : `${newer} is ready`}
               </span>
             </div>
             <p className="field-hint">
               {pairedBrowser()
-                ? 'Workflows and run history stay on the selected computer. This browser uses an encrypted connection and can save pending edits locally.'
-                : 'Orchevia stores workflows and run history on this computer. No Orchevia account or telemetry.'}{' '}
-              Your CLIs and connected apps may send data to their providers.
+                ? 'Your workflows and runs stay on the computer you chose. This browser reaches it over an encrypted connection, and can keep edits that are not saved yet.'
+                : 'Your workflows and runs stay on this computer. There is no account, and nobody counts what you do.'}{' '}
+              Your AIs and connected apps get what a step gives them.
             </p>
             <div className="settings-row">
               {mayEdit() && (
@@ -339,14 +381,44 @@ export function GeneralSettings({
           )}
         </section>
 
+        <section className="settings-card" aria-labelledby="settings-language-title">
+          <h2 id="settings-language-title" className="section-title">
+            Language
+          </h2>
+          <LanguageSelect
+            label="Language of the app"
+            onError={(error) => {
+              setMessage(errorMessage(error), 'error');
+            }}
+          />
+          <p className="field-hint">
+            {pairedBrowser() === null
+              ? 'Alerts on your phone and in other apps use it too, and what an AI writes for you. Each workflow can have another language for its results.'
+              : 'Only for this browser. The computer keeps its own language.'}
+          </p>
+        </section>
+
         <section className="settings-card" aria-labelledby="settings-look-title">
           <h2 id="settings-look-title" className="section-title">
             Appearance
           </h2>
           <div className="settings-theme">
             <ThemeToggle theme={theme} setTheme={setTheme} />
+            <div className="theme-toggle" data-help="settings-mode">
+              <span className="field-hint" aria-hidden="true">
+                How much to show
+              </span>
+              <ModeSwitch size="small" />
+            </div>
           </div>
+          <p className="field-hint">
+            Simple shows what most people need, and puts the rest one click away. Advanced
+            shows every setting at once. Your workflows do the same in both. This choice
+            is for this device.
+          </p>
         </section>
+
+        <PrivacySection />
 
         {/* Only someone at the computer saves or replaces its data. */}
         {!pairedBrowser() && <BackupSection />}
@@ -359,7 +431,7 @@ export function GeneralSettings({
         >
           <div className="settings-card-head">
             <h2 id="settings-diagnostics-title" className="section-title">
-              Diagnostics
+              Help with a problem
             </h2>
             {/* It reads the whole computer, so only full access gets it. */}
             {mayEdit() && (
@@ -377,13 +449,14 @@ export function GeneralSettings({
                     });
                 }}
               >
-                Export diagnostics bundle
+                Show the report
               </button>
             )}
           </div>
           <p className="field-hint">
-            Local-only support bundle: versions, counts, tool availability, recent error
-            titles. No prompts, files, or credentials. Review it before sharing.
+            A report that you can read and send along when you report an issue: versions,
+            counts, which programs are there and the titles of the last errors. It has no
+            tasks, files or keys, and it stays here until you share it.
           </p>
         </section>
         {diagnostics !== null && (
@@ -423,31 +496,31 @@ function DiagnosticsModal({
   };
   return (
     <Modal
-      label="Diagnostics bundle"
+      label="Report about a problem"
       onClose={onClose}
       closeLabel="Close diagnostics"
       onBackdrop={onClose}
     >
-      <h3 className="modal-title">Diagnostics bundle</h3>
+      <h3 className="modal-title">Report about a problem</h3>
       <div className="modal-body">
         <p className="field-hint">
-          Local-only: versions, counts, tool availability, recent error titles. No
-          prompts, files, or credentials. Review before sharing.
+          Versions, counts, which programs are there and the titles of the last errors. No
+          tasks, files or keys. Read it before you share it.
         </p>
         <textarea
           className="textarea"
           rows={14}
           readOnly
           value={bundle}
-          aria-label="Diagnostics bundle preview"
+          aria-label="The report"
         />
       </div>
       <div className="modal-footer">
-        <button className="btn btn-primary" onClick={copy}>
-          {copied ? 'Copied ✓' : 'Copy'}
-        </button>
         <button className="btn" onClick={onClose}>
           Close
+        </button>
+        <button className="btn btn-primary" onClick={copy}>
+          {copied ? 'Copied ✓' : 'Copy'}
         </button>
       </div>
     </Modal>

@@ -39,6 +39,7 @@
     "condition-required",
     "condition-unknown-ref",
     "condition-verdict-invalid",
+    "condition-value-required",
     "condition-branches-required",
     "git-op-required",
     "motif-invalid",
@@ -78,7 +79,23 @@
     "cycle-unbounded",
     "cycle-into-end",
     "unreachable-node",
-    "dead-end-node"
+    "dead-end-node",
+    "http-invalid",
+    "http-key-in-header",
+    "app-connection-missing",
+    "data-invalid",
+    "file-invalid",
+    "wait-time-invalid",
+    "message-text-required",
+    "draft-invalid",
+    "step-variable-unknown",
+    "step-settings-misplaced",
+    "step-unfinished",
+    "step-unfinished-invalid",
+    "step-checks-invalid",
+    "step-second-opinion-invalid",
+    "answer-language-invalid",
+    "answer-language-misplaced"
   ],
   "setupCodes": [
     "git-dir-required",
@@ -98,7 +115,7 @@
     },
     {
       "code": "input-path-missing",
-      "reason": "Checked when a run starts: a file or folder input's full path must exist on this computer, which the browser cannot see."
+      "reason": "Checked when a run starts: the full paths of a file, files or folder input must exist on this computer, which the browser cannot see."
     },
     {
       "code": "agent-role-unresolved",
@@ -135,6 +152,19 @@
     {
       "code": "mcp-server-unavailable",
       "reason": "Needs the machine's PATH to find the MCP server command."
+    },
+    { "code": "key-missing", "reason": "Needs the list of saved keys in the database." },
+    {
+      "code": "reply-mailbox-missing",
+      "reason": "Needs the list of connected mailboxes in the database."
+    },
+    {
+      "code": "website-missing",
+      "reason": "Needs the list of saved website exports in the database."
+    },
+    {
+      "code": "message-service-missing",
+      "reason": "Needs the list of services in the database."
     }
   ],
   "cases": [
@@ -1764,6 +1794,38 @@
       },
       "issues": [
         { "code": "condition-verdict-invalid", "severity": "error", "nodeId": "decide" }
+      ]
+    },
+    {
+      "name": "looking for a word needs one",
+      "workflow": {
+        "nodes": [
+          { "id": "s", "type": "start" },
+          {
+            "id": "decide",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "or",
+                "clauses": [
+                  { "left": "workflow.name", "op": "contains", "right": "" },
+                  { "left": "workflow.name", "op": "contains", "right": "news" },
+                  { "left": "workflow.name", "op": "equals", "right": "" }
+                ]
+              }
+            }
+          },
+          { "id": "yes", "type": "end" },
+          { "id": "no", "type": "end" }
+        ],
+        "edges": [
+          { "id": "1", "source": "s", "target": "decide" },
+          { "id": "2", "source": "decide", "target": "yes", "label": "true" },
+          { "id": "3", "source": "decide", "target": "no", "label": "false" }
+        ]
+      },
+      "issues": [
+        { "code": "condition-value-required", "severity": "warning", "nodeId": "decide" }
       ]
     },
     {
@@ -3845,6 +3907,901 @@
           "code": "approval-unknown-variable",
           "severity": "warning",
           "nodeId": "ok"
+        }
+      ]
+    },
+    {
+      "name": "the steps without a program are fine when they are complete",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "plain-ok",
+        "name": "Plain",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "read",
+            "type": "http",
+            "config": { "http": { "url": "https://example.com/feed", "keep": "entries" } }
+          },
+          {
+            "id": "list",
+            "type": "data",
+            "config": {
+              "data": {
+                "source": "{{node.read.output}}",
+                "changes": [
+                  { "op": "new", "field": "link" },
+                  { "op": "text", "template": "{{item.title}} {{itemIndex}}" }
+                ]
+              }
+            }
+          },
+          { "id": "pause", "type": "wait", "config": { "waitSecs": 60 } },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "{{node.list.output}}",
+              "subject": "News",
+              "sendTo": "inbox"
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "read" },
+          { "id": "e2", "source": "read", "target": "list" },
+          { "id": "e3", "source": "list", "target": "pause" },
+          { "id": "e4", "source": "pause", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": []
+    },
+    {
+      "name": "a website export takes the place of a web address",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "website",
+        "name": "Website",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "chosen",
+            "type": "http",
+            "config": {
+              "website": {
+                "exportId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+                "name": "Orders",
+                "shape": "json"
+              }
+            }
+          },
+          {
+            "id": "open",
+            "type": "http",
+            "config": { "website": { "exportId": "", "name": "" } }
+          },
+          {
+            "id": "both",
+            "type": "http",
+            "config": {
+              "http": { "url": "https://example.com" },
+              "website": {
+                "exportId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+                "name": "Orders"
+              }
+            }
+          },
+          {
+            "id": "other",
+            "type": "wait",
+            "config": { "waitSecs": 5, "website": { "exportId": "x", "name": "" } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "chosen" },
+          { "id": "e2", "source": "chosen", "target": "open" },
+          { "id": "e3", "source": "open", "target": "both" },
+          { "id": "e4", "source": "both", "target": "other" },
+          { "id": "e5", "source": "other", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "http-invalid", "severity": "error", "nodeId": "open" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "both" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
+      ]
+    },
+    {
+      "name": "a ready action of an app",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "app-actions",
+        "name": "Apps",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "find",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "pennylane",
+                "action": "find-customer",
+                "account": "",
+                "fields": { "name": "Bakery", "most": "20" }
+              }
+            }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "{{node.find.name}} {{node.find.count}} {{node.find.text}} {{node.find.due}}"
+            }
+          },
+          {
+            "id": "both",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "odoo",
+                "action": "find-customer",
+                "account": "Shop",
+                "fields": { "name": "{{node.find.id}}" }
+              },
+              "http": { "url": "https://example.com" }
+            }
+          },
+          {
+            "id": "empty",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "odoo",
+                "action": "add-customer",
+                "account": "Shop",
+                "fields": { "colour": "red" }
+              }
+            }
+          },
+          {
+            "id": "later",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "odoo",
+                "action": "from-the-future",
+                "account": "Shop",
+                "fields": {}
+              }
+            }
+          },
+          {
+            "id": "other",
+            "type": "data",
+            "config": {
+              "data": { "source": "[]", "changes": [{ "op": "sort" }] },
+              "appAction": {
+                "app": "odoo",
+                "action": "find-customer",
+                "account": "Shop",
+                "fields": { "name": "a" }
+              }
+            }
+          },
+          {
+            "id": "unknown",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "odoo",
+                "action": "find-customer",
+                "account": "{{node.find.name}}",
+                "fields": { "name": "{{node.gone.output}}" }
+              }
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "find" },
+          { "id": "e2", "source": "find", "target": "tell" },
+          { "id": "e3", "source": "tell", "target": "both" },
+          { "id": "e4", "source": "both", "target": "empty" },
+          { "id": "e5", "source": "empty", "target": "later" },
+          { "id": "e6", "source": "later", "target": "other" },
+          { "id": "e7", "source": "other", "target": "unknown" },
+          { "id": "e8", "source": "unknown", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "app-connection-missing", "severity": "warning", "nodeId": "find" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "both" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "empty" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "empty" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "later" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "unknown" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "unknown" }
+      ]
+    },
+    {
+      "name": "the steps without a program say what is missing",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "plain-missing",
+        "name": "Plain",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          { "id": "read", "type": "http", "config": {} },
+          { "id": "list", "type": "data", "config": {} },
+          { "id": "pause", "type": "wait", "config": {} },
+          { "id": "tell", "type": "message", "config": {} },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "read" },
+          { "id": "e2", "source": "read", "target": "list" },
+          { "id": "e3", "source": "list", "target": "pause" },
+          { "id": "e4", "source": "pause", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "http-invalid", "severity": "error", "nodeId": "read" },
+        { "code": "data-invalid", "severity": "error", "nodeId": "list" },
+        { "code": "data-invalid", "severity": "error", "nodeId": "list" },
+        { "code": "wait-time-invalid", "severity": "error", "nodeId": "pause" },
+        { "code": "message-text-required", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "a key written in a header and results that do not exist",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "plain-wrong",
+        "name": "Plain",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "read",
+            "type": "http",
+            "config": {
+              "http": {
+                "url": "https://example.com/{{input.gone}}",
+                "headers": [{ "name": "X-Api-Key", "value": "abc" }]
+              }
+            }
+          },
+          {
+            "id": "list",
+            "type": "data",
+            "config": {
+              "data": { "source": "{{node.gone.output}}", "changes": [{ "op": "sort" }] }
+            }
+          },
+          { "id": "pause", "type": "wait", "config": { "waitSecs": 43201 } },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": { "message": "Hi {{input.gone}}" }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "read" },
+          { "id": "e2", "source": "read", "target": "list" },
+          { "id": "e3", "source": "list", "target": "pause" },
+          { "id": "e4", "source": "pause", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "http-key-in-header", "severity": "warning", "nodeId": "read" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "read" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "list" },
+        { "code": "wait-time-invalid", "severity": "error", "nodeId": "pause" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "settings of one of these steps on another kind",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "plain-misplaced",
+        "name": "Plain",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "work",
+            "type": "command",
+            "config": { "executable": "true", "waitSecs": 5 }
+          },
+          {
+            "id": "pause",
+            "type": "wait",
+            "config": { "waitSecs": 5, "http": { "url": "https://example.com" } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "work" },
+          { "id": "e2", "source": "work", "target": "pause" },
+          { "id": "e3", "source": "pause", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "work" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "pause" }
+      ]
+    },
+    {
+      "name": "files: one that is right, and what is missing or cannot be saved",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "files",
+        "name": "Files",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "good",
+            "type": "file",
+            "config": {
+              "file": {
+                "action": "save",
+                "path": "News {{run.date}}.md",
+                "text": "{{node.none.output}}Hi"
+              }
+            }
+          },
+          { "id": "bare", "type": "file", "config": {} },
+          {
+            "id": "sheet",
+            "type": "file",
+            "config": { "file": { "action": "add", "path": "List.xlsx", "text": " " } }
+          },
+          {
+            "id": "read",
+            "type": "file",
+            "config": { "file": { "path": "{{input.gone}}", "text": "{{input.unused}}" } }
+          },
+          {
+            "id": "other",
+            "type": "wait",
+            "config": { "waitSecs": 5, "file": { "path": "a.md" } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "good" },
+          { "id": "e2", "source": "good", "target": "bare" },
+          { "id": "e3", "source": "bare", "target": "sheet" },
+          { "id": "e4", "source": "sheet", "target": "read" },
+          { "id": "e5", "source": "read", "target": "other" },
+          { "id": "e6", "source": "other", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "good" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "sheet" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "sheet" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "read" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
+      ]
+    },
+    {
+      "name": "a reply draft needs its mailbox, its mail and a text, and no title",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "drafts",
+        "name": "Drafts",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "good",
+            "type": "message",
+            "config": {
+              "message": "Hello {{input.mailFrom}}",
+              "draft": {
+                "account": "{{input.mailAccount}}",
+                "replyTo": "{{input.mailId}}",
+                "all": true
+              }
+            }
+          },
+          {
+            "id": "bare",
+            "type": "message",
+            "config": { "draft": { "account": "", "replyTo": "" } }
+          },
+          {
+            "id": "titled",
+            "type": "message",
+            "config": {
+              "message": "Hi",
+              "subject": "Re",
+              "sendTo": "inbox",
+              "draft": { "account": "outlook-1", "replyTo": "{{input.gone}}" }
+            }
+          },
+          {
+            "id": "other",
+            "type": "wait",
+            "config": {
+              "waitSecs": 5,
+              "draft": { "account": "outlook-1", "replyTo": "AAMk" }
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "good" },
+          { "id": "e2", "source": "good", "target": "bare" },
+          { "id": "e3", "source": "bare", "target": "titled" },
+          { "id": "e4", "source": "titled", "target": "other" },
+          { "id": "e5", "source": "other", "target": "end" }
+        ],
+        "inputs": [
+          { "name": "mailFrom" },
+          { "name": "mailAccount" },
+          { "name": "mailId" }
+        ]
+      },
+      "issues": [
+        { "code": "message-text-required", "severity": "error", "nodeId": "bare" },
+        { "code": "draft-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "draft-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "draft-invalid", "severity": "error", "nodeId": "titled" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "titled" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
+      ]
+    },
+    {
+      "name": "records in a table: one that is right, what is missing, and what it tells",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "records",
+        "name": "Records",
+        "inputs": [{ "name": "list" }],
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "keep",
+            "type": "file",
+            "config": {
+              "file": {
+                "action": "record",
+                "path": "Invoices.csv",
+                "text": "{{input.list}}",
+                "records": {
+                  "fields": [
+                    { "name": "Number", "type": "text", "key": true },
+                    { "name": "Amount", "type": "amount", "max": "10000" }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "bare",
+            "type": "file",
+            "config": {
+              "file": { "action": "record", "path": "Invoices.xlsx", "text": "" }
+            }
+          },
+          {
+            "id": "other",
+            "type": "file",
+            "config": { "file": { "action": "read", "path": "a.md" } }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "{{node.keep.summary}} {{node.keep.added}} {{node.keep.toReview}} {{node.other.summary}} {{node.keep.records}}"
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "keep" },
+          { "id": "e2", "source": "keep", "target": "bare" },
+          { "id": "e3", "source": "bare", "target": "other" },
+          { "id": "e4", "source": "other", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "steps that are not finished only say so, and nothing can run in them",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "unfinished",
+        "name": "From n8n",
+        "nodes": [
+          { "id": "start", "type": "start", "config": { "unfinished": "Not here" } },
+          {
+            "id": "code",
+            "type": "command",
+            "config": {
+              "unfinished": "The code of n8n does not run here.",
+              "args": ["npm", "test"]
+            }
+          },
+          {
+            "id": "ticket",
+            "type": "ticket",
+            "config": {
+              "unfinished": "Choose the app again.",
+              "ticketKey": "{{input.gone}}"
+            }
+          },
+          {
+            "id": "sub",
+            "type": "workflow",
+            "config": { "unfinished": "Choose the workflow." }
+          },
+          { "id": "blank", "type": "message", "config": { "unfinished": " " } },
+          {
+            "id": "both",
+            "type": "command",
+            "config": { "unfinished": "Read it first.", "executable": "rm" }
+          },
+          {
+            "id": "script",
+            "type": "command",
+            "config": { "unfinished": "Read it first.", "scriptFile": "/x.sh" }
+          },
+          { "id": "ask", "type": "approval", "config": { "unfinished": "Not here" } },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "code" },
+          { "id": "e2", "source": "code", "target": "ticket" },
+          { "id": "e3", "source": "ticket", "target": "sub" },
+          { "id": "e4", "source": "sub", "target": "blank" },
+          { "id": "e5", "source": "blank", "target": "both" },
+          { "id": "e6", "source": "both", "target": "script" },
+          { "id": "e7", "source": "script", "target": "ask" },
+          { "id": "e8", "source": "ask", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "start" },
+        { "code": "step-unfinished", "severity": "warning", "nodeId": "code" },
+        { "code": "step-unfinished", "severity": "warning", "nodeId": "ticket" },
+        { "code": "step-unfinished", "severity": "warning", "nodeId": "sub" },
+        { "code": "step-unfinished-invalid", "severity": "error", "nodeId": "blank" },
+        { "code": "step-unfinished-invalid", "severity": "error", "nodeId": "both" },
+        { "code": "step-unfinished-invalid", "severity": "error", "nodeId": "script" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "ask" }
+      ]
+    },
+    {
+      "name": "checks from corrections have to say something and stand on an AI step",
+      "workflow": {
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "good",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "checks": [
+                { "says": "Be kind.", "test": { "kind": "told" } },
+                {
+                  "says": "Not cheap.",
+                  "test": { "kind": "without", "words": ["cheap"] },
+                  "off": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "empty",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "checks": [{ "says": " ", "test": { "kind": "told" } }]
+            }
+          },
+          {
+            "id": "wordless",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "checks": [
+                { "says": "Not cheap.", "test": { "kind": "without", "words": [] } }
+              ]
+            }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "Done",
+              "checks": [{ "says": "Be kind.", "test": { "kind": "told" } }]
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "good" },
+          { "id": "e2", "source": "good", "target": "empty" },
+          { "id": "e3", "source": "empty", "target": "wordless" },
+          { "id": "e4", "source": "wordless", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "step-checks-invalid", "severity": "error", "nodeId": "empty" },
+        { "code": "step-checks-invalid", "severity": "error", "nodeId": "wordless" },
+        { "code": "step-checks-invalid", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "other AIs that check an answer: one to three, each once, and only for an AI step",
+      "workflow": {
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "good",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": ["q"] }
+            }
+          },
+          {
+            "id": "both",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": ["q", "r"], "rounds": 2, "whenOpen": "goOn" }
+            }
+          },
+          {
+            "id": "nobody",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": [] }
+            }
+          },
+          {
+            "id": "many",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": ["q", "r", "s", "t"] }
+            }
+          },
+          {
+            "id": "twice",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": ["q", "q"], "rounds": 3 }
+            }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": { "message": "Done", "secondOpinion": { "by": ["q"] } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "good" },
+          { "id": "e2", "source": "good", "target": "both" },
+          { "id": "e3", "source": "both", "target": "nobody" },
+          { "id": "e4", "source": "nobody", "target": "many" },
+          { "id": "e5", "source": "many", "target": "twice" },
+          { "id": "e6", "source": "twice", "target": "tell" },
+          { "id": "e7", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        {
+          "code": "step-second-opinion-invalid",
+          "severity": "error",
+          "nodeId": "nobody"
+        },
+        { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "many" },
+        { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "twice" },
+        { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "twice" },
+        { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "a language for the results, and an AI step with another one",
+      "workflow": {
+        "defaults": {
+          "language": "automatic"
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "plain",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write."
+            }
+          },
+          {
+            "id": "french",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": "fr"
+            }
+          },
+          {
+            "id": "own",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": "automatic"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "plain"
+          },
+          {
+            "id": "e2",
+            "source": "plain",
+            "target": "french"
+          },
+          {
+            "id": "e3",
+            "source": "french",
+            "target": "own"
+          },
+          {
+            "id": "e4",
+            "source": "own",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": []
+    },
+    {
+      "name": "a language that the app does not speak, and one on a step without AI",
+      "workflow": {
+        "defaults": {
+          "language": "it"
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "capital",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": "FR"
+            }
+          },
+          {
+            "id": "computer",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": "system:de"
+            }
+          },
+          {
+            "id": "empty",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": ""
+            }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "Done",
+              "language": "fr"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "capital"
+          },
+          {
+            "id": "e2",
+            "source": "capital",
+            "target": "computer"
+          },
+          {
+            "id": "e3",
+            "source": "computer",
+            "target": "empty"
+          },
+          {
+            "id": "e4",
+            "source": "empty",
+            "target": "tell"
+          },
+          {
+            "id": "e5",
+            "source": "tell",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "answer-language-invalid",
+          "severity": "error"
+        },
+        {
+          "code": "answer-language-invalid",
+          "severity": "error",
+          "nodeId": "capital"
+        },
+        {
+          "code": "answer-language-invalid",
+          "severity": "error",
+          "nodeId": "computer"
+        },
+        {
+          "code": "answer-language-invalid",
+          "severity": "error",
+          "nodeId": "empty"
+        },
+        {
+          "code": "answer-language-misplaced",
+          "severity": "error",
+          "nodeId": "tell"
         }
       ]
     }

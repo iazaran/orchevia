@@ -1,0 +1,52 @@
+# Installs, starts, updates and removes the Linux packages on clean systems when
+# something that shapes them changes. It reports on its own: it is not part of the
+# required "CI result". Every release does the same before it publishes.
+name: Linux packages
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    paths:
+      - 'src-tauri/tauri.conf.json'
+      - 'src-tauri/Cargo.toml'
+      - 'scripts/build-apt-repo.sh'
+      - 'scripts/install.sh'
+      - 'scripts/verify-linux-install.sh'
+      - '.github/workflows/linux.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Linux packages (install · start · update · remove)
+    # The system that builds the release.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          shared-key: linux-packages
+          cache-on-failure: true
+      - name: Install Linux deps
+        run: bash scripts/install-linux-deps.sh
+      - run: pnpm install --frozen-lockfile
+      - name: Build the packages
+        run: pnpm tauri build --ci --bundles deb,appimage -- --locked
+      - name: Install them on clean systems
+        timeout-minutes: 20
+        run: bash scripts/verify-linux-install.sh target/release/bundle latest

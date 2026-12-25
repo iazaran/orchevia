@@ -4,6 +4,7 @@
  * `Backend.runStamps` (every run in the window), never the store's capped
  * recent list.
  */
+import { locale } from './language';
 import { heldBy } from './nested';
 import type { Notification, Schedule, Watcher } from './scheduler';
 import { watcherNextCheck } from './scheduler';
@@ -13,6 +14,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run's outcome and times (Rust `db::RunStamp`); a `StoredRun` is one too. */
 export interface RunStamp {
+  workflowId: string;
+  /** It only showed what it would do. */
+  practice?: boolean;
   status: RunStatus;
   startedAt: string;
   finishedAt?: string;
@@ -29,6 +33,11 @@ export function localDayStart(now: number, daysBack: number): number {
     date.getMonth(),
     date.getDate() - daysBack,
   ).getTime();
+}
+
+/** The local day and time, as `YYYY-MM-DD HH:MM`. */
+export function localMinute(time: number): string {
+  return `${localDay(time)} ${new Date(time).toTimeString().slice(0, 5)}`;
 }
 
 /** The local calendar day of a time, as `YYYY-MM-DD`. */
@@ -94,8 +103,6 @@ export interface WeekStats {
   succeeded: number;
   /** Percent of finished runs that succeeded; null when none finished. */
   successRate: number | null;
-  /** Wall-clock time of this week's finished runs, waits for approval included. */
-  runTimeMs: number;
 }
 
 /**
@@ -111,7 +118,6 @@ export function weekStats(runs: RunStamp[], now: number): WeekStats {
     finished: 0,
     succeeded: 0,
     successRate: null,
-    runTimeMs: 0,
   };
   for (const run of runs) {
     const started = Date.parse(run.startedAt);
@@ -125,9 +131,6 @@ export function weekStats(runs: RunStamp[], now: number): WeekStats {
       stats.finished += 1;
       if (run.status === 'succeeded') stats.succeeded += 1;
     }
-    const finished = run.finishedAt === undefined ? NaN : Date.parse(run.finishedAt);
-    if (Number.isFinite(finished) && finished >= started)
-      stats.runTimeMs += finished - started;
   }
   if (stats.finished > 0)
     stats.successRate = Math.round((100 * stats.succeeded) / stats.finished);
@@ -189,7 +192,10 @@ export function upcomingAutomations(
     });
   }
   return items
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.name.localeCompare(b.name))
+    .sort(
+      (a, b) =>
+        Date.parse(a.at) - Date.parse(b.at) || a.name.localeCompare(b.name, locale()),
+    )
     .slice(0, limit);
 }
 

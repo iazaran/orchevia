@@ -15,6 +15,12 @@ import {
   type AppDiscovery,
   type WorkflowTemplate,
 } from '../lib/generation';
+import {
+  AUTOMATIC,
+  withAnswerLanguage,
+  type AnswerLanguage,
+} from '../lib/answer-language';
+import { AnswerLanguageField } from './AnswerLanguage';
 import { StepAppPicker } from './StepAppPicker';
 import { Icon } from './Icon';
 import { confirmDialog } from './ConfirmDialog';
@@ -23,20 +29,43 @@ import { CloseButton } from './CloseButton';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
+import { TouchDetails } from './TouchLabel';
+import { withRoles } from '../lib/touch';
 import { errorMessage } from '../lib/errors';
+import { messageTarget } from '../lib/plain-steps';
+import { lastRepository } from '../lib/repositories';
+import { stepName } from '../lib/run-report';
+import { tellLeftOut } from '../lib/save-step';
 import {
+  issueLine,
   inputPathKind,
   isMotif,
   programName,
   setWorkflowDefaults,
   validateWorkflowLocal,
+  type Workflow,
+  type WorkflowInput,
+  type WorkflowNode,
+  stepCount,
 } from '../lib/workflow';
-import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
+import {
+  startsAloneText,
+  templateNeedsRepository,
+  templateRoleSteps,
+} from '../lib/templates';
+import { orList, shown as translated, t } from '../lib/language';
+import { inYourWords } from '../lib/your-words';
+import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
+import { useSimple } from '../lib/ui-mode';
 import { DirPicker } from './DirPicker';
+import { demoOf } from '../lib/catch-demos';
 import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
+import { OneAi } from './OneAi';
 import { Segmented } from './Segmented';
-import { prepareImportText, toN8n } from '../lib/n8n';
+import { SendTo } from './SendTo';
+import { toN8n } from '../lib/n8n';
+import { prepareImportText } from '../lib/n8n-import';
 import { MCP_PRESETS, TICKET_TOOLS, type McpServerConfig } from '../lib/integrations';
 import {
   domainLabel,
@@ -62,6 +91,25 @@ function expectedMcpSetups(template: WorkflowTemplate): string[] {
   ).map((preset) => preset.name);
 }
 
+/** A message that the template keeps for the person. */
+const tellsOnlyMe = (node: WorkflowNode): boolean =>
+  node.type === 'message' && messageTarget(node.config) === 'inbox';
+
+/** The workflow with those messages going where the person chose. */
+const sentTo = (workflow: Workflow, to: string): Workflow => ({
+  ...workflow,
+  nodes: workflow.nodes.map((node) => {
+    if (!tellsOnlyMe(node)) return node;
+    const { sendTo: _inbox, ...config } = node.config;
+    void _inbox;
+    return { ...node, config: to === '' ? config : { ...config, sendTo: to } };
+  }),
+});
+
+/** A built-in template has a name of the app, the others have one of the person. */
+const nameOf = (template: WorkflowTemplate, builtin: boolean): string =>
+  builtin ? translated(template.name) : template.name;
+
 function categoryTone(category: string): string {
   switch (category) {
     case 'research':
@@ -85,8 +133,55 @@ function categoryTone(category: string): string {
   }
 }
 
+/** Says that a new workflow can be tested, with the way there. */
+function SamplesNotice(props: {
+  name: string;
+  count: number;
+  onTest: () => void;
+}): React.JSX.Element {
+  const { name, count, onTest } = props;
+  return (
+    <>
+      <span>
+        <strong dir="auto">{name}</strong>{' '}
+        {count === 1
+          ? 'has a made-up example. You can test it at once, for free.'
+          : `has ${String(count)} made-up examples. You can test it at once, for free.`}
+      </span>{' '}
+      <button type="button" className="btn btn-inline" onClick={onTest}>
+        Test it
+      </button>
+    </>
+  );
+}
+
+/** What a start asks for besides the name: “ (a file, optional)”. */
+function aboutInput(input: WorkflowInput): string {
+  const kind = inputPathKind(input);
+  const options = input.options ?? [];
+  const usual = input.default?.trim() ?? '';
+  const optional = input.required === true ? '' : t('optional', []);
+  const what =
+    kind === 'files'
+      ? t('one or more files', [])
+      : kind === 'folder'
+        ? t('a folder', [])
+        : kind === 'file'
+          ? t('a file', [])
+          : options.length > 0
+            ? t('choose: {0}', [options.join(', ')])
+            : usual !== ''
+              ? t('usually: {0}', [usual])
+              : '';
+  const said = [what, options.length > 0 || usual !== '' ? '' : optional].filter(
+    (one) => one !== '',
+  );
+  return said.length === 0 ? '' : ` (${said.join(', ')})`;
+}
+
 export function TemplatesView(): React.JSX.Element {
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
+  const setDemo = useAppStore((s) => s.setDemo);
   const domain = useAppStore((s) => s.templateDomain);
   const setDomain = useAppStore((s) => s.setTemplateDomain);
   const tools = useAppStore((s) => s.tools);
@@ -99,6 +194,7 @@ export function TemplatesView(): React.JSX.Element {
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
   const setView = useAppStore((s) => s.setView);
+  const setPendingAutomation = useAppStore((s) => s.setPendingAutomation);
 
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const [useTarget, setUseTarget] = useState<{
@@ -106,8 +202,15 @@ export function TemplatesView(): React.JSX.Element {
     builtin: boolean;
     repoDir: string;
   } | null>(null);
+  // Whether the workflow should also start by itself.
+  const [byItself, setByItself] = useState(true);
+  /** Who gets the messages of its steps. */
+  const [sendTo, setSendTo] = useState('inbox');
+  const [language, setLanguage] = useState<AnswerLanguage | undefined>(AUTOMATIC);
   const session = useRef(0);
   const [creating, setCreating] = useState(false);
+  // A yes for tools is being saved: the AI of a step is about to change.
+  const [allowing, setAllowing] = useState(false);
   const [creationError, setCreationError] = useState<string | null>(null);
   const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -119,6 +222,9 @@ export function TemplatesView(): React.JSX.Element {
   const [checkMessage, setCheckMessage] = useState<string | null>(null);
   const [appChoices, setAppChoices] = useState(new Map<number, string>());
   const [useRoleMap, setUseRoleMap] = useState<Record<string, string> | undefined>();
+  const simple = useSimple();
+  const [pickEach, setPickEach] = useState(false);
+  const eachRole = pickEach || !simple;
   const mcpServers = useAppStore((s) => s.mcpServers);
   const [importText, setImportText] = useState('');
   const [ioModal, setIoModal] = useState<
@@ -153,9 +259,20 @@ export function TemplatesView(): React.JSX.Element {
     !needsRepository &&
     !(useTarget.builtin && useTarget.template.id === STARTER_TEMPLATE) &&
     useTarget.template.workflow.nodes.some((n) => n.type === 'agent');
+  const start = byItself ? useTarget?.template.start : undefined;
+  // The folder to watch, or the one for the files that arrive.
+  const startFolder = start?.by === 'event' && start.folder === true;
+  const folderMissing =
+    (needsRepository || startFolder) && useTarget?.repoDir.trim() === '';
+  const asked = askedWith(start, useTarget?.template.workflow.inputs ?? []);
   const expectedSetups = useTarget === null ? [] : expectedMcpSetups(useTarget.template);
   // Who does each kind of step: the defaults, changeable before creating.
   const roleSteps = useTarget === null ? [] : templateRoleSteps(useTarget.template);
+  /** It writes texts for people, not code. */
+  const inWords =
+    useTarget?.builtin === true &&
+    roleSteps.length > 0 &&
+    !templateNeedsRepository(useTarget.template);
   const isBriefing = useTarget !== null && isMotif(useTarget.template.workflow);
   const eligible = isBriefing
     ? profiles.filter(
@@ -164,6 +281,12 @@ export function TemplatesView(): React.JSX.Element {
           (!p.executable || programName(p.executable) === 'claude'),
       )
     : profiles;
+  /** Nobody can do its steps yet: the way goes to the AIs first. */
+  const needsAi =
+    !isBriefing &&
+    roleSteps.length > 0 &&
+    useRoleMap !== undefined &&
+    eligible.length === 0;
   const unassignedRoles =
     useRoleMap === undefined
       ? []
@@ -262,17 +385,28 @@ export function TemplatesView(): React.JSX.Element {
     setCheckMessage(null);
     setCreationError(null);
     setProfileError(null);
+    setByItself(true);
+    setSendTo('inbox');
+    setLanguage(AUTOMATIC);
     setUseTarget({
       template,
       builtin,
-      repoDir:
-        (builtin && template.id === STARTER_TEMPLATE) ||
-        !templateNeedsRepository(template)
-          ? (template.workflow.defaults?.repoDir ?? '')
-          : (template.workflow.defaults?.repoDir ??
-            useAppStore.getState().knownFolders[0] ??
-            ''),
+      repoDir: template.workflow.defaults?.repoDir ?? '',
     });
+    if (
+      !(builtin && template.id === STARTER_TEMPLATE) &&
+      templateNeedsRepository(template) &&
+      template.workflow.defaults?.repoDir === undefined
+    ) {
+      const current = session.current;
+      void lastRepository(useAppStore.getState().knownFolders).then((repoDir) => {
+        if (session.current !== current) return;
+        // What the person chose meanwhile stays.
+        setUseTarget((now) =>
+          now === null || now.repoDir !== '' ? now : { ...now, repoDir },
+        );
+      });
+    }
     if (templateRoleSteps(template).length) loadProfiles();
     else setUseRoleMap({});
   };
@@ -290,11 +424,15 @@ export function TemplatesView(): React.JSX.Element {
           builtin,
           useRoleMap,
         );
-        const workflow = setWorkflowDefaults(
-          preview.workflow,
-          repoDir,
-          preview.workflow.defaults?.branch ?? '',
+        const made = sentTo(
+          setWorkflowDefaults(
+            builtin ? inYourWords(preview.workflow) : preview.workflow,
+            repoDir,
+            preview.workflow.defaults?.branch ?? '',
+          ),
+          sendTo,
         );
+        const workflow = inWords ? withAnswerLanguage(made, language) : made;
         if (roleSteps.length) {
           const changed = changedReviewedHelpers(
             {
@@ -316,7 +454,7 @@ export function TemplatesView(): React.JSX.Element {
               ),
             );
             throw new Error(
-              `A selected helper changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Choose a profile again.`,
+              `The AI changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Choose one again.`,
             );
           }
         }
@@ -357,32 +495,25 @@ export function TemplatesView(): React.JSX.Element {
         }
         const remaining = validateWorkflowLocal(workflow)
           .filter((issue) => issue.severity === 'error')
-          .map((issue) => issue.message);
+          .map((issue) => issueLine(workflow, issue));
         const setupItems = [...new Set(remaining)];
-        const chosen = [
-          ...new Set(
-            workflow.nodes
-              .filter((n) => n.type === 'agent')
-              .map((n) => n.config.agentProfileId),
-          ),
-        ];
-        const details = chosen.map((id) => {
-          const profile = profiles.find((p) => p.id === id);
-          return profile
-            ? profileOptionLabel(profile)
-            : `Missing profile: ${id ?? 'none'}`;
-        });
         const stored = await backend.saveWorkflow(workflow);
+        tellLeftOut(workflow, stored);
+        // The workflow is there, also when its examples cannot be added.
+        const samples =
+          builtin && (template.samples ?? []).length > 0
+            ? await backend.addTemplateSamples(stored.id, template.id).catch(() => 0)
+            : 0;
         session.current++;
         setUseTarget(null);
         // Shown app-wide: this page closes as the new workflow opens.
         if (setupItems.length > 0)
           useAppStore.getState().pushUiNotice({
             variant: 'warn',
-            text: `Setup needed for ${template.name}: ${setupItems.join(' ')}`,
+            text: `Setup needed for ${nameOf(template, builtin)}: ${setupItems.join(' ')}`,
             content: (
               <>
-                <strong>Setup needed for {template.name}:</strong>
+                <strong>Setup needed for {nameOf(template, builtin)}:</strong>
                 <ul>
                   {setupItems.map((item) => (
                     <li key={item}>{item}</li>
@@ -391,17 +522,42 @@ export function TemplatesView(): React.JSX.Element {
               </>
             ),
           });
-        if (details.length) {
-          const fresh = preview.freshSessionSteps?.join(', ');
+        // The form that comes next would hide it, and the choice was just made.
+        const next = setupItems.length === 0 ? start : undefined;
+        const alone = preview.freshSessionSteps ?? [];
+        if (alone.length > 0 && next === undefined)
+          useAppStore.getState().pushUiNotice({ content: startsAloneText(alone) });
+        if (samples > 0) {
+          const text = `“${stored.name}” has ${String(samples)} made-up examples.`;
           useAppStore.getState().pushUiNotice({
-            content: `Template '${template.name}' uses Agent Profiles: ${details.join('; ')}.${fresh ? ` These steps use fresh sessions with the selected CLI: ${fresh}.` : ''}`,
+            text,
+            offers: true,
+            content: (
+              <SamplesNotice
+                name={stored.name}
+                count={samples}
+                onTest={() => {
+                  const { uiNotices, removeUiNotice } = useAppStore.getState();
+                  uiNotices
+                    .filter((notice) => notice.text === text)
+                    .forEach(({ id }) => removeUiNotice(id));
+                  selectWorkflow(stored.id);
+                  setView('workflows');
+                  useAppStore.getState().setPendingIntent({ kind: 'examples' });
+                }}
+              />
+            ),
           });
         }
         try {
           await refreshWorkflows();
           if (useAppStore.getState().view === 'templates') {
             selectWorkflow(stored.id);
-            setView('workflows');
+            if (next === undefined) setView('workflows');
+            else {
+              setPendingAutomation(startIntent(next, stored.definition, repoDir.trim()));
+              setView('automations');
+            }
           }
         } catch (err) {
           setMessage(
@@ -424,7 +580,7 @@ export function TemplatesView(): React.JSX.Element {
         setExportFormat('orchevia');
         setIoModal({
           mode: 'export',
-          name: template.name,
+          name: nameOf(template, builtin),
           json,
           workflow: template.workflow,
         });
@@ -436,10 +592,14 @@ export function TemplatesView(): React.JSX.Element {
 
   const doImport = (): void => {
     if (importText.trim() === '') {
-      setMessage('Paste workflow or template JSON first, then Import.', 'warn');
+      setMessage('Paste a workflow or template first, then choose Import.', 'warn');
       return;
     }
     const prepared = importPrepared;
+    if (prepared.problem !== undefined) {
+      setMessage(prepared.problem, 'error');
+      return;
+    }
     void getBackend()
       .importTemplate(prepared.json)
       .then(async (t) => {
@@ -447,7 +607,7 @@ export function TemplatesView(): React.JSX.Element {
         setIoModal(null);
         setMessage(
           prepared.source === 'n8n'
-            ? `Imported n8n workflow as template '${t.name}'. ${String(prepared.notes.length)} conversion note${prepared.notes.length === 1 ? '' : 's'}: ${prepared.notes.join(' ')}`
+            ? `Imported n8n workflow as template '${t.name}'. ${prepared.notes.length === 1 ? 'One thing is' : `${String(prepared.notes.length)} things are`} not the same as in n8n. For the whole report, import it under Workflows.`
             : `Imported template '${t.name}'.`,
           prepared.source === 'n8n' && prepared.notes.length > 0 ? 'warn' : 'info',
         );
@@ -500,38 +660,39 @@ export function TemplatesView(): React.JSX.Element {
           onClose={() => removeUser(template.id, template.name)}
         />
       )}
-      <div className="template-card-head" style={{ paddingRight: builtin ? 0 : 36 }}>
-        <h3>{template.name}</h3>
+      <div className="template-card-head" style={{ paddingInlineEnd: builtin ? 0 : 36 }}>
+        <h3>{nameOf(template, builtin)}</h3>
         <div className="template-tags">
-          <span
-            className={`tag tag-${categoryTone(template.category)}`}
-            title={domainLabel(templateDomain(template.category))}
-          >
-            {template.category}
+          <span className={`tag tag-${categoryTone(template.category)}`}>
+            {builtin ? domainLabel(templateDomain(template.category)) : template.category}
           </span>
           {template.workflow.nodes.some(
             (n) => n.type === 'mcp' || n.type === 'ticket',
           ) && (
-            <span
-              className="tag tag-mcp"
-              title="Needs an MCP server from Settings → Apps (MCP)"
-            >
-              MCP
+            <span className="tag tag-mcp" title="Needs a connected app (Settings → Apps)">
+              App
             </span>
           )}
           <span className="tag">
-            {String(template.workflow.nodes.length)} steps · v{template.version}
+            {stepCount(template.workflow) === 1
+              ? '1 step'
+              : `${String(stepCount(template.workflow))} steps`}
           </span>
         </div>
       </div>
       <p className="template-desc">{template.description}</p>
-      {(template.workflow.inputs?.length ?? 0) > 0 && (
+      {template.start !== undefined && (
+        <p className="template-starts">
+          <Icon name="clock" size={14} /> {startText(template.start)}
+        </p>
+      )}
+      {askedWith(template.start, template.workflow.inputs ?? []).length > 0 && (
         <p className="template-inputs">
           <span>Asks for</span>{' '}
-          {template.workflow.inputs?.map((i) => (
-            <code key={i.name} title={i.label ?? i.name}>
+          {askedWith(template.start, template.workflow.inputs ?? []).map((i) => (
+            <span key={i.name} className="input-chip" title={i.label ?? i.name}>
               {i.label || i.name}
-            </code>
+            </span>
           ))}
         </p>
       )}
@@ -553,6 +714,7 @@ export function TemplatesView(): React.JSX.Element {
       <div className="template-actions">
         <button
           className="btn btn-primary"
+          aria-label={t('Use template: {0}', [nameOf(template, builtin)])}
           onClick={() => {
             openUse(template, builtin);
           }}
@@ -561,10 +723,11 @@ export function TemplatesView(): React.JSX.Element {
         </button>
         <button
           className="btn btn-ghost"
-          title="Copy this template as Orchevia or n8n JSON (validated, secrets refused)"
+          aria-label={t('Share: {0}', [nameOf(template, builtin)])}
+          title="Copy this template as a text for Orchevia or n8n, without keys"
           onClick={() => doExport(template, builtin)}
         >
-          Export JSON
+          Share
         </button>
       </div>
     </div>
@@ -579,14 +742,15 @@ export function TemplatesView(): React.JSX.Element {
         </span>
         <div className="topbar-actions">
           <button
-            className="btn btn-primary"
-            title="Paste workflow or template JSON to add a new template to your library"
+            className="btn"
+            data-help="template-import"
+            title="Paste a workflow or template, also one of n8n, to add it to your library"
             onClick={() => {
               setImportText('');
               setIoModal({ mode: 'import' });
             }}
           >
-            Import JSON…
+            Import…
           </button>
           <button className="btn" onClick={reload}>
             Refresh
@@ -622,9 +786,10 @@ export function TemplatesView(): React.JSX.Element {
           </label>
           <input
             id="template-search"
+            data-help="template-search"
             className="input template-search"
             type="search"
-            placeholder="Search templates (review, bug, video, research…)"
+            placeholder="Search templates (mail, invoice, video, code review…)"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -672,10 +837,10 @@ export function TemplatesView(): React.JSX.Element {
           <div className="template-quick" role="group" aria-label="Quick start">
             {(
               [
-                ['review-pr', 'code', 'Compare two code reviews'],
-                ['investigate-bug', 'search', 'Reproduce, test and fix'],
-                [STARTER_TEMPLATE, 'play', 'Local approval demo · No AI needed'],
-                ['quick-follow-up', 'sparkle', 'Paste notes · One AI helper'],
+                ['mail-replies', 'inbox', 'Drafts wait for you, nothing is sent'],
+                ['morning-news', 'megaphone', 'Two minutes of reading each weekday'],
+                ['website-check', 'pulse', 'Tells you when it is down · No AI needed'],
+                [STARTER_TEMPLATE, 'play', 'See how it works · No AI needed'],
               ] as const
             ).map(([id, icon, hint]) => {
               const template = builtinTemplates.find((t) => t.id === id);
@@ -689,7 +854,7 @@ export function TemplatesView(): React.JSX.Element {
                 >
                   <Icon name={icon} size={18} />
                   <span>
-                    <strong>{template.name}</strong>
+                    <strong>{nameOf(template, true)}</strong>
                     <small>{hint}</small>
                   </span>
                   <Icon name="arrowRight" size={16} />
@@ -699,23 +864,28 @@ export function TemplatesView(): React.JSX.Element {
           </div>
         )}
         {(() => {
+          const order = (t: WorkflowTemplate): number =>
+            TEMPLATE_DOMAINS.findIndex((d) => d.id === templateDomain(t.category));
           const shown = (t: WorkflowTemplate): boolean =>
             (domain === 'all' || templateDomain(t.category) === domain) &&
             matchesTemplateSearch(t, query);
           const builtins = builtinTemplates
             .filter(shown)
-            .sort(
-              (a, b) =>
-                Number(templateDomain(b.category) === 'software') -
-                Number(templateDomain(a.category) === 'software'),
-            );
+            .sort((a, b) => order(a) - order(b));
           const mine = userTemplates.filter(shown);
           const grouped = domain === 'all' && query.trim() === '';
+          if (builtinTemplates.length === 0 && userTemplates.length === 0)
+            return (
+              <div className="empty-state" role="status">
+                <strong>Getting the templates…</strong>
+                <p>If this takes long, choose Refresh.</p>
+              </div>
+            );
           return (
             <>
               {builtins.length === 0 && mine.length === 0 && (
                 <div className="empty-state">
-                  <strong>No templates match.</strong>
+                  <strong>No template fits.</strong>
                   <p className="field-hint">
                     Try another word or start from your own idea.
                   </p>
@@ -780,8 +950,8 @@ export function TemplatesView(): React.JSX.Element {
               <h2 className="section-title">Mine ({mine.length})</h2>
               {userTemplates.length === 0 && (
                 <p className="field-hint">
-                  Save any workflow as a template from the Workflows tab, or import JSON
-                  below.
+                  Save a workflow as a template on the Workflows page, or import one
+                  above.
                 </p>
               )}
               <div className="tool-grid">{mine.map((t) => renderCard(t, false))}</div>
@@ -790,25 +960,84 @@ export function TemplatesView(): React.JSX.Element {
         })()}
         <p className="field-hint" style={{ marginTop: 20 }}>
           Tip: save any workflow as a template from the Workflows tab (“Save as
-          template”), or bring a portable template in with <strong>Import JSON…</strong>{' '}
-          above. Every card can also <strong>Export JSON</strong> for sharing.
+          template”), or bring a portable template in with <strong>Import…</strong> above.
+          To give one to somebody else, choose <strong>Share</strong> on its card.
         </p>
       </div>
       {useTarget !== null && (
         <Modal
-          label={`Use template ${useTarget.template.name}`}
+          label={`Use template ${nameOf(useTarget.template, useTarget.builtin)}`}
           onClose={closeUse}
           closeDisabled={creating}
           closeLabel="Close template setup"
           onBackdrop={closeUse}
           className="template-setup"
         >
-          <h3 className="modal-title" title={useTarget.template.name}>
-            Use “{useTarget.template.name}”
+          <h3
+            className="modal-title"
+            title={nameOf(useTarget.template, useTarget.builtin)}
+          >
+            Use “{nameOf(useTarget.template, useTarget.builtin)}”
           </h3>
           <div className="modal-body">
             <fieldset disabled={creating}>
               <p className="field-hint">{useTarget.template.description}</p>
+              {useTarget.template.start !== undefined && (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={byItself}
+                    onChange={(e) => setByItself(e.target.checked)}
+                  />
+                  <span>
+                    Start by itself: {startText(useTarget.template.start)}
+                    <span className="field-hint">
+                      {byItself
+                        ? startNext(useTarget.template.start)
+                        : 'You start it yourself. You can change this later in Automations.'}
+                    </span>
+                  </span>
+                </label>
+              )}
+              {(useTarget.template.samples ?? []).length > 0 && (
+                <div className="template-samples">
+                  <p>
+                    <strong>It comes with made-up examples.</strong>{' '}
+                    {needsAi
+                      ? 'Once you connected an AI, you can test it with them. The test asks no AI, and nothing is sent.'
+                      : 'You can test it with them at once. No AI is asked, and nothing is sent.'}
+                  </p>
+                  <ul>
+                    {useTarget.template.samples?.map((name) => (
+                      <li key={name}>{name}</li>
+                    ))}
+                  </ul>
+                  {demoOf(useTarget.template.id) !== null && (
+                    <button
+                      type="button"
+                      className="btn btn-inline"
+                      onClick={() => setDemo(demoOf(useTarget.template.id))}
+                    >
+                      Watch it catch a mistake
+                    </button>
+                  )}
+                </div>
+              )}
+              {startFolder && (
+                <DirPicker
+                  id="tpl-repo"
+                  label={
+                    start.kind === 'folderChanged'
+                      ? 'Folder to watch'
+                      : 'Folder for the files'
+                  }
+                  value={useTarget.repoDir}
+                  example="folder"
+                  onChange={(repoDir) => {
+                    setUseTarget({ ...useTarget, repoDir });
+                  }}
+                />
+              )}
               {needsRepository && (
                 <>
                   <DirPicker
@@ -821,16 +1050,16 @@ export function TemplatesView(): React.JSX.Element {
                     }}
                   />
                   <p className="field-hint">
-                    Every step works here: AI agents edit and review this repository, and
-                    commands, Git and GitHub steps run in it. You can change it later in
-                    the workflow settings.
+                    The steps work here: your AI changes and checks this repository. An AI
+                    whose settings name another folder works there. You can choose another
+                    one later in the settings of the workflow.
                   </p>
                 </>
               )}
               {savedSteps.length > 0 && (
                 <div className="field">
                   <span className="field-label">
-                    Saved connections, helpers and workflows
+                    Saved connections, AIs and workflows
                   </span>
                   <ul className="preview-checklist">
                     {savedSteps.map((node) => {
@@ -842,11 +1071,11 @@ export function TemplatesView(): React.JSX.Element {
                             : enabledApps.find((s) => s.id === node.config.mcpServerId);
                       return (
                         <li key={node.id}>
-                          {node.label ?? node.id} ·{' '}
+                          {stepName(node.id, node)} ·{' '}
                           {target?.name ??
                             (node.type === 'workflow'
-                              ? 'Choose the workflow it runs on the canvas.'
-                              : 'Unavailable. Choose a replacement on the canvas.')}
+                              ? 'Choose the workflow that it runs in this step.'
+                              : 'Not there. Choose another app in this step.')}
                         </li>
                       );
                     })}
@@ -911,34 +1140,28 @@ export function TemplatesView(): React.JSX.Element {
                     </>
                   ) : (
                     <p className="field-hint">
-                      Connect an app in Settings → Apps (MCP) or choose it on the canvas
-                      before running.
+                      Connect an app in Settings → Apps, or choose it in the step before
+                      you run it.
                     </p>
                   )}
                   {expectedSetups.length > 0 && (
                     <p className="field-hint">
-                      Expects the <strong>{expectedSetups.join(' or ')}</strong> setup
-                      from Settings → Apps (MCP) → + New MCP server.
+                      Expects the <strong>{orList(expectedSetups)}</strong> setup from
+                      Settings → Apps → + Add an app.
                     </p>
                   )}
                 </div>
               )}
-              {(useTarget.template.workflow.inputs?.length ?? 0) > 0 && (
+              {asked.length > 0 && (
                 <div className="field">
-                  <span className="field-label">Each run asks for</span>
+                  <span className="field-label">
+                    {start === undefined ? 'Each run asks for' : 'Next you also fill in'}
+                  </span>
                   <ul className="preview-checklist">
-                    {useTarget.template.workflow.inputs?.map((input) => (
+                    {asked.map((input) => (
                       <li key={input.name}>
                         {input.label ?? input.name}
-                        {inputPathKind(input) !== null
-                          ? ` (a ${inputPathKind(input) ?? 'file'}: Browse or paste a path${input.required === true ? '' : ', optional'})`
-                          : (input.options ?? []).length > 0
-                            ? ` (choose: ${(input.options ?? []).join(', ')})`
-                            : input.default !== undefined && input.default.trim() !== ''
-                              ? ` (default: ${input.default})`
-                              : input.required === true
-                                ? ''
-                                : ' (optional)'}
+                        {aboutInput(input)}
                       </li>
                     ))}
                   </ul>
@@ -954,7 +1177,7 @@ export function TemplatesView(): React.JSX.Element {
                       type="button"
                       onClick={loadProfiles}
                     >
-                      Retry profiles
+                      Try again
                     </button>{' '}
                     <button
                       className="btn btn-inline"
@@ -966,30 +1189,57 @@ export function TemplatesView(): React.JSX.Element {
                   </Notice>
                 ) : (
                   <p role="status" className="field-hint">
-                    Checking your profiles…
+                    Looking for your AIs…
                   </p>
                 ))}
               {useRoleMap !== undefined && roleSteps.length > 0 && (
                 <div
                   className="field"
                   role="group"
-                  aria-label="Profiles for this template"
+                  aria-label="The AIs for this template"
                 >
-                  <span className="field-label">Who does each kind of step</span>
+                  <span className="field-label">
+                    {eachRole || roleSteps.length === 1
+                      ? 'Who does each kind of step'
+                      : 'Your AI'}
+                  </span>
                   {eligible.length === 0 ? (
                     <p className="field-hint">
                       {isBriefing
-                        ? 'Choose a Claude Code profile in AI agents or use Motif · Local change report without AI.'
-                        : 'Add a profile in Settings → AI agents to use this template.'}{' '}
-                      <button
-                        className="btn btn-inline"
-                        type="button"
-                        onClick={() => setView('agents')}
-                      >
-                        Open AI agents
-                      </button>
+                        ? 'Add Claude Code under Settings, AI agents, or use Motif · Local change report, which needs no AI.'
+                        : 'This template needs an AI. Connect one, and then come back here.'}{' '}
+                      {!needsAi && (
+                        <button
+                          className="btn btn-inline"
+                          type="button"
+                          onClick={() => setView('agents')}
+                        >
+                          Open AI agents
+                        </button>
+                      )}
                     </p>
                   ) : (
+                    !eachRole &&
+                    roleSteps.length > 1 && (
+                      <OneAi
+                        roles={roleSteps.map(({ role }) => role)}
+                        steps={roleSteps.reduce(
+                          (sum, { steps }) => sum + steps.length,
+                          0,
+                        )}
+                        profiles={eligible}
+                        chosen={useRoleMap}
+                        disabled={creating}
+                        onChoose={(chosen) => {
+                          setCreationError(null);
+                          setUseRoleMap({ ...useRoleMap, ...chosen });
+                        }}
+                        onEach={() => setPickEach(true)}
+                      />
+                    )
+                  )}
+                  {eligible.length > 0 &&
+                    (eachRole || roleSteps.length === 1) &&
                     roleSteps.map(({ role, steps }) => {
                       const selected = eligible.find((p) => p.id === useRoleMap[role]);
                       return (
@@ -1008,13 +1258,13 @@ export function TemplatesView(): React.JSX.Element {
                             }}
                           >
                             <option value="" disabled>
-                              Choose a profile…
+                              Choose an AI…
                             </option>
                             {profilesForRole(eligible, role).map((p) => (
                               <option key={p.id} value={p.id}>
                                 {profileOptionLabel(p)}
                                 {profileInstalled(p, tools) === false
-                                  ? ' — CLI not found here'
+                                  ? ' (not on this computer)'
                                   : ''}
                               </option>
                             ))}
@@ -1024,23 +1274,21 @@ export function TemplatesView(): React.JSX.Element {
                           )}
                           {selected && profilePreset(selected)?.textOnly && (
                             <small className="field-hint">
-                              Text only. This helper can use pasted text and previous
-                              answers. Choose a different helper for files, web searches
-                              or commands.
+                              This AI reads and writes texts only. Choose another one for
+                              files, web pages or commands.
                             </small>
                           )}
                         </div>
                       );
-                    })
-                  )}
-                  <p className="field-hint">
+                    })}
+                  <p className="field-hint" hidden={needsAi}>
                     {isBriefing
-                      ? 'Motif sends only the selected change report to a tool-free Claude Code session. The 24-hour allowance defaults to zero.'
-                      : 'Choose a helper with access to the tools its steps need. You can change individual steps on the canvas.'}
+                      ? 'Claude Code gets only the report of the changes and can do nothing else. It may cost nothing in 24 hours until you allow it.'
+                      : 'You can choose another AI for a single step later.'}
                   </p>
                 </div>
               )}
-              {optionalRepository && (
+              {optionalRepository && !startFolder && (
                 <details
                   className="preview-details field"
                   // This one explains the folder: show where to choose it.
@@ -1052,8 +1300,7 @@ export function TemplatesView(): React.JSX.Element {
                   }
                 >
                   <summary>
-                    Project folder ·{' '}
-                    {useTarget.repoDir.trim() || 'Use a separate workspace'}
+                    Project folder · {useTarget.repoDir.trim() || 'A folder of its own'}
                   </summary>
                   <DirPicker
                     id="tpl-repo"
@@ -1061,26 +1308,47 @@ export function TemplatesView(): React.JSX.Element {
                     value={useTarget.repoDir}
                     placeholder={
                       workspaceRoot === null
-                        ? 'Blank: a new folder for this workflow'
-                        : `Blank: a new folder in ${workspaceRoot}`
+                        ? 'Empty: a new folder for this workflow'
+                        : `Empty: a new folder in ${workspaceRoot}`
                     }
                     onChange={(repoDir) => {
                       setUseTarget({ ...useTarget, repoDir });
                     }}
                   />
                   <p className="field-hint">
-                    Leave this blank for a separate workspace. Choose a folder if your AI
-                    needs to work with files there.
+                    Choose one when your AI should work with the files in it. Else it
+                    works in a new folder. An AI whose settings name another folder works
+                    there.
                   </p>
                 </details>
               )}
+              {useTarget.template.workflow.nodes.some(tellsOnlyMe) && (
+                <SendTo
+                  id="tpl-send-to"
+                  label="Where should it tell you?"
+                  value={sendTo}
+                  onChange={setSendTo}
+                />
+              )}
+              {inWords && <AnswerLanguageField value={language} onChange={setLanguage} />}
               {useRoleMap !== undefined && (
                 <ToolGrantNotice
                   workflow={useTarget.template.workflow}
                   roleMap={useRoleMap}
                   style={{ marginBottom: 12 }}
+                  onBusy={setAllowing}
                 />
               )}
+              <TouchDetails
+                workflow={sentTo(
+                  setWorkflowDefaults(
+                    withRoles(useTarget.template.workflow, useRoleMap),
+                    useTarget.repoDir,
+                    useTarget.template.workflow.defaults?.branch ?? '',
+                  ),
+                  sendTo,
+                )}
+              />
               {creationError && (
                 <div ref={errorBox} tabIndex={-1}>
                   <Notice inline variant="error">
@@ -1090,7 +1358,7 @@ export function TemplatesView(): React.JSX.Element {
               )}
               {unassignedRoles.length > 0 && eligible.length > 0 && (
                 <p className="field-hint" role="status">
-                  Choose a profile for{' '}
+                  Choose an AI for{' '}
                   {unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')} to
                   continue.
                 </p>
@@ -1098,28 +1366,45 @@ export function TemplatesView(): React.JSX.Element {
             </fieldset>
           </div>
           <div className="modal-footer">
+            <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
+              Cancel
+            </button>
+            {needsAi && (
+              <button
+                className="btn btn-primary"
+                type="button"
+                onClick={() => setView('agents')}
+              >
+                Connect an AI
+              </button>
+            )}
             <button
               className="btn btn-primary"
+              hidden={needsAi}
               disabled={
                 creating ||
+                allowing ||
                 recheckingSelection ||
-                (needsRepository && useTarget.repoDir.trim() === '') ||
+                folderMissing ||
                 unassignedRoles.length > 0 ||
                 (useRoleMap === undefined && roleSteps.length > 0)
               }
               title={
-                needsRepository && useTarget.repoDir.trim() === ''
-                  ? 'Choose the repository this workflow works in'
+                folderMissing
+                  ? 'Choose the folder this workflow works in'
                   : unassignedRoles.length > 0
-                    ? `Choose a profile for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
-                    : 'Create the workflow and open it on the canvas'
+                    ? `Choose an AI for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
+                    : start === undefined
+                      ? 'Create the workflow and open it'
+                      : 'Create the workflow and set when it starts'
               }
               onClick={instantiate}
             >
-              {creating ? 'Creating…' : 'Create workflow'}
-            </button>
-            <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
-              Cancel
+              {creating
+                ? 'Creating…'
+                : start === undefined
+                  ? 'Create workflow'
+                  : 'Create and set the start'}
             </button>
           </div>
         </Modal>
@@ -1142,15 +1427,14 @@ export function TemplatesView(): React.JSX.Element {
               <h3 className="modal-title">Import template JSON</h3>
               <div className="modal-body">
                 <p className="field-hint">
-                  Paste Simple JSON, Advanced workflow JSON, an exported template, or an{' '}
-                  <strong>n8n workflow</strong>. A new template is created directly;
-                  configuration and role references are preserved. Invalid JSON and
-                  secrets are refused.
+                  Paste a workflow or template of Orchevia, or an{' '}
+                  <strong>n8n workflow</strong>. It becomes a new template. A text with
+                  keys or passwords is refused.
                 </p>
                 <div className="field">
                   <div className="field-row">
                     <label className="field-label" htmlFor="tpl-import">
-                      Workflow or template JSON
+                      The workflow or template
                     </label>
                     {importText.trim() !== '' && (
                       <span
@@ -1172,19 +1456,18 @@ export function TemplatesView(): React.JSX.Element {
                 </div>
                 {importPrepared.source === 'n8n' && importPrepared.notes.length > 0 && (
                   <div className="transfer-notes" style={{ marginBottom: 12 }}>
-                    <span className="field-label">Conversion notes</span>
+                    <span className="field-label">What is not the same</span>
                     <ul>
                       {importPrepared.notes.map((note) => (
-                        <li key={note}>{note}</li>
+                        <li key={note} dir="auto">
+                          {note}
+                        </li>
                       ))}
                     </ul>
                   </div>
                 )}
               </div>
               <div className="modal-footer">
-                <button className="btn btn-primary" onClick={doImport}>
-                  Import into my library
-                </button>
                 <button
                   className="btn btn-ghost"
                   onClick={() => {
@@ -1192,6 +1475,9 @@ export function TemplatesView(): React.JSX.Element {
                   }}
                 >
                   Cancel
+                </button>
+                <button className="btn btn-primary" onClick={doImport}>
+                  Import into my library
                 </button>
               </div>
             </>
@@ -1203,8 +1489,8 @@ export function TemplatesView(): React.JSX.Element {
               <div className="modal-body">
                 <p className="field-hint">
                   {exportFormat === 'n8n'
-                    ? 'n8n workflow JSON: paste it onto an n8n canvas (Ctrl+V or ⌘V) or import it from a file.'
-                    : 'Portable JSON — no secrets inside by construction. Copy and share it, or import it on another machine.'}
+                    ? 'Paste it onto the canvas of n8n (Ctrl+V or ⌘V), or import it there from a file.'
+                    : 'It holds no keys. Copy and share it, or import it on another computer.'}
                 </p>
                 <Segmented
                   label="Export format"
@@ -1230,13 +1516,23 @@ export function TemplatesView(): React.JSX.Element {
                       <span className="field-label">What changes in n8n</span>
                       <ul>
                         {toN8n(ioModal.workflow, profiles).notes.map((note) => (
-                          <li key={note}>{note}</li>
+                          <li key={note} dir="auto">
+                            {note}
+                          </li>
                         ))}
                       </ul>
                     </div>
                   )}
               </div>
               <div className="modal-footer">
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setIoModal(null);
+                  }}
+                >
+                  Close
+                </button>
                 <CopyButton
                   className="btn btn-primary"
                   label={exportFormat === 'n8n' ? 'Copy n8n JSON' : 'Copy'}
@@ -1250,14 +1546,6 @@ export function TemplatesView(): React.JSX.Element {
                       : ioModal.json
                   }
                 />
-                <button
-                  className="btn"
-                  onClick={() => {
-                    setIoModal(null);
-                  }}
-                >
-                  Close
-                </button>
               </div>
             </>
           )}

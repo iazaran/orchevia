@@ -118,6 +118,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* A group of fields shows the frame of the app or none, never the one of the
+   browser. */
+:where(fieldset) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:where(legend) {
+  padding: 0;
+}
+
 button,
 input,
 select,
@@ -141,19 +153,22 @@ textarea {
   outline: none;
 }
 
+/* Above the window until the keyboard reaches it. A place far to one side would
+   make the page as wide as that when it is read from right to left. */
 .skip-link {
   position: absolute;
-  left: -9999px;
+  inset-inline-start: 0;
   top: 0;
+  transform: translateY(-110%);
   background: var(--accent-strong);
   color: white;
   padding: 8px 12px;
-  border-radius: 0 0 8px 0;
+  border-radius: 0 0 8px 8px;
   z-index: 100;
 }
 
 .skip-link:focus-visible {
-  left: 0;
+  transform: none;
   outline-offset: -2px;
 }
 
@@ -177,7 +192,7 @@ body:has(.app-shell.sidebar-collapsed) {
   overflow-y: auto;
   flex-shrink: 0;
   background: var(--bg-1);
-  border-right: 1px solid var(--border-soft);
+  border-inline-end: 1px solid var(--border-soft);
   display: flex;
   flex-direction: column;
   padding: 16px 12px;
@@ -198,7 +213,7 @@ body:has(.app-shell.sidebar-collapsed) {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding-left: 8px;
+  padding-inline-start: 8px;
 }
 
 .sidebar-toggle {
@@ -268,7 +283,7 @@ body:has(.app-shell.sidebar-collapsed) {
   border-radius: var(--radius-m);
   cursor: pointer;
   color: var(--text-1);
-  text-align: left;
+  text-align: start;
   font-weight: 550;
   transition:
     background 0.15s ease,
@@ -289,7 +304,7 @@ body:has(.app-shell.sidebar-collapsed) {
 .nav-btn.active::before {
   content: '';
   position: absolute;
-  left: -12px;
+  inset-inline-start: -12px;
   top: 8px;
   bottom: 8px;
   width: 3px;
@@ -316,6 +331,9 @@ body:has(.app-shell.sidebar-collapsed) {
   font-size: 12px;
   color: var(--text-2);
 }
+.sidebar-foot > .segmented {
+  margin-top: 8px;
+}
 .nav-workspace .nav-icon,
 .home-workspace > svg {
   color: var(--accent);
@@ -324,7 +342,7 @@ body:has(.app-shell.sidebar-collapsed) {
 .nav-workspace .nav-btn-label {
   min-width: 0;
 }
-.nav-workspace bdi {
+.nav-device {
   display: block;
   overflow: hidden;
   white-space: nowrap;
@@ -383,7 +401,7 @@ body:has(.app-shell.sidebar-collapsed) {
 }
 .pairing-steps {
   margin: 6px 0;
-  padding-left: 26px;
+  padding-inline-start: 26px;
   color: var(--text-1);
   font-size: 13px;
   line-height: 1.5;
@@ -479,7 +497,7 @@ body:has(.app-shell.sidebar-collapsed) {
 }
 
 .topbar-actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -508,6 +526,11 @@ body:has(.app-shell.sidebar-collapsed) {
     box-shadow 0.15s ease,
     transform 0.1s ease;
 }
+/* A link that looks like the buttons next to it. */
+:where(a.btn) {
+  color: inherit;
+  text-decoration: none;
+}
 
 .btn:hover {
   background: var(--btn-bg-hover);
@@ -517,7 +540,8 @@ body:has(.app-shell.sidebar-collapsed) {
   transform: translateY(1px);
 }
 
-.btn .icon {
+/* An icon keeps its size next to a long text. */
+.icon {
   flex: none;
 }
 
@@ -615,10 +639,20 @@ body:has(.app-shell.sidebar-collapsed) {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
+/* Somebody typed these: capitals would change “npm ci” and names. */
+.field-label.own-words {
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
 
 .field-hint {
   font-size: 12px;
   color: var(--text-2);
+}
+/* A folder or an address has few places to break. */
+.field-hint code {
+  overflow-wrap: anywhere;
 }
 
 /* Views. Positioned so absolutely positioned children (.sr-only labels,
@@ -651,7 +685,7 @@ body:has(.app-shell.sidebar-collapsed) {
 }
 
 .wf-list {
-  border-right: 1px solid var(--border-soft);
+  border-inline-end: 1px solid var(--border-soft);
   overflow-y: auto;
   padding: 14px;
   display: flex;
@@ -665,7 +699,7 @@ body:has(.app-shell.sidebar-collapsed) {
   border-radius: var(--radius-m);
   padding: 10px 12px;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   width: 100%;
 }
 
@@ -679,10 +713,12 @@ body:has(.app-shell.sidebar-collapsed) {
 }
 
 .wf-card-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-weight: 600;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .wf-card-meta {
@@ -711,7 +747,7 @@ body:has(.app-shell.sidebar-collapsed) {
 }
 
 .inspector {
-  border-left: 1px solid var(--border-soft);
+  border-inline-start: 1px solid var(--border-soft);
   overflow-y: auto;
   padding: 16px;
   background: var(--bg-1);
@@ -757,7 +793,7 @@ body:has(.app-shell.sidebar-collapsed) {
   box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
   position: absolute;
   top: 12px;
-  left: 12px;
+  inset-inline-start: 12px;
   z-index: 5;
   display: flex;
   gap: 6px;
@@ -826,7 +862,7 @@ body:has(.app-shell.sidebar-collapsed) {
   position: absolute;
   z-index: 20;
   top: calc(100% + 6px);
-  left: 0;
+  inset-inline-start: 0;
   width: min(440px, 80vw);
   max-height: 340px;
   overflow: auto;
@@ -838,13 +874,21 @@ body:has(.app-shell.sidebar-collapsed) {
   border-radius: var(--radius-m);
   box-shadow: var(--shadow);
 }
+/* The list keeps to the width of the toolbar, wherever its button stands in it. */
+.canvas-toolbar > .setup-status {
+  position: static;
+}
+.canvas-toolbar > .setup-status > ul {
+  inset-inline: auto 0;
+  width: min(440px, 100%);
+}
 .setup-issue {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 8px;
   width: 100%;
-  text-align: left;
+  text-align: start;
   font: inherit;
   font-size: 12.5px;
   color: var(--text-1);
@@ -878,7 +922,7 @@ button.setup-issue:focus-visible {
 }
 .node-setup ul {
   margin: 6px 0 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
 }
 .btn.btn-inline {
   padding: 1px 8px;
@@ -898,9 +942,12 @@ button.setup-issue:focus-visible {
     var(--bg-1);
   border-radius: var(--radius-m);
   padding: 10px 12px;
-  min-width: 170px;
+  /* One width for all, so steps below each other are joined by straight lines. */
+  box-sizing: border-box;
+  width: 210px;
+  overflow-wrap: anywhere;
   box-shadow: var(--shadow);
-  border-left: 4px solid var(--node-accent, var(--accent));
+  border-inline-start: 4px solid var(--node-accent, var(--accent));
 }
 
 .orchevia-node.selected {
@@ -932,7 +979,7 @@ button.setup-issue:focus-visible {
 }
 
 .node-status {
-  margin-left: 6px;
+  margin-inline-start: 6px;
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 999px;
@@ -969,14 +1016,12 @@ button.setup-issue:focus-visible {
 }
 
 .orchevia-node-detail {
-  font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-1);
   margin-top: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 220px;
 }
 
 /* Runs */
@@ -996,7 +1041,7 @@ button.setup-issue:focus-visible {
   gap: 12px;
   cursor: pointer;
   width: 100%;
-  text-align: left;
+  text-align: start;
 }
 
 .run-row:hover {
@@ -1144,7 +1189,7 @@ button.setup-issue:focus-visible {
 
 .notice {
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
+  border-inline-start: 3px solid var(--accent);
   background: var(--bg-1);
   border-radius: var(--radius-m);
   padding: 10px 14px;
@@ -1152,11 +1197,11 @@ button.setup-issue:focus-visible {
 }
 
 .notice.warn {
-  border-left-color: var(--warning);
+  border-inline-start-color: var(--warning);
 }
 
 .notice.error {
-  border-left-color: var(--danger);
+  border-inline-start-color: var(--danger);
 }
 
 /* Wide monitors: roomier cards. */
@@ -1191,6 +1236,8 @@ input[type='radio'] {
   height: 18px;
   min-width: 18px;
   min-height: 18px;
+  /* A long text beside it must not squeeze it. */
+  flex: none;
   accent-color: var(--accent-strong);
   cursor: pointer;
   vertical-align: -4px;
@@ -1208,7 +1255,7 @@ input[type='radio'] {
 }
 
 .app-shell.sidebar-collapsed .brand {
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 
 .app-shell.sidebar-collapsed .brand-copy,
@@ -1228,7 +1275,7 @@ input[type='radio'] {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: auto;
+  margin-inline-start: auto;
   padding: 0 7px;
   height: 20px;
   border-radius: 999px;
@@ -1241,7 +1288,7 @@ input[type='radio'] {
 .app-shell.sidebar-collapsed .nav-live {
   position: absolute;
   top: 5px;
-  right: 6px;
+  inset-inline-end: 6px;
   height: auto;
   padding: 0;
   border: 0;
@@ -1255,7 +1302,7 @@ input[type='radio'] {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  margin-left: auto;
+  margin-inline-start: auto;
   border-radius: 999px;
   background: var(--accent-strong);
   color: #fff;
@@ -1309,7 +1356,8 @@ input[type='radio'] {
    wrapping action row nor keyboard focus can cover the last field. */
 .modal-title {
   flex: none;
-  margin: 18px 60px 16px 24px;
+  margin-block: 18px 16px;
+  margin-inline: 24px 60px;
   font-size: 18px;
   line-height: 1.4;
   letter-spacing: -0.01em;
@@ -1379,7 +1427,7 @@ input[type='radio'] {
 .card-dismiss {
   position: absolute;
   top: 8px;
-  right: 8px;
+  inset-inline-end: 8px;
   padding: 4px 10px;
   border: 1px solid transparent;
   background: transparent;
@@ -1401,14 +1449,14 @@ input[type='radio'] {
 }
 
 .notice.has-dismiss {
-  padding-right: 48px;
+  padding-inline-end: 48px;
 }
 
 /* Banner dismiss (✕): docked top-right, red on hover. */
 .notice-dismiss {
   position: absolute;
   top: 6px;
-  right: 6px;
+  inset-inline-end: 6px;
   border: 1px solid transparent;
   background: transparent;
   border-radius: var(--radius-m);
@@ -1428,7 +1476,7 @@ input[type='radio'] {
 .modal-dismiss {
   position: absolute;
   top: 15px;
-  right: 16px;
+  inset-inline-end: 16px;
   border: 1px solid transparent;
   background: transparent;
   border-radius: var(--radius-m);
@@ -1472,6 +1520,17 @@ input[type='radio'] {
 
 .react-flow__edge.selectable:hover .react-flow__edge-path {
   stroke-width: 3;
+}
+
+/* The library takes the frame of the keyboard away. On the map a colour alone
+   would look like a picked step, so the frame has a gap. */
+.react-flow__node.selectable:focus-visible .orchevia-node {
+  outline: 3px solid var(--text-0);
+  outline-offset: 3px;
+}
+.react-flow__edge.selectable:focus-visible .react-flow__edge-path {
+  stroke: var(--text-0);
+  stroke-width: 4;
 }
 
 /* Connection highlight on node hover/focus (v0.1.14): stronger stroke plus a
@@ -1614,7 +1673,7 @@ details.run-row.gen-row {
 .gen-summary::after {
   content: '▸';
   color: var(--text-2);
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
 }
 
@@ -1712,7 +1771,8 @@ details[open] > .gen-summary::after {
 /* Wizard install guides: numbered steps for missing tools. */
 .wizard-steps {
   margin: 10px 0 0;
-  padding: 10px 12px 10px 30px;
+  padding-block: 10px;
+  padding-inline: 30px 12px;
   background: var(--bg-0);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-m);
@@ -1767,7 +1827,8 @@ details[open] > .gen-summary::after {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px 4px 4px;
+  padding-block: 4px;
+  padding-inline: 4px 6px;
   border: 0;
   border-radius: 999px;
   background: none;
@@ -1939,7 +2000,7 @@ details[open] > .gen-summary::after {
   margin-top: 10px;
 }
 .wizard-scan-options .btn {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .wizard-scan-result {
   margin-top: 10px;
@@ -1954,6 +2015,20 @@ details[open] > .gen-summary::after {
   font-size: 13px;
   color: var(--text-1);
   cursor: pointer;
+}
+.check-row > input {
+  margin-block: 0;
+}
+.tool-card > .check-row {
+  display: flex;
+  padding-block: 4px;
+}
+.check-row:has(.field-hint) {
+  align-items: flex-start;
+}
+.check-row .field-hint {
+  display: block;
+  margin: 2px 0 0;
 }
 .topic-bars {
   display: grid;
@@ -1983,6 +2058,18 @@ details[open] > .gen-summary::after {
   background: var(--accent);
 }
 /* Pick cards: a whole card is the button; pressed ones carry the accent. */
+/* A window that could not be shown stands above the page. */
+.window-problem {
+  padding: 16px 16px 0;
+}
+.problem-details {
+  margin-top: 10px;
+}
+.problem-details code {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
 .choice-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
@@ -2003,7 +2090,7 @@ details[open] > .gen-summary::after {
   background: var(--bg-1);
   color: var(--text-1);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition:
     border-color 120ms var(--ease),
@@ -2022,7 +2109,7 @@ details[open] > .gen-summary::after {
   cursor: default;
 }
 .choice-card .status-pill {
-  margin-left: auto;
+  margin-inline-start: auto;
   flex: 0 0 auto;
 }
 .choice-card-icon {
@@ -2206,7 +2293,8 @@ details[open] > .gen-summary::after {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 8px 8px 12px;
+  padding-block: 8px;
+  padding-inline: 12px 8px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-m);
   background: var(--bg-1);
@@ -2228,7 +2316,7 @@ details[open] > .gen-summary::after {
 .wizard-points li {
   padding: 10px 12px;
   border: 1px solid var(--border-soft);
-  border-left: 3px solid var(--accent);
+  border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius-m);
   background: var(--bg-0);
   font-size: 13px;
@@ -2294,7 +2382,8 @@ details[open] > .gen-summary::after {
   gap: 8px;
   max-width: 100%;
   margin-top: 8px;
-  padding: 4px 4px 4px 10px;
+  padding-block: 4px;
+  padding-inline: 10px 4px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-m);
   background: var(--bg-0);
@@ -2394,7 +2483,60 @@ details[open] > .gen-summary::after {
   overflow-wrap: anywhere;
 }
 .first-result-skip {
-  margin-left: auto;
+  margin-inline-start: auto;
+}
+.first-work {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: 8px;
+}
+.first-work-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+  color: var(--text-0);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: start;
+  cursor: pointer;
+}
+.first-work-choice svg {
+  flex: none;
+  color: var(--accent);
+}
+.first-work-choice:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.first-work-choice[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-1));
+}
+.first-work-choice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.first-task-choice {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.first-task-choice > * {
+  flex: 1 1 auto;
+}
+.first-task-text {
+  width: 100%;
+}
+.first-task-by,
+.first-task-none {
+  margin: 10px 0 16px;
+}
+.first-task-by .field-hint {
+  margin: 4px 0 0;
 }
 .first-result-report {
   overflow-wrap: anywhere;
@@ -2500,7 +2642,7 @@ details[open] > .gen-summary::after {
 .md-body ul,
 .md-body ol {
   margin: 6px 0;
-  padding-left: 22px;
+  padding-inline-start: 22px;
   color: var(--text-1);
 }
 
@@ -2565,7 +2707,7 @@ details[open] > .gen-summary::after {
 .md-body td {
   border: 1px solid var(--border);
   padding: 7px 10px;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
   min-width: 90px;
 }
@@ -2590,7 +2732,7 @@ details[open] > .gen-summary::after {
   max-height: 440px;
   overflow: auto;
   overscroll-behavior: contain;
-  padding-right: 12px;
+  padding-inline-end: 12px;
 }
 
 .report-full {
@@ -2604,7 +2746,7 @@ details[open] > .gen-summary::after {
   margin-top: 6px;
 }
 .output-toggle + .output-toggle {
-  margin-left: 8px;
+  margin-inline-start: 8px;
 }
 
 /* Run detail: header facts, a report card, then one card per step. Each step
@@ -2727,9 +2869,6 @@ details[open] > .gen-summary::after {
   color: var(--text-1);
   overflow-wrap: anywhere;
 }
-.run-report-failure {
-  margin: 10px 0 0;
-}
 
 /* Files a run made (v0.4.0): a grid of tiles with previews. */
 .run-files {
@@ -2758,7 +2897,7 @@ details[open] > .gen-summary::after {
 }
 .run-files-actions,
 .run-files-refresh {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .run-files-actions {
   display: flex;
@@ -2798,7 +2937,7 @@ details[open] > .gen-summary::after {
   border: 1px solid var(--border-card);
   background: var(--bg-2);
   color: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   font: inherit;
 }
@@ -2874,7 +3013,7 @@ details[open] > .gen-summary::after {
   background: none;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .run-changes-list button:hover,
@@ -2966,7 +3105,7 @@ details[open] > .gen-summary::after {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-right: auto;
+  margin-inline-end: auto;
   white-space: nowrap;
 }
 .report-fields {
@@ -3084,7 +3223,7 @@ details[open] > .gen-summary::after {
   color: color-mix(in srgb, var(--node-accent, var(--text-2)) 32%, var(--text-0));
 }
 .run-step-duration {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--text-1);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
@@ -3206,14 +3345,14 @@ details[open] > .gen-summary::after {
   font-size: 13px;
 }
 .step-fact {
-  padding-left: 14px;
+  padding-inline-start: 14px;
   position: relative;
   overflow-wrap: anywhere;
 }
 .step-fact::before {
   content: '';
   position: absolute;
-  left: 2px;
+  inset-inline-start: 2px;
   top: 0.55em;
   width: 6px;
   height: 6px;
@@ -3237,7 +3376,7 @@ details[open] > .gen-summary::after {
 }
 .step-fact-detail {
   margin: 4px 0 2px;
-  padding-left: 16px;
+  padding-inline-start: 16px;
   max-height: 220px;
   overflow: auto;
   font-family: var(--font-mono);
@@ -3390,8 +3529,9 @@ details[open] > .gen-summary::after {
   gap: 8px;
 }
 .feedback-item {
-  border-left: 3px solid var(--accent);
-  padding: 4px 0 4px 10px;
+  border-inline-start: 3px solid var(--accent);
+  padding-block: 4px;
+  padding-inline: 10px 0;
   min-width: 0;
 }
 .feedback-item-head {
@@ -3464,6 +3604,10 @@ details[open] > .gen-summary::after {
   color: var(--text-1);
 }
 
+.gen-context[open] > summary {
+  margin-bottom: 10px;
+}
+
 .gen-context > summary::marker {
   color: var(--text-2);
 }
@@ -3506,6 +3650,9 @@ details[open] > .gen-summary::after {
 }
 .generator-drafter {
   margin: 10px 0 0;
+}
+.generator-drafter + .notice {
+  margin-top: 10px;
 }
 .generator-note {
   margin: 8px 0 0;
@@ -3588,6 +3735,13 @@ details[open] > .gen-summary::after {
   white-space: nowrap;
 }
 
+@media (max-width: 640px) {
+  .profile-facts dd {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
 .profile-facts dd.profile-fact-risk {
   color: var(--warning);
   font-weight: 700;
@@ -3601,7 +3755,7 @@ details[open] > .gen-summary::after {
 
 .template-setup-list {
   margin: 6px 0 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
 }
 
 /* Setup check: one row per item, pill then label and detail. */
@@ -3659,7 +3813,7 @@ details[open] > .gen-summary::after {
   cursor: pointer;
 }
 .setup-check-profiles .setup-check-time {
-  margin-left: 8px;
+  margin-inline-start: 8px;
 }
 
 .generation-review-title {
@@ -3709,7 +3863,7 @@ details[open] > .gen-summary::after {
 
 .preview-checklist {
   margin: 6px 0 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
   font-size: 12.5px;
   color: var(--text-1);
 }
@@ -3759,11 +3913,13 @@ details[open] > .gen-summary::after {
 }
 .preview-steps {
   margin: 6px 0 0;
-  padding-left: 24px;
+  padding-inline-start: 24px;
   font-size: 13px;
 }
 .preview-steps li {
-  padding: 8px 0 8px 4px;
+  padding-block: 8px;
+  padding-inline-start: 4px;
+  padding-inline-end: 0;
   overflow-wrap: anywhere;
   border-bottom: 1px solid var(--border-soft);
 }
@@ -3917,13 +4073,13 @@ details[open] > .gen-summary::after {
 .switch-thumb {
   position: absolute;
   top: 2px;
-  left: 2px;
+  inset-inline-start: 2px;
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: var(--text-2);
   transition:
-    transform 0.15s ease,
+    inset-inline-start 0.15s ease,
     background 0.15s ease;
 }
 
@@ -3933,7 +4089,7 @@ details[open] > .gen-summary::after {
 }
 
 .switch.is-on .switch-thumb {
-  transform: translateX(14px);
+  inset-inline-start: 16px;
   background: var(--success);
 }
 
@@ -4046,14 +4202,16 @@ details[open] > .gen-summary::after {
 @media (max-width: 1000px) {
   .workflow-topbar .topbar-actions {
     flex-basis: 100%;
-    margin-left: 0;
+    margin-inline-start: 0;
   }
 }
 
 /* Feedback floats above every application layer without moving view content. */
 .notice-stack {
+  /* Messages come from the side where the text begins. */
+  --notice-from: -1;
   position: fixed;
-  left: 16px;
+  inset-inline-start: 16px;
   bottom: 16px;
   z-index: 1000;
   width: min(420px, calc(100vw - 32px));
@@ -4068,10 +4226,19 @@ details[open] > .gen-summary::after {
 /* A persistent security notice must leave Settings and the connection
    shortcut reachable. On phones navigation runs across the top. */
 @media (min-width: 761px) {
-  body:has(.app-shell) .notice-stack {
-    left: calc(var(--sidebar-width) + 16px);
+  body:has(.app-shell) > .notice-stack {
+    inset-inline-start: calc(var(--sidebar-width) + 16px);
     width: min(420px, calc(100vw - var(--sidebar-width) - 32px));
   }
+}
+
+[dir='rtl'] .notice-stack {
+  --notice-from: 1;
+}
+/* The bar at the foot of a phone stays free. */
+body:has(.phone-nav) > .notice-stack {
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  max-height: calc(100vh - 92px);
 }
 
 .notice-stack .floating-notice {
@@ -4092,9 +4259,28 @@ details[open] > .gen-summary::after {
   pointer-events: none;
 }
 
+.main > .page-problem {
+  flex: none;
+  margin: 12px var(--page-gutter) 0;
+}
+.modal-messages {
+  flex: none;
+}
+.notice-stack.in-window {
+  position: static;
+  width: auto;
+  max-height: 40vh;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-soft);
+}
+.notice-stack.in-window .floating-notice {
+  box-shadow: none;
+  animation: none;
+}
+
 @keyframes notice-enter {
   from {
-    transform: translateX(calc(-100% - 16px));
+    transform: translateX(calc(var(--notice-from) * (100% + 16px)));
   }
   to {
     transform: translateX(0);
@@ -4124,7 +4310,7 @@ details[open] > .gen-summary::after {
     transform: translateX(0);
   }
   to {
-    transform: translateX(calc(-100% - 16px));
+    transform: translateX(calc(var(--notice-from) * (100% + 16px)));
   }
 }
 
@@ -4281,12 +4467,12 @@ details[open] > .gen-summary::after {
   min-width: 0;
 }
 .review-rounds > summary .field-hint {
-  margin-left: 8px;
+  margin-inline-start: 8px;
 }
 .review-occurrences {
   display: grid;
   gap: 8px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 
 .runs-view {
@@ -4361,6 +4547,20 @@ details[open] > .gen-summary::after {
   border-radius: var(--radius-l);
   text-align: center;
 }
+.run-details-late {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-l);
+}
+.run-details-late p {
+  flex: 1 1 220px;
+  margin: 0;
+}
 .run-details-empty h2 {
   margin: 4px 0 0;
   font-size: 17px;
@@ -4389,6 +4589,16 @@ details[open] > .gen-summary::after {
   }
   .runs-layout > .run-list {
     max-height: min(26vh, 220px);
+  }
+  /* Nothing is picked yet: the room is for the list. */
+  .runs-layout:has(.run-details-empty-icon) {
+    grid-template-rows: minmax(0, 1fr) max-content;
+  }
+  .runs-layout:has(.run-details-empty-icon) > .run-list {
+    max-height: none;
+  }
+  .runs-layout > .run-details > .run-details-empty {
+    min-height: 0;
   }
   .runs-layout > .run-details:not(:empty) {
     border-inline-start: 0;
@@ -4578,7 +4788,7 @@ details[open] > .gen-summary::after {
   min-width: 22px;
   height: 20px;
   padding: 0 7px;
-  margin-left: 6px;
+  margin-inline-start: 6px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
@@ -4946,8 +5156,11 @@ details[open] > .gen-summary::after {
 
 .budget-hold {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 8px;
+}
+.budget-hold > input {
+  margin-block: 0;
 }
 
 .usage-budget:focus,
@@ -4999,7 +5212,7 @@ details[open] > .gen-summary::after {
 }
 .table-wrap th,
 .table-wrap td {
-  text-align: left;
+  text-align: start;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border-soft);
   max-width: 320px;
@@ -5020,7 +5233,7 @@ details[open] > .gen-summary::after {
 }
 .table-wrap th.num,
 .table-wrap td.num {
-  text-align: right;
+  text-align: end;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -5036,26 +5249,25 @@ details[open] > .gen-summary::after {
   border-radius: var(--radius-m);
   padding: 10px 14px;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
 }
 .inbox-card:hover {
   border-color: var(--border);
 }
 .inbox-card.is-read {
   background: var(--bg-0);
-  border-left: 3px solid var(--border);
+  border-inline-start: 3px solid var(--border);
 }
 .inbox-card:not(.is-read) {
-  border-left: 3px solid var(--accent);
+  border-inline-start: 3px solid var(--accent);
 }
 .inbox-kind {
-  flex: 0 0 150px;
+  flex: 1 1 100%;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding-top: 2px;
+  align-items: center;
+  gap: 8px;
 }
 .inbox-kind .status-pill {
   max-width: 100%;
@@ -5094,10 +5306,11 @@ details[open] > .gen-summary::after {
 .inbox-actions {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: 110px 110px;
+  /* Longer words of other languages need more room. */
+  grid-template-columns: repeat(2, minmax(110px, max-content));
   gap: 8px;
   align-items: center;
-  margin-left: auto;
+  margin-inline-start: auto;
   padding-top: 2px;
 }
 .inbox-actions .btn-ghost {
@@ -5120,20 +5333,12 @@ details[open] > .gen-summary::after {
     justify-self: start;
   }
 }
-/* Inbox: below this width the fixed kind and action columns would squeeze
-   the message, so the card stacks (the sidebar takes 232 px of the window). */
+/* Inbox: below this width the buttons would squeeze the message, so they go
+   below it (the sidebar takes 232 px of the window). */
 @media (max-width: 1000px) {
-  .inbox-card {
-    flex-wrap: wrap;
-  }
-  .inbox-kind {
-    flex: 1 1 100%;
-    flex-direction: row;
-    align-items: center;
-  }
   .inbox-actions {
     flex: 1 1 100%;
-    margin-left: 0;
+    margin-inline-start: 0;
   }
 }
 [data-theme='light'] .usage-bar {
@@ -5166,7 +5371,7 @@ details[open] > .gen-summary::after {
 .permission-denials ul,
 .tool-grant-list {
   margin: 4px 0 8px;
-  padding-left: 18px;
+  padding-inline-start: 18px;
 }
 .permission-denials li,
 .tool-grant-list li {
@@ -5222,7 +5427,7 @@ details[open] > .gen-summary::after {
   background: color-mix(in srgb, var(--accent) 8%, var(--bg-1));
 }
 .access-option input {
-  margin-top: 3px;
+  margin-top: 1px;
 }
 .access-option > span {
   display: grid;
@@ -5331,13 +5536,13 @@ details[open] > .gen-summary::after {
   flex: none;
   overflow: hidden;
   padding: var(--json-pad) 8px var(--json-pad) 10px;
-  text-align: right;
+  text-align: end;
   min-width: 44px;
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: var(--json-line);
-  border-right: 1px solid var(--border-soft);
+  border-inline-end: 1px solid var(--border-soft);
   user-select: none;
   background: color-mix(in srgb, var(--json-bg) 85%, var(--bg-2));
 }
@@ -5383,7 +5588,7 @@ details[open] > .gen-summary::after {
   /* Keep long lines as wide as the textarea's scroll width. */
   width: max-content;
   min-width: 100%;
-  padding-right: 12px;
+  padding-inline-end: 12px;
 }
 .json-highlight .json-line.is-error {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
@@ -5437,7 +5642,8 @@ details[open] > .gen-summary::after {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 10px 6px 12px;
+  padding-block: 6px;
+  padding-inline: 12px 10px;
   border-top: 1px solid var(--border-soft);
   font-size: 12px;
   background: color-mix(in srgb, var(--json-bg) 80%, var(--bg-2));
@@ -5520,7 +5726,7 @@ details[open] > .gen-summary::after {
 }
 .transfer-notes ul {
   margin: 6px 0 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
   font-size: 12.5px;
   color: var(--text-1);
   display: grid;
@@ -5663,6 +5869,15 @@ details[open] > .gen-summary::after {
   line-height: 1.55;
   color: var(--text-1);
 }
+.template-starts {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
 .template-inputs {
   margin: 0;
   display: flex;
@@ -5672,7 +5887,7 @@ details[open] > .gen-summary::after {
   font-size: 12px;
   color: var(--text-2);
 }
-.template-inputs code {
+.template-inputs .input-chip {
   font-size: 11.5px;
   padding: 1px 6px;
   border-radius: var(--radius-s);
@@ -5703,7 +5918,7 @@ details[open] > .gen-summary::after {
 
 /* Collapsed rail: the active marker sits at the rail edge. */
 .app-shell.sidebar-collapsed .nav-btn.active::before {
-  left: -8px;
+  inset-inline-start: -8px;
 }
 
 /* Theme switch in the sidebar. */
@@ -5742,8 +5957,8 @@ details[open] > .gen-summary::after {
   gap: 6px;
 }
 .btn-group + .btn-group {
-  padding-left: 10px;
-  border-left: 1px solid var(--border-soft);
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--border-soft);
 }
 
 /* The workflow toolbar is wide: give it the whole bar on smaller windows. */
@@ -5863,7 +6078,7 @@ details[open] > .gen-summary::after {
 .agent-search > svg {
   position: absolute;
   top: 50%;
-  left: 11px;
+  inset-inline-start: 11px;
   translate: 0 -50%;
   color: var(--text-2);
   pointer-events: none;
@@ -6027,7 +6242,8 @@ details[open] > .gen-summary::after {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 4px 4px 4px 10px;
+  padding-block: 4px;
+  padding-inline: 10px 4px;
   border-radius: var(--radius-m);
   border: 1px solid var(--border-soft);
   background: var(--json-bg);
@@ -6092,7 +6308,7 @@ details[open] > .gen-summary::after {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  text-align: left;
+  text-align: start;
   padding: 12px;
   border-radius: var(--radius-l);
   border: 1px solid var(--border-card);
@@ -6146,10 +6362,11 @@ details[open] > .gen-summary::after {
 }
 .modal-card > .mcp-editor-head {
   flex: none;
-  margin: 16px 64px 16px 24px;
+  margin-block: 16px;
+  margin-inline: 24px 64px;
 }
 .mcp-editor-head .btn {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .mcp-guide {
   margin-bottom: 16px;
@@ -6163,13 +6380,21 @@ details[open] > .gen-summary::after {
   flex-wrap: wrap;
   gap: 6px;
 }
+/* What an app needs can take two lines on a phone. */
+.mcp-guide-tags .tag {
+  height: auto;
+  min-height: 22px;
+  padding-block: 2px;
+  border-radius: 11px;
+  white-space: normal;
+}
 .mcp-guide-summary {
   margin: 10px 0 6px;
   font-weight: 600;
 }
 .mcp-guide-steps {
   margin: 0 0 10px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
   display: grid;
   gap: 4px;
   font-size: 13px;
@@ -6190,7 +6415,7 @@ details[open] > .gen-summary::after {
 }
 .mcp-guide-tools ul {
   margin: 8px 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
   display: grid;
   gap: 4px;
 }
@@ -6223,7 +6448,7 @@ details[open] > .gen-summary::after {
   gap: 5px;
 }
 .workflow-topbar .btn-group + .btn-group {
-  padding-left: 8px;
+  padding-inline-start: 8px;
 }
 .btn.btn-icon {
   padding-inline: 8px;
@@ -6283,7 +6508,7 @@ details[open] > .gen-summary::after {
   margin: 0;
 }
 .tool-card-head .brand-icon + h3 {
-  margin-left: 2px;
+  margin-inline-start: 2px;
 }
 /* A page that opens on a section title starts flush with the tabs. */
 .view > section:first-child > .section-title:first-child {
@@ -6293,7 +6518,7 @@ details[open] > .gen-summary::after {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-right: 36px;
+  padding-inline-end: 36px;
 }
 .mcp-server-title {
   display: flex;
@@ -6324,7 +6549,7 @@ details[open] > .gen-summary::after {
 }
 .mcp-update-changes {
   margin: 4px 0 8px;
-  padding-left: 18px;
+  padding-inline-start: 18px;
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
@@ -6398,8 +6623,9 @@ details[open] > .gen-summary::after {
 }
 .connector-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   font-size: 12.5px;
   min-width: 0;
 }
@@ -6414,7 +6640,7 @@ details[open] > .gen-summary::after {
   white-space: nowrap;
 }
 .connector-row .status-pill {
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
 }
 .connector-row .field-hint {
@@ -6425,7 +6651,7 @@ details[open] > .gen-summary::after {
   margin-top: 12px;
 }
 .ability-stored .connector-row .btn {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 /* Workflow inputs in the inspector (v0.4.0): a row plus folded details. */
@@ -6434,8 +6660,9 @@ details[open] > .gen-summary::after {
 }
 .input-details {
   margin: 4px 0 0;
-  padding: 0 0 4px 8px;
-  border-left: 2px solid var(--border-soft);
+  padding-block: 0 4px;
+  padding-inline: 8px 0;
+  border-inline-start: 2px solid var(--border-soft);
 }
 .input-details summary {
   cursor: pointer;
@@ -6478,6 +6705,7 @@ details[open] > .gen-summary::after {
 /* A file or folder input with its Browse button (v0.5.2). */
 .path-input-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .path-input-row .input {
@@ -6511,7 +6739,7 @@ details[open] > .gen-summary::after {
   padding: 14px 16px;
   justify-content: flex-start;
   gap: 12px;
-  text-align: left;
+  text-align: start;
   border-radius: var(--radius-m);
   color: var(--text-0);
   white-space: normal;
@@ -6524,7 +6752,7 @@ details[open] > .gen-summary::after {
   flex-shrink: 0;
 }
 .template-quick-item .icon:last-child {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .template-quick-item small {
   display: block;
@@ -6554,6 +6782,20 @@ details[open] > .gen-summary::after {
   min-width: 0;
   border: 0;
 }
+.template-samples {
+  margin-block: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.template-samples p {
+  margin: 0;
+}
+.template-samples ul {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+  color: var(--text-2);
+}
 .template-setup .role-pick small {
   grid-column: 1/-1;
 }
@@ -6569,8 +6811,7 @@ details[open] > .gen-summary::after {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.template-card .template-inputs code {
-  font-family: inherit;
+.template-card .template-inputs .input-chip {
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
@@ -6670,7 +6911,7 @@ details[open] > .gen-summary::after {
   color: var(--text-2);
   font: inherit;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
 }
 .nav-search:hover {
   color: var(--text-0);
@@ -6678,7 +6919,7 @@ details[open] > .gen-summary::after {
 }
 .nav-kbd,
 .palette-kbd {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-family: var(--font-mono);
   font-size: 10.5px;
   padding: 1px 6px;
@@ -6702,13 +6943,14 @@ details[open] > .gen-summary::after {
 }
 .palette .modal-dismiss {
   top: 8px;
-  right: 10px;
+  inset-inline-end: 10px;
 }
 .palette-input-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 52px 12px 16px;
+  padding-block: 12px;
+  padding-inline: 16px 52px;
   border-bottom: 1px solid var(--border-soft);
   color: var(--text-2);
 }
@@ -6878,6 +7120,35 @@ details[open] > .gen-summary::after {
   resize: vertical;
   background: color-mix(in srgb, var(--bg-0) 35%, var(--bg-1));
 }
+/* A field for a path with its Browse button. */
+.with-browse {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.with-browse > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+/* Why a chosen file was not taken: on a line of its own, below the button. */
+.picked-refused {
+  display: grid;
+  flex-basis: 100%;
+  gap: 4px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.home-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  justify-items: start;
+}
+.home-files > .files-picked,
+.home-files > .notice {
+  width: 100%;
+  background: color-mix(in srgb, var(--bg-0) 35%, var(--bg-1));
+}
 .home-goal-actions {
   display: flex;
   flex-wrap: wrap;
@@ -6888,7 +7159,10 @@ details[open] > .gen-summary::after {
   vertical-align: -3px;
 }
 .home-shortcut {
-  margin-left: auto;
+  margin-inline-start: auto;
+}
+.home-shortcut kbd {
+  padding: 0;
 }
 .home-examples {
   align-items: center;
@@ -6898,7 +7172,7 @@ details[open] > .gen-summary::after {
   margin-top: 12px;
 }
 .home-examples .filter-chip {
-  text-align: left;
+  text-align: start;
   background: color-mix(in srgb, var(--bg-1) 60%, transparent);
 }
 
@@ -6989,7 +7263,7 @@ details[open] > .gen-summary::after {
   box-shadow: var(--shadow-s);
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition:
     border-color 0.15s ease,
@@ -7091,6 +7365,9 @@ details[open] > .gen-summary::after {
   gap: 20px;
   min-width: 0;
 }
+.home-grid.is-simple {
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (max-width: 1180px) {
   .home-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -7189,15 +7466,14 @@ details[open] > .gen-summary::after {
 
 /* Activity chart. */
 .home-chart {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  display: flex;
   gap: 6px;
   height: 150px;
   padding-top: 4px;
 }
 .home-chart-col {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   justify-content: flex-end;
   align-items: stretch;
@@ -7238,6 +7514,10 @@ details[open] > .gen-summary::after {
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
+}
+/* The only column with a whole word below it: “Today”, “Aujourd’hui”. */
+.home-chart-col.today {
+  min-width: max-content;
 }
 .home-chart-col.today .home-chart-label {
   color: var(--text-0);
@@ -7298,13 +7578,13 @@ details[open] > .gen-summary::after {
 .home-list-meta {
   flex: none;
   min-width: 52px;
-  text-align: right;
+  text-align: end;
   font-variant-numeric: tabular-nums;
 }
 .home-list-when {
   flex: none;
   min-width: 96px;
-  text-align: right;
+  text-align: end;
 }
 .home-link {
   border: 0;
@@ -7312,7 +7592,7 @@ details[open] > .gen-summary::after {
   padding: 0;
   font: inherit;
   color: var(--text-0);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .home-link:hover {
@@ -7322,6 +7602,25 @@ details[open] > .gen-summary::after {
 .home-list .icon,
 .home-card-head .icon {
   vertical-align: -2px;
+}
+
+@media (max-width: 640px) {
+  .home-card-head {
+    flex-wrap: wrap;
+  }
+  /* The name has a line of its own, and the rest stands under it. */
+  .home-list li {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .home-list-name {
+    flex: 1 1 100%;
+    order: -1;
+    padding-block: 4px;
+  }
+  .home-list-when {
+    margin-inline-start: auto;
+  }
 }
 
 /* Needs you. */
@@ -7453,7 +7752,7 @@ details[open] > .gen-summary::after {
 }
 .home-bars-value {
   min-width: 28px;
-  text-align: right;
+  text-align: end;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
@@ -7532,7 +7831,7 @@ details[open] > .gen-summary::after {
     var(--bg-1);
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition:
     border-color 0.15s ease,
@@ -7594,6 +7893,7 @@ details[open] > .gen-summary::after {
   gap: 14px;
 }
 .home-workflow {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
@@ -7689,6 +7989,7 @@ details[open] > .gen-summary::after {
 }
 .home-steps li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -7696,8 +7997,12 @@ details[open] > .gen-summary::after {
   border: 1px solid var(--border-soft);
   background: color-mix(in srgb, var(--bg-2) 40%, var(--bg-1));
 }
+.home-steps li > .btn {
+  margin-inline-start: auto;
+}
 .home-steps li > span:nth-child(2) {
-  flex: 1;
+  /* A long button goes below the text instead of squeezing it. */
+  flex: 1 1 8em;
   min-width: 0;
 }
 .home-steps li .field-hint {
@@ -7785,7 +8090,7 @@ details[open] > .gen-summary::after {
   background: var(--bg-1);
   color: var(--text-0);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .memory-list-item:hover {
@@ -7842,7 +8147,7 @@ details[open] > .gen-summary::after {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  padding-right: 44px;
+  padding-inline-end: 44px;
 }
 .memory-entry.is-folded {
   opacity: 0.78;
@@ -7854,7 +8159,7 @@ details[open] > .gen-summary::after {
   gap: 6px 10px;
 }
 .memory-entry-time {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .memory-entry details > summary {
   cursor: pointer;
@@ -7929,13 +8234,17 @@ details[open] > .gen-summary::after {
   font-size: 15px;
   font-weight: 650;
 }
+.questions-acted {
+  margin: 0;
+  font-size: 14px;
+}
 .questions-head-text .field-hint {
   margin: 0;
 }
 .questions-intro {
   margin: 12px 0 0;
   padding: 8px 12px;
-  border-left: 3px solid color-mix(in srgb, var(--warning) 60%, var(--border));
+  border-inline-start: 3px solid color-mix(in srgb, var(--warning) 60%, var(--border));
   background: color-mix(in srgb, var(--bg-2) 45%, transparent);
   border-radius: 0 var(--radius-s) var(--radius-s) 0;
 }
@@ -7962,7 +8271,8 @@ details[open] > .gen-summary::after {
   align-items: center;
   gap: 6px;
   max-width: 220px;
-  padding: 4px 10px 4px 4px;
+  padding-block: 4px;
+  padding-inline: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--border-soft);
   background: var(--bg-1);
@@ -8056,7 +8366,8 @@ details[open] > .gen-summary::after {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  padding: 10px 34px 10px 12px;
+  padding-block: 10px;
+  padding-inline: 12px 34px;
   border: 1px solid var(--border-card);
   border-radius: var(--radius-m);
   background: color-mix(in srgb, var(--bg-2) 40%, var(--bg-1));
@@ -8108,7 +8419,7 @@ details[open] > .gen-summary::after {
 .question-option-key {
   position: absolute;
   top: 9px;
-  right: 9px;
+  inset-inline-end: 9px;
 }
 .questions-nav {
   display: flex;
@@ -8118,8 +8429,8 @@ details[open] > .gen-summary::after {
   margin-top: 12px;
 }
 .questions-nav-hint {
-  margin-left: auto;
-  margin-right: 4px;
+  margin-inline-start: auto;
+  margin-inline-end: 4px;
 }
 .question-review-list {
   list-style: none;
@@ -8147,7 +8458,7 @@ details[open] > .gen-summary::after {
   gap: 10px;
   align-items: baseline;
   margin-top: 4px;
-  padding-left: 2px;
+  padding-inline-start: 2px;
   color: var(--text-0);
   white-space: pre-wrap;
 }
@@ -8162,7 +8473,7 @@ details[open] > .gen-summary::after {
     display: none;
   }
   .questions-nav .btn-primary {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 }
 
@@ -8174,7 +8485,7 @@ details[open] > .gen-summary::after {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding-right: 28px;
+  padding-inline-end: 28px;
 }
 .home-for-you-offer > div {
   flex: 1;
@@ -8204,7 +8515,8 @@ details[open] > .gen-summary::after {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 8px 8px 12px;
+  padding-block: 8px;
+  padding-inline: 12px 8px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-m);
   background: var(--bg-1);
@@ -8218,6 +8530,14 @@ details[open] > .gen-summary::after {
   flex: 1;
   min-width: 0;
 }
+.task-agent {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.task-agents {
+  display: grid;
+  gap: 8px;
+}
 .similar-starts,
 .home-for-you-ready {
   display: flex;
@@ -8227,7 +8547,8 @@ details[open] > .gen-summary::after {
 }
 .similar-starts .field-hint,
 .home-for-you-ready .field-hint {
-  margin: 0 4px 0 0;
+  margin-block: 0;
+  margin-inline: 0 4px;
 }
 .home-for-you-note {
   margin: 0;
@@ -8289,6 +8610,9 @@ details[open] > .gen-summary::after {
     padding-inline: 8px;
   }
 }
+.apps-view > .settings-card {
+  margin-bottom: 16px;
+}
 .settings-view {
   display: flex;
   flex-direction: column;
@@ -8335,6 +8659,8 @@ details[open] > .gen-summary::after {
   color: var(--text-0);
 }
 .settings-theme {
+  display: grid;
+  gap: 12px;
   max-width: 320px;
 }
 /* General opens on Orchevia itself: version, update state, help. */
@@ -8484,7 +8810,7 @@ details[open] > .gen-summary::after {
   background: var(--bg-1);
   color: var(--text-1);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition:
     transform 0.18s var(--ease),
@@ -8515,11 +8841,8 @@ details[open] > .gen-summary::after {
   font-weight: 650;
 }
 .app-suggestion-text span {
-  overflow: hidden;
   color: var(--text-2);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @keyframes rise-in {
@@ -8546,7 +8869,7 @@ details[open] > .gen-summary::after {
 .menu-list {
   position: absolute;
   top: calc(100% + 6px);
-  right: 0;
+  inset-inline-end: 0;
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -8556,6 +8879,19 @@ details[open] > .gen-summary::after {
   border-radius: var(--radius-m);
   background: var(--bg-1);
   box-shadow: var(--shadow);
+  overflow-y: auto;
+}
+.menu-list > .menu-item {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .menu-list > .menu-item {
+    min-height: 44px;
+  }
+}
+.menu-list.opens-up {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 .menu-item {
   display: flex;
@@ -8569,7 +8905,7 @@ details[open] > .gen-summary::after {
   color: var(--text-0);
   font: inherit;
   font-size: 13px;
-  text-align: left;
+  text-align: start;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -8581,6 +8917,10 @@ details[open] > .gen-summary::after {
 .menu-item:disabled {
   opacity: var(--btn-disabled-opacity);
   cursor: default;
+}
+.menu-item-text {
+  display: grid;
+  white-space: normal;
 }
 .menu-item-icon {
   display: inline-grid;
@@ -8822,7 +9162,7 @@ details[open] > .gen-summary::after {
 }
 .settings-section-head .topbar-actions {
   max-width: 100%;
-  margin-left: 0;
+  margin-inline-start: 0;
 }
 .settings-section-head .agent-create-actions {
   max-width: 100%;
@@ -8836,7 +9176,7 @@ details[open] > .gen-summary::after {
   gap: 8px 14px;
 }
 .activity-header .run-report-action-group {
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-wrap: wrap;
 }
 .activity-now {
@@ -8884,7 +9224,7 @@ details[open] > .gen-summary::after {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  margin-right: 6px;
+  margin-inline-end: 6px;
   background: currentColor;
   vertical-align: middle;
 }
@@ -8896,7 +9236,7 @@ details[open] > .gen-summary::after {
 }
 .activity-facts .field-hint {
   min-width: 52px;
-  text-align: right;
+  text-align: end;
 }
 .timeline-rows details > summary {
   cursor: pointer;
@@ -8929,7 +9269,7 @@ details[open] > .gen-summary::after {
     align-items: flex-end;
   }
   .activity-header .run-report-action-group {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   .timeline-row {
     grid-template-columns: minmax(90px, 1fr) minmax(60px, 1fr) minmax(90px, 0.8fr);
@@ -8942,8 +9282,7 @@ details[open] > .gen-summary::after {
   align-items: start;
 }
 .tool-grid > .tool-card,
-.tool-grid > .mcp-pair,
-.tool-grid > .automation-pair {
+.tool-grid > .mcp-pair {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -8971,12 +9310,10 @@ details[open] > .gen-summary::after {
 }
 @media (prefers-reduced-motion: no-preference) {
   .attached-details,
-  .automation-risks,
   .activity-now,
   .timeline-rows details[open] > .activity-row {
     animation: reveal-detail 150ms var(--ease) both;
   }
-  .tool-grid > .automation-pair > .tool-card,
   .tool-grid > .mcp-pair > .tool-card,
   .tool-grid > .tool-card,
   .home-col > .home-card {
@@ -8985,7 +9322,6 @@ details[open] > .gen-summary::after {
       border-color 150ms ease;
   }
   @media (hover: hover) {
-    .tool-grid > .automation-pair > .tool-card:hover,
     .tool-grid > .mcp-pair > .tool-card:hover,
     .tool-grid > .tool-card:hover,
     .home-col > .home-card:hover {
@@ -9093,7 +9429,7 @@ details[open] > .gen-summary::after {
   scrollbar-gutter: stable;
 }
 .draft-checks .preview-checklist {
-  padding-right: 12px;
+  padding-inline-end: 12px;
   scrollbar-gutter: stable;
 }
 .run-details,
@@ -9253,7 +9589,7 @@ textarea.textarea,
   height: 8px;
   border-radius: 100%;
   background: var(--text-2);
-  margin-right: 7px;
+  margin-inline-end: 7px;
 }
 .access-settings .access-row[data-enabled='true'] > div > :is(b, strong)::before {
   background: var(--success);
@@ -9265,6 +9601,7 @@ textarea.textarea,
 .access-settings > .access-row,
 .browser-list,
 .browser-history,
+.browser-history + .browser-grants,
 .browser-grants > .access-row + .access-row {
   border-top: 1px solid var(--border-soft);
   padding-top: 16px;
@@ -9583,7 +9920,7 @@ textarea.textarea,
   justify-content: flex-start;
   white-space: normal;
   overflow-wrap: anywhere;
-  text-align: left;
+  text-align: start;
 }
 
 .device-manager {
@@ -9619,41 +9956,6 @@ textarea.textarea,
     flex-direction: column;
     --page-gutter: 12px;
   }
-  .app-shell .sidebar,
-  .app-shell.sidebar-collapsed .sidebar {
-    width: 100%;
-    padding: 5px 6px;
-    flex-direction: row;
-    gap: 2px;
-    overflow: auto;
-    border: 0;
-    border-bottom: 1px solid var(--border-soft);
-  }
-  /* Keep the logo's SVG definitions available to the General view. */
-  .app-shell .sidebar .sidebar-header {
-    position: absolute;
-    width: 0;
-    height: 0;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .sidebar :is(.sidebar-toggle, .sidebar-foot, .nav-search, .nav-live, .nav-badge),
-  .sidebar .nav-btn .nav-btn-label {
-    display: none;
-  }
-  .sidebar .nav-btn,
-  .app-shell.sidebar-collapsed .sidebar .nav-btn {
-    flex: 1 0 36px;
-    padding: 9px 4px;
-    width: auto;
-    min-width: 0;
-    margin: 0;
-    justify-content: center;
-    min-height: 40px;
-  }
-  .sidebar .nav-btn.active::before {
-    display: none;
-  }
   .app-shell .main {
     min-height: 0;
     width: 100%;
@@ -9679,7 +9981,7 @@ textarea.textarea,
   }
   .settings-tab {
     flex-shrink: 0;
-    min-height: 38px;
+    min-height: 44px;
   }
   .app-shell :is(.settings-view, .view) {
     padding: 12px;
@@ -9713,7 +10015,7 @@ textarea.textarea,
     ) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .app-shell :is(.settings-card, .settings-about, .tool-card, .settings-updates) {
+  .app-shell :is(.settings-card, .settings-about, .tool-card) {
     padding: 12px;
   }
   /* A column that may wrap takes the width of its longest line instead of the
@@ -9753,14 +10055,14 @@ textarea.textarea,
 }
 .workflows-layout[data-panel] .inspector {
   z-index: 1;
-  border-left: 0;
+  border-inline-start: 0;
   overflow-wrap: anywhere;
 }
 .workflows-layout[data-panel]:not([data-panel='details']) .inspector,
-.workflows-layout[data-panel]:not([data-panel='graph']) .compact-tools {
+.workflows-layout[data-panel]:not([data-panel='map']) .compact-tools {
   display: none;
 }
-.workflows-layout[data-panel]:not([data-panel='graph']) .react-flow {
+.workflows-layout[data-panel]:not([data-panel='map']) .react-flow {
   opacity: 0;
 }
 .workflow-choice {
@@ -9768,7 +10070,7 @@ textarea.textarea,
   align-items: center;
   flex: 1;
   min-width: 0;
-  text-align: left;
+  text-align: start;
   padding: 4px 12px;
   border-radius: var(--radius-m);
   background: var(--bg-1);
@@ -9802,39 +10104,15 @@ textarea.textarea,
   border: 0;
 }
 .workflow-picker .wf-card-name {
-  white-space: normal;
-  overflow-wrap: anywhere;
+  -webkit-line-clamp: none;
 }
 .workflow-panels {
   background: var(--bg-1);
   padding: 0 var(--page-gutter) 8px;
 }
 .workflow-panels .segmented-option {
-  min-height: 40px;
+  min-height: 44px;
   padding-inline: 3px;
-}
-.workflow-steps {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  padding: 12px;
-  z-index: 1;
-}
-.workflow-steps .wf-card {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) auto;
-  border-left-width: 4px;
-  overflow-wrap: anywhere;
-  margin-bottom: 8px;
-}
-.workflow-steps .wf-card[aria-current] {
-  background: var(--bg-2);
-  border-color: var(--accent);
-}
-.workflow-steps svg {
-  grid-area: 1 / 2 / 3;
-  color: var(--text-2);
 }
 .compact-tools {
   position: absolute;
@@ -9847,18 +10125,32 @@ textarea.textarea,
 }
 .compact-tools > .btn {
   position: absolute;
-  right: 0;
+  padding-inline: 12px;
+}
+.compact-more {
+  inset-inline-start: 0;
+  top: 0;
+}
+.compact-add {
+  inset-inline-end: 0;
   bottom: 0;
-  padding-inline: 10px;
+}
+/* The word is longer in most languages; the plus and the name of the button stay. */
+@media (max-width: 440px) {
+  :root:not(:lang(en)) .compact-add {
+    gap: 0;
+    min-width: 52px;
+    font-size: 0;
+  }
 }
 .compact-tools .setup-status {
   position: absolute;
-  right: 0;
+  inset-inline-end: 0;
   top: 0;
 }
 .compact-tools .setup-status > ul {
-  right: 0;
-  left: auto;
+  inset-inline-end: 0;
+  inset-inline-start: auto;
   max-height: 45vh;
   max-height: 45dvh;
 }
@@ -9871,7 +10163,7 @@ textarea.textarea,
 }
 .workflow-tools-grid .select {
   grid-column: 1 / -1;
-  grid-row: 5;
+  grid-row: 2;
   min-width: 0;
 }
 .workflow-tools-grid .tool-chip {
@@ -9910,8 +10202,7 @@ textarea.textarea,
   color: var(--bg-0);
 }
 .workflows-layout[data-panel] .orchevia-node {
-  max-width: min(270px, 80vw);
-  overflow-wrap: anywhere;
+  max-width: 80vw;
 }
 @media (max-width: 1100px) {
   .app-shell .workflow-topbar {
@@ -9927,7 +10218,7 @@ textarea.textarea,
     display: none;
   }
   .workflow-topbar .btn-group + .btn-group {
-    padding-left: 0;
+    padding-inline-start: 0;
     border: 0;
   }
   .workflow-topbar :is(.btn, .menu-item) {
@@ -9941,7 +10232,8 @@ textarea.textarea,
   }
   .workflow-grants:not(:empty) {
     padding: 8px var(--page-gutter);
-    max-height: 30vh;
+    /* Its buttons have to be in sight. */
+    max-height: 40vh;
     overflow-y: auto;
   }
 }
@@ -9975,8 +10267,11 @@ textarea.textarea,
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-right: 28px;
+  padding-inline-end: 28px;
   font-size: 16px;
+}
+.device-alerts :is(h2, h3) > svg {
+  flex: none;
 }
 /* A code for a phone camera, with what to do next to it. */
 .pair-qr {
@@ -10007,33 +10302,63 @@ textarea.textarea,
     .segmented-option,
     .card-dismiss,
     .notice-dismiss,
-    .modal-dismiss
+    .modal-dismiss,
+    .advisor-view summary,
+    .alongside-more > summary,
+    .assistant-more > summary,
+    .benefit details > summary,
+    .what-if details > summary,
+    .app-companies label
   ) {
-    min-height: 40px;
+    min-height: 44px;
   }
   :is(.card-dismiss, .notice-dismiss, .modal-dismiss) {
-    min-width: 40px;
+    min-width: 44px;
   }
+  :is(.input, .select):not(textarea, [type='checkbox'], [type='radio'], [type='color']) {
+    min-height: 44px;
+  }
+  /* These stand inside a text: only the place for the finger grows. */
   .btn.btn-inline {
     min-height: 32px;
   }
+  :where(.btn-inline) {
+    position: relative;
+  }
+  .btn.btn-inline::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
   .card-dismiss {
     top: 4px;
-    right: 4px;
+    inset-inline-end: 4px;
   }
   .notice-dismiss {
     top: 2px;
-    right: 2px;
+    inset-inline-end: 2px;
   }
   .modal-dismiss {
     top: 10px;
-    right: 10px;
+    inset-inline-end: 10px;
   }
   .filter-chips {
     gap: 8px;
   }
+  /* The words belong to the box. A tile has its own room. */
+  :where(label:has(> input[type='checkbox'], > input[type='radio'])) {
+    padding-block: 12px;
+  }
+  .home-link {
+    position: relative;
+  }
+  .home-link::after {
+    content: '';
+    position: absolute;
+    inset: -13px 0;
+  }
   summary {
-    min-height: 32px;
+    min-height: 44px;
     align-content: center;
   }
   input[type='checkbox'],
@@ -10041,4 +10366,315 @@ textarea.textarea,
     width: 20px;
     height: 20px;
   }
+}
+
+/* Settings of the steps without AI, keys and previews (v1.2.0). */
+.step-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.step-row > :is(.input, .select) {
+  flex: 1 1 110px;
+  min-width: 0;
+  width: auto;
+}
+.step-pairs,
+.app-keys {
+  border: 0;
+  margin-inline: 0;
+  padding: 0;
+  min-width: 0;
+}
+.step-more {
+  margin-bottom: 12px;
+}
+.step-more > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-1);
+  padding: 4px 0;
+}
+.step-more[open] > summary {
+  margin-bottom: 8px;
+}
+.step-sample {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--bg-0);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.list-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.list-changes > li {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+}
+.list-change-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.list-change-head > strong {
+  flex: 1;
+}
+.pick-values,
+.pick-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.pick-value {
+  margin: 0;
+  padding: 0 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.pick-value .field,
+.pick-values > .field {
+  margin: 0;
+}
+
+/* Finding a service, and the form of its action. */
+.service-search {
+  display: flex;
+  gap: 8px;
+  padding: 0 24px 14px;
+}
+.service-search .input {
+  flex: 1;
+  min-width: 0;
+}
+.service-group + .service-group {
+  margin-top: 18px;
+}
+.service-group h4 {
+  margin: 0 0 6px;
+}
+.service-actions {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.service-action {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  text-align: start;
+  padding: 10px 12px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--border-card);
+  background: var(--bg-1);
+  color: var(--text-0);
+  cursor: pointer;
+}
+.service-action:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-1));
+}
+.service-action > span:not(.tag) {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.service-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.service-head > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.service-key-help {
+  margin-top: -6px;
+}
+.place-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.place-list [aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.registry-values {
+  margin: 10px 0;
+  display: grid;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.registry-values dd {
+  margin: 2px 0 0;
+  color: var(--text-1);
+}
+/* What a run did to the files, and the way back. */
+.undo-files {
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.undo-files > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0 0 8px;
+}
+.undo-files ul {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+  overflow-wrap: anywhere;
+}
+.undo-list {
+  max-height: 46vh;
+  margin: 0 0 10px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.undo-list li {
+  padding: 3px 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 26px;
+}
+.undo-list .check-row {
+  align-items: baseline;
+}
+.undo-name {
+  overflow-wrap: anywhere;
+}
+
+/* Rarely used settings behind one line, and conditions as a sentence (v1.2.0). */
+.more-settings {
+  margin: 14px 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border-soft);
+}
+.more-settings > summary {
+  cursor: pointer;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.more-settings > summary .field-hint {
+  display: inline;
+  font-weight: 400;
+}
+.more-settings[open] > summary {
+  margin-bottom: 10px;
+}
+.more-settings .check-row {
+  align-items: flex-start;
+  margin: 4px 0 8px;
+}
+/* Words for a person, not code. */
+.textarea.prose {
+  font-family: inherit;
+}
+.sub-fields {
+  margin-top: 8px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--border-soft);
+}
+.clause {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.clause-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.clause-value > .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.clause-logic {
+  width: auto;
+  justify-self: start;
+}
+
+/* Adding a result to a text: small, because it stands under every field. */
+.insert-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 4px;
+}
+.insert-value > .input {
+  width: auto;
+  max-width: 100%;
+  min-height: 32px;
+  padding-block: 4px;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--accent);
+  font-size: 13px;
+}
+.insert-value > .input:hover,
+.insert-value > .input:focus-visible {
+  border-color: var(--border);
+}
+.insert-value-used {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.value-chip {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  color: var(--text-0);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .insert-value > .input {
+    min-height: 44px;
+  }
+}
+
+.usage-parts {
+  margin-bottom: 14px;
+}
+.usage-more-filters > summary {
+  color: var(--text-1);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.usage-more-filters[open] > summary {
+  margin-bottom: 12px;
 }

@@ -29,9 +29,9 @@ it('creates independent workflow clones on repeated template use', () => {
   expect(first.nodes.map((n) => n.id)).not.toEqual(second.nodes.map((n) => n.id));
 });
 
-it('mirrors thirty-nine portable templates, required commands and role setup', () => {
+it('mirrors all portable templates, required commands and role setup', () => {
   const templates = builtinTemplates();
-  expect(templates).toHaveLength(39);
+  expect(templates).toHaveLength(69);
   for (const template of templates) {
     const roles = Object.fromEntries(
       template.workflow.nodes.flatMap((n) =>
@@ -214,7 +214,7 @@ it('refuses machine-only profile bindings while allowing a portable role fallbac
     config: { agentProfileId: 'foreign-profile', prompt: 'Review' },
   });
   await expect(backend.importTemplate(JSON.stringify(workflow))).rejects.toThrow(
-    /profile.*missing/i,
+    /foreign-profile' is not there/,
   );
   const reviewer = workflow.nodes.at(-1);
   if (!reviewer) throw new Error('fixture');

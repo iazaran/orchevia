@@ -6,9 +6,14 @@ export const MAX_VERSION_BYTES = 5_000_000;
 export const EDITING_MINUTES = 10;
 
 /** Changes that always keep the version before them. */
-export type ReplaceReason = 'restore' | 'refine' | 'json';
+export type KeepingReason = 'restore' | 'refine' | 'json' | 'examples' | 'whatIf';
+/** Why something is saved over what is there. */
+export type ReplaceReason =
+  | KeepingReason
+  /** A task that was done once is kept. Refused when it is kept already. */
+  | 'once';
 /** Why an earlier version was kept. */
-export type VersionReason = ReplaceReason | 'remote' | 'run' | 'edit';
+export type VersionReason = KeepingReason | 'remote' | 'run' | 'edit';
 
 /** One earlier version, without its definition. */
 export interface WorkflowVersion {
@@ -26,6 +31,8 @@ export const VERSION_REASONS: Record<VersionReason, string> = {
   restore: 'Before an older version was restored',
   refine: 'Before a refined draft was applied',
   json: 'Before a JSON edit or a newer project file',
+  examples: 'Before a change that you compared on your examples',
+  whatIf: 'Before a change that you tried in “What if”',
   remote: 'Before a change from another device',
   run: 'Used by a run',
   edit: 'Before more edits',
@@ -45,7 +52,7 @@ export function keepVersion(
   kept: readonly KeptVersion[],
   previous: StoredWorkflow,
   next: Workflow,
-  change: { id: number; reason: ReplaceReason | undefined; ran: boolean; now: string },
+  change: { id: number; reason: KeepingReason | undefined; ran: boolean; now: string },
 ): KeptVersion[] {
   const content = comparisonJson(previous.definition);
   if (content === comparisonJson(next)) return [...kept];

@@ -25,5 +25,21 @@
   "list_schedules",
   "list_watchers",
   "list_mcp_servers",
-  "workspace_root"
+  "workspace_root",
+  "privacy_settings",
+  "other_ais",
+  "get_import_report",
+  "ai_marks",
+  "list_examples",
+  "list_outside_actions",
+  "get_advice",
+  "list_assistants",
+  "list_alongside",
+  "get_alongside",
+  "get_trial",
+  "list_trials",
+  "standing_approvals",
+  "list_lookouts",
+  "start_warnings",
+  "list_pilots"
 ]

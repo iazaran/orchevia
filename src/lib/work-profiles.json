@@ -885,9 +885,91 @@
       ]
     },
     {
+      "id": "hospitality",
+      "label": "Hotel or guest house",
+      "blurb": "Guests, bookings and rooms",
+      "icon": "bed",
+      "topics": {
+        "travel": 2,
+        "support": 2,
+        "local": 1
+      },
+      "profileRoles": ["planning", "writer", "deepReview"],
+      "templates": [
+        "guest-welcome",
+        "customer-replies",
+        "mail-replies",
+        "translate-document"
+      ],
+      "ideas": [
+        "When a guest writes, draft an answer from my house rules and prices, and leave it for me to send",
+        "Every evening, list tomorrow's arrivals with their wishes and write a welcome message for each"
+      ]
+    },
+    {
+      "id": "accounting",
+      "label": "Accounting or bookkeeping",
+      "blurb": "Invoices, receipts and payments",
+      "icon": "receipt",
+      "topics": {
+        "finance": 3,
+        "data": 1
+      },
+      "profileRoles": ["planning", "analyst", "deepReview"],
+      "templates": [
+        "invoice-check",
+        "mail-invoices",
+        "folder-table",
+        "spreadsheet-insights"
+      ],
+      "ideas": [
+        "When a new invoice arrives in a folder, put its number, date and amounts in my table and ask me about anything unclear",
+        "Every week, compare my open invoices with the payments I export and list what is overdue"
+      ]
+    },
+    {
+      "id": "office",
+      "label": "Office or administration",
+      "blurb": "Mails, files and appointments",
+      "icon": "file",
+      "topics": {
+        "communication": 2,
+        "planning": 2,
+        "management": 1
+      },
+      "profileRoles": ["planning", "writer", "deepReview"],
+      "templates": ["quick-follow-up", "folder-table", "mail-replies", "meeting-actions"],
+      "ideas": [
+        "Turn the letters and forms in a folder into a table with sender, date, subject and what to do",
+        "Every morning, sort the new mails by what they need and draft the simple answers"
+      ]
+    },
+    {
+      "id": "hr",
+      "label": "Recruitment or HR",
+      "blurb": "Vacancies, candidates and new colleagues",
+      "icon": "users",
+      "topics": {
+        "management": 2,
+        "communication": 2,
+        "writing": 1
+      },
+      "profileRoles": ["planning", "writer", "deepReview"],
+      "templates": [
+        "write-after-questions",
+        "meeting-actions",
+        "quick-follow-up",
+        "translate-document"
+      ],
+      "ideas": [
+        "Turn my notes about a job into a clear vacancy in simple words, without anything that shuts people out",
+        "Before a new colleague starts, make a checklist for the first week with who does what"
+      ]
+    },
+    {
       "id": "operations",
-      "label": "Operations or factory manager",
-      "blurb": "Production, stock and shift reports",
+      "label": "Production, stock or logistics",
+      "blurb": "Production, stock, deliveries and shifts",
       "icon": "factory",
       "topics": {
         "operations": 3,
@@ -1111,20 +1193,60 @@
       "mcp": "asana",
       "topics": ["planning", "management"]
     },
-    { "id": "box", "label": "Box", "mcp": "box", "topics": ["management", "operations"] },
-    { "id": "deepl", "label": "DeepL", "mcp": "deepl", "topics": ["writing"] },
-    { "id": "n8n", "label": "n8n", "mcp": "n8n", "topics": ["operations"] },
+    {
+      "id": "box",
+      "label": "Box",
+      "mcp": "box",
+      "topics": ["management", "operations"]
+    },
+    {
+      "id": "deepl",
+      "label": "DeepL",
+      "mcp": "deepl",
+      "topics": ["writing"]
+    },
+    {
+      "id": "n8n",
+      "label": "n8n",
+      "mcp": "n8n",
+      "topics": ["operations"]
+    },
     {
       "id": "wordpress-com",
       "label": "WordPress.com",
       "mcp": "wordpress-com",
       "topics": ["writing", "marketing"]
     },
-    { "id": "zotero", "label": "Zotero", "mcp": "zotero", "topics": ["research"] },
-    { "id": "postman", "label": "Postman", "mcp": "postman", "topics": ["code"] },
-    { "id": "sonarqube", "label": "SonarQube", "mcp": "sonarqube", "topics": ["review"] },
-    { "id": "datadog", "label": "Datadog", "mcp": "datadog", "topics": ["devops"] },
-    { "id": "bigquery", "label": "BigQuery", "mcp": "bigquery", "topics": ["data"] },
+    {
+      "id": "zotero",
+      "label": "Zotero",
+      "mcp": "zotero",
+      "topics": ["research"]
+    },
+    {
+      "id": "postman",
+      "label": "Postman",
+      "mcp": "postman",
+      "topics": ["code"]
+    },
+    {
+      "id": "sonarqube",
+      "label": "SonarQube",
+      "mcp": "sonarqube",
+      "topics": ["review"]
+    },
+    {
+      "id": "datadog",
+      "label": "Datadog",
+      "mcp": "datadog",
+      "topics": ["devops"]
+    },
+    {
+      "id": "bigquery",
+      "label": "BigQuery",
+      "mcp": "bigquery",
+      "topics": ["data"]
+    },
     {
       "id": "kubernetes",
       "label": "Kubernetes",

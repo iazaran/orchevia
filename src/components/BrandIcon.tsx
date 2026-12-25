@@ -52,6 +52,7 @@ import {
   siNetlify,
   siNotion,
   siObsidian,
+  siOdoo,
   siOllama,
   siOpencode,
   siPandoc,
@@ -62,6 +63,7 @@ import {
   siPython,
   siQwen,
   siReplicate,
+  siSage,
   siSentry,
   siShopify,
   siShortcut,
@@ -76,6 +78,7 @@ import {
   siVercel,
   siWebflow,
   siWikipedia,
+  siWoocommerce,
   siWordpress,
   siXero,
   siXiaomi,
@@ -94,7 +97,7 @@ import { Icon, type IconName } from './Icon';
  * no endorsement is implied.
  */
 
-/** MCP setup id → its brand glyph. */
+/** MCP setup or business app id → its brand glyph. */
 const MCP_ICONS: Record<string, SimpleIcon> = {
   'google-workspace': siGoogle,
   notion: siNotion,
@@ -161,6 +164,9 @@ const MCP_ICONS: Record<string, SimpleIcon> = {
   bigquery: siGooglebigquery,
   kubernetes: siKubernetes,
   terraform: siTerraform,
+  odoo: siOdoo,
+  sage: siSage,
+  woocommerce: siWoocommerce,
 };
 
 /** Brands without a glyph here: initials on the brand's own colour. */
@@ -189,6 +195,16 @@ const MCP_MARKS: Record<string, { mark: string; color: string }> = {
   kiwi: { mark: 'K', color: '#00A991' },
   'open-meteo': { mark: 'OM', color: '#F59E0B' },
   apify: { mark: 'A', color: '#20A34E' },
+  pennylane: { mark: 'P', color: '#03665D' },
+  billit: { mark: 'B', color: '#1F3C88' },
+  lexware: { mark: 'L', color: '#D0021B' },
+  sevdesk: { mark: 'sev', color: '#C93A31' },
+  moneybird: { mark: 'M', color: '#1B5CC4' },
+  holded: { mark: 'H', color: '#D8344F' },
+  onedrive: { mark: 'OD', color: '#0364B8' },
+  sharepoint: { mark: 'S', color: '#03787C' },
+  calendar: { mark: 'C', color: '#0F6CBD' },
+  todo: { mark: 'T', color: '#3158D8' },
 };
 
 /** Local setups drawn with Orchevia's own line icons. */
@@ -227,7 +243,7 @@ const CLI_ICONS: Record<string, SimpleIcon> = {
 };
 
 const CLI_MARKS: Record<string, { mark: string; color: string }> = {
-  codex: { mark: 'CX', color: '#10A37F' },
+  codex: { mark: 'C', color: '#10A37F' },
   custom: { mark: '>_', color: '#475569' },
   imagemagick: { mark: 'IM', color: '#7B3FA0' },
 };

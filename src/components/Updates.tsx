@@ -3,6 +3,7 @@ import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { formatTime } from '../lib/time';
 import {
+  RECOVERY_URL,
   RELEASES_URL,
   UPDATE_CHECK_INTERVAL_MS,
   UPDATE_CHECK_SETTING,
@@ -172,7 +173,7 @@ export function UpdatesSection(): React.JSX.Element {
     const ok = await confirmDialog({
       title: `Install Orchevia ${target}?`,
       message:
-        'Orchevia downloads the update, checks its signature, replaces this copy and restarts. Workflows, history and settings are kept. Running workflows must finish first.',
+        'Orchevia downloads the update, checks its signature, replaces this copy and restarts. Workflows, history and settings are kept, and runs that wait for you still wait afterwards. Running workflows must finish first.',
       confirmLabel: 'Install and restart',
     });
     if (!ok) return;
@@ -282,6 +283,14 @@ export function UpdatesSection(): React.JSX.Element {
           }}
         >
           {available === null || lacking ? 'All releases' : "What's new"}
+        </button>
+        <button
+          className="btn btn-ghost"
+          onClick={() => {
+            open(RECOVERY_URL);
+          }}
+        >
+          Update and recovery help
         </button>
       </div>
     </section>

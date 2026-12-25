@@ -1,17 +1,25 @@
 /**
- * Convert workflows to and from n8n's workflow JSON.
+ * Convert workflows to n8n's workflow JSON.
  *
  * Export keeps Orchevia's local-first model: commands, Git, GitHub and AI
  * agent steps become n8n Execute Command nodes that call the same local
  * tools (`git`, `gh`, `claude -p`, …), conditions become If nodes, approvals
- * become Wait nodes and Ticket steps become Jira nodes. Import maps the n8n
- * nodes that have an Orchevia equivalent and lists everything it could not
- * convert, so nothing disappears silently. Both directions are pure: the
- * result is checked by the normal workflow validation before it is saved.
+ * become Wait nodes and Ticket steps become Jira nodes. The way back is in
+ * `n8n-import.ts`. Both directions are pure: the result is checked by the
+ * normal workflow validation before it is saved.
  */
+import { appActionTitle } from './business-apps';
+import { fileText } from './file-step';
+import { connectionHost, isElsewhere, serviceName } from './ai-services';
+import { websiteText } from './web-export';
+import { dataChangeText } from './plain-steps';
+import { replyDraftText } from './outlook';
+import type { Pair } from './web-request';
 import type { AdapterKind, AgentProfile } from './agents';
 import { clauseOp } from './conditions';
-import type { DeveloperNode, DeveloperWorkflow } from './workflow-document';
+import { shellQuote } from './n8n-shell';
+import { ONE_WORD } from './n8n-words';
+import { missingIn, waitingCommand } from './unfinished';
 import {
   arrangeWorkflowPositions,
   type ConditionClause,
@@ -57,19 +65,7 @@ export interface N8nExport {
   notes: string[];
 }
 
-export interface N8nImport {
-  document: DeveloperWorkflow;
-  /** Steps that were mapped loosely or left out, in plain words. */
-  notes: string[];
-}
-
 const INPUTS_NODE = 'Workflow inputs';
-
-/** POSIX single-quote quoting; bare words stay bare. */
-export function shellQuote(arg: string): string {
-  if (arg !== '' && /^[\w@%+=:,./-]+$/.test(arg)) return arg;
-  return `'${arg.replaceAll("'", `'\\''`)}'`;
-}
 
 /** Deterministic UUID-shaped id, so the same workflow exports the same JSON. */
 function stableUuid(seed: string): string {
@@ -97,6 +93,11 @@ const KIND_LABEL: Record<WorkflowNode['type'], string> = {
   ticket: 'Ticket',
   mcp: 'MCP tool',
   workflow: 'Run a workflow',
+  http: 'Web page or service',
+  data: 'Work on a list',
+  wait: 'Wait',
+  message: 'Send a message',
+  file: 'Read or save a file',
   end: 'End',
 };
 
@@ -104,7 +105,7 @@ const KIND_LABEL: Record<WorkflowNode['type'], string> = {
 type Quote = (arg: string) => string;
 
 const CLI_PROMPT: Record<
-  AdapterKind,
+  Exclude<AdapterKind, 'direct'>,
   (prompt: string, model: string | undefined, q: Quote) => string
 > = {
   claude: (p, m, q) => `claude -p ${m ? `--model ${q(m)} ` : ''}${q(p)}`,
@@ -203,21 +204,13 @@ function nameLiteral(name: string): string {
   return JSON.stringify(name).replaceAll('{', '\\u007b').replaceAll('}', '\\u007d');
 }
 
-/**
- * An n8n expression that yields `path` as text with every single quote
- * written as `'\''`, so the value stays one word inside single quotes. No
- * literal quote appears in the expression itself.
- */
-function inQuotes(path: string): string {
-  // `'` is a single quote inside the n8n expression's JS strings.
-  const quote = '\\u0027';
-  return `String(${path} ?? "").replaceAll("${quote}", "${quote}\\\\${quote}${quote}")`;
-}
+/** An n8n expression that yields `path` as one word inside single quotes. */
+const inQuotes = (path: string): string => `String(${path} ?? "")${ONE_WORD}`;
 
 /** n8n has no strict PASS or FAIL test, so the value itself refuses other text. */
-const VERDICT_START =
+export const VERDICT_START =
   "={{ ((v) => { if (v !== 'PASS' && v !== 'FAIL') throw new Error('Expected PASS or FAIL'); return v; })(String(";
-const VERDICT_END = ').trim()) }}';
+export const VERDICT_END = ').trim()) }}';
 
 const OP_TO_N8N: Record<ConditionOp, { type: string; operation: string }> = {
   equals: { type: 'string', operation: 'equals' },
@@ -390,6 +383,18 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
       );
       continue;
     }
+    const missing = missingIn(node);
+    if (missing !== undefined) {
+      const waits = waitingCommand(node);
+      const command = waits === null ? '' : ` The command was: ${waits.join(' ')}`;
+      nodes.push(
+        placeholder(node, `This step is not finished. ${missing.trim()}${command}`),
+      );
+      notes.add(
+        `“${name}” is not finished. Orchevia stops there, but n8n goes past it: replace that node before you use the workflow.`,
+      );
+      continue;
+    }
     switch (node.type) {
       case 'start':
         nodes.push({
@@ -436,6 +441,26 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
           )
           .join('');
         const prompt = (c.prompt ?? '') + context;
+        if (isElsewhere(profile?.connection)) {
+          const host = connectionHost(profile?.connection ?? { service: '' });
+          nodes.push(
+            placeholder(
+              node,
+              `Ask the agent “${profile?.name ?? ''}” at ${host ?? 'its address'} with this prompt:\n\n${prompt}`,
+            ),
+          );
+          break;
+        }
+        if (adapter === 'direct') {
+          const model = profile?.model ?? 'the model you like';
+          nodes.push(
+            placeholder(
+              node,
+              `Add an AI node of ${serviceName(profile?.connection?.service)} with ${model} and this prompt:\n\n${prompt}`,
+            ),
+          );
+          break;
+        }
         const p = param();
         nodes.push(
           execute(
@@ -559,6 +584,130 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
           'n8n calls MCP tools only from an AI Agent (MCP Client tool), so MCP steps become placeholders with the tool name and arguments in their notes.',
         );
         break;
+      case 'http': {
+        if (c.appAction !== undefined) {
+          const { fields } = c.appAction;
+          const filled = Object.entries(fields).map(([key, text]) => `${key}: ${text}`);
+          nodes.push({
+            id,
+            name,
+            type: 'n8n-nodes-base.noOp',
+            typeVersion: 1,
+            position: position(node),
+            parameters: {},
+            notes: [`${appActionTitle(c.appAction)}.`, ...filled].join('\n'),
+            notesInFlow: true,
+          });
+          notes.add(
+            'Ready actions of business apps have other names in n8n, so those steps become placeholders with what was filled in.',
+          );
+          break;
+        }
+        if (c.website !== undefined) {
+          nodes.push({
+            id,
+            name,
+            type: 'n8n-nodes-base.noOp',
+            typeVersion: 1,
+            position: position(node),
+            parameters: {},
+            notes: `${websiteText(c.website)}. Only Orchevia can open that website.`,
+            notesInFlow: true,
+          });
+          notes.add(
+            'n8n cannot read a website that you showed in Orchevia, so that step becomes a placeholder.',
+          );
+          break;
+        }
+        const http = c.http ?? { url: '' };
+        const value = (text: string): string => ((p) => p.done(p.raw(text)))(param());
+        const list = (pairs: readonly Pair[] | undefined): Record<string, unknown> => ({
+          parameters: (pairs ?? []).map((pair) => ({
+            name: pair.name,
+            value: value(pair.value ?? ''),
+          })),
+        });
+        nodes.push({
+          id,
+          name,
+          type: 'n8n-nodes-base.httpRequest',
+          typeVersion: 4.2,
+          position: position(node),
+          parameters: {
+            method: (http.method ?? 'get').toUpperCase(),
+            url: value(http.url),
+            ...(http.query === undefined
+              ? {}
+              : { sendQuery: true, queryParameters: list(http.query) }),
+            ...(http.headers === undefined
+              ? {}
+              : { sendHeaders: true, headerParameters: list(http.headers) }),
+            ...(http.body === undefined
+              ? {}
+              : http.body.type === 'form'
+                ? {
+                    sendBody: true,
+                    contentType: 'form-urlencoded',
+                    bodyParameters: list(http.body.fields),
+                  }
+                : {
+                    sendBody: true,
+                    contentType: 'raw',
+                    rawContentType:
+                      http.body.type === 'json' ? 'application/json' : 'text/plain',
+                    body: value(http.body.text),
+                  }),
+            options: {
+              response: {
+                response: { responseFormat: 'text', outputPropertyName: 'stdout' },
+              },
+            },
+          },
+        });
+        if (http.auth !== undefined)
+          notes.add(
+            `"${name}" signs in with a saved key, which is not exported. Choose a credential in n8n.`,
+          );
+        if ((http.keep ?? 'text') !== 'raw')
+          notes.add(
+            'Orchevia turns a page into readable text or a list. In n8n the step returns the page as it comes.',
+          );
+        break;
+      }
+      case 'wait':
+        nodes.push({
+          id,
+          name,
+          type: 'n8n-nodes-base.wait',
+          typeVersion: 1.1,
+          position: position(node),
+          parameters: { amount: c.waitSecs ?? 0, unit: 'seconds' },
+        });
+        break;
+      case 'data':
+      case 'message':
+      case 'file':
+        nodes.push({
+          id,
+          name,
+          type: 'n8n-nodes-base.noOp',
+          typeVersion: 1,
+          position: position(node),
+          parameters: {},
+          notes:
+            node.type === 'data'
+              ? `${dataChangeText(c.data)} of ${c.data?.source ?? ''}. Replace with the matching n8n list nodes.`
+              : node.type === 'file'
+                ? `${fileText(c.file)} (${c.file?.path ?? ''}). Replace with Read/Write Files from Disk.`
+                : c.draft !== undefined
+                  ? `${replyDraftText(c.draft)}: ${c.message ?? ''}. Replace with the node of Microsoft Outlook.`
+                  : `Sends: ${c.message ?? ''}. Replace with the node of your chat or email service.`,
+          notesInFlow: true,
+        });
+        notes.add(
+          'Steps that work on a list, use a file or send a message become placeholders that say what they do.',
+        );
+        break;
       case 'workflow':
         nodes.push({
           id,
@@ -664,858 +813,4 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
     },
     notes: [...notes],
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-/** True for n8n workflow JSON: `nodes` with n8n types and a `connections` map. */
-export function isN8nWorkflow(value: unknown): boolean {
-  if (!isRecord(value) || !Array.isArray(value.nodes) || !isRecord(value.connections))
-    return false;
-  return value.nodes.some(
-    (node) =>
-      isRecord(node) &&
-      typeof node.type === 'string' &&
-      /^(@n8n\/)?n8n-nodes-/.test(node.type),
-  );
-}
-
-const TRIGGER = /trigger$/i;
-/** Nodes that only reshape n8n items: left out, their neighbours joined. */
-const PASS_THROUGH = new Set([
-  'n8n-nodes-base.noOp',
-  'n8n-nodes-base.set',
-  'n8n-nodes-base.merge',
-  'n8n-nodes-base.splitInBatches',
-  'n8n-nodes-base.itemLists',
-  'n8n-nodes-base.splitOut',
-  'n8n-nodes-base.aggregate',
-  'n8n-nodes-base.sort',
-  'n8n-nodes-base.limit',
-  'n8n-nodes-base.removeDuplicates',
-]);
-const AI_SUBNODE =
-  /^@n8n\/n8n-nodes-langchain\.(lmChat|lm|embeddings|memory|tool|outputParser|vectorStore|retriever|textSplitter|document|mcpClientTool)/;
-const AI_PROMPT_NODES = new Set([
-  '@n8n/n8n-nodes-langchain.agent',
-  '@n8n/n8n-nodes-langchain.chainLlm',
-  '@n8n/n8n-nodes-langchain.chainSummarization',
-  '@n8n/n8n-nodes-langchain.openAi',
-  '@n8n/n8n-nodes-langchain.anthropic',
-  '@n8n/n8n-nodes-langchain.googleGemini',
-  '@n8n/n8n-nodes-langchain.informationExtractor',
-  '@n8n/n8n-nodes-langchain.textClassifier',
-  '@n8n/n8n-nodes-langchain.sentimentAnalysis',
-]);
-
-const N8N_OP: Record<string, ConditionOp | undefined> = {
-  equals: 'equals',
-  equal: 'equals',
-  notEquals: 'notEquals',
-  notEqual: 'notEquals',
-  contains: 'contains',
-  notContains: 'notContains',
-  gt: 'greater',
-  larger: 'greater',
-  lt: 'less',
-  smaller: 'less',
-  gte: 'greaterOrEqual',
-  largerEqual: 'greaterOrEqual',
-  lte: 'lessOrEqual',
-  smallerEqual: 'lessOrEqual',
-};
-
-function stringParam(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return '';
-}
-
-/**
- * Convert n8n workflow JSON to an Orchevia Simple JSON document. Throws when
- * the value is not an n8n workflow.
- */
-export function fromN8n(value: unknown): N8nImport {
-  if (!isN8nWorkflow(value) || !isRecord(value))
-    throw new Error('This is not n8n workflow JSON: expected "nodes" and "connections".');
-  const raw = value as {
-    name?: unknown;
-    nodes: unknown[];
-    connections: Record<string, unknown>;
-  };
-  const notes: string[] = [];
-  const note = (text: string): void => {
-    if (!notes.includes(text)) notes.push(text);
-  };
-  const n8nNodes = raw.nodes.filter(isRecord).map((n) => ({
-    name: stringParam(n.name),
-    type: stringParam(n.type),
-    parameters: isRecord(n.parameters) ? n.parameters : {},
-    disabled: n.disabled === true,
-    onError: stringParam(n.onError),
-    notes: stringParam(n.notes),
-  }));
-  const byName = new Map(n8nNodes.map((n) => [n.name, n]));
-
-  // Main connections, in output order.
-  type Link = { to: string; output: number };
-  const out = new Map<string, Link[]>();
-  for (const [from, outputs] of Object.entries(raw.connections)) {
-    if (!isRecord(outputs) || !Array.isArray(outputs.main)) continue;
-    (outputs.main as unknown[]).forEach((list, output) => {
-      if (!Array.isArray(list)) return;
-      for (const target of list as unknown[])
-        if (isRecord(target))
-          out.set(from, [
-            ...(out.get(from) ?? []),
-            { to: stringParam(target.node), output },
-          ]);
-    });
-  }
-  const predecessors = new Map<string, string[]>();
-  for (const [from, links] of out)
-    for (const link of links)
-      predecessors.set(link.to, [...(predecessors.get(link.to) ?? []), from]);
-
-  // What each node becomes: the Start step, a step, a pass-through, or nothing.
-  type Role = 'trigger' | 'step' | 'pass' | 'skip';
-  const roles = new Map<string, Role>();
-  for (const n of n8nNodes) {
-    let role: Role = 'step';
-    if (n.type === 'n8n-nodes-base.stickyNote' || AI_SUBNODE.test(n.type)) role = 'skip';
-    else if (n.disabled) {
-      // n8n passes items through a disabled node unchanged.
-      role = 'pass';
-      note(`Disabled node "${n.name}" was left out.`);
-    } else if (
-      TRIGGER.test(n.type) ||
-      n.type === 'n8n-nodes-base.webhook' ||
-      n.type === 'n8n-nodes-base.cron'
-    )
-      role = 'trigger';
-    else if (PASS_THROUGH.has(n.type)) role = 'pass';
-    roles.set(n.name, role);
-  }
-  const triggers = new Set(
-    n8nNodes.filter((n) => roles.get(n.name) === 'trigger').map((n) => n.name),
-  );
-  // n8n never runs a node no trigger reaches; neither should the import.
-  if (triggers.size > 0) {
-    const reached = new Set<string>(triggers);
-    const queue = [...triggers];
-    for (let next = queue.shift(); next !== undefined; next = queue.shift())
-      for (const link of out.get(next) ?? [])
-        if (!reached.has(link.to)) {
-          reached.add(link.to);
-          queue.push(link.to);
-        }
-    for (const n of n8nNodes)
-      if (roles.get(n.name) === 'step' && !reached.has(n.name)) {
-        roles.set(n.name, 'skip');
-        note(`"${n.name}" had no input in n8n, so it never ran there; it was left out.`);
-      }
-  }
-
-  // Keys: readable, unique, valid (`^[a-zA-Z_][\w-]{0,63}$`).
-  const keys = new Map<string, string>();
-  const usedKeys = new Set<string>(['start', 'end']);
-  for (const n of n8nNodes) {
-    if (roles.get(n.name) !== 'step' || keys.has(n.name)) continue;
-    let base = n.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 40);
-    if (!/^[a-z_]/.test(base)) base = `step_${base}`;
-    if (base === '' || base === 'step_') base = 'step';
-    let key = base;
-    for (let i = 2; usedKeys.has(key); i++) key = `${base}_${String(i)}`;
-    usedKeys.add(key);
-    keys.set(n.name, key);
-  }
-
-  // Values a Set node assigns become run input defaults when steps read them.
-  const setValues = new Map<string, Map<string, string>>();
-  for (const n of n8nNodes) {
-    if (n.type !== 'n8n-nodes-base.set') continue;
-    const outer = n.parameters.assignments;
-    const list = isRecord(outer) ? outer.assignments : undefined;
-    const values = new Map<string, string>();
-    if (Array.isArray(list))
-      for (const item of list as unknown[])
-        if (isRecord(item)) values.set(stringParam(item.name), stringParam(item.value));
-    setValues.set(n.name, values);
-  }
-  const inputs = new Set<string>();
-  const inputDefaults = new Map<string, string>();
-
-  // Steps with an n8n expression that could not be converted.
-  const unreadable = new Set<string>();
-  /** A node name as written in `$("…")` or `$('…')`. */
-  const nameOf = (literal: string): string => {
-    if (literal.startsWith("'")) return literal.slice(1, -1);
-    try {
-      const parsed: unknown = JSON.parse(literal);
-      return typeof parsed === 'string' ? parsed : literal;
-    } catch {
-      return literal.slice(1, -1);
-    }
-  };
-  /** A step that stops the run with a message, in place of what could not be converted. */
-  const stopStep = (key: string, label: string, message: string): DeveloperNode => ({
-    key,
-    type: 'command',
-    label,
-    config: {
-      executable: 'sh',
-      args: ['-c', `printf '%s\\n' ${shellQuote(message)} >&2; exit 1`],
-    },
-  });
-
-  /** n8n expression text → Orchevia template text (best effort). */
-  const translate = (
-    text: string,
-    previous: string | undefined,
-    where: string,
-  ): string => {
-    const body = text.startsWith('=') ? text.slice(1) : text;
-    return body.replace(/\{\{\s*([\s\S]+?)\s*\}\}/g, (whole, inner: string) => {
-      // Orchevia's own export wraps values: String(<path> ?? "").replaceAll(…).
-      const ref =
-        /^String\((.+?)\s*\?\?\s*""\)(?:\.replaceAll\(.*\))?$/.exec(inner.trim())?.[1] ??
-        inner.trim();
-      const named =
-        /^\$\(\s*("(?:[^"\\]|\\.)*"|'[^']*')\s*\)\.(?:item|first\(\)|last\(\))\.json(?:\.([\w.]+)|\[\s*['"](.+?)['"]\s*\])$/.exec(
-          ref,
-        );
-      const direct =
-        /^\$(?:json|input\.(?:item|first\(\)|last\(\))\.json)(?:\.([\w.]+)|\[\s*['"](.+?)['"]\s*\])$/.exec(
-          ref,
-        );
-      const source =
-        named !== null ? nameOf(named[1] ?? '') : direct !== null ? previous : undefined;
-      const field =
-        named !== null ? (named[2] ?? named[3]) : (direct?.[1] ?? direct?.[2]);
-      if (field !== undefined && source !== undefined) {
-        const sourceNode = byName.get(source);
-        if (triggers.has(source) || sourceNode?.type === 'n8n-nodes-base.set') {
-          const name = field.replace(/[^\w-]/g, '_');
-          inputs.add(name);
-          const preset = setValues.get(source)?.get(field);
-          if (preset !== undefined && preset.startsWith('='))
-            note(
-              `"${source}" computes ${field} with an n8n expression; it became a run input you fill in.`,
-            );
-          else if (preset !== undefined && preset !== '' && !inputDefaults.has(name))
-            inputDefaults.set(name, preset);
-          return `{{input.${name}}}`;
-        }
-        const key = keys.get(source);
-        if (sourceNode !== undefined && key !== undefined) {
-          if (field === 'exitCode') return `{{node.${key}.exitCode}}`;
-          if (field === 'key' && sourceNode.type === 'n8n-nodes-base.jira')
-            return '{{ticket.key}}';
-          if (field === 'fields.summary') return '{{ticket.title}}';
-          if (field === 'fields.description') return '{{ticket.description}}';
-          return `{{node.${key}.output}}`;
-        }
-      }
-      unreadable.add(where);
-      note(
-        `"${where}" uses the n8n expression ${whole}, which was kept as plain text. Replace it with an Orchevia reference such as {{input.name}} or {{node.step.output}}.`,
-      );
-      return whole.replaceAll('{{', '[[').replaceAll('}}', ']]');
-    });
-  };
-
-  const steps: DeveloperNode[] = [];
-  const conditions = new Set<string>();
-  for (const n of n8nNodes) {
-    const key = keys.get(n.name);
-    if (key === undefined) continue;
-    const previous = predecessors.get(n.name)?.[0];
-    const p = n.parameters;
-    const t = (text: string): string => translate(text, previous, n.name);
-    let node: DeveloperNode;
-    if (n.type === 'n8n-nodes-base.executeCommand') {
-      const command = t(stringParam(p.command));
-      if (unreadable.has(n.name)) {
-        // The text left in place would run as shell code.
-        node = stopStep(
-          key,
-          n.name,
-          `Replace this step: the n8n command of "${n.name}" uses an expression that was not converted.`,
-        );
-        note(
-          `"${n.name}" became a step that stops the run, because its command uses an n8n expression Orchevia cannot convert.`,
-        );
-      } else node = commandNode(key, n.name, command, note);
-    } else if (n.type === 'n8n-nodes-base.httpRequest') {
-      const method = stringParam(p.method) || stringParam(p.requestMethod) || 'GET';
-      node = {
-        key,
-        type: 'command',
-        label: n.name,
-        config: {
-          executable: 'curl',
-          args: ['-sS', '-X', method.toUpperCase(), t(stringParam(p.url))],
-        },
-      };
-      if (p.sendHeaders === true || p.sendBody === true || p.authentication !== undefined)
-        note(
-          `"${n.name}" became a curl command without its headers, body or credentials; add what it needs.`,
-        );
-    } else if (n.type === 'n8n-nodes-base.if' || n.type === 'n8n-nodes-base.filter') {
-      node = {
-        key,
-        type: 'condition',
-        label: n.name,
-        config: { condition: ifCondition(p, t, n.name, note) },
-      };
-      conditions.add(n.name);
-      if (n.type === 'n8n-nodes-base.filter')
-        note(
-          `Filter "${n.name}" became a condition: the steps after it run only when it matches, otherwise the run ends.`,
-        );
-    } else if (
-      n.type === 'n8n-nodes-base.wait' ||
-      n.type === 'n8n-nodes-base.form' ||
-      stringParam(p.operation) === 'sendAndWait'
-    ) {
-      const message = t(stringParam(p.message) || n.notes || 'Approve to continue.');
-      node = { key, type: 'approval', label: n.name, config: { message } };
-      if (
-        n.type === 'n8n-nodes-base.wait' &&
-        stringParam(p.resume) !== 'webhook' &&
-        stringParam(p.resume) !== 'form'
-      )
-        note(
-          `Wait node "${n.name}" paused for a fixed time in n8n; in Orchevia it asks for approval instead.`,
-        );
-    } else if (
-      n.type === 'n8n-nodes-base.jira' &&
-      (stringParam(p.operation) || 'get') === 'get'
-    ) {
-      node = {
-        key,
-        type: 'ticket',
-        label: n.name,
-        config: { ticketKey: t(stringParam(p.issueKey)) },
-      };
-      note('Jira steps became Ticket steps; choose your Jira MCP server on each one.');
-    } else if (AI_PROMPT_NODES.has(n.type)) {
-      const prompt =
-        stringParam(p.text) ||
-        stringParam(p.prompt) ||
-        messagesText(p) ||
-        stringParam(isRecord(p.options) ? p.options.systemMessage : undefined);
-      node = {
-        key,
-        type: 'agent',
-        label: n.name,
-        role: 'implementation',
-        config: { prompt: t(prompt || `Do the task described as "${n.name}".`) },
-      };
-      note(
-        'AI nodes became Agent steps for your Maker (implementation) profile; their model and tool sub-nodes were not converted. Give the CLI tools through its own MCP settings.',
-      );
-    } else {
-      // Kept as a visible step that stops the run, so nothing after it runs
-      // by accident and references to it still resolve.
-      node = stopStep(
-        key,
-        n.name,
-        `Replace this step: the n8n node "${n.name}" (${shortType(n.type)}) was not converted.`,
-      );
-      note(
-        n.type === 'n8n-nodes-base.code'
-          ? `Code node "${n.name}" became a step that stops the run: n8n JavaScript does not run outside n8n. Replace it with a Command step.`
-          : `"${n.name}" (${shortType(n.type)}) has no Orchevia equivalent; it became a step that stops the run until you replace it.`,
-      );
-    }
-    steps.push(node);
-  }
-  for (const n of n8nNodes)
-    if (roles.get(n.name) === 'pass' && !n.disabled) {
-      if (n.type === 'n8n-nodes-base.noOp') {
-        if (n.notes.trim() !== '')
-          note(`Placeholder "${n.name}" was left out: ${n.notes.trim()}`);
-      } else if (n.type === 'n8n-nodes-base.splitInBatches')
-        note(`Loop "${n.name}" was left out: the steps in it run once.`);
-      else if (n.type !== 'n8n-nodes-base.set')
-        note(
-          `"${n.name}" (${shortType(n.type)}) only reshapes n8n data and was left out.`,
-        );
-    }
-  for (const name of triggers) {
-    const type = byName.get(name)?.type ?? '';
-    if (/schedule|cron|interval/i.test(type))
-      note(`Schedule trigger "${name}": set the same schedule in Automations.`);
-    else if (/webhook|chatTrigger|formTrigger/i.test(type))
-      note(
-        `Trigger "${name}" starts runs from outside n8n; in Orchevia, run the workflow yourself or from Automations.`,
-      );
-  }
-
-  // Edges between steps; a pass-through node joins its neighbours, and a
-  // path that ends in one ends the workflow.
-  const END = '\u0000end';
-  const resolve = (name: string, seen: Set<string>): string[] => {
-    const role = roles.get(name);
-    if (keys.has(name)) return [name];
-    if (role !== 'pass' || seen.has(name)) return role === 'pass' ? [] : [END];
-    seen.add(name);
-    const next = out.get(name) ?? [];
-    if (next.length === 0) return [END];
-    return next.flatMap((link) => resolve(link.to, seen));
-  };
-  const edges: DeveloperWorkflow['edges'] = [];
-  const addEdge = (from: string, to: string, label?: string): void => {
-    if (edges.some((e) => e.from === from && e.to === to && e.label === label)) return;
-    edges.push({ from, to, ...(label === undefined ? {} : { label }) });
-  };
-  for (const from of [...triggers, ...keys.keys()]) {
-    const fromKey = triggers.has(from) ? 'start' : (keys.get(from) ?? '');
-    const source = byName.get(from);
-    for (const link of out.get(from) ?? []) {
-      const label = conditions.has(from)
-        ? link.output === 0
-          ? 'true'
-          : 'false'
-        : link.output === 1 && source?.onError === 'continueErrorOutput'
-          ? 'failure'
-          : undefined;
-      for (const to of resolve(link.to, new Set([from]))) {
-        if (to === END && fromKey === 'start') continue;
-        const toKey = to === END ? 'end' : (keys.get(to) ?? '');
-        if (toKey === fromKey) {
-          note(`The n8n loop through "${from}" was not converted: the step runs once.`);
-          continue;
-        }
-        addEdge(fromKey, toKey, label);
-      }
-    }
-  }
-
-  const withIncoming = new Set(edges.map((e) => e.to));
-  for (const step of steps) if (!withIncoming.has(step.key)) addEdge('start', step.key);
-  for (const step of steps) {
-    const labels = edges.filter((e) => e.from === step.key).map((e) => e.label);
-    if (step.type === 'condition') {
-      if (!labels.includes('true')) addEdge(step.key, 'end', 'true');
-      if (!labels.includes('false')) addEdge(step.key, 'end', 'false');
-    } else if (labels.every((label) => label === 'failure')) addEdge(step.key, 'end');
-  }
-  if (steps.length === 0) addEdge('start', 'end');
-  const next = new Map<string, string[]>();
-  for (const e of edges) next.set(e.from, [...(next.get(e.from) ?? []), e.to]);
-  const inCycle = (start: string): boolean => {
-    const stack = [...(next.get(start) ?? [])];
-    const seen = new Set<string>();
-    for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
-      if (at === start) return true;
-      if (seen.has(at)) continue;
-      seen.add(at);
-      stack.push(...(next.get(at) ?? []));
-    }
-    return false;
-  };
-  if (steps.some((step) => inCycle(step.key)))
-    note(
-      'The n8n loop came back without a visit limit: set Max visits on the steps in it before running.',
-    );
-
-  const document: DeveloperWorkflow = {
-    version: 1,
-    name: stringParam(raw.name).trim() || 'Imported from n8n',
-    nodes: [
-      { key: 'start', type: 'start', label: 'Start', config: {} },
-      ...steps,
-      { key: 'end', type: 'end', label: 'End', config: {} },
-    ],
-    edges,
-    ...(inputs.size > 0
-      ? {
-          inputs: [...inputs].map((name) => {
-            const preset = inputDefaults.get(name);
-            return preset === undefined
-              ? { name, label: name, required: true }
-              : { name, label: name, default: preset };
-          }),
-        }
-      : {}),
-  };
-  if (steps.some((s) => s.type === 'command'))
-    note(
-      'Command steps run on this computer. Review each one before the first live run.',
-    );
-  return { document, notes };
-}
-
-function shortType(type: string): string {
-  return type.replace(/^(@n8n\/)?n8n-nodes-(base|langchain)\./, '');
-}
-
-function messagesText(p: Record<string, unknown>): string {
-  const messages = isRecord(p.messages) ? p.messages.values : undefined;
-  if (!Array.isArray(messages)) return '';
-  return messages
-    .filter(isRecord)
-    .map((m) => stringParam(m.content))
-    .filter(Boolean)
-    .join('\n\n');
-}
-
-function ifCondition(
-  p: Record<string, unknown>,
-  t: (text: string) => string,
-  name: string,
-  note: (text: string) => void,
-): NonNullable<NodeConfig['condition']> {
-  const clauses: ConditionClause[] = [];
-  const leftRef = (text: string): string => {
-    const translated = t(text).trim();
-    const ref = /^\{\{\s*(node\.[\w-]+\.(?:output|exitCode)|input\.[\w-]+)\s*\}\}$/.exec(
-      translated,
-    );
-    if (ref?.[1] !== undefined) return ref[1];
-    note(
-      `Condition "${name}" compares a value Orchevia cannot read (${text}); pick the step output to test.`,
-    );
-    return translated.replace(/^\{\{\s*|\s*\}\}$/g, '');
-  };
-  // Orchevia compares with fixed text: an n8n expression cannot be kept.
-  const literal = (text: string): string => {
-    if (!text.startsWith('=') && !text.includes('{{')) return text;
-    note(
-      `Condition "${name}" compares with the n8n expression ${text}; Orchevia compares with fixed text, so set the value to test.`,
-    );
-    return text.replace(/^=/, '').replaceAll('{{', '[[').replaceAll('}}', ']]');
-  };
-  let logic: 'and' | 'or' = 'and';
-  const v2 = isRecord(p.conditions) ? p.conditions : undefined;
-  if (v2 !== undefined && Array.isArray(v2.conditions)) {
-    logic = v2.combinator === 'or' ? 'or' : 'and';
-    for (const raw of v2.conditions as unknown[]) {
-      if (!isRecord(raw)) continue;
-      const operation = isRecord(raw.operator) ? stringParam(raw.operator.operation) : '';
-      const op = N8N_OP[operation];
-      if (op === undefined) {
-        note(
-          `Condition "${name}" uses the n8n operator "${operation}", which has no Orchevia equivalent; it was left out.`,
-        );
-        continue;
-      }
-      const value = stringParam(raw.leftValue);
-      const strict = value.startsWith(VERDICT_START) && value.endsWith(VERDICT_END);
-      const left = strict
-        ? `={{ ${value.slice(VERDICT_START.length, -VERDICT_END.length)} }}`
-        : value;
-      clauses.push({
-        left: leftRef(left),
-        op,
-        right: literal(stringParam(raw.rightValue)),
-        ...(strict ? { strict } : {}),
-      });
-    }
-  } else if (v2 !== undefined) {
-    // If node v1: { string: [{ value1, operation, value2 }], number: […], boolean: […] }
-    logic = p.combineOperation === 'any' ? 'or' : 'and';
-    for (const group of ['string', 'number', 'boolean', 'dateTime']) {
-      const list = v2[group];
-      if (!Array.isArray(list)) continue;
-      for (const raw of list as unknown[]) {
-        if (!isRecord(raw)) continue;
-        const op = N8N_OP[stringParam(raw.operation) || 'equal'];
-        if (op === undefined) {
-          note(
-            `Condition "${name}" uses the n8n operator "${stringParam(raw.operation)}", which has no Orchevia equivalent; it was left out.`,
-          );
-          continue;
-        }
-        clauses.push({
-          left: leftRef(stringParam(raw.value1)),
-          op,
-          right: literal(stringParam(raw.value2)),
-        });
-      }
-    }
-  }
-  if (clauses.length === 0)
-    note(
-      `Condition "${name}" has no clauses Orchevia could convert; add one before running.`,
-    );
-  return { logic, clauses };
-}
-
-/**
- * Words of a shell command, and whether it needs a shell: an operator,
- * expansion, glob or comment outside quotes, an expansion inside double
- * quotes, or an inserted value (`{{…}}`) outside single quotes. Null when a
- * quote is never closed.
- */
-export function shellTokens(command: string): { words: string[]; shell: boolean } | null {
-  const words: string[] = [];
-  let current = '';
-  let inWord = false;
-  let shell = false;
-  for (let i = 0; i < command.length; i++) {
-    const c = command.charAt(i);
-    if (c === "'") {
-      const end = command.indexOf("'", i + 1);
-      if (end < 0) return null;
-      current += command.slice(i + 1, end);
-      inWord = true;
-      i = end;
-    } else if (c === '"') {
-      let j = i + 1;
-      for (; j < command.length && command.charAt(j) !== '"'; j++) {
-        const d = command.charAt(j);
-        if (d === '\\' && '$`"\\'.includes(command.charAt(j + 1))) {
-          j += 1;
-          current += command.charAt(j);
-          continue;
-        }
-        if (d === '$' || d === '`' || (d === '{' && command.charAt(j + 1) === '{'))
-          shell = true;
-        current += d;
-      }
-      if (j >= command.length) return null;
-      inWord = true;
-      i = j;
-    } else if (c === '\\' && command.charAt(i + 1) === '\n') {
-      // A line continuation joins the two lines.
-      i += 1;
-    } else if (c === '\\' && i + 1 < command.length) {
-      current += command.charAt(i + 1);
-      inWord = true;
-      i += 1;
-    } else if (c === ' ' || c === '\t' || c === '\n' || c === '\r') {
-      // A newline separates commands, as `;` does.
-      if (c === '\n' || c === '\r') shell = true;
-      if (inWord) words.push(current);
-      current = '';
-      inWord = false;
-    } else {
-      if (';&|<>()$`*?[~#!'.includes(c) || (c === '{' && command.charAt(i + 1) === '{'))
-        shell = true;
-      current += c;
-      inWord = true;
-    }
-  }
-  if (inWord) words.push(current);
-  return { words, shell };
-}
-
-/** Split a POSIX shell command into words (quotes and backslashes). */
-export function shellWords(command: string): string[] | null {
-  return shellTokens(command)?.words ?? null;
-}
-
-/** Builtins and keywords that are not programs Orchevia can start. */
-const SHELL_WORDS = new Set([
-  '.',
-  ':',
-  '!',
-  '{',
-  '[',
-  'alias',
-  'builtin',
-  'case',
-  'cd',
-  'command',
-  'declare',
-  'eval',
-  'exec',
-  'exit',
-  'export',
-  'for',
-  'function',
-  'if',
-  'local',
-  'read',
-  'readonly',
-  'return',
-  'select',
-  'set',
-  'shift',
-  'source',
-  'test',
-  'time',
-  'trap',
-  'typeset',
-  'ulimit',
-  'umask',
-  'unset',
-  'until',
-  'wait',
-  'while',
-]);
-
-/**
- * Local agent CLI calls Orchevia itself exports. Only these flags are
- * understood: anything else keeps the command as it is.
- */
-const AGENT_CLIS: {
-  cmd: string[];
-  /** Flags that take a value (the model is recorded). */
-  valued: string[];
-  /** Flags without a value; one of `required` must appear. */
-  bare?: string[];
-  required?: string[];
-  /** Flags whose value is the prompt; otherwise the prompt is positional. */
-  promptFlags?: string[];
-}[] = [
-  {
-    cmd: ['claude'],
-    valued: ['--model', '--output-format'],
-    bare: ['-p', '--print'],
-    required: ['-p', '--print'],
-  },
-  { cmd: ['codex', 'exec'], valued: ['--model', '-m'] },
-  {
-    cmd: ['gemini'],
-    valued: ['--model', '-m', '--output-format'],
-    promptFlags: ['--prompt', '-p'],
-  },
-  {
-    cmd: ['agy'],
-    valued: ['--model', '--output-format'],
-    promptFlags: ['--print', '-p', '--prompt'],
-  },
-  { cmd: ['opencode', 'run'], valued: ['--model', '-m'] },
-  { cmd: ['muse', 'exec'], valued: ['--model'] },
-];
-
-/** The prompt (and model) of an agent CLI call, or null when any word is not understood. */
-function agentCall(words: string[]): { prompt: string; model?: string } | null {
-  for (const cli of AGENT_CLIS) {
-    if (!cli.cmd.every((w, i) => words[i] === w)) continue;
-    const args = words.slice(cli.cmd.length);
-    let prompt: string | undefined;
-    let model: string | undefined;
-    let required = cli.required === undefined;
-    for (let i = 0; i < args.length; i++) {
-      const arg = args[i] ?? '';
-      if (arg === '--') {
-        if (prompt !== undefined || args.length !== i + 2) return null;
-        prompt = args[i + 1];
-        break;
-      }
-      if (cli.promptFlags?.includes(arg) === true) {
-        if (prompt !== undefined || i + 1 >= args.length) return null;
-        prompt = args[++i];
-      } else if (cli.valued.includes(arg)) {
-        if (i + 1 >= args.length) return null;
-        const flagValue = args[++i];
-        if (arg === '--model' || arg === '-m') model = flagValue;
-        // Agent steps read text: another output format stays a command.
-        else if (arg === '--output-format' && flagValue !== 'text') return null;
-      } else if (cli.bare?.includes(arg) === true) {
-        if (cli.required?.includes(arg) === true) required = true;
-      } else if (
-        arg.startsWith('-') ||
-        prompt !== undefined ||
-        cli.promptFlags !== undefined
-      )
-        return null;
-      else prompt = arg;
-    }
-    if (!required || prompt === undefined || prompt.trim() === '') return null;
-    return model === undefined ? { prompt } : { prompt, model };
-  }
-  return null;
-}
-
-/**
- * An Execute Command node. A call to a known agent CLI becomes an Agent
- * step, a plain command becomes an argv Command step, and anything that
- * needs a shell stays `sh -c`. A leading `cd <dir> &&` becomes the step's
- * working folder.
- */
-function commandNode(
-  key: string,
-  label: string,
-  command: string,
-  note: (text: string) => void,
-): DeveloperNode {
-  let rest = command.trim();
-  let workingDir: string | undefined;
-  const cd = /^cd\s+('[^']*'|"[^"]*"|[^\s&;|]+)\s*&&\s*/.exec(rest);
-  if (cd?.[1] !== undefined) {
-    const dir = shellTokens(cd[1]);
-    if (dir !== null && !dir.shell && dir.words.length === 1 && !cd[1].includes('{{')) {
-      workingDir = dir.words[0];
-      rest = rest.slice(cd[0].length);
-    }
-  }
-  const folder = workingDir === undefined ? {} : { workingDir };
-  const tokens = shellTokens(rest);
-  const first = tokens?.words[0] ?? '';
-  if (
-    tokens !== null &&
-    !tokens.shell &&
-    first !== '' &&
-    // `FOO=bar cmd` and shell builtins only work through a shell.
-    !/^[A-Za-z_]\w*=/.test(first) &&
-    !SHELL_WORDS.has(first)
-  ) {
-    const agent = agentCall(tokens.words);
-    if (agent !== null) {
-      if (agent.model !== undefined)
-        note(
-          `"${label}" asked for the model ${agent.model}; pick a profile that uses it.`,
-        );
-      return {
-        key,
-        type: 'agent',
-        label,
-        role: 'implementation',
-        config: { prompt: agent.prompt, ...folder },
-      };
-    }
-    return {
-      key,
-      type: 'command',
-      label,
-      config: {
-        executable: tokens.words[0] ?? '',
-        args: tokens.words.slice(1),
-        ...folder,
-      },
-    };
-  }
-  if (rest.includes('{{'))
-    note(
-      `"${label}" runs a shell command with values inserted into its text, as in n8n; check them before running.`,
-    );
-  return {
-    key,
-    type: 'command',
-    label,
-    config: { executable: 'sh', args: ['-c', rest], ...folder },
-  };
-}
-
-/**
- * Pasted import text, ready for Orchevia's own parsers: n8n workflow JSON is
- * converted to a Simple JSON document (with notes); anything else is
- * returned unchanged for the normal import to check.
- */
-export function prepareImportText(text: string): {
-  json: string;
-  notes: string[];
-  source: 'n8n' | 'orchevia';
-} {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return { json: text, notes: [], source: 'orchevia' };
-  }
-  if (!isN8nWorkflow(value)) return { json: text, notes: [], source: 'orchevia' };
-  const { document, notes } = fromN8n(value);
-  return { json: JSON.stringify(document, null, 2), notes, source: 'n8n' };
 }

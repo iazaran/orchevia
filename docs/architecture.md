@@ -96,6 +96,33 @@
 - `scheduler.rs`: thin async driver over a `RunStarter` seam — claims due
   schedules (bounded concurrency, fire-time trust re-check), polls watchers
   with SHA/handled-set dedup and bot-loop guards, records notifications.
+- `lookout.rs`: what is new in a folder or on a site, without setup. The `lookouts`
+  table keeps what somebody saw there. A watcher that only tells borrows that memory,
+  and `hold` lets only one of them work with it at a time. `resume` decides about
+  what came in a pause. `src/lib/mock-lookout.ts` is its twin in the browser preview.
+- `alongside.rs`, `engine/alongside.rs`: a workflow that [works alongside](work-alongside-me.md)
+  somebody. `alongside/look.rs` reads the places that the person agreed to,
+  `alongside/compare.rs` says what is the same, and each suggestion is a rehearsal that is
+  deleted once its words are kept. `RunExecution.alongside` marks such a run, and
+  `actions::begin` refuses every outside action of it. The tables `alongside` and
+  `alongside_items` are in no backup. `src/lib/alongside-judge.ts` and
+  `src/lib/mock-alongside.ts` are the twins, and `src/test/alongside.json` the fixture that
+  both must match.
+- `advisor.rs`: [what could be handed over](advisor.md). `advisor/places.rs` and `advisor/mails.rs`
+  read one place once, `group.rs` and `rhythm.rs` find what comes back and how regularly,
+  `calculate.rs` holds the fixed calculation and `steps.rs` splits a described process. It reads
+  AI questions through `repeated_work.rs` and measures through `benefit.rs`. The words in five
+  languages and the next steps are in `src/lib/advisor-catalog.json`, which both sides use. The table
+  `advisor` is in no backup. `src/lib/advisor.ts` and `src/lib/mock-advisor.ts` are the twins, and
+  `src/test/advisor.json` the fixture that both must match.
+- `assistants.rs`: the [ready-made assistants](assistants.md). The kinds, their jobs and the names of
+  columns are in `src/lib/assistants.json`, which both sides read. A job is a template
+  (`templates/business.rs`) and a normal workflow. The tables `assistants`, `assistant_jobs` and
+  `business_knowledge` only link to it and keep what the person wrote. `filled` gives a run that text
+  for the inputs that are empty, so the workflow itself never carries it.
+  `src/lib/mock-assistants.ts` is the twin.
+- `rows.rs`: days between dates, sums of a row and matches between two tables for the Data step.
+  `src/lib/rows.ts` is the twin, and `src/test/data-change.json` the fixture.
 - `watch.rs`, `watch_poll.rs`: the failed-checks, new-issue and folder watchers.
   `watch.rs` holds the state types, the bounded folder walk (same skip rules as
   `outputs.rs`) and the rules for names from outside; `watch_poll.rs` is one check.
@@ -234,6 +261,44 @@ database, and every run has exactly one owner (`ownership.rs`):
 
 Only the app has a scheduler, and `app.lock` allows one app per database.
 
+## Workflows that other AIs start (v1.2.0)
+
+[How to use it](use-from-other-ais.md) · [What protects the person](security.md#workflows-that-other-ais-may-start-v120)
+
+- `terminal/for_ais.rs` is the MCP server behind `orchevia mcp`, on standard input and output. It answers
+  the version 2026-07-28, which has no handshake, and older ones with `initialize`. It opens the database
+  only while a call needs it, because the other app keeps the command alive for days.
+- `other_ais.rs` has the rules. `other_ai_tools` holds the workflows that are on, with what each could
+  send and change when the person agreed. `other_ai_starts` holds each start, written before it happens.
+  `claim` checks the switch and the limits in one transaction, and `Engine::start_for_ai` asks `admit`
+  again when it creates the run. `settle` switches off what can do more by now.
+- `other_ais/mark.rs` gives the programs of a run the variable `ORCHEVIA_RUN` with the runs above them, and
+  `other_ais/names.rs` makes the names of tools and shortens the name of an app.
+- A run keeps who started it in `execution.startedBy`. The inputs that the other AI gave count as text from
+  outside (`Origins::of_ai`).
+- `src/lib/mock-other-ais.ts` is the twin for the browser preview. `src-tauri/tests/other_ais.rs` talks to the
+  real program over pipes.
+
+## Workflows with examples in one file (v1.2.0)
+
+`routine.rs` reads the file of [Share with examples](share-a-routine.md). `src/lib/mock-routines.ts` is its
+twin for the browser preview, and `src/test/routine.orchevia.json` is a file of version 1 that has to
+open in both.
+
+- `routine/pack.rs` makes the file: AIs become roles, apps and services become names, and an example
+  keeps only its values, answers and expected result. `routine/private.rs` searches the whole file with
+  the rules of `redact.rs` and with the names, folders and accounts of this computer. As long as something is
+  undecided, there is no file.
+- `routine/proof.rs` tries the examples with a new engine and a new database in memory. The export and the
+  import use the same code, so the author's result and the one here can be compared.
+- `reach.rs` works out what a workflow can touch, with the same words as `src/lib/touch.ts`
+  (`src/test/reach.json` keeps both the same). `routine/fit.rs` lists needs and the systems.
+- `routine/arrive.rs` adds the workflow and its examples. The table `routines` keeps the text of the file for
+  **What its file says**; it goes with the workflow.
+- `routine/made_up.rs` turns a real example into a made-up one. It replaces the values in the inputs, the
+  answers and the expected result, and then tests it. A result that differs stays visible as a
+  difference and does not become the expected one.
+
 ## Workflow files in a project
 
 `project_files.rs` reads and writes [`.orchevia/workflows/*.json`](project-workflows.md);
@@ -262,6 +327,7 @@ export of Simple JSON.
   (`~/.local/share/dev.orchevia.app/orchevia.db` on Linux).
 - Tables: `workflows(id, name, definition JSON, created_at, updated_at)`,
   `workflow_files`, `approved_files`, `run_requests`,
+  `other_ai_tools`, `other_ai_starts`,
   `runs(id, workflow_id, status, started_at, finished_at, inputs JSON)`,
   `node_results(run_id, node_id, status, exit_code, stdout, stderr, error,
 attempt, duration_ms, structured_json, …)`,
@@ -280,7 +346,7 @@ attempt, duration_ms, structured_json, …)`,
   `localStorage` mock simulates execution so contributors can iterate on UI without
   system deps. Real execution happens only in the desktop app.
 - Settings pages (`SettingsView.tsx`) share `SettingsHeader`: the page header with
-  tabs for General, AI agents, Apps (MCP), Tools & folders, Playbooks, Memory
+  tabs for General, AI agents, Apps, Tools & folders, Playbooks, Memory
   and Usage & costs. Section actions sit below the tabs. `pendingSettingsSection` scrolls a page to a
   section (the update banner opens General → Updates).
 - `BrandIcon.tsx` draws app, AI CLI and local-tool marks from Simple Icons (CC0,

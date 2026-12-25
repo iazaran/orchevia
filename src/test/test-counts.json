@@ -1,0 +1,58 @@
+[
+  {
+    "text": "test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured\ntest result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured",
+    "counts": {
+      "passed": 15,
+      "failed": 2,
+      "skipped": 1
+    }
+  },
+  {
+    "text": " Tests  1 failed | 11 passed | 2 skipped (14)",
+    "counts": {
+      "passed": 11,
+      "failed": 1,
+      "skipped": 2
+    }
+  },
+  {
+    "text": "Tests:       3 passed, 3 total",
+    "counts": {
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  {
+    "text": "===== 2 failed, 10 passed in 0.42s =====",
+    "counts": {
+      "passed": 10,
+      "failed": 2,
+      "skipped": 0
+    }
+  },
+  {
+    "text": "test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured\n Test Files  1 failed (1)\n Tests  1 failed | 4 passed (5)\nTests:       2 failed, 3 passed, 5 total\n===== 1 failed, 6 passed in 0.10s =====",
+    "counts": {
+      "passed": 23,
+      "failed": 4,
+      "skipped": 0
+    }
+  },
+  {
+    "text": "\u001b[32m Tests  4 passed (4)\u001b[0m",
+    "counts": {
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  {
+    "text": "All 12 tests passed.",
+    "counts": null
+  },
+  {
+    "text": "compiled fine",
+    "counts": null
+  }
+]

@@ -1,19 +1,31 @@
+import type { AlongsideRun } from './alongside';
+import type { TrialRun } from './examples';
 import type {
   NodeKind,
   StoredNodeResult,
   StoredRun,
   Workflow,
+  WorkflowNode,
   WorkflowEdge,
 } from './workflow';
 import type { FeedbackState } from './feedback';
+import type { StartedByAi } from './other-ais';
 import type { RunMemory } from './run-memory';
-import type { ChildPause, NestedOrigin } from './nested';
+import {
+  itemStopped,
+  nestedProgress,
+  type ChildPause,
+  type NestedOrigin,
+} from './nested';
 import { openQuestions } from './questions';
+import { missingIn, NOT_FINISHED } from './unfinished';
 import {
   classifyEdgeLabel,
+  isMotif,
   MAX_ATTEMPTS_LIMIT,
   MAX_SUBAGENT_LIMIT,
   MAX_TOOL_CALL_LIMIT,
+  sameContent,
   validateLimitValue,
   type WorkflowLimits,
 } from './workflow';
@@ -27,6 +39,8 @@ export interface FixtureResult {
 }
 export interface RunOptions {
   dryRun?: boolean;
+  /** Real data and real AI, but messages and changes are held back (`rehearsal.ts`). */
+  rehearsal?: boolean;
   fixtures?: Record<string, FixtureResult[]>;
   spendLimitUsd?: number | null;
   /** Per-run override for the saved Agent-attempt budget (None inherits). */
@@ -43,6 +57,15 @@ export interface RunOptions {
    */
   memory?: string;
 }
+/** A dry run or a rehearsal: nothing outside this run may count on it. */
+export const isPractice = (run: Pick<StoredRun, 'execution'>): boolean =>
+  run.execution?.options.dryRun === true || run.execution?.options.rehearsal === true;
+
+/** A test on past work, or a suggestion beside the work of the person: no list
+ * of runs shows it. */
+export const isPrivate = (run: { execution?: RunExecution | undefined }): boolean =>
+  run.execution?.trial !== undefined || run.execution?.alongside !== undefined;
+
 export type RecoveryChoice = 'reuse' | 'replay' | 'skip';
 export interface SpendPause {
   id: number;
@@ -65,6 +88,12 @@ export interface ResolvedLimits {
 export interface RunExecution {
   options: RunOptions;
   recoveredFrom?: string;
+  /** The test on past work that this run belongs to (`examples.ts`). */
+  trial?: TrialRun;
+  /** It only prepares a suggestion for this item (`alongside.ts`). */
+  alongside?: AlongsideRun;
+  /** The language of the app when it started (v1.2.0). */
+  language?: string;
   recoveryChoices?: Record<string, RecoveryChoice>;
   spendPause?: SpendPause;
   resolvedLimits?: ResolvedLimits;
@@ -84,13 +113,19 @@ export interface RunExecution {
   nested?: NestedOrigin;
   /** Paused because a run that a step started waits for the person (v1.1.0). */
   childPause?: ChildPause;
-  /** The file this run was started from, when its workflow is not saved in Orchevia. */
+  /** Another AI started it (v1.2.0). */
+  startedBy?: StartedByAi;
+  /**
+   * The file this run was started from, when its workflow is not saved in
+   * Orchevia, or a task that is done once (`isOnce` in `do-once.ts`).
+   */
   file?: RunFile;
 }
 /** Mirrors `RunFile`. */
 export interface RunFile {
   /** The name of the workflow in it. */
   name: string;
+  /** Empty for a task that is done once. */
   path: string;
 }
 /** Mirrors `RunWorktree` in `crates/core/src/worktree.rs`. */
@@ -135,15 +170,42 @@ export interface RecoveryPlan {
   nodes: RecoveryNode[];
 }
 export const isEffectful = (kind: NodeKind): boolean =>
-  ['command', 'agent', 'git', 'github', 'ticket', 'mcp', 'workflow'].includes(kind);
+  [
+    'command',
+    'agent',
+    'git',
+    'github',
+    'ticket',
+    'mcp',
+    'workflow',
+    'http',
+    'message',
+    'file',
+  ].includes(kind);
+
+/**
+ * Steps that a recovery keeps by itself when nothing before them runs again
+ * (`carried` in `run_controls.rs`): a wait is over, and the items of a list
+ * count as handled only with the result that had them.
+ */
+export const isCarried = (node: WorkflowNode): boolean =>
+  node.type === 'wait' ||
+  (node.type === 'data' &&
+    (node.config.data?.changes ?? []).some((change) => change.op === 'new'));
 
 export function validateRunOptions(workflow: Workflow, options: RunOptions): void {
   const raw: unknown = options;
   if (!isRecord(raw)) throw new Error('Run options must be an object.');
   if (raw.dryRun !== undefined && typeof raw.dryRun !== 'boolean')
     throw new Error('dryRun must be a boolean.');
+  if (raw.rehearsal !== undefined && typeof raw.rehearsal !== 'boolean')
+    throw new Error('rehearsal must be a boolean.');
+  if (options.rehearsal && options.dryRun)
+    throw new Error('Choose a rehearsal or a dry run, not both.');
+  if (options.rehearsal && isMotif(workflow))
+    throw new Error('This workflow only reads. Run it instead of rehearsing it.');
   if (raw.fixtures !== undefined && !isRecord(raw.fixtures))
-    throw new Error('Fixtures must be an object keyed by node id.');
+    throw new Error('The results must be an object with the ids of steps.');
   if (
     options.spendLimitUsd !== undefined &&
     options.spendLimitUsd !== null &&
@@ -157,8 +219,13 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
       MAX_ATTEMPTS_LIMIT,
       'Agent attempt limit',
     ],
-    ['maxToolCalls', options.maxToolCalls, MAX_TOOL_CALL_LIMIT, 'Tool-call allowance'],
-    ['maxSubagents', options.maxSubagents, MAX_SUBAGENT_LIMIT, 'Subagent allowance'],
+    [
+      'maxToolCalls',
+      options.maxToolCalls,
+      MAX_TOOL_CALL_LIMIT,
+      'The number of tool uses',
+    ],
+    ['maxSubagents', options.maxSubagents, MAX_SUBAGENT_LIMIT, 'The number of helpers'],
   ] as const) {
     if (value === undefined || value === null) continue;
     const error = validateLimitValue(label, value, max);
@@ -185,6 +252,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
       (key) =>
         ![
           'dryRun',
+          'rehearsal',
           'fixtures',
           'spendLimitUsd',
           'maxAgentAttempts',
@@ -201,10 +269,11 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
     const check = key.startsWith('feedback:');
     const id = check ? key.slice('feedback:'.length) : key;
     const node = workflow.nodes.find((n) => n.id === id);
-    if (check && node !== undefined && node.type !== 'agent')
+    if (node === undefined) throw new Error(`There is no step '${key}' for this result.`);
+    if (check && node.type !== 'agent')
       throw new Error(`Feedback-check fixtures need an AI step; '${id}' is not one.`);
-    if (!node || (!isEffectful(node.type) && node.type !== 'approval'))
-      throw new Error(`Node '${id}' does not accept fixtures.`);
+    if (!isEffectful(node.type) && node.type !== 'approval')
+      throw new Error(`'${id}' gives no result that you could write.`);
     if (!Array.isArray(fixtures) || fixtures.length > 1000)
       throw new Error('At most 1000 fixture attempts per node.');
     for (const fixture of fixtures) {
@@ -263,6 +332,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
             'correction',
             'feedbackCheck',
             'nested',
+            'secondOpinion',
           ].includes(key),
         )
       )
@@ -271,7 +341,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -365,6 +435,16 @@ export function adapterCapabilities(adapter: string): AdapterCapabilities {
       spendEstimate: 'unsupported',
       note: 'Attempts enforced per run by Orchevia. No verified Codex turn/spend flags: turns and subagents are advisory guidance; tool-completion events are observed where the CLI reports them. Codex runs report no USD.',
     };
+  if (adapter === 'direct')
+    return {
+      adapter,
+      agentAttempts: 'enforced',
+      agentTurns: 'enforced',
+      toolCalls: 'observed',
+      subagents: 'unsupported',
+      spendEstimate: 'advisory',
+      note: 'Attempts enforced per run by Orchevia, and each attempt ends after 100 turns. Tokens and tools are counted. The cost is known for Anthropic, OpenRouter and models on this computer.',
+    };
   if (adapter !== 'claude')
     return {
       adapter,
@@ -424,7 +504,12 @@ export function reportedSpend(
     )
       continue;
     const data = resultMetadata(row);
-    if (data.reusedFrom !== undefined || data.simulated === true) continue;
+    if (
+      data.reusedFrom !== undefined ||
+      data.simulated === true ||
+      data.notDispatched === true
+    )
+      continue;
     const cost = isRecord(data.agentUsage)
       ? data.agentUsage.reported_cost_usd
       : undefined;
@@ -447,6 +532,85 @@ export function currentResults(rows: StoredNodeResult[]): StoredNodeResult[] {
   return rows.filter((r) => r.id > (superseded.get(r.nodeId) ?? -Infinity));
 }
 
+/**
+ * The steps of a changed workflow that are not as they were: another setting or
+ * another way in. Names and places on the canvas do not count (`changed_steps`).
+ */
+export function changedSteps(before: Workflow, now: Workflow): string[] {
+  // Its folder and branch hold for every step.
+  const moved = !sameContent(before.defaults ?? null, now.defaults ?? null);
+  return now.nodes
+    .filter((node) => {
+      const old = before.nodes.find((n) => n.id === node.id);
+      return (
+        moved ||
+        old === undefined ||
+        old.type !== node.type ||
+        !sameContent(old.config, node.config) ||
+        !sameWays(before, now, node.id)
+      );
+    })
+    .map((node) => node.id);
+}
+
+/** Whether the same lines lead to a step in both (`same_ways`). */
+export function sameWays(before: Workflow, now: Workflow, id: string): boolean {
+  const ways = (workflow: Workflow): string[] =>
+    workflow.edges
+      .filter((edge) => edge.target === id)
+      .map((edge) => JSON.stringify([edge.source, edge.label ?? null]))
+      .sort();
+  return sameContent(ways(before), ways(now));
+}
+
+/** What a step says that the person left out of a recovery. */
+export const LEFT_OUT = 'Explicitly skipped during recovery.';
+
+/**
+ * Whether the way of a loop's last round did not lead to a step that did its
+ * work in a round before. That work still stands (`only_later_round`).
+ */
+const onlyLaterRound = (
+  before: StoredNodeResult | undefined,
+  row: StoredNodeResult,
+): boolean =>
+  row.status === 'skipped' && row.error !== LEFT_OUT && before?.status === 'succeeded';
+
+/**
+ * Steps that a run did not do: the way to them was not taken, or (`true`) the
+ * person left them out. No result after them has anything of theirs. Mirrors
+ * `passed_by`.
+ */
+export function passedBy(rows: StoredNodeResult[]): Map<string, boolean> {
+  const passed = new Map<string, boolean>();
+  const before = new Map<string, StoredNodeResult>();
+  for (const row of currentResults(rows)) {
+    if (onlyLaterRound(before.get(row.nodeId), row)) continue;
+    if (row.status === 'skipped') passed.set(row.nodeId, row.error === LEFT_OUT);
+    else passed.delete(row.nodeId);
+    before.set(row.nodeId, row);
+  }
+  return passed;
+}
+
+/** A step that is done again although it worked. The id tells apart steps with
+ * the same name, and the same step for each item of a list. */
+export interface Again {
+  id: string;
+  name: string;
+}
+
+/**
+ * The ways on from a failed run, with the finished steps that each does again.
+ * Mirrors `WaysOn` in `run_controls.rs`.
+ */
+export interface WaysOn {
+  /** With the workflow as the run used it. */
+  again: Again[];
+  /** As it is saved now. Absent when it, and those that it runs, are the same. */
+  changed?: Again[];
+}
+
 export function recoveryPlan(
   run: StoredRun,
   workflow: Workflow,
@@ -459,7 +623,8 @@ export function recoveryPlan(
     if (
       ['succeeded', 'failed', 'cancelled', 'approved', 'rejected', 'skipped'].includes(
         row.status,
-      )
+      ) &&
+      !onlyLaterRound(latest.get(row.nodeId), row)
     )
       latest.set(row.nodeId, row);
   const affected = recoveryInvalidated(workflow, current, changed);
@@ -633,12 +798,14 @@ export function timelineEntries(
           : Date.parse(run.finishedAt ?? '')
         : Date.parse(row.finishedAt);
     if (row.status === 'paused' || row.status === 'guardPaused') {
+      // A round that does the step again takes the question back.
       const decision = rows
         .slice(index + 1)
         .find(
           (r) =>
-            r.nodeId === row.nodeId &&
-            ['approved', 'rejected', 'guardContinued'].includes(r.status),
+            (r.nodeId === row.nodeId &&
+              ['approved', 'rejected', 'guardContinued'].includes(r.status)) ||
+            roundSteps(r)?.reruns.includes(row.nodeId) === true,
         );
       end = decision
         ? Date.parse(decision.startedAt)
@@ -711,6 +878,44 @@ function branchOf(row: StoredNodeResult): boolean | null {
  * `skipped` lists the steps this replay skipped that have no skip row yet, in
  * the order the engine would record them.
  */
+/** Why the run ended, when the person chose to stop at an answer about which the
+ * AIs did not agree. Mirrors `STOPPED_HERE` in `second_opinion.rs`. */
+const STOPPED_HERE = 'You chose to stop here, so the next steps did not start.';
+
+/** Whether no other step may use the answer in this row: the AIs did not agree
+ * about it, and it was not to go on. The row keeps it for the person. Mirrors
+ * `is_kept_back` in `second_opinion.rs`. */
+export function isKeptBack(row: StoredNodeResult): boolean {
+  if (row.status !== 'failed') return false;
+  const about = resultMetadata(row).secondOpinion;
+  return isRecord(about) && about.part === 'result';
+}
+
+/** Why the step ended, when the person chose to stop. */
+export const YOU_STOPPED =
+  'You stopped this step, because the AIs did not agree about its answer.';
+
+/** Whether the person chose to stop at this row, or in a run that this step
+ * started. It ends the whole run. Mirrors `is_stopped_here` in
+ * `second_opinion.rs` and `is_stopped` in `nested.rs`. */
+export function stoppedHere(row: StoredNodeResult): boolean {
+  return stoppedAt(row) || itemStopped(nestedProgress(row));
+}
+
+function stoppedAt(row: StoredNodeResult): boolean {
+  const about = resultMetadata(row).secondOpinion;
+  const decided = isRecord(about) ? about.decided : undefined;
+  return isKeptBack(row) && isRecord(decided) && decided.chosen === 'stop';
+}
+
+/** Why a step failed, for everybody but the person: the steps after it, the run
+ * that started its run, a memory. The words that the AIs did not agree about are
+ * not in it. Mirrors `error_to_pass_on` in `second_opinion.rs`. */
+export function errorToPassOn(row: StoredNodeResult): string | undefined {
+  if (!isKeptBack(row)) return row.error;
+  return stoppedAt(row) ? YOU_STOPPED : 'The AIs did not agree about its answer.';
+}
+
 export function replayGraph(
   workflow: Workflow,
   rows: StoredNodeResult[],
@@ -1062,6 +1267,8 @@ export function replayGraph(
     const takenLoop: WorkflowEdge[] = [];
     const takenNormal: WorkflowEdge[] = [];
     const untakenNormal: WorkflowEdge[] = [];
+    // The way for a failure is not for a step that nobody finished.
+    const unfinished = node !== undefined && missingIn(node) !== undefined;
     for (const edge of out(nodeId)) {
       const kind = edgeKind(edge.label);
       const isTaken =
@@ -1070,7 +1277,7 @@ export function replayGraph(
             ? (branch === true && kind === 'true') ||
               (branch === false && kind === 'false')
             : kind === 'success'
-          : outcome === 'failed' && kind === 'failure';
+          : outcome === 'failed' && !unfinished && kind === 'failure';
       if (loopEdges.has(edge.id)) {
         if (isTaken) takenLoop.push(edge);
       } else (isTaken ? takenNormal : untakenNormal).push(edge);
@@ -1098,10 +1305,11 @@ export function replayGraph(
     }
     if (outcome === 'failed' && !routed && takenLoop.length === 0) {
       const label = node?.label ?? nodeId;
-      failure =
-        takenNormal.length === 0
-          ? `Node '${label}' failed with no failure route.`
-          : `Node '${label}' failed and its failure route already ran.`;
+      failure = unfinished
+        ? `'${label}' ${NOT_FINISHED}`
+        : takenNormal.length === 0
+          ? `'${label}' failed, and no way is set for that.`
+          : `'${label}' failed, and the way for that already ran.`;
     }
     releaseSettledExits();
     return failure;
@@ -1133,6 +1341,10 @@ export function replayGraph(
     settleGate(row.nodeId);
     if (outcome === 'cancelled') {
       error ??= 'Run cancelled.';
+      continue;
+    }
+    if (stoppedHere(row)) {
+      error ??= STOPPED_HERE;
       continue;
     }
     // Like the engine, keep replaying after a failure; the first one ends the run.
@@ -1184,7 +1396,7 @@ export function replayGraph(
       });
     if (waiting.length === 0) {
       const stuck = workflow.nodes.filter((n) => !terminal.has(n.id)).map((n) => n.id);
-      error = `Scheduler deadlock: nodes never became ready: ${stuck.join(', ')}.`;
+      error = `The run cannot go on. These steps wait for something that never came: ${stuck.join(', ')}.`;
       break;
     }
     for (const { id, unresolved } of waiting) {

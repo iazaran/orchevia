@@ -1,15 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfirmHost } from './ConfirmDialog';
+import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
 import {
   EMPTY_PROFILE,
   PERSONAL_SETTING,
   serializePersonalProfile,
 } from '../lib/personal';
+import { taskOf } from '../lib/repeated-work';
 import { builtinTemplates } from '../lib/templates';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { localDayStart } from '../lib/dashboard';
 import { daysInMonth, emptyUsageSummary, formatUsd } from '../lib/usage';
+import { TOUCH } from '../lib/use-media';
 import { useAppStore } from '../store';
 import { HomeView } from './HomeView';
 import { CommandPalette, paletteMatches } from './CommandPalette';
@@ -20,6 +24,7 @@ afterEach(() => {
 
 function seed(): void {
   __setMockBackendForTests();
+  useAppStore.getState().setHomeTask('');
   const workflow = createEmptyWorkflow('Weekly report');
   const now = new Date().toISOString();
   useAppStore.setState({
@@ -75,6 +80,205 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   fireEvent.click(screen.getByRole('button', { name: /Media & design/ }));
   expect(useAppStore.getState().templateDomain).toBe('media');
   expect(useAppStore.getState().view).toBe('templates');
+});
+
+it('does a task once, right away, without adding a workflow', async () => {
+  seed();
+  const backend = __setMockBackendForTests();
+  render(<HomeView />);
+  const now = screen.getByRole('button', { name: 'Do it now' });
+  expect(now).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Describe what you want done'), {
+    target: { value: 'Answer this guest.\nKeep {{their}} name.' },
+  });
+  const before = await backend.listWorkflows();
+  // Without an AI there is nobody to do it.
+  vi.spyOn(backend, 'listAgentProfiles')
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([]);
+  fireEvent.click(now);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('agents'));
+  useAppStore.setState({ view: 'home' });
+  // Several, and none for everyday tasks: Orchevia asks instead of guessing.
+  await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    name: 'My builder',
+    role: 'implementation',
+  });
+  const profile = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'My reader',
+    role: 'deepReview',
+    workingDirMode: 'profile',
+    workingDir: '/home/me/project',
+    permissionLevel: 'fullAccess',
+  });
+  fireEvent.click(now);
+  const question = await screen.findByRole('dialog', {
+    name: 'Which AI should do your tasks?',
+  });
+  expect(await backend.listRuns()).toHaveLength(0);
+  expect(question).toHaveTextContent('“Answer this guest” starts as soon as you choose.');
+  // The next task can be in the box already. The question is about this one.
+  act(() => useAppStore.getState().setHomeTask('Something else'));
+  const reader = within(question).getByRole('button', { name: /My reader/ });
+  expect(reader).toHaveTextContent(
+    'Works in its folder /home/me/project and with full access to this computer.',
+  );
+  fireEvent.click(reader);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+  // The box is empty for the next task, and says who does it, and where.
+  const box = screen.getByLabelText('Describe what you want done');
+  expect(box).toHaveValue('Something else');
+  fireEvent.change(box, { target: { value: 'Answer the next one' } });
+  expect((await backend.roleMapDefault())['generalPurpose']).toBe(profile.id);
+  expect(await screen.findByText(/does it now, in its folder/)).toHaveTextContent(
+    'My reader does it now, in its folder /home/me/project and with full access to this computer. Change',
+  );
+  const [run] = await backend.listRuns();
+  expect(run?.execution?.file).toEqual({ name: 'Answer this guest', path: '' });
+  expect(useAppStore.getState().activeRunId).toBe(run?.id);
+  const step = (await backend.getRunWorkflow(run?.id ?? ''))?.nodes[1];
+  expect(step?.config).toMatchObject({
+    agentProfileId: profile.id,
+    prompt: 'Answer this guest.\nKeep \\{{their}} name.',
+  });
+  expect(await backend.listWorkflows()).toEqual(before);
+});
+
+it('says that a task has started when only the look at it fails', async () => {
+  localStorage.clear();
+  seed();
+  const backend = __setMockBackendForTests();
+  for (const one of await backend.listAgentProfiles())
+    await backend.deleteAgentProfile(one.id);
+  await backend.saveAgentProfile(createDefaultProfile('claude'));
+  await useAppStore.getState().refreshProfiles();
+  useAppStore.setState({ uiNotices: [] });
+  vi.spyOn(backend, 'getRun').mockRejectedValue(new Error('No answer came.'));
+  render(<HomeView />);
+  fireEvent.change(screen.getByLabelText('Describe what you want done'), {
+    target: { value: 'Answer this guest.' },
+  });
+  await screen.findByText(/does it now, in a new folder of the task/);
+  fireEvent.click(screen.getByRole('button', { name: 'Do it now' }));
+  await waitFor(() =>
+    expect(useAppStore.getState().uiNotices.map(({ text }) => text)).toEqual([
+      expect.stringMatching(/^The run has started, but it could not be shown yet\./),
+    ]),
+  );
+  const [run] = await backend.listRuns();
+  expect(useAppStore.getState().activeRunId).toBe(run?.id);
+});
+
+it('starts only the AI that it names, as it names it', async () => {
+  localStorage.clear();
+  seed();
+  const backend = __setMockBackendForTests();
+  for (const one of await backend.listAgentProfiles())
+    await backend.deleteAgentProfile(one.id);
+  const first = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    permissionLevel: 'cliSettings',
+  });
+  await useAppStore.getState().refreshProfiles();
+  render(<HomeView />);
+  fireEvent.change(screen.getByLabelText('Describe what you want done'), {
+    target: { value: 'Answer this guest' },
+  });
+  const words = await screen.findByText(/does it now, in a new folder of the task/);
+  // Another device gave it more rights in the meantime.
+  await backend.saveAgentProfile({ ...first, permissionLevel: 'fullAccess' });
+  const now = screen.getByRole('button', { name: 'Do it now' });
+  fireEvent.click(now);
+  await waitFor(() =>
+    expect(words).toHaveTextContent('with full access to this computer'),
+  );
+  await waitFor(() => expect(now).toBeEnabled());
+  expect(await backend.listRuns()).toHaveLength(0);
+  // Another model, or one more right, waits for another press as well.
+  await backend.saveAgentProfile({
+    ...first,
+    permissionLevel: 'fullAccess',
+    model: 'other-model',
+  });
+  fireEvent.click(now);
+  await waitFor(() =>
+    expect(useAppStore.getState().uiNotices.at(-1)?.text).toContain(
+      'just changed: the model (now other-model).',
+    ),
+  );
+  await waitFor(() => expect(now).toBeEnabled());
+  // Nothing starts when its settings cannot be read, and the person reads why.
+  vi.spyOn(backend, 'getSetting').mockRejectedValueOnce(new Error('No connection.'));
+  fireEvent.click(now);
+  await waitFor(() =>
+    expect(useAppStore.getState().uiNotices.at(-1)?.text).toBe('No connection.'),
+  );
+  await waitFor(() => expect(now).toBeEnabled());
+  expect(await backend.listRuns()).toHaveLength(0);
+  fireEvent.click(now);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+  expect(await backend.listRuns()).toHaveLength(1);
+});
+
+it('starts a task once, also when Home was left in the meantime', async () => {
+  localStorage.clear();
+  seed();
+  const backend = __setMockBackendForTests();
+  for (const one of await backend.listAgentProfiles())
+    await backend.deleteAgentProfile(one.id);
+  await backend.saveAgentProfile(createDefaultProfile('claude'));
+  await useAppStore.getState().refreshProfiles();
+  let go = (): void => undefined;
+  const list = backend.listAgentProfiles.bind(backend);
+  const first = render(<HomeView />);
+  const box = (): HTMLElement => screen.getByLabelText('Describe what you want done');
+  const now = (): HTMLElement =>
+    screen.getByRole('button', { name: /^(Do it now|Starting…)$/ });
+  fireEvent.change(box(), { target: { value: 'Answer this guest' } });
+  await screen.findByText(/does it now, in a new folder of the task/);
+  vi.spyOn(backend, 'listAgentProfiles').mockImplementationOnce(
+    () => new Promise((resolve) => (go = () => resolve(list()))),
+  );
+  fireEvent.click(now());
+  first.unmount();
+  render(<HomeView />);
+  expect(now()).toBeDisabled();
+  // What is written for the next task stays.
+  fireEvent.change(box(), { target: { value: 'Answer the next guest' } });
+  expect(now()).toBeDisabled();
+  go();
+  await waitFor(() => expect(now()).toBeEnabled());
+  expect(await backend.listRuns()).toHaveLength(1);
+  expect(box()).toHaveValue('Answer the next guest');
+});
+
+it('starts a task with its own files, also when the next one is in the box', async () => {
+  localStorage.clear();
+  seed();
+  const backend = __setMockBackendForTests();
+  for (const name of ['One', 'Two'])
+    await backend.saveAgentProfile({ ...createDefaultProfile('claude'), name });
+  await useAppStore.getState().refreshProfiles();
+  useAppStore.setState({ homeTask: 'Add up A', homeFiles: ['/home/me/a.pdf'] });
+  render(<HomeView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Do it now' }));
+  const chooser = await screen.findByRole('dialog', {
+    name: 'Which AI should do your tasks?',
+  });
+  const next = { homeTask: 'Translate B', homeFiles: ['/home/me/b.pdf'] };
+  act(() => useAppStore.setState(next));
+  fireEvent.click(within(chooser).getByRole('button', { name: /^Two/ }));
+  await waitFor(async () => expect(await backend.listRuns()).toHaveLength(1));
+  const [run] = await backend.listRuns();
+  const workflow = await backend.getRunWorkflow(run?.id ?? '');
+  if (workflow === null) throw new Error('The run keeps its workflow.');
+  expect(taskOf(workflow)).toMatchObject({
+    prompt: 'Add up A',
+    files: ['/home/me/a.pdf'],
+  });
+  expect(useAppStore.getState()).toMatchObject(next);
 });
 
 it('shows what is already there for a goal before an AI drafts something new', () => {
@@ -275,14 +479,14 @@ it('shows a running run’s progress, what needs you, this month’s usage and w
 
   const month = screen.getByRole('region', { name: /Usage this month/ });
   await waitFor(() => {
-    expect(within(month).getByText('API value reported').parentElement).toHaveTextContent(
+    expect(within(month).getByText('API value').parentElement).toHaveTextContent(
       'USD 4.50',
     );
   });
   expect(within(month).getByText('1.5M')).toBeInTheDocument();
-  expect(
-    within(month).getByRole('list', { name: /most agent attempts/ }),
-  ).toHaveTextContent('Weekly report12');
+  expect(within(month).getByRole('list', { name: /used an AI most/ })).toHaveTextContent(
+    'Weekly report12',
+  );
   // The month so far, in whole UTC days.
   // A monthly plan's fee for the one day it was used, never the API value.
   const day = now.slice(0, 10);
@@ -310,6 +514,7 @@ it('counts the whole window from the backend, not the capped recent list', async
   const backend = __setMockBackendForTests();
   const startedAt = new Date().toISOString();
   const stamps = Array.from({ length: 150 }, () => ({
+    workflowId: 'w',
     status: 'succeeded' as const,
     startedAt,
     finishedAt: startedAt,
@@ -321,9 +526,9 @@ it('counts the whole window from the backend, not the capped recent list', async
   await waitFor(() => {
     expect(runs).toHaveTextContent('150');
   });
-  // From local midnight of the chart's first day.
+  // From local midnight of the first of 30 days.
   const since = Date.parse(window.mock.calls[0]?.[0] ?? '');
-  expect(since).toBe(localDayStart(Date.now(), 13));
+  expect(since).toBe(localDayStart(Date.now(), 29));
   // No plans: the cost tile says so instead of showing the API value.
   expect(screen.getByRole('button', { name: /Cost this month/ })).toHaveTextContent(
     'Enter your plans in Usage for an estimate',
@@ -410,10 +615,11 @@ it('keeps older waiting runs, says when opening fails, and marks overdue slots d
   });
   const next = screen.getByRole('region', { name: /Up next/ });
   expect(within(next).getByText('due now')).toBeInTheDocument();
+  expect(screen.getByText('Next run: Nightly, due now')).toBeVisible();
   // A CLI that reports no tokens shows unknown, never a measured zero.
   const month = screen.getByRole('region', { name: /Usage this month/ });
-  expect(await within(month).findByText('Tokens not reported')).toBeInTheDocument();
-  expect(within(month).getByText('API value not reported')).toBeInTheDocument();
+  expect(await within(month).findByText('Tokens unknown')).toBeInTheDocument();
+  expect(within(month).getByText('API value unknown')).toBeInTheDocument();
 });
 
 it('opens all saved workflows before the first run and counts beyond the six previews', () => {
@@ -548,7 +754,9 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
       ideas: ['Build a 5-day Rome itinerary'],
     }),
   );
-  useAppStore.setState({ wizardOpen: false });
+  // A task that is still in the box has nothing to do with a suggestion.
+  const box = { homeTask: 'Add up these invoices', homeFiles: ['/home/me/invoices.pdf'] };
+  useAppStore.setState({ wizardOpen: false, ...box });
   render(<HomeView />);
   const card = await screen.findByRole('region', {
     name: 'For you · Travel agent or tour leader',
@@ -560,22 +768,27 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
     kind: 'generate',
     goal: 'Build a 5-day Rome itinerary',
   });
-  expect(useAppStore.getState().view).toBe('workflows');
+  expect(useAppStore.getState()).toMatchObject({ view: 'workflows', ...box });
+  fireEvent.click(screen.getByRole('button', { name: 'Draft a workflow' }));
+  expect(useAppStore.getState()).toMatchObject({ homeTask: '', homeFiles: [] });
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
+    goal: expect.stringContaining('invoices.pdf') as string,
+  });
 });
 
-it('offers editable developer goals first and opens a saved workflow without running it', () => {
+it('offers editable goals for any work and opens a saved workflow without running it', () => {
   seed();
   render(<HomeView />);
   const examples = within(
     screen.getByRole('group', { name: 'Example goals' }),
   ).getAllByRole('button');
-  expect(examples[0]).toHaveTextContent('Review a pull request');
-  expect(examples[1]).toHaveTextContent('Investigate a bug');
+  expect(examples[0]).toHaveTextContent('Write some posts');
+  expect(examples.at(-1)).toHaveTextContent('Investigate a bug');
   fireEvent.click(examples[0]!);
   const goal = screen.getByLabelText('Describe what you want done');
   expect(goal).toHaveFocus();
   expect(goal).toHaveValue(
-    'Review a pull request with two agents and combine their findings into a checklist for me to approve.',
+    'Write three short posts about our summer offer: one for Instagram, one for Facebook and one for LinkedIn.',
   );
   const cards = within(screen.getByRole('region', { name: 'Your workflows' }));
   const open = cards.getByRole('button', { name: 'Weekly report' });
@@ -587,6 +800,37 @@ it('offers editable developer goals first and opens a saved workflow without run
   );
   expect(useAppStore.getState().pendingIntent).toBeNull();
   expect(useAppStore.getState().view).toBe('workflows');
+});
+
+it('asks before an example takes the place of a text of your own', async () => {
+  seed();
+  render(
+    <>
+      <HomeView />
+      <ConfirmHost />
+    </>,
+  );
+  const goal = screen.getByLabelText('Describe what you want done');
+  const press = (index: number): void => {
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Example goals' })).getAllByRole('button')[
+        index
+      ]!,
+    );
+  };
+  // From one example to the next nothing gets lost.
+  press(0);
+  press(1);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  fireEvent.change(goal, { target: { value: 'Answer the letter of Ana' } });
+  press(0);
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep it' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(goal).toHaveValue('Answer the letter of Ana');
+  press(0);
+  fireEvent.click(await screen.findByRole('button', { name: 'Replace it' }));
+  await waitFor(() => expect(goal).not.toHaveValue('Answer the letter of Ana'));
+  expect(goal).not.toHaveValue('');
 });
 
 it('opens the full workflow library from its count', () => {
@@ -626,7 +870,7 @@ it('keeps active workflows visible and opens their exact run without starting an
   render(<HomeView />);
   const cards = within(screen.getByRole('region', { name: 'Your workflows' }));
   const link = await cards.findByRole('button', {
-    name: 'View run for Weekly report · running',
+    name: 'View run for Weekly report · Running',
   });
   expect(cards.getAllByRole('listitem')[0]).toContainElement(link);
   fireEvent.click(link);
@@ -650,9 +894,9 @@ it('finds older active runs and distinguishes repeated runs by start time in the
   render(<CommandPalette onClose={() => {}} onOpenWizard={() => {}} />);
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Weekly report' } });
   expect(
-    screen.getByRole('option', { name: /Weekly report · running/ }),
+    screen.getByRole('option', { name: /Weekly report · Running/ }),
   ).toBeInTheDocument();
-  const entries = screen.getAllByRole('option', { name: /Weekly report · succeeded/ });
+  const entries = screen.getAllByRole('option', { name: /Weekly report · Succeeded/ });
   expect(entries.length).toBeGreaterThan(1);
   expect(entries[0]?.textContent).not.toBe(entries[1]?.textContent);
 });
@@ -668,4 +912,46 @@ it('names a run of a workflow file by the workflow in the file', () => {
   render(<HomeView />);
   expect(screen.getAllByText(/Team check/).length).toBeGreaterThan(0);
   expect(screen.queryByText(/file-1/)).toBeNull();
+});
+
+it('knows the work as soon as the first task closes, and still offers the setup', async () => {
+  seed();
+  const backend = getBackend();
+  useAppStore.setState({ runs: [], firstResultOpen: true, wizardOpen: false });
+  render(<HomeView />);
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    serializePersonalProfile({ ...EMPTY_PROFILE, roles: ['sales'] }),
+  );
+  await backend.setSetting('onboarding.completed', 'later');
+  act(() => useAppStore.setState({ firstResultOpen: false }));
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'Make Orchevia yours' })).toBeNull(),
+  );
+  const setup = screen.getByRole('region', { name: /Get set up/ });
+  expect(
+    await within(setup).findByText(
+      'Optional: choose permissions, notifications and apps.',
+    ),
+  ).toBeVisible();
+  expect(
+    within(setup).getByRole('button', { name: 'Answer setup questions' }),
+  ).toBeVisible();
+});
+
+it('names the key for a draft only where there is a keyboard', () => {
+  __setMockBackendForTests();
+  const { unmount } = render(<HomeView />);
+  expect(screen.getByText(/Draft a workflow/, { selector: 'span' })).toHaveTextContent(
+    'Draft a workflow ( Ctrl + Enter ) and check it before it runs.',
+  );
+  unmount();
+  vi.stubGlobal('matchMedia', (query: string) =>
+    Object.assign(new EventTarget(), { matches: query === TOUCH }),
+  );
+  render(<HomeView />);
+  expect(screen.getByText(/Draft a workflow/, { selector: 'span' })).toHaveTextContent(
+    'Draft a workflow and check it before it runs.',
+  );
+  vi.unstubAllGlobals();
 });

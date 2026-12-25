@@ -24,6 +24,7 @@ export type IconName =
   | 'gauge'
   | 'trash'
   | 'plug'
+  | 'key'
   | 'check'
   | 'search'
   | 'home'
@@ -57,6 +58,9 @@ export type IconName =
   | 'plane'
   | 'dumbbell'
   | 'store'
+  | 'receipt'
+  | 'bed'
+  | 'help'
   | 'factory'
   | 'terminal'
   | 'shield'
@@ -171,6 +175,12 @@ const PATHS: Record<IconName, React.JSX.Element> = {
       <path d="M9 3.5v4M15 3.5v4" />
       <path d="M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0z" />
       <path d="M12 16v4.5" />
+    </>
+  ),
+  key: (
+    <>
+      <circle cx="8" cy="15.5" r="4" />
+      <path d="M11 12.5l8.5-8.5M16 7.5l3 3" />
     </>
   ),
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
@@ -343,6 +353,25 @@ const PATHS: Record<IconName, React.JSX.Element> = {
       <rect x="4.5" y="7.5" width="3.5" height="9" rx="1" />
       <rect x="16" y="7.5" width="3.5" height="9" rx="1" />
       <path d="M2.5 10.5v3M21.5 10.5v3" />
+    </>
+  ),
+  receipt: (
+    <>
+      <path d="M6 3.5h12v17l-2.4-1.6-2.4 1.6-2.4-1.6L8.4 20.5 6 18.9z" />
+      <path d="M9 8.5h6M9 12h6M9 15.5h3" />
+    </>
+  ),
+  bed: (
+    <>
+      <path d="M3.5 19V6M3.5 16h17M20.5 19v-5.5a3 3 0 0 0-3-3H10V16" />
+      <circle cx="6.7" cy="11.5" r="1.7" />
+    </>
+  ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M9.6 9.6a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.8-1.1 1.6v.3" />
+      <path d="M12 16.6v.01" />
     </>
   ),
   store: (

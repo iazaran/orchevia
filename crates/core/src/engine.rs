@@ -12,6 +12,8 @@
 //! - Commands run with inherited environment but a fixed, explicit working
 //!   directory; executable + args are passed separately (no shell).
 
+use crate::nested::Tree;
+use crate::no_answer::Why;
 use crate::run_controls::{self, RecoveryChoice, RecoveryPlan, RunExecution, RunOptions};
 use crate::{
     agent_output::AgentOutput,
@@ -20,7 +22,7 @@ use crate::{
         AdapterKind, AgentProfile, StructuredOutput,
     },
     awake::awake_time,
-    conditions::eval_condition,
+    conditions::eval_condition_in,
     db::{DbError, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult},
     prompt::render_prompt,
     workflow::{
@@ -37,17 +39,45 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::task::JoinSet;
 
+mod alongside;
+mod asking;
+mod business_step;
+mod checking;
+mod earlier;
+mod exact;
+mod facts;
+mod invoicing;
+mod opinion;
+mod proof;
+mod pushing;
+mod recording;
+mod rehearse;
+mod reply_draft;
+mod second_choice;
+mod sending;
+pub(crate) mod simulate;
+mod steps;
+pub(crate) mod trial;
+pub use asking::{preview, Preview};
+pub(crate) use business_step::WITH_CONNECTION;
+pub(crate) use checking::broken_in;
+pub(crate) use invoicing::KEPT as INVOICES_CHECKED;
+pub(crate) use sending::{kind_of, mark_exact};
+pub(crate) use steps::{missing_setup, wait_text};
+
 #[derive(Debug, Error)]
 pub enum EngineError {
     #[error("database error: {0}")]
     Db(String),
-    #[error("validation failed: {0}")]
+    #[error("{0}")]
     Validation(String),
     #[error("unknown workflow: {0}")]
     UnknownWorkflow(String),
     #[error("unknown run: {0}")]
     UnknownRun(String),
-    #[error("run is not paused: {0}")]
+    /// Nothing waits for an answer in this run any more: another device was
+    /// first, or the run was stopped.
+    #[error("This was decided already, or the run goes on. Load it again to see it as it is now.")]
     NotPaused(String),
     #[error("io error: {0}")]
     Io(String),
@@ -55,11 +85,25 @@ pub enum EngineError {
     StartsBusy,
     #[error("{}", UPDATE_INSTALLING)]
     Updating,
+    /// A sentence for the person.
+    #[error("{0}")]
+    Refused(String),
+}
+
+/// What went wrong, as a person reads it.
+pub fn plainly(error: EngineError) -> String {
+    match error {
+        EngineError::Validation(message) => message,
+        other => other.to_string(),
+    }
 }
 
 impl From<DbError> for EngineError {
     fn from(e: DbError) -> Self {
-        EngineError::Db(e.to_string())
+        match e {
+            DbError::Refused(problem) => EngineError::Refused(problem),
+            e => EngineError::Db(e.to_string()),
+        }
     }
 }
 
@@ -148,6 +192,7 @@ impl CancellationRegistry {
         approved: bool,
         note: &str,
         expected_approval_id: Option<i64>,
+        reviewed: Option<&crate::exact::Reviewed>,
     ) -> Result<bool, EngineError> {
         // Cancellation cannot miss the new flag between the database claim
         // and resumption. Failed or rejected decisions create no flag.
@@ -155,7 +200,7 @@ impl CancellationRegistry {
         if approved {
             self.admit()?;
         }
-        if !db.decide_paused_run(run_id, approved, note, expected_approval_id)? {
+        if !db.decide_exactly(run_id, approved, note, expected_approval_id, reviewed)? {
             return Ok(false);
         }
         if approved {
@@ -163,12 +208,30 @@ impl CancellationRegistry {
         }
         Ok(true)
     }
+
+    /// Let a paused run go on from an earlier step.
+    fn check_new_version(
+        &self,
+        db: &SqliteDb,
+        run_id: &str,
+        approval_id: i64,
+        plan: &crate::feedback::CorrectionPlan,
+        summary: &str,
+    ) -> Result<bool, EngineError> {
+        let mut map = self.flags();
+        self.admit()?;
+        if !db.check_new_version(run_id, approval_id, plan, summary)? {
+            return Ok(false);
+        }
+        map.insert(run_id.to_string(), Arc::new(AtomicBool::new(false)));
+        Ok(true)
+    }
 }
 
 /// Appended to "not found on PATH" errors. The login shell `PATH` and common
 /// install locations were already searched.
 const PATH_HINT: &str = " Your login shell PATH and common install locations were checked; \
-set the full executable path in the profile or node, or install it and choose Refresh in Settings → AI agents (Re-detect in Settings → Tools & folders for other tools).";
+install it, or enter its full path in the AI or the step. Then choose Look again in Settings → AI agents, or for other tools in Settings → Tools & folders.";
 
 /// Default per-command timeout (generous; AI CLIs can run long).
 const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
@@ -176,7 +239,7 @@ const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
 /// steps run (v0.5.3).
 const ANSWER_POLL: Duration = Duration::from_millis(250);
 /// Cap per stream kept in memory before truncation.
-const MAX_STREAM_CHARS: usize = 200_000;
+pub(crate) const MAX_STREAM_CHARS: usize = 200_000;
 
 struct Capture {
     stdout: Vec<u8>,
@@ -213,7 +276,9 @@ impl Capture {
     }
 }
 /// How the message ends when a failed step ended the run.
-pub(crate) const NO_FAILURE_ROUTE: &str = "failed with no failure route.";
+pub(crate) const NO_FAILURE_ROUTE: &str = "failed, and no way is set for that.";
+/// How the message of a run ends when it came to a step that is not finished.
+pub(crate) const NOT_FINISHED: &str = "is not finished, so the run stopped there.";
 
 /// Upper bound on concurrently executing nodes in one run.
 const MAX_PARALLEL_NODES: usize = 4;
@@ -250,12 +315,20 @@ enum TaskOutcome {
     UsageExhausted,
     /// Required work did not complete; stop without releasing failure edges.
     Incomplete,
+    /// The person chose to stop at this step; the same.
+    StoppedHere,
     /// An AI step asked the person questions (v0.5.3). Its visit goes on once
     /// they answer; until then it neither finishes nor runs again. Also a step
     /// whose own run waits for the person (v1.1.0).
     Asking,
     /// A step that runs a workflow for each item goes on with the next one.
     NextItem,
+    /// What a person approved is not what would be sent now, so the approval
+    /// asks again (v1.2.0). Nothing was sent.
+    AskAgain {
+        approval: String,
+        why: String,
+    },
 }
 
 /// Terminal row statuses: they complete a node visit. `retrying` and `paused`
@@ -542,26 +615,179 @@ fn correction_round_of(row: &StoredNodeResult) -> Option<crate::feedback::Correc
 
 /// The results a recovery with these choices starts from: a step that runs
 /// again or is left out counts as failed after every recorded result, so no
-/// correction marker supersedes it.
+/// correction marker supersedes it. A step that the run did not come to
+/// changes nothing for those after it: they never had its result.
 fn with_choices(
     rows: &[StoredNodeResult],
     choices: &HashMap<String, RecoveryChoice>,
 ) -> Vec<StoredNodeResult> {
-    let mut changed = run_controls::current_results(rows);
-    let Some(last) = rows.last() else {
-        return changed;
-    };
-    for (id, choice) in choices {
-        if *choice != RecoveryChoice::Reuse {
-            changed.push(StoredNodeResult {
-                node_id: id.clone(),
-                status: "failed".into(),
-                id: i64::MAX,
-                ..last.clone()
-            });
+    let passed = run_controls::passed_by(rows);
+    let other = choices
+        .iter()
+        .filter(|(id, choice)| match (choice, passed.get(*id)) {
+            (RecoveryChoice::Reuse, _) | (_, Some(false)) => false,
+            // The person left it out before.
+            (RecoveryChoice::Skip, Some(true)) => false,
+            _ => true,
+        });
+    with_failed(rows, other.map(|(id, _)| id))
+}
+
+/// The current results, with these steps as failed.
+fn with_failed<'a>(
+    rows: &[StoredNodeResult],
+    steps: impl Iterator<Item = &'a String>,
+) -> Vec<StoredNodeResult> {
+    let failed = rows.last().map(|last| StoredNodeResult {
+        status: "failed".into(),
+        id: i64::MAX,
+        ..last.clone()
+    });
+    let marks = steps.filter_map(|id| {
+        failed.clone().map(|row| StoredNodeResult {
+            node_id: id.clone(),
+            ..row
+        })
+    });
+    let mut current = run_controls::current_results(rows);
+    current.extend(marks);
+    current
+}
+
+/// What a recovery starts from.
+struct Recovery {
+    source: crate::db::StoredRun,
+    workflow: Workflow,
+    rows: Vec<StoredNodeResult>,
+    /// The same without the marks of steps that run again for another reason.
+    past: Vec<StoredNodeResult>,
+    /// The steps that succeeded at least once, whatever became of their files.
+    worked: std::collections::HashSet<String>,
+    /// The steps whose files the person put back.
+    undone: std::collections::BTreeSet<String>,
+    /// Approvals before a step that is not as it was.
+    asked_again: std::collections::HashSet<String>,
+    /// The workflows that its steps run, when they are not the ones the failed
+    /// run kept.
+    below: Option<Tree>,
+}
+
+impl Recovery {
+    /// What tests an answer of this step, with what stood in `before` it.
+    fn judge_of(
+        &self,
+        db: &SqliteDb,
+        node_id: &str,
+        before: &[StoredNodeResult],
+    ) -> Option<checking::Judge> {
+        let node = self.workflow.nodes.iter().find(|node| node.id == node_id)?;
+        let run = &self.source;
+        let names = (&*run.workflow_id, &*self.workflow.name, &*run.id);
+        let language = told_in(db, run, &self.workflow);
+        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, language);
+        let origins =
+            crate::outside::Origins::of_start(&self.workflow, &run.inputs, &run.execution);
+        checking::Judge::of(node, vars, &origins)
+    }
+
+    /// Like [`Self::change_to`], when anything is not as it was.
+    fn use_version(&mut self, now: &Workflow, then_below: &Tree, now_below: &Tree) {
+        if self.workflow != *now || then_below != now_below {
+            self.change_to(now.clone(), then_below, now_below);
         }
     }
-    changed
+
+    /// Use another version of the workflow, and of those below it: a step that
+    /// is not as it was runs again. On a way that was not taken, only a new way
+    /// to it counts.
+    fn change_to(&mut self, now: Workflow, then_below: &Tree, now_below: &Tree) {
+        let mut other = run_controls::changed_steps(&self.workflow, &now);
+        other.extend(crate::nested::changed_below(&now, then_below, now_below));
+        let passed = run_controls::passed_by(&self.rows);
+        other.retain(|id| {
+            passed.get(id) != Some(&false) || !run_controls::same_ways(&self.workflow, &now, id)
+        });
+        self.rows = with_failed(&self.rows, other.iter());
+        // A yes was for what came after it then.
+        self.asked_again = (now.nodes.iter())
+            .filter(|node| node.kind == NodeKind::Approval)
+            .filter(|node| {
+                let after = std::collections::HashSet::from([node.id.clone()]);
+                run_controls::downstream_closure(&now, &after)
+                    .iter()
+                    .any(|id| other.contains(id))
+            })
+            .map(|node| node.id.clone())
+            .collect();
+        self.workflow = now;
+    }
+}
+
+/// Every step whose result still stands keeps it, and all others run again,
+/// also those that use the work of one that does.
+fn keep_what_stands(from: &Recovery, plan: &RecoveryPlan) -> HashMap<String, RecoveryChoice> {
+    let passed = run_controls::passed_by(&from.rows);
+    let mut choices: HashMap<String, RecoveryChoice> = plan
+        .nodes
+        .iter()
+        .map(|node| {
+            let choice = if node.choices.contains(&RecoveryChoice::Reuse) {
+                RecoveryChoice::Reuse
+            } else if !node.affected && passed.get(&node.node_id) == Some(&true) {
+                RecoveryChoice::Skip
+            } else {
+                RecoveryChoice::Replay
+            };
+            (node.node_id.clone(), choice)
+        })
+        .collect();
+    loop {
+        let rows = with_choices(&from.rows, &choices);
+        let expanded = run_controls::recovery_plan(&from.source, &from.workflow, &rows);
+        let stale: Vec<String> = expanded
+            .nodes
+            .into_iter()
+            .filter(|n| {
+                n.affected
+                    && choices
+                        .get(&n.node_id)
+                        .is_some_and(|c| *c != RecoveryChoice::Replay)
+            })
+            .map(|n| n.node_id)
+            .collect();
+        if stale.is_empty() {
+            return choices;
+        }
+        for id in stale {
+            choices.insert(id, RecoveryChoice::Replay);
+        }
+    }
+}
+
+/// Whether a run would do something else with the second one.
+pub(crate) fn is_different(before: &Workflow, now: &Workflow) -> bool {
+    before.nodes.len() != now.nodes.len() || !run_controls::changed_steps(before, now).is_empty()
+}
+
+/// How a run starts, beside its workflow and its inputs.
+#[derive(Default)]
+struct Start<'a> {
+    /// The step of another run that starts it, and the limits that it has left.
+    from: Option<(crate::nested::Origin, run_controls::ResolvedLimits)>,
+    /// The rehearsal that showed what this run will do.
+    rehearsal: Option<&'a str>,
+    /// The event of a watcher.
+    event: Option<&'a run_controls::StartEvent>,
+    /// The other AI that asked for it.
+    by: Option<&'a crate::other_ais::StartedBy>,
+    /// The test on an example that it belongs to, and what the workflow
+    /// remembered of earlier runs then.
+    trial: Option<(
+        &'a crate::examples::TrialRun,
+        Option<&'a crate::run_memory::RunMemory>,
+    )>,
+    /// The observation that it prepares a draft for.
+    alongside: Option<&'a crate::alongside::AlongsideRun>,
 }
 
 /// What a feedback round decided for the scheduler.
@@ -584,25 +810,21 @@ impl Engine {
                 "Only failed runs can be recovered.".into(),
             ));
         }
+        if run.execution.alongside.is_some() {
+            return Err(EngineError::Validation(
+                crate::alongside::ONLY_DRAFTS.into(),
+            ));
+        }
         if run.execution.nested.is_some() {
             return Err(EngineError::Validation(
                 "A step of another run started this one. Recover that run: it keeps the items that succeeded and continues the one that failed.".into(),
             ));
         }
-        self.recovery_plan_of(&run)
-    }
-
-    fn recovery_plan_of(&self, run: &crate::db::StoredRun) -> Result<RecoveryPlan, EngineError> {
-        let run_id = &run.id;
-        let workflow = self.db.get_run_snapshot(run_id)?.ok_or_else(|| {
-            EngineError::Validation(
-                "Original run snapshot is unavailable; this legacy run cannot be recovered.".into(),
-            )
-        })?;
+        let from = self.recovery_of(run_id)?;
         Ok(run_controls::recovery_plan(
-            run,
-            &workflow,
-            &self.db.list_node_results(run_id)?,
+            &from.source,
+            &from.workflow,
+            &from.rows,
         ))
     }
 
@@ -620,61 +842,253 @@ impl Engine {
                 "Recovery plan changed or a step decision is missing.".into(),
             ));
         }
-        self.recover(source_id, new_id, choices, &plan, request_id, None)
+        let from = self.recovery_of(source_id)?;
+        self.recover(&from, new_id, choices, &plan, request_id, None)
+    }
+
+    /// What each way on from a failed run does again, before the person chooses.
+    pub fn ways_on(&self, source_id: &str) -> Result<run_controls::WaysOn, EngineError> {
+        self.preview_recovery(source_id)?;
+        let mut from = self.recovery_of(source_id)?;
+        let then = self.db.nested_definitions(source_id)?;
+        let top = <(String, String)>::default;
+        let again = self.done_again(&from, &then, top(), 0)?;
+        let mut ways = run_controls::WaysOn {
+            again,
+            changed: None,
+        };
+        let Some(saved) = self.db.get_workflow(&from.source.workflow_id)? else {
+            return Ok(ways);
+        };
+        let saved = saved.definition;
+        let now = crate::nested::below(&self.db, &saved);
+        if is_different(&from.workflow, &saved)
+            || then.len() != now.len()
+            || now
+                .iter()
+                .any(|(id, now)| then.get(id).is_none_or(|then| is_different(then, now)))
+        {
+            from.change_to(saved, &then, &now);
+            ways.changed = Some(self.done_again(&from, &now, top(), 0)?);
+        }
+        Ok(ways)
+    }
+
+    /// The steps that worked and that a recovery does again, also in the runs
+    /// of its steps that go on. `above` is what their ids and names begin with.
+    fn done_again(
+        &self,
+        from: &Recovery,
+        now: &Tree,
+        above: (String, String),
+        depth: usize,
+    ) -> Result<Vec<run_controls::Again>, EngineError> {
+        use crate::earlier::{all_of, gets_other_values, item_of, step_of, way_of, Way};
+        let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
+        let choices = keep_what_stands(from, &plan);
+        let passed = run_controls::passed_by(&from.rows);
+        let replays: std::collections::HashSet<String> = choices
+            .iter()
+            .filter(|(id, choice)| **choice == RecoveryChoice::Replay && !passed.contains_key(*id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let past = run_controls::current_results(&from.past);
+        let mut found = Vec::new();
+        for node in &from.workflow.nodes {
+            if choices.get(&node.id) != Some(&RecoveryChoice::Replay) {
+                continue;
+            }
+            let step = step_of(&above.0, &above.1, node);
+            let runs_others = node.kind == NodeKind::Workflow;
+            let mut others = replays.clone();
+            others.remove(&node.id);
+            let anew = run_controls::downstream_closure(&from.workflow, &others).contains(&node.id);
+            // With the files of some items put back, the others are kept.
+            let by_item = runs_others && !anew && from.undone.contains(&node.id);
+            if from.worked.contains(&node.id) && !by_item {
+                found.push(step);
+                continue;
+            }
+            if !runs_others || depth > crate::nested::MAX_DEPTH {
+                continue;
+            }
+            let visits: Vec<_> = past.iter().filter(|row| row.node_id == node.id).collect();
+            // Only the last visit goes on.
+            let anew = anew || visits.len() > 1;
+            for progress in visits.into_iter().filter_map(crate::nested::progress_of) {
+                for (index, item) in progress.results.iter().enumerate() {
+                    let names = item_of(&step, &progress, index);
+                    let run = match item.run_id.as_deref() {
+                        Some(id) => self.db.get_run(id)?,
+                        None => None,
+                    };
+                    let target = crate::nested::target(node).and_then(|id| now.get(id));
+                    let way = match &run {
+                        _ if anew => Way::Afresh,
+                        // It says that it cannot go on, instead of starting again.
+                        None => continue,
+                        Some(run)
+                            if gets_other_values(
+                                &self.db,
+                                run,
+                                (&from.workflow, target),
+                                &node.id,
+                            )? =>
+                        {
+                            Way::Afresh
+                        }
+                        Some(run) => way_of(&self.db, run)?,
+                    };
+                    match (way, run, target) {
+                        (Way::Keep, ..) => {}
+                        (Way::GoOn, Some(run), Some(target)) => {
+                            let mut below = self.recovery_of(&run.id)?;
+                            let first = self.db.first_run(&run.id)?;
+                            below.use_version(target, &self.db.nested_definitions(&first)?, now);
+                            found.extend(self.done_again(&below, now, names, depth + 1)?);
+                        }
+                        _ => found.extend(all_of(&self.db, item, names, depth)?),
+                    }
+                }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|step| seen.insert(step.id.clone()));
+        Ok(found)
+    }
+
+    /// Go on where a failed run stopped, in a new run: the steps that
+    /// succeeded keep their results and all others run. With `changed` it uses
+    /// the workflow as it is saved now, for example with a repair, and a step
+    /// that is not as it was runs again. `version` is the one that the person
+    /// saw.
+    pub fn go_on(
+        &self,
+        source_id: &str,
+        new_id: &str,
+        changed: bool,
+        version: Option<chrono::DateTime<chrono::Utc>>,
+        request_id: &str,
+    ) -> Result<String, EngineError> {
+        self.preview_recovery(source_id)?;
+        let mut from = self.recovery_of(source_id)?;
+        if changed {
+            let saved = self
+                .db
+                .get_workflow(&from.source.workflow_id)?
+                .ok_or_else(|| EngineError::Validation("The workflow was deleted.".into()))?;
+            let saved = crate::run_requests::chosen_version(saved, version)
+                .map_err(EngineError::Validation)?;
+            let options = &from.source.execution.options;
+            let privacy = self.privacy_of(&saved, None);
+            let (inputs, below) =
+                self.check_start(&saved, &from.source.inputs, options, &privacy, false, None)?;
+            crate::worktree::check_change(&self.db, &saved, &from.source, &[])
+                .map_err(EngineError::Validation)?;
+            let limits = run_controls::resolve_limits(saved.limits.as_ref(), options);
+            from.source.execution.resolved_limits = limits;
+            from.source.inputs = inputs;
+            let then = self.db.nested_definitions(source_id)?;
+            from.change_to(saved, &then, &below);
+            from.below = Some(below);
+        }
+        let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
+        let choices = keep_what_stands(&from, &plan);
+        self.recover(&from, new_id, &choices, &plan, request_id, None)
+    }
+
+    /// Go on after a check of the person stopped the answer of an AI: with that
+    /// answer, or with what the person made of it. It counts this one time.
+    pub fn go_on_with(
+        &self,
+        source_id: &str,
+        new_id: &str,
+        node_id: &str,
+        words: &str,
+        request_id: &str,
+    ) -> Result<String, EngineError> {
+        let refuse = |text: &str| EngineError::Validation(text.into());
+        if words.trim().is_empty() {
+            return Err(refuse("Write the words to go on with."));
+        }
+        if words.chars().count() > MAX_STREAM_CHARS {
+            return Err(refuse("This text is too long."));
+        }
+        self.preview_recovery(source_id)?;
+        let mut from = self.recovery_of(source_id)?;
+        let at = (from.rows.iter())
+            .rposition(|row| row.node_id == node_id)
+            .ok_or_else(|| refuse("This step has no answer any more."))?;
+        let judge = from.judge_of(&self.db, node_id, &from.rows[..at]);
+        from.rows[at] = checking::let_pass(&from.rows[at], words, judge.as_ref())
+            .ok_or_else(|| refuse("No check of yours stopped this step."))?;
+        let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
+        let choices = keep_what_stands(&from, &plan);
+        if choices
+            .get(node_id)
+            .is_some_and(|choice| *choice != RecoveryChoice::Reuse)
+        {
+            return Err(refuse(
+                "A step before this one has to run again, so its answer cannot be kept. Go on without your words.",
+            ));
+        }
+        self.recover(&from, new_id, &choices, &plan, request_id, None)
+    }
+
+    /// A failed run with all that a recovery takes from it. A step whose files
+    /// the person put back as they were before runs again.
+    fn recovery_of(&self, source_id: &str) -> Result<Recovery, EngineError> {
+        let crate::earlier::History { rows: past, worked } =
+            crate::earlier::history(&self.db, source_id)?;
+        let mut rows = past.clone();
+        let undone =
+            crate::undo::undone_steps(&self.db, source_id).map_err(EngineError::Validation)?;
+        if undone.iter().any(|step| worked.contains(step)) {
+            rows = with_failed(&rows, undone.iter());
+        }
+        Ok(Recovery {
+            source: self
+                .db
+                .get_run(source_id)?
+                .ok_or_else(|| EngineError::UnknownRun(source_id.into()))?,
+            workflow: self.db.get_run_snapshot(source_id)?.ok_or_else(|| {
+                EngineError::Validation(
+                    "Original run snapshot is unavailable; this legacy run cannot be recovered."
+                        .into(),
+                )
+            })?,
+            rows,
+            past,
+            worked,
+            undone,
+            asked_again: std::collections::HashSet::new(),
+            below: None,
+        })
     }
 
     /// Continue a failed run that a step started, in a new run for the same
-    /// item: the steps that succeeded keep their results, all others run.
+    /// item: the steps that succeeded keep their results, all others run, also
+    /// those that are not as they were in `workflow`.
     pub(crate) fn continue_nested(
         &self,
         source_id: &str,
         new_id: &str,
+        workflow: &Workflow,
         from: (crate::nested::Origin, run_controls::ResolvedLimits),
     ) -> Result<(), EngineError> {
-        let source = self
-            .db
-            .get_run(source_id)?
-            .ok_or_else(|| EngineError::UnknownRun(source_id.into()))?;
-        let plan = self.recovery_plan_of(&source)?;
-        let mut choices: HashMap<String, RecoveryChoice> = plan
-            .nodes
-            .iter()
-            .map(|node| {
-                let reuse = node.choices.contains(&RecoveryChoice::Reuse);
-                let choice = if reuse {
-                    RecoveryChoice::Reuse
-                } else {
-                    RecoveryChoice::Replay
-                };
-                (node.node_id.clone(), choice)
-            })
-            .collect();
-        // A step that uses the work of one that runs again runs again too.
-        let workflow = self.db.get_run_snapshot(source_id)?;
-        let rows = self.db.list_node_results(source_id)?;
-        while let Some(workflow) = &workflow {
-            let expanded =
-                run_controls::recovery_plan(&source, workflow, &with_choices(&rows, &choices));
-            let stale: Vec<String> = expanded
-                .nodes
-                .into_iter()
-                .filter(|n| n.affected && choices.get(&n.node_id) == Some(&RecoveryChoice::Reuse))
-                .map(|n| n.node_id)
-                .collect();
-            if stale.is_empty() {
-                break;
-            }
-            for id in stale {
-                choices.insert(id, RecoveryChoice::Replay);
-            }
-        }
-        self.recover(source_id, new_id, &choices, &plan, new_id, Some(from))?;
+        let mut failed = self.recovery_of(source_id)?;
+        let below = |run: &str| self.db.nested_definitions(&self.db.first_run(run)?);
+        let (then, now) = (below(source_id)?, below(&from.0.parent_run_id)?);
+        failed.use_version(workflow, &then, &now);
+        let plan = run_controls::recovery_plan(&failed.source, &failed.workflow, &failed.rows);
+        let choices = keep_what_stands(&failed, &plan);
+        self.recover(&failed, new_id, &choices, &plan, new_id, Some(from))?;
         Ok(())
     }
 
     fn recover(
         &self,
-        source_id: &str,
+        failed: &Recovery,
         new_id: &str,
         choices: &HashMap<String, RecoveryChoice>,
         plan: &RecoveryPlan,
@@ -686,16 +1100,13 @@ impl Engine {
                 "Recovery request id is required (up to 200 characters).".into(),
             ));
         }
-        let source = self
-            .db
-            .get_run(source_id)?
-            .ok_or_else(|| EngineError::UnknownRun(source_id.into()))?;
-        let workflow = self.db.get_run_snapshot(source_id)?.ok_or_else(|| {
-            EngineError::Validation(
-                "Original run snapshot is unavailable; this legacy run cannot be recovered.".into(),
-            )
-        })?;
-        let rows = self.db.list_node_results(source_id)?;
+        let Recovery {
+            source,
+            workflow,
+            rows,
+            below,
+            ..
+        } = failed;
         if choices.len() != plan.nodes.len() {
             return Err(EngineError::Validation(
                 "Recovery plan changed or a step decision is missing.".into(),
@@ -719,8 +1130,8 @@ impl Engine {
                 "Run has no recorded history.".into(),
             ));
         }
-        let changed_rows = with_choices(&rows, choices);
-        let expanded = run_controls::recovery_plan(&source, &workflow, &changed_rows);
+        let changed_rows = with_choices(rows, choices);
+        let expanded = run_controls::recovery_plan(source, workflow, &changed_rows);
         for node in &expanded.nodes {
             if node.affected && choices.get(&node.node_id) == Some(&RecoveryChoice::Reuse) {
                 return Err(EngineError::Validation(format!(
@@ -729,21 +1140,25 @@ impl Engine {
                 )));
             }
         }
-        let invalidated = run_controls::invalidated_nodes(&workflow, &changed_rows);
+        let invalidated = run_controls::invalidated_nodes(workflow, &changed_rows);
         // A feedback correction superseded the results before it: reuse
         // only what the last round left for each step.
-        let superseded = run_controls::superseded_by_corrections(&rows);
+        let superseded = run_controls::superseded_by_corrections(rows);
         let seeds: Vec<_> = rows
             .iter()
             .filter(|r| superseded.get(&r.node_id).is_none_or(|after| r.id > *after))
             .filter(|r| {
-                (r.status == "succeeded" && choices.get(&r.node_id) == Some(&RecoveryChoice::Reuse))
+                let kept = |fits: &dyn Fn(&Node) -> bool| {
+                    !invalidated.contains(&r.node_id)
+                        && workflow.nodes.iter().any(|n| n.id == r.node_id && fits(n))
+                };
+                (r.status == "succeeded"
+                    && (choices.get(&r.node_id) == Some(&RecoveryChoice::Reuse)
+                        || kept(&run_controls::carried)))
                     || (r.status == "approved"
-                        && !invalidated.contains(&r.node_id)
-                        && workflow
-                            .nodes
-                            .iter()
-                            .any(|n| n.id == r.node_id && n.kind == NodeKind::Approval))
+                        && kept(&|n| n.kind == NodeKind::Approval)
+                        && !crate::standing::by_itself(r)
+                        && !failed.asked_again.contains(&r.node_id))
             })
             .cloned()
             .collect();
@@ -757,21 +1172,42 @@ impl Engine {
                 .execution
                 .workspace
                 .clone()
-                .or_else(|| run_workspace(&self.db, &workflow))
+                .or_else(|| run_workspace(&self.db, workflow))
         };
         let (nested, resolved_limits) = match from {
             Some((origin, limits)) => (Some(origin), limits),
             None => (None, source.execution.resolved_limits.clone()),
         };
         let above = self.worktrees_above(nested.as_ref())?;
+        let privacy = self.recovered_privacy(source, workflow, below.is_some(), nested.as_ref());
+        if !source.execution.options.practice() {
+            let again = |node: &Node| {
+                !seeds.iter().any(|row| row.node_id == node.id)
+                    && choices.get(&node.id) != Some(&RecoveryChoice::Skip)
+                    && crate::unfinished::missing(node).is_none()
+            };
+            let refused = self.may_not_run(workflow, &privacy, again);
+            if !refused.is_empty() {
+                let lines = refused.iter();
+                let lines = lines.map(|issue| crate::workflow::issue_line(workflow, issue));
+                return Err(EngineError::Validation(
+                    lines.collect::<Vec<_>>().join("; "),
+                ));
+            }
+        }
         let mut execution = RunExecution {
+            privacy: Some(privacy),
             workspace,
+            workspace_is_new: false,
             worktree: None,
             // The same memory text: a recovery continues what the failed run
             // knew. Its own entry is added when it ends.
             memory: source.execution.memory.clone(),
+            event: None,
+            // What it filled in is still not the person's own choice.
+            started_by: source.execution.started_by.clone(),
             options: source.execution.options.clone(),
-            recovered_from: Some(source_id.into()),
+            recovered_from: Some(source.id.clone()),
             recovery_choices: choices.clone(),
             spend_pause: None,
             // A recovery is new execution under the same effective limits:
@@ -781,6 +1217,10 @@ impl Engine {
             usage_pause: None,
             questions_pause: None,
             nested,
+            trial: None,
+            alongside: source.execution.alongside.clone(),
+            // What it takes over is written in this one.
+            language: source.execution.language.clone(),
             child_pause: None,
             file: source.execution.file.clone(),
             // A new run: its own cutoff and rounds. Unhandled feedback of
@@ -792,6 +1232,7 @@ impl Engine {
                 publication_started: workflow
                     .nodes
                     .iter()
+                    .filter(|_| !source.execution.options.practice())
                     .find(|n| {
                         crate::workflow::publishes(n)
                             && choices.get(&n.id) == Some(&RecoveryChoice::Reuse)
@@ -808,37 +1249,37 @@ impl Engine {
         let _turn = self.turn_to_start()?;
         // A repeated request returns its run (create_recovery_run), so it is
         // never turned away by the run it already started.
-        if (execution.workspace.is_some() || crate::motif::enabled(&workflow))
-            && !execution.options.dry_run
+        if (execution.workspace.is_some() || crate::motif::enabled(workflow))
+            && !execution.options.practice()
             && !self.db.recovery_request_exists(request_id)?
         {
-            self.ensure_workspace_free(&workflow)?;
+            self.ensure_workspace_free(workflow)?;
         }
         if !self.db.recovery_request_exists(request_id)? {
             execution.worktree =
-                crate::worktree::for_recovery(&self.db, &workflow, &source, new_id, &above)
+                crate::worktree::for_recovery(&self.db, workflow, source, new_id, &above)
                     .map_err(EngineError::Validation)?;
         }
         let _admitting = self.cancel.flags();
         self.cancel.admit()?;
         self.db
-            .create_recovery_run(new_id, &source, &workflow, &execution, &seeds, request_id)
+            .create_recovery_run(
+                new_id,
+                source,
+                workflow,
+                &execution,
+                &seeds,
+                request_id,
+                below.as_ref(),
+            )
             .map_err(EngineError::from)
     }
 
-    /// The worktrees of the runs above this one, the nearest first. A run in
-    /// between may have none, when no step of its own works in the project.
     pub(crate) fn worktrees_above(
         &self,
         origin: Option<&crate::nested::Origin>,
     ) -> Result<Vec<crate::worktree::RunWorktree>, EngineError> {
-        let mut found = Vec::new();
-        let mut next = origin.map(|origin| origin.parent_run_id.clone());
-        while let Some(run) = next.map(|id| self.db.get_run(&id)).transpose()?.flatten() {
-            found.extend(run.execution.worktree);
-            next = run.execution.nested.map(|origin| origin.parent_run_id);
-        }
-        Ok(found)
+        Ok(crate::worktree::above(&self.db, origin)?)
     }
 
     /// Other processes start runs too. `None` without locks: then commands
@@ -852,13 +1293,14 @@ impl Engine {
 
     /// Steps without a folder share the workflow's workspace folder: two open
     /// runs there would overwrite each other's files (a second run replacing
-    /// prompts the first is waiting to have approved). Dry runs do not count.
+    /// prompts the first is waiting to have approved). Dry runs and rehearsals
+    /// change nothing there and do not count.
     fn ensure_workspace_free(&self, workflow: &Workflow) -> Result<(), EngineError> {
         if self
             .db
             .list_active_runs()?
             .iter()
-            .any(|r| r.workflow_id == workflow.id && !r.execution.options.dry_run)
+            .any(|r| r.workflow_id == workflow.id && !r.execution.options.practice())
         {
             return Err(EngineError::Validation(format!(
                 "'{}' {WORKSPACE_BUSY}. Let it finish, or cancel it, before starting another, or give the workflow a project folder.",
@@ -1129,16 +1571,56 @@ impl Engine {
         }
         // A file or folder input is stored as a clean path: no quotes, no
         // `file://`, and `~/` spelled out, so every step reads the same path.
+        let mut unusable: HashMap<String, String> = HashMap::new();
         for input in declared.clone() {
             if input.path_kind().is_none() {
                 continue;
             }
             if let Some(value) = merged.get_mut(&input.name) {
+                // Without the space at its end a path would be the one of
+                // another file. Only the usual answer of an older workflow may
+                // have one too many, when no such file is there.
+                let is_list = crate::file_step::listed(value).is_some();
+                let is_usual = !is_list && input.default.as_ref() == Some(&*value);
+                // On Windows it would be the file without the space.
+                let is_there = |path: &str| {
+                    let path = crate::workspace::spelled_out(path);
+                    let path = std::path::Path::new(&path);
+                    !cfg!(windows) && path.is_absolute() && path.exists()
+                };
+                let problem_of = |path: &String| {
+                    let path = match is_list {
+                        true => path.clone(),
+                        false => crate::workflow::exact_path_input(path),
+                    };
+                    let problem = crate::workspace::path_name_problem(&path)?;
+                    (!is_usual || is_there(&path)).then_some(problem)
+                };
+                if !dry_run {
+                    let problem = input.paths_in(value).iter().find_map(problem_of);
+                    if let Some(problem) = problem {
+                        unusable.insert(input.name.clone(), problem);
+                        continue;
+                    }
+                }
                 // Dry runs never look at the disk.
-                *value = if dry_run {
-                    crate::workspace::plain_path_input(value)
+                let clean = |path: &str| {
+                    if dry_run {
+                        crate::workspace::plain_path_input(path)
+                    } else {
+                        crate::workspace::clean_path_input(path)
+                    }
+                };
+                *value = if input.path_kind() == Some("files") {
+                    let files: Vec<String> = crate::workflow::input_files(value)
+                        .iter()
+                        .map(|path| clean(path))
+                        .collect();
+                    // Two ways to write one path are one file.
+                    let list = crate::workflow::file_list(&files);
+                    crate::workflow::file_list(&crate::workflow::input_files(&list))
                 } else {
-                    crate::workspace::clean_path_input(value)
+                    clean(value)
                 };
             }
         }
@@ -1147,37 +1629,23 @@ impl Engine {
         for input in declared {
             // A full path must name what the input asks for (v0.5.2); a
             // relative one is for the steps to resolve in their own folder.
-            if let (Some(kind), Some(value), false) = (
-                input.path_kind(),
-                merged.get(&input.name).filter(|v| !v.is_empty()),
-                dry_run,
-            ) {
-                let path = std::path::Path::new(value);
-                let problem = if !path.is_absolute() && !crate::paths::is_relative(path) {
-                    // `C:notes.txt` and `\work` depend on where Orchevia itself is.
+            if let (Some(kind), Some(value), false) =
+                (input.path_kind(), merged.get(&input.name), dry_run)
+            {
+                let paths = input.paths_in(value);
+                let count = paths.len();
+                let problem = if let Some(problem) = unusable.remove(&input.name) {
+                    Some(problem)
+                } else if count > crate::workflow::MAX_INPUT_FILES {
                     Some(format!(
-                        "Workflow input '{}' needs a full path on Windows. Start it with the drive, such as C:\\work\\notes.txt: {value}",
-                        input.name
-                    ))
-                } else if !path.is_absolute() {
-                    None
-                } else if !path.exists() {
-                    Some(format!(
-                        "Workflow input '{}' names a {kind} that is not there: {value}",
-                        input.name
-                    ))
-                } else if kind == "file" && !path.is_file() {
-                    Some(format!(
-                        "Workflow input '{}' asks for a file, but {value} is a folder.",
-                        input.name
-                    ))
-                } else if kind == "folder" && !path.is_dir() {
-                    Some(format!(
-                        "Workflow input '{}' asks for a folder, but {value} is a file.",
-                        input.name
+                        "“{}” names {count} files, and {} is the most. Use an input that asks for a folder instead.",
+                        input.shown_name(),
+                        crate::workflow::MAX_INPUT_FILES
                     ))
                 } else {
-                    None
+                    paths
+                        .iter()
+                        .find_map(|path| input_path_problem(input.shown_name(), kind, path))
                 };
                 if let Some(message) = problem {
                     issues.push(crate::workflow::ValidationIssue {
@@ -1197,7 +1665,7 @@ impl Engine {
             {
                 issues.push(crate::workflow::ValidationIssue {
                     code: "input-required".to_string(),
-                    message: format!("Workflow input '{}' is required.", input.name),
+                    message: format!("“{}” needs an answer.", input.shown_name()),
                     severity: ValidationSeverity::Error,
                     node_id: None,
                     edge_id: None,
@@ -1220,6 +1688,83 @@ impl Engine {
         (merged, issues)
     }
 
+    /// A usual answer of an older workflow may have a space too many at its end,
+    /// and loses it. Not when a step would find a file with exactly this name in
+    /// its folder: then nobody can say which one is meant.
+    fn spaced_usual_answer(
+        &self,
+        workflow: &Workflow,
+        below: &Tree,
+        inputs: &HashMap<String, String>,
+    ) -> Option<crate::workflow::ValidationIssue> {
+        // On Windows it would be the file without the space.
+        if cfg!(windows) {
+            return None;
+        }
+        let used = |input: &&crate::workflow::WorkflowInput| {
+            let given = inputs.get(&input.name);
+            given.is_none() || given == input.default.as_ref()
+        };
+        let paths: Vec<(String, String)> = (workflow.inputs.iter().filter(used))
+            .flat_map(|input| input.paths_in(input.default.as_deref().unwrap_or("")))
+            .filter_map(|path| {
+                let path = crate::workflow::exact_path_input(&path);
+                let problem = crate::workspace::path_name_problem(&path)?;
+                Some((path, problem))
+            })
+            .collect();
+        if paths.is_empty() {
+            return None;
+        }
+        let root = crate::workspace::root(&self.db);
+        let folders: Vec<_> = (below.values().chain([workflow]))
+            .flat_map(|each| each.nodes.iter().map(move |node| (each, node)))
+            .filter_map(|(each, node)| {
+                crate::browser_inputs::folder_of(each, node, root.as_deref())
+            })
+            .collect();
+        let (_, message) = paths
+            .into_iter()
+            .find(|(path, _)| folders.iter().any(|folder| folder.join(path).exists()))?;
+        Some(crate::workflow::ValidationIssue {
+            code: "input-path-missing".to_string(),
+            message,
+            severity: ValidationSeverity::Error,
+            node_id: None,
+            edge_id: None,
+        })
+    }
+
+    /// "Run it for real" does what the rehearsal showed: this workflow and
+    /// those that it runs (`below`) are still the ones that were rehearsed.
+    fn check_rehearsed(
+        &self,
+        rehearsal: &str,
+        workflow: &Workflow,
+        below: &crate::nested::Tree,
+    ) -> Result<(), EngineError> {
+        let run = self.db.get_run(rehearsal)?;
+        if (run.as_ref()).is_some_and(|run| run.execution.alongside.is_some()) {
+            return Err(EngineError::Validation(
+                crate::alongside::ONLY_DRAFTS.into(),
+            ));
+        }
+        let known = run
+            .is_some_and(|run| run.execution.options.rehearsal && run.workflow_id == workflow.id);
+        let whole = known
+            && self.db.get_run_snapshot(rehearsal)?.is_some_and(|then| {
+                then == *self.db.as_kept(workflow).as_deref().unwrap_or(workflow)
+            });
+        let below = &self.db.tree_as_kept(below)?;
+        if whole && self.db.nested_definitions(rehearsal)? == *below {
+            return Ok(());
+        }
+        Err(EngineError::Validation(
+            "This workflow, or one that it runs, changed after the rehearsal. Rehearse it again."
+                .into(),
+        ))
+    }
+
     /// Validate (structure + inputs + agent availability), persist the run
     /// with merged input values, and leave execution to [`Engine::execute`].
     pub fn start_run(
@@ -1238,7 +1783,55 @@ impl Engine {
         inputs: &HashMap<String, String>,
         options: &RunOptions,
     ) -> Result<(), EngineError> {
-        self.start(workflow, run_id, inputs, options, None)
+        self.start(workflow, run_id, inputs, options, Start::default())
+    }
+
+    /// Start a run that does what a rehearsal showed, and nothing else.
+    pub fn start_rehearsed(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        options: &RunOptions,
+        rehearsal: &str,
+    ) -> Result<(), EngineError> {
+        let rehearsal = Some(rehearsal);
+        let start = Start {
+            rehearsal,
+            ..Start::default()
+        };
+        self.start(workflow, run_id, inputs, options, start)
+    }
+
+    /// Start the run of an event that a watcher found.
+    pub fn start_for_event(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        event: &run_controls::StartEvent,
+    ) -> Result<(), EngineError> {
+        let event = Some(event);
+        let start = Start {
+            event,
+            ..Start::default()
+        };
+        self.start(workflow, run_id, inputs, &RunOptions::default(), start)
+    }
+
+    /// Start a run that another AI asked for, see [`crate::other_ais`].
+    pub fn start_for_ai(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        by: &crate::other_ais::StartedBy,
+    ) -> Result<(), EngineError> {
+        let start = Start {
+            by: Some(by),
+            ..Start::default()
+        };
+        self.start(workflow, run_id, inputs, &RunOptions::default(), start)
     }
 
     /// Start a run for a step of another one, within the limits it has left.
@@ -1250,176 +1843,155 @@ impl Engine {
         options: &RunOptions,
         from: (crate::nested::Origin, run_controls::ResolvedLimits),
     ) -> Result<(), EngineError> {
-        self.start(workflow, run_id, inputs, options, Some(from))
+        let from = Some(from);
+        let start = Start {
+            from,
+            ..Start::default()
+        };
+        self.start(workflow, run_id, inputs, options, start)
     }
 
-    fn start(
+    /// What may leave this computer in a run that starts now. A run that
+    /// another one starts never lets more out than that one.
+    fn privacy_of(
         &self,
         workflow: &Workflow,
-        run_id: &str,
+        origin: Option<&crate::nested::Origin>,
+    ) -> crate::private_mode::Privacy {
+        let chosen = crate::private_mode::of(&self.db, workflow);
+        match origin {
+            Some(origin) => {
+                chosen.and(crate::private_mode::of_run(&self.db, &origin.parent_run_id))
+            }
+            None => chosen,
+        }
+    }
+
+    /// The memory that a new run continues, when its notes may leave less than
+    /// the workflow says.
+    fn stricter_memory(
+        &self,
+        workflow: &Workflow,
         inputs: &HashMap<String, String>,
         options: &RunOptions,
-        from: Option<(crate::nested::Origin, run_controls::ResolvedLimits)>,
-    ) -> Result<(), EngineError> {
+        trial: Option<Option<&crate::run_memory::RunMemory>>,
+        privacy: &crate::private_mode::Privacy,
+    ) -> Option<(String, crate::private_mode::Privacy)> {
+        if options.dry_run || crate::motif::enabled(workflow) {
+            return None;
+        }
+        let Some(memory) = trial else {
+            let (merged, _) = Self::resolve_run_inputs(workflow.inputs.iter(), inputs, false);
+            let name = options.memory.as_deref();
+            return crate::private_mode::with_memory(&self.db, workflow, name, &merged, privacy);
+        };
+        let memory = memory?;
+        let both = crate::private_mode::of_memory(&self.db, &memory.id).and(privacy.clone());
+        (both != *privacy).then(|| (memory.name.clone(), both))
+    }
+
+    /// The same for a run that goes on after a failed one. Only a workflow that
+    /// the person changed since then can let out more than the failed run did.
+    fn recovered_privacy(
+        &self,
+        source: &crate::db::StoredRun,
+        workflow: &Workflow,
+        changed: bool,
+        origin: Option<&crate::nested::Origin>,
+    ) -> crate::private_mode::Privacy {
+        let mut chosen = self.privacy_of(workflow, origin);
+        if let Some(memory) = &source.execution.memory {
+            chosen = chosen.and(crate::private_mode::of_memory(&self.db, &memory.id));
+        }
+        if changed {
+            return chosen;
+        }
+        let then = match &source.execution.privacy {
+            Some(privacy) => privacy.clone(),
+            None => chosen.clone(),
+        };
+        let saved = self.db.get_workflow(&workflow.id).ok().flatten();
+        let now = saved.map_or(chosen, |saved| self.privacy_of(&saved.definition, origin));
+        then.and(now)
+    }
+
+    /// The steps that would send more than the person allows.
+    fn may_not_run(
+        &self,
+        workflow: &Workflow,
+        privacy: &crate::private_mode::Privacy,
+        done: impl Fn(&Node) -> bool,
+    ) -> Vec<crate::workflow::ValidationIssue> {
+        crate::private_mode::strict::conflicts(&self.db, privacy, workflow, done)
+            .into_iter()
+            .map(|(node, conflict)| crate::workflow::ValidationIssue {
+                code: conflict.code.to_string(),
+                message: conflict.text(),
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            })
+            .collect()
+    }
+
+    /// Everything that has to be right before a run starts: its inputs with
+    /// their defaults, and the workflows that its steps run.
+    fn check_start(
+        &self,
+        workflow: &Workflow,
+        inputs: &HashMap<String, String>,
+        options: &RunOptions,
+        privacy: &crate::private_mode::Privacy,
+        nested: bool,
+        trial: Option<&crate::examples::TrialRun>,
+    ) -> Result<(HashMap<String, String>, Tree), EngineError> {
         options
             .validate(workflow)
             .map_err(EngineError::Validation)?;
+        // A test that reads nothing needs no files. Those of a made-up example
+        // are nowhere.
+        let no_look =
+            options.dry_run || trial.is_some_and(|trial| trial.portable || !trial.allowed.read);
         let (merged, input_issues) =
-            Self::resolve_run_inputs(workflow.inputs.iter(), inputs, options.dry_run);
+            Self::resolve_run_inputs(workflow.inputs.iter(), inputs, no_look);
         let mut issues = validate_workflow(workflow);
+        if trial.is_some() && no_look {
+            // Its steps answer from the example and never look into the project.
+            issues.retain(|issue| issue.code != "git-dir-required");
+        }
         issues.extend(input_issues);
         // The workflows its steps run, checked and kept as they are now. A
         // run started by a step uses those its first run kept.
-        let mut below = crate::nested::Tree::new();
-        if from.is_none() {
+        let mut below = Tree::new();
+        if !nested {
             let (tree, nested_issues) = crate::nested::check_saved(&self.db, workflow);
             issues.extend(nested_issues);
             below = tree;
+        }
+        if !no_look {
+            issues.extend(self.spaced_usual_answer(workflow, &below, inputs));
         }
         let motif = crate::motif::enabled(workflow);
         if motif {
             crate::motif::validate(workflow, &merged).map_err(EngineError::Validation)?;
         }
-        if !options.dry_run {
-            // Availability checks that need the DB: every Agent node must
-            // reference an existing profile whose CLI is installed.
-            for node in workflow.nodes.iter().filter(|n| n.kind == NodeKind::Agent) {
-                if node
-                    .config
-                    .agent_role
-                    .as_deref()
-                    .map(|r| !r.trim().is_empty())
-                    .unwrap_or(false)
-                {
-                    issues.push(crate::workflow::ValidationIssue {
-                    code: "agent-role-unresolved".to_string(),
-                    message: "AI Agent node still references a role; resolve roles to profiles before running.".to_string(),
-                    severity: ValidationSeverity::Error,
-                    node_id: Some(node.id.clone()),
-                    edge_id: None,
-                });
-                    continue;
-                }
-                let profile_id = node.config.agent_profile_id.as_deref().unwrap_or("");
-                match self.db.get_effective_agent_profile(profile_id) {
-                    Ok(Some(profile)) => {
-                        if motif {
-                            crate::motif::restricted(profile.clone())
-                                .map_err(EngineError::Validation)?;
-                        }
-                        if node.config.session_group.is_some() {
-                            if let Err(message) = validate_session_profile(&profile) {
-                                issues.push(crate::workflow::ValidationIssue {
-                                    code: "agent-session-profile-invalid".into(),
-                                    message,
-                                    severity: ValidationSeverity::Error,
-                                    node_id: Some(node.id.clone()),
-                                    edge_id: None,
-                                });
-                            }
-                        }
-                        let exe = profile.effective_executable();
-                        if !is_executable_available(&exe) {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "agent-cli-unavailable".to_string(),
-                                message: format!(
-                                    "Agent Profile '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
-                                    profile.name, exe
-                                ),
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        } else if let Some(message) = crate::tools::wrong_program(&exe) {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "agent-cli-unavailable".to_string(),
-                                message: format!("Agent Profile '{}': {message}", profile.name),
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        }
-                    }
-                    Ok(None) => issues.push(crate::workflow::ValidationIssue {
-                        code: "agent-profile-missing".to_string(),
-                        message: format!(
-                            "AI Agent node references unknown Agent Profile '{profile_id}'."
-                        ),
-                        severity: ValidationSeverity::Error,
-                        node_id: Some(node.id.clone()),
-                        edge_id: None,
-                    }),
-                    Err(e) => {
-                        return Err(EngineError::Db(e.to_string()));
-                    }
-                }
-            }
-            // Integration availability: git/gh binaries and MCP servers.
-            let needs_git = workflow.nodes.iter().any(|n| n.kind == NodeKind::Git);
-            let needs_gh = workflow.nodes.iter().any(|n| n.kind == NodeKind::GitHub);
-            if needs_git && !is_executable_available("git") {
-                issues.push(crate::workflow::ValidationIssue {
-                    code: "git-cli-unavailable".to_string(),
-                    message: format!(
-                        "Git nodes need the 'git' CLI, which was not found on PATH.{PATH_HINT}"
-                    ),
-                    severity: ValidationSeverity::Error,
-                    node_id: None,
-                    edge_id: None,
-                });
-            }
-            if needs_gh && !crate::github::cli_available() {
-                issues.push(crate::workflow::ValidationIssue {
-                    code: "gh-cli-unavailable".to_string(),
-                    message: format!(
-                        "GitHub nodes need the 'gh' CLI, which was not found on PATH.{PATH_HINT}"
-                    ),
-                    severity: ValidationSeverity::Error,
-                    node_id: None,
-                    edge_id: None,
-                });
-            }
-            for node in workflow
-                .nodes
-                .iter()
-                .filter(|n| matches!(n.kind, NodeKind::Mcp | NodeKind::Ticket))
-            {
-                let server_id = node.config.mcp_server_id.as_deref().unwrap_or("");
-                match self.db.get_mcp_server(server_id) {
-                    Ok(Some(server)) => {
-                        if !server.enabled {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "mcp-server-disabled".to_string(),
-                                message: format!("MCP server '{}' is disabled.", server.name),
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        } else if !crate::mcp::server_command_available(&server) {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "mcp-server-unavailable".to_string(),
-                                message: format!(
-                                    "MCP server '{}' needs '{}', which was not found.",
-                                    server.name, server.command
-                                ),
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        }
-                    }
-                    Ok(None) => issues.push(crate::workflow::ValidationIssue {
-                        code: "mcp-server-missing".to_string(),
-                        message: format!("Node references unknown MCP server '{server_id}'."),
-                        severity: ValidationSeverity::Error,
-                        node_id: Some(node.id.clone()),
-                        edge_id: None,
-                    }),
-                    Err(e) => {
-                        return Err(EngineError::Db(e.to_string()));
-                    }
-                }
-            }
+        // A step of a trial that is really done says itself what it lacks.
+        if !options.dry_run && trial.is_none() {
+            // A rehearsal needs nothing for the steps it only shows.
+            let only_shown = if options.rehearsal {
+                crate::rehearsal::plan(workflow, |id| {
+                    self.db.get_effective_agent_profile(id).ok().flatten()
+                })
+            } else {
+                HashMap::new()
+            };
+            // The run stops before a step that is not finished.
+            let done = |node: &Node| {
+                !only_shown.contains_key(&node.id) && crate::unfinished::missing(node).is_none()
+            };
+            issues.extend(missing_for_steps(&self.db, workflow, privacy, motif, done)?);
+            issues.extend(self.may_not_run(workflow, privacy, done));
+            issues.extend(crate::chosen_files::problem(&self.db, workflow, &merged));
         }
         if issues
             .iter()
@@ -1428,24 +2000,91 @@ impl Engine {
             let msgs: Vec<String> = issues
                 .into_iter()
                 .filter(|i| i.severity == ValidationSeverity::Error)
-                .map(|i| i.message)
+                .map(|i| crate::workflow::issue_line(workflow, &i))
                 .collect();
             return Err(EngineError::Validation(msgs.join("; ")));
         }
         if !options.dry_run {
-            let missing = crate::nested::unavailable(&self.db, &below)?;
+            let chosen = crate::private_mode::below(&self.db, privacy, &below);
+            let rehearsal = options.rehearsal;
+            let mut missing = crate::nested::unavailable(&self.db, &below, &chosen, rehearsal)?;
+            missing.extend(crate::private_mode::strict::conflicts_below(
+                &self.db, &chosen, &below, rehearsal,
+            ));
             if !missing.is_empty() {
                 return Err(EngineError::Validation(missing.join("; ")));
             }
             crate::scheduler::check_nested_approval(&self.db, inputs, &below)
                 .map_err(EngineError::Validation)?;
         }
+        Ok((merged, below))
+    }
+
+    fn start(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        options: &RunOptions,
+        Start {
+            from,
+            rehearsal,
+            event,
+            by,
+            trial,
+            alongside,
+        }: Start<'_>,
+    ) -> Result<(), EngineError> {
+        // An example has its own values, and nothing of this business.
+        let known = match trial {
+            None => Some(crate::assistants::filled(&self.db, workflow, inputs)?),
+            Some(_) => None,
+        };
+        let inputs = known.as_ref().unwrap_or(inputs);
+        // What a step of such a run starts belongs to the same observation.
+        let above = match &from {
+            Some((origin, _)) => self.db.get_run(&origin.parent_run_id)?,
+            None => None,
+        };
+        let alongside = alongside
+            .cloned()
+            .or_else(|| above.and_then(|run| run.execution.alongside));
+        let chosen = self.privacy_of(workflow, from.as_ref().map(|(origin, _)| origin));
+        let stricter = self.stricter_memory(
+            workflow,
+            inputs,
+            options,
+            trial.map(|(_, memory)| memory),
+            &chosen,
+        );
+        let check = |privacy: &crate::private_mode::Privacy| {
+            let (nested, trial) = (from.is_some(), trial.map(|(trial, _)| trial));
+            self.check_start(workflow, inputs, options, privacy, nested, trial)
+        };
+        let ((merged, below), privacy) = match stricter {
+            None => (check(&chosen)?, chosen),
+            Some((memory, both)) => match check(&both) {
+                Ok(checked) => (checked, both),
+                Err(EngineError::Validation(problem)) if check(&chosen).is_ok() => {
+                    return Err(EngineError::Validation(format!(
+                        "{problem} The memory “{memory}” has notes of runs with “{}”, so the same counts for this run. Choose another memory to use the choice of the workflow.",
+                        both.name()
+                    )))
+                }
+                Err(error) => return Err(error),
+            },
+        };
+        // The definitions that this run keeps, not those that are saved later.
+        if let Some(rehearsal) = rehearsal {
+            self.check_rehearsed(rehearsal, workflow, &below)?;
+        }
+        let motif = crate::motif::enabled(workflow);
         let workspace = if options.dry_run {
             None
         } else {
             run_workspace(&self.db, workflow)
         };
-        let worktree = if options.dry_run || motif {
+        let worktree = if options.practice() || motif {
             None
         } else {
             let above = self.worktrees_above(from.as_ref().map(|(origin, _)| origin))?;
@@ -1455,7 +2094,7 @@ impl Engine {
         // Checked and created together, so two starts at once cannot both pass.
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
         let _turn = self.turn_to_start()?;
-        if workspace.is_some() || (motif && !options.dry_run) {
+        if (workspace.is_some() && !options.rehearsal) || (motif && !options.dry_run) {
             self.ensure_workspace_free(workflow)?;
         }
         let _admitting = self.cancel.flags();
@@ -1464,6 +2103,11 @@ impl Engine {
         // memory. A dry run simulates steps: it neither reads nor adds to memory.
         let memory = if options.dry_run || motif {
             None
+        } else if let Some((_, memory)) = trial {
+            memory.cloned()
+        } else if options.rehearsal {
+            crate::run_memory::peek_for_run(&self.db, workflow, options.memory.as_deref(), &merged)
+                .map_err(EngineError::Validation)?
         } else {
             crate::run_memory::snapshot_for_run(
                 &self.db,
@@ -1483,6 +2127,18 @@ impl Engine {
                 run_controls::resolve_limits(workflow.limits.as_ref(), options),
             ),
         };
+        let file = self
+            .db
+            .workflow_file_path(&workflow.id)?
+            .map(|path| run_controls::RunFile {
+                name: workflow.name.clone(),
+                path,
+            });
+        let once = file.as_ref().is_some_and(run_controls::RunFile::is_once);
+        if by.is_some() {
+            // What the workflow does by now can be more than what was allowed.
+            crate::other_ais::settle(&self.db)?;
+        }
         self.db.create_run_with_nested(
             run_id,
             workflow,
@@ -1491,16 +2147,19 @@ impl Engine {
                 worktree,
                 options: options.clone(),
                 resolved_limits,
+                privacy: Some(privacy),
+                workspace_is_new: (options.rehearsal || once)
+                    && workspace
+                        .as_ref()
+                        .is_some_and(|folder| !std::path::Path::new(folder).exists()),
                 workspace,
                 memory,
                 nested,
-                file: self
-                    .db
-                    .workflow_file_path(&workflow.id)?
-                    .map(|path| run_controls::RunFile {
-                        name: workflow.name.clone(),
-                        path,
-                    }),
+                event: event.cloned(),
+                started_by: by.cloned(),
+                file,
+                trial: trial.map(|(trial, _)| trial.clone()),
+                alongside,
                 ..RunExecution::default()
             },
             &below,
@@ -1521,6 +2180,11 @@ impl Engine {
     /// Execute (or resume) a run to a terminal state. Durable + cancellable.
     ///
     pub async fn execute(&self, workflow: Workflow, run_id: String) {
+        let run = run_id.clone();
+        crate::other_ais::mark::works(run, self.execute_run(workflow, run_id)).await;
+    }
+
+    async fn execute_run(&self, workflow: Workflow, run_id: String) {
         let scheduled = run_id.starts_with("run-sched-");
         let workflow_name = workflow.name.clone();
         let flag = self.cancel.flag_for(&run_id);
@@ -1528,7 +2192,11 @@ impl Engine {
         let awake = crate::awake::running();
         let run = self.db.get_run(&run_id).ok().flatten();
         let nested = run.as_ref().is_some_and(|r| r.execution.nested.is_some());
-        let simulated = run.map(|r| r.execution.options.dry_run).unwrap_or(true);
+        let options = run.map(|r| r.execution.options);
+        let simulated = options.as_ref().is_none_or(|options| options.dry_run);
+        // Nothing outside a rehearsal counts on it, and whoever started it is
+        // there to see how it ends.
+        let practice = options.as_ref().is_none_or(|options| options.practice());
         // It no longer waits: neither does the run that started it.
         if nested {
             self.resume_waiting_parents();
@@ -1571,13 +2239,13 @@ impl Engine {
                 Ok(RunOutcome::Finished(status)) => {
                     // Notes first: a run started once this one shows as
                     // finished already reads them.
-                    if !simulated && matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
+                    if !practice && matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
                         self.remember_ending_run(&run_id, *status);
                     }
                     let _ = self.db.finish_run(&run_id, *status);
                     let reason = match status {
                         RunStatus::Cancelled => Some("The run was cancelled before this feedback was handled."),
-                        RunStatus::Failed => Some("The run failed before this feedback was handled. Recover the run to handle it there."),
+                        RunStatus::Failed => Some("The run failed before this feedback was handled. Go on with the run to handle it there."),
                         _ => None,
                     };
                     if let Some(reason) = reason {
@@ -1601,13 +2269,13 @@ impl Engine {
                 Err(e) => {
                     let _ =
                         self.record_simple(&run_id, "run", "failed", None, Some(&e.to_string()));
-                    if !simulated {
+                    if !practice {
                         self.remember_ending_run(&run_id, RunStatus::Failed);
                     }
                     let _ = self.db.finish_run(&run_id, RunStatus::Failed);
                     let _ = self.db.close_open_feedback(
                         &run_id,
-                        "The run failed before this feedback was handled. Recover the run to handle it there.",
+                        "The run failed before this feedback was handled. Go on with the run to handle it there.",
                     );
                 }
             }
@@ -1624,17 +2292,25 @@ impl Engine {
             let run = run_id.clone();
             let _ = tokio::task::spawn_blocking(move || crate::worktree::release(&db, &run)).await;
         }
+        if ended {
+            rehearse::tidy(&self.db, &run_id);
+        }
+        if ended && !practice && !nested {
+            let db = Arc::clone(&self.db);
+            tokio::task::spawn_blocking(move || crate::undo::tidy(&db));
+        }
         if ended && nested {
             self.resume_waiting_parents();
         }
         drop(awake);
-        if !simulated {
+        // What a rehearsal cost counts, and the next run tells about it.
+        if !practice {
             crate::budget::check(&self.db, chrono::Utc::now());
         }
         match result {
             Ok(RunOutcome::Finished(status)) => {
                 // The run that started it tells how it all ended.
-                if !simulated && !nested {
+                if !practice && !nested {
                     self.emit_terminal(&workflow, &run_id, &workflow_name, scheduled, status);
                 }
             }
@@ -1650,7 +2326,7 @@ impl Engine {
                     && self.db.get_run(&run_id).ok().flatten().is_some_and(|r| {
                         r.execution.child_pause.is_some() && r.execution.questions_pause.is_none()
                     });
-                if !simulated && !told {
+                if !practice && !told {
                     use crate::notify::PauseReason;
                     let reason = match outcome {
                         RunOutcome::SpendPaused(_) => PauseReason::SpendLimit,
@@ -1670,7 +2346,7 @@ impl Engine {
                 }
             }
             Err(_) => {
-                if !simulated && !nested {
+                if !practice && !nested {
                     crate::notify::emit_event(
                         &self.db,
                         &crate::notify::NotifyEvent::WorkflowFailed {
@@ -1804,6 +2480,11 @@ impl Engine {
                 final_steps.clear();
             }
         }
+        let origins = Arc::new(crate::outside::Origins::of_start(
+            workflow,
+            &run.inputs,
+            &run.execution,
+        ));
         let motif = crate::motif::enabled(workflow);
         let mut state = RunState::default();
         for node in workflow.nodes.iter() {
@@ -1894,8 +2575,21 @@ impl Engine {
         let mut in_flight: HashSet<String> = HashSet::new();
         let mut set: JoinSet<(String, TaskOutcome)> = JoinSet::new();
         let mut fail_fast: Option<FailFast> = None;
+        // An approval whose yes does not count any more, with the reason. The
+        // steps that still run come to their end first.
+        let mut ask_again: Option<(String, String)> = None;
+        let mut asks_again = false;
 
         'schedule: loop {
+            if asks_again && in_flight.is_empty() && fail_fast.is_none() {
+                asks_again = false;
+                if let Some((approval, why)) = &ask_again {
+                    let plan =
+                        crate::feedback::correction_plan(workflow, std::slice::from_ref(approval));
+                    self.db.record_ask_again(run_id, why, &plan)?;
+                    self.reset_for_correction(&graph, &mut state, &plan);
+                }
+            }
             if flag.load(Ordering::SeqCst) && fail_fast.is_none() {
                 fail_fast = Some(FailFast::Cancelled);
             }
@@ -1922,6 +2616,9 @@ impl Engine {
                 .map(|n| n.id.clone())
                 .collect();
             ready.sort_by_key(|id| graph.def_order.get(id).copied().unwrap_or(usize::MAX));
+            if asks_again {
+                ready.clear();
+            }
 
             let tick_rows = self.db.list_node_results(run_id)?;
             let mut spend =
@@ -1946,6 +2643,15 @@ impl Engine {
                 .filter(|(id, _)| !superseded.contains(*id))
                 .map(|(id, choice)| (id.clone(), *choice))
                 .collect();
+            // A step that a rehearsal only shows starts nothing and costs nothing.
+            let only_shown = if run.execution.options.rehearsal {
+                rehearse::only_shown(&self.db, workflow, &tick_rows, &ready)
+            } else {
+                HashSet::new()
+            };
+            // Neither does a step for which the person has just decided.
+            let mut asks_nobody = opinion::decided_steps(&tick_rows, &ready);
+            asks_nobody.extend(only_shown.iter().cloned());
             let guarded = run
                 .execution
                 .resolved_limits
@@ -1957,6 +2663,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         run_controls::effectful(n.kind)
                             && !nested.collecting.contains(id)
+                            && !asks_nobody.contains(id)
                             && !matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -1970,6 +2677,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         !run_controls::effectful(n.kind)
                             || nested.collecting.contains(id)
+                            || asks_nobody.contains(id)
                             || matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -1998,6 +2706,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         (n.kind == NodeKind::Agent
                             || (nested_ai.contains(id) && !nested.collecting.contains(id)))
+                            && !asks_nobody.contains(id)
                             && !matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2073,9 +2782,15 @@ impl Engine {
                     .find(|id| graph.nodes.get(*id).map(|n| n.kind) == Some(NodeKind::Approval))
                 {
                     let approval_visit = state.visits.get(approval).copied().unwrap_or(0) + 1;
-                    let seed = if superseded.contains(approval) {
+                    let exactly = graph
+                        .nodes
+                        .get(approval)
+                        .is_some_and(crate::exact::is_exact)
+                        && !run.execution.options.practice();
+                    let seed = if superseded.contains(approval) || exactly {
                         // Asked again after a correction, never re-approved
-                        // from the recovered run's history.
+                        // from the recovered run's history. A yes to exact
+                        // words does not count for another run either.
                         None
                     } else {
                         self.db.recovery_result(run_id, approval, approval_visit)?
@@ -2162,7 +2877,115 @@ impl Engine {
                     let vars =
                         build_vars(&self.db, &workflow.id, &workflow.name, run_id, &run.inputs)?;
                     let message = approval_text(prompt.unwrap_or_default(), &vars);
-                    self.record_simple(run_id, approval, "paused", None, Some(&message))?;
+                    if run.execution.options.rehearsal {
+                        if let Some(node) = graph.nodes.get(approval) {
+                            rehearse::show_approval(&self.db, run_id, node, &message);
+                        }
+                        state.visits.insert(approval.clone(), approval_visit);
+                        state
+                            .terminal
+                            .insert(approval.clone(), NodeOutcome::Succeeded);
+                        self.apply_completion(
+                            &graph,
+                            &mut state,
+                            run_id,
+                            &Completion {
+                                node_id: approval,
+                                outcome: NodeOutcome::Succeeded,
+                                branch: None,
+                                record: true,
+                            },
+                        )?;
+                        continue 'schedule;
+                    }
+                    if exactly {
+                        let task = exact::task_of(
+                            &self.db,
+                            &self.cancel,
+                            workflow,
+                            &run,
+                            &choices,
+                            approval,
+                        );
+                        let over: HashSet<String> = state.terminal.keys().cloned().collect();
+                        let notice = ask_again.take().map(|(_, why)| why);
+                        let shown = exact::ask(&self.db, workflow, task, over, notice).await;
+                        // All of it went out in an earlier try.
+                        let sent = shown.blocked.is_none()
+                            && shown.later.is_empty()
+                            && !shown.actions.is_empty()
+                            && shown.actions.iter().all(|action| action.done);
+                        let about = serde_json::json!({ "exact": shown, "sent": sent });
+                        let status = if sent { "approved" } else { "paused" };
+                        self.db.record_node_result(NewNodeResult {
+                            structured_json: &about.to_string(),
+                            ..NewNodeResult::simple(
+                                run_id,
+                                approval,
+                                status,
+                                sent.then_some(0),
+                                (!sent).then_some(message.as_str()),
+                            )
+                        })?;
+                        if !sent {
+                            return Ok(RunOutcome::Paused);
+                        }
+                        state.visits.insert(approval.clone(), approval_visit);
+                        state
+                            .terminal
+                            .insert(approval.clone(), NodeOutcome::Succeeded);
+                        self.apply_completion(
+                            &graph,
+                            &mut state,
+                            run_id,
+                            &Completion {
+                                node_id: approval,
+                                outcome: NodeOutcome::Succeeded,
+                                branch: None,
+                                record: true,
+                            },
+                        )?;
+                        continue 'schedule;
+                    }
+                    // Asked again after a correction: that is for the person.
+                    let (standing, asked) = if dry {
+                        (None, None)
+                    } else if superseded.contains(approval) {
+                        (None, crate::standing::asked(&self.db, run_id)?)
+                    } else {
+                        crate::standing::pass(&self.db, run_id, approval)?
+                    };
+                    if let Some(passed) = standing {
+                        let metadata = serde_json::to_string(&passed).unwrap_or_default();
+                        self.db.record_node_result(NewNodeResult {
+                            structured_json: &metadata,
+                            ..NewNodeResult::simple(run_id, approval, "approved", Some(0), None)
+                        })?;
+                        state.visits.insert(approval.clone(), approval_visit);
+                        state
+                            .terminal
+                            .insert(approval.clone(), NodeOutcome::Succeeded);
+                        self.apply_completion(
+                            &graph,
+                            &mut state,
+                            run_id,
+                            &Completion {
+                                node_id: approval,
+                                outcome: NodeOutcome::Succeeded,
+                                branch: None,
+                                record: true,
+                            },
+                        )?;
+                        continue 'schedule;
+                    }
+                    let about = match asked {
+                        Some(asked) => serde_json::json!({ "asked": asked }).to_string(),
+                        None => "{}".into(),
+                    };
+                    self.db.record_node_result(NewNodeResult {
+                        structured_json: &about,
+                        ..NewNodeResult::simple(run_id, approval, "paused", None, Some(&message))
+                    })?;
                     return Ok(RunOutcome::Paused);
                 }
             }
@@ -2208,6 +3031,7 @@ impl Engine {
                     }
                     if kind == Some(NodeKind::Agent)
                         && !dry
+                        && !asks_nobody.contains(id)
                         && !matches!(
                             choices.get(&id_owned),
                             Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2232,6 +3056,7 @@ impl Engine {
                     // Only a real dispatch publishes: a step recovery skips or
                     // reuses never opens the cutoff.
                     let publishing = crate::workflow::publishes(&node)
+                        && !run.execution.options.rehearsal
                         && !matches!(
                             choices.get(&id_owned),
                             Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2258,13 +3083,23 @@ impl Engine {
                     }
                     let db = Arc::clone(&self.db);
                     let task_flag = Arc::clone(flag);
-                    let workspace_dir = task_workspace(&self.db, workflow, &node, &run.execution);
+                    let portable = run.execution.trial.as_ref().is_some_and(|t| t.portable);
+                    let workspace_dir = task_workspace(
+                        &self.db,
+                        workflow,
+                        &node,
+                        &run.execution,
+                        !portable && !only_shown.contains(id),
+                    );
                     let final_step = final_steps.contains(&node.id);
                     let owned = TaskInput {
+                        approved: None,
+                        origins: Arc::clone(&origins),
                         cancel: self.cancel.clone(),
                         motif,
                         session_locks: Arc::clone(&session_locks),
                         final_step,
+                        corrected: superseded.contains(id),
                         node,
                         workflow_id: workflow.id.clone(),
                         workflow_name: workflow.name.clone(),
@@ -2277,14 +3112,18 @@ impl Engine {
                             ..run.execution.clone()
                         },
                     };
-                    set.spawn(async move {
-                        let outcome = execute_node_task(db, owned, task_flag).await;
-                        (id_owned, outcome)
-                    });
+                    set.spawn(crate::other_ais::mark::works(
+                        run_id.to_string(),
+                        async move {
+                            let outcome = execute_node_task(db, owned, task_flag).await;
+                            (id_owned, outcome)
+                        },
+                    ));
                     // Only budget-consuming dispatches reserve capacity;
                     // dry runs, skips and reuses never charge the budget.
                     if kind == Some(NodeKind::Agent)
                         && !dry
+                        && !asks_nobody.contains(id)
                         && !matches!(
                             choices.get(id),
                             Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2340,7 +3179,7 @@ impl Engine {
                 // take it any more. Resolve such waiting edges as untaken —
                 // skipping their targets, or releasing joins another branch
                 // already took — and keep scheduling.
-                if self.release_waiting_exits(&graph, &mut state, run_id, workflow)? {
+                if self.release_waiting_exits(&graph, &mut state, run_id, workflow, true)? {
                     continue 'schedule;
                 }
                 // Nothing ready, nothing flying, work remains: this cannot
@@ -2352,7 +3191,7 @@ impl Engine {
                     .map(|n| n.id.clone())
                     .collect();
                 let message = format!(
-                    "Scheduler deadlock: nodes never became ready: {}.",
+                    "The run cannot go on. These steps wait for something that never came: {}.",
                     stuck.join(", ")
                 );
                 let _ = self.record_simple(run_id, "run", "failed", None, Some(&message));
@@ -2410,10 +3249,20 @@ impl Engine {
                 state.asking.insert(node_id);
                 continue;
             }
-            if matches!(task_outcome, TaskOutcome::Incomplete) {
+            if let TaskOutcome::AskAgain { approval, why } = task_outcome {
+                ask_again.get_or_insert((approval, why));
+                asks_again = true;
+                continue;
+            }
+            let ends_here = match task_outcome {
+                TaskOutcome::Incomplete => Some("The AI stopped before its work was complete, so the next steps did not start. Raise the limit of its program or give the step a smaller task, then go on with the run."),
+                TaskOutcome::StoppedHere => Some(crate::second_opinion::STOPPED_HERE),
+                _ => None,
+            };
+            if let Some(why) = ends_here {
                 state.settle_gate(&node_id);
                 state.terminal.insert(node_id, NodeOutcome::Failed);
-                fail_fast = Some(FailFast::Failure("Agent work is incomplete; dependent steps were not released. Adjust the CLI limit or resolve the incomplete output, then recover deliberately.".into()));
+                fail_fast = Some(FailFast::Failure(why.into()));
                 flag.store(true, Ordering::SeqCst);
                 continue;
             }
@@ -2425,9 +3274,10 @@ impl Engine {
                 TaskOutcome::Cancelled => (NodeOutcome::Cancelled, None),
                 // Handled above (durable pause, no routing); unreachable here.
                 TaskOutcome::UsageExhausted => continue,
-                TaskOutcome::Incomplete => continue,
+                TaskOutcome::Incomplete | TaskOutcome::StoppedHere => continue,
                 TaskOutcome::Asking => continue,
                 TaskOutcome::NextItem => continue,
+                TaskOutcome::AskAgain { .. } => continue,
             };
             // Record the visit for real executions (tasks already wrote rows).
             if outcome == NodeOutcome::Succeeded || outcome == NodeOutcome::Failed {
@@ -2496,6 +3346,11 @@ impl Engine {
         let outgoing = graph.outgoing.get(node_id).cloned().unwrap_or_default();
         // Condition nodes route by branch; others by success/failure.
         let is_condition = graph.nodes.get(node_id).map(|n| n.kind) == Some(NodeKind::Condition);
+        // The way for a failure is not for a step that nobody finished.
+        let unfinished = graph
+            .nodes
+            .get(node_id)
+            .is_some_and(|node| node.config.unfinished.is_some());
         // Classify every outgoing edge first.
         let mut taken_loop: Vec<&Edge> = Vec::new();
         let mut taken_normal: Vec<&Edge> = Vec::new();
@@ -2514,7 +3369,7 @@ impl Engine {
                         matches!(kind, EdgeKind::Success | EdgeKind::Unknown)
                     }
                 }
-                NodeOutcome::Failed => matches!(kind, EdgeKind::Failure),
+                NodeOutcome::Failed => !unfinished && matches!(kind, EdgeKind::Failure),
                 NodeOutcome::Skipped | NodeOutcome::Cancelled | NodeOutcome::Paused => false,
             };
             if graph.is_loop_edge(&edge.id) {
@@ -2614,10 +3469,12 @@ impl Engine {
                 .get(node_id)
                 .and_then(|n| n.label.clone())
                 .unwrap_or_else(|| node_id.to_string());
-            effect.run_failed = Some(if taken_normal.is_empty() {
-                format!("Node '{label}' {NO_FAILURE_ROUTE}")
+            effect.run_failed = Some(if unfinished {
+                format!("'{label}' {NOT_FINISHED}")
+            } else if taken_normal.is_empty() {
+                format!("'{label}' {NO_FAILURE_ROUTE}")
             } else {
-                format!("Node '{label}' failed and its failure route already ran.")
+                format!("'{label}' failed, and the way for that already ran.")
             });
         }
         // A loop that can no longer go round in this pass releases its exits.
@@ -2671,6 +3528,7 @@ impl Engine {
         state: &mut RunState,
         run_id: &str,
         workflow: &Workflow,
+        record: bool,
     ) -> Result<bool, EngineError> {
         let waiting: Vec<(String, Vec<String>)> = workflow
             .nodes
@@ -2695,16 +3553,16 @@ impl Engine {
             .collect();
         for (node_id, unresolved) in &waiting {
             for edge_id in unresolved {
-                self.settle_edge(graph, state, run_id, node_id, Some(edge_id), false, true)?;
+                self.settle_edge(graph, state, run_id, node_id, Some(edge_id), false, record)?;
             }
             // Anything still counted (should not happen) resolves as before.
             while !state.terminal.contains_key(node_id)
                 && state.pending.get(node_id).copied().unwrap_or(0) > 0
             {
-                self.settle_edge(graph, state, run_id, node_id, None, false, true)?;
+                self.settle_edge(graph, state, run_id, node_id, None, false, record)?;
             }
         }
-        self.release_settled_exits(graph, state, run_id, true)?;
+        self.release_settled_exits(graph, state, run_id, record)?;
         Ok(!waiting.is_empty())
     }
 
@@ -3220,10 +4078,13 @@ impl Engine {
                 )?;
             } else {
                 let mut groups: Vec<(String, Vec<fb::RunFeedback>)> = Vec::new();
-                // Only an AI step that ran on this run's path can be corrected.
+                // Only an AI step that ran on this run's path can be corrected,
+                // not one that a rehearsal only showed.
                 let ran = |id: &str| {
                     rows.iter().any(|r| {
-                        r.node_id == id && matches!(r.status.as_str(), "succeeded" | "failed")
+                        r.node_id == id
+                            && matches!(r.status.as_str(), "succeeded" | "failed")
+                            && !crate::rehearsal::has_no_answer(r)
                     })
                 };
                 for item in pending {
@@ -3428,12 +4289,19 @@ impl Engine {
                 .unwrap_or_else(|| "(no result yet)".into())
         };
         let task = TaskInput {
+            approved: None,
+            origins: Arc::new(crate::outside::Origins::of_start(
+                workflow,
+                &run.inputs,
+                &run.execution,
+            )),
             cancel: self.cancel.clone(),
             motif: crate::motif::enabled(workflow),
             session_locks: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             // A feedback check answers a question; it is not the run's result.
             final_step: false,
-            workspace_dir: task_workspace(&self.db, workflow, &node, &run.execution),
+            corrected: false,
+            workspace_dir: task_workspace(&self.db, workflow, &node, &run.execution, true),
             node: node.clone(),
             workflow_id: workflow.id.clone(),
             workflow_name: workflow.name.clone(),
@@ -3446,7 +4314,7 @@ impl Engine {
             let key = format!("feedback:{target}");
             let used = rows
                 .iter()
-                .filter(|r| r.node_id == target && r.status == "checked")
+                .filter(|r| r.node_id == target && is_feedback_check(r))
                 .count();
             match run
                 .execution
@@ -3499,33 +4367,29 @@ impl Engine {
                 }
             }
         } else {
-            let mut vars = build_vars(&self.db, &workflow.id, &workflow.name, run_id, &run.inputs)
+            let vars = build_vars(&self.db, &workflow.id, &workflow.name, run_id, &run.inputs)
                 .unwrap_or_default();
-            crate::watch::mark_file_names(&mut vars, &run.inputs);
-            let template = node.config.prompt.clone().unwrap_or_default();
-            let (mut instructions, _) = render_prompt(&template, &vars);
-            instructions.push_str(crate::watch::file_name_note(&instructions));
             let written_on = items
                 .iter()
                 .find(|i| i.node_id != target)
-                .map(|i| i.node_id.clone());
-            // Display labels may be edited online. Use local IDs in the
-            // agent prompt, as the other node references already do.
-            let written_result = written_on.as_deref().map(latest);
-            let prompt = fb::check_prompt(&fb::CheckPrompt {
-                step_label: target,
-                instructions: &instructions,
-                latest_result: &latest(target),
-                written_on: written_on.as_deref().zip(written_result.as_deref()),
+                .map(|i| (i.node_id.clone(), latest(&i.node_id)));
+            let check = asking::Check {
+                node: &node,
+                vars,
+                origins: &task.origins,
+                latest: latest(target),
+                written_on,
                 items,
-            });
-            run_check_attempt(&self.db, &task, &prompt, marker.clone(), flag).await
+                rehearsal: run.execution.options.rehearsal,
+                language: task.language(&self.db),
+            };
+            run_check_attempt(&self.db, &task, check, marker.clone(), flag).await
         };
         let rows = self.db.list_node_results(run_id)?;
         let row = rows
             .iter()
             .rev()
-            .find(|r| r.id > before && r.node_id == target && r.status == "checked")
+            .find(|r| r.id > before && r.node_id == target && is_feedback_check(r))
             .cloned();
         let row_id = row.as_ref().map(|r| r.id);
         let decision = match outcome {
@@ -3535,8 +4399,15 @@ impl Engine {
                 })
             }
             TaskOutcome::UsageExhausted => {
-                let consumed = run_controls::count_agent_attempts(workflow, &rows)
-                    + crate::nested::Tick::read(&self.db, workflow, run_id, &rows)?.attempts;
+                let below = crate::nested::Tick::read(&self.db, workflow, run_id, &rows)?;
+                if opinion::limit_reached(&self.db, run_id)? {
+                    let spent = run_controls::reported_spend(workflow, &rows, false);
+                    let all = spent.reported_usd + below.spent_usd;
+                    return Ok(CheckResult::Stopped {
+                        pending_again: FeedbackStep::SpendPaused(all),
+                    });
+                }
+                let consumed = run_controls::count_agent_attempts(workflow, &rows) + below.attempts;
                 return Ok(CheckResult::Stopped {
                     pending_again: FeedbackStep::UsagePaused {
                         consumed,
@@ -3616,9 +4487,9 @@ impl Engine {
         expected_approval_id: Option<i64>,
         workflow: Workflow,
     ) -> Result<(), EngineError> {
-        if let Some(workflow) =
-            self.claim_approval(run_id, approved, note, expected_approval_id, workflow)?
-        {
+        let claimed =
+            self.claim_approval(run_id, approved, note, expected_approval_id, None, workflow)?;
+        if let Some(workflow) = claimed {
             self.execute(workflow, run_id.to_string()).await;
         }
         Ok(())
@@ -3634,6 +4505,7 @@ impl Engine {
         approved: bool,
         note: Option<&str>,
         expected_approval_id: Option<i64>,
+        reviewed: Option<&crate::exact::Reviewed>,
         workflow: Workflow,
     ) -> Result<Option<Workflow>, EngineError> {
         let workflow = self.db.get_run_workflow(run_id)?.unwrap_or(workflow);
@@ -3643,6 +4515,7 @@ impl Engine {
             approved,
             note.unwrap_or("").trim(),
             expected_approval_id,
+            reviewed,
         )? {
             return Err(EngineError::NotPaused(run_id.to_string()));
         }
@@ -3651,6 +4524,157 @@ impl Engine {
             self.resume_waiting_parents();
         }
         Ok(approved.then_some(workflow))
+    }
+
+    /// The exact approval that a run waits for: its run, the row and what it
+    /// shows.
+    fn waits_exactly(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+    ) -> Result<(crate::db::StoredRun, StoredNodeResult, crate::exact::Exact), EngineError> {
+        let gone = || {
+            EngineError::Refused(
+                "This was decided already, or the run goes on. Load it again to see it as it is now."
+                    .into(),
+            )
+        };
+        if self.db.pending_approval_id(run_id)? != Some(approval_id) {
+            return Err(gone());
+        }
+        let run = self.db.get_run(run_id)?.ok_or_else(gone)?;
+        let rows = self.db.list_node_results(run_id)?;
+        let row = rows.into_iter().find(|row| row.id == approval_id);
+        let row = row.ok_or_else(gone)?;
+        let exact = crate::exact::exact_in(&row.structured_json).ok_or_else(gone)?;
+        Ok((run, row, exact))
+    }
+
+    /// Prepare again what an approval shows: something changed meanwhile, or
+    /// could not be looked at. It asks GitHub, so it is not for a thread that
+    /// others wait for.
+    pub fn look_again(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+    ) -> Result<crate::exact::Exact, EngineError> {
+        let (run, row, before) = self.waits_exactly(run_id, approval_id)?;
+        let workflow = self
+            .db
+            .get_run_workflow(run_id)?
+            .ok_or_else(|| EngineError::UnknownRun(run_id.to_string()))?;
+        let workflow = crate::worktree::bind(&workflow, run.execution.worktree.as_ref());
+        let superseded = run_controls::corrected_steps(&self.db.list_node_results(run_id)?);
+        let mut choices = run.execution.recovery_choices.clone();
+        choices.retain(|id, _| !superseded.contains(id));
+        let now = exact::look_again(
+            &self.db,
+            &self.cancel,
+            &workflow,
+            &run,
+            &choices,
+            &row,
+            &before,
+        );
+        self.db
+            .renew_exact(run_id, approval_id, &before.seen, &now)?
+            .then_some(now)
+            .ok_or_else(|| {
+                EngineError::Refused("This was decided meanwhile. Load it again.".into())
+            })
+    }
+
+    /// The checks of an action of an exact approval, with the words that the
+    /// person is writing. They are compared with the sources that they see.
+    pub fn check_words(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+        edit: &crate::exact::Edit,
+    ) -> Result<Vec<crate::fact_check::TextCheck>, EngineError> {
+        let (_, _, exact) = self.waits_exactly(run_id, approval_id)?;
+        let mut actions = exact.actions.into_iter();
+        let mut action = actions
+            .find(|action| action.node_id == edit.node_id)
+            .ok_or_else(|| {
+                EngineError::Refused("This text belongs to no action of this approval.".into())
+            })?;
+        let kept = |check: &crate::fact_check::TextCheck| {
+            let found = self.db.evidence(run_id, &check.node_id, &check.evidence);
+            found.ok().flatten()
+        };
+        crate::exact::change(&mut action, edit)
+            .and_then(|_| crate::exact::check_again(&mut action, &kept))
+            .map_err(EngineError::Refused)?;
+        Ok(action.checks)
+    }
+
+    /// Look again at every checked text of a workflow that waits for its yes,
+    /// because a watcher found something new. A text that is not ready any
+    /// more is told once. It reads mails and files, so it is not for a thread
+    /// that others wait for.
+    pub fn look_at_waiting(&self, workflow_id: &str) -> Result<usize, EngineError> {
+        let runs = self.db.list_workflow_runs(workflow_id, i64::MAX)?;
+        let mut told = 0;
+        for run in runs.iter().filter(|run| run.status == RunStatus::Paused) {
+            let Some(approval) = self.db.pending_approval_id(&run.id)? else {
+                continue;
+            };
+            let Ok((_, _, before)) = self.waits_exactly(&run.id, approval) else {
+                continue;
+            };
+            if before.actions.iter().all(|action| action.checks.is_empty()) {
+                continue;
+            }
+            // Somebody can decide in the same moment.
+            let Ok(now) = self.look_again(&run.id, approval) else {
+                continue;
+            };
+            let changed = now.not_ready != before.not_ready;
+            let Some(problem) = now.not_ready.filter(|_| changed) else {
+                continue;
+            };
+            told += 1;
+            let title = "A text is not ready any more";
+            let body = format!("{} It is not sent.", problem.why);
+            let _ = (self.db).push_notification("approval", title, &body, Some(&run.id));
+            let prefs = self.db.get_notification_prefs().unwrap_or_default();
+            if prefs.on_approval {
+                // The reason names people, and this can go to other services.
+                let body =
+                    "Something changed for a text that waits for your yes. Look at it in Orchevia.";
+                crate::notify::announce(&self.db, "approval", title, body, Some(&run.id));
+            }
+        }
+        Ok(told)
+    }
+
+    /// Let the steps that read an older version run again, and ask after that.
+    /// Returns the workflow to go on with.
+    pub fn check_new_version(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+    ) -> Result<Workflow, EngineError> {
+        let (_, _, exact) = self.waits_exactly(run_id, approval_id)?;
+        let again = exact.again.ok_or_else(|| {
+            EngineError::Refused("This run cannot check the new version. Start a new run.".into())
+        })?;
+        let workflow = self
+            .db
+            .get_run_workflow(run_id)?
+            .ok_or_else(|| EngineError::UnknownRun(run_id.to_string()))?;
+        let plan = crate::feedback::correction_plan(&workflow, &again.node_ids);
+        let summary = format!(
+            "Something changed since it was read, so it is checked again: {}.",
+            again.steps.join(", ")
+        );
+        let claimed =
+            self.cancel
+                .check_new_version(&self.db, run_id, approval_id, &plan, &summary)?;
+        claimed
+            .then_some(workflow)
+            .ok_or_else(|| EngineError::NotPaused(run_id.to_string()))
     }
 
     /// Steps that wait for the person: for answers, or in a run they started.
@@ -3712,6 +4736,7 @@ pub const WORKSPACE_BUSY: &str = "already has a run open in its workspace folder
 static WORKSPACE_STARTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Owned inputs for a spawned node task.
+#[derive(Clone)]
 struct TaskInput {
     cancel: CancellationRegistry,
     motif: bool,
@@ -3729,22 +4754,48 @@ struct TaskInput {
     /// The step's reply is the run's result (`workflow::result_step_ids`), so
     /// it is asked to end it with a short `## Result` section.
     final_step: bool,
+    /// A feedback correction runs it again, so an earlier result is over.
+    corrected: bool,
+    /// Which values of the run hold a text of somebody else.
+    origins: Arc<crate::outside::Origins>,
+    /// The words that a person approved for this step (`exact.rs`).
+    approved: Option<Box<crate::exact::Approved>>,
+}
+
+impl TaskInput {
+    /// The same run with another step.
+    fn for_node(&self, node: &Node) -> Self {
+        Self {
+            node: node.clone(),
+            approved: None,
+            ..self.clone()
+        }
+    }
 }
 
 type SessionLocks = Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>;
 
-fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
+/// The result of the recovered run for this visit of the step.
+fn reusable(db: &SqliteDb, task: &TaskInput) -> crate::db::DbResult<Option<StoredNodeResult>> {
     // Seeds are the source run's succeeded rows, numbered in order, so count
     // visits the same way: a pass that skipped this step is not a visit.
-    let visit = db.list_node_results(&task.run_id).map(|rows| {
-        rows.iter()
-            .filter(|r| r.node_id == task.node.id && r.status == "succeeded")
-            .count() as u32
-            + 1
-    });
-    let row = visit.and_then(|v| db.recovery_result(&task.run_id, &task.node.id, v));
-    match row {
-        Ok(Some(row)) => {
+    let visit = db.successes(&task.run_id, &task.node.id)? + 1;
+    db.recovery_result(&task.run_id, &task.node.id, visit)
+}
+
+fn execute_reused_task(
+    db: &SqliteDb,
+    task: &TaskInput,
+    found: Option<StoredNodeResult>,
+) -> TaskOutcome {
+    let refuse = |reason: &str| {
+        let (run, node) = (&task.run_id, &task.node.id);
+        let result = NewNodeResult::simple(run, node, "failed", None, Some(reason));
+        let _ = db.record_node_result(result);
+        TaskOutcome::Failed
+    };
+    match found {
+        Some(row) => {
             let mut metadata: serde_json::Value = serde_json::from_str(&row.structured_json)
                 .unwrap_or_else(|_| serde_json::json!({}));
             if let Some(object) = metadata.as_object_mut() {
@@ -3755,6 +4806,15 @@ fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
                 metadata = serde_json::json!({});
             }
             metadata["reusedFrom"] = serde_json::json!({"runId":row.run_id,"resultId":row.id});
+            if task.node.kind == NodeKind::Data && !task.execution.options.practice() {
+                let count = metadata["data"]["remembered"].as_u64().unwrap_or(0);
+                let (workflow, node) = (&task.workflow_id, &task.node.id);
+                match db.carry_items(workflow, node, &row.run_id, &task.run_id, count as usize) {
+                    Ok(true) => {}
+                    Ok(false) => return refuse(crate::data::HANDLED_SINCE),
+                    Err(error) => return refuse(&error.to_string()),
+                }
+            }
             if task.execution.options.dry_run {
                 metadata["simulated"] = serde_json::json!(true);
             }
@@ -3776,16 +4836,7 @@ fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
                 TaskOutcome::Failed
             }
         }
-        _ => {
-            let _ = db.record_node_result(NewNodeResult::simple(
-                &task.run_id,
-                &task.node.id,
-                "failed",
-                None,
-                Some("No reusable result for this visit; choose replay instead."),
-            ));
-            TaskOutcome::Failed
-        }
+        None => refuse("No reusable result for this visit; choose replay instead."),
     }
 }
 
@@ -3851,20 +4902,33 @@ async fn execute_fixture_task(
             metadata = serde_json::json!({});
         }
         metadata["simulated"] = serde_json::json!(true);
+        recording::note_sample(&task.node, &fixture.stdout, &mut metadata);
+        invoicing::note_sample(&task.node, &fixture.stdout, &mut metadata);
+        business_step::note_sample(&task.node, &fixture.stdout, &mut metadata);
         if let Some(command) = &planned {
             metadata["command"] = serde_json::json!(command);
         }
-        if let Some((serde_json::Value::Object(extra), _)) =
-            correction_context(db, &task.run_id, &task.node.id, &[])
+        if let Some(serde_json::Value::Object(extra)) =
+            correction_context(db, &task.run_id, &task.node.id, &[]).map(|one| one.meta)
         {
             for (key, value) in extra {
                 metadata[key] = value;
             }
         }
+        let stopped = if success {
+            checking::of_sample(db, task, &fixture.stdout, &mut metadata)
+        } else {
+            None
+        };
+        if success {
+            opinion::of_sample(db, task, &mut metadata);
+        }
         let result = db.record_node_result(NewNodeResult {
             run_id: &task.run_id,
             node_id: &task.node.id,
-            status: if success {
+            status: if stopped.is_some() {
+                "failed"
+            } else if success {
                 "succeeded"
             } else if last {
                 "failed"
@@ -3874,10 +4938,10 @@ async fn execute_fixture_task(
             exit_code: fixture.exit_code.or(Some(if success { 0 } else { 1 })),
             stdout: &fixture.stdout,
             stderr: &fixture.stderr,
-            error: if success {
-                None
-            } else {
-                Some("Fixture reports failure.")
+            error: match &stopped {
+                Some(stopped) => Some(stopped),
+                None if success => None,
+                None => Some("Fixture reports failure."),
             },
             attempt,
             duration_ms: 0,
@@ -3886,11 +4950,14 @@ async fn execute_fixture_task(
         if result.is_err() {
             return TaskOutcome::Failed;
         }
+        if last || stopped.is_some() {
+            return match success && stopped.is_none() {
+                true => TaskOutcome::Succeeded,
+                false => TaskOutcome::Failed,
+            };
+        }
         if success {
             return TaskOutcome::Succeeded;
-        }
-        if last {
-            return TaskOutcome::Failed;
         }
         let delay = retry
             .map(|r| retry_delay(r.delay_ms.min(60000), r.backoff, attempt))
@@ -3924,7 +4991,7 @@ enum CheckResult {
 async fn run_check_attempt(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
-    prompt: &str,
+    check: asking::Check<'_>,
     marker: serde_json::Value,
     flag: &Arc<AtomicBool>,
 ) -> TaskOutcome {
@@ -3946,22 +5013,47 @@ async fn run_check_attempt(
     if task.motif {
         return fail("Start a fresh Motif report to reassess changes. Feedback cannot make extra summary calls.");
     }
+    let privacy = task.privacy(db);
+    if let Some(conflict) = may_not_leave(db, task, &privacy) {
+        return fail(&conflict.text());
+    }
     if let Err(error) =
         crate::worktree::check_step(db, &task.execution, &task.node, command_working_dir(task))
     {
         return fail(&error);
     }
     let Ok(Some(profile)) = db.get_effective_agent_profile(&profile_id) else {
-        return fail(&format!("Unknown Agent Profile '{profile_id}'."));
+        return fail(&format!("The AI '{profile_id}' is not there any more."));
     };
     if !is_executable_available(&profile.effective_executable()) {
         return fail(&format!(
-            "Agent Profile '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
+            "The AI '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
             profile.name,
             profile.effective_executable()
         ));
     }
-    let spec = match build_agent_command(&profile, prompt, command_working_dir(task)) {
+    if let Some(problem) = crate::direct::missing(db, &profile) {
+        return fail(&problem);
+    }
+    let profile = if task.execution.options.rehearsal {
+        match crate::rehearsal::reading_profile(profile) {
+            Some(reads) => reads,
+            None => return fail(
+                "This AI program cannot be held to only reading, so a rehearsal does not ask it.",
+            ),
+        }
+    } else {
+        profile
+    };
+    let to = match asking::Addressee::of(db, &task.run_id, privacy, &profile) {
+        Ok(to) => to,
+        Err(e) => return fail(&e),
+    };
+    let prompt = match asking::check_question(check, &to) {
+        Ok(prompt) => prompt,
+        Err(e) => return fail(&e),
+    };
+    let spec = match build_agent_command(&profile, &prompt, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => return fail(&e),
     };
@@ -4016,10 +5108,44 @@ async fn run_check_attempt(
         agent_meta: Some(&profile),
         policy: None,
         extra_meta: None,
-        check: Some(marker.clone()),
+        second: false,
+        check: Some(Mark {
+            key: Mark::FEEDBACK,
+            value: marker.clone(),
+        }),
+        draft: None,
         questions: None,
+        judge: None,
+        asks: Some((&to, &prompt)),
+        may_start_again: None,
     })
     .await
+}
+
+/// A step that is not finished ends the run, whatever kind of run it is and
+/// whatever the person chose for it. Only a test on past work can go on, with
+/// the answer that another program gave for it.
+fn unfinished(db: &SqliteDb, task: &TaskInput) -> Option<TaskOutcome> {
+    crate::unfinished::missing(&task.node)?;
+    if let Some(trial) = &task.execution.trial {
+        if let found @ Some(_) = trial::known_answer(db, task, trial) {
+            return found;
+        }
+    }
+    let why = crate::unfinished::stopped(&task.node);
+    let _ = db.record_node_result(NewNodeResult {
+        // Nothing was asked, so it uses up none of the allowed attempts.
+        structured_json: r#"{"notDispatched":true}"#,
+        ..NewNodeResult::simple(&task.run_id, &task.node.id, "failed", None, Some(&why))
+    });
+    Some(TaskOutcome::Failed)
+}
+
+/// Not the row of a second opinion, which closes as `checked` too.
+fn is_feedback_check(row: &StoredNodeResult) -> bool {
+    row.status == "checked"
+        && serde_json::from_str::<serde_json::Value>(&row.structured_json)
+            .is_ok_and(|about| about.get(Mark::FEEDBACK).is_some())
 }
 
 struct ManagedAgent {
@@ -4032,6 +5158,61 @@ struct ManagedAgent {
     turn: u32,
 }
 
+impl TaskInput {
+    /// What may leave this computer in the run of this step.
+    fn privacy(&self, db: &SqliteDb) -> crate::private_mode::Privacy {
+        match &self.execution.privacy {
+            Some(privacy) => privacy.clone(),
+            None => crate::private_mode::of_run(db, &self.run_id),
+        }
+    }
+
+    /// The language that its AI is asked for, if the workflow says one.
+    fn language(&self, db: &SqliteDb) -> Option<crate::answer_language::Spoken> {
+        let app = app_language(db, &self.execution);
+        crate::answer_language::Spoken::of(self.workflow_defaults.as_ref(), &self.node, app)
+    }
+
+    /// The language of what Orchevia itself writes for people in the results.
+    /// `None`: the workflow says nothing, so it stays as it always was.
+    fn language_of_results(&self, db: &SqliteDb) -> Option<crate::language::Language> {
+        let app = || app_language(db, &self.execution);
+        crate::answer_language::of_results(self.workflow_defaults.as_ref(), app)
+    }
+}
+
+/// The language of the app for a run: the one of its start, and a test on past
+/// work goes back to then.
+fn app_language(
+    db: &SqliteDb,
+    run: &crate::run_controls::RunExecution,
+) -> crate::language::Language {
+    use crate::language::Language;
+    let then = run.trial.as_ref().and_then(|trial| trial.language());
+    let start = || Language::parse(run.language.as_deref()?).ok();
+    then.or_else(start).unwrap_or_else(|| Language::of(db))
+}
+
+/// Why this step must not start with the choice of what may leave this
+/// computer. Every step comes through here, also in a run of another run, a
+/// new try, and a test on past work.
+fn may_not_leave(
+    db: &SqliteDb,
+    task: &TaskInput,
+    privacy: &crate::private_mode::Privacy,
+) -> Option<crate::private_mode::strict::Conflict> {
+    use crate::private_mode::strict;
+    if let found @ Some(_) = strict::conflict_here(db, privacy, &task.node) {
+        return found;
+    }
+    if !privacy.is_local() || !matches!(task.node.kind, NodeKind::Command | NodeKind::Http) {
+        return None;
+    }
+    // Without its values the step fails by itself, before it sends anything.
+    let filled = rehearse::filled(db, task)?;
+    strict::filled_conflict(privacy, &task.node, &filled)
+}
+
 /// Execute one node (Start/End/Command/Agent/Condition) with retries.
 /// Approval and skip handling live in the scheduler, never here.
 async fn execute_node_task(
@@ -4040,6 +5221,28 @@ async fn execute_node_task(
     flag: Arc<AtomicBool>,
 ) -> TaskOutcome {
     let node_id = task.node.id.clone();
+    // Nothing starts such a run, so this is only the last of several locks.
+    if task.execution.alongside.is_some() && !task.execution.options.rehearsal {
+        let _ = db.record_node_result(NewNodeResult::simple(
+            &task.run_id,
+            &node_id,
+            "failed",
+            None,
+            Some(crate::alongside::ONLY_DRAFTS),
+        ));
+        return TaskOutcome::Failed;
+    }
+    if let Some(over) = unfinished(&db, &task) {
+        return over;
+    }
+    if task.execution.recovered_from.is_some()
+        && !task.corrected
+        && run_controls::carried(&task.node)
+    {
+        if let found @ Some(_) = reusable(&db, &task).unwrap_or(None) {
+            return execute_reused_task(&db, &task, found);
+        }
+    }
     if run_controls::effectful(task.node.kind) {
         if let Some(choice) = task.execution.recovery_choices.get(&node_id) {
             if *choice == RecoveryChoice::Skip {
@@ -4048,12 +5251,13 @@ async fn execute_node_task(
                     &node_id,
                     "skipped",
                     None,
-                    Some("Explicitly skipped during recovery."),
+                    Some(run_controls::LEFT_OUT),
                 ));
                 return TaskOutcome::Skipped;
             }
             if *choice == RecoveryChoice::Reuse {
-                return execute_reused_task(&db, &task);
+                let found = reusable(&db, &task).unwrap_or(None);
+                return execute_reused_task(&db, &task, found);
             }
         }
         // Without a result of its own, a step that runs a workflow goes
@@ -4064,6 +5268,31 @@ async fn execute_node_task(
         {
             return execute_fixture_task(&db, &task, &flag).await;
         }
+    }
+    let held = rehearse::reason(&db, &task);
+    if let Some(trial) = &task.execution.trial {
+        if let Some(over) = trial::answer(&db, &task, trial, held) {
+            return over;
+        }
+    } else if let Some(reason) = held {
+        return rehearse::show(&db, &task, reason);
+    }
+    let privacy = task.privacy(&db);
+    if let Some(conflict) = may_not_leave(&db, &task, &privacy) {
+        let _ = db.record_node_result(NewNodeResult {
+            structured_json: &serde_json::json!({
+                "notDispatched": true, "failureKind": "privacy", "privacyRule": conflict.code,
+            })
+            .to_string(),
+            ..NewNodeResult::simple(
+                &task.run_id,
+                &node_id,
+                "failed",
+                None,
+                Some(&conflict.text()),
+            )
+        });
+        return TaskOutcome::Failed;
     }
     if let Err(error) =
         crate::worktree::check_step(&db, &task.execution, &task.node, command_working_dir(&task))
@@ -4077,8 +5306,42 @@ async fn execute_node_task(
         ));
         return TaskOutcome::Failed;
     }
+    // What the first AI did is done, so nothing of it happens again.
+    if let Some(outcome) = opinion::go_on(&db, &task, &flag).await {
+        return outcome;
+    }
+    let mut task = task;
+    if sending::kind_of(&task.node).is_some() && !task.execution.options.practice() {
+        match exact::compare(&db, &task).await {
+            Ok(approved) => task.approved = approved,
+            Err(exact::Refused::Ask { approval, why }) => {
+                return TaskOutcome::AskAgain { approval, why }
+            }
+            Err(exact::Refused::Failed(problem)) => {
+                let _ = db.record_node_result(NewNodeResult::simple(
+                    &task.run_id,
+                    &node_id,
+                    "failed",
+                    None,
+                    Some(&problem),
+                ));
+                return TaskOutcome::Failed;
+            }
+        }
+    }
     match task.node.kind {
-        NodeKind::Start | NodeKind::End => {
+        NodeKind::Start => {
+            let about = match exact::sources_at_start(&db, &task).await {
+                sources if sources.is_empty() => "{}".to_string(),
+                sources => serde_json::json!({ "sources": sources }).to_string(),
+            };
+            let _ = db.record_node_result(NewNodeResult {
+                structured_json: &about,
+                ..NewNodeResult::simple(&task.run_id, &node_id, "succeeded", Some(0), None)
+            });
+            TaskOutcome::Succeeded
+        }
+        NodeKind::End => {
             let _ = db.record_node_result(NewNodeResult::simple(
                 &task.run_id,
                 &node_id,
@@ -4105,6 +5368,25 @@ async fn execute_node_task(
         NodeKind::Ticket => execute_ticket_task(&db, &task, &node_id, &flag).await,
         NodeKind::Mcp => execute_mcp_task(&db, &task, &node_id, &flag).await,
         NodeKind::Workflow => execute_workflow_task(&db, &task, &flag).await,
+        NodeKind::Http if task.node.config.app_action.is_some() => {
+            let action = task.node.config.app_action.clone().unwrap_or_default();
+            business_step::run(&db, &task, &action, &flag).await
+        }
+        NodeKind::Http if task.node.config.website.is_some() => {
+            steps::website(&db, &task, &flag).await
+        }
+        NodeKind::Http => steps::web_request(&db, &task, &flag).await,
+        NodeKind::Data => {
+            let change = task.node.config.data.as_ref();
+            if change.is_some_and(|change| change.check().is_some()) {
+                facts::check(&db, &task).await
+            } else {
+                steps::change_data(&db, &task).await
+            }
+        }
+        NodeKind::Wait => steps::wait(&db, &task, &flag).await,
+        NodeKind::Message => steps::message(&db, &task, &flag).await,
+        NodeKind::File => steps::file(&db, &task, &flag).await,
         NodeKind::Command => {
             let invocation = build_vars(
                 &db,
@@ -4114,7 +5396,11 @@ async fn execute_node_task(
                 &task.inputs,
             )
             .map_err(|error| error.to_string())
-            .and_then(|vars| command_invocation(&task, &vars, true));
+            .and_then(|mut vars| {
+                task.origins.check_script(&task.node)?;
+                task.origins.tame(&mut vars);
+                command_invocation(&task, &vars, true)
+            });
             let (exe, args) = match invocation {
                 Ok(invocation) => invocation,
                 Err(error) => {
@@ -4129,6 +5415,13 @@ async fn execute_node_task(
                 }
             };
             let command = command_preview(&exe, &args);
+            // A command that a rehearsal really runs keeps to reading.
+            let args =
+                if task.execution.options.rehearsal && task.node.config.only_reads != Some(true) {
+                    crate::rehearsal::careful(&exe, args)
+                } else {
+                    args
+                };
             let timeout = task
                 .node
                 .config
@@ -4140,7 +5433,24 @@ async fn execute_node_task(
             // (docker compose, test runners) run where the repo is, not in the
             // app's own directory. Explicit node dirs always win.
             let working_dir = command_working_dir(&task);
-            run_with_retries(RetryRequest {
+            let program = match sending::program(&db, &task, &command, &args) {
+                Ok(sending::Program::Done(action)) => {
+                    return sending::program_was_done(&db, &task, &action);
+                }
+                Ok(program) => program,
+                Err(problem) => {
+                    let _ = db.record_node_result(NewNodeResult::simple(
+                        &task.run_id,
+                        &node_id,
+                        "failed",
+                        None,
+                        Some(&problem),
+                    ));
+                    return TaskOutcome::Failed;
+                }
+            };
+            let may = |did_nothing| program.may_start_again(&task, &args, did_nothing);
+            let work = run_with_retries(RetryRequest {
                 db: &db,
                 run_id: &task.run_id,
                 node_id: &node_id,
@@ -4161,12 +5471,40 @@ async fn execute_node_task(
                 agent_meta: None,
                 policy: None,
                 extra_meta: None,
+                second: false,
                 check: None,
+                draft: None,
                 questions: None,
-            })
-            .await
+                judge: None,
+                asks: None,
+                may_start_again: match program {
+                    sending::Program::Publishes { .. } => Some(&may),
+                    _ => None,
+                },
+            });
+            let outcome = proof::around_command(&db, &task, &command, work).await;
+            sending::program_ended(&db, &task, &program, &outcome);
+            outcome
         }
-        NodeKind::Agent => execute_agent_task(&db, &task, &node_id, &flag).await,
+        NodeKind::Agent => {
+            let asked = asking::asked(&db, &task);
+            let program = match sending::program(&db, &task, &asked, &[]) {
+                Ok(sending::Program::Done(action)) => {
+                    return sending::program_was_done(&db, &task, &action);
+                }
+                Ok(program) => program,
+                Err(problem) => return agent_failure(&db, &task, &node_id, &problem),
+            };
+            let outcome = second_choice::execute(&db, &task, &node_id, &flag).await;
+            sending::program_ended(&db, &task, &program, &outcome);
+            proof::after_ai(&db, &task).await;
+            match outcome {
+                TaskOutcome::Succeeded => opinion::after_ai(&db, &task, &flag)
+                    .await
+                    .unwrap_or(TaskOutcome::Succeeded),
+                other => other,
+            }
+        }
     }
 }
 
@@ -4187,6 +5525,7 @@ async fn execute_workflow_task(
     ) {
         Ok(vars) => {
             let step = Step {
+                origins: &task.origins,
                 run_id: &task.run_id,
                 node: &task.node,
                 execution: &task.execution,
@@ -4201,6 +5540,7 @@ async fn execute_workflow_task(
         Ok(StepOutcome::Waiting) => TaskOutcome::Asking,
         Ok(StepOutcome::Succeeded) => TaskOutcome::Succeeded,
         Ok(StepOutcome::Failed) => TaskOutcome::Failed,
+        Ok(StepOutcome::Stopped) => TaskOutcome::StoppedHere,
         Ok(StepOutcome::Cancelled) => TaskOutcome::Cancelled,
         Err(error) => {
             let _ = db.record_node_result(NewNodeResult::simple(
@@ -4328,7 +5668,7 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
                 node_id,
                 "failed",
                 None,
-                Some("Condition node has no expression."),
+                Some("This condition does not say what it looks at."),
             ));
             return TaskOutcome::Failed;
         }
@@ -4353,7 +5693,7 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
             return TaskOutcome::Failed;
         }
     };
-    match eval_condition(config, &vars) {
+    match eval_condition_in(config, &vars, task.language_of_results(db)) {
         Ok(branch) => {
             let structured = if branch {
                 "{\"branch\":\"true\"}"
@@ -4387,29 +5727,31 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
     }
 }
 
-async fn execute_agent_task(
+/// The turn of one AI in an AI step: its own, or the one that stands in.
+async fn execute_agent_turn(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
     node_id: &str,
     flag: &Arc<AtomicBool>,
+    turn: &second_choice::Turn<'_>,
 ) -> TaskOutcome {
-    let profile_id = task
-        .node
-        .config
-        .agent_profile_id
-        .clone()
-        .unwrap_or_default();
-    let mut profile: AgentProfile = match db.get_effective_agent_profile(&profile_id) {
+    let profile_id = turn.profile_id;
+    let mut profile: AgentProfile = match db.get_effective_agent_profile(profile_id) {
         Ok(Some(profile)) => profile,
         _ => {
             return agent_failure(
                 db,
                 task,
                 node_id,
-                &format!("Unknown Agent Profile '{profile_id}'."),
+                &format!("The AI '{profile_id}' is not there any more."),
             );
         }
     };
+    // Before anything narrows it, so that a test knows whose answer this is.
+    let asked_ai = trial::mark_of(&profile);
+    if let Some(why) = trial::another_ai(task, profile_id, &asked_ai) {
+        return rehearse::untested(db, task, why);
+    }
     if task.motif {
         profile = match crate::motif::restricted(profile) {
             Ok(safe) => safe,
@@ -4421,19 +5763,46 @@ async fn execute_agent_task(
             return agent_failure(db, task, node_id, &e);
         }
     }
-    if !is_executable_available(&profile.effective_executable()) {
-        return agent_failure(
-            db,
-            task,
-            node_id,
-            &format!(
-                "Agent Profile '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
-                profile.name,
-                profile.effective_executable()
-            ),
+    let program = profile.effective_executable();
+    if !is_executable_available(&program) {
+        let problem = format!(
+            "The AI '{}' needs '{program}', which was not found on PATH.{PATH_HINT}",
+            profile.name
         );
+        return agent_away(db, task, node_id, Some(Why::NotInstalled), &problem);
     }
-    let mut vars = match build_vars(
+    if let Some((why, problem)) = crate::no_answer::not_ready(db, &profile) {
+        return agent_away(db, task, node_id, why, &problem);
+    }
+    let rehearsal = task.execution.options.rehearsal;
+    // The run began while this AI only answered, so nothing would be noted.
+    let acts = (profile.connection.as_ref()).is_some_and(crate::direct::Connection::may_act);
+    if acts && !task.execution.options.practice() && sending::kind_of(&task.node).is_none() {
+        let problem = format!(
+            "The AI '{}' was changed after this run began: now it can change things in its own system. Start the workflow again.",
+            profile.name
+        );
+        return agent_failure(db, task, node_id, &problem);
+    }
+    if rehearsal {
+        profile = match crate::rehearsal::reading_profile(profile) {
+            Some(reads) => reads,
+            None => return rehearse::show(db, task, crate::rehearsal::Reason::Program),
+        };
+    }
+    let privacy = task.privacy(db);
+    // This is the AI that gets the text. Its settings can be other ones than
+    // when the step was looked at.
+    let conflict =
+        crate::private_mode::strict::conflict(&privacy, &task.node, Some(&profile), None);
+    if let Some(conflict) = conflict {
+        return agent_failure(db, task, node_id, &conflict.text());
+    }
+    let mut to = match asking::Addressee::of(db, &task.run_id, privacy, &profile) {
+        Ok(to) => to,
+        Err(e) => return agent_failure(db, task, node_id, &e),
+    };
+    let vars = match build_vars(
         db,
         &task.workflow_id,
         &task.workflow_name,
@@ -4445,68 +5814,85 @@ async fn execute_agent_task(
             return agent_failure(db, task, node_id, &e.to_string());
         }
     };
-    crate::watch::mark_file_names(&mut vars, &task.inputs);
-    let template = task.node.config.prompt.clone().unwrap_or_default();
-    let (rendered, missing) = render_prompt(&template, &vars);
-    if !missing.is_empty() {
-        return agent_failure(db, task, node_id, &format!(
-                "Missing prompt variables: {}. Referenced inputs must come from completed upstream nodes.",
-                missing.join(", ")
-            ));
+    // An AI that writes its answer again must not do its work again, so then it
+    // can only read. Not every program can be held to that.
+    let mut writer = match task.motif {
+        true => Some(profile.clone()),
+        false => crate::rehearsal::reading_profile(profile.clone()),
+    };
+    if let Some(writer) = writer
+        .as_mut()
+        .filter(|_| task.node.config.session_group.is_some())
+    {
+        // The next step of the group goes on from there.
+        let forgets = ["--no-session-persistence", "--ephemeral"];
+        writer
+            .extra_args
+            .retain(|arg| !forgets.contains(&arg.as_str()));
     }
+    // With the real values, as its answers are tested when they stand in them.
+    let judge = checking::Judge::of(&task.node, vars.clone(), &task.origins)
+        .map(|judge| judge.with_writer(&task.node, writer.as_ref()));
     let context_rows = match db.list_node_results(&task.run_id) {
         Ok(rows) => rows,
         Err(e) => return agent_failure(db, task, node_id, &e.to_string()),
     };
-    let mut rendered = match crate::prompt::compose_agent_context(
-        &rendered,
-        &task.node.config.context_refs,
-        task.node.config.context_max_chars,
+    let correction = correction_context(db, &task.run_id, node_id, &context_rows);
+    let draft = opinion::draft_mark(
+        db,
+        task,
+        &vars,
         &context_rows,
+        profile_id,
+        correction.as_ref(),
+    );
+    let asking::Question {
+        text: mut rendered,
+        round: question_round,
+        language,
+    } = match asking::question(
+        asking::Parts {
+            node: &task.node,
+            vars: vars.clone(),
+            rows: &context_rows,
+            origins: &task.origins,
+            places: &places_of(db, &task.run_id),
+            correction: correction.as_ref(),
+            memory: task.execution.memory.as_ref(),
+            final_step: task.final_step,
+            rehearsal,
+            language: task.language(db),
+        },
+        &to,
     ) {
-        Ok(prompt) => prompt,
+        Ok(question) => question,
         Err(e) => return agent_failure(db, task, node_id, &e),
     };
-    // Feedback being corrected on this step travels with its prompt.
-    let correction = correction_context(db, &task.run_id, node_id, &context_rows);
-    if let Some((_, section)) = &correction {
-        rendered.push_str(section);
-    }
-    // What earlier runs did, when this run continues a memory.
-    if let Some(memory) = task
-        .execution
-        .memory
-        .as_ref()
-        .filter(|_| task.node.config.include_memory != Some(false))
-    {
-        rendered.push_str(&crate::run_memory::agent_section(memory));
-    }
-    rendered.push_str(crate::watch::file_name_note(&rendered));
-    // The workflow's last word gets a short, formatted result for the person.
-    if task.final_step {
-        rendered.push_str(crate::prompt::FINAL_RESULT_SECTION);
-    }
-    // The questions this visit asked with the person's answers, then whether
-    // the step may ask (more). Last, so the reply format is what it reads last.
-    let history = crate::questions::visit_history(&context_rows, node_id);
-    rendered.push_str(&crate::questions::history_section(&history));
-    let question_round = if task.node.config.ask_questions == Some(true) {
-        let allowed = crate::questions::allowed_rounds(task.node.config.max_question_rounds);
-        let asked = u32::try_from(history.len()).unwrap_or(u32::MAX);
-        rendered.push_str(&crate::questions::protocol_section(asked, allowed));
-        (asked < allowed).then_some(asked + 1)
-    } else {
-        None
-    };
+    to.language = language;
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => {
             return agent_failure(db, task, node_id, &e);
         }
     };
+    // Choosing a file for this run lets the AI read it.
+    let chosen = if crate::chosen_files::asks_first(&profile) {
+        match db.get_run_workflow(&task.run_id) {
+            Ok(Some(workflow)) => {
+                crate::chosen_files::of_run(&workflow, &task.inputs, &task.origins)
+            }
+            _ => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
     let mut managed = None;
     let mut group_guard = None;
-    if let Some(template) = task.node.config.session_group.as_deref() {
+    // A shared session would go on with what a rehearsal may not do.
+    let session = task.node.config.session_group.as_deref();
+    if let Some(template) = session.filter(|_| !rehearsal) {
+        let mut vars = vars;
+        task.origins.mark(&mut vars);
         let group = match crate::prompt::render_prompt_strict(template, &vars) {
             Ok(group)
                 if !group.trim().is_empty()
@@ -4543,7 +5929,12 @@ async fn execute_agent_task(
                 )
             }
         };
-        let key = match serde_json::to_string(&(&profile, &cwd, &group)) {
+        // Who is asked when this AI does not answer says nothing about it.
+        let known_as = AgentProfile {
+            second_choice: None,
+            ..profile.clone()
+        };
+        let key = match serde_json::to_string(&(&known_as, &cwd, &group)) {
             Ok(key) => key,
             Err(e) => return agent_failure(db, task, node_id, &e.to_string()),
         };
@@ -4594,6 +5985,16 @@ async fn execute_agent_task(
                 {
                     resume_id = Some(id.to_string());
                     turn = count as u32 + 1;
+                    if let Some(note) = opinion::since_then(row, &value) {
+                        let note = match &to.veil {
+                            Some(veil) => veil.finish(&note),
+                            None => Ok(note),
+                        };
+                        match note {
+                            Ok(note) => rendered.push_str(&note),
+                            Err(e) => return agent_failure(db, task, node_id, &e),
+                        }
+                    }
                 }
             }
         }
@@ -4616,6 +6017,9 @@ async fn execute_agent_task(
             resume_id,
             turn,
         });
+    }
+    if let Err(e) = crate::chosen_files::allow(&mut spec, &chosen) {
+        return agent_failure(db, task, node_id, &e);
     }
     if let Some(dir) = spec.working_dir.as_deref() {
         let _ = db.touch_known_folder(dir);
@@ -4685,27 +6089,83 @@ async fn execute_agent_task(
         agent_meta: Some(&profile),
         policy: Some(AgentPolicy {
             profile: &profile,
+            writer: writer.as_ref(),
             prompt: &rendered,
             node: &task.node,
             limits: &task.execution.resolved_limits,
+            chosen: &chosen,
         }),
-        extra_meta: correction.map(|(meta, _)| meta),
+        extra_meta: {
+            let mut meta = correction.map_or_else(|| serde_json::json!({}), |one| one.meta);
+            meta[trial::AI] = serde_json::json!(asked_ai);
+            if let Some(mark) = turn.stands_in {
+                meta[crate::no_answer::STANDS_IN] = serde_json::json!(mark);
+            }
+            Some(meta)
+        },
+        second: turn.second,
         check: None,
+        draft,
         questions: question_round,
+        judge: judge.as_ref(),
+        asks: Some((&to, &rendered)),
+        may_start_again: match sending::kind_of(&task.node) {
+            Some(_) => Some(&|did_nothing| match did_nothing {
+                true => Ok(()),
+                false => Err(sending::MAY_BE_OUT),
+            }),
+            None => None,
+        },
     })
     .await;
     drop(group_guard);
     outcome
 }
 
+/// Why a start cannot use this path for an input that asks for a `kind`.
+fn input_path_problem(name: &str, kind: &str, value: &str) -> Option<String> {
+    let path = std::path::Path::new(value);
+    if !path.is_absolute() {
+        // `C:notes.txt` and `\work` depend on where Orchevia itself is.
+        return (!crate::paths::is_relative(path)).then(|| {
+            format!("“{name}” needs a full path on Windows. Start it with the drive, such as C:\\work\\notes.txt: {value}")
+        });
+    }
+    let folder = kind == "folder";
+    if !path.exists() {
+        let kind = if folder { "folder" } else { "file" };
+        return Some(format!(
+            "“{name}” names a {kind} that is not there: {value}"
+        ));
+    }
+    if folder && !path.is_dir() {
+        return Some(format!(
+            "“{name}” asks for a folder, but {value} is a file."
+        ));
+    }
+    if !folder && !path.is_file() {
+        let asked = if kind == "files" { "files" } else { "a file" };
+        return Some(format!(
+            "“{name}” asks for {asked}, but {value} is a folder."
+        ));
+    }
+    None
+}
+
+/// The inputs of a run that name a file or a folder.
+fn places_of(db: &SqliteDb, run_id: &str) -> HashSet<String> {
+    let workflow = db.get_run_workflow(run_id).ok().flatten();
+    workflow.as_ref().map(asking::places_in).unwrap_or_default()
+}
+
 /// The feedback a step is being corrected for in this run: the metadata its
-/// rows carry and the section appended to its prompt.
+/// rows carry and what is appended to its prompt.
 fn correction_context(
     db: &SqliteDb,
     run_id: &str,
     node_id: &str,
     rows: &[StoredNodeResult],
-) -> Option<(serde_json::Value, String)> {
+) -> Option<asking::Correction> {
     let items: Vec<crate::feedback::RunFeedback> = db
         .list_feedback(run_id)
         .ok()?
@@ -4722,13 +6182,17 @@ fn correction_context(
         .iter()
         .rev()
         .find(|r| r.node_id == node_id && r.status == "succeeded")
-        .map(|r| r.stdout.as_str())
-        .unwrap_or("(no earlier result)");
+        .map_or("(no earlier result)", |r| r.stdout.as_str())
+        .to_string();
     let meta = serde_json::json!({"correction": {
         "feedbackIds": items.iter().map(|i| i.id).collect::<Vec<_>>(),
         "round": items.iter().filter_map(|i| i.round).max(),
     }});
-    Some((meta, crate::feedback::correction_section(&items, previous)))
+    Some(asking::Correction {
+        meta,
+        items,
+        previous,
+    })
 }
 
 fn agent_failure(db: &SqliteDb, task: &TaskInput, node_id: &str, error: &str) -> TaskOutcome {
@@ -4737,6 +6201,207 @@ fn agent_failure(db: &SqliteDb, task: &TaskInput, node_id: &str, error: &str) ->
         ..NewNodeResult::simple(&task.run_id, node_id, "failed", None, Some(error))
     });
     TaskOutcome::Failed
+}
+
+/// The same when the AI cannot be asked, with the reason if another one could
+/// do the step.
+fn agent_away(
+    db: &SqliteDb,
+    task: &TaskInput,
+    node_id: &str,
+    why: Option<Why>,
+    error: &str,
+) -> TaskOutcome {
+    let mut about = serde_json::json!({ "notDispatched": true });
+    if let Some(why) = why {
+        about[crate::no_answer::MARK] = second_choice::mark(why);
+    }
+    let _ = db.record_node_result(NewNodeResult {
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple(&task.run_id, node_id, "failed", None, Some(error))
+    });
+    TaskOutcome::Failed
+}
+
+/// What the steps of a workflow need on this computer and do not find: their
+/// AI, their program, their app, their key and the place of their message.
+/// `check_start` refuses a start for it, and `preflight` says it before.
+/// `privacy` is what counts for the run, also from its memory and from above.
+pub(crate) fn missing_for_steps(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    privacy: &crate::private_mode::Privacy,
+    motif: bool,
+    done: impl Fn(&Node) -> bool,
+) -> Result<Vec<crate::workflow::ValidationIssue>, EngineError> {
+    let mut issues = Vec::new();
+    // Availability checks that need the DB: every Agent node must
+    // reference an existing profile whose CLI is installed.
+    for node in workflow
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Agent && done(n))
+    {
+        if node
+            .config
+            .agent_role
+            .as_deref()
+            .map(|r| !r.trim().is_empty())
+            .unwrap_or(false)
+        {
+            issues.push(crate::workflow::ValidationIssue {
+                code: "agent-role-unresolved".to_string(),
+                message: "Choose the AI that does this step.".to_string(),
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            });
+            continue;
+        }
+        let profile_id = node.config.agent_profile_id.as_deref().unwrap_or("");
+        match db.get_effective_agent_profile(profile_id) {
+            Ok(Some(profile)) => {
+                if motif {
+                    crate::motif::restricted(profile.clone())
+                        .map_err(EngineError::Validation)?;
+                }
+                if node.config.session_group.is_some() {
+                    if let Err(message) = validate_session_profile(&profile) {
+                        issues.push(crate::workflow::ValidationIssue {
+                            code: "agent-session-profile-invalid".into(),
+                            message,
+                            severity: ValidationSeverity::Error,
+                            node_id: Some(node.id.clone()),
+                            edge_id: None,
+                        });
+                    }
+                }
+                let exe = profile.effective_executable();
+                let replaced = crate::no_answer::replaced(db, node, &profile, privacy);
+                if !motif && replaced.is_some() {
+                    // Its second choice does the step. `preflight` says so.
+                } else if !is_executable_available(&exe) {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "agent-cli-unavailable".to_string(),
+                        message: format!(
+                            "The AI '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
+                            profile.name, exe
+                        ),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                } else if let Some(message) = crate::tools::wrong_program(&exe) {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "agent-cli-unavailable".to_string(),
+                        message: format!("The AI '{}': {message}", profile.name),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                } else if let Some(message) = crate::direct::missing(db, &profile) {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "agent-service-unavailable".to_string(),
+                        message,
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                }
+            }
+            Ok(None) => issues.push(crate::workflow::ValidationIssue {
+                code: "agent-profile-missing".to_string(),
+                message: format!(
+                    "The AI of this step ('{profile_id}') is not there any more. Choose another one."
+                ),
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            }),
+            Err(e) => {
+                return Err(EngineError::Db(e.to_string()));
+            }
+        }
+        for (code, message) in crate::second_opinion::missing(db, node)? {
+            issues.push(crate::workflow::ValidationIssue {
+                code: code.into(),
+                message,
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            });
+        }
+    }
+    // Integration availability: git/gh binaries and MCP servers.
+    let needs_git = workflow
+        .nodes
+        .iter()
+        .any(|n| n.kind == NodeKind::Git && done(n));
+    let needs_gh = workflow
+        .nodes
+        .iter()
+        .any(|n| n.kind == NodeKind::GitHub && done(n));
+    if needs_git && !is_executable_available("git") {
+        issues.push(crate::workflow::ValidationIssue {
+            code: "git-cli-unavailable".to_string(),
+            message: format!("Git steps need 'git', which was not found on PATH.{PATH_HINT}"),
+            severity: ValidationSeverity::Error,
+            node_id: None,
+            edge_id: None,
+        });
+    }
+    if needs_gh && !crate::github::cli_available() {
+        issues.push(crate::workflow::ValidationIssue {
+            code: "gh-cli-unavailable".to_string(),
+            message: format!("GitHub steps need 'gh', which was not found on PATH.{PATH_HINT}"),
+            severity: ValidationSeverity::Error,
+            node_id: None,
+            edge_id: None,
+        });
+    }
+    issues.extend(steps::setup_issues(db, workflow, &done));
+    for node in workflow
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.kind, NodeKind::Mcp | NodeKind::Ticket) && done(n))
+    {
+        let server_id = node.config.mcp_server_id.as_deref().unwrap_or("");
+        match db.get_mcp_server(server_id) {
+            Ok(Some(server)) => {
+                if !server.enabled {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "mcp-server-disabled".to_string(),
+                        message: format!("MCP server '{}' is disabled.", server.name),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                } else if !crate::mcp::server_command_available(&server) {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "mcp-server-unavailable".to_string(),
+                        message: format!(
+                            "MCP server '{}' needs '{}', which was not found.",
+                            server.name, server.command
+                        ),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                }
+            }
+            Ok(None) => issues.push(crate::workflow::ValidationIssue {
+                code: "mcp-server-missing".to_string(),
+                message: format!("The app of this step ('{server_id}') is not there any more. Choose another one."),
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            }),
+            Err(e) => {
+                return Err(EngineError::Db(e.to_string()));
+            }
+        }
+    }
+    Ok(issues)
 }
 
 /// Resolve the repository root for integration nodes: explicit node
@@ -4754,7 +6419,8 @@ fn resolve_repo_root(task: &TaskInput) -> Result<String, String> {
     }
     if dir.is_empty() {
         return Err(
-            "Git/GitHub nodes need a working directory: set it on the node or set a workflow default.".to_string(),
+            "Choose the folder of the project, in this step or in the settings of the workflow."
+                .to_string(),
         );
     }
     if !crate::paths::is_folder(dir) {
@@ -4799,14 +6465,15 @@ fn run_workspace(db: &SqliteDb, workflow: &Workflow) -> Option<String> {
 /// The workspace folder for a step that has no folder of its own, created
 /// before it runs: the folder recorded when the run started (a run from
 /// before 0.4.0 has none and gets today's). Dry runs execute nothing and
-/// create nothing. A folder that cannot be created is still the step's
-/// folder, so the step fails with "Working directory does not exist"
-/// instead of running somewhere else.
+/// create nothing, and so does a step that is only shown (`runs` is false). A
+/// folder that cannot be created is still the step's folder, so the step fails
+/// with "Working directory does not exist" instead of running somewhere else.
 fn task_workspace(
     db: &SqliteDb,
     workflow: &Workflow,
     node: &Node,
     execution: &RunExecution,
+    runs: bool,
 ) -> Option<String> {
     if execution.options.dry_run
         || !crate::workspace::step_uses_workspace(
@@ -4821,8 +6488,10 @@ fn task_workspace(
         Some(folder) => folder,
         None => run_workspace(db, workflow)?,
     };
-    if let Err(error) = crate::workspace::prepare(std::path::Path::new(&folder)) {
-        eprintln!("orchevia: {error}");
+    if runs {
+        if let Err(error) = crate::workspace::prepare(std::path::Path::new(&folder)) {
+            eprintln!("orchevia: {error}");
+        }
     }
     Some(folder)
 }
@@ -5003,7 +6672,7 @@ async fn execute_git_task(
                 node_id,
                 "failed",
                 None,
-                Some("Git node has no operation."),
+                Some("This step does not say what to do with Git."),
             ));
             return TaskOutcome::Failed;
         }
@@ -5120,9 +6789,13 @@ fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String)
         Op::Activity => Err("Activity requires run history.".into()),
         Op::DiffSummary => {
             let summary = crate::git::diff_summary(root)?;
+            let changed = match summary.files_changed {
+                1 => "1 file changed".to_string(),
+                many => format!("{many} files changed"),
+            };
             let display = format!(
-                "{} file(s) changed, +{} -{}\n",
-                summary.files_changed, summary.insertions, summary.deletions
+                "{changed}, +{} -{}\n",
+                summary.insertions, summary.deletions
             );
             let structured = serde_json::to_string(&summary).map_err(|e| e.to_string())?;
             Ok((display, structured))
@@ -5144,7 +6817,11 @@ fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String)
         }
         Op::Commit { message } => {
             let done = crate::git::commit_staged(root, message)?;
-            Ok((format!("{done}\n"), "{\"op\":\"commit\"}".to_string()))
+            let mut about = serde_json::json!({ "op": "commit", "folder": root });
+            if let Ok(commit) = crate::git::head_sha(root) {
+                about["commit"] = serde_json::json!(commit);
+            }
+            Ok((format!("{done}\n"), about.to_string()))
         }
         Op::WorktreeAdd { path, branch } => {
             let message = crate::git::worktree_add(root, path, branch.as_deref())?;
@@ -5198,7 +6875,7 @@ async fn execute_github_task(
                 node_id,
                 "failed",
                 None,
-                Some("GitHub node has no operation."),
+                Some("This step does not say what to do on GitHub."),
             ));
             return TaskOutcome::Failed;
         }
@@ -5252,7 +6929,12 @@ async fn execute_github_task(
         }
     };
     let op = match render_github_op(&op, &vars) {
-        Ok(op) => apply_github_branch_default(op, task),
+        Ok(op) => match &task.approved {
+            Some(approved) => {
+                sending::with_words(apply_github_branch_default(op, task), &approved.action)
+            }
+            None => apply_github_branch_default(op, task),
+        },
         Err(e) => {
             let _ = db.record_node_result(NewNodeResult::simple(
                 &task.run_id,
@@ -5279,20 +6961,42 @@ async fn execute_github_task(
         );
         let started = Instant::now();
         let waiting_flag = Arc::clone(flag);
-        let blocking =
-            tokio::task::spawn_blocking(move || wait_github_op(&op, &root, timeout, &waiting_flag))
-                .await;
+        let sending = sending::Sending::of(db, task);
+        let blocking = tokio::task::spawn_blocking(move || {
+            wait_github_op(&sending, &op, &root, timeout, &waiting_flag)
+        })
+        .await;
         let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         return record_ci_outcome(db, &task.run_id, node_id, duration_ms, blocking);
     }
     let timeout = integration_timeout(task);
     let started = Instant::now();
-    let blocking = tokio::task::spawn_blocking(move || do_github_op(&op, &root, timeout)).await;
+    let writes = sending::kind_of(&task.node).is_some();
+    let sending = sending::Sending::of(db, task);
+    let blocking = tokio::task::spawn_blocking(move || {
+        if writes {
+            sending::github(&sending, &op, &root, timeout)
+        } else {
+            do_github_op(&op, &root, timeout).map(|(text, about)| (text, about, String::new()))
+        }
+    })
+    .await;
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     // The call cannot be interrupted, so it finished: record what it did even
     // when the run was cancelled or failed fast meanwhile.
     match blocking {
+        Ok(Ok((text, about, note))) if !note.is_empty() => {
+            let _ = db.record_node_result(NewNodeResult {
+                stdout: &truncate_chars(text),
+                stderr: &note,
+                duration_ms,
+                structured_json: &merge_provenance(&about, "gh"),
+                ..NewNodeResult::simple(&task.run_id, node_id, "succeeded", Some(0), None)
+            });
+            TaskOutcome::Succeeded
+        }
         Ok(outcome) => {
+            let outcome = outcome.map(|(text, about, _)| (text, about));
             record_integration_result(db, &task.run_id, node_id, duration_ms, outcome, "gh")
         }
         Err(_) => {
@@ -5353,6 +7057,7 @@ fn sleep_unless_cancelled(flag: &AtomicBool, total: Duration) -> bool {
 }
 
 fn wait_github_op(
+    sending: &sending::Sending,
     op: &crate::workflow::GitHubOp,
     root: &str,
     timeout: Duration,
@@ -5372,6 +7077,8 @@ fn wait_github_op(
             inputs,
             artifacts_dir,
         } => run_actions_workflow(
+            sending,
+            op,
             &runner,
             root,
             workflow,
@@ -5733,6 +7440,8 @@ fn ci_checks_outcome(
 
 #[allow(clippy::too_many_arguments)]
 fn run_actions_workflow(
+    sending: &sending::Sending,
+    op: &crate::workflow::GitHubOp,
     runner: &crate::github::GhRunner,
     root: &str,
     workflow: &str,
@@ -5742,8 +7451,22 @@ fn run_actions_workflow(
     deadline: Instant,
     flag: &AtomicBool,
 ) -> Result<CiOutcome, String> {
-    let since = chrono::Utc::now();
-    let printed = crate::github::dispatch_workflow(runner, root, workflow, git_ref, inputs)?;
+    let now = chrono::Utc::now();
+    let job = (workflow, git_ref);
+    // Not every GitHub says which run it started. Then it is the one that was
+    // not there before.
+    let mut before = None;
+    let started = sending::on_github(sending, op, root, runner, || {
+        before = crate::github::dispatched_runs(runner, root, job, None, &now).ok();
+        let run = crate::github::dispatch_workflow(runner, root, workflow, git_ref, inputs)?;
+        let (id, url) = run.map_or_else(Default::default, |run| (run.id.to_string(), run.url));
+        Ok((id.clone(), id, url))
+    })?;
+    let (printed, line): (Option<u64>, _) = match started {
+        sending::OnGitHub::Done(id, line) => (id.parse().ok(), Some(line)),
+        // An earlier try started it, so this one only waits for it.
+        sending::OnGitHub::There(action) => (action.external_id.parse().ok(), None),
+    };
     let stopped = |id: Option<u64>| CiOutcome::Cancelled {
         report: match id {
             Some(id) => format!(
@@ -5756,11 +7479,38 @@ fn run_actions_workflow(
     let id = match printed {
         Some(id) => id,
         None => {
+            let (Some(line), Some(before)) = (line, before) else {
+                return Err(format!(
+                    "'{workflow}' was started, and Orchevia does not know which run on GitHub that is, so it cannot wait for it. Look at it there. Then go on with this run and skip this step."
+                ));
+            };
             let mut lookup_errors = 0u32;
+            let mut seen = None;
+            let me = crate::github::auth_status(runner).user;
+            let known = sending
+                .db
+                .known_ids(crate::actions::Kind::Job)
+                .unwrap_or_default();
             loop {
-                match crate::github::find_dispatched_run(runner, root, workflow, git_ref, &since) {
-                    Ok(Some(id)) => break id,
-                    Ok(None) => lookup_errors = 0,
+                let runs = crate::github::dispatched_runs(runner, root, job, me.as_deref(), &now);
+                let new = |run: &crate::github::Job| {
+                    !known.contains(&run.id.to_string()) && !before.contains(run)
+                };
+                let runs = runs.map(|runs| runs.into_iter().filter(new).collect::<Vec<_>>());
+                match runs.as_deref() {
+                    Ok([run]) if seen == Some(run.id) => {
+                        let id = run.id.to_string();
+                        let _ = sending.db.name_action(line, &id, &run.url);
+                        break run.id;
+                    }
+                    // Another one can still come to the list.
+                    Ok([run]) => (seen, lookup_errors) = (Some(run.id), 0),
+                    Ok([]) => (seen, lookup_errors) = (None, 0),
+                    Ok(_) => {
+                        return Err(format!(
+                            "Started '{workflow}', and it was started more than once at that moment, so nobody can tell which run is the one of this step. Look on GitHub. Then go on with this run and skip this step."
+                        ))
+                    }
                     Err(e) => {
                         lookup_errors += 1;
                         if lookup_errors >= 3 {
@@ -6178,10 +7928,14 @@ fn do_github_op(
                 "#{} {} by {} ({} → {})\nSHA {}\n{}\n",
                 pr.number, pr.title, pr.author, pr.head_branch, pr.base_branch, pr.head_sha, pr.url
             );
-            Ok((display, serde_json::json!({"pr": pr}).to_string()))
+            let sources: Vec<_> = exact::pull_request(root, pr.number, &pr.head_sha)
+                .into_iter()
+                .collect();
+            let about = serde_json::json!({"pr": pr, "sources": sources, "folder": root});
+            Ok((display, about.to_string()))
         }
         Op::PrFiles { number } => {
-            let files = crate::github::pr_files(&runner, root, *number)?;
+            let (files, head) = crate::github::pr_files(&runner, root, *number)?;
             let mut display = String::new();
             for file in files.iter().take(100) {
                 display.push_str(&format!(
@@ -6189,7 +7943,11 @@ fn do_github_op(
                     file.path, file.additions, file.deletions
                 ));
             }
-            Ok((display, serde_json::json!({"files": files}).to_string()))
+            let sources: Vec<_> = exact::pull_request(root, *number, &head)
+                .into_iter()
+                .collect();
+            let about = serde_json::json!({"files": files, "sources": sources, "folder": root});
+            Ok((display, about.to_string()))
         }
         Op::PrChecks { number } => {
             let checks = crate::github::pr_checks(&runner, root, *number)?;
@@ -6362,7 +8120,7 @@ async fn execute_ticket_task(
     let timeout = integration_timeout(task);
     let flag_clone = Arc::clone(flag);
     let started = Instant::now();
-    let blocking = tokio::task::spawn_blocking(move || {
+    let load = crate::other_ais::mark::carry(move || {
         let source = crate::ticket::JiraMcpSource {
             server,
             tool_name: crate::ticket::DEFAULT_TICKET_TOOL.to_string(),
@@ -6371,8 +8129,8 @@ async fn execute_ticket_task(
             max_context_chars: 8000,
         };
         source.load_ticket_with_tool(rendered_key.trim())
-    })
-    .await;
+    });
+    let blocking = tokio::task::spawn_blocking(load).await;
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     // A cancel interrupts the call; one that finished first keeps its result.
     if flag.load(Ordering::SeqCst) && !matches!(blocking, Ok(Ok(_))) {
@@ -6486,6 +8244,27 @@ async fn execute_mcp_task(
             return TaskOutcome::Failed;
         }
     };
+    // What this step puts down before the app gets the call.
+    let sending = sending::Sending::of(db, task);
+    let line = match sending::app(&sending, task) {
+        Ok(None) => None,
+        Ok(Some(crate::actions::Start::Go(id))) => Some(id),
+        Ok(Some(crate::actions::Start::Done(action))) => {
+            let said = sending.said_then(&action);
+            let live = steps::Live::start(db, task);
+            return live.repeat(&action, said.as_deref(), serde_json::json!({}));
+        }
+        Ok(Some(crate::actions::Start::Ask(problem))) | Err(problem) => {
+            let _ = db.record_node_result(NewNodeResult::simple(
+                &task.run_id,
+                node_id,
+                "failed",
+                None,
+                Some(&problem),
+            ));
+            return TaskOutcome::Failed;
+        }
+    };
     // Render each argument value as a template; missing vars fail the node.
     let mut args_json = serde_json::Map::new();
     for (key, template) in task.node.config.mcp_args.clone().unwrap_or_default() {
@@ -6505,20 +8284,31 @@ async fn execute_mcp_task(
         }
         args_json.insert(key, serde_json::Value::String(rendered));
     }
+    for field in task.approved.iter().flat_map(|one| &one.action.fields) {
+        args_json.insert(field.name.clone(), field.value.clone().into());
+    }
+    let asked = Arc::new(AtomicBool::new(false));
+    let told = Arc::clone(&asked);
     let timeout = integration_timeout(task);
     let flag_clone = Arc::clone(flag);
     let started = Instant::now();
-    let blocking = tokio::task::spawn_blocking(move || {
-        crate::mcp::call_tool(
+    let call = crate::other_ais::mark::carry(move || {
+        crate::mcp::call_tool_and_tell(
             &server,
             tool.trim(),
             &serde_json::Value::Object(args_json),
             timeout,
             &flag_clone,
+            &told,
         )
-    })
-    .await;
+    });
+    let blocking = tokio::task::spawn_blocking(call).await;
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+    if let Some(id) = line {
+        let answer = blocking.as_ref().map_err(|error| error.to_string());
+        let answer = answer.and_then(|result| result.as_ref().map_err(Clone::clone));
+        sending.end(id, &sending::app_end(answer, asked.load(Ordering::SeqCst)));
+    }
     // A cancel interrupts the call; one that finished first keeps its result.
     if flag.load(Ordering::SeqCst) && !matches!(blocking, Ok(Ok(_))) {
         let _ = db.record_node_result(NewNodeResult::simple(
@@ -6534,13 +8324,16 @@ async fn execute_mcp_task(
         Ok(Ok(result)) => {
             // Tool-level errors fail the node (visible, with provenance).
             let provenance = format!("mcp:{}:{}", result.server_id, result.tool);
-            let structured = serde_json::json!({
+            let mut structured = serde_json::json!({
                 "server": result.server_id,
                 "tool": result.tool,
                 "isError": result.is_error,
                 "provenance": provenance,
-            })
-            .to_string();
+            });
+            if let Some(id) = line {
+                structured[sending::SENT] = id.into();
+            }
+            let structured = structured.to_string();
             if result.is_error {
                 let _ = db.record_node_result(NewNodeResult {
                     run_id: &task.run_id,
@@ -6627,21 +8420,55 @@ struct RetryRequest<'a> {
     policy: Option<AgentPolicy<'a>>,
     /// Merged into every finished row's metadata (a correction's feedback).
     extra_meta: Option<serde_json::Value>,
-    /// A feedback check: its marker is stored on the row from the start, and
-    /// every row it writes closes as `checked`, never as a visit of the step.
-    check: Option<serde_json::Value>,
+    /// Another AI goes on when this one cannot answer, so what no other try
+    /// can fix is not tried again.
+    second: bool,
+    /// A feedback check or a second opinion: its mark is stored on the row from
+    /// the start, and every row it writes closes as `checked`, never as a visit
+    /// of the step.
+    check: Option<Mark>,
+    /// Other AIs check the answer before it counts: a good one closes as
+    /// `checked` with this mark, and everything else as it always does.
+    draft: Option<serde_json::Value>,
     /// An AI step that may ask the person questions: the round a reply with
     /// a questions block records. Such an attempt closes as `asking`.
     questions: Option<u32>,
+    /// Tests the answer of an AI step against the checks of the person.
+    judge: Option<&'a checking::Judge>,
+    /// An AI step: who gets its question, and the question itself.
+    asks: Option<(&'a asking::Addressee, &'a str)>,
+    /// It does something outside that nobody sees, so it is only started again
+    /// by itself when this finds nothing against it. `None`: it does nothing
+    /// outside.
+    may_start_again: Option<&'a MayStartAgain<'a>>,
+}
+
+/// Why something does not start again. It hears whether the last try did
+/// nothing for sure.
+type MayStartAgain<'a> = dyn Fn(bool) -> Result<(), &'static str> + Send + Sync + 'a;
+
+/// What a `checked` row is, by the name of its mark.
+struct Mark {
+    key: &'static str,
+    value: serde_json::Value,
+}
+
+impl Mark {
+    const FEEDBACK: &'static str = "feedbackCheck";
 }
 
 /// The un-injected composed task prompt, used to build one current policy
 /// for every actual invocation, including retries and resumed turns.
 struct AgentPolicy<'a> {
     profile: &'a AgentProfile,
+    /// The same AI while it only writes its answer again.
+    writer: Option<&'a AgentProfile>,
     prompt: &'a str,
     node: &'a Node,
     limits: &'a crate::run_controls::ResolvedLimits,
+    /// The places that the person chose for this run, when the AI has to be
+    /// told that it may read them.
+    chosen: &'a [String],
 }
 
 fn current_agent_prompt(
@@ -6693,9 +8520,7 @@ fn current_agent_prompt(
                         n.config
                             .max_visits
                             .unwrap_or(1)
-                            .saturating_mul(
-                                n.config.retry.as_ref().map(|r| r.max_attempts).unwrap_or(1),
-                            )
+                            .saturating_mul(run_controls::questions(n))
                             .saturating_sub(used)
                     }
                 })
@@ -6755,7 +8580,46 @@ struct UsageGate {
     max_attempts: u32,
 }
 
+/// Run the step's program. The files of its folder are looked at before and
+/// after, so that the person can put them back later (`undo.rs`).
 async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
+    let look = request
+        .working_dir
+        .filter(|_| {
+            request.check.is_none()
+                && !(request.agent_meta.is_none()
+                    && request.agent.is_none()
+                    && crate::rehearsal::only_reads(request.executable, request.args))
+        })
+        .map(|folder| {
+            (
+                Arc::clone(request.db),
+                request.run_id.to_string(),
+                request.node_id.to_string(),
+                folder.to_string(),
+            )
+        });
+    let session = match look {
+        Some((db, run, node, folder)) => {
+            tokio::task::spawn_blocking(move || crate::undo::begin(&db, &run, &node, &folder))
+                .await
+                .unwrap_or(None)
+        }
+        None => None,
+    };
+    let (db, run_id, node_id) = (request.db, request.run_id, request.node_id);
+    let before = second_choice::Before::look(&request).await;
+    let outcome = run_attempts(request).await;
+    if let Some(before) = before {
+        before.note(db, run_id, node_id).await;
+    }
+    if let Some(session) = session {
+        let _ = tokio::task::spawn_blocking(move || drop(session)).await;
+    }
+    outcome
+}
+
+async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
     let RetryRequest {
         db,
         run_id,
@@ -6776,8 +8640,13 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
         agent_meta,
         policy,
         extra_meta,
+        second,
         check,
+        draft,
         questions,
+        judge,
+        asks,
+        may_start_again,
     } = request;
     // A check's rows never route: whatever happens, they close as checks.
     let closing = |status: &'static str| -> &'static str {
@@ -6793,7 +8662,10 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
         .and_then(|dir| crate::paths::real(dir).ok())
         .and_then(|path| path.into_os_string().into_string().ok());
     let stamp = |metadata: &mut serde_json::Value| {
-        metadata["outputFolder"] = serde_json::json!(output_folder);
+        let own = |mark: &Mark| mark.key == crate::second_opinion::KEY;
+        if !check.as_ref().is_some_and(own) {
+            metadata["outputFolder"] = serde_json::json!(output_folder);
+        }
         if let (Some(extra), Some(target)) = (
             extra_meta.as_ref().and_then(|e| e.as_object()),
             metadata.as_object_mut(),
@@ -6802,11 +8674,11 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                 target.insert(key.clone(), value.clone());
             }
         }
-        if let Some(marker) = &check {
-            metadata["feedbackCheck"] = marker.clone();
+        if let Some(mark) = &check {
+            metadata[mark.key] = mark.value.clone();
         }
     };
-    let max_attempts = if agent.is_some_and(|a| a.resume_id.is_some()) {
+    let mut max_attempts = if agent.is_some_and(|a| a.resume_id.is_some()) {
         1
     } else {
         retry
@@ -6816,13 +8688,28 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
     };
     let delay_ms = retry.as_ref().map(|r| r.delay_ms.min(60_000)).unwrap_or(0);
     let backoff = retry.as_ref().map(|r| r.backoff).unwrap_or(false);
-    if let Some(dir) = working_dir {
+    if let Some(dir) = working_dir.filter(|_| check.is_none()) {
         let _ = db.touch_known_folder(dir);
     }
     // A run paused at its usage budget between retries resumes the count
     // where it stopped instead of starting over.
-    let first_attempt = (attempts_used_this_visit(db, run_id, node_id) + 1).min(max_attempts);
-    for attempt in first_attempt..=max_attempts {
+    let used = attempts_used_this_visit(db, run_id, node_id);
+    // An answer that broke a check of the person is written once more.
+    let mut again = None;
+    if let (Some(judge), Some(row)) = (judge, checking::left_open(db, run_id, node_id)) {
+        if !judge.may_ask_again() {
+            // Its AI is another one now.
+            checking::give_up(db, &row);
+            return TaskOutcome::Failed;
+        }
+        again = Some(checking::again(&row));
+    }
+    if again.is_some() {
+        max_attempts = max_attempts.max(used + 1);
+    }
+    let mut attempt = (used + 1).min(max_attempts).saturating_sub(1);
+    while attempt < max_attempts {
+        attempt += 1;
         if flag.load(Ordering::SeqCst) {
             let _ = db.record_node_result(NewNodeResult {
                 structured_json: r#"{"notDispatched":true}"#,
@@ -6836,13 +8723,26 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
             });
             return TaskOutcome::Cancelled;
         }
+        let writer = (policy.as_ref().filter(|_| again.is_some())).and_then(|one| one.writer);
+        let decode = match writer.map(structured_output) {
+            Some(StructuredOutput::Supported) => writer.map(|writer| writer.adapter),
+            Some(_) => None,
+            None => decode,
+        };
         let policy_spec = match policy
             .as_ref()
             .map(|policy| {
-                let prompt = current_agent_prompt(db, run_id, policy)?;
-                match agent {
+                let mut prompt = current_agent_prompt(db, run_id, policy)?;
+                if let Some(again) = &again {
+                    // Its last answer has the real values in it by now.
+                    match asks.and_then(|(to, _)| to.veil.as_ref()) {
+                        Some(veil) => prompt.push_str(&veil.finish(again)?),
+                        None => prompt.push_str(again),
+                    }
+                }
+                let mut spec = match agent {
                     Some(a) => build_session_command(
-                        &a.profile,
+                        writer.unwrap_or(&a.profile),
                         &prompt,
                         a.node_dir.as_deref(),
                         if attempt == 1 {
@@ -6851,8 +8751,13 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                             None
                         },
                     ),
-                    None => build_agent_command(policy.profile, &prompt, working_dir),
-                }
+                    None => {
+                        let profile = writer.unwrap_or(policy.profile);
+                        build_agent_command(profile, &prompt, working_dir)
+                    }
+                }?;
+                crate::chosen_files::allow(&mut spec, policy.chosen)?;
+                Ok::<_, String>((spec, prompt))
             })
             .transpose()
         {
@@ -6870,13 +8775,19 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
         // earlier attempts is preserved; the run pauses durably.
         let started = Instant::now();
         let live_id = if let Some(gate) = usage.as_ref() {
-            match db.try_start_agent_attempt(
-                run_id,
-                node_id,
-                attempt,
-                &gate.agent_node_ids,
-                gate.max_attempts,
-            ) {
+            // What the tries before cost counts now, and not only after the step.
+            let claimed = match opinion::limit_reached(db, run_id) {
+                Ok(true) => Ok(None),
+                Ok(false) => db.try_start_agent_attempt(
+                    run_id,
+                    node_id,
+                    attempt,
+                    &gate.agent_node_ids,
+                    gate.max_attempts,
+                ),
+                Err(error) => Err(error),
+            };
+            match claimed {
                 Ok(Some(id)) => Some(id),
                 Ok(None) => return TaskOutcome::UsageExhausted,
                 Err(error) => {
@@ -6896,9 +8807,29 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
         } else {
             db.start_node_result(run_id, node_id, attempt).ok()
         };
-        if let (Some(id), Some(marker)) = (live_id, &check) {
-            let _ = db.merge_result_metadata(id, "feedbackCheck", marker);
+        if let (Some(id), Some(mark)) = (live_id, &check) {
+            let _ = db.merge_result_metadata(id, mark.key, &mark.value);
         }
+        let stands_in = extra_meta
+            .as_ref()
+            .map(|extra| &extra[crate::no_answer::STANDS_IN]);
+        if let (Some(id), Some(mark)) = (live_id, stands_in.filter(|mark| mark.is_object())) {
+            let _ = db.merge_result_metadata(id, crate::no_answer::STANDS_IN, mark);
+        }
+        let (policy_spec, prompt) = policy_spec.unzip();
+        let said = match (live_id, asks) {
+            (Some(result_id), Some((to, question))) => {
+                let said = asking::Said {
+                    db: Arc::clone(db),
+                    run_id: run_id.to_string(),
+                    result_id,
+                    to: to.clone(),
+                };
+                said.note("task", prompt.as_deref().unwrap_or(question));
+                Some(said)
+            }
+            _ => None,
+        };
         let stream = match (agent, decode) {
             (Some(a), _) => Some(AgentOutput::new(a.profile.adapter)),
             (None, Some(adapter)) => Some(AgentOutput::tolerant(adapter)),
@@ -6943,6 +8874,7 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
             flag,
             live_id.map(|id| (db.as_ref(), id)),
             stream.clone(),
+            said,
         )
         .await;
         let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
@@ -6958,13 +8890,25 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                 let mut metadata = serde_json::json!({});
                 let mut incomplete = false;
                 let mut denied: Option<String> = None;
+                let mut no_answer = None;
+                let mut untouched = false;
+                let read = policy.as_ref().filter(|_| started && !timed_out);
                 if let Some(Ok(mut decoded)) = stream.as_ref().filter(|_| started).map(|s| s.lock())
                 {
                     decoded.finish();
+                    if let Some(policy) = read {
+                        (no_answer, untouched) =
+                            second_choice::read_try(policy.node, Some(&decoded), &stdout, &stderr);
+                    }
                     // A local process timeout is an existing retriable failure.
                     // Explicit provider caps remain incomplete even if the
                     // wrapper subsequently stalls and reaches that timeout.
                     incomplete = decoded.limit_exhausted || (decoded.incomplete && !timed_out);
+                    // Its program could not even begin, for a reason that can
+                    // pass: the usual tries come first.
+                    if attempt < max_attempts && no_answer.is_some_and(Why::passes) {
+                        incomplete = false;
+                    }
                     stdout = decoded
                         .text
                         .clone()
@@ -7011,6 +8955,16 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                         ));
                     }
                 }
+                if let Some(policy) = read.filter(|_| stream.is_none() && code != Some(0)) {
+                    (no_answer, untouched) =
+                        second_choice::read_try(policy.node, None, &stdout, &stderr);
+                }
+                let no_answer = no_answer.filter(|_| code != Some(0) && check.is_none());
+                if let Some((to, _)) = asks.filter(|_| started) {
+                    let mut texts = vec![&mut stdout, &mut stderr];
+                    texts.extend(denied.as_mut());
+                    to.settle(&mut texts, &mut metadata, output_folder.as_deref());
+                }
                 if started {
                     stamp_agent_meta(&mut metadata, agent_meta);
                 } else {
@@ -7028,14 +8982,16 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                 if let Some(severity) = crate::review::reported_severity(&stdout) {
                     metadata["severity"] = serde_json::json!(severity);
                 }
+                if let Some(why) = no_answer {
+                    metadata[crate::no_answer::MARK] = second_choice::mark(why);
+                }
                 stamp(&mut metadata);
-                let structured = metadata.to_string();
                 if incomplete {
                     metadata["incomplete"] = serde_json::json!(true);
                     persist_command_result(db, live_id, NewNodeResult {
                         run_id, node_id, status: closing("failed"), exit_code: code,
                         stdout: &stdout, stderr: &stderr,
-                        error: Some("Required Agent work is incomplete; dependent steps were not released."),
+                        error: Some("The AI stopped before its work was complete, so the next steps did not start."),
                         attempt, duration_ms, structured_json: &metadata.to_string(),
                     });
                     return TaskOutcome::Incomplete;
@@ -7055,6 +9011,9 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                     });
                 if let Some(round) = asked {
                     metadata["questions"] = serde_json::json!(round);
+                    if untouched {
+                        metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
+                    }
                     persist_command_result(
                         db,
                         live_id,
@@ -7074,32 +9033,75 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                     return TaskOutcome::Asking;
                 }
                 if code == Some(0) {
+                    let broken = judge.map(|judge| judge.broken(&stdout)).unwrap_or_default();
+                    if let Some(judge) = judge {
+                        judge.mark(&broken, &mut metadata);
+                    }
+                    let more = again.is_none() && judge.is_some_and(checking::Judge::may_ask_again);
+                    let error = (!broken.is_empty()).then(|| {
+                        let stopped = crate::checks::stopped(&broken);
+                        match more {
+                            true => format!("{stopped} The AI writes it once more."),
+                            false => stopped,
+                        }
+                    });
+                    let status = match &error {
+                        None => "succeeded",
+                        Some(_) if more => "retrying",
+                        Some(_) => "failed",
+                    };
+                    let draft = draft.as_ref().filter(|_| status == "succeeded");
+                    if let Some(mark) = draft {
+                        metadata[crate::second_opinion::KEY] = mark.clone();
+                    }
                     persist_command_result(
                         db,
                         live_id,
                         NewNodeResult {
                             run_id,
                             node_id,
-                            status: closing("succeeded"),
+                            status: match draft {
+                                Some(_) => "checked",
+                                None => closing(status),
+                            },
                             exit_code: code,
                             stdout: &stdout,
                             stderr: &stderr,
-                            error: None,
+                            error: error.as_deref(),
                             attempt,
                             duration_ms,
-                            structured_json: &structured,
+                            structured_json: &metadata.to_string(),
                         },
                     );
-                    return TaskOutcome::Succeeded;
+                    match status {
+                        "succeeded" => return TaskOutcome::Succeeded,
+                        "failed" => return TaskOutcome::Failed,
+                        _ => {
+                            again = Some(crate::checks::again(&broken, &stdout));
+                            max_attempts = max_attempts.max(attempt + 1);
+                            continue;
+                        }
+                    }
                 }
                 // A refusal is not retried: the same profile would be
                 // refused again. Failure routes and recovery still apply.
-                let last = attempt == max_attempts || denied.is_some();
+                // With another AI ready, neither is what no other try can fix.
+                let hopeless = second && no_answer.is_some_and(|why| !why.passes());
+                let did_nothing = !started || untouched || no_answer.is_some();
+                let ends = attempt == max_attempts || denied.is_some() || hopeless;
+                let why_not = || may_start_again.and_then(|may| may(did_nothing).err());
+                let stops = if ends { None } else { why_not() };
+                let last = ends || stops.is_some();
+                if untouched && (!last || may_start_again.is_some()) {
+                    metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
+                }
                 let error = if let Some(message) = denied {
                     message
                 } else if last {
                     if agent.is_some_and(|a| a.resume_id.is_some()) {
                         format!("Resumed agent exited with status {}. Automatic retries are disabled for resumed turns; the next node in this group starts fresh.", code.unwrap_or(-1))
+                    } else if let Some(why) = stops {
+                        format!("Command exited with status {}. {why}", code.unwrap_or(-1))
                     } else {
                         format!("Command exited with status {}.", code.unwrap_or(-1))
                     }
@@ -7124,7 +9126,7 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                         error: Some(&error),
                         attempt,
                         duration_ms,
-                        structured_json: &structured,
+                        structured_json: &metadata.to_string(),
                     },
                 );
                 if last {
@@ -7143,8 +9145,20 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                     });
                     return TaskOutcome::Cancelled;
                 }
+                // Somebody can have committed something during the wait.
+                if let Some(why) = why_not() {
+                    let _ = db.record_node_result(NewNodeResult {
+                        attempt,
+                        structured_json: r#"{"notDispatched":true}"#,
+                        ..NewNodeResult::simple(run_id, node_id, closing("failed"), None, Some(why))
+                    });
+                    return TaskOutcome::Failed;
+                }
             }
-            CommandOutcome::Cancelled { stdout, stderr } => {
+            CommandOutcome::Cancelled {
+                mut stdout,
+                mut stderr,
+            } => {
                 let mut metadata = serde_json::json!({});
                 if let Some(a) = agent {
                     metadata["agentSession"] =
@@ -7157,6 +9171,10 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
                     if !decoded.digest.is_empty() {
                         metadata["agentDigest"] = serde_json::json!(decoded.digest);
                     }
+                }
+                if let Some((to, _)) = asks {
+                    let mut texts = [&mut stdout, &mut stderr];
+                    to.settle(&mut texts, &mut metadata, output_folder.as_deref());
                 }
                 stamp_agent_meta(&mut metadata, agent_meta);
                 if let Some(note) = output_note {
@@ -7242,15 +9260,32 @@ fn severity_from_json(structured_json: &str) -> Option<String> {
 }
 
 fn branch_of_row(row: &StoredNodeResult) -> Option<bool> {
-    serde_json::from_str::<HashMap<String, String>>(&row.structured_json)
-        .ok()
-        .and_then(|map| map.get("branch").cloned())
+    serde_json::from_str::<serde_json::Value>(&row.structured_json)
+        .ok()?
+        .get("branch")?
+        .as_str()
         .map(|branch| branch == "true")
 }
 
-fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNodeResult) {
-    vars.insert(format!("node.{}", row.node_id), row.stdout.clone());
-    vars.insert(format!("node.{}.output", row.node_id), row.stdout.clone());
+/// `language`: of what Orchevia itself tells people about a result. What other
+/// steps count or compare is the same in each one.
+pub(crate) fn insert_row_vars(
+    vars: &mut HashMap<String, String>,
+    row: &StoredNodeResult,
+    language: Option<crate::language::Language>,
+) {
+    let kept_back = crate::second_opinion::is_kept_back(row);
+    if kept_back {
+        // Not that of an earlier visit either: a text that needs it fails.
+        let (own, parts) = (
+            format!("node.{}", row.node_id),
+            format!("node.{}.", row.node_id),
+        );
+        vars.retain(|name, _| *name != own && !name.starts_with(&parts));
+    } else {
+        vars.insert(format!("node.{}", row.node_id), row.stdout.clone());
+        vars.insert(format!("node.{}.output", row.node_id), row.stdout.clone());
+    }
     if let Some(code) = row.exit_code {
         vars.insert(format!("node.{}.exitCode", row.node_id), code.to_string());
     }
@@ -7261,6 +9296,27 @@ fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNodeResult) {
         format!("node.{}.severity", row.node_id),
         severity_from_json(&row.structured_json).unwrap_or_default(),
     );
+    if kept_back {
+        return;
+    }
+    let told = recording::values_of(&row.structured_json);
+    for (name, value) in told
+        .into_iter()
+        .chain(invoicing::values_of(&row.structured_json))
+    {
+        let value = match language {
+            Some(language) => crate::answer_language::lines_in(&value, language),
+            None => value,
+        };
+        vars.insert(format!("node.{}.{name}", row.node_id), value);
+    }
+    for (part, text) in facts::parts_of(row, language) {
+        vars.insert(format!("node.{}.{part}", row.node_id), text);
+    }
+    business_step::insert_vars(vars, &row.node_id, &row.structured_json);
+    for name in crate::rehearsal::unknown_names(&row.structured_json) {
+        vars.insert(name, row.stdout.clone());
+    }
 }
 
 /// What a person reads before they decide: the approval's text with the run's
@@ -7292,15 +9348,65 @@ fn build_vars(
     run_id: &str,
     inputs: &HashMap<String, String>,
 ) -> Result<HashMap<String, String>, EngineError> {
+    let rows = db.list_node_results(run_id)?;
+    let run = db.get_run(run_id)?;
+    let day = run.as_ref().map(day_of);
+    let names = (workflow_id, workflow_name, run_id);
+    let told = run.filter(|_| rows.iter().any(tells_people));
+    let workflow = match &told {
+        Some(run) => db.get_run_workflow(&run.id)?,
+        None => None,
+    };
+    let language = told
+        .zip(workflow)
+        .and_then(|(run, workflow)| told_in(db, &run, &workflow));
+    Ok(vars_of_rows(names, day, inputs, &rows, language))
+}
+
+/// Whether Orchevia wrote a report about this result.
+fn tells_people(row: &StoredNodeResult) -> bool {
+    facts::is_check(row)
+        || !recording::values_of(&row.structured_json).is_empty()
+        || !invoicing::values_of(&row.structured_json).is_empty()
+}
+
+/// The language of Orchevia's own words in the results of a run.
+pub(crate) fn told_in(
+    db: &SqliteDb,
+    run: &crate::db::StoredRun,
+    workflow: &Workflow,
+) -> Option<crate::language::Language> {
+    let app = || app_language(db, &run.execution);
+    crate::answer_language::of_results(workflow.defaults.as_ref(), app)
+}
+
+/// The day that a run takes for today: a test on past work goes back to then.
+fn day_of(run: &crate::db::StoredRun) -> String {
+    match &run.execution.trial {
+        Some(trial) => trial.day(),
+        None => crate::examples::day_in(run.started_at, None),
+    }
+}
+
+fn vars_of_rows(
+    (workflow_id, workflow_name, run_id): (&str, &str, &str),
+    day: Option<String>,
+    inputs: &HashMap<String, String>,
+    rows: &[crate::db::StoredNodeResult],
+    language: Option<crate::language::Language>,
+) -> HashMap<String, String> {
     let mut vars = HashMap::new();
     vars.insert("workflow.name".to_string(), workflow_name.to_string());
     vars.insert("workflow.id".to_string(), workflow_id.to_string());
     vars.insert("run.id".to_string(), run_id.to_string());
+    if let Some(day) = day {
+        vars.insert("run.date".to_string(), day);
+    }
     for (key, value) in inputs {
         vars.insert(format!("input.{key}"), value.clone());
     }
     let mut visits: HashMap<String, u32> = HashMap::new();
-    let rows = db.list_node_results(run_id)?;
+    let mut last: HashMap<&str, &StoredNodeResult> = HashMap::new();
     // A feedback check is a row about a step, not one of its results: it
     // never becomes the step's output, status or severity. Nor do questions
     // a step asked and their answers.
@@ -7308,7 +9414,8 @@ fn build_vars(
         .iter()
         .filter(|r| r.status != "checked" && !crate::questions::is_question_row(&r.status))
     {
-        insert_row_vars(&mut vars, row);
+        insert_row_vars(&mut vars, row, language);
+        last.insert(&row.node_id, row);
         if is_terminal_status(&row.status)
             && matches!(
                 row.status.as_str(),
@@ -7321,8 +9428,15 @@ fn build_vars(
     for (node_id, count) in visits {
         vars.insert(format!("node.{node_id}.visits"), count.to_string());
     }
-    insert_ticket_from_rows(&mut vars, &rows);
-    Ok(vars)
+    // Only of the last visit: an earlier one can have had other fields.
+    last.retain(|_, row| !crate::second_opinion::is_kept_back(row));
+    for (node_id, row) in last {
+        for (field, value) in crate::data::fields_of(&row.stdout) {
+            vars.insert(format!("node.{node_id}.output.{field}"), value);
+        }
+    }
+    insert_ticket_from_rows(&mut vars, rows);
+    vars
 }
 
 /// Row-driven `ticket.*` aliases from the latest successful Ticket node, so
@@ -7408,6 +9522,60 @@ enum CommandOutcome {
     },
 }
 
+/// What a step waits for.
+enum Work {
+    Program {
+        child: Box<tokio::process::Child>,
+        group: crate::process::ProcessGroup,
+    },
+    /// Orchevia talks to an AI service itself ([`crate::direct`]).
+    Service {
+        task: tokio::task::JoinHandle<i32>,
+        stop: Arc<AtomicBool>,
+    },
+}
+
+impl Work {
+    /// The exit code once it ended by itself.
+    async fn ended(&mut self) -> std::io::Result<Option<Option<i32>>> {
+        match self {
+            Self::Program { child, group } => {
+                let Some(status) = child.try_wait()? else {
+                    return Ok(None);
+                };
+                let _ = child.wait().await;
+                // A normal exit leaves deliberately backgrounded descendants alone.
+                group.release();
+                Ok(Some(status.code()))
+            }
+            Self::Service { task, .. } if task.is_finished() => Ok(Some(task.await.ok())),
+            Self::Service { .. } => Ok(None),
+        }
+    }
+
+    async fn stop(&mut self) {
+        match self {
+            Self::Program { child, group } => stop_process_tree(child, group).await,
+            Self::Service { task, stop } => {
+                stop.store(true, Ordering::SeqCst);
+                task.abort();
+                let _ = task.await;
+            }
+        }
+    }
+}
+
+/// A run that goes away takes its question to an AI service with it, as
+/// `kill_on_drop` does for a program.
+impl Drop for Work {
+    fn drop(&mut self) {
+        if let Self::Service { task, stop } = self {
+            stop.store(true, Ordering::SeqCst);
+            task.abort();
+        }
+    }
+}
+
 /// Run a command with timeout + cancellation. The child is killed on cancel
 /// or timeout (kill-on-drop + explicit kill).
 ///
@@ -7435,8 +9603,40 @@ async fn run_command_cancellable(
         cancel,
         progress,
         None,
+        None,
     )
     .await
+}
+
+/// Start a program for [`run_command_with_output`].
+fn start_program(
+    executable: &str,
+    args: &[String],
+    working_dir: Option<&str>,
+    piped_stdin: bool,
+) -> Result<(tokio::process::Child, crate::process::ProcessGroup), String> {
+    let resolved = crate::tools::require_executable(executable)?;
+    let mut cmd = crate::process::command(&resolved, args);
+    if let Some(dir) = working_dir {
+        crate::process::start_in(&mut cmd, dir);
+    }
+    let mut cmd = tokio::process::Command::from(cmd);
+    cmd.stdin(if piped_stdin {
+        std::process::Stdio::piped()
+    } else {
+        std::process::Stdio::null()
+    });
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    // Ensure no orphaned children on drop; the process group covers descendants.
+    cmd.kill_on_drop(true);
+    crate::process::isolate_process_group(cmd.as_std_mut());
+    let failed = |e: std::io::Error| format!("Failed to spawn '{executable}': {e}");
+    let child = crate::process::spawn_retrying(|| cmd.spawn())
+        .map_err(|e| failed(crate::process::spawn_error(cmd.as_std(), e)))?;
+    // Dropping the child ends it.
+    let group = crate::process::ProcessGroup::new(child.id()).map_err(failed)?;
+    Ok((child, group))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7450,6 +9650,7 @@ async fn run_command_with_output(
     cancel: &Arc<AtomicBool>,
     progress: Option<(&SqliteDb, i64)>,
     agent_output: Option<Arc<Mutex<AgentOutput>>>,
+    asking: Option<asking::Said>,
 ) -> CommandOutcome {
     if executable.trim().is_empty() {
         return CommandOutcome::Completed {
@@ -7471,77 +9672,6 @@ async fn run_command_with_output(
             };
         }
     }
-    let resolved = match crate::tools::require_executable(executable) {
-        Ok(path) => path,
-        Err(message) => {
-            return CommandOutcome::Completed {
-                code: None,
-                stdout: String::new(),
-                stderr: message,
-                timed_out: false,
-                started: false,
-            };
-        }
-    };
-    let mut cmd = crate::process::command(&resolved, args);
-    if let Some(dir) = working_dir {
-        crate::process::start_in(&mut cmd, dir);
-    }
-    let mut cmd = tokio::process::Command::from(cmd);
-    cmd.stdin(if stdin.is_some() {
-        std::process::Stdio::piped()
-    } else {
-        std::process::Stdio::null()
-    });
-    cmd.stdout(std::process::Stdio::piped());
-    cmd.stderr(std::process::Stdio::piped());
-    // Ensure no orphaned children on drop; the process group covers descendants.
-    cmd.kill_on_drop(true);
-    crate::process::isolate_process_group(cmd.as_std_mut());
-
-    let mut child = match crate::process::spawn_retrying(|| cmd.spawn()) {
-        Ok(child) => child,
-        Err(e) => {
-            let e = crate::process::spawn_error(cmd.as_std(), e);
-            return CommandOutcome::Completed {
-                code: None,
-                stdout: String::new(),
-                stderr: format!("Failed to spawn '{executable}': {e}"),
-                timed_out: false,
-                started: false,
-            };
-        }
-    };
-    let mut group = match crate::process::ProcessGroup::new(child.id()) {
-        Ok(group) => group,
-        // Dropping the child ends it.
-        Err(e) => {
-            return CommandOutcome::Completed {
-                code: None,
-                stdout: String::new(),
-                stderr: format!("Failed to spawn '{executable}': {e}"),
-                timed_out: false,
-                started: false,
-            };
-        }
-    };
-    // Prompts go to stdin from a separate task, then stdin closes (EOF). A CLI
-    // that exits early yields EPIPE, which is ignored.
-    let stdin_task = match (stdin, child.stdin.take()) {
-        (Some(text), Some(mut pipe)) => {
-            let text = text.to_string();
-            Some(tokio::spawn(async move {
-                let _ = tokio::io::AsyncWriteExt::write_all(&mut pipe, text.as_bytes()).await;
-            }))
-        }
-        _ => None,
-    };
-    let stop_stdin = |task: &Option<tokio::task::JoinHandle<()>>| {
-        if let Some(task) = task {
-            task.abort();
-        }
-    };
-
     // Time asleep does not count: a step that was working when the laptop closed
     // goes on when it opens again.
     let started = awake_time();
@@ -7554,6 +9684,74 @@ async fn run_command_with_output(
         last_output: started,
         agent_output: agent_output.clone(),
     }));
+    let mut stdin_task = None;
+    let mut pipes = (None, None);
+    // Only an agent's step speaks to an AI service, never a Command step.
+    let mut work = if executable == crate::direct::PROGRAM && agent_output.is_some() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let heard = Arc::clone(&capture);
+        let veil = asking.as_ref().and_then(|said| said.to.veil.clone());
+        let day = asking.as_ref().and_then(asking::Said::day);
+        let listener: crate::direct::Listener = Arc::new(move |said| {
+            use crate::direct::Said;
+            if let (Said::Sent(part, text), Some(asking)) = (&said, &asking) {
+                asking.note(part, text);
+            }
+            if let Ok(mut capture) = heard.lock() {
+                match said {
+                    Said::Alive | Said::Sent(..) => capture.append(&[], true),
+                    Said::Out(bytes) => capture.append(bytes, true),
+                    Said::Err(text) => capture.append(text.as_bytes(), false),
+                }
+            }
+        });
+        let step = crate::direct::work(
+            args.to_vec(),
+            stdin.unwrap_or_default().to_string(),
+            working_dir.map(str::to_string),
+            veil,
+            day,
+            listener,
+            Arc::clone(&stop),
+        );
+        Work::Service {
+            task: tokio::spawn(step),
+            stop,
+        }
+    } else {
+        let (mut child, group) = match start_program(executable, args, working_dir, stdin.is_some())
+        {
+            Ok(started) => started,
+            Err(message) => {
+                return CommandOutcome::Completed {
+                    code: None,
+                    stdout: String::new(),
+                    stderr: message,
+                    timed_out: false,
+                    started: false,
+                };
+            }
+        };
+        // Prompts go to stdin from a separate task, then stdin closes (EOF). A CLI
+        // that exits early yields EPIPE, which is ignored.
+        if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+            let text = text.to_string();
+            stdin_task = Some(tokio::spawn(async move {
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut pipe, text.as_bytes()).await;
+            }));
+        }
+        pipes = (child.stdout.take(), child.stderr.take());
+        Work::Program {
+            child: Box::new(child),
+            group,
+        }
+    };
+    let stop_stdin = |task: &Option<tokio::task::JoinHandle<()>>| {
+        if let Some(task) = task {
+            task.abort();
+        }
+    };
+
     async fn pump_pipe<R>(
         pipe: Option<R>,
         capture: std::sync::Arc<std::sync::Mutex<Capture>>,
@@ -7564,7 +9762,7 @@ async fn run_command_with_output(
         let Some(mut pipe) = pipe else {
             return;
         };
-        let mut buf = [0u8; 8192];
+        let mut buf = vec![0u8; 8192];
         loop {
             match tokio::io::AsyncReadExt::read(&mut pipe, &mut buf).await {
                 Ok(0) => return,
@@ -7577,16 +9775,8 @@ async fn run_command_with_output(
             }
         }
     }
-    let mut out_handle = tokio::spawn(pump_pipe(
-        child.stdout.take(),
-        std::sync::Arc::clone(&capture),
-        true,
-    ));
-    let mut err_handle = tokio::spawn(pump_pipe(
-        child.stderr.take(),
-        std::sync::Arc::clone(&capture),
-        false,
-    ));
+    let mut out_handle = tokio::spawn(pump_pipe(pipes.0, std::sync::Arc::clone(&capture), true));
+    let mut err_handle = tokio::spawn(pump_pipe(pipes.1, std::sync::Arc::clone(&capture), false));
     let take_output = |ceiling_hit: bool| {
         let guard = capture.lock().ok();
         let (mut stdout, mut stderr) = match guard.as_deref() {
@@ -7614,7 +9804,7 @@ async fn run_command_with_output(
     let mut last_flush = started;
     loop {
         if cancel.load(Ordering::SeqCst) {
-            stop_process_tree(&mut child, &mut group).await;
+            work.stop().await;
             stop_stdin(&stdin_task);
             // Keep what the stopped tree already wrote; never wait on a pipe
             // held by a descendant that escaped the process group.
@@ -7676,11 +9866,8 @@ async fn run_command_with_output(
         };
         // A step that finished counts as finished, even when the deadline
         // passed in the same poll: it is never killed and retried.
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let _ = child.wait().await;
-                // A normal exit leaves deliberately backgrounded descendants alone.
-                group.release();
+        match work.ended().await {
+            Ok(Some(code)) => {
                 stop_stdin(&stdin_task);
                 // Bounded drain: grandchildren can hold pipes open after the
                 // child dies; never wait on them forever.
@@ -7690,7 +9877,7 @@ async fn run_command_with_output(
                 .await;
                 let (stdout, stderr) = take_output(false);
                 return CommandOutcome::Completed {
-                    code: status.code(),
+                    code,
                     stdout,
                     stderr,
                     timed_out: false,
@@ -7700,7 +9887,7 @@ async fn run_command_with_output(
             // Still running: the deadline checks below decide.
             Ok(None) => {}
             Err(_) => {
-                stop_process_tree(&mut child, &mut group).await;
+                work.stop().await;
                 stop_stdin(&stdin_task);
                 return CommandOutcome::Completed {
                     code: None,
@@ -7712,7 +9899,7 @@ async fn run_command_with_output(
             }
         }
         if now >= absolute_ceiling && extend_on_output {
-            stop_process_tree(&mut child, &mut group).await;
+            work.stop().await;
             stop_stdin(&stdin_task);
             // Bounded drain: grandchildren can hold pipes open after the
             // child dies; never wait on them forever.
@@ -7730,7 +9917,7 @@ async fn run_command_with_output(
             };
         }
         if now >= deadline {
-            stop_process_tree(&mut child, &mut group).await;
+            work.stop().await;
             stop_stdin(&stdin_task);
             // Bounded drain: grandchildren can hold pipes open after the
             // child dies; never wait on them forever.
@@ -7842,6 +10029,8 @@ fn attempts_used_this_visit(db: &SqliteDb, run_id: &str, node_id: &str) -> u32 {
     rows.iter()
         .filter(|row| row.node_id == node_id)
         .fold(0, |used, row| match row.status.as_str() {
+            // The next AI has its own tries.
+            "retrying" if second_choice::handed_over(row) => 0,
             "retrying" => used + 1,
             "running" => used,
             _ => 0,
@@ -8026,6 +10215,8 @@ mod tests {
 
     fn task_with_defaults(node: Node, defaults: Option<WorkflowDefaults>) -> TaskInput {
         TaskInput {
+            approved: None,
+            origins: Arc::default(),
             cancel: CancellationRegistry::default(),
             motif: false,
             execution: RunExecution::default(),
@@ -8038,6 +10229,7 @@ mod tests {
             run_id: "run".to_string(),
             inputs: HashMap::new(),
             final_step: false,
+            corrected: false,
         }
     }
 
@@ -8193,7 +10385,7 @@ mod tests {
             .expect("start");
         engine.execute(wf.clone(), "held".to_string()).await;
         let hold = engine.cancel.hold_admission();
-        let refused = engine.claim_approval("held", true, None, None, wf.clone());
+        let refused = engine.claim_approval("held", true, None, None, None, wf.clone());
         assert!(matches!(refused, Err(EngineError::Updating)), "{refused:?}");
         assert_eq!(
             db.get_run("held").unwrap().unwrap().status,
@@ -8202,7 +10394,7 @@ mod tests {
         // Nothing was recorded, so the same decision works after the hold.
         drop(hold);
         let resumed = engine
-            .claim_approval("held", true, None, None, wf.clone())
+            .claim_approval("held", true, None, None, None, wf.clone())
             .expect("the approval is still open");
         assert!(resumed.is_some());
     }
@@ -8404,12 +10596,12 @@ mod tests {
                 RunStatus::Paused
             );
             let resumed = engine
-                .claim_approval(run_id, approved, Some("ok"), None, wf.clone())
+                .claim_approval(run_id, approved, Some("ok"), None, None, wf.clone())
                 .expect("claim");
             assert_eq!(resumed.is_some(), approved, "{run_id}");
             // A decision is recorded once.
             assert!(engine
-                .claim_approval(run_id, approved, None, None, wf.clone())
+                .claim_approval(run_id, approved, None, None, None, wf.clone())
                 .is_err());
             if let Some(workflow) = resumed {
                 engine.execute(workflow, run_id.to_string()).await;
@@ -8736,6 +10928,8 @@ mod tests {
 
     fn echo_profile(id: &str) -> crate::agents::AgentProfile {
         crate::agents::AgentProfile {
+            connection: None,
+            second_choice: None,
             id: id.to_string(),
             name: format!("Echo {id}"),
             adapter: crate::agents::AdapterKind::Claude,
@@ -8804,7 +10998,7 @@ mod tests {
         let err = engine.start_run(&wf, "tone-bad", &inputs).unwrap_err();
         assert!(
             err.to_string()
-                .contains("Workflow input 'tone' must be one of: Friendly, Formal."),
+                .contains("“tone” must be one of: Friendly, Formal."),
             "{err}"
         );
         inputs.insert("tone".into(), " Formal ".into());
@@ -8849,20 +11043,12 @@ mod tests {
         let err = start("path-missing", &missing.to_string_lossy(), &folder).unwrap_err();
         let missing = crate::paths::with_slashes(&missing);
         assert!(
-            err.contains(&format!(
-                "Workflow input 'doc' names a file that is not there: {missing}"
-            )),
+            err.contains(&format!("“doc” names a file that is not there: {missing}")),
             "{err}"
         );
         let err = start("path-swapped", &folder, &doc.to_string_lossy()).unwrap_err();
-        assert!(
-            err.contains("Workflow input 'doc' asks for a file, but"),
-            "{err}"
-        );
-        assert!(
-            err.contains("Workflow input 'out' asks for a folder, but"),
-            "{err}"
-        );
+        assert!(err.contains("“doc” asks for a file, but"), "{err}");
+        assert!(err.contains("“out” asks for a folder, but"), "{err}");
         // A pasted file manager URI or quoted path is stored as the plain path.
         let written = crate::paths::with_slashes(&doc).replace(' ', "%20");
         let uri = format!("file:///{}", written.trim_start_matches('/'));
@@ -8883,12 +11069,170 @@ mod tests {
             crate::paths::with_slashes(&home.join("orchevia-input.txt"))
         );
         assert_eq!(run.inputs["out"], crate::paths::with_slashes(&home));
-        // A picked file whose name ends in a space is that file, not its sibling.
-        let spaced = dir.path().join("notes.txt ");
-        std::fs::write(&spaced, "x").unwrap();
-        start("path-exact", &spaced.to_string_lossy(), "").expect("the file is there");
-        let run = db.get_run("path-exact").unwrap().unwrap();
-        assert_eq!(run.inputs["doc"], crate::paths::with_slashes(&spaced));
+    }
+
+    /// A workflow that asks for a file, files and a folder, next to a folder
+    /// with files in it.
+    struct Asking {
+        _dir: tempfile::TempDir,
+        root: std::path::PathBuf,
+        db: Arc<SqliteDb>,
+        engine: Engine,
+        workflow: Workflow,
+    }
+
+    impl Asking {
+        fn new(files: &[&str]) -> Self {
+            let (db, engine) = harness();
+            let dir = tempfile::tempdir().unwrap();
+            let root = crate::paths::real(dir.path()).unwrap();
+            for name in files {
+                std::fs::write(root.join(name), "x").unwrap();
+            }
+            let mut workflow = agent_workflow("missing-profile");
+            workflow.nodes.retain(|n| n.kind != NodeKind::Agent);
+            workflow.edges = vec![edge("e0", "start", "end", None)];
+            workflow.inputs = [("doc", "file"), ("docs", "files"), ("out", "folder")]
+                .map(|(name, kind)| WorkflowInput {
+                    name: name.into(),
+                    kind: Some(kind.into()),
+                    ..Default::default()
+                })
+                .into();
+            db.upsert_workflow(&workflow).unwrap();
+            Self {
+                _dir: dir,
+                root,
+                db,
+                engine,
+                workflow,
+            }
+        }
+
+        fn at(&self, name: &str) -> String {
+            crate::paths::with_slashes(&self.root.join(name))
+        }
+
+        /// What the run has for `doc`, or why it does not start.
+        fn start(&self, name: &str, value: &str) -> Result<String, String> {
+            let id = uuid::Uuid::new_v4().to_string();
+            let inputs = HashMap::from([(name.to_string(), value.to_string())]);
+            let started = self.engine.start_run(&self.workflow, &id, &inputs);
+            started.map_err(|e| e.to_string())?;
+            let run = self.db.get_run(&id).unwrap().unwrap();
+            Ok(run.inputs.get("doc").cloned().unwrap_or_default())
+        }
+    }
+
+    #[test]
+    fn a_file_with_a_name_that_text_would_change_is_never_taken_for_another() {
+        let asking = Asking::new(&["notes.txt"]);
+        let at = |name: &str| asking.at(name);
+        let list = crate::workflow::file_list;
+        let spaced =
+            "The name “notes.txt ” begins or ends with a space. Rename it, then choose it again.";
+        // Gone or there, it is not its sibling. Windows has no such names.
+        for there in [false, cfg!(unix)] {
+            if there {
+                std::fs::write(asking.root.join("notes.txt "), "x").unwrap();
+            }
+            for (name, value) in [
+                ("doc", at("notes.txt ")),
+                ("docs", list(&[at("notes.txt"), at("notes.txt ")])),
+                ("docs", format!("{}\n{}", at("notes.txt"), at("notes.txt "))),
+            ] {
+                let err = asking.start(name, &value).unwrap_err();
+                assert!(err.contains(spaced), "{err}");
+            }
+        }
+        let broken = list(&[at("notes.txt\nplan.txt")]);
+        let err = asking.start("docs", &broken).unwrap_err();
+        assert!(
+            err.contains("The name “notes.txt plan.txt” has a hidden character in it"),
+            "{err}"
+        );
+        let err = asking.start("out", &at("Letters ")).unwrap_err();
+        assert!(err.contains("The name “Letters ” begins or ends"), "{err}");
+    }
+
+    #[test]
+    fn a_space_at_the_end_of_a_path_is_seen_however_it_is_written() {
+        let asking = Asking::new(&["notes.txt"]);
+        let notes = asking.at("notes.txt");
+        for value in [
+            format!("  {notes} "),
+            format!("'{notes} '"),
+            format!("file:///{}%20", notes.trim_start_matches('/')),
+            // Nobody can look for these here.
+            "notes.txt ".to_string(),
+            "~/notes.txt ".to_string(),
+        ] {
+            let err = asking.start("doc", &value).unwrap_err();
+            let said = "The name “notes.txt ” begins or ends with a space.";
+            assert!(err.contains(said), "{value:?}: {err}");
+        }
+        // Spaces around the quotes are no part of a name.
+        let pasted = asking.start("doc", &format!("  '{notes}' "));
+        assert_eq!(pasted, Ok(notes));
+    }
+
+    #[test]
+    fn a_path_that_a_step_prints_is_the_path_without_its_line_break() {
+        let asking = Asking::new(&["notes.txt"]);
+        let notes = asking.at("notes.txt");
+        for end in ["\n", "\r\n"] {
+            let started = asking.start("doc", &format!("{notes}{end}"));
+            assert_eq!(started, Ok(notes.clone()));
+        }
+    }
+
+    #[test]
+    fn a_usual_answer_is_looked_for_in_the_folders_of_the_steps() {
+        let mut asking = Asking::new(&["plan.txt"]);
+        asking.workflow.inputs[0].default = Some("plan.txt ".into());
+        let mut step = simple_node("read", NodeKind::Command, 80.0);
+        step.config.working_dir = Some(crate::paths::with_slashes(&asking.root));
+        asking.workflow.nodes.push(step);
+        asking.workflow.edges = vec![
+            edge("e0", "start", "read", None),
+            edge("e1", "read", "end", None),
+        ];
+        asking.workflow.nodes[2].config.executable = Some("true".into());
+        for (name, value) in [("docs", ""), ("doc", "plan.txt ")] {
+            assert_eq!(asking.start(name, value), Ok("plan.txt".into()));
+        }
+        // Now nobody can say which one is meant. Windows has no such names.
+        if cfg!(unix) {
+            std::fs::write(asking.root.join("plan.txt "), "x").unwrap();
+            for (name, value) in [("docs", ""), ("doc", "plan.txt ")] {
+                let err = asking.start(name, value).unwrap_err();
+                assert!(err.contains("The name “plan.txt ” begins or ends"), "{err}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_usual_answer_of_an_older_workflow_may_end_in_a_space() {
+        let mut asking = Asking::new(&["plan.txt"]);
+        let plan = asking.at("plan.txt");
+        for usual in [format!("{plan} "), format!(" {plan} ")] {
+            asking.workflow.inputs[0].default = Some(usual.clone());
+            // The start form sends it as it stands in the workflow.
+            for (name, value) in [("docs", ""), ("doc", usual.as_str())] {
+                assert_eq!(asking.start(name, value), Ok(plan.clone()), "{usual:?}");
+            }
+            // With a file of this very name there, nobody can say which is meant.
+            if cfg!(unix) {
+                let other = asking.root.join("plan.txt ");
+                std::fs::write(&other, "x").unwrap();
+                for (name, value) in [("docs", ""), ("doc", usual.as_str())] {
+                    let err = asking.start(name, value).unwrap_err();
+                    let said = "The name “plan.txt ” begins or ends";
+                    assert!(err.contains(said), "{usual:?}: {err}");
+                }
+                std::fs::remove_file(other).unwrap();
+            }
+        }
     }
 
     #[tokio::test]
@@ -9007,7 +11351,10 @@ mod tests {
             .unwrap();
         let run = db.get_run("first").unwrap().unwrap();
         let node = wf.nodes.iter().find(|n| n.id == "agent1").unwrap();
-        assert_eq!(task_workspace(&db, &wf, node, &run.execution), recorded);
+        assert_eq!(
+            task_workspace(&db, &wf, node, &run.execution, true),
+            recorded
+        );
         db.finish_run("first", crate::db::RunStatus::Succeeded)
             .unwrap();
         engine
@@ -10231,7 +12578,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
             .start_run(&wf, "run-agent-2", &empty_inputs())
             .expect_err("must fail");
         assert!(matches!(err, EngineError::Validation(_)));
-        assert!(err.to_string().contains("unknown Agent Profile"));
+        assert!(err.to_string().contains("is not there any more"));
     }
 
     #[tokio::test]
@@ -12276,7 +14623,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         let err = engine
             .start_run(&wf, "run-input", &empty_inputs())
             .expect_err("must fail");
-        assert!(err.to_string().contains("required"));
+        assert_eq!(err.to_string(), "“ticket” needs an answer.");
         let mut provided = HashMap::new();
         provided.insert("ticket".to_string(), "DEV-1".to_string());
         // Other validation passes, so providing the input unblocks start.
@@ -12632,6 +14979,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"complete on retry","u
             max_subagents: Some(2),
             spend_limit_usd: None,
             max_correction_rounds: None,
+            privacy: None,
         });
         run_to_end(&db, &engine, wf, "review-guidance").await;
         let first_prompt = std::fs::read_to_string(first_dir.path().join("stdin")).unwrap();
@@ -13127,6 +15475,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
             max_subagents: Some(2),
             spend_limit_usd: None,
             max_correction_rounds: None,
+            privacy: None,
         });
         run_to_end(&db, &engine, wf, "usage-policy").await;
         let stdin = std::fs::read_to_string(dir.path().join("stdin")).unwrap();
@@ -13331,6 +15680,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
                 max_subagents: None,
                 spend_limit_usd: None,
                 max_correction_rounds: None,
+                privacy: None,
             }),
             nodes: vec![Node {
                 id: "a".into(),
@@ -14224,6 +16574,7 @@ done
                 command: script.to_string_lossy().into_owned(),
                 args: vec![],
                 enabled: true,
+                keys: Default::default(),
             },
         )
     }
@@ -14373,7 +16724,7 @@ done
         let err = engine
             .start_run(&wf, "run-ticket-2", &HashMap::new())
             .expect_err("must fail");
-        assert!(err.to_string().contains("unknown MCP server"));
+        assert!(err.to_string().contains("The app of this step ('nope')"));
     }
 
     #[test]

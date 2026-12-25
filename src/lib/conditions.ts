@@ -3,6 +3,9 @@
  * `orchevia-core/src/conditions.rs`). Keep the grammar in sync:
  * `<variable> <operator> <literal> [and|or ...]` with double-quoted literals.
  */
+import { isVariableName } from './agents';
+import type { Language } from './language';
+import { formsOfReason } from './reasons';
 import { trimLikeRust } from './trim';
 
 export type ConditionLogic = 'and' | 'or';
@@ -137,9 +140,6 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
-const REF_PART = '[A-Za-z0-9_-]+';
-const REF_PATTERN = new RegExp(`^${REF_PART}(\\.${REF_PART})*$`);
-
 function parseClause(tokens: Token[]): ConditionClause {
   // Allow two-word `not contains` operator.
   const normalized: string[] = [];
@@ -170,7 +170,7 @@ function parseClause(tokens: Token[]): ConditionClause {
     );
   }
   const [left = '', opText = '', right = ''] = normalized;
-  if (!REF_PATTERN.test(left) || left.length > 128) {
+  if (left.startsWith('item.') || !isVariableName(left)) {
     throw new Error(
       `Left side '${left}' must be a variable like node.review1.severity or input.branch.`,
     );
@@ -229,14 +229,20 @@ function quoteIfNeeded(s: string): string {
 export function renderCondition(config: ConditionConfig): string {
   const joiner = config.logic === 'and' ? ' and ' : ' or ';
   return config.clauses
-    .map((c) => `${c.left} ${opSymbol(clauseOp(c))} ${quoteIfNeeded(c.right)}`)
+    .map(
+      (c) =>
+        `${quoteIfNeeded(c.left)} ${opSymbol(clauseOp(c))} ${quoteIfNeeded(c.right)}`,
+    )
     .join(joiner);
 }
 
-/** Evaluate locally (same semantics as the backend). Throws on unknowns. */
+/** Evaluate locally (same semantics as the backend). Throws on unknowns.
+ * `language`: of the results. With one, a reason of a list step counts in the
+ * other languages too (`eval_condition_in`). */
 export function evalCondition(
   config: ConditionConfig,
   vars: Record<string, string>,
+  language?: Language,
 ): boolean {
   if (config.clauses.length === 0) throw new Error('Condition has no clauses.');
   const results = config.clauses.map((clause) => {
@@ -245,9 +251,10 @@ export function evalCondition(
     }
     const left = vars[clause.left] as string;
     const right = clause.right;
+    const forms = (): string[] => formsOfReason(right, language);
     switch (clauseOp(clause)) {
       case 'equals':
-        return left === right;
+        return forms().includes(left);
       case 'verdictIs': {
         const verdict = trimLikeRust(left);
         if (!isVerdict(verdict) || !isVerdict(right))
@@ -257,11 +264,11 @@ export function evalCondition(
         return verdict === right;
       }
       case 'notEquals':
-        return left !== right;
+        return !forms().includes(left);
       case 'contains':
-        return left.includes(right);
+        return forms().some((one) => left.includes(one));
       case 'notContains':
-        return !left.includes(right);
+        return !forms().some((one) => left.includes(one));
       case 'greater':
       case 'less':
       case 'greaterOrEqual':

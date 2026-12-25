@@ -395,12 +395,14 @@ it('a dry run follows the workflow of a step instead of simulating it', async ()
   render(
     <StartRunDialog
       workflow={top}
-      initialDryRun
+      initialMode="dry"
       onClose={() => undefined}
       onStart={() => Promise.resolve()}
     />,
   );
-  const fixtures = await screen.findByRole('textbox', { name: 'Fixture results JSON' });
+  const fixtures = await screen.findByRole('textbox', {
+    name: 'Results of the steps (JSON)',
+  });
   expect(fixtures).toHaveDisplayValue(/"say"/);
   expect(fixtures).not.toHaveDisplayValue(/"run"/);
   expect(screen.getByText(/goes through that workflow as a dry run/)).toBeVisible();
@@ -432,11 +434,11 @@ describe('automations approve what the workflows below may do', () => {
 
   it('a schedule stores what was shown', async () => {
     const user = await openEditor('+ New schedule');
-    await user.selectOptions(screen.getByLabelText('Workflow'), 'top');
+    await user.selectOptions(screen.getByLabelText('Workflow to run'), 'top');
     expect(
       await screen.findByText(/This workflow runs other workflows/),
     ).toHaveTextContent(/Modify local files/);
-    await user.click(screen.getByRole('checkbox', { name: /Trusted/ }));
+    await user.click(screen.getByRole('checkbox', { name: /without asking me/ }));
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
     await waitFor(async () => {
       expect((await backend.listSchedules())[0]?.approvedRisks).toContain('localWrite');
@@ -445,9 +447,9 @@ describe('automations approve what the workflows below may do', () => {
 
   it('a workflow without such steps stores nothing', async () => {
     const user = await openEditor('+ New schedule');
-    await user.selectOptions(screen.getByLabelText('Workflow'), 'leaf');
+    await user.selectOptions(screen.getByLabelText('Workflow to run'), 'leaf');
     expect(screen.queryByText(/This workflow runs other workflows/)).toBeNull();
-    await user.click(screen.getByRole('checkbox', { name: /Trusted/ }));
+    await user.click(screen.getByRole('checkbox', { name: /without asking me/ }));
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
     await waitFor(async () => expect(await backend.listSchedules()).toHaveLength(1));
     expect((await backend.listSchedules())[0]).not.toHaveProperty('approvedRisks');
@@ -464,7 +466,7 @@ describe('automations approve what the workflows below may do', () => {
       checkIntervalSecs: 60,
     });
     const user = await openEditor('Edit');
-    await user.click(screen.getByRole('checkbox', { name: /Enabled/ }));
+    await user.click(screen.getByRole('checkbox', { name: /starts by itself/ }));
     const save = screen.getByRole('button', { name: 'Save watcher' });
     await screen.findByText(/This workflow runs other workflows/);
     await waitFor(() => expect(save).toBeEnabled());

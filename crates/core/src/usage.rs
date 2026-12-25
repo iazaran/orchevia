@@ -90,6 +90,15 @@ pub fn adapter_capabilities(adapter: AdapterKind) -> AdapterCapabilities {
             spend_estimate: Capability::Unsupported,
             note: "Attempts enforced per run by Orchevia. No verified Codex turn/spend flags: turns and subagents are advisory guidance; tool-completion events are observed where the CLI reports them. Codex runs report no USD.".into(),
         },
+        AdapterKind::Direct => AdapterCapabilities {
+            adapter: adapter.as_str().into(),
+            agent_attempts: Capability::Enforced,
+            agent_turns: Capability::Enforced,
+            tool_calls: Capability::Observed,
+            subagents: Capability::Unsupported,
+            spend_estimate: Capability::Advisory,
+            note: "Attempts enforced per run by Orchevia, and each attempt ends after 100 turns. Tokens and tools are counted. The cost is known for Anthropic, OpenRouter and models on this computer.".into(),
+        },
         _ => AdapterCapabilities {
             adapter: adapter.as_str().into(),
             agent_attempts: Capability::Enforced,
@@ -113,6 +122,9 @@ pub fn policy_coverage_note(adapter: AdapterKind) -> &'static str {
         }
         AdapterKind::Codex => {
             "Only the run attempt budget is enforced; turns and subagents are advisory, tool completions observed."
+        }
+        AdapterKind::Direct => {
+            "The run attempt budget is enforced; tokens and tools are counted as they are used."
         }
         _ => {
             "Only the run attempt budget applies; this CLI reports no internal usage."
@@ -625,10 +637,11 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
             let read = meta_count(&meta, "cache_read_input_tokens");
             let created = meta_count(&meta, "cache_creation_input_tokens");
             let reasoning = meta_count(&meta, "reasoning_output_tokens");
-            // Codex cached_input_tokens is a subset of input_tokens. Claude
-            // reports three disjoint input components.
+            // Codex cached_input_tokens is a subset of input_tokens. Claude and
+            // AI services report three disjoint input components.
+            let disjoint = matches!(adapter.as_str(), "claude" | "direct");
             let input_total = input.unwrap_or(0)
-                + if adapter == "claude" {
+                + if disjoint {
                     read.unwrap_or(0) + created.unwrap_or(0)
                 } else {
                     0
@@ -637,8 +650,7 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
             let subs = meta_count(&meta, "observed_subagents");
             let coverage = UsageCoverage {
                 input_tokens: u32::from(
-                    input.is_some()
-                        && (adapter != "claude" || (read.is_some() && created.is_some())),
+                    input.is_some() && (!disjoint || (read.is_some() && created.is_some())),
                 ),
                 output_tokens: u32::from(output.is_some()),
                 cached_input_tokens: u32::from(cached.is_some()),
@@ -683,7 +695,15 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
             if row.status == "retrying" {
                 summary.totals.retried_attempts += 1;
             }
-            let profile_id = agent_profiles.get(&row.node_id).cloned().flatten();
+            // An AI that only checked the answer of a step is another one.
+            let checked = meta.pointer("/secondOpinion/by");
+            let checked = checked.and_then(serde_json::Value::as_str);
+            // So is the one that did the step in the place of the first.
+            let stood_in = crate::no_answer::stood_in(&meta).map(|mark| mark.by.id);
+            let profile_id = match checked.or(stood_in.as_deref()) {
+                Some(id) => Some(id.to_string()),
+                None => agent_profiles.get(&row.node_id).cloned().flatten(),
+            };
             let profile = profiles
                 .entry(profile_id.clone())
                 .or_insert_with(|| UsageProfileRow {
@@ -1629,6 +1649,7 @@ mod tests {
             max_subagents: None,
             spend_limit_usd: Some(5.0),
             max_correction_rounds: None,
+            privacy: None,
         };
         let inherit = resolve_limits(Some(&saved), &RunOptions::default());
         assert_eq!(inherit.max_agent_attempts, Some(10));

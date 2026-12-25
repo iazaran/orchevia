@@ -1,0 +1,157 @@
+{
+  "name": "Odds and ends",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "00001eef-0000-4000-8000-000000000001",
+      "name": "Start by hand",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://old.example"
+      },
+      "id": "00003dde-0000-4000-8000-000000000002",
+      "name": "Old check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "toText"
+      },
+      "id": "00005ccd-0000-4000-8000-000000000003",
+      "name": "Convert",
+      "type": "n8n-nodes-pdf-magic.pdfMagic",
+      "typeVersion": 1,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "mode": "x"
+      },
+      "id": "00007bbc-0000-4000-8000-000000000004",
+      "name": "Something newer",
+      "type": "n8n-nodes-base.brandNewThing",
+      "typeVersion": 1,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "command": "python3 clean.py --all"
+      },
+      "id": "00009aab-0000-4000-8000-000000000005",
+      "name": "Run a script",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "command": "reboot"
+      },
+      "id": "0000b99a-0000-4000-8000-000000000006",
+      "name": "On another computer",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {
+        "content": "## Ask Mia before you change this"
+      },
+      "id": "0000d889-0000-4000-8000-000000000007",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1540, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [];"
+      },
+      "id": "0000f778-0000-4000-8000-000000000008",
+      "name": "Never reached",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1760, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start by hand": {
+      "main": [
+        [
+          {
+            "node": "Old check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Old check": {
+      "main": [
+        [
+          {
+            "node": "Convert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert": {
+      "main": [
+        [
+          {
+            "node": "Something newer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Something newer": {
+      "main": [
+        [
+          {
+            "node": "Run a script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run a script": {
+      "main": [
+        [
+          {
+            "node": "On another computer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "00000000-0000-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "tags": [],
+  "staticData": {
+    "node:Start by hand": {
+      "lastId": 7
+    }
+  }
+}

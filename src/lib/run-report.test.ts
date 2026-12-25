@@ -3,6 +3,8 @@ import fixture from '../test/final-result.json';
 import {
   answersSentText,
   DRY_RUN_NOTE,
+  endOf,
+  REHEARSAL_NOTE,
   FINAL_RESULT_SECTION,
   outcomePlace,
   reportFields,
@@ -14,6 +16,7 @@ import {
   runProgress,
   stepCounts,
   stepLabel,
+  stepNumbers,
   runReport,
   sharedReportText,
   stepOutcomeReport,
@@ -75,27 +78,27 @@ describe('step outcomes', () => {
 
   it('list the last recorded result of each step, and nothing else', () => {
     const rows = [row(0, 'review', '', 'failed'), review, quiet, tests];
-    expect(stepOutcomeReport(workflow, rows, false)).toBe(
+    expect(stepOutcomeReport(workflow, rows, null)).toBe(
       [
         '**How each step ended, from the run’s own records**',
         '',
         '| Step | Outcome |',
         '| --- | --- |',
-        '| `review` | succeeded |',
-        '| `summary` | succeeded · 12 passed, 1 failed, 2 skipped |',
+        '| `AI step` | succeeded |',
+        '| `Command` | succeeded · 12 passed, 1 failed, 2 skipped |',
       ].join('\n'),
     );
-    const dry = stepOutcomeReport(workflow, rows, true);
+    const dry = stepOutcomeReport(workflow, rows, DRY_RUN_NOTE);
     expect(dry).toContain('simulated');
     expect(dry).not.toContain('12 passed');
-    expect(stepOutcomeReport(workflow, [row(4, 'review', 'FAIL\n')], false)).toContain(
+    expect(stepOutcomeReport(workflow, [row(4, 'review', 'FAIL\n')], null)).toContain(
       'succeeded · FAIL',
     );
-    expect(stepOutcomeReport(workflow, [row(5, '__spend_guard', '')], false)).toBeNull();
+    expect(stepOutcomeReport(workflow, [row(5, '__spend_guard', '')], null)).toBeNull();
   });
 
   it('give one text for the page, Copy and Save, with the log a runner wrote to stderr', () => {
-    const real = { succeeded: true, dryRun: false };
+    const real = { succeeded: true, note: null as string | null };
     const markdown = (rows: StoredNodeResult[], run = real): string => {
       const report = runReport(workflow, rows, run);
       return report === null ? '' : reportMarkdown(report);
@@ -103,13 +106,13 @@ describe('step outcomes', () => {
     const log = 'FAIL a.test.js\nTests: 1 failed, 2 passed, 3 total';
     const jest = { ...row(3, 'summary', '> jest', 'succeeded'), stderr: log };
     expect(markdown([review, jest])).toMatch(
-      /^\*\*How each .*2 passed, 1 failed.*\n\n## summary\n\n> jest\n\n## summary · stderr\n\nFAIL a\.test/s,
+      /^\*\*How each .*2 passed, 1 failed.*\n\n## Command\n\n> jest\n\n## Command · stderr\n\nFAIL a\.test/s,
     );
     // Also when nothing went to stdout, and when the tests failed the run.
     const silent = { ...jest, stdout: '', status: 'failed' };
     expect(runReport(workflow, [review, silent], real)?.row?.id).toBe(3);
     expect(markdown([review, silent], { ...real, succeeded: false })).toBe(
-      `## summary · stderr\n\n${log}`,
+      `## Command · stderr\n\n${log}`,
     );
     // Other messages of a command are not a report.
     const warned = { ...quiet, stderr: 'warning: old option' };
@@ -124,14 +127,14 @@ describe('step outcomes', () => {
       [[review, quiet], true],
       [[published], false],
     ] as const) {
-      const report = runReport(workflow, [...rows], { succeeded, dryRun: true });
+      const report = runReport(workflow, [...rows], { succeeded, note: DRY_RUN_NOTE });
       const text = report === null ? '' : reportMarkdown(report);
       expect(text.split(DRY_RUN_NOTE)).toHaveLength(2);
       expect(text.startsWith(DRY_RUN_NOTE)).toBe(true);
     }
-    expect(runReport(workflow, [], { succeeded: false, dryRun: true })).toBeNull();
-    expect(sharedReportText('Done.', true)).toBe(`${DRY_RUN_NOTE}\n\nDone.`);
-    expect(sharedReportText('Done.', false)).toBe('Done.');
+    expect(runReport(workflow, [], { succeeded: false, note: DRY_RUN_NOTE })).toBeNull();
+    expect(sharedReportText('Done.', DRY_RUN_NOTE)).toBe(`${DRY_RUN_NOTE}\n\nDone.`);
+    expect(sharedReportText('Done.', null)).toBe('Done.');
   });
 
   it('count the items of a step that runs a workflow for each', () => {
@@ -143,9 +146,9 @@ describe('step outcomes', () => {
       config: {},
     });
     const report = (statuses: string[], items?: string[], stdout = '[]'): string | null =>
-      stepOutcomeReport(nested, [listRow(statuses, items, stdout)], false);
+      stepOutcomeReport(nested, [listRow(statuses, items, stdout)], null);
     expect(report(['succeeded', 'failed'], ['a', 'b', 'c'])).toContain(
-      '| `each` | succeeded · 1 of 3 items succeeded, 1 failed, 1 not run |',
+      '| `Run a workflow` | succeeded · 1 of 3 items succeeded, 1 failed, 1 not run |',
     );
     expect(report(['succeeded'], ['a'])).toContain('· 1 of 1 item succeeded |');
     // One run without a list says what its result says.
@@ -192,10 +195,10 @@ it('a step waits with the run below it, or between two items with its own run', 
   });
   expect(runProgress(workflow, [between], true)).toMatchObject({
     running: [],
-    waiting: ['each'],
+    waiting: ['Run a workflow'],
   });
   expect(runProgress(workflow, [between])).toMatchObject({
-    running: ['each'],
+    running: ['Run a workflow'],
     waiting: [],
   });
 });
@@ -311,6 +314,47 @@ describe('run report', () => {
   });
 });
 
+it('gives every row the number of its step in the plan', () => {
+  const wf = createEmptyWorkflow('Letter');
+  const place = { x: 0, y: 0 };
+  wf.nodes.push(
+    { id: 'ask', type: 'agent', position: place, config: {} },
+    { id: 'send', type: 'message', position: place, config: {} },
+  );
+  const start = wf.nodes.find(({ type }) => type === 'start')!.id;
+  const results = [
+    row(1, start, ''),
+    row(2, 'ask', '', 'asking'),
+    row(3, 'ask', ''),
+    row(4, 'gone', ''),
+    row(5, 'send', ''),
+    row(6, 'ask', ''),
+  ];
+  const planned = new Map([
+    ['ask', 1],
+    ['send', 2],
+  ]);
+  expect([...stepNumbers(results, wf, planned)]).toEqual([
+    [2, 1],
+    [3, 1],
+    [4, 3],
+    [5, 2],
+    [6, 1],
+  ]);
+  // Without its workflow a run still has an order.
+  expect([...stepNumbers(results, null).values()]).toEqual([1, 2, 2, 3, 4, 2]);
+  // What the engine writes itself is no step of the plan.
+  const own = ['__usage_guard', '__spend_guard', '__feedback', '__feedback_guard', 'run'];
+  const more = own.map((nodeId, at) => row(10 + at, nodeId, ''));
+  for (const known of [wf, null])
+    expect([
+      ...stepNumbers([...more, ...results, ...more], known, planned).keys(),
+    ]).toEqual(known === null ? [1, 2, 3, 4, 5, 6] : [2, 3, 4, 5, 6]);
+  // A step of the person can have such an id.
+  wf.nodes.push({ id: 'run', type: 'agent', position: place, config: {} });
+  expect(stepNumbers([row(1, 'run', '')], wf, new Map([['run', 3]])).get(1)).toBe(3);
+});
+
 describe('step names and timeline colours', () => {
   it("names the engine's guard rows", () => {
     expect(stepLabel('__usage_guard', undefined)).toBe('Usage guard');
@@ -368,7 +412,7 @@ describe('feedback rows and run progress', () => {
       rejected: 0,
       cancelled: 0,
       skipped: 0,
-      running: ['coderabbit', 'summary'],
+      running: ['AI step', 'Command'],
       waiting: ['Approve'],
       toGo: 0,
     });
@@ -428,7 +472,7 @@ describe('feedback rows and run progress', () => {
       marker,
       row(5, 'review', 'x', 'running'),
     ]);
-    expect(progress).toMatchObject({ done: 0, running: ['review'], toGo: 2 });
+    expect(progress).toMatchObject({ done: 0, running: ['AI step'], toGo: 2 });
   });
 });
 
@@ -456,8 +500,15 @@ describe('short results (v0.6.0)', () => {
   it('matches the engine: the instruction and which steps get it', () => {
     expect(FINAL_RESULT_SECTION).toBe(fixture.section);
     expect(DRY_RUN_NOTE).toBe(fixture.dryRunNote);
+    expect(REHEARSAL_NOTE).toBe(fixture.rehearsalNote);
     const ids = [...resultStepIds(fixture.workflow as Workflow)].sort();
     expect(ids).toEqual(fixture.resultSteps);
+  });
+
+  it.each(fixture.ends.map((one) => [one.name, one] as const))('%s', (_name, one) => {
+    const rows = one.rows as StoredNodeResult[];
+    const end = endOf(fixture.workflow as Workflow, rows);
+    expect(end === undefined ? null : rows.indexOf(end)).toBe(one.end);
   });
 
   it('finds the text under the last Result heading', () => {

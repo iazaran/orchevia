@@ -3,8 +3,15 @@ import {
   GenerationProgress,
   GenerationTimings,
 } from './GenerationProgress';
+import { allNames, doneAgain, doneAgainAsBefore, goOn, showStarted } from '../lib/go-on';
+import { canOnlyRead, canRehearse } from '../lib/rehearsal';
+import { isElsewhere } from '../lib/ai-services';
+import { AlongsideCard } from './Alongside';
 import { DraftChecks } from './DraftChecks';
-import { StartRunDialog, UsageLimitsDialog } from './RunControls';
+import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
+import { PreflightDialog } from './Preflight';
+import { OtherAiDialog } from './OtherAis';
+import { TouchDetails, TouchDialog } from './TouchLabel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADAPTER_LABELS,
@@ -17,6 +24,7 @@ import {
   hasFullAccess,
   withAppDefault,
   withUniqueName,
+  isCliAdapter,
   supportsProfileControls,
   BUILTIN_ADAPTERS,
   applySupportedSessions,
@@ -39,7 +47,9 @@ import type { Imported } from './importWorkflow';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
+import { statusWords, stepsText } from '../lib/run-status';
 import { runFoldersLeaving } from '../lib/leaving-folders';
+import { shown } from '../lib/language';
 import { NESTED_CODES, workflowsUsing } from '../lib/nested';
 import {
   DRAFTER_STORAGE_KEY,
@@ -68,7 +78,10 @@ import {
   type GenerationPreview,
   type ProjectMemoryContext,
 } from '../lib/generation';
+import { stepName } from '../lib/run-report';
+import { CHANGED_MEANWHILE, tellLeftOut } from '../lib/save-step';
 import {
+  issueLine,
   createAgentDemoWorkflow,
   createCommitPrWorkflow,
   copyName,
@@ -83,12 +96,22 @@ import {
   type Workflow,
   type WorkflowNode,
   type StoredWorkflow,
+  realSteps,
+  stepCount,
+  stepMeta,
 } from '../lib/workflow';
-import { selectActiveWorkflow, useAppStore, type WorkflowIntent } from '../store';
+import { startsAloneText } from '../lib/templates';
+import {
+  changedElsewhere,
+  selectActiveWorkflow,
+  useAppStore,
+  type WorkflowIntent,
+} from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
 import { NodeInspector } from './NodeInspector';
+import { setWorkflowLook, useSimple, useWorkflowLook } from '../lib/ui-mode';
 import { WorkflowCanvas, type WorkflowPanel } from './WorkflowCanvas';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
@@ -97,36 +120,44 @@ import { readLocal, writeLocal } from '../lib/storage';
 import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
 import { JsonEditor, JsonView } from './JsonEditor';
-import { WorkflowTransfer } from './WorkflowTransfer';
+import { LessAi } from './LessAi';
+import { WhatIf } from './WhatIf';
+import { ImportReportDialog } from './ImportReport';
+import { WorkflowTransfer, type FromN8nFile } from './WorkflowTransfer';
 import { MenuButton, type MenuItem } from './Menu';
 import { offerMissingHelpers } from './MissingHelpers';
 import { Icon } from './Icon';
+import { ExamplesPanel, ProposalTest } from './Examples';
+import { OpenRoutine } from './OpenRoutine';
+import { ShareRoutine } from './ShareRoutine';
+import { emptySchedule } from './ScheduleEditor';
 import { WorkflowHistory } from './WorkflowHistory';
 import { isTextField, undoShortcutFor } from '../lib/shortcuts';
 import { formatRelative, formatTime } from '../lib/time';
+import { madeWorse } from '../lib/examples';
+import { asExample } from '../lib/n8n-sample';
+import { useRoutineFile } from '../lib/useRoutineFile';
+import { useImportReport } from '../lib/useImportReport';
+import { useQuietTest } from '../lib/useTrial';
 import type { WorkflowVersionContent } from '../lib/workflow-history';
 import { useSystem } from './useSystem';
 
 function explainGenerationError(raw: string): string {
   if (raw.includes('Ticket nodes need a ticketKey')) {
     return (
-      'The AI proposed Ticket steps (great for Jira flows), but no Jira MCP server ' +
-      'or ticket key is configured, so the proposal was rejected. Either: (1) set up ' +
-      'Jira in Settings → Apps (MCP) and retry, or (2) rephrase ' +
-      'the goal without tickets — e.g. “implement in branch X, review with Codex”. ' +
-      `Details: ${raw}`
+      'The draft reads a ticket, but does not say which one. Name the ticket in your ' +
+      'text, or write it without tickets. For Jira or Shortcut, add the app in ' +
+      `Settings → Apps first. Details: ${raw}`
     );
   }
   if (raw.includes('was not found on PATH')) {
-    return `${raw} Tip: set the full binary path in the Agent Profile, or install the CLI and choose Refresh in Settings → AI agents.`;
+    return `${raw} Install the program and choose Look again in Settings → AI agents, or enter its full path there.`;
   }
   if (/not a model|unrecognized_model|unknown model/i.test(raw)) {
     return (
-      'The generator profile names a model your installed CLI does not recognize. ' +
-      'Open Settings → AI agents → that profile → Model: clear it (blank = CLI default, always valid) ' +
-      'or type a name from `<cli> --help`. Orchevia passes the string through verbatim — ' +
-      'only the CLI decides what exists. ' +
-      `Details: ${raw}`
+      'The AI that drafts has a model that its program does not know. Open it in ' +
+      'Settings → AI agents and leave Model empty for its usual one, or enter ' +
+      `another name. Details: ${raw}`
     );
   }
   return raw;
@@ -158,7 +189,7 @@ function DraftStepChoice({
   const profiles = useAppStore((s) => s.profiles);
   const tools = useAppStore((s) => s.tools);
   const permissionDefault = useAppStore((s) => s.agentPermissionDefault);
-  const label = node.label ?? node.id;
+  const label = stepName(node.id, node);
   if (node.type === 'agent') {
     const current = profiles.find((p) => p.id === node.config.agentProfileId);
     const role =
@@ -213,21 +244,23 @@ function DraftStepChoice({
         )}
         {previous && !current && (
           <small className="draft-warning">
-            Choose a helper for this step on the canvas before running.
+            Choose an AI in this step before you run it.
           </small>
         )}
         {current?.bestFor && <small>{current.bestFor}</small>}
         {current && profilePreset(current)?.textOnly && (
-          <small>Text only · use pasted input or a previous step’s answer.</small>
+          <small>
+            It reads and writes texts only: what you paste, or what a step before gave.
+          </small>
         )}
         {missing && (
           <small className="draft-warning">
-            Tool not found. Choose another profile or install it before running.
+            Its program is not on this computer. Choose another AI, or install it first.
           </small>
         )}
         {full && (
           <small className="draft-warning">
-            Full access · this helper can run commands and change files without asking.
+            It may do everything on this computer without asking you.
           </small>
         )}
       </div>
@@ -264,16 +297,34 @@ function DraftStepChoice({
 function usedBy(id: string, workflows: StoredWorkflow[]): string {
   const names = workflowsUsing(id, workflows).map((name) => `'${name}'`);
   if (names.length === 0) return '';
-  const shown = names.slice(0, 3).join(', ');
-  const more = names.length > 3 ? ` and ${String(names.length - 3)} more` : '';
+  const some = names.slice(0, 3).join(', ');
+  const all = names.length > 3 ? `${some} and ${String(names.length - 3)} more` : some;
   return names.length === 1
-    ? ` A step of ${shown} runs it: that workflow cannot run until you choose another one there.`
-    : ` Steps of ${shown}${more} run it: those workflows cannot run until you choose another one there.`;
+    ? ` A step of ${all} runs it: that workflow cannot run until you choose another one there.`
+    : ` Steps of ${all} run it: those workflows cannot run until you choose another one there.`;
+}
+
+/** Holds the workflow of the moment when a window opened. What the window makes
+ * of it is saved on that version: when another device has saved a newer one
+ * since, the person chooses, and nothing is written over. */
+function AsOpened({
+  workflow,
+  children,
+}: {
+  workflow: StoredWorkflow;
+  children: (opened: StoredWorkflow) => React.JSX.Element;
+}): React.JSX.Element {
+  const [opened] = useState(workflow);
+  return children(opened);
 }
 
 /** Whether the access of this window includes an entry of the workflow menu. */
 function allowedAction({ id }: MenuItem): boolean {
-  if (mayEdit() || id === 'history') return true;
+  if (
+    mayEdit() ||
+    ['history', 'touch', 'preflight', 'import-report', 'alongside'].includes(id)
+  )
+    return true;
   return mayRun() && (id === 'dry' || id === 'run-options');
 }
 
@@ -288,6 +339,8 @@ export function WorkflowsView(): React.JSX.Element {
     [runs, activeRuns, runsCurrent],
   );
   const active = useAppStore(selectActiveWorkflow);
+  const imports = useImportReport(active?.id ?? null);
+  const routineFile = useRoutineFile(active?.id ?? null);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
   const saveActiveWorkflow = useAppStore((s) => s.saveActiveWorkflow);
   const workflowSaveStates = useAppStore((s) => s.workflowSaveStates);
@@ -296,9 +349,7 @@ export function WorkflowsView(): React.JSX.Element {
   const deleteWorkflow = useAppStore((s) => s.deleteWorkflow);
   const activeSaveState = active === null ? undefined : workflowSaveStates[active.id];
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
-  const refreshRuns = useAppStore((s) => s.refreshRuns);
   const setView = useAppStore((s) => s.setView);
-  const selectRun = useAppStore((s) => s.selectRun);
   const setValidation = useAppStore((s) => s.setValidation);
   const selectNode = useAppStore((s) => s.selectNode);
   const profiles = useAppStore((s) => s.profiles);
@@ -359,12 +410,21 @@ export function WorkflowsView(): React.JSX.Element {
     return () => clearInterval(timer);
   }, [overlayRunId, overlayEnded, refreshRunOverlay, setRunMessage]);
   const [starting, setStarting] = useState(false);
-  const [startMode, setStartMode] = useState<'dry' | 'live' | null>(() =>
-    useAppStore.getState().pendingIntent?.kind === 'run' && active !== null
-      ? 'live'
-      : null,
-  );
+  const [startMode, setStartMode] = useState<StartMode | null>(() => {
+    const asked = useAppStore.getState().pendingIntent?.kind;
+    if (active === null) return null;
+    return asked === 'run' ? 'live' : asked === 'rehearse' ? 'rehearse' : null;
+  });
   const [limitsOpen, setLimitsOpen] = useState(false);
+  const [touchOpen, setTouchOpen] = useState(false);
+  const [otherAisOpen, setOtherAisOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  /** A file from somebody else, and the workflow that was made of it. */
+  const [routine, setRoutine] = useState<{
+    file: string;
+    workflowId: string | null;
+  } | null>(null);
+  const [preflightOpen, setPreflightOpen] = useState(false);
   // Dismissing the declared-tools notice hides it for that workflow this session.
   const [grantNoticeHiddenFor, setGrantNoticeHiddenFor] = useState<string | null>(null);
   // Previously entered input values, kept per workflow so reopening the
@@ -376,21 +436,48 @@ export function WorkflowsView(): React.JSX.Element {
   const inputValues = inputState.workflowId === active?.id ? inputState.values : {};
   // Home and the command palette ask for one thing when they open this view.
   const [intent] = useState(() => useAppStore.getState().pendingIntent);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [examplesOpen, setExamplesOpen] = useState(intent?.kind === 'examples');
+  const [whatIfOpen, setWhatIfOpen] = useState(intent?.kind === 'whatIf');
+  const [lessAiStep, setLessAiStep] = useState(
+    intent?.kind === 'lessAi' ? intent.stepId : null,
+  );
+  const [panel, setPanel] = useState<WorkflowPanel>(
+    intent?.kind === 'examples' ? 'details' : 'steps',
+  );
+  /** The workflow to repair, when this view opens for that. */
+  const [toRepair] = useState(() =>
+    intent?.kind === 'repair'
+      ? workflows.find((w) => w.id === intent.workflowId)?.definition
+      : undefined,
+  );
   const [goal, setGoal] = useState(intent?.kind === 'generate' ? intent.goal : '');
   // A new goal always starts without local project data. Only editing the
   // same request retains its folder, branch and input values.
-  const [genRepoDir, setGenRepoDir] = useState('');
+  const [genRepoDir, setGenRepoDir] = useState(
+    toRepair === undefined ? '' : assistanceRepoDir(toRepair),
+  );
   const branchRequest = useRef(0);
-  const [genBranch, setGenBranch] = useState('');
+  const [genBranch, setGenBranch] = useState(toRepair?.defaults?.branch ?? '');
   const [detectingGenBranch, setDetectingGenBranch] = useState(false);
   const [genRepoMsg, setGenRepoMsg, , genRepoMsgEvent] = useNoticeMessage('warn');
   const [memoryContext, setMemoryContext] = useState<ProjectMemoryContext | null>(null);
   const [memoryDirectory, setMemoryDirectory] = useState<string | null>(null);
   const [memoryError, setMemoryError, , memoryErrorEvent] = useNoticeMessage('warn');
   const [memoryLoading, setMemoryLoading] = useState(false);
-  const [showGenerator, setShowGenerator] = useState(intent?.kind === 'generate');
-  const [assistanceBase, setAssistanceBase] = useState<Workflow | null>(null);
-  const [assistanceMode, setAssistanceMode] = useState<AssistanceMode>('optimize');
+  const [showGenerator, setShowGenerator] = useState(
+    intent?.kind === 'generate' || toRepair !== undefined,
+  );
+  const [assistanceBase, setAssistanceBase] = useState<Workflow | null>(
+    () => structuredClone(toRepair) ?? null,
+  );
+  const [assistanceMode, setAssistanceMode] = useState<AssistanceMode>(
+    toRepair === undefined ? 'optimize' : 'repair',
+  );
+  /** The failed run that a repair is for. */
+  const [repairedRun, setRepairedRun] = useState<string | null>(
+    intent?.kind === 'repair' ? intent.runId : null,
+  );
   // Who drafts: exactly what the picker shows (see `DrafterChoice`).
   const [drafterPick, setDrafterPick] = useState<string | null>(() =>
     intent?.kind === 'generate' && intent.profileId
@@ -401,11 +488,23 @@ export function WorkflowsView(): React.JSX.Element {
   const installedAdapters = BUILTIN_ADAPTERS.filter((a) =>
     tools.some((t) => t.id === a && t.installed),
   );
+  // What a failed step printed goes only to an AI that is held to reading. An
+  // agent of another system only does steps.
+  const drafters = useMemo(
+    () =>
+      profiles.filter(
+        (one) =>
+          !isElsewhere(one.connection) && (repairedRun === null || canOnlyRead(one)),
+      ),
+    [repairedRun, profiles],
+  );
+  const mayDraft = (choice: DrafterChoice): boolean =>
+    repairedRun === null || choice.kind === 'profile' || canOnlyRead(choice);
   const drafter: DrafterChoice =
-    liveDrafter(drafterPick, profiles) ??
+    liveDrafter(drafterPick, drafters) ??
     defaultDrafter(
-      profiles,
-      installedAdapters,
+      drafters,
+      installedAdapters.filter((adapter) => mayDraft({ kind: 'new', adapter })),
       assistanceBase === null ? 'generate' : 'assist',
       {
         last: readLocal(DRAFTER_STORAGE_KEY),
@@ -434,11 +533,11 @@ export function WorkflowsView(): React.JSX.Element {
   const drafterPreset =
     drafterProfile === undefined ? undefined : profilePreset(drafterProfile);
   const install =
-    drafterAdapter !== undefined && drafterAdapter !== 'custom'
+    drafterAdapter !== undefined && isCliAdapter(drafterAdapter)
       ? agentInstall(drafterAdapter, system)
       : drafterPreset && presetInstall(drafterPreset, system);
   const signIn =
-    drafterAdapter !== undefined && drafterAdapter !== 'custom'
+    drafterAdapter !== undefined && isCliAdapter(drafterAdapter)
       ? agentSignIn(drafterAdapter, system)
       : drafterPreset?.setup;
   const [generating, setGenerating] = useState(false);
@@ -524,6 +623,7 @@ export function WorkflowsView(): React.JSX.Element {
     setShowGenerator(false);
     progress.reset();
     setAssistanceBase(null);
+    setRepairedRun(null);
     setPreview(null);
     setGenError(null);
     setLastGenError(null);
@@ -618,7 +718,6 @@ export function WorkflowsView(): React.JSX.Element {
       ).current?.focus();
   }, [showGenerator, proposal?.generationId]);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
-  const knownFolders = useAppStore((s) => s.knownFolders);
   const [commitPrDir, setCommitPrDir] = useState('');
   const [commitPrBranch, setCommitPrBranch] = useState('');
   const [commitPrError, setCommitPrError, , commitPrErrorEvent] =
@@ -637,7 +736,7 @@ export function WorkflowsView(): React.JSX.Element {
   const requestLength = useMemo(() => Array.from(request).length, [request]);
 
   const createWorkflow = (): void => {
-    const wf = createEmptyWorkflow(`Untitled ${String(workflows.length + 1)}`);
+    const wf = createEmptyWorkflow(shown(`Untitled ${String(workflows.length + 1)}`));
     updateActiveWorkflowAfterCreate(wf);
   };
 
@@ -674,11 +773,7 @@ export function WorkflowsView(): React.JSX.Element {
     });
     const fresh = applySupportedSessions(wf, profiles);
     updateActiveWorkflowAfterCreate(wf);
-    if (fresh.length > 0)
-      setRunMessage(
-        `These steps use fresh sessions with the selected CLI: ${fresh.join(', ')}.`,
-        'info',
-      );
+    if (fresh.length > 0) setRunMessage(startsAloneText(fresh), 'info');
   };
 
   /** PR review demo: load PR → parallel reviews → condition → draft note. */
@@ -696,9 +791,9 @@ export function WorkflowsView(): React.JSX.Element {
 
   /** Native commit/PR quick flow: Start → status → commit → draft PR → End. */
   const createCommitPrDemoWorkflow = (): void => {
-    const dir = commitPrDir.trim() !== '' ? commitPrDir.trim() : (knownFolders[0] ?? '');
+    const dir = commitPrDir.trim();
     if (dir === '') {
-      setCommitPrError('Pick a repository directory first (type it or Browse…).');
+      setCommitPrError('Choose the folder of the repository first.');
       return;
     }
     setCommitPrError(null);
@@ -738,9 +833,9 @@ export function WorkflowsView(): React.JSX.Element {
       return;
     }
     void confirmDialog({
-      title: 'Discard your JSON edits?',
-      message: 'The workflow keeps its saved definition.',
-      confirmLabel: 'Discard edits',
+      title: 'Leave without saving?',
+      message: 'The workflow stays as it was saved.',
+      confirmLabel: 'Leave',
       danger: true,
     }).then((ok) => {
       if (ok) setJsonModal(false);
@@ -798,8 +893,8 @@ export function WorkflowsView(): React.JSX.Element {
         const blocking = issues.filter((issue) => issue.severity === 'error');
         if (blocking.length > 0) {
           const ok = await confirmDialog({
-            title: `Save with ${String(blocking.length)} validation error${blocking.length === 1 ? '' : 's'}?`,
-            message: `${blocking[0]?.message ?? 'Validation failed.'} The workflow saves anyway but cannot run until fixed.`,
+            title: `Save with ${String(blocking.length)} ${blocking.length === 1 ? 'problem' : 'problems'}?`,
+            message: `${blocking[0] === undefined ? '' : `${issueLine(parsed, blocking[0])} `}You can save it, but it cannot run until this is fixed.`,
             confirmLabel: 'Save anyway',
           });
           if (!ok) return;
@@ -807,7 +902,7 @@ export function WorkflowsView(): React.JSX.Element {
         const stored = await saveActiveWorkflow(parsed, jsonRevision, 'json');
         if (!stored)
           throw new Error(
-            'Workflow is no longer editable. Close JSON and select a saved workflow.',
+            'This workflow cannot be changed any more. Close this and choose another one.',
           );
         await refreshWorkflows();
         selectWorkflow(stored.id);
@@ -819,8 +914,8 @@ export function WorkflowsView(): React.JSX.Element {
             : ` Created ${helpers.length === 1 ? 'the AI helper' : 'AI helpers'} ${helpers.join(', ')}.`;
         setRunMessage(
           issues.length === 0
-            ? `Saved '${stored.name}' from JSON — validation clean.${made}`
-            : `Saved '${stored.name}' from JSON with ${String(issues.length)} validation note${issues.length === 1 ? '' : 's'}.${made}`,
+            ? `Saved '${stored.name}'. It can run.${made}`
+            : `Saved '${stored.name}', with ${String(issues.length)} ${issues.length === 1 ? 'note' : 'notes'} about it.${made}`,
           issues.length === 0 ? 'info' : 'warn',
         );
       } catch (err) {
@@ -841,9 +936,36 @@ export function WorkflowsView(): React.JSX.Element {
   const importTransferred = async (
     wf: StoredWorkflow['definition'],
     notes: string[],
+    from?: FromN8nFile,
   ): Promise<void> => {
     const stored = await getBackend().saveWorkflow(wf);
-    const intro = `Imported '${stored.name}' with ${String(wf.nodes.length)} steps.`;
+    tellLeftOut(wf, stored);
+    if (from !== undefined) {
+      const { report, pinned } = from;
+      const problems: string[] = [];
+      const keep = (work: Promise<unknown>): Promise<void> =>
+        work.then(
+          () => undefined,
+          (err: unknown) => void problems.push(errorMessage(err)),
+        );
+      // The workflow is saved. The person sees the report in any case.
+      await keep(getBackend().saveImportReport(stored.id, report));
+      if (pinned !== undefined)
+        await keep(getBackend().saveExample(asExample(pinned, stored.id)));
+      await showImported({
+        stored,
+        // The report opens and says it.
+        intro: '',
+        notes: [...problems, ...notes],
+      });
+      showReport({ workflowId: stored.id, report });
+      return;
+    }
+    const count = stepCount(wf);
+    const intro =
+      count === 1
+        ? `Imported '${stored.name}' with 1 step.`
+        : `Imported '${stored.name}' with ${String(count)} steps.`;
     await showImported({ stored, intro, notes });
   };
 
@@ -863,16 +985,50 @@ export function WorkflowsView(): React.JSX.Element {
         ? `${String(notes.length)} note${notes.length === 1 ? '' : 's'}: ${notes[0] ?? ''}`
         : '',
       errors > 0
-        ? `${String(errors)} validation error${errors === 1 ? '' : 's'} to fix before it runs; select a step to see them.`
+        ? `${String(errors)} ${errors === 1 ? 'thing' : 'things'} to fix before it can run. Choose a step to see more.`
         : '',
     ].filter((part) => part !== '');
-    setRunMessage(parts.join(' '), errors > 0 || notes.length > 0 ? 'warn' : 'info');
+    setRunMessage(
+      parts.length === 0 ? null : parts.join(' '),
+      errors > 0 || notes.length > 0 ? 'warn' : 'info',
+    );
+  };
+
+  const openShare = (): void => {
+    void (async () => {
+      // The file is made of what is saved, so save the last edits first.
+      const status = activeSaveState?.status;
+      if (status === 'saving' || status === 'error') await saveActiveWorkflow();
+      setTransferOpen(false);
+      setSharing(true);
+    })().catch((err: unknown) => {
+      setTransferOpen(false);
+      setRunMessage(errorMessage(err), 'error');
+    });
+  };
+  const addRoutine = async (file: string): Promise<void> => {
+    const stored = await getBackend().addRoutine(file);
+    await showImported({ stored, intro: `Added '${stored.name}'.`, notes: [] });
+    setRoutine({ file, workflowId: stored.id });
+  };
+  const repeatRoutine = (by: 'schedule' | 'watcher'): void => {
+    const added = workflows.find(({ id }) => id === routine?.workflowId);
+    if (added === undefined) return;
+    setRoutine(null);
+    const store = useAppStore.getState();
+    store.setPendingAutomation(
+      by === 'schedule'
+        ? { kind: 'schedule', schedule: emptySchedule(added) }
+        : { kind: 'watcher', workflowId: added.id },
+    );
+    store.setView('automations');
   };
 
   const updateActiveWorkflowAfterCreate = (wf: StoredWorkflow['definition']): void => {
     void getBackend()
       .saveWorkflow(wf)
       .then((stored) => {
+        tellLeftOut(wf, stored);
         void refreshWorkflows().then(() => {
           selectWorkflow(stored.id);
         });
@@ -880,6 +1036,22 @@ export function WorkflowsView(): React.JSX.Element {
       .catch((err: unknown) => {
         setRunMessage(errorMessage(err), 'error');
       });
+  };
+
+  /** Ask an AI to change this workflow, or to repair it after a failed run. */
+  const improve = (workflow: Workflow, failedRun: string | null): void => {
+    setAssistanceBase(structuredClone(workflow));
+    setAssistanceMode(failedRun === null ? 'optimize' : 'repair');
+    setRepairedRun(failedRun);
+    resetRequest('', assistanceRepoDir(workflow), workflow.defaults?.branch ?? '');
+    setPreview(null);
+    setDrafterPick(null);
+    setShowGenerator(true);
+  };
+  const repairAfter = (workflowId: string, runId: string): void => {
+    const failed = useAppStore.getState().workflows.find((w) => w.id === workflowId);
+    if (failed === undefined) setRunMessage('This workflow was deleted.', 'error');
+    else improve(failed.definition, runId);
   };
 
   // The request Home or the palette made before this view opened is read by
@@ -891,13 +1063,14 @@ export function WorkflowsView(): React.JSX.Element {
     if (useAppStore.getState().pendingIntent !== null)
       useAppStore.getState().setPendingIntent(null);
     if (intent?.kind === 'new') createWorkflow();
+    if (intent?.kind === 'lessAi') selectNode(intent.stepId);
     // Once, on open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Workflows with inputs open the form. Run options is always available
   // for reviewing limits or choosing a memory before starting.
-  const openStartForm = (mode: 'dry' | 'live'): void => {
+  const openStartForm = (mode: StartMode): void => {
     // Read from the store: a palette request may have just selected another
     // workflow that this render has not seen yet.
     const active = selectActiveWorkflow(useAppStore.getState());
@@ -922,8 +1095,23 @@ export function WorkflowsView(): React.JSX.Element {
       createWorkflow();
     } else if (next.kind === 'run') {
       openStartForm('live');
+    } else if (next.kind === 'rehearse') {
+      openStartForm('rehearse');
+    } else if (next.kind === 'examples') {
+      selectNode(null);
+      setHistoryOpen(false);
+      setExamplesOpen(true);
+      setPanel('details');
+    } else if (next.kind === 'repair') {
+      repairAfter(next.workflowId, next.runId);
+    } else if (next.kind === 'whatIf') {
+      setWhatIfOpen(true);
+    } else if (next.kind === 'lessAi') {
+      selectNode(next.stepId);
+      setLessAiStep(next.stepId);
     } else {
       setAssistanceBase(null);
+      setRepairedRun(null);
       setPreview(null);
       resetRequest(next.goal);
       setDrafterPick(
@@ -961,12 +1149,25 @@ export function WorkflowsView(): React.JSX.Element {
       // An undo while the start is being prepared must not change what runs.
       const version =
         saved ?? useAppStore.getState().workflows.find((w) => w.id === active.id);
+      // Only what the person saw starts, and not what came in while it was checked.
+      if (changedElsewhere(active, version)) throw new Error(CHANGED_MEANWHILE);
       if (!active.definition.inputs?.length && startMode === null) {
         const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
           (issue) => issue.severity === 'error',
         );
-        if (blocking.length > 0)
-          throw new Error(blocking.map((issue) => issue.message).join(' '));
+        const [first] = blocking;
+        if (first !== undefined) {
+          // One thing at a time: the step opens, and the canvas lists the rest.
+          const here = useAppStore.getState().activeWorkflowId === active.id;
+          if (first.nodeId !== undefined && here) {
+            selectNode(first.nodeId);
+            if (compact) showPanel('details');
+          }
+          const left = blocking.length - 1;
+          throw new Error(
+            `${issueLine(active.definition, first)}${left > 0 ? ` After that, ${String(left)} more ${left === 1 ? 'thing' : 'things'} to finish.` : ''}`,
+          );
+        }
       }
       const { runId } = await getBackend().runWorkflow(
         active.id,
@@ -974,8 +1175,7 @@ export function WorkflowsView(): React.JSX.Element {
         options,
         version?.updatedAt,
       );
-      await refreshRuns();
-      await selectRun(runId);
+      await showStarted(runId);
       setView('runs');
     } catch (err) {
       setRunMessage(errorMessage(err), 'error');
@@ -1018,11 +1218,13 @@ export function WorkflowsView(): React.JSX.Element {
     const ask = (folders: string): Promise<boolean> =>
       confirmDialog({
         title: `Delete '${name}'?`,
-        message: `Deleting removes this workflow and its run history${
-          automations > 0
-            ? `, and the ${String(automations)} schedule${automations === 1 ? '' : 's'} or watcher${automations === 1 ? '' : 's'} that run${automations === 1 ? 's' : ''} it`
-            : ''
-        }.${usedBy(id, workflows)} Cancel running or paused runs first.${folders}`,
+        message: `Deleting removes this workflow and its run history.${
+          automations === 0
+            ? ''
+            : automations === 1
+              ? ' The automation that starts it goes too.'
+              : ` The ${String(automations)} automations that start it go too.`
+        }${usedBy(id, workflows)} Cancel running or paused runs first.${folders}`,
         confirmLabel: 'Delete',
         danger: true,
       });
@@ -1074,9 +1276,7 @@ export function WorkflowsView(): React.JSX.Element {
   const startRepair = (): void => {
     if (generating || acceptingPreview || repairLimitReached) return;
     if (!repairRequest) {
-      setGenError(
-        'Nothing to repair yet — describe the problem in the hint field first.',
-      );
+      setGenError('Say first what should be different.');
       return;
     }
     generateFromGoal(true);
@@ -1089,7 +1289,7 @@ export function WorkflowsView(): React.JSX.Element {
       return;
     }
     if (missingDrafter || checkingTools || drafterAdapter === undefined) {
-      setGenError('Install the selected AI tool or choose another profile.');
+      setGenError('Install the program of this AI, or choose another AI.');
       return;
     }
     if (goal.trim() === '' && assistanceBase === null) {
@@ -1098,14 +1298,14 @@ export function WorkflowsView(): React.JSX.Element {
     }
     if (!assistanceBase && inputProblems.length) {
       setShowGoalInputs(true);
-      setGenError(`Check the workflow inputs. ${inputProblems[0] ?? ''}`);
+      setGenError(`Look at what the workflow asks. ${inputProblems[0] ?? ''}`);
       return;
     }
     const fullGoal = repair && repairRequest ? repairRequest : request;
     const count = repair ? repairLength : requestLength;
     if (count > MAX_GOAL_CHARS) {
       setGenError(
-        `The limit is 12,000 characters including inputs and repair notes. Shorten the request by ${String(count - MAX_GOAL_CHARS)} characters and try again.`,
+        `This is too long. Make it ${String(count - MAX_GOAL_CHARS)} characters shorter and try again.`,
       );
       return;
     }
@@ -1150,7 +1350,7 @@ export function WorkflowsView(): React.JSX.Element {
           profileId = saved.id;
           setDrafterPick(drafterValue({ kind: 'profile', id: saved.id }));
           setRunMessage(
-            `Created '${saved.name}' for generation. Tune its model and effort in Settings → AI agents anytime.`,
+            `Added '${saved.name}', which drafts your workflows. You can change it under Settings, AI agents.`,
             'info',
           );
         }
@@ -1168,10 +1368,10 @@ export function WorkflowsView(): React.JSX.Element {
           const current = state.workflows.find((w) => w.id === assistanceBase.id);
           if (state.activeWorkflowId !== assistanceBase.id || current === undefined)
             throw new Error(
-              'Select the workflow used for assistance before requesting another preview.',
+              'Go back to the workflow that this is about, then try again.',
             );
           const saved = await saveActiveWorkflow(current.definition);
-          if (!saved) throw new Error('The workflow is no longer editable.');
+          if (!saved) throw new Error('This workflow cannot be changed any more.');
           savedBase = structuredClone(saved.definition);
           setAssistanceBase(savedBase);
         }
@@ -1189,7 +1389,11 @@ export function WorkflowsView(): React.JSX.Element {
           },
           savedBase === null
             ? undefined
-            : { workflowId: savedBase.id, mode: assistanceMode },
+            : {
+                workflowId: savedBase.id,
+                mode: assistanceMode,
+                ...(repairedRun !== null && { runId: repairedRun }),
+              },
           attempt.control,
         );
         if (attempt.cancelled()) return;
@@ -1215,11 +1419,44 @@ export function WorkflowsView(): React.JSX.Element {
     })();
   };
 
-  const acceptPreview = (): void => {
+  /** The run that failed goes on, with the workflow as it is saved now. */
+  const goOnWithRepaired = async (
+    runId: string,
+    version: string | null,
+  ): Promise<void> => {
+    const ways = await getBackend().waysOn(runId);
+    const changed = version === null ? undefined : ways.changed;
+    const again = changed ?? ways.again;
+    if (
+      again.length > 0 &&
+      !(await confirmDialog({
+        title: 'Do finished steps again?',
+        message: `${version === null ? '' : 'The repair is saved. '}When the run goes on, ${
+          changed === undefined ? doneAgainAsBefore(again) : doneAgain(again)
+        }`,
+        names: allNames(again),
+        confirmLabel: 'Go on',
+        cancelLabel: 'Not now',
+      }))
+    )
+      return;
+    const started = await goOn(runId, version);
+    setView('runs');
+    await showStarted(started);
+  };
+  const goOnUnchanged = (): void => {
+    if (repairedRun === null || acceptingPreview) return;
+    setAcceptingPreview(true);
+    goOnWithRepaired(repairedRun, null)
+      .catch((err: unknown) => setGenError(errorMessage(err)))
+      .finally(() => setAcceptingPreview(false));
+  };
+
+  const acceptPreview = (thenGoOn = false): void => {
     if (preview === null || acceptingPreview) return;
     const hard = preview.blocking;
     if (hard.length > 0) {
-      setGenError(`Cannot accept: ${hard[0] ?? 'validation failed.'}`);
+      setGenError(`This draft cannot be used yet: ${hard[0] ?? 'something is missing.'}`);
       return;
     }
     // Merge user-declared inputs (before-generate box wins on conflicts).
@@ -1250,11 +1487,12 @@ export function WorkflowsView(): React.JSX.Element {
             useAppStore.getState().activeWorkflowId !== assistanceBase.id ||
             current === undefined
           )
-            throw new Error('Select the original workflow before applying assistance.');
+            throw new Error(
+              'Go back to the workflow that this is about, then try again.',
+            );
           applyAssistancePreview(assistanceBase, current.definition, preview.workflow);
           const persisted = await backend.getWorkflow(assistanceBase.id);
-          if (persisted === null)
-            throw new Error('The original workflow no longer exists.');
+          if (persisted === null) throw new Error('That workflow is not there any more.');
           applyAssistancePreview(assistanceBase, persisted.definition, preview.workflow);
         }
         let workflow: Workflow = {
@@ -1265,13 +1503,15 @@ export function WorkflowsView(): React.JSX.Element {
           const state = useAppStore.getState();
           const current = state.workflows.find((w) => w.id === assistanceBase.id);
           if (state.activeWorkflowId !== assistanceBase.id || current === undefined)
-            throw new Error('Select the original workflow before applying assistance.');
+            throw new Error(
+              'Go back to the workflow that this is about, then try again.',
+            );
           workflow = applyAssistancePreview(assistanceBase, current.definition, workflow);
         }
         for (const role of missingRoles) {
           const adapter = draftedBy?.adapter;
-          if (adapter === undefined || adapter === 'custom')
-            throw new Error('Choose a profile for each missing role before accepting.');
+          if (adapter === undefined || !isCliAdapter(adapter))
+            throw new Error('Choose an AI for each kind of work first.');
           const fresh = withUniqueName(createRoleProfile(adapter, role, tools), [
             ...profiles,
             ...created,
@@ -1299,7 +1539,7 @@ export function WorkflowsView(): React.JSX.Element {
           if (changed.length) {
             if (!created.length) await refreshProfiles();
             throw new Error(
-              `A selected helper changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Review your choices again.`,
+              `The AI changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Review your choices again.`,
             );
           }
         }
@@ -1317,7 +1557,7 @@ export function WorkflowsView(): React.JSX.Element {
               await useAppStore.getState().refreshIntegrations();
               choose(node.id, '');
               throw new Error(
-                `A selected app changed for “${node.label ?? node.id}”. Check it again or set it up later.`,
+                `A selected app changed for “${stepName(node.id, node)}”. Check it again or set it up later.`,
               );
             }
           }
@@ -1362,8 +1602,7 @@ export function WorkflowsView(): React.JSX.Element {
         );
         if (assistanceBase !== null) {
           const persisted = await backend.getWorkflow(assistanceBase.id);
-          if (persisted === null)
-            throw new Error('The original workflow no longer exists.');
+          if (persisted === null) throw new Error('That workflow is not there any more.');
           applyAssistancePreview(assistanceBase, persisted.definition, workflow);
           // Check after every setup await, immediately before the store captures this save.
           const state = useAppStore.getState();
@@ -1374,7 +1613,7 @@ export function WorkflowsView(): React.JSX.Element {
             current === undefined
           )
             throw new Error(
-              'Select the original editable workflow before applying assistance.',
+              'Go back to the workflow that this is about, then try again.',
             );
           workflow = applyAssistancePreview(assistanceBase, current.definition, workflow);
         }
@@ -1382,8 +1621,9 @@ export function WorkflowsView(): React.JSX.Element {
           assistanceBase === null
             ? await backend.saveWorkflow(workflow)
             : await saveActiveWorkflow(workflow, undefined, 'refine');
-        if (!stored) throw new Error('The workflow is no longer editable.');
+        if (!stored) throw new Error('This workflow cannot be changed any more.');
         committed = true;
+        if (assistanceBase === null) tellLeftOut(workflow, stored);
         if (created.length > 0) await refreshProfiles();
         await backend
           .markGenerationStatus(preview.generationId, 'accepted')
@@ -1398,11 +1638,14 @@ export function WorkflowsView(): React.JSX.Element {
         )
           selectWorkflow(stored.id);
         const notes: string[] = [];
-        if (fresh.length > 0) notes.push(`used fresh sessions for ${fresh.join(', ')}`);
-        if (created.length > 0) {
+        if (fresh.length > 0)
           notes.push(
-            `created profiles for missing roles: ${created.map((profile) => profile.name).join(', ')}`,
+            fresh.length === 1
+              ? `${fresh.join('')} starts without an earlier conversation`
+              : `${fresh.join(', ')} start without an earlier conversation`,
           );
+        if (created.length > 0) {
+          notes.push(`added ${created.map((profile) => profile.name).join(', ')}`);
         }
         if (bound.length > 0) notes.push('connected the selected apps');
         setPreview(null);
@@ -1410,12 +1653,20 @@ export function WorkflowsView(): React.JSX.Element {
         // Back to the canvas: the new workflow is selected and ready to edit.
         setShowGenerator(false);
         setAssistanceBase(null);
+        setRepairedRun(null);
         setRunMessage(
           notes.length > 0
-            ? `Accepted '${stored.name}' (${notes.join('; ')}).`
-            : `Accepted '${stored.name}' — open on the canvas for editing.`,
+            ? `'${stored.name}' is ready (${notes.join('; ')}).`
+            : `'${stored.name}' is ready. Look at it, then choose Run.`,
           'info',
         );
+        if (thenGoOn && repairedRun !== null)
+          await goOnWithRepaired(repairedRun, stored.updatedAt).catch((err: unknown) =>
+            setRunMessage(
+              `The repair is applied, but the run could not go on: ${errorMessage(err)}`,
+              'error',
+            ),
+          );
       } catch (err) {
         // Only undo profiles made by this attempt, never an existing one.
         let message = errorMessage(err);
@@ -1433,7 +1684,7 @@ export function WorkflowsView(): React.JSX.Element {
             }
             await refreshProfiles();
           } catch {
-            message += ' Check Settings → AI agents for helpers left by this attempt.';
+            message += ' Settings, AI agents, may now have an AI that you do not need.';
           }
         }
         setGenError(message);
@@ -1498,7 +1749,7 @@ export function WorkflowsView(): React.JSX.Element {
                 // What only the workflows it runs can tell is finished later.
                 [...SETUP_ISSUE_CODES, ...NESTED_CODES].includes(i.code) === setup,
             )
-            .map((i) => i.message),
+            .map((i) => issueLine(definition, i)),
         ),
       ];
       return { setup: unique(true), blocking: unique(false) };
@@ -1523,22 +1774,25 @@ export function WorkflowsView(): React.JSX.Element {
     const category = templateCategory.trim() === '' ? 'general' : templateCategory.trim();
     void saveActiveWorkflow(active.definition)
       .then((stored) => {
-        if (!stored) throw new Error('The workflow is no longer editable.');
+        if (!stored) throw new Error('This workflow cannot be changed any more.');
         return getBackend().saveWorkflowAsTemplate(stored.id, name, category);
       })
       .then(() => {
         setTemplateModal(false);
         const setup = templateSetup?.setup.length ?? 0;
         const blocking = templateSetup?.blocking.length ?? 0;
-        const plural = (n: number, word: string): string =>
-          `${String(n)} ${word}${n === 1 ? '' : 's'}`;
+        const next =
+          blocking === 1
+            ? ' It can be used once 1 problem is fixed.'
+            : blocking > 1
+              ? ` It can be used once ${String(blocking)} problems are fixed.`
+              : setup === 1
+                ? ' Who uses it is first asked for 1 thing to set up.'
+                : setup > 1
+                  ? ` Who uses it is first asked for ${String(setup)} things to set up.`
+                  : '';
         setRunMessage(
-          `Saved template '${name}' — find it under Templates → Mine.` +
-            (blocking > 0
-              ? ` Use template refuses it until ${plural(blocking, 'problem')} ${blocking === 1 ? 'is' : 'are'} fixed.`
-              : setup > 0
-                ? ` Using it will first ask for ${plural(setup, 'setup item')}.`
-                : ''),
+          `Saved the template '${name}'. It is under Templates, Mine.${next}`,
           blocking > 0 ? 'warn' : 'info',
         );
         void refreshLibrary();
@@ -1557,7 +1811,7 @@ export function WorkflowsView(): React.JSX.Element {
       onDismiss={() => {
         setGenError(null);
       }}
-      dismissLabel="Dismiss generation error"
+      dismissLabel="Close this message"
     >
       <span>{genError}</span>
     </Notice>
@@ -1566,12 +1820,12 @@ export function WorkflowsView(): React.JSX.Element {
   const repairHintField = (
     <div className="field" style={{ marginBottom: 0, flex: 1, minWidth: 220 }}>
       <label className="field-label" htmlFor="gen-repair-hint">
-        Repair hint (sent with the blocking items)
+        What should be different? (goes to the AI with the problems)
       </label>
       <input
         id="gen-repair-hint"
         className="input generator-profile"
-        placeholder="e.g. use agent nodes instead of shell commands…"
+        placeholder="For example: let an AI do it, without a command"
         value={repairHint}
         aria-describedby="repair-budget"
         aria-invalid={repairLength > MAX_GOAL_CHARS}
@@ -1585,8 +1839,8 @@ export function WorkflowsView(): React.JSX.Element {
         className={repairLength > MAX_GOAL_CHARS ? 'draft-warning' : 'field-hint'}
       >
         {repairLength > MAX_GOAL_CHARS
-          ? `${String(repairLength - MAX_GOAL_CHARS)} over the limit of 12,000 characters with repair notes. ${preview ? 'Use Edit request to shorten' : 'Shorten'} the goal or inputs${repairHint.trim() ? ', or shorten the hint' : ''}.`
-          : `${String(repairLength)} / ${String(MAX_GOAL_CHARS)} with repair notes`}
+          ? `${String(repairLength - MAX_GOAL_CHARS)} characters too long. ${preview ? 'Go back and shorten' : 'Shorten'} what you wrote${repairHint.trim() ? ', or the words above' : ''}.`
+          : `${String(repairLength)} of ${String(MAX_GOAL_CHARS)} characters`}
       </small>
     </div>
   );
@@ -1602,13 +1856,14 @@ export function WorkflowsView(): React.JSX.Element {
       onClick={startRepair}
     >
       {repairLimitReached
-        ? 'Repair limit reached'
+        ? 'No more tries'
         : repairRound > 0
-          ? `Ask AI to fix (round ${String(repairRound + 1)}/${String(MAX_REPAIR_ROUNDS)})`
-          : 'Ask AI to fix it'}
+          ? `Ask the AI to fix it (try ${String(repairRound + 1)} of ${String(MAX_REPAIR_ROUNDS)})`
+          : 'Ask the AI to fix it'}
     </button>
   );
 
+  const repairing = assistanceBase !== null && assistanceMode === 'repair';
   const refinementChanges = useMemo(
     () =>
       assistanceBase && preview
@@ -1636,23 +1891,27 @@ export function WorkflowsView(): React.JSX.Element {
       : null,
   );
   const [compact, setCompact] = useState(media?.matches ?? false);
+  const simple = useSimple();
   const [picking, setPicking] = useState(false);
   const workflowKey = overlayRunId ?? active?.id;
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const { warning, dismiss: settleWarning } = useQuietTest(active);
+  const { report: importReport, open: reportOpen, show: showReport } = imports;
   /** An earlier version on the canvas, and the current one it was opened over. */
   const [version, setVersion] = useState<{
     content: WorkflowVersionContent;
     base: StoredWorkflow;
   } | null>(null);
-  const [panel, setPanel] = useState<WorkflowPanel>('graph');
   const [panelKey, setPanelKey] = useState(workflowKey);
   if (panelKey !== workflowKey) {
     setPanelKey(workflowKey);
-    setPanel('graph');
+    setPanel('steps');
     setHistoryOpen(false);
+    setExamplesOpen(false);
     setVersion(null);
   }
   // Selecting a step to edit it brings its settings back.
+  if (examplesOpen && (selectedNodeId !== null || selectedEdgeId !== null))
+    setExamplesOpen(false);
   if (
     historyOpen &&
     version === null &&
@@ -1665,7 +1924,7 @@ export function WorkflowsView(): React.JSX.Element {
     const change = (): void => {
       setCompact(media.matches);
       setPicking(false);
-      setPanel('graph');
+      setPanel('steps');
     };
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
@@ -1679,7 +1938,10 @@ export function WorkflowsView(): React.JSX.Element {
         ?.focus({ preventScroll: true }),
     );
   };
-  const canvasProps = compact ? { compact: { panel, show: showPanel } } : {};
+  const look = useWorkflowLook();
+  const canvasProps = compact
+    ? { compact: { panel, show: showPanel } }
+    : { wide: { look, show: setWorkflowLook } };
   const closePicker = (): void => setPicking(false);
   const workflowList = (
     <div className="wf-list" aria-label="Workflow list">
@@ -1705,7 +1967,7 @@ export function WorkflowsView(): React.JSX.Element {
         </details>
       ) : null}
       {workflows.length === 0 && (
-        <p className="field-hint">No local workflows yet — create one to begin.</p>
+        <p className="field-hint">No workflows here yet. Make one to begin.</p>
       )}
       {workflows.map((w) => {
         const highlight = highlights.get(w.id);
@@ -1717,26 +1979,23 @@ export function WorkflowsView(): React.JSX.Element {
             onClick={() => {
               selectWorkflow(w.id);
               setPicking(false);
-              setPanel('graph');
+              setPanel('steps');
             }}
           >
-            <div className="wf-card-name">{w.name}</div>
+            <div className="wf-card-name" dir="auto" title={w.name}>
+              {w.name}
+            </div>
             {highlight && highlight.activeCount > 0 && (
               <span className={'wf-activity status-' + highlight.run.status}>
                 <span
                   className={'home-dot status-' + highlight.run.status}
                   aria-hidden="true"
                 />
-                {highlight.run.status === 'running' ? 'Running' : 'Paused'}
+                {statusWords(highlight.run.status)}
                 {highlight.activeCount > 1 && ` +${String(highlight.activeCount - 1)}`}
               </span>
             )}
-            <div className="wf-card-meta">
-              {w.definition.nodes.length}{' '}
-              {w.definition.nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
-              {w.definition.edges.length}{' '}
-              {w.definition.edges.length === 1 ? 'edge' : 'edges'}
-            </div>
+            <div className="wf-card-meta">{stepsText(w.definition.nodes)}</div>
           </button>
         );
       })}
@@ -1749,17 +2008,7 @@ export function WorkflowsView(): React.JSX.Element {
     setShowGenerator(true);
   };
   const refine = (): void => {
-    if (active === null) return;
-    setAssistanceBase(structuredClone(active.definition));
-    setAssistanceMode('optimize');
-    resetRequest(
-      '',
-      assistanceRepoDir(active.definition),
-      active.definition.defaults?.branch ?? '',
-    );
-    setPreview(null);
-    setDrafterPick(null);
-    setShowGenerator(true);
+    if (active !== null) improve(active.definition, null);
   };
   const openProjectDialog = (kind: 'open' | 'save'): void => {
     void (async () => {
@@ -1810,7 +2059,27 @@ export function WorkflowsView(): React.JSX.Element {
     if (activeSaveState?.status === 'saving')
       void saveActiveWorkflow().catch(() => undefined);
     selectNode(null);
+    setExamplesOpen(false);
     setHistoryOpen(true);
+    if (compact) showPanel('details');
+  };
+  const observation = useAppStore((s) =>
+    s.observations.find((one) => one.observation.workflowId === active?.id),
+  );
+  const openAlongside = (): void => {
+    if (active === null) return;
+    useAppStore
+      .getState()
+      .setAlongside(
+        observation === undefined
+          ? { kind: 'begin', workflowId: active.id }
+          : { kind: 'see', id: observation.observation.id },
+      );
+  };
+  const openExamples = (): void => {
+    selectNode(null);
+    setHistoryOpen(false);
+    setExamplesOpen(true);
     if (compact) showPanel('details');
   };
   const viewVersion = (content: WorkflowVersionContent | null): void => {
@@ -1874,6 +2143,34 @@ export function WorkflowsView(): React.JSX.Element {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [editing, mac, redoWorkflow, undoWorkflow]);
+  const newActions: MenuItem[] = [
+    {
+      id: 'generate',
+      label: 'Say what you want',
+      icon: 'sparkle',
+      title: 'Your AI drafts the steps, and you check them before anything runs',
+      onSelect: generate,
+    },
+    {
+      id: 'from-template',
+      label: 'Begin with a template',
+      icon: 'templates',
+      onSelect: () => useAppStore.getState().setView('templates'),
+    },
+    {
+      id: 'teach',
+      label: 'Teach by example',
+      icon: 'wand',
+      title: 'Show two answers, and Orchevia finds the rule. It needs no AI.',
+      onSelect: () => useAppStore.getState().setTeachOpen(true),
+    },
+    {
+      id: 'new',
+      label: 'Empty, I add the steps',
+      icon: 'plus',
+      onSelect: createWorkflow,
+    },
+  ];
   const compactActions: MenuItem[] = compact
     ? [
         {
@@ -1891,13 +2188,21 @@ export function WorkflowsView(): React.JSX.Element {
           onSelect: redoWorkflow,
         },
         {
-          id: 'dry',
-          label: 'Dry run',
-          icon: 'flask',
+          id: 'rehearse',
+          label: 'Rehearse',
+          icon: 'eye',
+          title: 'Real data and real AI, but messages and changes are held back',
           disabled: active === null || starting,
-          onSelect: () => openStartForm('dry'),
+          onSelect: () => openStartForm('rehearse'),
         },
         { id: 'new', label: 'New workflow', icon: 'plus', onSelect: createWorkflow },
+        {
+          id: 'teach',
+          label: 'Teach by example',
+          icon: 'wand',
+          title: 'Show two answers, and Orchevia finds the rule. It needs no AI.',
+          onSelect: () => useAppStore.getState().setTeachOpen(true),
+        },
         { id: 'generate', label: 'Generate', icon: 'sparkle', onSelect: generate },
         {
           id: 'refine',
@@ -1921,13 +2226,11 @@ export function WorkflowsView(): React.JSX.Element {
             onClick={() => setPicking(true)}
           >
             <span>
-              <strong>{current?.name ?? 'Choose workflow'}</strong>
+              <strong dir="auto">{current?.name ?? 'Choose workflow'}</strong>
               <small>
                 {current ? (
                   <>
-                    {current.nodes.length} {current.nodes.length === 1 ? 'step' : 'steps'}{' '}
-                    · {current.edges.length}{' '}
-                    {current.edges.length === 1 ? 'connection' : 'connections'}
+                    {stepCount(current)} {stepCount(current) === 1 ? 'step' : 'steps'}
                   </>
                 ) : (
                   'Workflows'
@@ -1937,19 +2240,43 @@ export function WorkflowsView(): React.JSX.Element {
           </button>
         )}
         <span className="topbar-sub">
-          Design, then run — execution is always explicit.
+          Nothing runs until you choose Run, or a start that you set up.
         </span>
         <fieldset
           className="topbar-actions"
-          style={{ border: 0, margin: 0, marginLeft: 'auto', padding: 0, minWidth: 0 }}
+          style={{
+            border: 0,
+            margin: 0,
+            marginInlineStart: 'auto',
+            padding: 0,
+            minWidth: 0,
+          }}
           disabled={overlayRunId !== null || version !== null}
         >
+          {warning !== null && !examplesOpen && (
+            <button
+              className="btn examples-warning"
+              title="See what your last change does to your examples"
+              onClick={openExamples}
+            >
+              <Icon name="alert" />
+              {madeWorse(warning).length === 1
+                ? '1 example comes out differently'
+                : `${String(madeWorse(warning).length)} examples come out differently`}
+            </button>
+          )}
           <div className="btn-group" role="group" aria-label="Create">
-            {!compact && mayEdit() && (
-              <button className="btn" onClick={createWorkflow}>
-                + New
-              </button>
-            )}
+            {!compact &&
+              mayEdit() &&
+              (simple ? (
+                <MenuButton label="New workflow" className="btn" items={newActions}>
+                  + New
+                </MenuButton>
+              ) : (
+                <button className="btn" onClick={createWorkflow}>
+                  + New
+                </button>
+              ))}
             {active !== null && overlayRunId === null && activeSaveState?.conflict && (
               <>
                 <button
@@ -1987,10 +2314,10 @@ export function WorkflowsView(): React.JSX.Element {
                   Retry save
                 </button>
               )}
-            {!compact && mayEdit() && (
+            {!compact && !simple && mayEdit() && (
               <button
                 className="btn"
-                title="Draft a workflow from a goal using your own local AI CLI"
+                title="Say what you want, and your AI drafts the workflow"
                 onClick={generate}
               >
                 ✦ Generate
@@ -2019,8 +2346,9 @@ export function WorkflowsView(): React.JSX.Element {
               </button>
               <button
                 className="btn"
+                data-help="workflow-refine"
                 disabled={active === null}
-                title="Preview changes to this workflow using your local AI"
+                title="Say what should change, and your AI suggests it"
                 onClick={refine}
               >
                 ✦ Refine
@@ -2029,13 +2357,15 @@ export function WorkflowsView(): React.JSX.Element {
           )}
           {mayRun() && (
             <div className="btn-group" role="group" aria-label="Run">
-              {!compact && (
+              {!compact && (active === null || canRehearse(active.definition)) && (
                 <button
                   className="btn"
+                  data-help="workflow-rehearse"
                   disabled={active === null || starting}
-                  onClick={() => openStartForm('dry')}
+                  title="Real data and real AI, but messages and changes are held back"
+                  onClick={() => openStartForm('rehearse')}
                 >
-                  Dry run
+                  Rehearse
                 </button>
               )}
               <button
@@ -2063,9 +2393,26 @@ export function WorkflowsView(): React.JSX.Element {
               ...compactActions,
               {
                 id: 'run-options',
+                rare: true,
                 label: 'Run options…',
                 disabled: active === null || starting,
                 onSelect: () => openStartForm('live'),
+              },
+              {
+                id: 'preflight',
+                label: 'Check before running',
+                icon: 'checkCircle',
+                title: 'Look for what would stop it, without starting it',
+                disabled: active === null,
+                onSelect: () => setPreflightOpen(true),
+              },
+              {
+                id: 'touch',
+                label: 'What it can touch',
+                icon: 'shield',
+                title: 'What it sends, changes and reads, by name',
+                disabled: active === null,
+                onSelect: () => setTouchOpen(true),
               },
               {
                 id: 'history',
@@ -2076,7 +2423,78 @@ export function WorkflowsView(): React.JSX.Element {
                 onSelect: openHistory,
               },
               {
+                id: 'examples',
+                label: 'Examples and tests',
+                icon: 'flask',
+                title: 'Try changes on past work before they count',
+                disabled: active === null,
+                onSelect: openExamples,
+              },
+              {
+                id: 'what-if',
+                rare: true,
+                label: 'What if',
+                icon: 'gauge',
+                title: 'See where work waits, and what a change would do',
+                disabled: active === null,
+                onSelect: () => setWhatIfOpen(true),
+              },
+              // Whoever may only look sees a comparison, and begins none.
+              ...(observation === undefined && !mayEdit()
+                ? []
+                : [
+                    {
+                      id: 'alongside',
+                      label: 'Work alongside me',
+                      icon: 'eye' as const,
+                      title: 'Compare what it would do with what you do yourself',
+                      disabled: active === null,
+                      onSelect: openAlongside,
+                    },
+                  ]),
+              ...(importReport === null
+                ? []
+                : [
+                    {
+                      id: 'import-report',
+                      label: 'Report of the import',
+                      icon: 'transfer' as const,
+                      title: 'What came from n8n, and what is left to do',
+                      onSelect: () => imports.setOpen(true),
+                    },
+                  ]),
+              ...(routineFile === null || active === null
+                ? []
+                : [
+                    {
+                      id: 'routine-file',
+                      label: 'What its file says',
+                      icon: 'transfer' as const,
+                      title: 'Its examples, what it needs, and what is left to do',
+                      onSelect: () =>
+                        setRoutine({ file: routineFile, workflowId: active.id }),
+                    },
+                  ]),
+              {
+                id: 'other-ais',
+                rare: true,
+                label: 'Let other AIs use it',
+                icon: 'agents',
+                title: 'Claude Desktop, Codex, Cursor and others can start it then',
+                disabled: active === null,
+                onSelect: () => setOtherAisOpen(true),
+              },
+              {
+                id: 'share-routine',
+                label: 'Share with examples',
+                icon: 'users',
+                title: 'One file that shows somebody else what it does and that it works',
+                disabled: active === null,
+                onSelect: openShare,
+              },
+              {
                 id: 'samples',
+                rare: true,
                 label: 'Samples…',
                 icon: 'flask',
                 title: 'Ready-made sample workflows to explore and adapt',
@@ -2086,6 +2504,7 @@ export function WorkflowsView(): React.JSX.Element {
               },
               {
                 id: 'template',
+                rare: true,
                 label: 'Save as template',
                 icon: 'bookmark',
                 disabled: active === null,
@@ -2095,26 +2514,30 @@ export function WorkflowsView(): React.JSX.Element {
                 id: 'transfer',
                 label: 'Import / Export',
                 icon: 'transfer',
-                title: 'Export to n8n or Orchevia JSON, or import a workflow from either',
+                title: 'Take it to another computer or to n8n, or bring one from there',
                 onSelect: () => {
                   setTransferOpen(true);
                 },
               },
               // Files of this computer are not for a paired browser.
-              ...(pairedBrowser() ? [] : projectActions),
+              ...(pairedBrowser()
+                ? []
+                : projectActions.map((item) => ({ ...item, rare: true }))),
               {
                 id: 'json',
+                rare: true,
                 label: 'Edit as JSON',
                 icon: 'code',
-                title: 'View and edit this workflow as raw JSON',
+                title: 'See and change the workflow as text, for developers',
                 disabled: active === null,
                 onSelect: openJsonEditor,
               },
               {
                 id: 'limits',
+                rare: true,
                 label: 'Usage limits',
                 icon: 'gauge',
-                title: "Edit this workflow's saved usage limits",
+                title: 'How much one run may use',
                 disabled: active === null || starting,
                 onSelect: () => {
                   setLimitsOpen(true);
@@ -2137,6 +2560,41 @@ export function WorkflowsView(): React.JSX.Element {
           workflow={active?.definition ?? null}
           onClose={() => setTransferOpen(false)}
           onImport={importTransferred}
+          onShare={openShare}
+          onRoutine={(file) => {
+            setTransferOpen(false);
+            setRoutine({ file, workflowId: null });
+          }}
+        />
+      )}
+      {sharing && active !== null && (
+        <ShareRoutine
+          key={`share-${active.id}`}
+          workflow={active}
+          onClose={() => setSharing(false)}
+          onOpenExamples={() => {
+            setSharing(false);
+            openExamples();
+          }}
+        />
+      )}
+      {routine !== null && (
+        <OpenRoutine
+          file={routine.file}
+          added={workflows.find(({ id }) => id === routine.workflowId) ?? null}
+          onAdd={() => addRoutine(routine.file)}
+          onChange={(workflow) => saveActiveWorkflow(workflow)}
+          onRun={() => {
+            setRoutine(null);
+            openStartForm('live');
+          }}
+          onRepeat={repeatRoutine}
+          onShowNode={(nodeId) => {
+            setRoutine(null);
+            selectNode(nodeId);
+            if (compact) showPanel('details');
+          }}
+          onClose={() => setRoutine(null)}
         />
       )}
       {projectDialog?.kind === 'open' && (
@@ -2161,7 +2619,7 @@ export function WorkflowsView(): React.JSX.Element {
         <StartRunDialog
           key={`${active.id}-${startMode}`}
           workflow={active.definition}
-          initialDryRun={startMode === 'dry'}
+          initialMode={startMode}
           initialInputs={inputValues}
           onInputsChange={(values) => {
             setInputState({ workflowId: active.id, values });
@@ -2174,6 +2632,37 @@ export function WorkflowsView(): React.JSX.Element {
             if (compact) showPanel('details');
           }}
         />
+      )}
+      {preflightOpen && active !== null && (
+        <PreflightDialog
+          workflow={active.definition}
+          by={{ kind: 'person', inputs: inputValues }}
+          onClose={() => setPreflightOpen(false)}
+          onShowNode={(nodeId) => {
+            selectNode(nodeId);
+            if (compact) showPanel('details');
+          }}
+        />
+      )}
+      {reportOpen && importReport !== null && active !== null && (
+        <ImportReportDialog
+          key={`import-${active.id}`}
+          workflow={active}
+          report={importReport}
+          onChange={(report) => showReport({ workflowId: active.id, report })}
+          onShow={(nodeId) => {
+            imports.setOpen(false);
+            selectNode(nodeId);
+            if (compact) showPanel('details');
+          }}
+          onClose={() => imports.setOpen(false)}
+        />
+      )}
+      {otherAisOpen && active !== null && (
+        <OtherAiDialog workflow={active} onClose={() => setOtherAisOpen(false)} />
+      )}
+      {touchOpen && active !== null && (
+        <TouchDialog workflow={active.definition} onClose={() => setTouchOpen(false)} />
       )}
       {limitsOpen && active !== null && (
         <UsageLimitsDialog
@@ -2213,16 +2702,19 @@ export function WorkflowsView(): React.JSX.Element {
       {overlayRunId !== null && (
         <div style={{ padding: '12px 20px 0' }}>
           <Notice inline>
-            {overlayRun?.execution?.options.dryRun ? 'DRY RUN · Simulated test. ' : ''}
-            Read-only snapshot of run {overlayRunId} on canvas ({overlayResults.length}{' '}
-            results).{' '}
+            {overlayRun?.execution?.options.dryRun
+              ? 'Dry run: you wrote the results, and nothing ran. '
+              : ''}
+            {overlayResults.length === 1
+              ? `You see run ${overlayRunId} (1 result).`
+              : `You see run ${overlayRunId} (${String(overlayResults.length)} results).`}{' '}
             <button
               className="btn btn-ghost"
               onClick={() => {
                 void showRunOverlay(null);
               }}
             >
-              Edit saved workflow
+              Edit the workflow
             </button>
           </Notice>
         </div>
@@ -2230,7 +2722,7 @@ export function WorkflowsView(): React.JSX.Element {
       {version !== null && (
         <div style={{ padding: '12px 20px 0' }}>
           <Notice inline>
-            Read-only:{' '}
+            Only to look at:{' '}
             <span title={formatTime(version.content.savedAt)}>
               the version from {formatRelative(version.content.savedAt)}
             </span>
@@ -2243,7 +2735,13 @@ export function WorkflowsView(): React.JSX.Element {
       )}
       {showGenerator && (
         <Modal
-          label={assistanceBase === null ? 'Generate workflow' : 'Refine workflow'}
+          label={
+            assistanceBase === null
+              ? 'Generate workflow'
+              : repairing
+                ? 'Suggest a repair'
+                : 'Refine workflow'
+          }
           onClose={closeGenerator}
           closeLabel="Close generator"
           closeDisabled={generating || acceptingPreview}
@@ -2260,10 +2758,17 @@ export function WorkflowsView(): React.JSX.Element {
             <h2 className="modal-title" title={assistanceBase?.name}>
               {assistanceBase === null
                 ? 'Generate workflow'
-                : `Refine: ${assistanceBase.name}`}
+                : `${repairing ? 'Repair' : 'Refine'}: ${assistanceBase.name}`}
             </h2>
             <div className="modal-body">
-              {assistanceBase !== null && (
+              {repairing && (
+                <p className="field-hint">
+                  The AI reads this workflow and what the failed step said, and suggests
+                  the smallest change that helps. You see it first: nothing changes before
+                  you agree.
+                </p>
+              )}
+              {assistanceBase !== null && !repairing && (
                 <div className="field">
                   <label className="field-label" htmlFor="assistance-mode">
                     Change type
@@ -2282,9 +2787,8 @@ export function WorkflowsView(): React.JSX.Element {
                     <option value="arrange">Arrange layout only</option>
                   </select>
                   <span className="field-hint">
-                    Uses the saved workflow, repository instructions, accepted project
-                    playbook and latest run from the same repository. Review the proposal
-                    before applying.
+                    The AI gets the saved workflow, what Orchevia knows about the project
+                    and the last run. You see its suggestion first.
                   </span>
                 </div>
               )}
@@ -2292,14 +2796,16 @@ export function WorkflowsView(): React.JSX.Element {
                 <label className="generator-label" htmlFor="gen-goal">
                   {assistanceBase === null
                     ? 'Describe what you want to do'
-                    : 'What should change? (optional)'}
+                    : repairing
+                      ? 'What do you know about it? (optional)'
+                      : 'What should change? (optional)'}
                 </label>
                 <span
                   className="field-hint"
                   aria-live="polite"
-                  title="Includes declared inputs. Repair notes also count when you ask for a fix."
+                  title="What the workflow asks counts too."
                 >
-                  {requestLength > MAX_GOAL_CHARS && 'Over limit · '}
+                  {requestLength > MAX_GOAL_CHARS && 'Too long · '}
                   {String(requestLength)} / {String(MAX_GOAL_CHARS)}
                 </span>
               </div>
@@ -2311,7 +2817,9 @@ export function WorkflowsView(): React.JSX.Element {
                 placeholder={
                   assistanceBase === null
                     ? 'e.g. Every Monday, find five trending topics in my niche and draft a video outline for each. Or: implement DEV-1234, review it with a second AI, open a draft PR.'
-                    : 'e.g. Add an approval before publishing, and keep the summary under 200 words'
+                    : repairing
+                      ? 'e.g. The price list has another name since Monday'
+                      : 'e.g. Add an approval before publishing, and keep the summary under 200 words'
                 }
                 value={goal}
                 readOnly={generating || acceptingPreview}
@@ -2339,33 +2847,37 @@ export function WorkflowsView(): React.JSX.Element {
                     setDrafterPick(e.target.value);
                   }}
                 >
-                  {profiles.length > 0 && (
-                    <optgroup label="Your AI profiles">
-                      {profilesForRole(profiles, drafterRole).map((profile) => (
+                  {drafters.length > 0 && (
+                    <optgroup label="Your AIs">
+                      {profilesForRole(drafters, drafterRole).map((profile) => (
                         <option
                           key={profile.id}
                           value={drafterValue({ kind: 'profile', id: profile.id })}
                         >
                           {profileOptionLabel(profile)}
                           {profileInstalled(profile, tools) === false
-                            ? ' — not installed'
+                            ? ' (not on this computer)'
                             : ''}
                         </option>
                       ))}
                     </optgroup>
                   )}
-                  {drafterOptions(profiles).some((o) => o.kind === 'new') && (
-                    <optgroup label="Set up a new profile on">
-                      {drafterOptions(profiles).map((o) =>
-                        o.kind === 'new' ? (
-                          <option key={o.adapter} value={drafterValue(o)}>
-                            {ADAPTER_LABELS[o.adapter]}
-                            {installedAdapters.includes(o.adapter)
-                              ? ''
-                              : ' — not installed'}
-                          </option>
-                        ) : null,
-                      )}
+                  {drafterOptions(drafters).some(
+                    (o) => o.kind === 'new' && mayDraft(o),
+                  ) && (
+                    <optgroup label="Add an AI that is on this computer">
+                      {drafterOptions(drafters)
+                        .filter(mayDraft)
+                        .map((o) =>
+                          o.kind === 'new' ? (
+                            <option key={o.adapter} value={drafterValue(o)}>
+                              {ADAPTER_LABELS[o.adapter]}
+                              {installedAdapters.includes(o.adapter)
+                                ? ''
+                                : ' (not on this computer)'}
+                            </option>
+                          ) : null,
+                        )}
                     </optgroup>
                   )}
                 </select>
@@ -2376,8 +2888,9 @@ export function WorkflowsView(): React.JSX.Element {
                 </p>
               ) : missingDrafter ? (
                 <Notice inline variant="warn">
-                  <strong>AI tool not found.</strong> Choose another profile or install
-                  this tool. Review any command before running it in a terminal.
+                  <strong>The program of this AI is not on this computer.</strong> Choose
+                  another AI, or install it. Read a command before you run it in a
+                  terminal.
                   {install &&
                     (installIsCommand(install) ? (
                       <div className="wizard-command">
@@ -2387,7 +2900,7 @@ export function WorkflowsView(): React.JSX.Element {
                     ) : (
                       <p>{install}</p>
                     ))}
-                  {signIn && <p>{signIn.replaceAll('`', '')}</p>}
+                  {signIn && <p>{shown(signIn).replaceAll('`', '')}</p>}
                   <button
                     className="btn btn-inline"
                     disabled={checkingTools}
@@ -2415,30 +2928,29 @@ export function WorkflowsView(): React.JSX.Element {
               ) : (
                 <p className="field-hint generator-note">
                   {drafter.kind === 'new'
-                    ? `Orchevia creates ${roleProfileLabel(drafter.adapter, drafterRole, tools)} and shows you the draft.`
-                    : `${drafterProfile?.name ?? 'This profile'} drafts the workflow for you to review.`}{' '}
+                    ? `Orchevia adds ${roleProfileLabel(drafter.adapter, drafterRole, tools)}, and you see the draft first.`
+                    : `${drafterProfile?.name ?? 'This AI'} drafts it, and you see the draft first.`}{' '}
                   {draftSources(servers, workflows)}
                 </p>
               )}
               <p className="field-hint generator-note">
-                Name a profile or describe the job, language and audience. The drafting AI
-                sees profile names, models, roles and “Best for” notes. You can change the
-                helper for each new step.
+                You can name an AI, or say what the work is, for whom and in which
+                language. The one that drafts sees the names of your AIs, their models,
+                their kind of work and your notes on what they are good at.
               </p>
               <details
                 className="gen-context"
                 open={assistanceBase === null && (genRepoDir !== '' || showGoalInputs)}
               >
-                <summary>More options: a folder or repository, branch, inputs</summary>
+                <summary>More options: a folder, a branch, what it asks</summary>
                 <fieldset
                   disabled={assistanceBase !== null || generating || acceptingPreview}
                   style={{ border: 0, padding: 0, margin: 0 }}
                 >
                   <DirPicker
                     id="gen-repo-dir"
-                    label="Repository directory"
+                    label="Folder of the project"
                     value={genRepoDir}
-                    placeholder={knownFolders[0]}
                     onChange={(dir) => {
                       cancelBranchLookup();
                       if (dir.trim() !== genRepoDir.trim()) setGenBranch('');
@@ -2447,9 +2959,11 @@ export function WorkflowsView(): React.JSX.Element {
                   />
                 </fieldset>
                 <details>
-                  <summary className="field-hint">Included project memory</summary>
+                  <summary className="field-hint">
+                    What Orchevia knows about this project
+                  </summary>
                   {memoryLoading || memoryDirectory !== genRepoDir.trim() ? (
-                    <p className="field-hint">Loading project memory…</p>
+                    <p className="field-hint">Reading what Orchevia knows about it…</p>
                   ) : memoryError ? (
                     <Notice variant="warn" eventId={memoryErrorEvent}>
                       {memoryError}
@@ -2457,7 +2971,7 @@ export function WorkflowsView(): React.JSX.Element {
                   ) : (
                     <pre className="log-block" style={{ maxHeight: 220 }}>
                       {memoryContext?.text ||
-                        'No applicable accepted memory. Explicit goal instructions take precedence.'}
+                        shown('Nothing yet. What you write above always comes first.')}
                     </pre>
                   )}
                 </details>
@@ -2480,11 +2994,11 @@ export function WorkflowsView(): React.JSX.Element {
                         <button
                           className="btn btn-ghost"
                           disabled={detectingGenBranch || genRepoDir.trim() === ''}
-                          title="Fill in the current branch of the repository above"
+                          title="Take the branch that the folder is on"
                           onClick={() => {
                             const dir = genRepoDir.trim();
                             if (dir === '') {
-                              setGenRepoMsg('Set the repository directory first.');
+                              setGenRepoMsg('Choose the folder of the project first.');
                               return;
                             }
                             const attempt = ++branchRequest.current;
@@ -2506,15 +3020,15 @@ export function WorkflowsView(): React.JSX.Element {
                               });
                           }}
                         >
-                          {detectingGenBranch ? 'Detecting…' : 'Detect current'}
+                          {detectingGenBranch ? 'Looking…' : 'Take the current one'}
                         </button>
                       }
                     />
                   </fieldset>
                   <span className="field-hint">
-                    The AI is asked to inspect this folder without making changes. It runs
-                    with the selected profile’s permissions. Leave the folder blank for
-                    work like drafting an email from pasted notes.
+                    The AI is told to look at this folder and change nothing. What it may
+                    do is set for the AI above. Leave it empty for work without a folder,
+                    such as a mail from your notes.
                   </span>
                   {genRepoMsg !== null && (
                     <Notice variant="warn" eventId={genRepoMsgEvent}>
@@ -2530,18 +3044,18 @@ export function WorkflowsView(): React.JSX.Element {
                         setShowGoalInputs((v) => !v);
                       }}
                       aria-expanded={showGoalInputs}
-                      title="Name the {{input.*}} values up front so the AI uses real ones"
+                      title="What the workflow should ask each time"
                     >
                       {showGoalInputs
-                        ? 'Hide inputs'
+                        ? 'Hide what it asks'
                         : declaredInputs.length > 0
-                          ? `Inputs… (${String(declaredInputs.length)} declared)`
-                          : 'Inputs… (optional)'}
+                          ? `What it asks (${String(declaredInputs.length)})`
+                          : 'What it asks (optional)'}
                     </button>
                     {showGoalInputs && (
                       <div className="field" style={{ marginTop: 8, maxWidth: 640 }}>
                         <label className="field-label" htmlFor="gen-inputs">
-                          Workflow inputs (one per line: NAME or NAME=default)
+                          One per line: NAME, or NAME=usual answer
                         </label>
                         <textarea
                           id="gen-inputs"
@@ -2555,8 +3069,8 @@ export function WorkflowsView(): React.JSX.Element {
                           placeholder={'KEY\nTASK\nbranch=feature/my-work'}
                         />
                         <span className="field-hint">
-                          The AI receives these names and defaults. Leave private values
-                          blank and enter them when you run the workflow.
+                          The AI reads these names and answers. Leave out what is private:
+                          you fill it in when you run the workflow.
                         </span>
                         {inputProblems.length > 0 && (
                           <Notice inline variant="error" style={{ marginTop: 8 }}>
@@ -2574,9 +3088,7 @@ export function WorkflowsView(): React.JSX.Element {
               {preview === null &&
                 !generating &&
                 progress.history.at(-1)?.outcome === 'Cancelled' && (
-                  <p role="status">
-                    Generation cancelled. Your request is ready to retry.
-                  </p>
+                  <p role="status">Stopped. What you wrote is still here.</p>
                 )}
               {preview === null && lastGenError !== null && repairHintField}
             </div>
@@ -2600,9 +3112,11 @@ export function WorkflowsView(): React.JSX.Element {
                 >
                   {assistanceBase === null
                     ? '✦ Generate'
-                    : assistanceMode === 'arrange'
-                      ? 'Preview arrangement'
-                      : 'Preview changes'}
+                    : repairing
+                      ? 'Suggest a repair'
+                      : assistanceMode === 'arrange'
+                        ? 'Show the new layout'
+                        : 'Show the changes'}
                 </button>
               )}
             </div>
@@ -2614,28 +3128,37 @@ export function WorkflowsView(): React.JSX.Element {
                 ref={reviewTitle}
                 tabIndex={-1}
                 title={preview.proposalName}
+                dir="auto"
               >
-                Proposed: {preview.proposalName}
+                Draft: {preview.proposalName}
               </h2>
               <section
                 className="modal-body generation-review-body"
-                aria-label="Proposal details"
+                aria-label="About the draft"
                 tabIndex={0}
               >
                 {generationError}
                 <div className="preview-overview">
                   <div className="preview-metrics">
-                    <span>{preview.workflow.nodes.length} steps</span>
-                    <span>{preview.riskyNodes.length} can execute tools</span>
+                    <span>
+                      {stepCount(preview.workflow) === 1
+                        ? '1 step'
+                        : `${String(stepCount(preview.workflow))} steps`}
+                    </span>
+                    <span>
+                      {preview.riskyNodes.length === 1
+                        ? '1 can change something'
+                        : `${String(preview.riskyNodes.length)} can change something`}
+                    </span>
                   </div>
-                  <p className="preview-summary">
+                  <p className="preview-summary" dir="auto">
                     {summarizeGenerationExplanation(preview.explanation) ||
-                      'Review the proposed steps and required setup before accepting.'}
+                      'Look at the steps and what is still missing before you use it.'}
                   </p>
                   {preview.explanation.length > 220 && (
                     <details className="preview-details">
-                      <summary>Read full generator explanation</summary>
-                      <p>{preview.explanation}</p>
+                      <summary>Read all that the AI said</summary>
+                      <p dir="auto">{preview.explanation}</p>
                     </details>
                   )}
                 </div>
@@ -2650,8 +3173,7 @@ export function WorkflowsView(): React.JSX.Element {
                   <>
                     <Notice inline variant="error">
                       <strong>
-                        Blocked ({preview.blocking.length}) — resolve or ask the AI to
-                        fix:
+                        Blocked ({preview.blocking.length}). Fix them, or ask the AI:
                       </strong>
                       <ol className="preview-checklist">
                         {preview.blocking.map((b, i) => (
@@ -2671,9 +3193,9 @@ export function WorkflowsView(): React.JSX.Element {
                       </Notice>
                     )}
                     <p className="field-hint">
-                      These apps were skipped, changed or didn’t respond. Check one to
-                      list its tools without running a workflow. Then choose it on a
-                      matching step.
+                      These apps gave no answer yet. Check one to see its tools: the app
+                      starts for a moment, and none of its tools is used. Then choose it
+                      on its step.
                     </p>
                     <div className="wizard-row">
                       {pendingApps.map((app) => (
@@ -2700,17 +3222,7 @@ export function WorkflowsView(): React.JSX.Element {
                     </ul>
                   </Notice>
                 )}
-                {preview.riskLabels.length > 0 && (
-                  <Notice inline variant="warn">
-                    <details className="preview-details">
-                      <summary>
-                        Review risks and executable steps ({preview.riskLabels.length})
-                      </summary>
-                      <p>{preview.riskLabels.join(' · ')}</p>
-                      <p>{preview.riskyNodes.join(' · ')}</p>
-                    </details>
-                  </Notice>
-                )}
+                <TouchDetails workflow={preview.workflow} />
                 {refinementChanges !== null && (
                   <section
                     className="preview-section"
@@ -2725,12 +3237,16 @@ export function WorkflowsView(): React.JSX.Element {
                       </ul>
                     ) : (
                       refinementChanges.details.length === 0 && (
-                        <p>No changes proposed.</p>
+                        <p>
+                          {repairing
+                            ? 'None: a changed workflow would not help here. Read above what to do, then go on with the run.'
+                            : 'No changes proposed.'}
+                        </p>
                       )
                     )}
                     {refinementChanges.details.length > 0 && (
                       <details className="preview-details">
-                        <summary>Exact changes (JSON)</summary>
+                        <summary>The exact changes (JSON)</summary>
                         <pre className="log-block">
                           {JSON.stringify(refinementChanges.details, null, 2)}
                         </pre>
@@ -2738,6 +3254,11 @@ export function WorkflowsView(): React.JSX.Element {
                     )}
                   </section>
                 )}
+                {assistanceBase !== null &&
+                  !repairing &&
+                  (refinementChanges?.details.length ?? 0) > 0 && (
+                    <ProposalTest proposed={preview.workflow} current={assistanceBase} />
+                  )}
                 <details
                   className="preview-section"
                   open={
@@ -2746,15 +3267,14 @@ export function WorkflowsView(): React.JSX.Element {
                     undefined
                   }
                 >
-                  <summary>Proposed steps ({preview.workflow.nodes.length})</summary>
+                  <summary>Steps ({stepCount(preview.workflow)})</summary>
                   {picks.size > 0 && (
                     <p className="field-hint">
-                      Your choices apply to this draft. Generating again starts a new
-                      proposal.
+                      Your choices are for this draft. A new draft starts without them.
                     </p>
                   )}
                   <ol className="preview-steps">
-                    {preview.workflow.nodes.map((n) => {
+                    {realSteps(preview.workflow).map((n) => {
                       const review = needsReview(n);
                       const detail =
                         review && n.type === 'agent'
@@ -2764,7 +3284,7 @@ export function WorkflowsView(): React.JSX.Element {
                         <li key={n.id}>
                           <div className="preview-step-heading">
                             <strong>{n.label ?? n.id}</strong>
-                            <span className="preview-step-type">{n.type}</span>
+                            <span className="preview-step-type">{stepMeta(n).label}</span>
                           </div>
                           {detail !== '' && (
                             <span className="preview-step-detail" title={detail}>
@@ -2787,10 +3307,10 @@ export function WorkflowsView(): React.JSX.Element {
                                   type="button"
                                   className="btn btn-ghost btn-inline"
                                   disabled={acceptingPreview}
-                                  aria-label={`Reset choice for ${n.label ?? n.id}`}
+                                  aria-label={`Undo the choice for ${n.label ?? n.id}`}
                                   onClick={() => resetChoice(n.id)}
                                 >
-                                  Reset choice
+                                  Undo the choice
                                 </button>
                               )}
                             </>
@@ -2802,9 +3322,7 @@ export function WorkflowsView(): React.JSX.Element {
                 </details>
                 {preview.repairs.length > 0 && (
                   <details className="preview-details">
-                    <summary>
-                      Compiler notes and auto-fixes ({preview.repairs.length})
-                    </summary>
+                    <summary>What Orchevia corrected ({preview.repairs.length})</summary>
                     <ul className="preview-checklist">
                       {preview.repairs.map((r, i) => (
                         <li key={`${String(i)}-${r.slice(0, 24)}`}>{r}</li>
@@ -2817,7 +3335,7 @@ export function WorkflowsView(): React.JSX.Element {
                 )}
                 {refinementChanges === null && (
                   <details className="preview-details">
-                    <summary>Exact draft (JSON)</summary>
+                    <summary>The exact draft (JSON)</summary>
                     <pre className="log-block">
                       {JSON.stringify(preview.workflow, null, 2)}
                     </pre>
@@ -2830,7 +3348,7 @@ export function WorkflowsView(): React.JSX.Element {
                   disabled={acceptingPreview}
                   onClick={discardPreview}
                 >
-                  Edit request
+                  Change what you wrote
                 </button>
                 <button
                   className="btn"
@@ -2843,6 +3361,37 @@ export function WorkflowsView(): React.JSX.Element {
                 {(() => {
                   const hard = preview.blocking;
                   const autoCreatable = preview.unmappedRoles.length;
+                  if (repairing && refinementChanges?.details.length === 0)
+                    return (
+                      <button
+                        className="btn btn-primary"
+                        disabled={acceptingPreview}
+                        onClick={goOnUnchanged}
+                      >
+                        {acceptingPreview ? 'Starting…' : 'Go on with the run'}
+                      </button>
+                    );
+                  if (repairing)
+                    return (
+                      <>
+                        <button
+                          className="btn"
+                          disabled={hard.length > 0 || acceptingPreview}
+                          onClick={() => acceptPreview()}
+                        >
+                          Only apply
+                        </button>
+                        <button
+                          className="btn btn-primary"
+                          disabled={hard.length > 0 || acceptingPreview}
+                          onClick={() => acceptPreview(true)}
+                        >
+                          {acceptingPreview
+                            ? 'Applying…'
+                            : 'Apply and go on with the run'}
+                        </button>
+                      </>
+                    );
                   return (
                     <button
                       className="btn btn-primary"
@@ -2855,20 +3404,20 @@ export function WorkflowsView(): React.JSX.Element {
                         refinementChanges?.details.length === 0
                           ? 'No changes to apply'
                           : hard.length > 0
-                            ? 'Resolve the blocking items above (or ask the AI to fix them)'
+                            ? 'Fix the problems above first, or ask the AI'
                             : autoCreatable > 0
-                              ? 'Create missing profiles for new steps and open the workflow on the canvas'
-                              : 'Open the workflow on the canvas for editing'
+                              ? 'Add the AIs that are missing and open the workflow'
+                              : 'Open the workflow'
                       }
-                      onClick={acceptPreview}
+                      onClick={() => acceptPreview()}
                     >
                       {acceptingPreview
                         ? 'Applying…'
                         : hard.length === 0 && autoCreatable > 0
-                          ? `Create ${String(autoCreatable)} profile${autoCreatable === 1 ? '' : 's'} & accept`
+                          ? `Add ${autoCreatable === 1 ? 'one AI' : `${String(autoCreatable)} AIs`} and use it`
                           : assistanceBase === null
-                            ? 'Accept & edit'
-                            : 'Apply reviewed changes'}
+                            ? 'Use this draft'
+                            : 'Make these changes'}
                     </button>
                   );
                 })()}
@@ -2891,27 +3440,27 @@ export function WorkflowsView(): React.JSX.Element {
           <h2 className="modal-title">Sample workflows</h2>
           <div className="modal-body">
             <p className="field-hint">
-              Starting points that use your Agent Profiles — created as editable copies,
-              never run automatically. For full flows (ticket → draft PR), see Templates.
+              Small workflows for software work, to look at and change. Nothing runs by
+              itself. The Templates page has many more, for every kind of work.
             </p>
             {(
               [
                 {
                   name: 'Plan → Implement → Review',
                   detail:
-                    'Claude plans, you approve the plan, Claude implements, Codex reviews.',
+                    'Claude makes a plan, you say yes, Claude does it, Codex checks it.',
                   make: createDemoWorkflow,
                 },
                 {
-                  name: 'Review loop (max 2 cycles)',
+                  name: 'Check and correct, up to twice',
                   detail:
-                    'Parallel Claude + Codex reviews with a condition-guarded fix cycle.',
+                    'Claude and Codex check the work at the same time. What they find is corrected and checked again.',
                   make: createLoopDemoWorkflow,
                 },
                 {
-                  name: 'Review pull request',
+                  name: 'Check a pull request',
                   detail:
-                    'Load a PR, review in parallel, post a draft note when actionable.',
+                    'Reads a pull request, lets two AIs check it, and drafts a comment when there is something to say.',
                   make: createReviewDemoWorkflow,
                 },
               ] as const
@@ -2925,7 +3474,7 @@ export function WorkflowsView(): React.JSX.Element {
                     gap: 8,
                   }}
                 >
-                  <strong>{sample.name}</strong>
+                  <strong>{shown(sample.name)}</strong>
                   <button
                     className="btn btn-primary"
                     onClick={() => {
@@ -2950,14 +3499,14 @@ export function WorkflowsView(): React.JSX.Element {
                   gap: 8,
                 }}
               >
-                <strong>Commit + PR quick flow</strong>
+                <strong>Commit and open a pull request</strong>
                 <button className="btn btn-primary" onClick={createCommitPrDemoWorkflow}>
                   Create
                 </button>
               </div>
               <p className="field-hint" style={{ marginBottom: 8 }}>
-                Start → status → commit (asks commitMessage) → draft PR (asks prTitle) →
-                End. Press Run, fill the two inputs, and walk away.
+                Asks for a message and a title, then commits and opens a draft pull
+                request.
               </p>
               {commitPrError !== null && (
                 <Notice
@@ -2970,14 +3519,13 @@ export function WorkflowsView(): React.JSX.Element {
               )}
               <DirPicker
                 id="samples-commitpr-dir"
-                label="Repository directory"
+                label="Folder of the project"
                 value={commitPrDir}
-                placeholder={knownFolders[0]}
                 onChange={setCommitPrDir}
               />
               <BranchPicker
                 id="samples-commitpr-branch"
-                label="Current branch (used as PR head)"
+                label="The branch you are on"
                 repoDir={commitPrDir}
                 value={commitPrBranch}
                 placeholder="feature/my-work"
@@ -3005,13 +3553,14 @@ export function WorkflowsView(): React.JSX.Element {
             value={panel}
             onChange={setPanel}
             options={[
-              { value: 'graph', label: 'Graph' },
-              { value: 'steps', label: 'Steps (' + String(current.nodes.length) + ')' },
+              { value: 'steps', label: 'Steps' },
+              { value: 'map', label: 'Map' },
               { value: 'details', label: 'Details' },
             ]}
           />
         </div>
       )}
+      {active !== null && <AlongsideCard workflowId={active.id} />}
       <div
         className="view workflows-layout"
         style={{ padding: 0 }}
@@ -3061,12 +3610,12 @@ export function WorkflowsView(): React.JSX.Element {
         )}
         {overlayWorkflow !== null ? (
           <aside className="inspector">
-            <h2>Run node</h2>
+            <h2>This run</h2>
             <p className="field-hint">
-              Saved configuration and output; this view is read-only.
+              What this step was set to and what it gave. Nothing can be changed here.
             </p>
             {selectedNodeId === null ? (
-              <p>Select a node to inspect its result.</p>
+              <p>Select a step to see its result.</p>
             ) : (
               <>
                 <h3>
@@ -3074,7 +3623,7 @@ export function WorkflowsView(): React.JSX.Element {
                     selectedNodeId}
                 </h3>
                 <details>
-                  <summary>Configuration</summary>
+                  <summary>Its settings</summary>
                   <JsonView
                     value={
                       overlayWorkflow.nodes.find((n) => n.id === selectedNodeId)
@@ -3086,7 +3635,7 @@ export function WorkflowsView(): React.JSX.Element {
                   .filter((r) => r.nodeId === selectedNodeId)
                   .map((r) => (
                     <details key={r.id} open>
-                      <summary>{r.status}</summary>
+                      <summary>{statusWords(r.status)}</summary>
                       <pre
                         className="log-block"
                         style={{ maxHeight: 300, overflow: 'auto' }}
@@ -3100,6 +3649,17 @@ export function WorkflowsView(): React.JSX.Element {
               </>
             )}
           </aside>
+        ) : examplesOpen && active !== null ? (
+          <ExamplesPanel
+            key={active.id}
+            workflow={active}
+            warning={warning}
+            onSettled={settleWarning}
+            onUse={async (changed) =>
+              (await saveActiveWorkflow(changed, undefined, 'examples')) !== undefined
+            }
+            onClose={() => setExamplesOpen(false)}
+          />
         ) : historyOpen && active !== null ? (
           <WorkflowHistory
             workflow={active}
@@ -3120,13 +3680,46 @@ export function WorkflowsView(): React.JSX.Element {
           </EditOnly>
         )}
       </div>
+      {whatIfOpen && active !== null && (
+        <AsOpened key={active.id} workflow={active}>
+          {(opened) => (
+            <WhatIf
+              workflow={opened.definition}
+              onUse={async (changed) =>
+                (await saveActiveWorkflow(changed, opened.updatedAt, 'whatIf')) !==
+                undefined
+              }
+              onLessAi={(stepId) => {
+                selectNode(stepId);
+                setLessAiStep(stepId);
+              }}
+              onClose={() => setWhatIfOpen(false)}
+            />
+          )}
+        </AsOpened>
+      )}
+      {lessAiStep !== null && active !== null && (
+        <AsOpened key={`${active.id} ${lessAiStep}`} workflow={active}>
+          {(opened) => (
+            <LessAi
+              workflow={opened.definition}
+              stepId={lessAiStep}
+              onUse={async (changed) =>
+                (await saveActiveWorkflow(changed, opened.updatedAt, 'examples')) !==
+                undefined
+              }
+              onClose={() => setLessAiStep(null)}
+            />
+          )}
+        </AsOpened>
+      )}
       {jsonModal && active !== null && (
         <Modal
-          label="Edit workflow as JSON"
+          label="The workflow as text"
           onClose={() => {
             closeJson();
           }}
-          closeLabel="Close JSON editor"
+          closeLabel="Close the text"
           onBackdrop={() => {
             closeJson();
           }}
@@ -3138,26 +3731,26 @@ export function WorkflowsView(): React.JSX.Element {
           <div className="modal-body">
             <p className="field-hint">
               {jsonMode === 'simple'
-                ? 'Simple document: readable keys, configuration and connections.'
-                : 'Advanced runtime definition, including IDs and positions.'}{' '}
-              Shape-checked on save; semantic validation runs too — errors ask before
-              saving.
+                ? 'The short form: steps, settings and connections.'
+                : 'The full form, with ids and places on the map.'}{' '}
+              Orchevia checks it when you save, and asks you when something would not
+              work.
             </p>
             <div className="json-modal-mode">
               <Segmented
-                label="JSON format"
+                label="Which form"
                 value={jsonMode}
                 disabled={jsonBusy}
                 options={[
                   {
                     value: 'simple',
                     label: 'Simple JSON',
-                    title: 'Readable keys, configuration and connections',
+                    title: 'Steps, settings and connections',
                   },
                   {
                     value: 'raw',
                     label: 'Advanced JSON',
-                    title: 'The full runtime definition with IDs and positions',
+                    title: 'Everything, with ids and places on the map',
                   },
                 ]}
                 onChange={switchJsonMode}
@@ -3190,19 +3783,19 @@ export function WorkflowsView(): React.JSX.Element {
           </div>
           <div className="modal-footer">
             <button
-              className="btn btn-primary"
-              disabled={jsonBusy}
-              onClick={saveJsonEditor}
-            >
-              Save JSON
-            </button>
-            <button
               className="btn btn-ghost"
               onClick={() => {
                 closeJson();
               }}
             >
               Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={jsonBusy}
+              onClick={saveJsonEditor}
+            >
+              Save JSON
             </button>
           </div>
         </Modal>
@@ -3224,8 +3817,8 @@ export function WorkflowsView(): React.JSX.Element {
           </h3>
           <div className="modal-body">
             <p className="field-hint">
-              Concrete profile references become portable role references where possible.
-              Lands in Templates → Mine.
+              The template names the kind of work of each AI, not your own AIs, so others
+              can use it too. You find it under Templates, Mine.
             </p>
             {templateSetup === null ? (
               <p className="field-hint" role="status">
@@ -3235,13 +3828,10 @@ export function WorkflowsView(): React.JSX.Element {
               <>
                 {templateSetup.blocking.length > 0 && (
                   <Notice inline variant="warn" style={{ marginBottom: 12 }}>
-                    <span>
-                      You can save it now, but Use template refuses it until these are
-                      fixed:
-                    </span>
+                    <span>You can save it now. It can be used once these are fixed:</span>
                     <ul
                       className="template-setup-list"
-                      aria-label="Problems to fix before the template can be used"
+                      aria-label="What to fix before the template can be used"
                     >
                       {templateSetup.blocking.map((item) => (
                         <li key={item}>{item}</li>
@@ -3254,7 +3844,7 @@ export function WorkflowsView(): React.JSX.Element {
                     <span>Anyone using this template will first need to:</span>
                     <ul
                       className="template-setup-list"
-                      aria-label="Setup the template needs"
+                      aria-label="What the template needs"
                     >
                       {templateSetup.setup.map((item) => (
                         <li key={item}>{item}</li>
@@ -3295,19 +3885,19 @@ export function WorkflowsView(): React.JSX.Element {
           </div>
           <div className="modal-footer">
             <button
-              className="btn btn-primary"
-              disabled={templateName.trim() === ''}
-              onClick={saveAsTemplate}
-            >
-              Save template
-            </button>
-            <button
               className="btn btn-ghost"
               onClick={() => {
                 setTemplateModal(false);
               }}
             >
               Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={templateName.trim() === ''}
+              onClick={saveAsTemplate}
+            >
+              Save template
             </button>
           </div>
         </Modal>

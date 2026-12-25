@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { decimals, shown, t } from '../lib/language';
 import {
   NODE_KIND_META,
   type StoredNodeResult,
@@ -6,10 +7,18 @@ import {
   type Workflow,
 } from '../lib/workflow';
 import { heldBy } from '../lib/nested';
-import { reportedSpend, timelineEntries } from '../lib/run-controls';
+import {
+  reportedSpend,
+  supersededByCorrections,
+  timelineEntries,
+} from '../lib/run-controls';
+import { planOf } from '../lib/plan';
 import { CLI_COST_EXPLANATION, formatDurationMs } from '../lib/usage';
 import {
-  stepLabel,
+  looksAgain,
+  rowLabel,
+  stepName,
+  stepNumbers,
   stepStatusText,
   timelineBarStatus,
   waitsBelow,
@@ -40,6 +49,8 @@ export function RunTimeline({
     Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
   const entries = timelineEntries(run, results, current);
   const nodes = useMemo(() => new Map(workflow.nodes.map((n) => [n.id, n])), [workflow]);
+  const planned = useMemo(() => planOf(workflow).numbers, [workflow]);
+  const numbers = stepNumbers(results, workflow, planned);
   const spend = useMemo(
     () => reportedSpend(workflow, results, run.execution?.options.dryRun),
     [workflow, results, run.execution?.options.dryRun],
@@ -51,6 +62,7 @@ export function RunTimeline({
   const live = run.status === 'running' || run.status === 'paused';
   const latest = new Map<string, number>();
   for (const entry of entries) latest.set(entry.nodeId, entry.id);
+  const askedAgain = supersededByCorrections(results);
   const active: string[] = [];
   const held = new Set(
     results
@@ -59,7 +71,7 @@ export function RunTimeline({
   );
   for (const entry of entries) {
     if (live && entry.status === 'running' && !held.has(entry.id))
-      active.push(stepLabel(entry.nodeId, nodes.get(entry.nodeId)?.label));
+      active.push(stepName(entry.nodeId, nodes.get(entry.nodeId)));
   }
   const waiting =
     run.execution?.spendPause ||
@@ -68,18 +80,23 @@ export function RunTimeline({
   const renderRow = (index: number): React.JSX.Element | null => {
     const entry = entries[index];
     if (!entry) return null;
+    const number = numbers.get(entry.id);
     const row = results[index];
     const node = nodes.get(entry.nodeId);
     const meta = node && NODE_KIND_META[node.type];
-    const label = stepLabel(entry.nodeId, node?.label);
+    const stepLabel = row ? rowLabel(row, node) : stepName(entry.nodeId, node);
     const status =
-      entry.status === 'paused' && latest.get(entry.nodeId) !== entry.id
+      entry.status === 'paused' &&
+      (latest.get(entry.nodeId) !== entry.id ||
+        (askedAgain.get(entry.nodeId) ?? 0) > entry.id)
         ? 'waited'
         : held.has(entry.id)
           ? 'waiting'
-          : stepStatusText(entry.status);
+          : row && looksAgain(row)
+            ? 'started'
+            : stepStatusText(entry.status);
     const time = entry.reused
-      ? 'Reused output'
+      ? 'Taken from the run before'
       : entry.durationMs === null
         ? 'Timing unknown'
         : entry.durationMs === 0
@@ -95,17 +112,21 @@ export function RunTimeline({
         <a
           href={'#run-result-' + String(entry.id)}
           title={
-            label +
-            (meta ? ' · ' + meta.label : '') +
-            (row
-              ? ' · ' + row.startedAt + (row.finishedAt ? ' → ' + row.finishedAt : '')
-              : '')
+            // Ready, so that a name is not taken for a word of the app.
+            t('{0}{1}{2}', [
+              stepLabel,
+              meta && shown(meta.label) !== stepLabel ? ' · ' + shown(meta.label) : '',
+              row
+                ? ' · ' + row.startedAt + (row.finishedAt ? ' → ' + row.finishedAt : '')
+                : '',
+            ])
           }
         >
           <span className="timeline-step" aria-hidden="true" title={meta?.label}>
-            {index + 1}
+            {number ?? '·'}
           </span>
-          <span className="sr-only">Step {index + 1}:</span> {label}
+          {number !== undefined && <span className="sr-only">Step {number}:</span>}{' '}
+          {stepLabel}
           {entry.attempt > 1 && ' · attempt ' + String(entry.attempt)}
         </a>
         <div className="timeline-track" aria-hidden="true">
@@ -113,7 +134,7 @@ export function RunTimeline({
             <span
               className="timeline-bar"
               style={{
-                left: String((entry.offsetMs / extent) * 100) + '%',
+                insetInlineStart: String((entry.offsetMs / extent) * 100) + '%',
                 width: String(Math.max(0.5, (entry.durationMs / extent) * 100)) + '%',
               }}
             />
@@ -133,6 +154,13 @@ export function RunTimeline({
       </div>
     );
   };
+  // Two bars that share a moment.
+  const spans = entries.flatMap(({ offsetMs, durationMs }) =>
+    offsetMs === null || !durationMs ? [] : [[offsetMs, offsetMs + durationMs] as const],
+  );
+  const together = spans.some(([start, end], at) =>
+    spans.slice(at + 1).some(([from, to]) => from < end && start < to),
+  );
   return (
     <section className="tool-card run-timeline" aria-label="Run timeline">
       <div className="activity-header">
@@ -144,7 +172,7 @@ export function RunTimeline({
             : elapsed === 0
               ? '0ms'
               : formatDurationMs(elapsed)}
-          {' · Parallel bars share one time axis.'}
+          {together && ' · Bars that overlap ran at the same time.'}
         </span>
         {controls}
       </div>
@@ -170,15 +198,15 @@ export function RunTimeline({
         </div>
       )}
       {run.execution?.options.dryRun ? (
-        <p className="field-hint">Simulated test — no actual spend.</p>
+        <p className="field-hint">A dry run costs nothing.</p>
       ) : spend.reportedAttempts + spend.unknownAttempts > 0 ? (
         <details className="cli-usage-details">
-          <summary>CLI usage details</summary>
+          <summary>What the AI used</summary>
           <p className="field-hint">{CLI_COST_EXPLANATION}</p>
           <p className="field-hint">
             {spend.reportedAttempts > 0
-              ? `API value: USD ${spend.reportedUsd.toFixed(4)}`
-              : 'No dollar estimate reported'}{' '}
+              ? `API value: USD ${decimals(spend.reportedUsd, 4)}`
+              : 'The AI gave no value'}{' '}
             · {spend.reportedAttempts} reported attempt
             {spend.reportedAttempts === 1 ? '' : 's'} · {spend.unknownAttempts} attempt
             {spend.unknownAttempts === 1 ? '' : 's'} without a USD report.{' '}

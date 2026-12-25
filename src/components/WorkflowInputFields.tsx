@@ -1,27 +1,35 @@
-import { useId, useState, type Dispatch, type SetStateAction } from 'react';
-import { inputPathKind, normalizePathInput, type WorkflowInput } from '../lib/workflow';
+import { useId, useState } from 'react';
+import {
+  inputInWords,
+  inputPathKind,
+  exactPathInput,
+  type Workflow,
+  type WorkflowInput,
+} from '../lib/workflow';
+import { chosenFileProblem } from '../lib/picked-names';
+import { isOwnId } from '../lib/watch-use';
 import { useAppStore } from '../store';
 import { BrowseButton } from './DirPicker';
+import { FilesField } from './FilesField';
 
 /** The same text, choice and path controls for Start run and automations.
  * Automations pass sparse overrides and reset by removing the key. */
 export function WorkflowInputFields({
   fields,
+  workflow,
   historyFor,
   inputs,
   setInput,
-  picked,
-  setPicked,
   busy = false,
   onReset,
   trigger = {},
 }: {
   fields: WorkflowInput[];
+  /** What reads the files that are chosen here. */
+  workflow: Pick<Workflow, 'nodes' | 'defaults'>;
   historyFor?: string | undefined;
   inputs: Record<string, string>;
   setInput: (name: string, value: string) => void;
-  picked: Record<string, string>;
-  setPicked: Dispatch<SetStateAction<Record<string, string>>>;
   busy?: boolean;
   onReset?: (name: string) => void;
   trigger?: Record<string, string | undefined>;
@@ -29,20 +37,25 @@ export function WorkflowInputFields({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const prefix = useId();
   const workflows = useAppStore((s) => s.workflows);
+  const profiles = useAppStore((s) => s.profiles);
+  const appDefault = useAppStore((s) => s.agentPermissionDefault);
+  const refuse = (path: string): string | null =>
+    chosenFileProblem(path, workflow, profiles, appDefault);
   return (
     <>
       {fields.map((input) => {
-        const label = input.label ?? input.name;
+        const ownName = input.label ?? input.name;
         if (Object.hasOwn(trigger, input.name)) {
           return (
-            <p className="field-hint" key={input.name}>
-              {label}
-              {input.required ? ' (required)' : ''} · Supplied by the trigger
+            <p className="field-hint" key={input.name} dir="auto">
+              {ownName}
+              {input.required ? ' (required)' : ''} · comes from what starts it
             </p>
           );
         }
         const overridden = Object.hasOwn(inputs, input.name);
         const value = (overridden ? inputs[input.name] : input.default) ?? '';
+        if (value === '' && isOwnId(input)) return null;
         const id = `${prefix}-input-${input.name}`;
         const hintId = `${id}-hint`;
         const sources =
@@ -56,28 +69,30 @@ export function WorkflowInputFields({
           (input.multiline === true ||
             expanded[input.name] === true ||
             value.length > 80);
-        const described =
-          input.description !== undefined && input.description.trim() !== ''
+        const described: { 'aria-describedby'?: string; 'aria-required'?: true } = {
+          ...(input.description !== undefined && input.description.trim() !== ''
             ? { 'aria-describedby': hintId }
-            : {};
+            : {}),
+          ...(input.required === true && { 'aria-required': true }),
+        };
         return (
           <div className="field" key={input.name}>
             <div className="field-label-row">
-              <label className="field-label" htmlFor={id}>
-                {input.label ?? input.name}
+              <label className="field-label own-words" htmlFor={id} dir="auto">
+                {ownName}
                 {input.required ? ' (required)' : ''}
               </label>
               {onReset !== undefined && overridden && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-inline"
-                  aria-label={`Reset ${label} to workflow default`}
+                  aria-label={`Use the usual answer for ${ownName}`}
                   onClick={() => {
                     document.getElementById(id)?.focus({ preventScroll: true });
                     onReset(input.name);
                   }}
                 >
-                  Reset to default
+                  Use the usual answer
                 </button>
               )}
               {!sources &&
@@ -87,11 +102,8 @@ export function WorkflowInputFields({
                   <button
                     className="btn btn-ghost btn-inline"
                     aria-expanded={isExpanded}
-                    aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${input.label ?? input.name}`}
+                    aria-label={`${isExpanded ? 'Less' : 'More'} room for ${ownName}`}
                     disabled={busy}
-                    title={
-                      isExpanded ? 'Collapse to a single line' : 'Expand for long text'
-                    }
                     onClick={() => {
                       setExpanded((current) => ({
                         ...current,
@@ -99,7 +111,7 @@ export function WorkflowInputFields({
                       }));
                     }}
                   >
-                    {isExpanded ? 'Collapse ▲' : 'Expand ▼'}
+                    {isExpanded ? 'Less room' : 'More room'}
                   </button>
                 )}
             </div>
@@ -122,23 +134,32 @@ export function WorkflowInputFields({
                     Choose…
                   </option>
                 )}
-                {input.required !== true && (
-                  <option value="">{sources ? 'Skip workflow history' : '(none)'}</option>
-                )}
+                {input.required !== true && <option value="">{'None'}</option>}
                 {value.trim() !== '' &&
                   !options.some((o) => o.trim() === value.trim()) && (
-                    <option value={value} disabled={!!sources}>
+                    <option value={value} disabled={!!sources} dir="auto">
                       {sources
                         ? 'Unavailable workflow · clear or select another'
-                        : value + ' (not a choice)'}
+                        : value + ' (not one of the choices)'}
                     </option>
                   )}
                 {options.map((option, index) => (
-                  <option key={option} value={option.trim()}>
+                  <option key={option} value={option.trim()} dir="auto">
                     {sources?.[index]?.name ?? option.trim()}
                   </option>
                 ))}
               </select>
+            ) : pathKind === 'files' ? (
+              <FilesField
+                id={id}
+                label={ownName}
+                value={value}
+                disabled={busy}
+                describedBy={described['aria-describedby']}
+                required={input.required}
+                refuse={refuse}
+                onChange={(next) => setInput(input.name, next)}
+              />
             ) : pathKind !== null ? (
               <div className="path-input-row">
                 <input
@@ -156,12 +177,9 @@ export function WorkflowInputFields({
                   onBlur={() => {
                     // A pasted file manager URI or quoted path becomes the path.
                     // Focusing a default must never turn it into a saved override.
-                    if (!overridden || picked[input.name] === value) return;
-                    const clean = normalizePathInput(value);
-                    if (clean === value) return;
-                    // Cleaned once: Start sends it as it now reads.
-                    setPicked((current) => ({ ...current, [input.name]: clean }));
-                    setInput(input.name, clean);
+                    const path = exactPathInput(value);
+                    if (overridden && value !== input.default && path !== value)
+                      setInput(input.name, path);
                   }}
                   {...described}
                 />
@@ -169,11 +187,9 @@ export function WorkflowInputFields({
                   pick={pathKind}
                   value={value}
                   disabled={busy}
-                  label={`Browse for ${input.label ?? input.name}`}
-                  onPicked={(path) => {
-                    setPicked((current) => ({ ...current, [input.name]: path }));
-                    setInput(input.name, path);
-                  }}
+                  label={`Browse for ${ownName}`}
+                  refuse={refuse}
+                  onPicked={(path) => setInput(input.name, path)}
                 />
               </div>
             ) : isExpanded ? (
@@ -201,13 +217,17 @@ export function WorkflowInputFields({
             {onReset !== undefined &&
               input.default !== undefined &&
               input.default !== '' && (
-                <span className="field-hint input-default" title={input.default}>
-                  {overridden ? 'Workflow default' : 'Using workflow default'} ·{' '}
-                  {input.default}
+                <span
+                  className="field-hint input-default"
+                  title={input.default}
+                  dir="auto"
+                >
+                  {overridden ? 'Usual answer' : 'This is the usual answer'}:{' '}
+                  {inputInWords(input.default)}
                 </span>
               )}
             {input.description !== undefined && input.description.trim() !== '' && (
-              <span className="field-hint" id={hintId}>
+              <span className="field-hint" id={hintId} dir="auto">
                 {input.description}
               </span>
             )}

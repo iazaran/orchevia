@@ -57,6 +57,11 @@ pub struct WorkflowDefaults {
     /// repository (v1.1.0). Off unless the person or a template sets it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worktree: bool,
+    /// The language of what its AI steps write (v1.2.0, `answer_language.rs`):
+    /// `automatic`, or the code of a language of the app. Absent: a question
+    /// says nothing about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// A declared workflow input.
@@ -80,24 +85,65 @@ pub struct WorkflowInput {
     /// with any other value is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
-    /// What the value names (v0.5.2): `file` or `folder` give the start form
-    /// a Browse button, and a run refuses a full path that is not there.
-    /// Absent means text. A string, so an unknown kind is a validation
+    /// What the value names (v0.5.2): `file`, `files` or `folder` give the
+    /// start form a Browse button, and a run refuses a full path that is not
+    /// there. `files` holds a list (`input_files`). Absent means text. A string, so an unknown kind is a validation
     /// message rather than a document that cannot be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
 }
 
 /// The kinds a workflow input may name (mirrored in `workflow.ts`).
-pub const INPUT_KINDS: [&str; 2] = ["file", "folder"];
+pub const INPUT_KINDS: [&str; 3] = ["file", "files", "folder"];
+/// The most files that one input can name (mirrored in `workflow.ts`).
+pub const MAX_INPUT_FILES: usize = 200;
+
+/// The files that an input of kind `files` names: a list, as the start form,
+/// a watcher or a step gives it, or one path in each line, as people type it.
+pub fn input_files(value: &str) -> Vec<String> {
+    let given = crate::file_step::listed(value)
+        .unwrap_or_else(|| value.lines().map(str::to_string).collect());
+    let mut files: Vec<String> = Vec::new();
+    for path in given {
+        if !path.trim().is_empty() && !files.contains(&path) {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// How a run keeps them: as a list, or nothing (`fileList` in `workflow.ts`).
+pub fn file_list(files: &[String]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    serde_json::json!(files).to_string()
+}
 
 impl WorkflowInput {
-    /// `file` or `folder` when the input names a path on this computer.
+    /// What people call it: its label, or its name when it has none.
+    pub fn shown_name(&self) -> &str {
+        let label = self.label.as_deref().map(str::trim);
+        label
+            .filter(|label| !label.is_empty())
+            .unwrap_or(&self.name)
+    }
+
+    /// `file`, `files` or `folder` when the input names paths on this computer.
     pub fn path_kind(&self) -> Option<&str> {
         self.kind
             .as_deref()
             .map(str::trim)
             .filter(|kind| INPUT_KINDS.contains(kind))
+    }
+
+    /// The paths in a value of this input. None for an input that is a text.
+    pub fn paths_in(&self, value: &str) -> Vec<String> {
+        match self.path_kind() {
+            Some("files") => input_files(value),
+            Some(_) if !value.trim().is_empty() => vec![value.to_string()],
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -107,13 +153,40 @@ impl WorkflowInput {
 /// for this computer turned into its path. A URI that does not decode, or
 /// names another computer, stays as it was.
 pub fn normalize_path_input(value: &str) -> String {
-    let mut text = value.trim();
-    for quote in ['\'', '"'] {
-        if text.len() >= 2 && text.starts_with(quote) && text.ends_with(quote) {
-            text = text[1..text.len() - 1].trim();
-            break;
-        }
+    from_uri(unquoted(value.trim()).trim())
+}
+
+/// What a typed or pasted path says, with nothing taken from the path itself
+/// (`exactPathInput` in `workflow.ts`): no quotes around it, no `file://`, no
+/// spaces in front of a full path, and not the line break that a program prints
+/// after it. A space at its end stays, because with it another file is meant.
+pub fn exact_path_input(value: &str) -> String {
+    let path = unquoted(value.trim());
+    if path.trim().starts_with("file://") {
+        return from_uri(path.trim());
     }
+    let path = if path == value.trim() {
+        value.trim_end_matches(['\r', '\n'])
+    } else {
+        path
+    };
+    let start = path.trim_start();
+    let has_drive = matches!(start.as_bytes(), [letter, b':', b'/' | b'\\', ..]
+        if letter.is_ascii_alphabetic());
+    let has_root = ["/", "\\\\", "~/"]
+        .iter()
+        .any(|root| start.starts_with(root));
+    if has_drive || has_root { start } else { path }.to_string()
+}
+
+/// Without one pair of quotes around it.
+fn unquoted(text: &str) -> &str {
+    let inside = |quote| text.strip_prefix(quote)?.strip_suffix(quote);
+    inside('\'').or_else(|| inside('"')).unwrap_or(text)
+}
+
+/// A `file://` address of this computer as a path, and any other text as it is.
+fn from_uri(text: &str) -> String {
     let Some(rest) = text.strip_prefix("file://") else {
         return text.to_string();
     };
@@ -140,7 +213,7 @@ pub fn normalize_path_input(value: &str) -> String {
 }
 
 /// `%XX` escapes as UTF-8; `None` for a bad escape or bytes that are not UTF-8.
-fn percent_decode(text: &str) -> Option<String> {
+pub(crate) fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -171,18 +244,22 @@ pub fn input_settings_problem(input: &WorkflowInput) -> Option<String> {
     if let Some(kind) = input.kind.as_deref() {
         let Some(kind) = input.path_kind() else {
             return Some(format!(
-                "Input '{name}' asks for '{}'; use file, folder or leave it as text.",
+                "Input '{name}' asks for '{}'; use file, files, folder or leave it as text.",
                 kind.trim()
             ));
         };
+        let kind = match kind {
+            "files" => "files".to_string(),
+            one => format!("a {one}"),
+        };
         if !input.options.is_empty() {
             return Some(format!(
-                "Input '{name}' asks for a {kind}, so it cannot also offer choices."
+                "Input '{name}' asks for {kind}, so it cannot also offer choices."
             ));
         }
         if input.multiline {
             return Some(format!(
-                "Input '{name}' asks for a {kind}, so it cannot also be long text."
+                "Input '{name}' asks for {kind}, so it cannot also be long text."
             ));
         }
     }
@@ -240,8 +317,8 @@ pub fn input_choice_problem(input: &WorkflowInput, value: &str) -> Option<String
         return None;
     }
     Some(format!(
-        "Workflow input '{}' must be one of: {}.",
-        input.name,
+        "“{}” must be one of: {}.",
+        input.shown_name(),
         input
             .options
             .iter()
@@ -285,6 +362,16 @@ pub enum NodeKind {
     Mcp,
     /// Runs another workflow, once or for each item of a list (`nested.rs`).
     Workflow,
+    /// Asks or tells a web address something (`web_request.rs`, v1.2.0).
+    Http,
+    /// Picks, filters, sorts or rewrites data (`data.rs`, v1.2.0).
+    Data,
+    /// Waits for a while (v1.2.0).
+    Wait,
+    /// Sends a message to the person or a chat (v1.2.0).
+    Message,
+    /// Reads, lists or writes files (`file_step.rs`, v1.2.0).
+    File,
     End,
 }
 
@@ -404,6 +491,19 @@ pub struct NodeConfig {
     /// is `false`; any other step only when it is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publishes: Option<bool>,
+    /// Approval steps only: show the exact texts and places of the steps after
+    /// it, and send only those (v1.2.0, `exact.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact: Option<bool>,
+    /// The person says that this step only reads, so a rehearsal really does
+    /// it (v1.2.0). For commands, apps and web requests that send something.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_reads: Option<bool>,
+    /// The person says that this step does not use the internet, so it may
+    /// work when nothing leaves this computer (v1.2.0, `private_mode.rs`).
+    /// For commands and apps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stays_local: Option<bool>,
     /// AI steps only: `false` leaves the run's memory out of this step's
     /// prompt (v0.5.0). Absent or `true` includes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -434,6 +534,49 @@ pub struct NodeConfig {
     /// Only with `for_each`; absent stops at the first item that fails.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_item_failure: Option<ItemFailure>,
+    // -- Steps without a program (v1.2.0) --------------------------------
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http: Option<crate::web_request::WebRequest>,
+    /// Instead of `http`: a website that the person showed (`web_export.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<crate::web_export::WebsiteUse>,
+    /// Instead of `http`: a ready action of a business app (`business.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_action: Option<crate::business::AppAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<crate::data::DataChange>,
+    /// How long a Wait step waits, 1 second to 12 hours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_secs: Option<u64>,
+    /// The title of a message. Its text is `message`; both take `{{…}}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// Where a message goes: `inbox`, the id of a service, or absent for the
+    /// Inbox and every service that is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_to: Option<String>,
+    /// The message becomes a reply draft in a mailbox. Nothing is sent, so
+    /// `subject` and `send_to` do not go with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<crate::outlook::ReplyDraft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<crate::file_step::FileWork>,
+    /// What is missing before this step can run (v1.2.0, `unfinished.rs`). A
+    /// run stops here with these words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unfinished: Option<String>,
+    /// What the person corrected before (v1.2.0, `checks.rs`): an AI step is
+    /// told these rules, and its answer is tested against them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<crate::checks::Check>,
+    /// Other AIs check the answer of this AI step (v1.2.0,
+    /// `second_opinion.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_opinion: Option<crate::second_opinion::SecondOpinion>,
+    /// This AI step writes in another language than its workflow says (v1.2.0,
+    /// `answer_language.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -753,6 +896,14 @@ pub fn is_batch_file(path: &str) -> bool {
 /// everything that follows as one command. Mirrored by `shellRunDataProblem`
 /// in `src/lib/workflow.ts`.
 fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
+    shell_script_holds(node, holds_run_data)
+}
+
+/// The same warning for a script that holds any text `wanted` finds.
+pub(crate) fn shell_script_holds(
+    node: &Node,
+    wanted: impl Fn(&str) -> bool,
+) -> Option<&'static str> {
     const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
     let mut exe = program_name(node.config.executable.as_deref().unwrap_or(""));
     let mut args: &[String] = &node.config.args;
@@ -784,7 +935,7 @@ fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
         _ => None,
     };
     if let Some(command) = windows {
-        let found = command.iter().any(|arg| holds_run_data(arg));
+        let found = command.iter().any(|arg| wanted(arg));
         return found.then_some(WINDOWS_SHELL_RUN_DATA_MESSAGE);
     }
     let found = SHELLS.contains(&exe.as_str())
@@ -794,9 +945,63 @@ fn shell_run_data_problem(node: &Node) -> Option<&'static str> {
                 && !flags.is_empty()
                 && flags.chars().all(|c| c.is_ascii_alphabetic())
                 && flags.contains('c')
-                && args.get(i + 1).is_some_and(|script| holds_run_data(script))
+                && args.get(i + 1).is_some_and(|script| wanted(script))
         });
     found.then_some(SHELL_RUN_DATA_MESSAGE)
+}
+
+/// The texts of a step in which `{{…}}` is filled in.
+pub(crate) fn templates_of(node: &Node) -> Vec<String> {
+    let config = &node.config;
+    let value = match node.kind {
+        NodeKind::Command => serde_json::to_value(&config.args),
+        NodeKind::Agent => serde_json::to_value(&config.prompt),
+        NodeKind::Approval => serde_json::to_value(&config.message),
+        NodeKind::Message => {
+            serde_json::to_value((&config.message, &config.subject, &config.draft))
+        }
+        NodeKind::Http => {
+            let action = config.app_action.as_ref().map(|action| &action.fields);
+            serde_json::to_value((&config.http, action))
+        }
+        NodeKind::Data => serde_json::to_value(&config.data),
+        NodeKind::File => {
+            let work = config.file.as_ref();
+            let texts: Vec<&str> = work
+                .into_iter()
+                .flat_map(|work| work.paths().chain(work.own_text()))
+                .collect();
+            serde_json::to_value(texts)
+        }
+        NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
+        NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
+        NodeKind::Workflow => serde_json::to_value((&config.workflow_inputs, &config.for_each)),
+        NodeKind::Git if !matches!(config.git_op, Some(GitOp::Stage { .. })) => {
+            serde_json::to_value(&config.git_op)
+        }
+        NodeKind::GitHub if !matches!(config.github_op, Some(GitHubOp::ListPrs { .. })) => {
+            serde_json::to_value(&config.github_op)
+        }
+        _ => return Vec::new(),
+    };
+    value.map(|value| texts_in(&value)).unwrap_or_default()
+}
+
+/// Every text in some settings.
+pub(crate) fn texts_in(settings: &impl Serialize) -> Vec<String> {
+    fn texts(value: serde_json::Value, into: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(text) => into.push(text),
+            serde_json::Value::Array(values) => values.into_iter().for_each(|v| texts(v, into)),
+            serde_json::Value::Object(values) => values.into_values().for_each(|v| texts(v, into)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    if let Ok(value) = serde_json::to_value(settings) {
+        texts(value, &mut found);
+    }
+    found
 }
 
 /// The arguments that PowerShell reads as a command: all after `-Command`,
@@ -927,6 +1132,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "condition-required",
     "condition-unknown-ref",
     "condition-verdict-invalid",
+    "condition-value-required",
     "condition-branches-required",
     "git-op-required",
     "motif-invalid",
@@ -952,6 +1158,22 @@ pub const VALIDATION_CODES: &[&str] = &[
     "nested-list-required",
     "nested-variable-unknown",
     "nested-settings-misplaced",
+    "http-invalid",
+    "http-key-in-header",
+    "app-connection-missing",
+    "data-invalid",
+    "file-invalid",
+    "wait-time-invalid",
+    "message-text-required",
+    "draft-invalid",
+    "step-variable-unknown",
+    "step-settings-misplaced",
+    "step-unfinished",
+    "step-unfinished-invalid",
+    "step-checks-invalid",
+    "step-second-opinion-invalid",
+    "answer-language-invalid",
+    "answer-language-misplaced",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -977,11 +1199,22 @@ pub fn publishes(node: &Node) -> bool {
             explicit
                 && !matches!(
                     node.kind,
-                    NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval
+                    NodeKind::Start
+                        | NodeKind::End
+                        | NodeKind::Condition
+                        | NodeKind::Approval
+                        | NodeKind::Data
+                        | NodeKind::Wait
+                        | NodeKind::File
                 )
         }
         // Another workflow can publish anything, so feedback is handled first.
-        None if node.kind == NodeKind::Workflow => true,
+        None if node.kind == NodeKind::Workflow || node.kind == NodeKind::Message => true,
+        None if node.kind == NodeKind::Http => {
+            let (http, action) = (&node.config.http, &node.config.app_action);
+            (http.as_ref()).is_some_and(|http| http.method != crate::web_request::Method::Get)
+                || (action.as_ref()).is_some_and(crate::business::AppAction::changes)
+        }
         None => {
             node.kind == NodeKind::GitHub
                 && matches!(
@@ -1095,6 +1328,10 @@ pub const SETUP_ISSUE_CODES: &[&str] = &[
     "mcp-server-required",
     "nested-workflow-required",
 ];
+
+/// Mirrored in `src/lib/workflow.ts`.
+const CONDITION_NEEDS_VALUE: &str =
+    "Write the word to look for. Without one, this always goes the same way.";
 
 /// Whether a script path names its own root (`/…`, `~/…` or `C:\…`) instead of
 /// resolving against the step's working folder. Purely textual, so validation
@@ -1441,10 +1678,13 @@ pub fn well_known_roles() -> Vec<String> {
 /// The roles a role's steps use, in order, until a profile takes the role
 /// itself (mirrored by `ROLE_FALLBACKS` in `agents.ts`). The roles for work
 /// beyond code fall back to the one those template steps used before them,
-/// so a setup made before v0.5.2 runs every template unchanged.
+/// so a setup made before v0.5.2 runs every template unchanged. Every other
+/// role ends at General purpose, so one helper is enough to start (v1.2.0).
 pub fn role_fallbacks(role: &str) -> &'static [&'static str] {
     match role {
         "writer" | "researcher" | "analyst" | "designer" => &["implementation", "generalPurpose"],
+        "planning" | "implementation" | "fastReview" | "deepReview" | "workflowGenerator"
+        | "workflowAssistance" => &["generalPurpose"],
         _ => &[],
     }
 }
@@ -1582,7 +1822,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             &mut issues,
             "single-start",
             format!(
-                "Workflow must have exactly one Start node, found {}.",
+                "A workflow needs exactly one start. This one has {}.",
                 starts.len()
             ),
             None,
@@ -1605,7 +1845,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 &mut issues,
                 "edge-unknown-source",
                 format!(
-                    "Edge '{}' references unknown source node '{}'.",
+                    "The connection '{}' comes from a step that is not there ('{}').",
                     edge.id, edge.source
                 ),
                 None,
@@ -1617,7 +1857,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 &mut issues,
                 "edge-unknown-target",
                 format!(
-                    "Edge '{}' references unknown target node '{}'.",
+                    "The connection '{}' leads to a step that is not there ('{}').",
                     edge.id, edge.target
                 ),
                 None,
@@ -1628,15 +1868,54 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             push_edge_error(
                 &mut issues,
                 "edge-self-loop",
-                format!("Edge '{}' connects a node to itself.", edge.id),
+                format!("The connection '{}' leads from a step to itself.", edge.id),
                 Some(edge.source.clone()),
                 edge,
             );
         }
     }
 
+    for (code, message, step) in crate::answer_language::problems(wf.defaults.as_ref(), &wf.nodes) {
+        push_error(&mut issues, code, message.to_string(), step);
+    }
+
     // Node-level config checks.
     for node in &wf.nodes {
+        for problem in crate::checks::problems(node) {
+            push_error(
+                &mut issues,
+                "step-checks-invalid",
+                problem,
+                Some(node.id.clone()),
+            );
+        }
+        for problem in crate::second_opinion::problems(node) {
+            push_error(
+                &mut issues,
+                "step-second-opinion-invalid",
+                problem,
+                Some(node.id.clone()),
+            );
+        }
+        if node.config.unfinished.is_some() && crate::unfinished::fits(node.kind) {
+            // A run never gets to its other settings.
+            if let Some(problem) = crate::unfinished::problem(node) {
+                push_error(
+                    &mut issues,
+                    "step-unfinished-invalid",
+                    problem.to_string(),
+                    Some(node.id.clone()),
+                );
+            } else {
+                push_warning(
+                    &mut issues,
+                    "step-unfinished",
+                    "This step is not finished. A run stops here.".to_string(),
+                    Some(node.id.clone()),
+                );
+            }
+            continue;
+        }
         match node.kind {
             NodeKind::Command => {
                 let exe = node.config.executable.as_deref().unwrap_or("").trim();
@@ -1645,7 +1924,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "command-executable-required",
-                        "Command node requires an executable or a script file.".to_string(),
+                        "Enter the command to run, or choose a script file.".to_string(),
                         Some(node.id.clone()),
                     );
                 } else if exe == "compose" {
@@ -1709,7 +1988,9 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         let checked = if name.contains('.') {
                             check_variable_ref(wf, &name, &node_ids)
                         } else {
-                            Err(format!("Session variable '{name}' needs a namespace; use node.{name}.output for a node output."))
+                            Err(format!(
+                                "'{name}' needs its step in front of it: node.{name}.output."
+                            ))
                         };
                         if let Err(message) = checked {
                             push_error(
@@ -1772,7 +2053,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "agent-profile-required",
-                        "AI Agent node requires an Agent Profile (or a role for templates/proposals).".to_string(),
+                        "Choose the AI that does this step.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -1789,7 +2070,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "agent-prompt-required",
-                        "AI Agent node requires a prompt/instruction.".to_string(),
+                        "Say what the AI should do in this step.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -1809,14 +2090,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         push_error(
                             &mut issues,
                             "agent-input-unknown",
-                            format!("AI Agent node references unknown node '{input}'."),
+                            format!("This step uses the result of a step that is not there ('{input}')."),
                             Some(node.id.clone()),
                         );
                     }
                 }
                 if let Some(n) = node.config.max_tool_calls {
                     if let Err(message) = crate::run_controls::validate_limit_value(
-                        "Node tool-call allowance",
+                        "The number of tool uses",
                         n,
                         crate::run_controls::MAX_TOOL_CALL_LIMIT,
                     ) {
@@ -1830,7 +2111,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 }
                 if let Some(n) = node.config.max_subagents {
                     if let Err(message) = crate::run_controls::validate_limit_value(
-                        "Node subagent allowance",
+                        "The number of helpers",
                         n,
                         crate::run_controls::MAX_SUBAGENT_LIMIT,
                     ) {
@@ -1861,7 +2142,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     None => push_error(
                         &mut issues,
                         "condition-required",
-                        "Condition node requires a condition expression.".to_string(),
+                        "Say what this condition looks at.".to_string(),
                         Some(node.id.clone()),
                     ),
                     Some(condition) => {
@@ -1869,7 +2150,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                             push_error(
                                 &mut issues,
                                 "condition-required",
-                                "Condition node requires at least one clause.".to_string(),
+                                "Say what this condition looks at.".to_string(),
                                 Some(node.id.clone()),
                             );
                         }
@@ -1890,6 +2171,20 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                                     Some(node.id.clone()),
                                 );
                             }
+                            // Every text contains an empty one.
+                            let looks_inside = matches!(
+                                clause.op,
+                                ConditionOp::Contains | ConditionOp::NotContains
+                            );
+                            if looks_inside && clause.right.is_empty() {
+                                // Older versions let it run, so it still does.
+                                push_warning(
+                                    &mut issues,
+                                    "condition-value-required",
+                                    CONDITION_NEEDS_VALUE.to_string(),
+                                    Some(node.id.clone()),
+                                );
+                            }
                         }
                         // Branch edges: exactly one true + one false outgoing.
                         let outs: Vec<&Edge> =
@@ -1904,7 +2199,8 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                             push_error(
                                 &mut issues,
                                 "condition-branches-required",
-                                "Condition node needs one 'true' and one 'false' outgoing edge (labels).".to_string(),
+                                "A condition needs two ways: one for yes and one for no."
+                                    .to_string(),
                                 Some(node.id.clone()),
                             );
                         }
@@ -1920,7 +2216,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     None => push_error(
                         &mut issues,
                         "git-op-required",
-                        "Git node requires an operation.".to_string(),
+                        "Choose what to do with Git.".to_string(),
                         Some(node.id.clone()),
                     ),
                     Some(op) => {
@@ -1958,7 +2254,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "git-dir-required",
-                        "Git node requires a working directory: set it on the node or set a workflow default (select the canvas background to edit Workflow settings).".to_string(),
+                        "Choose the folder of the project, in this step or in the settings of the workflow.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -1969,7 +2265,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     None => push_error(
                         &mut issues,
                         "github-op-required",
-                        "GitHub node requires an operation.".to_string(),
+                        "Choose what to do on GitHub.".to_string(),
                         Some(node.id.clone()),
                     ),
                     Some(op) => validate_github_op(node, op, default_branch(wf), &mut issues),
@@ -1992,7 +2288,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "git-dir-required",
-                        "GitHub node requires a working directory: set it on the node or set a workflow default (select the canvas background to edit Workflow settings).".to_string(),
+                        "Choose the folder of the project, in this step or in the settings of the workflow.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2010,7 +2306,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "ticket-key-required",
-                        "Ticket node requires a ticket key ({{…}} templates allowed).".to_string(),
+                        "Enter which ticket, for example DEV-1234.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2025,7 +2321,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "ticket-server-required",
-                        "Ticket node requires an MCP server (Jira or Shortcut).".to_string(),
+                        "Choose the app that has the ticket (Jira or Shortcut).".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2043,7 +2339,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "mcp-server-required",
-                        "MCP node requires a server.".to_string(),
+                        "Choose the app.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2058,7 +2354,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "mcp-tool-required",
-                        "MCP node requires a tool name.".to_string(),
+                        "Choose the tool of the app.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2068,6 +2364,42 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 validate_workflow_step(wf, node, &node_ids, &mut issues);
                 validate_max_visits(node, &mut issues);
             }
+            NodeKind::Http
+            | NodeKind::Data
+            | NodeKind::Wait
+            | NodeKind::Message
+            | NodeKind::File => {
+                validate_plain_step(wf, node, &node_ids, &mut issues);
+                validate_max_visits(node, &mut issues);
+                if node.kind == NodeKind::Http {
+                    validate_retry(node, &mut issues);
+                }
+            }
+        }
+        let own = |kind: NodeKind, set: bool| set && node.kind != kind;
+        if own(
+            NodeKind::Http,
+            node.config.http.is_some()
+                || node.config.website.is_some()
+                || node.config.app_action.is_some(),
+        ) || own(NodeKind::Data, node.config.data.is_some())
+            || own(NodeKind::Wait, node.config.wait_secs.is_some())
+            || own(NodeKind::File, node.config.file.is_some())
+            || own(
+                NodeKind::Message,
+                node.config.send_to.is_some()
+                    || node.config.subject.is_some()
+                    || node.config.draft.is_some(),
+            )
+            || own(NodeKind::Approval, node.config.exact.is_some())
+            || node.config.unfinished.is_some()
+        {
+            push_error(
+                &mut issues,
+                "step-settings-misplaced",
+                "This step has settings of another kind of step.".to_string(),
+                Some(node.id.clone()),
+            );
         }
         if node.kind != NodeKind::Workflow
             && (node.config.workflow_id.is_some()
@@ -2091,7 +2423,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             push_error(
                 &mut issues,
                 "agent-allowance-misplaced",
-                "Tool-call and subagent allowances only apply to AI Agent nodes.".to_string(),
+                "Only an AI step has numbers of tool uses and helpers.".to_string(),
                 Some(node.id.clone()),
             );
         }
@@ -2114,13 +2446,19 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
         if node.config.publishes.is_some()
             && matches!(
                 node.kind,
-                NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval
+                NodeKind::Start
+                    | NodeKind::End
+                    | NodeKind::Condition
+                    | NodeKind::Approval
+                    | NodeKind::Data
+                    | NodeKind::Wait
+                    | NodeKind::File
             )
         {
             push_error(
                 &mut issues,
                 "publish-misplaced",
-                "Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, other workflows) can publish.".to_string(),
+                "Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, web services, messages, other workflows) can publish.".to_string(),
                 Some(node.id.clone()),
             );
         }
@@ -2213,7 +2551,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     &mut issues,
                     "edge-label-unknown",
                     format!(
-                        "Edge '{}' has an unrecognized label '{}'; it will behave as a success edge.",
+                        "The connection '{}' has the unknown name '{}'. It is followed when the step worked.",
                         edge.id,
                         edge.label.as_deref().unwrap_or("")
                     ),
@@ -2231,7 +2569,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         &mut issues,
                         "edge-label-misplaced",
                         format!(
-                            "Edge '{}' uses a true/false label but its source is not a Condition node.",
+                            "The connection '{}' is for yes or no, but does not come from a condition.",
                             edge.id
                         ),
                         None,
@@ -2263,7 +2601,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     &mut issues,
                     "cycle-needs-condition",
                     format!(
-                        "Cycle through edge '{}' has no Condition node to guard it; loops must branch on a Condition.",
+                        "The loop over the connection '{}' has no way out. Put a condition in it that can leave it.",
                         edge.id
                     ),
                     Some(edge.source.clone()),
@@ -2276,7 +2614,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         &mut issues,
                         "cycle-unbounded",
                         format!(
-                            "Node '{}' is on a cycle but has no explicit loop bound (set max visits >= 2).",
+                            "'{}' is in a loop. Say how often it may run, at least 2 times.",
                             node_label(node)
                         ),
                         Some(node.id.clone()),
@@ -2291,7 +2629,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     &mut issues,
                     "cycle-into-end",
                     format!(
-                        "Loop edge '{}' targets an End node, which terminates the run.",
+                        "The connection '{}' of a loop leads to the end, which stops the run.",
                         edge.id
                     ),
                     Some(edge.target.clone()),
@@ -2330,7 +2668,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     &mut issues,
                     "unreachable-node",
                     format!(
-                        "Node '{}' is unreachable from Start and will not execute.",
+                        "'{}' never runs: nothing leads to it from the start.",
                         node_label(node)
                     ),
                     Some(node.id.clone()),
@@ -2351,7 +2689,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 &mut issues,
                 "dead-end-node",
                 format!(
-                    "Node '{}' has no outgoing connection; the run will stop there.",
+                    "Nothing comes after '{}', so the run ends there.",
                     node_label(node)
                 ),
                 Some(node.id.clone()),
@@ -2406,6 +2744,28 @@ fn push_warning(
         node_id,
         edge_id: None,
     });
+}
+
+/// An issue in a list or an error, with the step it is about. Mirrored by
+/// `issueLine` of the UI.
+pub fn issue_line(wf: &Workflow, issue: &ValidationIssue) -> String {
+    let label = issue
+        .node_id
+        .as_deref()
+        .and_then(|id| wf.nodes.iter().find(|node| node.id == id))
+        .map(|node| {
+            node.label
+                .as_deref()
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .unwrap_or(&node.id)
+        });
+    match label {
+        Some(label) if !issue.message.contains(&format!("'{label}'")) => {
+            format!("{label}: {}", issue.message)
+        }
+        _ => issue.message.clone(),
+    }
 }
 
 fn node_label(node: &Node) -> String {
@@ -2638,7 +2998,7 @@ fn validate_script_file(
         push_error(
             issues,
             "command-script-dir-required",
-            "A relative script path needs a working folder: set one on the step or set a workflow default (select the canvas background to edit Workflow settings).".to_string(),
+            "A relative script path needs a working folder: set one on the step, or one for the whole workflow in its settings.".to_string(),
             Some(node.id.clone()),
         );
     }
@@ -2673,7 +3033,131 @@ fn validate_max_visits(node: &Node, issues: &mut Vec<ValidationIssue>) {
             push_error(
                 issues,
                 "loop-limit-invalid",
-                "Node max visits must be between 1 and 100.".to_string(),
+                "How often a step may run must be between 1 and 100.".to_string(),
+                Some(node.id.clone()),
+            );
+        }
+    }
+}
+
+/// Web request, Change data, Wait and Send a message (v1.2.0).
+/// Mirrored by `plainStepIssues` in `src/lib/workflow.ts`.
+fn validate_plain_step(
+    wf: &Workflow,
+    node: &Node,
+    node_ids: &std::collections::HashSet<&str>,
+    issues: &mut Vec<ValidationIssue>,
+) {
+    let config = &node.config;
+    let mut names = Vec::new();
+    match node.kind {
+        NodeKind::Http if config.app_action.is_some() => {
+            let action = config.app_action.clone().unwrap_or_default();
+            if config.http.is_some() || config.website.is_some() {
+                let message =
+                    "This step works with an app, so it cannot have an address or a website too.";
+                push_error(
+                    issues,
+                    "http-invalid",
+                    message.into(),
+                    Some(node.id.clone()),
+                );
+            }
+            for (hint, message) in crate::business::problems(&action) {
+                let id = Some(node.id.clone());
+                if hint {
+                    push_warning(issues, "app-connection-missing", message, id);
+                } else {
+                    push_error(issues, "http-invalid", message, id);
+                }
+            }
+            for text in action.templates() {
+                names.extend(crate::prompt::referenced_variables(text));
+            }
+            names.sort();
+            names.dedup();
+        }
+        NodeKind::Http if config.website.is_some() => {
+            let chosen = config.website.clone().unwrap_or_default();
+            for message in crate::web_export::step_problems(&chosen, config.http.is_some()) {
+                push_error(issues, "http-invalid", message, Some(node.id.clone()));
+            }
+        }
+        NodeKind::Http => {
+            let request = config.http.clone().unwrap_or_default();
+            for (warning, message) in crate::web_request::problems(&request) {
+                let id = Some(node.id.clone());
+                if warning {
+                    push_warning(issues, "http-key-in-header", message, id);
+                } else {
+                    push_error(issues, "http-invalid", message, id);
+                }
+            }
+            names = crate::web_request::referenced(&request);
+        }
+        NodeKind::Data => {
+            let change = config.data.clone().unwrap_or_default();
+            if change.source.trim().is_empty() {
+                let message = "Choose the data this step changes.".to_string();
+                push_error(issues, "data-invalid", message, Some(node.id.clone()));
+            }
+            for message in crate::data::problems(&change) {
+                push_error(issues, "data-invalid", message, Some(node.id.clone()));
+            }
+            names = crate::data::referenced(&change);
+        }
+        NodeKind::File => {
+            let work = config.file.clone().unwrap_or_default();
+            for message in crate::file_step::problems(&work) {
+                push_error(issues, "file-invalid", message, Some(node.id.clone()));
+            }
+            names = crate::file_step::referenced(&work);
+        }
+        NodeKind::Wait => {
+            if !(1..=MAX_TIMEOUT_SECS).contains(&config.wait_secs.unwrap_or(0)) {
+                push_error(
+                    issues,
+                    "wait-time-invalid",
+                    "Choose how long to wait, from 1 second to 12 hours.".to_string(),
+                    Some(node.id.clone()),
+                );
+            }
+        }
+        _ => {
+            let text = config.message.as_deref().unwrap_or("");
+            let draft = config.draft.as_ref();
+            if text.trim().is_empty() {
+                let message = match draft {
+                    Some(_) => "Write the text of the reply.",
+                    None => "Write the message to send.",
+                };
+                push_error(
+                    issues,
+                    "message-text-required",
+                    message.to_string(),
+                    Some(node.id.clone()),
+                );
+            }
+            let mut templates = vec![text, config.subject.as_deref().unwrap_or("")];
+            if let Some(draft) = draft {
+                for message in draft.problems(config) {
+                    push_error(issues, "draft-invalid", message, Some(node.id.clone()));
+                }
+                templates.extend([draft.account.as_str(), draft.reply_to.as_str()]);
+            }
+            for template in templates {
+                names.extend(crate::prompt::referenced_variables(template));
+            }
+            names.sort();
+            names.dedup();
+        }
+    }
+    for name in names {
+        if let Err(problem) = check_variable_ref(wf, &name, node_ids) {
+            push_error(
+                issues,
+                "step-variable-unknown",
+                format!("This step uses an unknown variable: {problem}"),
                 Some(node.id.clone()),
             );
         }
@@ -2742,6 +3226,13 @@ fn validate_workflow_step(
     }
 }
 
+/// Whether an action of an app has this in its result.
+fn gives(node: &Node, field: &str) -> bool {
+    let action = node.config.app_action.as_ref();
+    node.kind == NodeKind::Http
+        && action.is_some_and(|action| action.gives().iter().any(|name| name == field))
+}
+
 /// Check a `dotted.path` variable reference against workflow inputs, node
 /// ids, and the `workflow.*` namespace. Returns `Ok(())` or a description.
 fn check_variable_ref(
@@ -2749,7 +3240,7 @@ fn check_variable_ref(
     name: &str,
     node_ids: &std::collections::HashSet<&str>,
 ) -> Result<(), String> {
-    if name == "run.id" {
+    if name == "run.id" || name == "run.date" {
         return Ok(());
     }
     let mut parts = name.split('.');
@@ -2774,9 +3265,29 @@ fn check_variable_ref(
         "node" => match parts.next() {
             Some(id) if node_ids.contains(id) => match parts.next() {
                 None | Some("output" | "status" | "exitCode" | "severity" | "visits") => Ok(()),
-                Some(field) => Err(format!("'{name}': node has no field '{field}'.")),
+                Some(field)
+                    if (wf.nodes.iter()).any(|node| {
+                        node.id == id && crate::file_step::values_of(node).contains(&field)
+                    }) =>
+                {
+                    Ok(())
+                }
+                Some("report" | "claims")
+                    if (wf.nodes.iter()).any(|node| {
+                        let change = node.config.data.as_ref();
+                        node.id == id && change.is_some_and(|change| change.check().is_some())
+                    }) =>
+                {
+                    Ok(())
+                }
+                Some(field)
+                    if (wf.nodes.iter()).any(|node| node.id == id && gives(node, field)) =>
+                {
+                    Ok(())
+                }
+                Some(field) => Err(format!("'{name}': a step gives no '{field}'.")),
             },
-            Some(id) => Err(format!("'{name}': no node '{id}'.")),
+            Some(id) => Err(format!("'{name}': there is no step '{id}'.")),
             None => Err(format!("'{name}': expected node.<id>[.field].")),
         },
         // Bare single-segment names are legacy shorthand for node outputs.
@@ -2785,7 +3296,7 @@ fn check_variable_ref(
                 Ok(())
             } else {
                 Err(format!(
-                    "'{name}': no node, input, or workflow field matches."
+                    "'{name}' is not a result, an answer or a value of this workflow."
                 ))
             }
         }
@@ -2810,7 +3321,7 @@ pub fn plan_execution_order(wf: &Workflow) -> Result<Vec<String>, String> {
     let mut current = start.id.clone();
     loop {
         if !visited.insert(current.clone()) {
-            return Err(format!("Cycle detected at node '{current}'."));
+            return Err(format!("The steps go in a circle at '{current}'."));
         }
         order.push(current.clone());
         let node = wf
@@ -3507,6 +4018,21 @@ mod tests {
                 "{input:?}"
             );
         }
+        for case in fixture["exact"].as_array().unwrap() {
+            let input = case[0].as_str().unwrap();
+            let exact = exact_path_input(input);
+            assert_eq!(exact, case[1].as_str().unwrap(), "{input:?}");
+            assert_eq!(exact_path_input(&exact), exact, "{input:?}");
+        }
+        for case in fixture["lists"].as_array().unwrap() {
+            let input = case[0].as_str().unwrap();
+            assert_eq!(serde_json::json!(input_files(input)), case[1], "{input:?}");
+        }
+        assert_eq!(file_list(&[]), "");
+        assert_eq!(
+            file_list(&["/a, b".into(), "/c".into()]),
+            r#"["/a, b","/c"]"#
+        );
     }
 
     #[test]
@@ -3598,7 +4124,7 @@ mod tests {
                     kind: Some("image".into()),
                     ..base()
                 },
-                "Input 'tone' asks for 'image'; use file, folder or leave it as text.",
+                "Input 'tone' asks for 'image'; use file, files, folder or leave it as text.",
             ),
             (
                 WorkflowInput {
@@ -4107,7 +4633,11 @@ mod parity_tests {
     /// stay out of `validate_workflow` and must really exist in the engine.
     #[test]
     fn exemptions_are_real_run_start_checks() {
-        let engine = include_str!("engine.rs");
+        let engine = concat!(
+            include_str!("engine.rs"),
+            include_str!("engine/steps.rs"),
+            include_str!("engine/reply_draft.rs")
+        );
         for exemption in fixture()["exemptions"].as_array().expect("exemptions") {
             let code = exemption["code"].as_str().expect("code");
             assert!(!VALIDATION_CODES.contains(&code), "{code} is validated");
@@ -4118,8 +4648,8 @@ mod parity_tests {
                 "{code} needs a reason"
             );
             assert!(
-                engine.contains(&format!("code: \"{code}\"")),
-                "{code} is not a run-start check in engine.rs"
+                engine.contains(&format!("\"{code}\"")),
+                "{code} is not a run-start check in the engine"
             );
         }
     }

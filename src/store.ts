@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
-import { copyName, newId } from './lib/workflow';
+import { asWritten, entryWords } from './lib/language';
+import { copyName, newId, sameContent } from './lib/workflow';
+import { markExact, showsExactly } from './lib/exact-steps';
 import { commandEdits } from './lib/memory';
 import { create } from 'zustand';
 import { getBackend, mayEdit, mayRun, pairedBrowser } from './lib/backend';
@@ -11,6 +13,7 @@ import {
   type AppPermissionDefault,
 } from './lib/agents';
 import type { GitHubState, McpServerConfig } from './lib/integrations';
+import { EVERYTHING, type Privacy, type PrivacySettings } from './lib/private-mode';
 import {
   ABILITIES_SETTING,
   NO_ABILITIES,
@@ -32,10 +35,18 @@ import type {
 } from './lib/workflow';
 import { errorMessage, isSaveConflict } from './lib/errors';
 import { isTextField } from './lib/shortcuts';
+import { beginUiMode } from './lib/ui-mode';
 import { recordStep, takeStep, validSteps, type UndoSteps } from './lib/undo';
 import type { ReplaceReason } from './lib/workflow-history';
 import { lacksInstaller, type UpdateCheck } from './lib/updates';
+import { isWindowOpen } from './lib/windows';
+import type { DemoId } from './lib/catch-demos';
 import type { TemplateDomain } from './lib/template-domains';
+import type { AlongsideTarget, Glance } from './lib/alongside';
+import type { LookoutTarget } from './lib/lookout';
+import { LEFT_OUT, leftOut } from './lib/older-computer';
+import { NO_DRAFTS, type TaskDrafts } from './lib/role-examples';
+import { newTeachDraft, type TeachDraft } from './lib/taught';
 
 /** One CLI's detection: running, its result, or why it failed. */
 export type HostAbilitiesState =
@@ -59,21 +70,54 @@ export interface UiNotice {
   group?: string;
   /** Plain text of the message; the same text and variant again updates this notice. */
   text?: string;
+  /** It has a button to press, so it stays longer and can be closed. */
+  offers?: boolean;
+  /** It is about something else than an open window, so it waits behind it. */
+  waits?: boolean;
   /** Bumped when the same message is published again, to restart its lifetime. */
   revision?: number;
 }
 
 export type WorkflowIntent =
   | { kind: 'generate'; goal: string; profileId?: string }
+  /** Ask an AI what to change so that a failed run works. */
+  | { kind: 'repair'; workflowId: string; runId: string }
   | { kind: 'run' }
+  /** Open the start form for a rehearsal, or the examples and their test. */
+  | { kind: 'rehearse' }
+  | { kind: 'examples' }
+  /** Whether this step needs its AI. */
+  | { kind: 'lessAi'; stepId: string }
+  /** The workflow as a process, and what a change would do. */
+  | { kind: 'whatIf' }
   | { kind: 'new' };
+
+export type AutomationIntent =
+  | { kind: 'schedule'; schedule: Schedule }
+  | {
+      kind: 'watcher';
+      workflowId: string;
+      /** What is known already, such as from a template. */
+      preset?: Partial<Watcher> & Pick<Watcher, 'kind'>;
+      /** The other page saved no workflow, so there is nothing to tell when
+       * the person closes the form. */
+      nothingSaved?: true;
+      /** The comparison that the person turns into this automation. */
+      alongside?: string;
+    };
 
 export type View =
   | 'home'
+  | 'advisor'
+  | 'assistants'
   | 'workflows'
   | 'runs'
   | 'inbox'
+  | 'sent'
+  | 'records'
   | 'apps'
+  | 'keys'
+  | 'websites'
   | 'tools'
   | 'agents'
   | 'automations'
@@ -89,6 +133,14 @@ export interface WorkflowSaveState {
   /** Someone else saved this workflow first, so saving again cannot work. */
   conflict?: boolean;
 }
+
+/**
+ * The list that is there, when the new one says the same. A page that follows
+ * a list asks for more when it changes, and in a paired browser a question can
+ * count toward the allowance of the day.
+ */
+const sameOrNew = <T>(there: T, read: T): T =>
+  JSON.stringify(there) === JSON.stringify(read) ? there : read;
 
 interface AppState {
   view: View;
@@ -106,7 +158,15 @@ interface AppState {
   setPairedConnection: (online: boolean, lastSeen: number) => void;
   runsCurrent: boolean;
   automationsCurrent: boolean;
+  /** Whether the last look for messages got no answer from the computer. */
+  notificationsLate: boolean;
+  /** `activeRuns` is from an earlier look: the last one got no answer. */
+  activeRunsLate: boolean;
   confirmedRunId: string | null;
+  /** The runs whose steps this connection brought, also when the next ones are late. */
+  broughtRuns: { ids: readonly string[]; connection: object | null };
+  /** What was typed for the first task. It stays while an AI is connected. */
+  taskDrafts: TaskDrafts;
   runs: StoredRun[];
   /**
    * Runs still pending, running or waiting, however old. `runs` is the newest
@@ -126,6 +186,9 @@ interface AppState {
   checkedExecutables: ToolStatus[];
   adapters: AdapterInfo[];
   profiles: AgentProfile[];
+  /** The settings of these as names, for a yes to ask them in a test. `null`: nobody
+   * could read them, so there is nothing to say yes to. */
+  aiMarks: Record<string, string> | null;
   /** App-wide agent permission level; `null` until the user chooses. */
   agentPermissionDefault: AppPermissionDefault | null;
   /** What Claude Code steps may use from the user's own setup (Environment). */
@@ -164,14 +227,49 @@ interface AppState {
    * view does once when it opens: draft a goal, start the selected
    * workflow, or create a new one.
    */
+  /** A schedule or watcher that another page began, for its form. */
+  pendingAutomation: AutomationIntent | null;
+  setPendingAutomation: (intent: AutomationIntent | null) => void;
   pendingIntent: WorkflowIntent | null;
   setPendingIntent: (intent: WorkflowIntent | null) => void;
+  /** What is typed in the box of Home. It stays there while other pages are open. */
+  homeTask: string;
+  setHomeTask: (task: string) => void;
+  /** The files that go with it, with their full paths. */
+  homeFiles: readonly string[];
+  /** The task that is being started: Home can be left in the meantime. */
+  startingTask: boolean;
   /** Whether the first screen with a ready sample is open (first start, Home). */
   firstResultOpen: boolean;
   setFirstResultOpen: (open: boolean) => void;
   /** Whether the setup wizard is open (first screen, Home, Settings, Search). */
   wizardOpen: boolean;
-  setWizardOpen: (open: boolean) => void;
+  /** The step of setup that opens first. */
+  wizardFrom: number;
+  setWizardOpen: (open: boolean, from?: number) => void;
+  /** The dialog that looks for work the person repeats. */
+  repeatsOpen: boolean;
+  setRepeatsOpen: (open: boolean) => void;
+  /** The window that shows what is new in a folder or on a site. */
+  lookout: LookoutTarget | null;
+  setLookout: (target: LookoutTarget | null) => void;
+  /** The window with the demos, and the one that it starts with. */
+  demo: DemoId | null;
+  setDemo: (demo: DemoId | null) => void;
+  /** The workflows that work alongside the person, or did. */
+  observations: Glance[];
+  /** The window about one of them, or the one to begin. */
+  alongside: AlongsideTarget | null;
+  setAlongside: (target: AlongsideTarget | null) => void;
+  refreshObservations: () => Promise<void>;
+  /** The window that learns from examples, and what was written there. */
+  teachOpen: boolean;
+  setTeachOpen: (open: boolean) => void;
+  teachDraft: TeachDraft;
+  setTeachDraft: (draft: TeachDraft) => void;
+  /** What the open page is for and how it works. */
+  helpOpen: boolean;
+  setHelpOpen: (open: boolean) => void;
   /** Whether the keyboard shortcuts sheet is open (?, Search, Settings). */
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
@@ -220,6 +318,10 @@ interface AppState {
   /** Read the workspace root again (after Environment changes it). */
   refreshWorkspaceRoot: () => Promise<void>;
   refreshProfiles: () => Promise<void>;
+  /** The AIs and what they may do, read now. Fails when that cannot be read. */
+  agentsNow: () => Promise<
+    Pick<AppState, 'profiles' | 'agentPermissionDefault' | 'agentAbilities'>
+  >;
   /**
    * Switch `profiles` (their own level) back to following the app-wide agent
    * permission level, then save that level. Rejects with the backend error,
@@ -231,6 +333,10 @@ interface AppState {
   ) => Promise<void>;
   /** Save the app-wide abilities; rejects with the backend error. */
   setAgentAbilities: (abilities: AppAbilities) => Promise<void>;
+  /** What may leave this computer for every workflow without its own choice. */
+  privacy: PrivacySettings;
+  refreshPrivacy: () => Promise<void>;
+  savePrivacyDefault: (privacy: Privacy) => Promise<void>;
   /** Run the CLI's listing commands to see what it brings (no prompt). */
   detectHostAbilities: (adapter: 'claude' | 'codex') => Promise<void>;
   refreshIntegrations: (keepGitHub?: boolean) => Promise<void>;
@@ -247,6 +353,12 @@ interface AppState {
   selectEdge: (id: string | null) => void;
   openRunOnCanvas: (runId: string) => Promise<boolean>;
   openRunInRuns: (runId: string) => Promise<boolean>;
+  /** The assistant whose page is open. `null`: all of them. */
+  assistantOpen: string | null;
+  setAssistantOpen: (id: string | null) => void;
+  /** The table whose entries are shown. `null`: the first that has some. */
+  recordsPlace: string | null;
+  openRecords: (place: string | null) => void;
   refreshRunOverlay: () => Promise<void>;
   showRunOverlay: (runId: string | null) => Promise<void>;
   updateActiveWorkflow: (workflow: Workflow) => void;
@@ -274,6 +386,15 @@ interface AppState {
   setValidation: (issues: ValidationIssue[]) => void;
   selectRun: (id: string | null) => Promise<void>;
   setError: (message: string | null) => void;
+}
+
+/** What floats over the page only calls: the whole text is in the Inbox. */
+function calling(entry: { kind: string; title: string; body: string }): string {
+  const [title, body] = [entry.title, entry.body].map((one) =>
+    entryWords(entry.kind, one).replace(/\s+/g, ' ').trim(),
+  );
+  const text = `${title ?? ''}: ${body ?? ''}`;
+  return asWritten(text.length <= 180 ? text : `${text.slice(0, 180).trimEnd()}…`);
 }
 
 /** Popup tone for a new Inbox entry. */
@@ -338,6 +459,8 @@ function continuesTyping(workflowId: string): boolean {
 function without<T>(record: Record<string, T>, id: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
 }
+const NO_PRIVACY: PrivacySettings = { forAll: EVERYTHING, words: 0 };
+
 export const useAppStore = create<AppState>()((set, get) => ({
   view: 'home',
   workflows: [],
@@ -350,7 +473,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
   pairedLastSeen: 0,
   runsCurrent: true,
   automationsCurrent: true,
+  notificationsLate: false,
+  activeRunsLate: false,
   confirmedRunId: null,
+  broughtRuns: { ids: [], connection: null },
+  taskDrafts: NO_DRAFTS,
   setPairedConnection: (online, lastSeen) => {
     if (get().pairedConnection?.online === online) {
       // Locked computers can still send heartbeats. A new timestamp should
@@ -377,8 +504,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   checkedExecutables: [],
   adapters: [],
   profiles: [],
+  aiMarks: null,
   agentPermissionDefault: null,
   agentAbilities: NO_ABILITIES,
+  privacy: NO_PRIVACY,
   hostAbilities: {},
   knownFolders: [],
   workspaceRoot: null,
@@ -400,10 +529,26 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setPendingSettingsSection: (pendingSettingsSection) => {
     set({ pendingSettingsSection });
   },
+  pendingAutomation: null,
+  setPendingAutomation: (pendingAutomation) => {
+    if (pendingAutomation !== null && !mayEdit()) {
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
+    set({ pendingAutomation });
+  },
+  homeTask: '',
+  setHomeTask: (homeTask) => {
+    set({ homeTask });
+  },
+  homeFiles: [],
+  startingTask: false,
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
     const { kind } = pendingIntent ?? {};
-    if (kind === 'run' ? !mayRun() : kind !== undefined && !mayEdit()) {
+    if (
+      kind === 'run' || kind === 'rehearse' ? !mayRun() : kind !== undefined && !mayEdit()
+    ) {
       get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
       return;
     }
@@ -414,8 +559,50 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ firstResultOpen: firstResultOpen && mayEdit() });
   },
   wizardOpen: false,
-  setWizardOpen: (wizardOpen) => {
-    set({ wizardOpen: wizardOpen && mayEdit() });
+  wizardFrom: 0,
+  setWizardOpen: (wizardOpen, wizardFrom = 0) => {
+    set({ wizardOpen: wizardOpen && mayEdit(), wizardFrom });
+  },
+  repeatsOpen: false,
+  setRepeatsOpen: (repeatsOpen) => {
+    set({ repeatsOpen });
+  },
+  lookout: null,
+  setLookout: (lookout) => {
+    set({ lookout: mayEdit() ? lookout : null });
+  },
+  demo: null,
+  setDemo: (demo) => {
+    set({ demo });
+  },
+  observations: [],
+  alongside: null,
+  setAlongside: (alongside) => {
+    // Only the person at the computer, or with full access, says yes.
+    if (alongside !== null && alongside.kind !== 'see' && !mayEdit()) {
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
+    set({ alongside });
+  },
+  refreshObservations: async () => {
+    // An older computer has none, and a failed read says nothing about them.
+    const observations = await getBackend()
+      .listAlongside()
+      .catch(() => null);
+    if (observations !== null) set({ observations });
+  },
+  teachOpen: false,
+  setTeachOpen: (open) => {
+    set({ teachOpen: open && mayEdit() });
+  },
+  teachDraft: newTeachDraft(),
+  setTeachDraft: (teachDraft) => {
+    set({ teachDraft });
+  },
+  helpOpen: false,
+  setHelpOpen: (helpOpen) => {
+    set({ helpOpen });
   },
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => {
@@ -516,6 +703,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         get().refreshNotifications(),
         get().refreshLibrary(),
       ]);
+      beginUiMode(get().workflows, get().runs.length);
     } catch (err) {
       set({ error: errorMessage(err) });
     } finally {
@@ -552,7 +740,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const { activeWorkflowId } = current;
     const stillExists = workflows.some((w) => w.id === activeWorkflowId);
     set({
-      workflows,
+      workflows: sameOrNew(current.workflows, workflows),
       undoSteps: validSteps(current.undoSteps, current.workflows, workflows),
       activeWorkflowId: stillExists ? activeWorkflowId : (workflows[0]?.id ?? null),
     });
@@ -614,10 +802,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const activeRuns = await getBackend()
       .listActiveRuns()
       .catch((error: unknown) => {
-        if (connection && current()) set({ activeRuns: [] });
+        if (connection && current()) set({ activeRunsLate: true });
         throw error;
       });
-    if (current()) set({ activeRuns });
+    if (current()) set({ activeRuns, activeRunsLate: false });
   },
 
   refreshTools: async () => {
@@ -642,9 +830,25 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
+  refreshPrivacy: async () => {
+    // A desktop before 1.2 has no such choice: everything goes, as always.
+    const privacy = await getBackend()
+      .privacySettings()
+      .catch(() => NO_PRIVACY);
+    set({ privacy });
+  },
+
+  savePrivacyDefault: async (privacy) => {
+    await getBackend().savePrivacyDefault(privacy);
+    await get().refreshPrivacy();
+  },
+
   refreshProfiles: async () => {
     const backend = getBackend();
+    void get().refreshPrivacy();
     try {
+      // First these: an AI that changes in between is asked about again.
+      const aiMarks = await backend.aiMarks().catch(() => null);
       const [profiles, adapters, knownFolders, permissionDefault, abilities] =
         await Promise.all([
           backend.listAgentProfiles(),
@@ -654,7 +858,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
           backend.getSetting(ABILITIES_SETTING).catch(() => null),
         ]);
       set({
-        profiles,
+        profiles: sameOrNew(get().profiles, profiles),
+        aiMarks,
         adapters,
         knownFolders,
         agentPermissionDefault: readPermissionDefault(permissionDefault),
@@ -664,6 +869,24 @@ export const useAppStore = create<AppState>()((set, get) => ({
       // Browser mock before profiles exist, or Tauri command missing in
       // older builds: profiles simply stay empty.
     }
+  },
+
+  agentsNow: async () => {
+    const backend = getBackend();
+    const aiMarks = await backend.aiMarks().catch(() => null);
+    const [profiles, permissionDefault, abilities] = await Promise.all([
+      backend.listAgentProfiles(),
+      backend.getSetting(PERMISSION_DEFAULT_SETTING),
+      backend.getSetting(ABILITIES_SETTING),
+    ]);
+    const now = {
+      profiles,
+      aiMarks,
+      agentPermissionDefault: readPermissionDefault(permissionDefault),
+      agentAbilities: storedAbilities(abilities),
+    };
+    set(now);
+    return now;
   },
 
   setAgentPermissionDefault: async (level, profiles = []) => {
@@ -683,7 +906,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   setAgentAbilities: async (abilities) => {
     await getBackend().setSetting(ABILITIES_SETTING, serializeAbilities(abilities));
-    set({ agentAbilities: abilities });
+    const aiMarks = await getBackend()
+      .aiMarks()
+      .catch(() => null);
+    set({ agentAbilities: abilities, aiMarks });
   },
 
   detectHostAbilities: async (adapter) => {
@@ -738,11 +964,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const connection = get().pairedConnection;
     const request = ++automationsSequence;
     try {
-      const [schedules, watchers, prefs, background] = await Promise.all([
+      const [schedules, watchers, prefs, background, observations] = await Promise.all([
         backend.listSchedules().catch(() => null),
         backend.listWatchers().catch(() => null),
         backend.getNotificationPrefs().catch(() => null),
         backend.getSetting('background.mode').catch(() => undefined),
+        // An older computer has none.
+        backend.listAlongside().catch(() => null),
       ]);
       if (request !== automationsSequence || connection !== get().pairedConnection)
         return;
@@ -753,6 +981,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           connection === null ||
           (connection.online && schedules !== null && watchers !== null),
         // A failed read says nothing about them.
+        observations: observations ?? get().observations,
         notificationPrefs: prefs ?? get().notificationPrefs,
         backgroundMode:
           background === undefined ? get().backgroundMode : background === '1',
@@ -774,15 +1003,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
       for (const notification of notifications) seen.add(notification.id);
       set({
         notifications,
+        notificationsLate: false,
         seenNotificationIds: [...seen],
         notificationSnapshotLoaded: true,
       });
       // The first snapshot belongs to Inbox history; never replay it as popups.
       if (current.notificationSnapshotLoaded) {
         for (const notification of incoming.sort((a, b) => a.id - b.id)) {
-          // The update banner already shows new releases.
-          if (['update', 'success', 'schedule-started'].includes(notification.kind))
-            continue;
+          // The update banner already shows new releases, and a workflow that
+          // works alongside the person is quiet: its line waits in the Inbox.
+          const quiet = ['update', 'success', 'schedule-started', 'alongside'];
+          if (quiet.includes(notification.kind)) continue;
           const approval = notification.kind === 'approval' && notification.runId;
           if (
             approval &&
@@ -795,13 +1026,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
             continue;
           get().pushUiNotice({
             ...(approval ? { group: 'approval:' + approval } : {}),
-            content: `${notification.title}: ${notification.body}`,
-            variant: noticeVariant(notification.kind),
+            content: calling(notification),
+            waits: true,
+            // In the Inbox the entry itself is on the page, so this one goes
+            // away by itself and does not stay in front of the buttons.
+            variant: get().view === 'inbox' ? 'info' : noticeVariant(notification.kind),
           });
         }
       }
     } catch {
-      // Mock backend: stay empty.
+      if (request === notificationRefreshSequence && pairedBrowser() !== null)
+        set({ notificationsLate: true });
     }
   },
 
@@ -834,16 +1069,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const backend = getBackend();
     try {
       const [templates, preferences, generations] = await Promise.all([
-        backend.listTemplates().catch(() => ({ builtin: [], user: [] })),
-        backend.listPreferences().catch(() => [] as Preference[]),
-        backend.listGenerations(50).catch(() => [] as StoredGeneration[]),
+        backend.listTemplates().catch(() => null),
+        backend.listPreferences().catch(() => null),
+        backend.listGenerations(50).catch(() => null),
       ]);
-      set({
-        builtinTemplates: templates.builtin,
-        userTemplates: templates.user,
-        preferences,
-        generations,
-      });
+      // What got no answer stays as it was.
+      set((now) => ({
+        builtinTemplates: templates?.builtin ?? now.builtinTemplates,
+        userTemplates: templates?.user ?? now.userTemplates,
+        preferences: preferences ?? now.preferences,
+        generations: generations ?? now.generations,
+      }));
     } catch {
       // Mock backend: stay empty.
     }
@@ -874,11 +1110,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const request = ++navigationSequence;
     const backend = getBackend();
     const connection = get().pairedConnection;
-    const [run, workflow, results] = await Promise.all([
+    const [run, workflow] = await Promise.all([
       backend.getRun(runId),
       backend.getRunWorkflow(runId),
-      backend.getRunResults(runId),
     ]);
+    // After the run, so the steps of a finished one are complete.
+    const results = await backend.getRunResults(runId);
     if (run === null || workflow === null)
       throw new Error(`Unknown run '${runId}' or its saved workflow is unavailable.`);
     if (request !== navigationSequence || connection !== get().pairedConnection)
@@ -915,6 +1152,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
       return;
     }
     await get().openRunOnCanvas(runId);
+  },
+  assistantOpen: null,
+  setAssistantOpen: (assistantOpen) => {
+    set({ assistantOpen });
+  },
+  recordsPlace: null,
+  openRecords: (place) => {
+    set({ recordsPlace: place });
+    get().setView('records');
   },
   openRunInRuns: async (runId) => {
     // Inbox "Open run": show this exact run in Runs, not the canvas overlay.
@@ -955,6 +1201,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       templateQuery: '',
       activeRunId: runId,
       confirmedRunId: runId,
+      broughtRuns: withRun(get().broughtRuns, runId, connection),
       runs: [run, ...get().runs.filter((existing) => existing.id !== runId)],
       runResults:
         cached !== undefined && sameNodeResults(cached, results)
@@ -965,16 +1212,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     return true;
   },
 
-  updateActiveWorkflow: (workflow) => {
-    const before = editableWorkflow(workflow.id);
+  updateActiveWorkflow: (edited) => {
+    const before = editableWorkflow(edited.id);
     if (before === undefined) return;
-    const earlier = get().undoSteps[workflow.id];
-    const continues = continuesTyping(workflow.id);
-    const steps = recordStep(earlier, before.definition, workflow, continues);
-    // A first key that changed nothing made no step for the next to continue.
-    if (!continues && steps === earlier) typing = null;
-    set({ undoSteps: { ...get().undoSteps, [workflow.id]: steps } });
-    replaceDraft(workflow);
+    // From the moment that a step after an approval sends something, the approval
+    // shows it. One that a person switched off by hand stays off.
+    changeDraft(
+      markExact(edited, (approval) => !showsExactly(before.definition, approval.id)),
+    );
   },
 
   undoWorkflow: () => {
@@ -1016,7 +1261,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       }
       // A replacement is one step of its own, also from a focused text field.
       typing = null;
-      get().updateActiveWorkflow(definition);
+      // An earlier version comes back as it was.
+      if (reason === 'restore') changeDraft(definition);
+      else get().updateActiveWorkflow(definition);
       typing = null;
     }
     return persistWorkflow(activeWorkflowId);
@@ -1102,12 +1349,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     };
     let copy: StoredWorkflow | null = null;
     let newer: StoredWorkflow | undefined;
+    let sent: Workflow | undefined;
     try {
       const started = choice === 'copy' ? await startCopy() : null;
       let latest: Workflow | undefined;
       do {
         latest = draft();
         if (started !== null && latest !== undefined) {
+          sent = latest;
           copy = await backend.saveWorkflow(
             { ...latest, id: started.id, name: copyName(latest.name) },
             started.updatedAt,
@@ -1139,6 +1388,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
       undoSteps: without(current.undoSteps, id),
     });
     if (open) get().selectWorkflow(copy?.id ?? newer?.id ?? workflows[0]?.id ?? null);
+    if (copy && sent && pairedBrowser() !== null && leftOut(sent, copy.definition))
+      get().pushUiNotice({
+        content: LEFT_OUT,
+        variant: 'warn',
+        group: saveMessages(copy.id),
+      });
   },
 
   setValidation: (validation) => {
@@ -1173,6 +1428,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const cached = runResults[id];
     set({
       confirmedRunId: id,
+      broughtRuns: withRun(get().broughtRuns, id, connection),
       runResults:
         cached !== undefined && sameNodeResults(cached, results)
           ? runResults
@@ -1186,6 +1442,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ error });
   },
 }));
+
+/** A run whose steps came. Those that came over another connection are too old. */
+function withRun(
+  before: AppState['broughtRuns'],
+  id: string,
+  connection: object | null,
+): AppState['broughtRuns'] {
+  const ids = before.connection === connection ? before.ids : [];
+  return { ids: ids.includes(id) ? ids : [...ids, id], connection };
+}
 
 /** Every field of every row matches (output, attempts, usage, timing, recovery). */
 export function sameNodeResults(a: StoredNodeResult[], b: StoredNodeResult[]): boolean {
@@ -1216,10 +1482,14 @@ const NOT_INCLUDED =
 /** Pages that show something without changing it. */
 const SHOWN: readonly View[] = [
   'home',
+  'advisor',
+  'assistants',
   'workflows',
   'runs',
   'automations',
   'inbox',
+  'sent',
+  'records',
   'settings',
   'usage',
 ];
@@ -1235,6 +1505,22 @@ function editableWorkflow(id: string): StoredWorkflow | undefined {
   if (overlayRunId !== null || id !== activeWorkflowId || deletingWorkflows.has(id))
     return undefined;
   return workflows.find((w) => w.id === id);
+}
+
+/**
+ * Whether a workflow is another one than `seen`, which was on the screen: somebody else
+ * changed it, or a computer with an older Orchevia dropped a part of it. What this window
+ * saved itself comes back without its empty fields: that is no change.
+ */
+export function changedElsewhere(
+  seen: StoredWorkflow,
+  now: StoredWorkflow | undefined,
+): boolean {
+  if (now === undefined) return true;
+  const own = ownRevisions.get(seen.id);
+  if (own?.has(seen.updatedAt) && own.has(now.updatedAt))
+    return leftOut(seen.definition, now.definition);
+  return !sameContent(now.definition, seen.definition);
 }
 
 /**
@@ -1265,10 +1551,33 @@ function refuseNewer(definition: Workflow, base: string | undefined): void {
 }
 
 /** Show a changed draft and save it shortly after the last change. */
+/** A change that Undo takes back. */
+function changeDraft(workflow: Workflow): void {
+  const before = editableWorkflow(workflow.id);
+  if (before === undefined) return;
+  const { undoSteps } = useAppStore.getState();
+  const earlier = undoSteps[workflow.id];
+  const continues = continuesTyping(workflow.id);
+  const steps = recordStep(earlier, before.definition, workflow, continues);
+  // A first key that changed nothing made no step for the next to continue.
+  if (!continues && steps === earlier) typing = null;
+  useAppStore.setState({ undoSteps: { ...undoSteps, [workflow.id]: steps } });
+  replaceDraft(workflow);
+}
+
+/** What the last save of a workflow says. The next one takes its place. */
+const saveMessages = (id: string): string => `workflow-save:${id}`;
+
 function replaceDraft(workflow: Workflow): void {
   const { id, name } = workflow;
-  const { workflows, workflowSaveStates } = useAppStore.getState();
+  const { workflows, workflowSaveStates, uiNotices } = useAppStore.getState();
   useAppStore.setState({
+    // “Saved” that still waits behind a window is about an older draft now.
+    ...(isWindowOpen() && {
+      uiNotices: uiNotices.filter(
+        (one) => one.waits !== true || one.group !== saveMessages(id),
+      ),
+    }),
     workflows: workflows.map((w) =>
       w.id === id ? { ...w, name, definition: workflow } : w,
     ),
@@ -1404,7 +1713,11 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
           : {}),
       });
       status({ status: 'saved', error: null });
-      current.pushUiNotice({ content: 'Saved', group: `workflow-save:${id}` });
+      current.pushUiNotice(
+        pairedBrowser() !== null && leftOut(workflow, stored.definition)
+          ? { content: LEFT_OUT, variant: 'warn', group: saveMessages(id) }
+          : { content: 'Saved', group: saveMessages(id), waits: true },
+      );
     }
     if (before && stored.definition.defaults?.repoDir?.trim()) {
       try {
@@ -1441,6 +1754,7 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
       useAppStore.getState().pushUiNotice({
         content: conflict ? CONFLICT_NOTICE : 'Save failed: ' + errorMessage(err),
         variant: 'error',
+        group: saveMessages(id),
       });
     }
     throw err;

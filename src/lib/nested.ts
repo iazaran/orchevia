@@ -6,7 +6,7 @@
 import { fileBeside } from './project-file-name';
 import { clauseOp } from './conditions';
 import { trimLikeRust } from './trim';
-import { validateWorkflowLocal } from './workflow';
+import { issueLine, validateWorkflowLocal } from './workflow';
 import type {
   ItemFailure,
   StoredNodeResult,
@@ -41,6 +41,10 @@ export interface NestedOrigin {
   index: number;
   total: number;
   item?: string;
+  /** Inputs that a step made up, such as the answer of an AI. */
+  made?: string[];
+  /** Inputs with words of a mail, or with what a mail chose. */
+  theirs?: string[];
 }
 
 /** Why a run waits: a run it started waits for the person. */
@@ -56,6 +60,12 @@ export interface NestedItemResult {
   error?: string;
   /** Kept from the run this one recovers; nothing ran again. */
   reused?: boolean;
+  /** Its answer is that of a step which a rehearsal only showed. */
+  unknown?: boolean;
+  /** How many steps of its run a rehearsal only showed. */
+  heldBack?: number;
+  /** The person chose there that nothing goes on. */
+  stopped?: boolean;
 }
 
 /** Where a step is, kept as `nested` in its result's metadata. */
@@ -74,6 +84,10 @@ const isText = (value: unknown): boolean =>
   value === undefined || typeof value === 'string';
 
 /** Whether stored metadata has the shape that the core reads back. */
+/** What a step notes about the workflows that it started, when it is that. */
+export const asProgress = (value: unknown): NestedProgress | null =>
+  isProgress(value) ? value : null;
+
 function isProgress(value: unknown): value is NestedProgress {
   if (!isRecord(value) || typeof value.workflowName !== 'string') return false;
   const { items, results } = value;
@@ -100,10 +114,24 @@ export function nestedProgress(row: StoredNodeResult | undefined): NestedProgres
   if (!row?.structuredJson?.includes('"nested"')) return null;
   try {
     const value: unknown = JSON.parse(row.structuredJson);
-    return isRecord(value) && isProgress(value.nested) ? value.nested : null;
+    return isRecord(value) ? asProgress(value.nested) : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the person stopped the run of the last item, so that nothing goes on:
+ * no item after it, and no step after this one (`Progress::stopped`).
+ */
+export function itemStopped(progress: NestedProgress | null): boolean {
+  return progress?.results.at(-1)?.stopped === true;
+}
+
+/** Whether the items after a failed one do not start (`Progress::ends_early`). */
+export function endsEarly(progress: NestedProgress): boolean {
+  const failed = progress.results.at(-1)?.status === 'failed';
+  return itemStopped(progress) || (failed && progress.onItemFailure === 'stop');
 }
 
 /** Whether a step of another run started this one. */
@@ -157,6 +185,36 @@ export function nestedBelow(
     tree.set(id, found);
   }
   return tree;
+}
+
+/**
+ * The steps whose workflow, or one that it runs, is not the one it was
+ * (`changed_below`).
+ */
+export function changedBelow(
+  workflow: Workflow,
+  then: readonly Workflow[],
+  now: readonly Workflow[],
+  isDifferent: (before: Workflow, now: Workflow) => boolean,
+): string[] {
+  const other = new Set(
+    now
+      .filter((w) => {
+        const before = then.find((one) => one.id === w.id);
+        return before === undefined || isDifferent(before, w);
+      })
+      .map((w) => w.id),
+  );
+  const runsOne = (w: Workflow): boolean =>
+    nestedSteps(w).some(({ id }) => other.has(id));
+  for (;;) {
+    const more = now.filter((w) => !other.has(w.id) && runsOne(w));
+    if (more.length === 0) break;
+    more.forEach((w) => other.add(w.id));
+  }
+  return nestedSteps(workflow)
+    .filter(({ id }) => other.has(id))
+    .map(({ node }) => node.id);
 }
 
 /** Workflows, other than itself, with a step that runs `id`. */
@@ -229,7 +287,7 @@ function notReady(
   seen.add(workflow.id);
   const steps = nestedSteps(workflow);
   const own = validateWorkflowLocal(workflow).find((i) => i.severity === 'error');
-  let problem = own?.message;
+  let problem = own && issueLine(workflow, own);
   for (const { node, id } of steps) {
     if (problem !== undefined) break;
     const target = tree.get(id);

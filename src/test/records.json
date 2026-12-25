@@ -1,0 +1,435 @@
+{
+  "problems": [
+    [
+      { "fields": [] },
+      ["Add the fields of a record, such as Supplier, Number and Amount."]
+    ],
+    [
+      {
+        "fields": [
+          { "name": "Supplier", "type": "text" },
+          { "name": "supplier ", "type": "text" }
+        ]
+      },
+      [
+        "Two fields have the name “supplier”.",
+        "Choose which fields together tell one record from another, such as Supplier and Number."
+      ]
+    ],
+    [
+      { "fields": [{ "name": " — ", "type": "text", "key": true }] },
+      ["Give each field a name with letters or digits, on one line."]
+    ],
+    [
+      { "fields": [{ "name": "File", "type": "source", "key": true }] },
+      ["“File” says where an entry comes from, so it cannot tell records apart."]
+    ],
+    [
+      {
+        "fields": [
+          { "name": "Number", "type": "text", "key": true, "max": "9" },
+          { "name": "Amount", "type": "amount", "min": "0", "max": "10,000" },
+          { "name": "Date", "type": "date", "min": "1.1.2026", "max": "today" }
+        ]
+      },
+      [
+        "The limit “10,000” of “Amount” is not a number. Write it such as 10000 or 99.50.",
+        "The limit “1.1.2026” of “Date” is not a date. Write it such as 2026-12-31, or today."
+      ]
+    ],
+    [{ "fields": [{ "name": "供应商", "type": "text", "key": true }] }, []]
+  ],
+  "work": {
+    "fields": [
+      { "name": "Source", "type": "source" },
+      { "name": "Supplier", "type": "text", "key": true },
+      { "name": "Number", "type": "text", "key": true },
+      { "name": "Currency", "type": "currency", "required": true },
+      { "name": "Amount", "type": "amount", "required": true, "max": "10000" },
+      { "name": "Date", "type": "date", "required": true, "max": "today" }
+    ]
+  },
+  "today": "2026-12-24",
+  "todayWords": [
+    "today",
+    "Today",
+    "Aujourd’hui",
+    "aujourd'hui",
+    "vandaag",
+    "heute",
+    "Hoy"
+  ],
+  "cases": [
+    {
+      "about": "new, copied, of another supplier, missing, in German format and revised",
+      "file": null,
+      "text": "Here is what I found:\n```json\n[{\"source\":\"a.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"amount\":\"EUR 120.00\",\"date\":\"2026-12-10\"},{\"source\":\"copy of a.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"amount\":\"EUR 120.00\",\"date\":\"2026-12-10\"},{\"source\":\"b.pdf\",\"supplier\":\"Pine Studio\",\"number\":\"INV-7\",\"currency\":\"EUR\",\"amount\":120.00,\"date\":\"2026-12-10\"},{\"source\":\"c.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-8\",\"currency\":\"EUR\",\"amount\":null,\"date\":\"2026-12-11\"},{\"source\":\"d.pdf\",\"supplier\":\"Pine Studio\",\"number\":\"INV-9\",\"amount\":\"1.250,50 €\",\"date\":\"12.12.2026\"},{\"source\":\"e.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"currency\":\"EUR\",\"amount\":\"135.00\",\"date\":\"2026-12-10\",\"note\":\"revised\"}]\n```\nTell me if you need more.",
+      "outcomes": ["ready", "duplicate", "ready", "incomplete", "ready", "revised"],
+      "problems": [[3, "Amount", "incomplete", "“Amount” is missing."]],
+      "differences": [[5, "Amount", "120.00", "135.00"]],
+      "after": "\ufeffSource,Supplier,Number,Currency,Amount,Date\na.pdf,Blue Harbor,INV-7,EUR,120.00,2026-12-10\nb.pdf,Pine Studio,INV-7,EUR,120.00,2026-12-10\nd.pdf,Pine Studio,INV-9,EUR,1250.50,2026-12-12\n"
+    },
+    {
+      "about": "a German table keeps its signs, line ends, own columns and its commas",
+      "file": "\ufeffNumber;Paid;supplier;Amount;Currency;Date;Source\r\nINV-1;\"yes; by card\";Müller GmbH;1.250,50;EUR;03.12.2026;x.pdf\r\n\r\n INV-2 ;;Müller GmbH;99;EUR;04.12.2026;",
+      "text": "supplier;number;amount;currency;date;source\nMu\u0308ller GmbH;INV-1;1250,5;EUR;2026-12-03;copy.pdf\nMüller GmbH;INV-2;99,50;EUR;4.12.2026;y.pdf\nMüller GmbH;INV-3;7,90;EUR;5.12.2026;\"a;b.pdf\"",
+      "outcomes": ["duplicate", "revised", "ready"],
+      "differences": [[1, "Amount", "99", "99,50"]],
+      "changed": [[1, " INV-2 ;;Müller GmbH;99,50;EUR;04.12.2026;y.pdf"]],
+      "after": "\ufeffNumber;Paid;supplier;Amount;Currency;Date;Source\r\nINV-1;\"yes; by card\";Müller GmbH;1.250,50;EUR;03.12.2026;x.pdf\r\n\r\n INV-2 ;;Müller GmbH;99;EUR;04.12.2026;\r\nINV-3;;Müller GmbH;7,90;EUR;2026-12-05;\"a;b.pdf\"\r\n"
+    },
+    {
+      "about": "values that can mean several things wait, and so do unusual ones",
+      "file": null,
+      "text": "{\"invoices\":[{\"Supplier\":\"A\",\"Number\":\"1\",\"Currency\":\"EUR\",\"Amount\":\"1,250\",\"Date\":\"03/04/2026\"},{\"Supplier\":\"A\",\"Number\":\"2\",\"Amount\":\"$5\",\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"3\",\"Currency\":\"USD\",\"Amount\":\"€5\",\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"4\",\"Currency\":\"EUR\",\"Amount\":\"10000.01\",\"Date\":\"2026-12-25\"},{\"Supplier\":\"A\",\"Number\":\"5\",\"Currency\":\"EUR\",\"Amount\":[1,2],\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"supplier\":\"B\",\"Number\":\"6\",\"Currency\":\"$\",\"Amount\":\"US$ 5\",\"Date\":\"2026-12-01\"}],\"page\":1}",
+      "outcomes": ["unclear", "unclear", "unclear", "unusual", "unclear", "unclear"],
+      "problems": [
+        [0, "Amount", "unclear", "“1,250” can mean 1250 or 1.25."],
+        [0, "Date", "unclear", "“03/04/2026” can mean 3 April 2026 or 4 March 2026."],
+        [
+          1,
+          "Currency",
+          "unclear",
+          "“$5” can mean several currencies. Write the short name, such as USD."
+        ],
+        [
+          2,
+          "Currency",
+          "unclear",
+          "The currencies do not fit: “Currency” is “USD”, and “Amount” is “€5”."
+        ],
+        [
+          3,
+          "Amount",
+          "unusual",
+          "“Amount” is 10000.01. That is more than 10000, the limit that you set."
+        ],
+        [
+          3,
+          "Date",
+          "unusual",
+          "“Date” is 2026-12-25. That is after 2026-12-24, the limit that you set."
+        ],
+        [4, "Amount", "unclear", "“Amount” holds more than one value."],
+        [5, "Supplier", "unclear", "“Supplier” is there twice: “A” and “B”."],
+        [
+          5,
+          "Currency",
+          "unclear",
+          "“$” can mean several currencies. Write the short name, such as USD."
+        ]
+      ],
+      "after": null
+    },
+    {
+      "about": "what the step before wants a person to look at",
+      "file": null,
+      "text": "{\"invoices\":[{\"source\":\"a.xml\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"currency\":\"EUR\",\"amount\":\"120.00\",\"date\":\"2026-12-10\",\"lines\":[{\"name\":\"Pens\"}],\"toCheck\":[]},{\"source\":\"b.xml\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-8\",\"currency\":\"EUR\",\"amount\":\"80.00\",\"date\":\"2026-12-11\",\"toCheck\":[\"The bank account is new.\",\" \",\"The total does not fit.\"]},{\"source\":\"c.pdf\",\"toCheck\":[\"This is an ordinary PDF.\"]},{\"source\":\"d.xml\",\"supplier\":\"Pine Studio\",\"number\":\"INV-1\",\"currency\":\"EUR\",\"amount\":\"5.00\",\"date\":\"2026-12-10\",\"toCheck\":\"a text says nothing\"},{\"source\":\"e.xml\",\"supplier\":\"Pine Studio\",\"number\":\"INV-2\",\"currency\":\"EUR\",\"amount\":\"5.00\",\"date\":\"2026-12-10\",\"toCheck\":[[\"odd\"]]}]}",
+      "outcomes": ["ready", "unusual", "incomplete", "ready", "ready"],
+      "problems": [
+        [1, "", "unusual", "The bank account is new."],
+        [1, "", "unusual", "The total does not fit."],
+        [2, "", "unusual", "This is an ordinary PDF."],
+        [2, "Supplier", "incomplete", "“Supplier” is missing."],
+        [2, "Number", "incomplete", "“Number” is missing."],
+        [2, "Currency", "incomplete", "“Currency” is missing."],
+        [2, "Amount", "incomplete", "“Amount” is missing."],
+        [2, "Date", "incomplete", "“Date” is missing."]
+      ],
+      "differences": [],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\na.xml,Blue Harbor,INV-7,EUR,120.00,2026-12-10\nd.xml,Pine Studio,INV-1,EUR,5.00,2026-12-10\ne.xml,Pine Studio,INV-2,EUR,5.00,2026-12-10\n"
+    },
+    {
+      "about": "what a person types stands for what came, and the way of the source decides",
+      "file": null,
+      "work": { "decimals": "comma", "dates": "dayFirst" },
+      "text": "[{\"Supplier\":\"A\",\"Number\":\"1\",\"Currency\":\"EUR\",\"Amount\":\"1.250\",\"Date\":\"03/04/2026\"},{\"Supplier\":\"A\",\"Number\":\"2\",\"Currency\":\"EUR\",\"Amount\":\"\",\"Date\":\"2026-12-01\"}]",
+      "typed": [{}, { "Amount": "12", "Number": "1" }],
+      "outcomes": ["ready", "revised"],
+      "differences": [
+        [1, "Amount", "1250", "12"],
+        [1, "Date", "2026-04-03", "2026-12-01"]
+      ],
+      "after": "\ufeffSource,Supplier,Number,Currency,Amount,Date\n,A,1,EUR,1250,2026-04-03\n"
+    },
+    {
+      "about": "no cell becomes a formula, and a cell with the sign for that is the same",
+      "file": "Source,Supplier,Number,Currency,Amount,Date\n,'=1+1,'-A,EUR,-5.00,2026-12-01\n",
+      "text": "[{\"Supplier\":\"=1+1\",\"Number\":\"-A\",\"Currency\":\"EUR\",\"Amount\":-5,\"Date\":\"2026-12-01\"},{\"Source\":\"@x\",\"Supplier\":\"+cmd|x\",\"Number\":\"a;=2\",\"Currency\":\"EUR\",\"Amount\":-5.10,\"Date\":\"2026-12-01\"}]",
+      "outcomes": ["duplicate", "ready"],
+      "after": "Source,Supplier,Number,Currency,Amount,Date\n,'=1+1,'-A,EUR,-5.00,2026-12-01\n'@x,'+cmd|x,a; =2,EUR,-5.10,2026-12-01\n"
+    },
+    {
+      "about": "names and values in Arabic and Chinese",
+      "file": null,
+      "work": {
+        "fields": [
+          { "name": "المورد", "type": "text", "key": true },
+          { "name": "金额", "type": "amount", "required": true },
+          { "name": "文件", "type": "source" }
+        ]
+      },
+      "text": "[{\"المورد\":\"شركة الميناء\",\"金额\":\"١٬٢٥٠٫٥٠\",\"文件\":\"发票 7.pdf\"},{\"المورد\":\"蓝港\",\"金额\":\"¥1,200.00\",\"文件\":\"فاتورة.pdf\"}]",
+      "outcomes": ["ready", "ready"],
+      "after": "\ufeffالمورد,金额,文件\nشركة الميناء,1250.50,发票 7.pdf\n蓝港,1200.00,فاتورة.pdf\n"
+    },
+    {
+      "about": "a line with more cells than names is not cut into the wrong ones",
+      "file": null,
+      "text": "Supplier,Number,Currency,Amount,Date\nA,1,EUR,1,250.50,2026-12-01\nA,2,EUR,7.90,2026-12-01\n",
+      "outcomes": ["incomplete", "ready"],
+      "problems": [
+        [0, "Supplier", "incomplete", "“Supplier” is missing."],
+        [0, "Number", "incomplete", "“Number” is missing."],
+        [0, "Currency", "incomplete", "“Currency” is missing."],
+        [0, "Amount", "incomplete", "“Amount” is missing."],
+        [0, "Date", "incomplete", "“Date” is missing."]
+      ],
+      "after": "\ufeffSource,Supplier,Number,Currency,Amount,Date\n,A,2,EUR,7.90,2026-12-01\n"
+    },
+    {
+      "about": "a date that a spreadsheet program wrote in another way is the same",
+      "file": "sep=;\nSource;Supplier;Number;Currency;Amount;Date\n;A;1;EUR;5;25/12/2025\n;A;2;EUR;5;03/12/2025\n",
+      "text": "[{\"Supplier\":\"a\",\"Number\":\"2\",\"Currency\":\"EUR\",\"Amount\":\"5.00\",\"Date\":\"2025-12-03\"}]",
+      "outcomes": ["duplicate"],
+      "after": null
+    },
+    {
+      "about": "a number of JSON has a point before its decimals, whatever the source does",
+      "file": null,
+      "work": { "decimals": "comma" },
+      "text": "[{\"Supplier\":\"A\",\"Number\":\"1\",\"Currency\":\"EUR\",\"Amount\":1.250,\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"2\",\"Currency\":\"EUR\",\"Amount\":12.50,\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"3\",\"Currency\":\"EUR\",\"Amount\":\"1.250\",\"Date\":\"2026-12-01\"}]",
+      "outcomes": ["unclear", "ready", "ready"],
+      "problems": [[0, "Amount", "unclear", "“1.250” can mean 1250 or 1.25."]],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,2,EUR,12.50,2026-12-01\n,A,3,EUR,1250,2026-12-01\n"
+    },
+    {
+      "about": "a number of JSON stays a question when the same digits stand beside it as a text",
+      "file": null,
+      "work": {
+        "decimals": "comma"
+      },
+      "text": "[{\"Supplier\":\"A\",\"Number\":\"1\",\"Currency\":\"EUR\",\"Amount\":\"1.250\",\"amount\":1.250,\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"2\",\"Currency\":\"EUR\",\"amount\":1.250,\"Amount\":\"1.250\",\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"3\",\"Currency\":\"EUR\",\"Amount\":\"1.250\",\"amount\":\"1.250\",\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"4\",\"Currency\":\"EUR\",\"Amount\":\"7\",\"amount\":7,\"Date\":\"2026-12-01\"}]",
+      "outcomes": ["unclear", "unclear", "ready", "ready"],
+      "problems": [
+        [0, "Amount", "unclear", "“1.250” can mean 1250 or 1.25."],
+        [1, "Amount", "unclear", "“1.250” can mean 1250 or 1.25."]
+      ],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,3,EUR,1250,2026-12-01\n,A,4,EUR,7,2026-12-01\n"
+    },
+    {
+      "about": "brackets in the cells of a table are no list of entries",
+      "file": null,
+      "text": "Tags,Supplier,Number,Currency,Amount,Date\nnew,A,[],EUR,5.00,2026-12-01\n[],B,2,EUR,6.00,2026-12-01\n\"{\"\"Number\"\":\"\"9\"\"}\",C,3,EUR,7.00,2026-12-01\n",
+      "outcomes": ["ready", "ready", "ready"],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,[],EUR,5.00,2026-12-01\n,B,2,EUR,6.00,2026-12-01\n,C,3,EUR,7.00,2026-12-01\n"
+    },
+    {
+      "about": "brackets in a cell with several lines are no list of entries",
+      "file": null,
+      "text": "Note,Supplier,Number,Currency,Amount,Date\n\"first\n[]\nlast\",A,1,EUR,5.00,2026-12-01\n\"[]\n{}\",B,2,EUR,6.00,2026-12-01\n\"she said \"\"yes\"\"\n[{\"\"Number\"\":\"\"9\"\"}]\n\",C,3,EUR,7.00,2026-12-01\n",
+      "outcomes": ["ready", "ready", "ready"],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,1,EUR,5.00,2026-12-01\n,B,2,EUR,6.00,2026-12-01\n,C,3,EUR,7.00,2026-12-01\n"
+    },
+    {
+      "about": "a list below a sentence with a quotation mark is a list",
+      "file": null,
+      "text": "\"Supplier\", \"Number\":\n\"these are all of them:\n[{\"Supplier\":\"A\",\"Number\":\"1\",\"Currency\":\"EUR\",\"Amount\":\"5\",\"Date\":\"2026-12-01\"}]\n",
+      "outcomes": ["ready"],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,1,EUR,5,2026-12-01\n"
+    },
+    {
+      "about": "brackets in a table in a fenced block, which has not every name",
+      "file": null,
+      "text": "Here they are:\n```csv\nSupplier,Currency,Amount,Date\n[],EUR,5.00,2026-12-01\n```\n",
+      "outcomes": ["incomplete"],
+      "problems": [[0, "Number", "incomplete", "“Number” is missing."]],
+      "after": null
+    },
+    {
+      "about": "an empty list below a sentence with the names of fields",
+      "file": null,
+      "text": "Supplier, Number: nothing was found.\n\n[]",
+      "outcomes": [],
+      "after": null
+    },
+    {
+      "about": "entries below a sentence with the names of fields",
+      "file": null,
+      "text": "Supplier, Number, and the rest:\n[{\"Supplier\":\"A\",\"Number\":\"1\",\n\"Currency\":\"EUR\",\"Amount\":\"5.00\",\"Date\":\"2026-12-01\"}]\nThat is all.",
+      "outcomes": ["ready"],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,1,EUR,5.00,2026-12-01\n"
+    },
+    {
+      "about": "nothing is there",
+      "file": null,
+      "text": "[]",
+      "outcomes": [],
+      "after": null
+    },
+    {
+      "about": "the header does not fit",
+      "file": "Supplier,Number,Total\nA,1,5\n",
+      "text": "[]",
+      "error": "“table.csv” has no column for “Source”, “Currency”, “Amount”, “Date”. Its columns are Supplier, Number, Total. Add the missing ones to the first line of the table, or change the fields of the step. Nothing was written."
+    },
+    {
+      "about": "two columns could be meant",
+      "file": "Source,Supplier,Number,Currency,Amount,Date,NUMBER.,number \n",
+      "work": { "fields": [{ "name": "number:", "type": "text", "key": true }] },
+      "text": "[]",
+      "error": "“table.csv” has two columns for “number:”: Number and NUMBER.. Give one of them another name."
+    },
+    {
+      "about": "a quotation mark that is never closed",
+      "file": "Source,Supplier,Number,Currency,Amount,Date\n,A,1,EUR,5,2026-12-01\n,\"A,2,EUR,5,2026-12-01\n",
+      "text": "[]",
+      "error": "A quotation mark in line 3 of “table.csv” is never closed, so nobody can tell where its rows end. Correct the table first."
+    },
+    {
+      "about": "entries that were cut off",
+      "file": null,
+      "text": "```json\n[{\"Supplier\":\"A\",\"Number\":\"1\"},{\"Supplier\":\"B\",",
+      "error": "The entries are not complete JSON. They may have been cut off: ask the step before for fewer at once."
+    },
+    {
+      "about": "no entries at all",
+      "file": null,
+      "text": "I found no invoices [today].",
+      "error": "The text holds no entries. It must be JSON, or a table whose first line has the names of the fields: Source, Supplier, Number, Currency, Amount, Date."
+    },
+    {
+      "about": "entries of something else",
+      "file": null,
+      "text": "{\"title\":\"x\",\"url\":\"y\"}",
+      "error": "The entries have none of the fields of this table: Source, Supplier, Number, Currency, Amount, Date."
+    },
+    {
+      "about": "a list with something that is no entry",
+      "file": null,
+      "text": "[{\"Supplier\":\"A\"}, 5]",
+      "error": "Item 2 of the list is not an entry with names and values."
+    },
+    {
+      "about": "the VAT number tells two suppliers with one name apart",
+      "work": {
+        "fields": [
+          { "name": "Date", "type": "date", "required": true },
+          { "name": "Supplier", "type": "text", "required": true, "key": true },
+          { "name": "Number", "type": "text", "required": true, "key": true },
+          { "name": "Amount", "type": "amount", "required": true },
+          { "name": "Currency", "type": "currency", "required": true },
+          { "name": "Supplier VAT", "type": "text" }
+        ]
+      },
+      "file": "Date,Supplier,Number,Amount,Currency,Supplier VAT\n2026-12-01,Blue Harbor,7,120.00,EUR,BE0777712346\n",
+      "text": "[{\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0123456749\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE 0777.712.346\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor Print\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0777712346\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"90.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0123456749\"}]",
+      "outcomes": ["ready", "duplicate", "revised", "revised"],
+      "differences": [
+        [2, "Supplier", "Blue Harbor", "Blue Harbor Print"],
+        [3, "Amount", "120.00", "90.00"]
+      ],
+      "after": "Date,Supplier,Number,Amount,Currency,Supplier VAT\n2026-12-01,Blue Harbor,7,120.00,EUR,BE0777712346\n2026-12-01,Blue Harbor,7,120.00,EUR,BE0123456749\n"
+    },
+    {
+      "about": "a VAT number in the key is the same however it is written",
+      "work": {
+        "fields": [
+          { "name": "Supplier VAT", "type": "text", "key": true },
+          { "name": "Number", "type": "text", "key": true },
+          { "name": "Amount", "type": "amount", "required": true }
+        ]
+      },
+      "file": "Supplier VAT,Number,Amount\nBE0777712346,7,120.00\nBE 0123.456.749,A-1,80.00\nunknown,3,10.00\n",
+      "text": "[{\"Supplier VAT\": \"BE 0777.712.346\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"be 0777 712 346\", \"Number\": \"7\", \"Amount\": \"90.00\"}, {\"Supplier VAT\": \"0777712346\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"BE0123456749\", \"Number\": \"A-1\", \"Amount\": \"80.00\"}, {\"Supplier VAT\": \"BE0123456749\", \"Number\": \"A1\", \"Amount\": \"80.00\"}, {\"Supplier VAT\": \"BE 0654.321.022\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"BE0654321022\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"FR0777712346\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"Unknown\", \"Number\": \"3\", \"Amount\": \"10.00\"}, {\"Supplier VAT\": \"none\", \"Number\": \"3\", \"Amount\": \"10.00\"}]",
+      "outcomes": [
+        "duplicate",
+        "revised",
+        "duplicate",
+        "duplicate",
+        "ready",
+        "ready",
+        "duplicate",
+        "ready",
+        "duplicate",
+        "ready"
+      ],
+      "differences": [[1, "Amount", "120.00", "90.00"]],
+      "after": "Supplier VAT,Number,Amount\nBE0777712346,7,120.00\nBE 0123.456.749,A-1,80.00\nunknown,3,10.00\nBE0123456749,A1,80.00\nBE 0654.321.022,7,120.00\nFR0777712346,7,120.00\nnone,3,10.00\n"
+    },
+    {
+      "about": "a row without a VAT number is found by the name of its supplier",
+      "work": {
+        "fields": [
+          { "name": "Date", "type": "date", "required": true },
+          { "name": "Supplier", "type": "text", "required": true, "key": true },
+          { "name": "Number", "type": "text", "required": true, "key": true },
+          { "name": "Amount", "type": "amount", "required": true },
+          { "name": "Currency", "type": "currency", "required": true },
+          { "name": "Supplier VAT", "type": "text" }
+        ]
+      },
+      "file": "Date,Supplier,Number,Amount,Currency,Supplier VAT\n2026-12-01,Blue Harbor,7,120.00,EUR,\n2026-12-01,Pine Studio,7,80.00,EUR,0123456749\n",
+      "text": "[{\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0777712346\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Pine Studio\", \"Number\": \"7\", \"Amount\": \"80.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0123456749\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Pine Studio\", \"Number\": \"7\", \"Amount\": \"80.00\", \"Currency\": \"EUR\"}]",
+      "outcomes": ["revised", "duplicate", "duplicate", "duplicate"],
+      "differences": [[0, "Supplier VAT", "", "BE0777712346"]],
+      "changed": [[0, "2026-12-01,Blue Harbor,7,120.00,EUR,BE0777712346"]],
+      "after": null
+    },
+    {
+      "about": "a VAT number in another writing is no difference, whatever the key is",
+      "work": {
+        "fields": [
+          { "name": "Number", "type": "text", "required": true, "key": true },
+          { "name": "Amount", "type": "amount", "required": true },
+          { "name": "Supplier VAT", "type": "text" }
+        ]
+      },
+      "file": "Number,Amount,Supplier VAT\n7,120.00,BE0777712346\n8,80.00,0123456749\n9,50.00,BE0777712346\n",
+      "text": "[{\"Number\": \"7\", \"Amount\": \"120.00\", \"Supplier VAT\": \"0777712346\"}, {\"Number\": \"8\", \"Amount\": \"80.00\", \"Supplier VAT\": \"BE 0123.456.749\"}, {\"Number\": \"9\", \"Amount\": \"50.00\", \"Supplier VAT\": \"NL0777712346\"}, {\"Number\": \"10\", \"Amount\": \"5.00\", \"Supplier VAT\": \"BE0777712346\"}, {\"Number\": \"10\", \"Amount\": \"5.00\", \"Supplier VAT\": \"0777 712 346\"}]",
+      "outcomes": ["duplicate", "duplicate", "revised", "ready", "duplicate"],
+      "differences": [[2, "Supplier VAT", "BE0777712346", "NL0777712346"]],
+      "after": "Number,Amount,Supplier VAT\n7,120.00,BE0777712346\n8,80.00,0123456749\n9,50.00,BE0777712346\n10,5.00,BE0777712346\n"
+    }
+  ],
+  "sentences": [
+    [
+      { "added": 3, "alreadyThere": 1, "toReview": 2, "decidedBefore": 0 },
+      "3 added, 1 was already there, 2 need a look."
+    ],
+    [
+      { "added": 0, "alreadyThere": 2, "toReview": 1, "decidedBefore": 1 },
+      "2 were already there, 1 needs a look, 1 left out as you decided before."
+    ],
+    [
+      { "added": 0, "alreadyThere": 0, "toReview": 0, "decidedBefore": 0 },
+      "There were no entries, so nothing was added."
+    ]
+  ],
+  "supplierColumns": {
+    "name": [
+      "Supplier",
+      "supplier_name",
+      "Vendor",
+      "Company",
+      "Fournisseur",
+      "Leverancier",
+      "Naam leverancier",
+      "Lieferanten-Name",
+      "Empresa",
+      "Société"
+    ],
+    "vat": [
+      "Supplier VAT",
+      "VAT number",
+      "VAT ID",
+      "Numéro de TVA",
+      "Btw-nummer",
+      "USt-IdNr.",
+      "Lieferanten-USt-IdNr.",
+      "TVA fournisseur",
+      "IVA del proveedor"
+    ],
+    "others": ["Customer", "Klant btw-nummer", "VAT", "TVA", "Number", "Name", ""]
+  }
+}

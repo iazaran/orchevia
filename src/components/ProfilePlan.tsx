@@ -1,3 +1,4 @@
+import { connectionOnlyAnswers } from '../lib/ai-services';
 import {
   profileOptionLabel,
   profilePreset,
@@ -8,7 +9,10 @@ import {
 } from '../lib/agents';
 
 function textOnly(profile: AgentProfile): boolean {
-  return profile.adapter === 'custom' && profilePreset(profile)?.textOnly === true;
+  return (
+    connectionOnlyAnswers(profile.connection) ||
+    (profile.adapter === 'custom' && profilePreset(profile)?.textOnly === true)
+  );
 }
 
 /** Use the exact profiles that setup or Settings will save. */
@@ -28,14 +32,13 @@ export function ProfilePlan({
     <>
       {profiles.some(textOnly) && (
         <p className="field-hint">
-          Text-only tools get the same roles. Use pasted text with them. Choose a tool
-          with file or web access for steps that need it.
+          An AI marked “Text only” works with the text you give it. A step that reads
+          files or the web needs one of the others.
         </p>
       )}
       {additions.some((p) => p.adapter === 'codex' || p.adapter === 'claude') && (
         <p className="field-hint">
-          New helpers use CLI default effort. A model is suggested only when the signed-in
-          CLI lists it.
+          Orchevia names a model only when the program lists it.
         </p>
       )}
       <details className="profile-plan">

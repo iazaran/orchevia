@@ -1,0 +1,104 @@
+{
+  "words": {
+    "A workflow failed": "Ein Workflow ist fehlgeschlagen",
+    "'{0}' failed.": "„{0}“ ist fehlgeschlagen.",
+    "Your answer is needed": "Ihre Antwort wird gebraucht",
+    "'{0}' waits for your yes or no.": "„{0}“ wartet auf Ihr Ja oder Nein.",
+    "Home": "Start",
+    "Saved": "Gespeichert",
+    "failed": "fehlgeschlagen",
+    "Schedule '{0}': {1}": "Zeitplan „{0}“: {1}",
+    "The folder {0} does not exist.": "Den Ordner {0} gibt es nicht.",
+    "Choose another one.": "Wählen Sie einen anderen.",
+    "Moved {0} to {1}.": "Nach {1} verschoben: {0}.",
+    "{0} step": "{0} Schritt",
+    "{0} steps": "{0} Schritte",
+    "{0} min": "{0} Min.",
+    "the agent": "der Agent",
+    "the folder": "der Ordner",
+    "Needs {0}.": "Braucht {0}.",
+    "<1>Press</1> {0} now": "Jetzt {0} <1>drücken</1>",
+    "Read {{input.topic}} first.": "Lesen Sie zuerst {{input.topic}}.",
+    "{0} needs {1}.": "{0} braucht {1}.",
+    "{0} added": "{0} hinzugefügt",
+    "1 needs a look": "1 sollte geprüft werden",
+    "{0} needs {1}": "{0} braucht {1}",
+    "{0} of {1}": "{0} von {1}",
+    "“{0}” is missing.": "„{0}“ fehlt.",
+    "{0} is not clear: {1}.": "{0} ist nicht klar: {1}.",
+    "{0} so far": "bisher {0}",
+    "It is not over yet. This is known so far.": "Er ist noch nicht zu Ende. Das weiß man bisher.",
+    "The step '{0}' stopped. Look at it.": "Der Schritt „{0}“ hielt an. Sehen Sie ihn an.",
+    "Result of {0}": "Ergebnis von {0}",
+    "{0} is {1}": "{0} ist {1}",
+    "column{0}": "Spalte{0}",
+    "Saves {0}": "Speichert {0}"
+  },
+  "names": {
+    "{0} needs {1}.": [0]
+  },
+  "cases": [
+    ["A workflow failed", "Ein Workflow ist fehlgeschlagen"],
+    ["'Weekly report' failed.", "„Weekly report“ ist fehlgeschlagen."],
+    ["'Home' failed.", "„Home“ ist fehlgeschlagen."],
+    ["'It's done' failed.", "„It's done“ ist fehlgeschlagen."],
+    [
+      "Schedule 'Home': The folder /home/sample does not exist.",
+      "Zeitplan „Home“: Den Ordner /home/sample gibt es nicht."
+    ],
+    ["Schedule 'Home': Something new.", "Zeitplan „Home“: Something new."],
+    [
+      "The folder /tmp/a does not exist. Choose another one.",
+      "Den Ordner /tmp/a gibt es nicht. Wählen Sie einen anderen."
+    ],
+    ["Moved a.txt to Letters.", "Nach Letters verschoben: a.txt."],
+    ["1 step", "1 Schritt"],
+    ["3 steps", "3 Schritte"],
+    ["1 step · 20 min", "1 Schritt · 20 Min."],
+    ["Dance steps", "Dance steps"],
+    ["✓ Saved", "✓ Gespeichert"],
+    ["Saved\n\n3 steps", "Gespeichert\n\n3 Schritte"],
+    ["Needs the agent, the folder.", "Braucht der Agent, der Ordner."],
+    ["Needs the agent, Anna.", "Braucht the agent, Anna."],
+    ["Read {{input.topic}} first.", "Lesen Sie zuerst {{input.topic}}."],
+    ["Press Enter now", "Press Enter now"],
+    ["Nobody wrote this one.", "Nobody wrote this one."],
+    ["12:30", "12:30"],
+    ["", ""],
+    ["  ", "  "],
+    ["Home needs the folder.", "Home braucht der Ordner."],
+    ["3 added.", "3 hinzugefügt."],
+    ["1 needs a look.", "1 sollte geprüft werden."],
+    ["3 added, 1 needs a look.", "3 hinzugefügt, 1 sollte geprüft werden."],
+    ["Dance steps.", "Dance steps."],
+    ["3 of 5", "3 von 5"],
+    ["Moved 3 of a to b.", "Nach b verschoben: 3 von a."],
+    [
+      "Dear Anna.\n\nNo product of your list fits.",
+      "Dear Anna.\n\nNo product of your list fits."
+    ],
+    ["Saved. This is part of the sum.", "Gespeichert. This is part of the sum."],
+    ["the agent needs the agent.", "the agent braucht der Agent."],
+    ["“a” is not clear: “c” is missing.", "“a” ist nicht klar: „c“ fehlt."],
+    ["“a” is not clear: “12 or 13”.", "“a” ist nicht klar: “12 or 13”."],
+    [
+      "It is not over yet. This is known so far. 3 added.",
+      "Er ist noch nicht zu Ende. Das weiß man bisher. 3 hinzugefügt."
+    ],
+    [
+      "Saved. The step 'Home' stopped. Look at it. 3 added.",
+      "Gespeichert. Der Schritt „Home“ hielt an. Sehen Sie ihn an. 3 hinzugefügt."
+    ],
+    [
+      "Saved\nThe step 'Home' stopped. Look at it.",
+      "Gespeichert\nDer Schritt „Home“ hielt an. Sehen Sie ihn an."
+    ],
+    ["Result of “Only what is new”", "Ergebnis von “Only what is new”"],
+    ["Result of “How urgent is it?”", "Ergebnis von “How urgent is it?”"],
+    ["Result of “Only what is new” is Home", "Ergebnis von “Only what is new” ist Start"],
+    ["columns", "columns"],
+    ["column2", "Spalte2"],
+    ["Saves Notes (date of the run).md", "Speichert Notes (date of the run).md"],
+    ["Saves 3 of 4", "Speichert 3 von 4"]
+  ]
+}

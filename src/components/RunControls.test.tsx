@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { StartRunDialog, UsageContinueDialog, UsageLimitsDialog } from './RunControls';
 import { __setMockBackendForTests } from '../lib/backend';
@@ -6,13 +6,15 @@ import { createEmptyWorkflow } from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
 import { useAppStore } from '../store';
 import { ConfirmHost } from './ConfirmDialog';
+import { CHANGED_MEANWHILE } from '../lib/save-step';
+import { setUiMode } from '../lib/ui-mode';
 
 it('keeps the full workflow name in the title when switching run modes with no inputs', async () => {
   const name = 'Review ' + 'a very long workflow name '.repeat(8).trim();
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow(name)}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={vi.fn()}
     />,
@@ -21,7 +23,7 @@ it('keeps the full workflow name in the title when switching run modes with no i
   const heading = screen.getByRole('heading', { name: 'Start run · ' + name });
   expect(screen.getByTitle(name)).toBeVisible();
   expect(heading).not.toHaveAccessibleDescription();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Dry run/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
   expect(dialog).toHaveAccessibleName('Dry run · ' + name);
   expect(screen.getByRole('heading', { name: 'Dry run · ' + name })).toBeVisible();
 });
@@ -39,12 +41,12 @@ it('submits dry-run fixtures and declared inputs without spend or attempt contro
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun
+      initialMode="dry"
       onStart={start}
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Fixture results JSON'), {
+  fireEvent.change(screen.getByLabelText('Results of the steps (JSON)'), {
     target: { value: '{"a":[{"status":"succeeded","stdout":"done"}]}' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start dry run' }));
@@ -54,7 +56,7 @@ it('submits dry-run fixtures and declared inputs without spend or attempt contro
       { dryRun: true, fixtures: { a: [{ status: 'succeeded', stdout: 'done' }] } },
     ),
   );
-  expect(screen.queryByLabelText('Agent attempts (enforced)')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('AI attempts, at most')).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/Spend limit USD/)).not.toBeInTheDocument();
 });
 
@@ -63,21 +65,129 @@ it('rejects malformed fixture JSON before submission', async () => {
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Bad')}
-      initialDryRun
+      initialMode="dry"
       onStart={start}
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Fixture results JSON'), {
+  fireEvent.change(screen.getByLabelText('Results of the steps (JSON)'), {
     target: { value: '[]' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start dry run' }));
   await waitFor(() =>
-    expect(
-      screen.getByText('Fixture document must be an object keyed by node id.'),
-    ).toBeInTheDocument(),
+    expect(screen.getByText(/must be one JSON object/)).toBeInTheDocument(),
   );
   expect(start).not.toHaveBeenCalled();
+});
+
+it('asks again when an older computer drops a setting while the window is open', async () => {
+  const { defaults: _none, ...workflow } = createEmptyWorkflow('Letters');
+  const start = vi.fn().mockResolvedValue(undefined);
+  const dialog = (language?: string): React.JSX.Element => (
+    <StartRunDialog
+      workflow={
+        language === undefined ? workflow : { ...workflow, defaults: { language } }
+      }
+      onStart={start}
+      onClose={() => undefined}
+    />
+  );
+  const { rerender } = render(dialog('nl'));
+  rerender(dialog());
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  expect(
+    await screen.findByText(/^The workflow changed in the meantime\./),
+  ).toBeVisible();
+  expect(start).not.toHaveBeenCalled();
+  // They saw it now.
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+});
+
+it('tells only once that an older computer dropped a setting', async () => {
+  const { defaults: _none, ...workflow } = createEmptyWorkflow('Letters');
+  const start = vi.fn().mockRejectedValueOnce(new Error(CHANGED_MEANWHILE));
+  const dialog = (language?: string): React.JSX.Element => (
+    <StartRunDialog
+      workflow={
+        language === undefined ? workflow : { ...workflow, defaults: { language } }
+      }
+      onStart={start}
+      onClose={() => undefined}
+    />
+  );
+  const { rerender } = render(dialog('nl'));
+  // The page saves first, and refuses because of what came back.
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  expect(await screen.findByText(CHANGED_MEANWHILE)).toBeVisible();
+  rerender(dialog());
+  start.mockResolvedValue(undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+});
+
+it('begins with the questions in the simple view', async () => {
+  setUiMode('simple');
+  const workflow = createEmptyWorkflow('Letters');
+  workflow.inputs = [{ name: 'guest', required: true }];
+  const dialog = (
+    more: Partial<Parameters<typeof StartRunDialog>[0]>,
+  ): React.JSX.Element => (
+    <StartRunDialog
+      workflow={workflow}
+      onStart={vi.fn()}
+      onClose={() => undefined}
+      {...more}
+    />
+  );
+  const { unmount } = render(dialog({}));
+  await screen.findByRole('dialog');
+  expect(screen.queryByRole('button', { name: /^Dry run/ })).toBeNull();
+  const more = screen.getByText('Memory and limits (optional)').closest('details');
+  expect(more).not.toHaveAttribute('open');
+  expect(more).toContainElement(screen.getByLabelText('Memory (optional)'));
+  expect(more).toContainElement(screen.getByLabelText('AI attempts, at most'));
+  unmount();
+  // What is in use stays in view, and who asks for a dry run gets it.
+  const kept = { ...workflow, defaults: { memory: 'Guests' } };
+  const second = render(dialog({ workflow: kept }));
+  await screen.findByRole('dialog');
+  expect(screen.getByLabelText('Memory (optional)').closest('details')).toHaveAttribute(
+    'open',
+  );
+  second.unmount();
+  render(dialog({ initialMode: 'dry' }));
+  await screen.findByRole('dialog');
+  expect(screen.getByRole('button', { name: /^Dry run/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Another window changes the view: what was chosen stays chosen.
+  act(() => setUiMode('advanced'));
+  act(() => setUiMode('simple'));
+  expect(screen.getByRole('button', { name: /^Dry run/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  act(() => setUiMode('advanced'));
+});
+
+it('keeps a dry run when another window turns on the simple view', async () => {
+  const start = vi.fn().mockResolvedValue(undefined);
+  render(
+    <StartRunDialog
+      workflow={createEmptyWorkflow('Letters')}
+      onStart={start}
+      onClose={() => undefined}
+    />,
+  );
+  await screen.findByRole('dialog');
+  fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
+  act(() => setUiMode('simple'));
+  fireEvent.click(screen.getByRole('button', { name: 'Start dry run' }));
+  await waitFor(() => expect(start).toHaveBeenCalled());
+  expect(start.mock.calls[0]?.[1]).toMatchObject({ dryRun: true });
+  act(() => setUiMode('advanced'));
 });
 
 it('requires declared inputs and reports the saved attempt budget as the default', async () => {
@@ -88,7 +198,7 @@ it('requires declared inputs and reports the saved attempt budget as the default
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -96,16 +206,19 @@ it('requires declared inputs and reports the saved attempt budget as the default
   // Required input blocks the start.
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() =>
-    expect(screen.getByText("Input 'ticket' is required.")).toBeInTheDocument(),
+    expect(screen.getByText('“ticket” needs an answer.')).toBeInTheDocument(),
   );
   expect(start).not.toHaveBeenCalled();
+  // It goes to the empty field, and the message leaves with the first letter.
+  await waitFor(() => expect(screen.getByLabelText('ticket (required)')).toHaveFocus());
   fireEvent.change(screen.getByLabelText('ticket (required)'), {
     target: { value: 'DEV-1' },
   });
+  expect(screen.queryByText('“ticket” needs an answer.')).toBeNull();
   // The saved budget is visible as the inherited placeholder.
-  expect(screen.getByLabelText('Agent attempts (enforced)')).toHaveAttribute(
+  expect(screen.getByLabelText('AI attempts, at most')).toHaveAttribute(
     'placeholder',
-    'Inherit: 7',
+    'As saved: 7',
   );
   // Blank inherits: no override is sent.
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
@@ -119,15 +232,15 @@ it('sends explicit limit overrides and can clear saved limits for one run', asyn
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '3' },
   });
-  fireEvent.click(screen.getByText(/Run without saved limits/));
+  fireEvent.click(screen.getByText(/Leave out the saved limits/));
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() =>
     expect(start).toHaveBeenCalledWith(
@@ -151,23 +264,23 @@ it('shows the most AI attempts a live run can make, with its limit', async () =>
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={vi.fn()}
     />,
   );
   expect(await screen.findByText('Up to 8 AI attempts')).toBeInTheDocument();
   expect(screen.getByText(/pauses the run after 5/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '3' },
   });
   expect(screen.getByText(/pauses the run after 3/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '' },
   });
-  fireEvent.click(screen.getByText(/Run without saved limits/));
+  fireEvent.click(screen.getByText(/Leave out the saved limits/));
   expect(screen.queryByText(/pauses the run after/)).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Dry run/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
   expect(screen.queryByText('Up to 8 AI attempts')).toBeNull();
 });
 
@@ -181,7 +294,7 @@ it('prevents duplicate starts while the first start is still busy', async () => 
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Duplicate')}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={close}
     />,
@@ -213,7 +326,7 @@ it.each(['start', 'save', 'continue'] as const)(
       render(
         <StartRunDialog
           workflow={workflow}
-          initialDryRun={false}
+          initialMode="live"
           onStart={mutate}
           onClose={close}
         />,
@@ -257,18 +370,18 @@ it('rejects negative and non-numeric overrides without starting', async () => {
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Negative')}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Nested subagents (advisory)'), {
+  fireEvent.change(screen.getByLabelText('Helpers of the AI (advice to the AI)'), {
     target: { value: '-4' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() =>
     expect(
-      screen.getByText('Subagent allowance must be a whole number of at least 1.'),
+      screen.getByText('The number of helpers must be a whole number of at least 1.'),
     ).toBeInTheDocument(),
   );
   expect(start).not.toHaveBeenCalled();
@@ -279,12 +392,12 @@ it('rejects out-of-range overrides without starting', async () => {
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Range')}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '0' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
@@ -302,12 +415,12 @@ it('cancel closes the form without starting or saving overrides', () => {
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Cancel')}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={close}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '9' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -321,10 +434,10 @@ it('saves workflow limits and clears them when every field is empty', async () =
   const { rerender } = render(
     <UsageLimitsDialog workflow={workflow} onClose={() => undefined} onSave={save} />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts per run (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts in one run, at most'), {
     target: { value: '12' },
   });
-  fireEvent.change(screen.getByLabelText(/Spend target USD/), {
+  fireEvent.change(screen.getByLabelText(/API value of one run/), {
     target: { value: '2.5' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
@@ -338,10 +451,10 @@ it('saves workflow limits and clears them when every field is empty', async () =
       onSave={save}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts per run (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts in one run, at most'), {
     target: { value: '' },
   });
-  fireEvent.change(screen.getByLabelText(/Spend target USD/), {
+  fireEvent.change(screen.getByLabelText(/API value of one run/), {
     target: { value: '' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
@@ -354,7 +467,7 @@ it('saves the feedback correction-round limit and refuses one out of range', asy
   render(
     <UsageLimitsDialog workflow={workflow} onClose={() => undefined} onSave={save} />,
   );
-  const rounds = screen.getByLabelText('Feedback correction rounds per run');
+  const rounds = screen.getByLabelText('Rounds of corrections in one run');
   fireEvent.change(rounds, { target: { value: '9' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
   expect(
@@ -393,7 +506,7 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
     <>
       <StartRunDialog
         workflow={workflow}
-        initialDryRun={false}
+        initialMode="live"
         onStart={vi.fn()}
         onClose={() => undefined}
       />
@@ -401,22 +514,24 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
     </>,
   );
   const notice = screen.getByText(
-    'This workflow declares tools its Agent Profiles do not grant.',
+    'Some steps need more than their AI agent is allowed to do.',
   ).parentElement as HTMLElement;
   expect(notice).toHaveTextContent('Implementer');
-  expect(notice).toHaveTextContent('Bash(gh pr *)');
-  fireEvent.click(screen.getByRole('button', { name: 'Add to allowed tools' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Add tools' }));
+  expect(notice).toHaveTextContent(
+    'use the app jira, run “gh pr” with anything after it',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Allow these' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
   await waitFor(() =>
     expect(
-      screen.queryByText('This workflow declares tools its Agent Profiles do not grant.'),
+      screen.queryByText('Some steps need more than their AI agent is allowed to do.'),
     ).not.toBeInTheDocument(),
   );
   const [saved] = await backend.listAgentProfiles();
   expect(saved?.allowedTools).toEqual(['mcp__jira', 'Bash(gh pr *)']);
   // Dry runs never call the CLI, so they show no permission notice.
-  fireEvent.click(screen.getByLabelText(/Dry run/));
-  expect(screen.queryByText(/declares tools/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
+  expect(screen.queryByText(/need more than/)).not.toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
 
@@ -445,22 +560,24 @@ it('asks once whether agents work without asking, then never again', async () =>
   const dialog = (): React.JSX.Element => (
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={() => undefined}
     />
   );
   const { unmount } = render(dialog());
-  expect(screen.getByText('Let AI agents work without asking?')).toBeInTheDocument();
-  // One question covers every declared tool: no separate grant list yet.
-  expect(screen.queryByText(/declares tools/)).not.toBeInTheDocument();
   expect(
-    screen.getByLabelText(/also switch Implementer \(Allowed tools\) to the app default/),
+    screen.getByText('May your AIs do everything without asking?'),
+  ).toBeInTheDocument();
+  // One question covers every declared tool: no separate grant list yet.
+  expect(screen.queryByText(/need more than/)).not.toBeInTheDocument();
+  expect(
+    screen.getByLabelText(/also for Implementer \(Also what I name\)/),
   ).toBeChecked();
-  fireEvent.click(screen.getByRole('button', { name: 'Let agents work without asking' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Allow everything, always' }));
   await waitFor(() =>
     expect(
-      screen.queryByText('Let AI agents work without asking?'),
+      screen.queryByText('May your AIs do everything without asking?'),
     ).not.toBeInTheDocument(),
   );
   expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess');
@@ -473,7 +590,7 @@ it('asks once whether agents work without asking, then never again', async () =>
   unmount();
   render(dialog());
   expect(screen.queryByText(/without asking/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/declares tools/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/need more than/)).not.toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
 
@@ -493,22 +610,22 @@ it('keeps the CLI settings when chosen and then lists the missing tools', async 
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={() => undefined}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Keep each CLI’s settings' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Only what is allowed in the program' }),
+  );
   expect(
-    await screen.findByText(
-      'This workflow declares tools its Agent Profiles do not grant.',
-    ),
+    await screen.findByText('Some steps need more than their AI agent is allowed to do.'),
   ).toBeInTheDocument();
   expect(await backend.getSetting('agents.permissionDefault')).toBe('cliSettings');
   expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBeUndefined();
   // The grant list still offers the one-step alternative.
   expect(
-    screen.getByRole('button', { name: 'Let agents work without asking' }),
+    screen.getByRole('button', { name: 'Allow everything, always' }),
   ).toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
@@ -536,15 +653,17 @@ it('keeps the question and its error when a profile cannot be switched', async (
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={() => undefined}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Let agents work without asking' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Allow everything, always' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Disk is full.');
   // Nothing was granted: the choice stays unmade and on screen.
-  expect(screen.getByText('Let AI agents work without asking?')).toBeInTheDocument();
+  expect(
+    screen.getByText('May your AIs do everything without asking?'),
+  ).toBeInTheDocument();
   expect(await backend.getSetting('agents.permissionDefault')).toBeNull();
   expect(useAppStore.getState().agentPermissionDefault).toBeNull();
   expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('allowedTools');
@@ -566,7 +685,7 @@ it('names unfinished steps when Start is pressed and links to each', async () =>
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
       onShowNode={show}
@@ -576,7 +695,7 @@ it('names unfinished steps when Start is pressed and links to each', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent(
-    'Run tests: Command node requires an executable or a script file.',
+    'Run tests: Enter the command to run, or choose a script file.',
   );
   expect(start).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Show step' }));
@@ -599,13 +718,13 @@ it('offers choices, long text and help text, and refuses values outside the choi
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
   );
   expect(screen.getByRole('heading', { name: 'Start run · Blog post' })).toBeVisible();
-  expect(screen.getByText('Run inputs')).toBeVisible();
+  expect(screen.getByText('What this run needs from you')).toBeVisible();
   const tone = screen.getByLabelText('Tone');
   expect(tone.tagName).toBe('SELECT');
   expect(tone).toHaveValue('Friendly');
@@ -614,9 +733,9 @@ it('offers choices, long text and help text, and refuses values outside the choi
   expect(brief.tagName).toBe('TEXTAREA');
   // Long text needs no Expand toggle; the limits stay folded away.
   expect(screen.queryByRole('button', { name: /Expand/ })).toBeNull();
-  expect(
-    screen.getByText('Limits for this run (optional override)').closest('details'),
-  ).not.toHaveAttribute('open');
+  expect(screen.getByText('Limits for this run').closest('details')).not.toHaveAttribute(
+    'open',
+  );
   fireEvent.change(brief, { target: { value: 'Spring launch\nfor teams' } });
   fireEvent.change(tone, { target: { value: 'Formal' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
@@ -628,6 +747,25 @@ it('offers choices, long text and help text, and refuses values outside the choi
   );
 });
 
+it('does not ask for an id that only a mail can fill in', () => {
+  const workflow = createEmptyWorkflow('Answer');
+  workflow.inputs = [
+    { name: 'mailText', label: 'Text of the mail' },
+    { name: 'mailId', label: 'Mail in Outlook' },
+    { name: 'mailAccount', label: 'Mailbox in Outlook' },
+  ];
+  render(
+    <StartRunDialog
+      workflow={workflow}
+      initialMode="live"
+      onStart={vi.fn()}
+      onClose={() => undefined}
+    />,
+  );
+  expect(screen.getByLabelText('Text of the mail')).toBeVisible();
+  expect(screen.queryByText(/in Outlook/)).toBeNull();
+});
+
 it('names the choices when a remembered value is no longer one of them', async () => {
   const workflow = createEmptyWorkflow('Choices');
   workflow.inputs = [{ name: 'size', options: ['Small', 'Large'] }];
@@ -635,18 +773,18 @@ it('names the choices when a remembered value is no longer one of them', async (
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       initialInputs={{ size: 'Medium' }}
       onStart={start}
       onClose={() => undefined}
     />,
   );
   expect(
-    screen.getByRole('option', { name: 'Medium (not a choice)' }),
+    screen.getByRole('option', { name: 'Medium (not one of the choices)' }),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   expect(
-    await screen.findByText("Workflow input 'size' must be one of: Small, Large."),
+    await screen.findByText('“size” must be one of: Small, Large.'),
   ).toBeInTheDocument();
   expect(start).not.toHaveBeenCalled();
 });
@@ -660,14 +798,14 @@ it('shows a padded default as its choice and lets an optional choice be cleared'
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
   );
   const tone = screen.getByLabelText('tone');
   expect(tone).toHaveValue('Formal');
-  expect(screen.getByRole('option', { name: '(none)' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'None' })).toBeInTheDocument();
   fireEvent.change(tone, { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() => expect(start).toHaveBeenCalledWith({ tone: '' }, {}));
@@ -679,7 +817,7 @@ it('shows Choose… for a blank required choice instead of a choice it will not 
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       initialInputs={{ size: '  ' }}
       onStart={vi.fn()}
       onClose={() => undefined}
@@ -708,7 +846,7 @@ it('asks for a file with Browse and sends a pasted file URI as its path', async 
   const { unmount } = render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -739,7 +877,7 @@ it('asks for a file with Browse and sends a pasted file URI as its path', async 
     render(
       <StartRunDialog
         workflow={workflow}
-        initialDryRun={false}
+        initialMode="live"
         onStart={start}
         onClose={() => undefined}
       />,
@@ -775,14 +913,14 @@ it.each([
       <StartRunDialog
         limited
         workflow={workflow}
-        initialDryRun={false}
+        initialMode="live"
         onStart={submit}
         onClose={close}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
     expect(
-      await screen.findByText("Input '" + field + "' is required."),
+      await screen.findByText('“' + field + '” needs an answer.'),
     ).toBeInTheDocument();
     expect(submit).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(field + ' (required)'), { target: { value } });
@@ -801,7 +939,7 @@ it('leaves out a remembered value of an input that no longer exists', async () =
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       initialInputs={{ topic: 'News', removed: 'secret' }}
       onStart={start}
       onClose={() => undefined}
@@ -809,4 +947,44 @@ it('leaves out a remembered value of an input that no longer exists', async () =
   );
   fireEvent.click(screen.getByRole('button', { name: /^Start/ }));
   await waitFor(() => expect(start).toHaveBeenCalledWith({ topic: 'News' }, {}));
+});
+
+it('sends no path with a space at its end, and leaves a usual answer as it is', async () => {
+  __setMockBackendForTests();
+  const start = vi.fn(() => Promise.resolve());
+  const workflow = createEmptyWorkflow('Report');
+  workflow.inputs = [
+    { name: 'report', label: 'Report', kind: 'file', default: '/tmp/report.txt ' },
+    { name: 'letters', label: 'Letters', kind: 'folder' },
+  ];
+  render(
+    <StartRunDialog
+      workflow={workflow}
+      initialMode="live"
+      onStart={start}
+      onClose={() => undefined}
+    />,
+  );
+  const folder = screen.getByLabelText('Letters');
+  // The quotes go and the space stays: it is part of the name. An older computer
+  // would take the folder without it, so it is said before anything is sent.
+  fireEvent.change(folder, { target: { value: " '/tmp/Letters ' " } });
+  fireEvent.blur(folder);
+  expect(folder).toHaveValue('/tmp/Letters ');
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The name “Letters ” begins or ends with a space. Rename it, then choose it again.',
+  );
+  expect(start).not.toHaveBeenCalled();
+  fireEvent.change(folder, { target: { value: '/tmp/Letters' } });
+  // Only looked at.
+  fireEvent.focus(screen.getByLabelText('Report'));
+  fireEvent.blur(screen.getByLabelText('Report'));
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  await waitFor(() =>
+    expect(start).toHaveBeenCalledWith(
+      { report: '/tmp/report.txt ', letters: '/tmp/Letters' },
+      {},
+    ),
+  );
 });

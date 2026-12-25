@@ -1,8 +1,18 @@
 import { useRef, useState } from 'react';
+import { LinkedText } from './LinkedText';
 import { Notice } from './Notice';
+import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
+import { StartWarningButton } from './Preflight';
+import { UnsureActions, useUnsureActions, WaitingRuns } from './WaitingRuns';
+import { asWritten, entryWords, shown } from '../lib/language';
+import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
-import { getBackend, mayRun } from '../lib/backend';
+import { olderComputer } from '../lib/lookout';
+import { heldBy } from '../lib/nested';
+import { getBackend, mayEdit, mayRun } from '../lib/backend';
+import { OTHER_AIS_KIND } from '../lib/other-ais';
 import { formatRelative, formatTime } from '../lib/time';
+import { START_CHECK } from '../lib/preflight';
 import { useAppStore } from '../store';
 
 export function InboxView(): React.JSX.Element {
@@ -10,13 +20,55 @@ export function InboxView(): React.JSX.Element {
   const refreshNotifications = useAppStore((s) => s.refreshNotifications);
   const setView = useAppStore((s) => s.setView);
   const openRunInRuns = useAppStore((s) => s.openRunInRuns);
+  const openRecords = useAppStore((s) => s.openRecords);
   const [showRead, setShowRead] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pendingIds, setPendingIds] = useState<Set<number>>(new Set());
   const [markingAll, setMarkingAll] = useState(false);
   // Synchronous guard: duplicate clicks in the same tick must not both fire.
   const busyRef = useRef(new Set<number>());
-  const visible = notifications.filter((n) => showRead || !n.read);
+  const runs = useAppStore((s) => s.runs);
+  /** The list can be from before: the computer did not answer, or is off. */
+  const listsLate = useAppStore(
+    (s) =>
+      s.notificationsLate || s.activeRunsLate || s.pairedConnection?.online === false,
+  );
+  const activeRuns = useAppStore((s) => s.activeRuns);
+  // Those stand above with their question.
+  const asking = new Set(
+    mergeActiveRuns(runs, activeRuns)
+      .filter((run) => run.status === 'paused' && heldBy(run) === null)
+      .map((run) => run.id),
+  );
+  // A decision on another device or a new run changes them.
+  const { tables, late: tablesLate } = useWaitingRecords(
+    `${runs.map((run) => run.status).join()} ${String(notifications[0]?.id ?? 0)}`,
+  );
+  const someWait = tables !== null && tables.length > 0;
+  const waiting = asking.size + (tables?.length ?? 0);
+  const visible = notifications.filter(
+    (n) =>
+      (showRead || !n.read) &&
+      !(
+        !showRead &&
+        ['approval', 'feedback'].includes(n.kind) &&
+        asking.has(n.runId ?? '')
+      ) &&
+      // The tables stand above.
+      !(!showRead && n.kind === 'records' && someWait),
+  );
+
+  const unsure = useUnsureActions();
+  // An older app on the computer keeps no list of what it sent.
+  const unsureLate = unsure.problem !== null && !olderComputer(unsure.problem);
+  const late = listsLate || tablesLate || unsureLate;
+  const isLooking =
+    !late && (tables === null || (unsure.actions === null && unsure.problem === null));
+  const nothing =
+    visible.length === 0 &&
+    asking.size === 0 &&
+    !someWait &&
+    (unsure.actions?.length ?? 0) === 0;
 
   const track = (id: number, busy: boolean): void => {
     if (busy) busyRef.current.add(id);
@@ -64,6 +116,21 @@ export function InboxView(): React.JSX.Element {
     })();
   };
 
+  const openWaiting = (runId: string): void => {
+    setMessage(null);
+    openRunInRuns(runId).catch((err: unknown) => setMessage(errorMessage(err)));
+  };
+
+  /** A notification names the workflow. Two can have the same name. */
+  const openComparison = (title: string): void => {
+    const { observations, setAlongside } = useAppStore.getState();
+    const named = observations.filter(({ workflowName }) => title.endsWith(workflowName));
+    const [only] = named;
+    if (only !== undefined && named.length === 1)
+      setAlongside({ kind: 'see', id: only.observation.id });
+    else setView('automations');
+  };
+
   const unread = notifications.filter((n) => !n.read).length;
 
   const markAllRead = (): void => {
@@ -87,11 +154,20 @@ export function InboxView(): React.JSX.Element {
       <div className="topbar">
         <h1>Inbox</h1>
         <span className="topbar-sub">
-          {unread} unread · approvals, failures, findings, feedback.
+          {waiting === 0
+            ? unread === 0
+              ? late
+                ? 'The computer has not answered yet.'
+                : 'Nothing new.'
+              : `${String(unread)} new.`
+            : waiting === 1
+              ? '1 waits for you.'
+              : `${String(waiting)} wait for you.`}{' '}
+          What needs you, and what went wrong.
         </span>
         <div className="topbar-actions">
           <button className="btn" onClick={() => setShowRead(!showRead)}>
-            {showRead ? 'Show unread' : 'Show read history'}
+            {showRead ? 'Show only new' : 'Show what you read'}
           </button>
           {mayRun() && (
             <button
@@ -104,24 +180,48 @@ export function InboxView(): React.JSX.Element {
           )}
           <button
             className="btn btn-ghost"
-            onClick={() => {
-              setView('automations');
-            }}
+            data-help="inbox-records"
+            onClick={() => openRecords(null)}
           >
-            Automations <span aria-hidden="true">→</span>
+            Entries for your tables <span aria-hidden="true">→</span>
+          </button>
+          <button
+            className="btn btn-ghost"
+            data-help="inbox-sent"
+            onClick={() => setView('sent')}
+          >
+            Sent and changed <span aria-hidden="true">→</span>
           </button>
         </div>
       </div>
       <div className="view">
-        {message !== null && <Notice variant="error">{message}</Notice>}
-        {visible.length === 0 && (
+        {message !== null && (
+          <Notice variant="error" onDismiss={() => setMessage(null)}>
+            {message}
+          </Notice>
+        )}
+        <WaitingRuns onOpenRun={openWaiting} />
+        <WaitingRecords tables={tables} />
+        <UnsureActions found={unsure} onOpenRun={openWaiting} />
+        {nothing && isLooking && (
+          <p className="field-hint" role="status">
+            Loading…
+          </p>
+        )}
+        {nothing && !isLooking && (
           <div className="empty-state">
-            <h2>All caught up</h2>
+            <h2>{late ? 'Nothing is known yet' : 'All caught up'}</h2>
             <p>
-              Runs that pause for approval, fail, or surface P0/P1 findings will notify
-              you here. Schedules and watchers live under Automations.
+              {late
+                ? 'The computer has not answered. This page asks again by itself, and then shows here what waits for you.'
+                : 'Orchevia tells you here when a run waits for your answer, fails or finds a serious problem.'}
             </p>
           </div>
+        )}
+        {late && !nothing && (
+          <p className="field-hint" role="status">
+            The computer has not answered yet, so something new can be missing here.
+          </p>
         )}
         <div className="inbox-list">
           {visible.slice(0, 100).map((n) => {
@@ -131,31 +231,43 @@ export function InboxView(): React.JSX.Element {
               <article
                 key={n.id}
                 className={`inbox-card${n.read ? ' is-read' : ''}`}
-                aria-label={`${n.kind} notification: ${n.title}`}
+                aria-label={asWritten(
+                  `${shown(notificationWords(n.kind))}: ${entryWords(n.kind, n.title)}`,
+                )}
               >
                 <span className="inbox-kind">
                   <span className={`status-pill ${notificationPill(n.kind)}`}>
-                    {n.kind}
+                    {notificationWords(n.kind)}
                   </span>
                   {!n.read && (
-                    <span className="inbox-unread" aria-label="Unread">
-                      Unread
+                    <span className="inbox-unread" aria-label="New">
+                      New
                     </span>
                   )}
                 </span>
                 <span className="inbox-content">
-                  <div className="inbox-title">{n.title}</div>
-                  <div className="wf-card-meta inbox-body">{n.body}</div>
-                  {hasRun && (
-                    <div className="wf-card-meta inbox-run-id" title={n.runId}>
-                      Run {n.runId}
-                    </div>
-                  )}
+                  <div className="inbox-title" dir="auto">
+                    {entryWords(n.kind, n.title)}
+                  </div>
+                  <div className="wf-card-meta inbox-body">
+                    <LinkedText text={entryWords(n.kind, n.body)} />
+                  </div>
                   <div className="wf-card-meta" title={formatTime(n.createdAt)}>
                     {formatRelative(n.createdAt)}
                   </div>
                 </span>
                 <span className="inbox-actions">
+                  {n.kind === START_CHECK && <StartWarningButton notification={n} />}
+                  {n.kind === 'alongside' && (
+                    <button className="btn" onClick={() => openComparison(n.title)}>
+                      Compare
+                    </button>
+                  )}
+                  {n.kind === OTHER_AIS_KIND && mayEdit() && (
+                    <button className="btn" onClick={() => setView('apps')}>
+                      Open Apps
+                    </button>
+                  )}
                   {hasRun && (
                     <button
                       className="btn"
@@ -188,6 +300,41 @@ export function InboxView(): React.JSX.Element {
   );
 }
 
+/** The kind of a notification in the words of the person. */
+function notificationWords(kind: string): string {
+  switch (kind) {
+    case 'approval':
+    case 'feedback':
+    case 'records':
+      return 'Needs you';
+    case 'failure':
+      return 'Failed';
+    case 'success':
+      return 'Done';
+    case 'findings':
+      return 'Problem';
+    case 'budget':
+      return 'Costs';
+    case 'message':
+      return 'Message';
+    case 'workspace':
+      return 'Your devices';
+    case 'alongside':
+      return 'Alongside you';
+    case OTHER_AIS_KIND:
+      return 'Other AIs';
+    case 'update':
+      return 'Orchevia';
+    case START_CHECK:
+    case 'schedule-blocked':
+    case 'schedule-failed':
+    case 'watcher-error':
+      return 'Automation';
+    default:
+      return 'News';
+  }
+}
+
 function notificationPill(kind: string): string {
   switch (kind) {
     case 'failure':
@@ -196,6 +343,7 @@ function notificationPill(kind: string): string {
       return 'status-succeeded';
     case 'approval':
     case 'feedback':
+    case 'records':
       return 'status-paused';
     default:
       return 'status-cancelled';

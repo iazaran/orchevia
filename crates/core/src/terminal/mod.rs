@@ -1,4 +1,4 @@
-//! `orchevia run`, `list` and `status`: Orchevia without a window.
+//! `orchevia run`, `list`, `status` and `mcp`: Orchevia without a window.
 //!
 //! While the app is open, `run` asks it to do the run and only watches the
 //! database, so the app stays the one place that starts work. Without the app,
@@ -6,9 +6,10 @@
 //! has one owner (see [`crate::ownership`]).
 
 pub mod args;
+pub mod for_ais;
 pub(crate) mod summary;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -51,7 +52,7 @@ pub struct Terminal<'a> {
     pub version: &'a str,
     pub check: Check<'a>,
     /// What the app does at its start and a run here needs too.
-    pub prepare: fn(&SqliteDb),
+    pub prepare: fn(&Arc<SqliteDb>),
     /// One message for each Ctrl+C or request to end.
     pub stop: UnboundedReceiver<()>,
     /// Results. Progress and problems go to `err`.
@@ -156,8 +157,8 @@ impl Terminal<'_> {
     pub async fn execute(&mut self, invocation: Invocation) -> i32 {
         let json = invocation.json();
         let result = match invocation {
-            // The app itself is opened by the caller.
-            Invocation::Open => Ok(SUCCEEDED),
+            // The caller opens the app itself, and answers other AIs.
+            Invocation::Open | Invocation::Mcp => Ok(SUCCEEDED),
             Invocation::Help => {
                 self.print(args::HELP.trim_end());
                 Ok(SUCCEEDED)
@@ -286,8 +287,9 @@ impl Terminal<'_> {
             let request = RunRequest {
                 target: target.clone(),
                 inputs: inputs.clone(),
+                started_by: None,
             };
-            match self.ask_the_app(&db, &request).await? {
+            match ask_the_app(&self.db_path, &db, &request, &mut self.stop).await? {
                 Asked::Started(run_id) if args.wait => {
                     return self.watch(&db, &run_id, deadline, args.json).await;
                 }
@@ -322,7 +324,7 @@ impl Terminal<'_> {
         let checked = target.workflow(&db)?;
         // A run that a stopped process left behind may block its workflow.
         ownership::close_stopped_runs(&db);
-        self.not_interrupted()?;
+        not_interrupted(&mut self.stop)?;
 
         let cancel = CancellationRegistry::default();
         let run_id = format!("run-{}", uuid::Uuid::new_v4().simple());
@@ -347,14 +349,6 @@ impl Terminal<'_> {
             biased;
             Some(()) = self.stop.recv() => Err(nothing_started()),
             _ = work => Ok(()),
-        }
-    }
-
-    /// Whether Ctrl+C came while nothing was waiting for it.
-    fn not_interrupted(&mut self) -> Result<(), Failure> {
-        match self.stop.try_recv() {
-            Ok(()) => Err(nothing_started()),
-            Err(_) => Ok(()),
         }
     }
 
@@ -395,65 +389,6 @@ impl Terminal<'_> {
             code,
         };
         Ok((target, run.workflow))
-    }
-
-    /// Hand the run to the open app.
-    async fn ask_the_app(&mut self, db: &SqliteDb, request: &RunRequest) -> Result<Asked, Failure> {
-        self.not_interrupted()?;
-        let id = db.ask_for_run(request, APP_TAKES)?;
-        let asked = Instant::now();
-        let mut stopped = false;
-        loop {
-            tokio::select! {
-                () = tokio::time::sleep(POLL) => {}
-                Some(()) = self.stop.recv() => {
-                    if db.withdraw_run_request(&id)? {
-                        return Err(nothing_started());
-                    }
-                    // Too late: wait for the id, to tell where the run is.
-                    stopped = true;
-                }
-            }
-            let open = ownership::app_is_open(&self.db_path);
-            match db.run_request_state(&id)? {
-                RequestState::Started(run_id) => {
-                    db.forget_run_request(&id)?;
-                    return Ok(if stopped {
-                        Asked::Left(run_id)
-                    } else {
-                        Asked::Started(run_id)
-                    });
-                }
-                RequestState::Refused(reason) => {
-                    db.forget_run_request(&id)?;
-                    let reason = reason
-                        .strip_prefix("validation failed: ")
-                        .unwrap_or(&reason);
-                    return Ok(Asked::Refused(reason.to_string()));
-                }
-                RequestState::Waiting if !open || asked.elapsed() > APP_TAKES => {
-                    // Only a request that is certainly gone may run here.
-                    if !db.withdraw_run_request(&id)? {
-                        continue;
-                    }
-                    if open {
-                        return Err(Failure::from(
-                            "Orchevia is open but does not answer. Restart it, then try again."
-                                .to_string(),
-                        ));
-                    }
-                    return Ok(Asked::NoAnswer);
-                }
-                RequestState::Waiting => {}
-                RequestState::Taken if open && asked.elapsed() < APP_STARTS => {}
-                RequestState::Taken | RequestState::Gone => {
-                    return Err(Failure::from(
-                        "Orchevia did not say whether the run started. Open it and look in Runs."
-                            .to_string(),
-                    ));
-                }
-            }
-        }
     }
 
     /// Follow a run of the app until it ends or waits for a person.
@@ -637,6 +572,75 @@ impl Terminal<'_> {
     }
 }
 
+/// Whether Ctrl+C came while nothing was waiting for it.
+fn not_interrupted(stop: &mut UnboundedReceiver<()>) -> Result<(), Failure> {
+    match stop.try_recv() {
+        Ok(()) => Err(nothing_started()),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Hand the run to the open app.
+async fn ask_the_app(
+    db_path: &Path,
+    db: &SqliteDb,
+    request: &RunRequest,
+    stop: &mut UnboundedReceiver<()>,
+) -> Result<Asked, Failure> {
+    not_interrupted(stop)?;
+    let id = db.ask_for_run(request, APP_TAKES)?;
+    let asked = Instant::now();
+    let mut stopped = false;
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep(POLL) => {}
+            Some(()) = stop.recv() => {
+                if db.withdraw_run_request(&id)? {
+                    return Err(nothing_started());
+                }
+                // Too late: wait for the id, to tell where the run is.
+                stopped = true;
+            }
+        }
+        let open = ownership::app_is_open(db_path);
+        match db.run_request_state(&id)? {
+            RequestState::Started(run_id) => {
+                db.forget_run_request(&id)?;
+                return Ok(if stopped {
+                    Asked::Left(run_id)
+                } else {
+                    Asked::Started(run_id)
+                });
+            }
+            RequestState::Refused(reason) => {
+                db.forget_run_request(&id)?;
+                return Ok(Asked::Refused(reason));
+            }
+            RequestState::Waiting if !open || asked.elapsed() > APP_TAKES => {
+                // Only a request that is certainly gone may run here.
+                if !db.withdraw_run_request(&id)? {
+                    continue;
+                }
+                if open {
+                    return Err(Failure::from(
+                        "Orchevia is open but does not answer. Restart it, then try again."
+                            .to_string(),
+                    ));
+                }
+                return Ok(Asked::NoAnswer);
+            }
+            RequestState::Waiting => {}
+            RequestState::Taken if open && asked.elapsed() < APP_STARTS => {}
+            RequestState::Taken | RequestState::Gone => {
+                return Err(Failure::from(
+                    "Orchevia did not say whether the run started. Open it and look in Runs."
+                        .to_string(),
+                ));
+            }
+        }
+    }
+}
+
 fn nothing_started() -> Failure {
     Failure(INTERRUPTED, "Nothing was started.".into())
 }
@@ -703,6 +707,7 @@ fn prepare_inputs(
             )
         })
         .collect();
+    let mut again: HashSet<&String> = HashSet::new();
     for (name, value) in given {
         let Some(input) = workflow.inputs.iter().find(|input| input.name == *name) else {
             let known: Vec<_> = workflow.inputs.iter().map(|i| i.name.as_str()).collect();
@@ -716,11 +721,43 @@ fn prepare_inputs(
                 )
             });
         };
-        let nearby = here
-            .as_deref()
-            .filter(|_| input.path_kind().is_some() && !value.trim().is_empty())
-            .and_then(|here| existing_path(here, value));
+        let near = |path: &str| {
+            let here = here.as_deref()?;
+            existing_path(here, path)
+        };
+        if input.path_kind() == Some("files") {
+            // Given more than once, it has all of them.
+            let mut files = match again.contains(name) {
+                true => inputs
+                    .get(name)
+                    .map_or_else(Vec::new, |known| input.paths_in(known)),
+                false => Vec::new(),
+            };
+            again.insert(name);
+            let more = input.paths_in(value);
+            files.extend(more.into_iter().map(|path| near(&path).unwrap_or(path)));
+            inputs.insert(name.clone(), crate::workflow::file_list(&files));
+            continue;
+        }
+        if !again.insert(name) {
+            return Err(format!("The input '{name}' is there twice."));
+        }
+        let nearby = (input.path_kind().is_some() && !value.trim().is_empty())
+            .then(|| near(value))
+            .flatten();
         inputs.insert(name.clone(), nearby.unwrap_or_else(|| value.clone()));
+    }
+    // The window shows the field. Here people need its name.
+    let missing = workflow.inputs.iter().find(|input| {
+        let value = inputs.get(&input.name).map_or("", String::as_str);
+        input.required && value.trim().is_empty()
+    });
+    if let Some(input) = missing {
+        return Err(format!(
+            "“{}” needs an answer. Add it like this: --input {}=…",
+            input.shown_name(),
+            input.name
+        ));
     }
     Ok(inputs)
 }

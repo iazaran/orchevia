@@ -8,6 +8,8 @@
 
 export const REPOSITORY_URL = 'https://github.com/iazaran/orchevia';
 export const RELEASES_URL = `${REPOSITORY_URL}/releases/latest`;
+/** How to update, go back, restore, and what to do when Orchevia does not start. */
+export const RECOVERY_URL = `${REPOSITORY_URL}/blob/main/docs/install-and-recover.md`;
 /** Settings → About: the README (what it does, install, first steps). */
 export const GUIDE_URL = `${REPOSITORY_URL}#readme`;
 /** Settings → About: where problems and ideas go. */
@@ -35,8 +37,8 @@ export interface DesktopInfo {
   /** `apt` (.deb kept up to date by the apt repository), `deb`, `appimage`,
    * `app` (macOS), `setup` (the Windows installer) or `unknown`. */
   installKind: string;
-  /** This copy can download a signed update and replace itself (AppImage and
-   * macOS builds that carry the update key). */
+  /** This copy can download a signed update and replace itself (AppImage, macOS
+   * and the Windows installer, in builds that carry the update key). */
   inPlaceUpdates: boolean;
   /** Orchevia starts at sign-in; absent where it cannot. */
   startAtLogin?: boolean;
@@ -224,20 +226,22 @@ export function lacksInstaller(
   return desktop?.platform === 'windows' && assetFor(release, desktop) === undefined;
 }
 
-/** Name of the signed update manifest a release carries when it was built
- * with the update signing key. */
-export const UPDATE_MANIFEST_ASSET = 'latest.json';
+/** The signed update list a release carries when it was built with the update
+ * signing key. Windows has its own (`tauri.windows.conf.json`): its installer
+ * joins a release later than the others, or not at all. */
+export function updateManifestAsset(platform: string): string {
+  return platform === 'windows' ? 'latest-windows.json' : 'latest.json';
+}
 
 /** Whether this copy can install `release` itself: it updates in place and
- * the release published a signed update manifest. */
+ * the release published a signed update list for its system. */
 export function canInstallInPlace(
   release: LatestRelease,
   desktop: DesktopInfo | null,
 ): boolean {
-  return (
-    desktop?.inPlaceUpdates === true &&
-    release.assets.some((asset) => asset.name === UPDATE_MANIFEST_ASSET)
-  );
+  if (desktop?.inPlaceUpdates !== true) return false;
+  const manifest = updateManifestAsset(desktop.platform);
+  return release.assets.some((asset) => asset.name === manifest);
 }
 
 /** How to apply the downloaded installer; data is kept in every case. */
@@ -256,7 +260,8 @@ export function installSteps(desktop: DesktopInfo | null, assetName?: string): s
       // Each download is quarantined again, and the build is not notarized.
       return `Quit Orchevia, open ${file} and drag Orchevia into Applications, replacing the old copy. If macOS blocks the first launch, close the warning and choose Open Anyway in System Settings → Privacy & Security (System Preferences → Security & Privacy on macOS 12 and earlier).`;
     case 'setup':
-      // The installer has no certificate, so SmartScreen asks each time.
+      // Without a certificate SmartScreen asks each time, and with one it can
+      // still ask about a new file.
       return `Quit Orchevia, then open ${file} and follow it. If Windows shows “Windows protected your PC”, choose More info, then Run anyway.`;
     default:
       return 'Download the installer for your system from the release page and install it over the current version.';

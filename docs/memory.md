@@ -27,7 +27,7 @@ unlimited loops, hidden triggers/schedules, or path-like commands (bare tool
 names only — edit explicitly if you mean otherwise). Generated Command nodes
 surface as risky writes in the preview. Ticket/MCP nodes are never generated
 with servers bound. [Choose the app](./integrations.md#choose-an-app-in-a-draft)
-yourself in the preview or on the canvas.
+yourself in the preview or in the workflow.
 
 ## Role resolution
 
@@ -56,7 +56,7 @@ Use output handoffs to pass context between these steps.
 
 ## Templates
 
-Search the 39 built-in templates by name or kind. Try **First Workflow** for
+Search the 69 built-in templates by name or kind. Try **First Workflow** for
 a local command and approval, **Ticket to Draft PR** for a code review loop,
 or **Product Launch Kit** for writing. [Motif](./scheduling.md#motif-change-reports)
 compares changes between runs. Templates use the `v1` schema.
@@ -66,7 +66,7 @@ compares changes between runs. Templates use the `v1` schema.
   expand **Project folder** only if you need a particular folder.
 - Check the suggested profiles. If Orchevia cannot load the defaults, choose
   **Retry profiles** or **Choose manually**. Check a connected app to list its
-  tools. Choose the account for each unassigned step or finish on the canvas.
+  tools. Choose the account for each unassigned step or finish in the workflow.
   **Create workflow** opens a new copy with fresh IDs.
 - Each development starter asks for what it needs as run inputs (task, bug, PR number, test
   command, branch, base branch), declares the tools its implementation steps need,
@@ -77,7 +77,7 @@ compares changes between runs. Templates use the `v1` schema.
   resume a managed session. Orchevia lists those steps when it opens the workflow.
 - **Import/export** accepts a supported plain Simple/Advanced workflow document
   directly as a new template, an existing template envelope, or an n8n workflow
-  (converted first, with notes). Export offers Orchevia or n8n JSON. No selected
+  (converted first, with a list of what is not the same). Export offers Orchevia or n8n JSON. No selected
   workflow is needed. Structural/semantic errors leave the source available for
   correction. Machine-only profile IDs need a configured profile or portable role.
   JSON is validated; credential-like content is refused on
@@ -167,9 +167,11 @@ Editing, deleting or switching the source while the proposal is pending
 requires a fresh proposal.
 
 The draft includes the complete saved definition, internal generation rules,
-accepted/enabled global and same-project memory, and bounded errors/stderr from
-the latest run of that workflow in the same canonical repository. Successful
-retry attempts replace earlier failures; stdout and run inputs are excluded.
+accepted/enabled global and same-project memory, and the names of the steps that
+failed in the latest run of that workflow in the same canonical repository. What
+those steps printed is left out, because it can hold words of others; a
+[suggested repair](execution.md#when-a-run-fails) reads it, with an AI that can
+only read. Successful retry attempts replace earlier failures.
 The CLI runs in the selected repository without changing its profile defaults.
 Ambiguous repository scope uses global memory only and excludes unrelated run
 context. Explicit developer instructions take priority.

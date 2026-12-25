@@ -3,7 +3,7 @@ import { getBackend, mayEdit } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { assistanceChanges } from '../lib/generation';
 import { formatRelative, formatTime } from '../lib/time';
-import { NODE_KIND_META, sameContent, type StoredWorkflow } from '../lib/workflow';
+import { stepMeta, sameContent, type StoredWorkflow } from '../lib/workflow';
 import {
   MAX_VERSIONS,
   VERSION_REASONS,
@@ -64,12 +64,10 @@ function VersionDetail({
         </details>
       )}
       {step === undefined ? (
-        <p className="field-hint">Select a step on the canvas to see its settings.</p>
+        <p className="field-hint">Select a step to see its settings.</p>
       ) : (
         <details className="preview-details" open>
-          <summary>
-            Settings of “{step.label?.trim() || NODE_KIND_META[step.type].label}”
-          </summary>
+          <summary>Settings of “{step.label?.trim() || stepMeta(step).label}”</summary>
           <JsonView value={step.config} />
         </details>
       )}

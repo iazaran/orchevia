@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { confirmDialog } from './components/ConfirmDialog';
 import { __setMockBackendForTests } from './lib/backend';
+import { setUiMode, uiMode } from './lib/ui-mode';
 import { useAppStore } from './store';
 
 const pristine = useAppStore.getState();
@@ -52,7 +53,15 @@ it('starts a new person with a sample instead of the setup questions', async () 
   const backend = __setMockBackendForTests();
   const user = userEvent.setup();
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: 'Check this computer' }));
+  await user.click(await screen.findByRole('button', { name: 'Founder, CEO or boss' }));
+  // The sample that is there from the start is no work of theirs.
+  expect(await backend.listWorkflows()).toHaveLength(1);
+  expect(uiMode()).toBe('simple');
+  await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Look at a folder or this computer' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Check this computer' }));
   await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 6000 });
   await user.click(screen.getByRole('button', { name: 'Close' }));
   // Home follows, without the news of a version that is the person's first.
@@ -310,6 +319,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   );
   const backend = __setMockBackendForTests();
   await backend.setSetting('onboarding.completed', '1');
+  setUiMode('advanced');
   useAppStore.setState({ view: 'home', shortcutsOpen: false });
   render(<App />);
   await screen.findByRole('heading', { name: /What do you want done/ });
@@ -317,13 +327,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   expect(screen.queryByText('Sign in & sync')).toBeNull();
   for (const name of ['Home', 'Workflows', 'Templates', 'Runs', 'Automations'])
     expect(within(sidebar).getByRole('button', { name })).toBeInTheDocument();
-  for (const name of [
-    'Agents',
-    'Apps (MCP)',
-    'Tools & folders',
-    'Playbooks',
-    'Usage & costs',
-  ])
+  for (const name of ['Agents', 'Apps', 'Tools & folders', 'Playbooks', 'Usage & costs'])
     expect(within(sidebar).queryByRole('button', { name })).toBeNull();
   const user = userEvent.setup();
   await user.click(within(sidebar).getByRole('button', { name: 'Settings' }));
@@ -337,7 +341,9 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   ).toEqual([
     'General',
     'AI agents',
-    'Apps (MCP)',
+    'Apps',
+    'Keys',
+    'Websites',
     'Tools & folders',
     'Playbooks',
     'Memory',
@@ -349,7 +355,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   ).toBeInTheDocument();
   await user.click(within(settings).getByRole('button', { name: 'AI agents' }));
   expect(
-    await screen.findByRole('heading', { level: 2, name: 'What your agents may do' }),
+    await screen.findByRole('heading', { level: 2, name: 'What your AIs may do' }),
   ).toBeInTheDocument();
   // Every Settings page keeps the gear marked as the current place.
   expect(within(sidebar).getByRole('button', { name: 'Settings' })).toHaveAttribute(
@@ -364,18 +370,14 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   );
   // A section change remounts the whole view. Move into that section so
   // Tab reaches the first action, and Escape restores its opener.
-  within(tabs).getByRole('button', { name: 'Apps (MCP)' }).focus();
+  within(tabs).getByRole('button', { name: 'Apps' }).focus();
   await user.keyboard('{Enter}');
-  expect(
-    await screen.findByRole('heading', { level: 2, name: 'Apps (MCP)' }),
-  ).toHaveFocus();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Apps' })).toHaveFocus();
   await user.tab();
-  const add = screen.getByRole('button', { name: '+ New MCP server' });
+  const add = screen.getByRole('button', { name: '+ Add an app' });
   expect(add).toHaveFocus();
   await user.keyboard('{Enter}');
-  expect(
-    await screen.findByRole('dialog', { name: 'MCP server editor' }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'App' })).toBeInTheDocument();
   await user.keyboard('{Escape}');
   expect(add).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'General' }));

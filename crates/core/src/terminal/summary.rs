@@ -55,6 +55,9 @@ pub struct RunSummary {
     /// Why it failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The same for another AI: without words that the AIs did not agree about.
+    #[serde(skip)]
+    pub error_for_ais: Option<String>,
 }
 
 /// Steps that do work or wait for a person. The others only route.
@@ -78,6 +81,30 @@ pub fn step_name(workflow: &Workflow, node_id: &str) -> String {
         .filter(|label| !label.is_empty())
         .unwrap_or(node_id)
         .to_string()
+}
+
+/// The names of the steps that do something, in the order of the workflow.
+pub fn steps(workflow: &Workflow) -> Vec<String> {
+    let ids = workflow.nodes.iter().map(|node| node.id.as_str());
+    ids.filter(|id| is_shown(workflow, id))
+        .map(|id| step_name(workflow, id))
+        .collect()
+}
+
+/// The names of the steps that work now.
+pub fn at_work(db: &SqliteDb, run_id: &str, workflow: &Workflow) -> Vec<String> {
+    // A busy database is asked again in a moment.
+    let states = db.list_step_states(run_id).unwrap_or_default();
+    let mut names = Vec::new();
+    for state in &states {
+        if state.status == "running" && is_shown(workflow, &state.node_id) {
+            let name = step_name(workflow, &state.node_id);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
 }
 
 fn waits_for(run: &StoredRun) -> Option<WaitsFor> {
@@ -128,24 +155,36 @@ pub fn of(db: &SqliteDb, run_id: &str) -> DbResult<Option<RunSummary>> {
     let says_more = |s: &&StepState| {
         s.status == "failed"
             && !(s.node_id == "run"
-                && s.error
-                    .as_deref()
-                    .is_some_and(|e| e.ends_with(crate::engine::NO_FAILURE_ROUTE)))
+                && s.error.as_deref().is_some_and(|e| {
+                    e.ends_with(crate::engine::NO_FAILURE_ROUTE)
+                            || e.ends_with(crate::engine::NOT_FINISHED)
+                            // As versions before 1.2 wrote it.
+                            || e.ends_with("failed with no failure route.")
+                }))
     };
-    let error = (run.status == RunStatus::Failed)
+    let failed = (run.status == RunStatus::Failed)
         .then(|| states.iter().rev().find(says_more))
-        .flatten()
-        .map(|state| {
-            let why = clean(&failure(state));
-            if state.node_id == "run" || state.node_id.starts_with("__") {
-                why
-            } else {
-                format!("'{}': {why}", step_name(&workflow, &state.node_id))
-            }
-        });
+        .flatten();
+    let named = |state: &StepState, why: &str| {
+        if state.node_id == "run" || state.node_id.starts_with("__") {
+            clean(why)
+        } else {
+            format!("'{}': {}", step_name(&workflow, &state.node_id), clean(why))
+        }
+    };
+    let error = failed.map(|state| named(state, &failure(state)));
+    let rows = match run.status {
+        RunStatus::Succeeded | RunStatus::Failed => db.list_node_results(run_id)?,
+        _ => Vec::new(),
+    };
+    let kept_back = failed.and_then(|state| {
+        let row = rows.iter().find(|row| row.id == state.id)?;
+        let row = (crate::second_opinion::is_kept_back(row)).then_some(row)?;
+        Some(named(state, crate::second_opinion::error_to_pass_on(row)?))
+    });
+    let error_for_ais = kept_back.or_else(|| error.clone());
     let result = if run.status == RunStatus::Succeeded {
-        crate::run_report::report(&workflow, &db.list_node_results(run_id)?)
-            .map(|text| clean(text).trim().to_string())
+        crate::run_report::report(&workflow, &rows).map(|text| clean(text).trim().to_string())
     } else {
         None
     };
@@ -176,6 +215,7 @@ pub fn of(db: &SqliteDb, run_id: &str) -> DbResult<Option<RunSummary>> {
             .collect(),
         result,
         error,
+        error_for_ais,
         run_id: run.id,
         workflow_id: run.workflow_id,
         workflow_name: workflow.name,
@@ -278,6 +318,57 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                 "uses the tool {}",
                 config.mcp_tool.as_deref().unwrap_or("of an MCP server")
             ),
+            NodeKind::Http if config.app_action.is_some() => {
+                let action = config.app_action.clone().unwrap_or_default();
+                let with = match action.account.trim() {
+                    "" => String::new(),
+                    name => format!(" with your connection '{name}'"),
+                };
+                let does = match (action.changes(), action.saves()) {
+                    (true, _) => "changes something",
+                    (_, true) => "saves a file",
+                    _ => "reads",
+                };
+                format!("{does}: {}{with}", action.title())
+            }
+            NodeKind::Http if config.website.is_some() => {
+                let name = config.website.as_ref().map_or("", |w| w.name.trim());
+                format!("reads the website export {name}")
+            }
+            NodeKind::Http => {
+                let request = config.http.clone().unwrap_or_default();
+                let key = request.auth.as_ref().map(|auth| auth.key());
+                let reads = request.method == crate::web_request::Method::Get;
+                format!(
+                    "{} {}{}",
+                    if reads { "reads" } else { "sends data to" },
+                    request.url.trim(),
+                    key.map_or(String::new(), |key| format!(" with your key '{key}'"))
+                )
+            }
+            NodeKind::Data => "works on a list".into(),
+            NodeKind::Wait => format!(
+                "waits {}",
+                crate::engine::wait_text(config.wait_secs.unwrap_or(0))
+            ),
+            NodeKind::Message if config.draft.is_some() => {
+                "writes a reply draft, without sending it".into()
+            }
+            NodeKind::Message => "sends a message".into(),
+            NodeKind::File => {
+                use crate::file_step::FileAction;
+                let work = config.file.clone().unwrap_or_default();
+                let does = match work.action {
+                    FileAction::Read => "reads",
+                    FileAction::List => "lists the files of",
+                    FileAction::Save => "saves",
+                    FileAction::Add => "adds to",
+                    FileAction::Record => "keeps records in",
+                    FileAction::Invoice => "checks e-invoices from",
+                    FileAction::MakeInvoice => "makes the e-invoice",
+                };
+                format!("{does} {}", work.path.trim())
+            }
         };
         let what = without_secrets(&what, &HashMap::new()).replace('\n', "\n      ");
         lines.push(format!("  {}: {what}", step_name(&run.workflow, &node.id)));
@@ -316,6 +407,11 @@ impl Progress {
                 "running" => format!("{name}: started{again}"),
                 "succeeded" => format!("{name}: done in {time}"),
                 "failed" => format!("{name}: failed after {time}{code}"),
+                // Another AI goes on, and the row says why.
+                "retrying" if state.handed_over => {
+                    let why = state.error.as_deref().unwrap_or_default();
+                    format!("{name}: {}", without_secrets(why, &HashMap::new()))
+                }
                 "retrying" => format!("{name}: failed after {time}{code}, tries again"),
                 "cancelled" => format!("{name}: cancelled"),
                 "approved" => format!("{name}: approved"),

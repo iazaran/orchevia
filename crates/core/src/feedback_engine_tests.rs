@@ -63,6 +63,8 @@ esac
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).expect("chmod");
     let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
     db.upsert_agent_profile(&AgentProfile {
+        connection: None,
+        second_choice: None,
         id: "fake".into(),
         name: "Fake Claude".into(),
         adapter: AdapterKind::Claude,
@@ -358,7 +360,7 @@ async fn an_unclear_check_pauses_before_publishing_until_the_person_continues() 
     // An approval cannot clear it; continuing does, and the run publishes.
     assert!(h
         .engine
-        .claim_approval("fb-unclear", true, None, None, wf.clone())
+        .claim_approval("fb-unclear", true, None, None, None, wf.clone())
         .is_err());
     h.engine
         .continue_feedback_run("fb-unclear", pause.id)
@@ -1339,7 +1341,7 @@ async fn a_loop_step_a_correction_sends_round_runs_for_real_in_a_recovered_run()
         ..Default::default()
     };
     let id =
-        h.db.create_recovery_run("fb-lr-2", &source, &wf, &execution, &seeds, "req-lr")
+        h.db.create_recovery_run("fb-lr-2", &source, &wf, &execution, &seeds, "req-lr", None)
             .expect("recover");
     let snapshot = h.db.get_run_workflow(&id).expect("wf").expect("snapshot");
     Arc::clone(&h.engine).execute(snapshot, id.clone()).await;
@@ -1671,4 +1673,27 @@ async fn held_publishing_steps_never_crowd_out_the_correction_they_wait_for() {
         RunStatus::Paused,
         "the approval is asked again"
     );
+}
+
+/// What is certain about a run (`evidence.rs`).
+#[tokio::test]
+async fn the_evidence_says_what_feedback_did_again() {
+    use crate::evidence::{of_run, DecisionKind};
+    let h = harness("change");
+    let wf = coding_workflow("0.6", "0");
+    let run = start(&h, &wf, "fb-proof", RunOptions::default());
+    feedback_while_testing(&h, "fb-proof", "impl").await;
+    run.await.expect("run");
+    let found = of_run(&h.db, "fb-proof").unwrap();
+    let decision = (found.decisions.iter()).find(|one| one.kind == DecisionKind::Feedback);
+    let decision = decision.expect("feedback");
+    assert_eq!(decision.step, "Implement");
+    assert_eq!(
+        decision.words,
+        "Keep compatibility with the old configuration."
+    );
+    assert_eq!(decision.result, feedback::ADDRESSED);
+    let again = |step: &str| decision.again.iter().any(|one| one == step);
+    assert!(again("Run tests") && !again("Lint"), "{:?}", decision.again);
+    assert_eq!(found.open, []);
 }

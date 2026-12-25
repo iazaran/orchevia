@@ -28,6 +28,9 @@ pub enum AdapterKind {
     /// model is set; `extra_args` come first. Effort is intentionally
     /// unmapped (the CLI's default applies).
     Custom,
+    /// No CLI at all: Orchevia talks to an AI service with a saved key, or to
+    /// a model on this computer ([`crate::direct`]).
+    Direct,
 }
 
 impl AdapterKind {
@@ -49,6 +52,7 @@ impl AdapterKind {
             Self::Antigravity => "antigravity",
             Self::OpenCode => "opencode",
             Self::Custom => "custom",
+            Self::Direct => "direct",
         }
     }
 
@@ -61,6 +65,7 @@ impl AdapterKind {
             Self::Antigravity => "Google Antigravity CLI",
             Self::OpenCode => "OpenCode",
             Self::Custom => "Custom CLI",
+            Self::Direct => "AI service",
         }
     }
 
@@ -68,6 +73,7 @@ impl AdapterKind {
         match self {
             Self::Antigravity => "agy",
             Self::Custom => "",
+            Self::Direct => crate::direct::PROGRAM,
             _ => self.as_str(),
         }
     }
@@ -75,7 +81,7 @@ impl AdapterKind {
     pub fn parse(s: &str) -> Option<Self> {
         Self::BUILTIN
             .into_iter()
-            .chain([Self::Custom])
+            .chain([Self::Custom, Self::Direct])
             .find(|kind| s.eq_ignore_ascii_case(kind.as_str()))
     }
 
@@ -84,7 +90,7 @@ impl AdapterKind {
     }
 
     pub fn all() -> Vec<AdapterInfo> {
-        Self::BUILTIN.into_iter().chain([Self::Custom]).map(|id| AdapterInfo {
+        Self::BUILTIN.into_iter().chain([Self::Custom, Self::Direct]).map(|id| AdapterInfo {
             id,
             display_name: id.display_name().into(),
             default_executable: id.default_executable().into(),
@@ -98,6 +104,7 @@ impl AdapterKind {
                 Self::Antigravity => "Runs agy in print mode using your Google sign-in and CLI settings.",
                 Self::OpenCode => "Runs opencode run with your connected provider and CLI settings.",
                 Self::Custom => "Your own coding CLI. Set the full binary path; prompt goes last.",
+                Self::Direct => "Needs no other program: a saved key, or a model on this computer.",
             }.into(),
         }).collect()
     }
@@ -234,9 +241,8 @@ impl AgentRole {
 
 /// Explicit names are portable, but must identify exactly one configured profile.
 pub fn resolve_profile_name(name: &str, profiles: &[AgentProfile]) -> Result<String, String> {
-    find_profile_by_name(name, profiles)?.ok_or_else(|| {
-        format!("No Agent Profile named '{name}'. Configure it in Settings → AI agents.")
-    })
+    find_profile_by_name(name, profiles)?
+        .ok_or_else(|| format!("There is no AI named '{name}'. Add it in Settings → AI agents."))
 }
 
 /// The profile a name picks: `Ok(None)` when no profile has the name, an
@@ -251,7 +257,7 @@ pub fn find_profile_by_name(
     };
     if matches.next().is_some() {
         return Err(format!(
-            "Agent Profile name '{name}' is ambiguous. Rename duplicate profiles."
+            "More than one AI is named '{name}'. Give each one its own name."
         ));
     }
     Ok(Some(profile.id.clone()))
@@ -411,10 +417,13 @@ pub fn parse_permission_default(value: &str) -> Result<PermissionLevel, String> 
 /// The app-wide choices a profile follows when it runs: the permission level
 /// ([`PERMISSION_DEFAULT_SETTING`]) and the abilities
 /// ([`crate::abilities::ABILITIES_SETTING`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AppAgentSettings {
     pub permission: PermissionLevel,
     pub abilities: crate::abilities::AppAbilities,
+    /// The saved apps, for profiles that name the ones they use
+    /// ([`crate::direct::Connection::apps`]).
+    pub servers: Vec<crate::mcp::McpServerConfig>,
 }
 
 impl Default for AppAgentSettings {
@@ -423,6 +432,7 @@ impl Default for AppAgentSettings {
         Self {
             permission: PermissionLevel::CliSettings,
             abilities: crate::abilities::AppAbilities::default(),
+            servers: Vec::new(),
         }
     }
 }
@@ -521,6 +531,13 @@ pub struct AgentProfile {
     /// ([`crate::abilities::AppAbilities::browser`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser: Option<bool>,
+    /// [`AdapterKind::Direct`] only: the AI service and what its model may do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<crate::direct::Connection>,
+    /// The id of the AI that does a step when this one does not answer, for
+    /// example because its plan reached its limit (`no_answer.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_choice: Option<String>,
 }
 
 fn default_timeout() -> u64 {
@@ -573,7 +590,7 @@ impl AgentProfile {
     fn validate_with_limit(&self, limit_rules: bool) -> Vec<String> {
         let mut errors = Vec::new();
         if self.name.trim().is_empty() {
-            errors.push("Profile name must not be empty.".to_string());
+            errors.push("Give the AI a name.".to_string());
         }
         if self
             .best_for
@@ -587,6 +604,9 @@ impl AgentProfile {
         if self.id.trim().is_empty() {
             errors.push("Profile id must not be empty.".to_string());
         }
+        if self.second_choice.as_ref() == Some(&self.id) {
+            errors.push("An AI cannot be asked in its own place. Choose another one.".into());
+        }
         if !(1..=crate::workflow::MAX_TIMEOUT_SECS).contains(&self.default_timeout_secs) {
             errors
                 .push("Default timeout must be between 1 second and 12 hours (43200).".to_string());
@@ -598,9 +618,9 @@ impl AgentProfile {
         }
         if let Some(speed) = self.speed {
             if !self.adapter.supports_profile_controls() {
-                errors.push("Speed applies only to Claude Code and Codex profiles.".into());
+                errors.push("Only Claude Code and Codex have a speed to choose.".into());
             } else if self.speed_conflict() {
-                errors.push("An extra argument conflicts with Speed. Remove the override or choose CLI settings.".into());
+                errors.push("An option sets the speed too. Remove it there, or choose As set in the program.".into());
             } else if speed == AgentSpeed::Fast {
                 if let Some(issue) = self.fast_speed_issue() {
                     errors.push(issue.into());
@@ -625,12 +645,23 @@ impl AgentProfile {
         if self.adapter == AdapterKind::Custom
             && self.executable.as_deref().unwrap_or("").trim().is_empty()
         {
-            errors.push("Custom CLI profiles need an explicit executable path.".to_string());
+            errors.push("Enter the program with its full path.".to_string());
+        }
+        match (self.adapter, &self.connection) {
+            (AdapterKind::Direct, Some(connection)) => {
+                errors.extend(connection.problems(self.model.as_deref(), self.effort.as_deref()));
+                if !self.extra_args.is_empty() || self.executable.is_some() {
+                    errors.push("An AI service has no program and no extra arguments.".into());
+                }
+            }
+            (AdapterKind::Direct, None) => errors.push("Choose an AI service.".into()),
+            (_, Some(_)) => errors.push("Only an AI service has a connection.".into()),
+            _ => {}
         }
         if self.working_dir_mode == WorkingDirMode::Profile
             && self.working_dir.as_deref().unwrap_or("").trim().is_empty()
         {
-            errors.push("Profile working directory mode requires a directory.".to_string());
+            errors.push("Choose the folder it always works in.".to_string());
         }
         // Model values are adapter-specific free-form config; only guard
         // against shell metacharacter injection confusion (we never use a
@@ -644,7 +675,7 @@ impl AgentProfile {
             }
         }
         if self.adapter != AdapterKind::Claude && !self.allowed_tools.is_empty() {
-            errors.push("Allowed tools apply only to Claude Code profiles.".to_string());
+            errors.push("“Also what I name” works only with Claude Code.".to_string());
         }
         errors.extend(crate::permissions::validate_tool_rule_list(
             &self.allowed_tools,
@@ -654,7 +685,7 @@ impl AgentProfile {
         match (self.adapter, self.permission_level) {
             (_, PermissionLevel::AppDefault | PermissionLevel::CliSettings) => {}
             (adapter, _) if !adapter.supports_profile_controls() => errors.push(
-                "Permission levels apply only to Claude Code and Codex profiles.".to_string(),
+                "Only Claude Code and Codex let Orchevia choose what they may do.".to_string(),
             ),
             (AdapterKind::Codex, PermissionLevel::AllowedTools) => errors.push(
                 "Codex has no tool allow-list. Use Codex settings or Full access.".to_string(),
@@ -662,17 +693,17 @@ impl AgentProfile {
             (AdapterKind::Claude, PermissionLevel::AllowedTools)
                 if self.allowed_tools.is_empty() =>
             {
-                errors.push("Allowed tools needs at least one tool.".to_string())
+                errors.push("Name at least one thing it may use.".to_string())
             }
             _ => {}
         }
         if self.browser == Some(true) && self.adapter != AdapterKind::Claude {
-            errors.push("Browser use applies only to Claude Code profiles.".to_string());
+            errors.push("Only Claude Code can use your browser.".to_string());
         }
         if self.browser.is_some() {
             if let Some(arg) = self.browser_argument() {
                 errors.push(format!(
-                    "Extra argument '{arg}' conflicts with the profile's browser setting. Remove it or follow the app default."
+                    "The option '{arg}' sets the browser too. Remove it, or choose As for all my AIs."
                 ));
             }
         }
@@ -682,7 +713,7 @@ impl AgentProfile {
         ) {
             if let Some(arg) = self.permission_argument() {
                 errors.push(format!(
-                    "Extra argument '{arg}' conflicts with the profile's permission setting. Remove it or use the CLI settings level."
+                    "The option '{arg}' sets what it may do too. Remove it, or choose the settings of the program."
                 ));
             }
         }
@@ -692,10 +723,11 @@ impl AgentProfile {
                 errors.push("Effort must not be blank when set.".to_string());
             } else if trimmed.len() > 24 {
                 errors.push("Effort value is too long (max 24 chars).".to_string());
+            } else if self.adapter == AdapterKind::Direct {
+                // Each service has its own levels, checked with the connection.
             } else if !AgentEffort::supports(self.adapter, trimmed) {
                 errors.push(
-                    "This CLI does not support that effort. Choose CLI default or a listed level."
-                        .into(),
+                    "This program does not know that level of thinking. Choose another one.".into(),
                 );
             } else if self.extra_args.iter().enumerate().any(|(i, arg)| {
                 let flag = arg.split('=').next().unwrap_or_default();
@@ -708,7 +740,7 @@ impl AgentProfile {
                     _ => false,
                 }
             }) {
-                errors.push("Effort also appears in extra arguments. Remove the override or choose CLI default.".into());
+                errors.push("The options name a level of thinking too. Remove it there, or choose As usual.".into());
             }
         }
         errors
@@ -737,9 +769,7 @@ impl AgentProfile {
         (!levels
             .iter()
             .any(|level| level.value.eq_ignore_ascii_case(effort)))
-        .then(|| {
-            "This model does not support that effort. Choose CLI default or a listed level.".into()
-        })
+        .then(|| "This model does not know that level of thinking. Choose another one.".into())
     }
 
     fn codex_config_key(&self, index: usize) -> Option<&str> {
@@ -794,6 +824,11 @@ impl AgentProfile {
             return Some("Remove extra model, provider or configuration overrides to verify Fast.");
         }
         None
+    }
+
+    /// Whether its own options say what it may do.
+    pub(crate) fn sets_permissions(&self) -> bool {
+        self.permission_argument().is_some()
     }
 
     /// The first extra argument that sets permissions itself, if any.
@@ -853,6 +888,14 @@ impl AgentProfile {
     pub fn for_run(self, app: &AppAgentSettings) -> Self {
         let follows_app = self.permission_level == PermissionLevel::AppDefault;
         let mut profile = self.with_app_default(app.permission);
+        if let Some(connection) = &mut profile.connection {
+            connection.servers = app
+                .servers
+                .iter()
+                .filter(|server| connection.apps.contains(&server.id))
+                .cloned()
+                .collect();
+        }
         if profile.adapter != AdapterKind::Claude {
             profile.browser = None;
             return profile;
@@ -949,7 +992,7 @@ impl AgentProfile {
                         || arg == "--dangerously-skip-permissions=true"
                 }
                 AdapterKind::OpenCode => arg == "--auto" || arg == "--auto=true",
-                AdapterKind::Custom => false,
+                AdapterKind::Custom | AdapterKind::Direct => false,
             }
         })
     }
@@ -979,14 +1022,12 @@ fn validate_extra_arg(arg: &str) -> Result<(), String> {
     ] {
         if lower.contains(forbidden) {
             return Err(format!(
-                "Extra argument '{arg}' looks like a credential flag and is not allowed."
+                "The option '{arg}' looks like a key or a password. Those must not be in the options."
             ));
         }
     }
     if arg.contains('\0') || arg.contains('\n') {
-        return Err(format!(
-            "Extra argument '{arg}' contains invalid characters."
-        ));
+        return Err(format!("The option '{arg}' contains invalid characters."));
     }
     Ok(())
 }
@@ -1039,6 +1080,7 @@ pub fn structured_output(profile: &AgentProfile) -> StructuredOutput {
     let flags: &[&str] = match profile.adapter {
         AdapterKind::Claude => &["--output-format"],
         AdapterKind::Codex => &["--json", "--experimental-json"],
+        AdapterKind::Direct => return StructuredOutput::Supported,
         _ => return StructuredOutput::Unsupported,
     };
     for flag in flags {
@@ -1073,7 +1115,7 @@ fn prepare(
         return Err("Prompt must not be empty.".to_string());
     }
     if profile.effective_executable().trim().is_empty() {
-        return Err("Custom CLI profiles need an explicit executable path.".to_string());
+        return Err("Enter the program with its full path.".to_string());
     }
     if let Some(problem) = crate::tools::wrong_program(&profile.effective_executable()) {
         return Err(problem);
@@ -1094,7 +1136,7 @@ fn prepare(
         let prefix = match profile.adapter {
             AdapterKind::Claude => "/",
             AdapterKind::Codex => "$",
-            _ => return Err("This CLI profile cannot invoke skills.".to_string()),
+            _ => return Err("This program cannot use skills.".to_string()),
         };
         format!(
             "{}\n\n{rendered_prompt}",
@@ -1233,6 +1275,9 @@ pub fn build_text_agent_command(
         prompt,
         effort,
     } = prepare(profile, rendered_prompt, node_working_dir)?;
+    if profile.adapter == AdapterKind::Direct {
+        return direct_command(profile, prompt, working_dir, effort.as_deref(), true);
+    }
     if matches!(
         profile.adapter,
         AdapterKind::Muse
@@ -1303,7 +1348,7 @@ pub fn build_text_agent_command(
             args.push(format!("{flag}={prompt}"));
             None
         }
-        AdapterKind::Custom => {
+        AdapterKind::Custom | AdapterKind::Direct => {
             push_model_options(&mut args, profile, None);
             args.extend(profile.extra_args.iter().cloned());
             args.push(prompt);
@@ -1318,6 +1363,32 @@ pub fn build_text_agent_command(
     })
 }
 
+/// The step of an AI service: its settings as one argument, the prompt on stdin.
+fn direct_command(
+    profile: &AgentProfile,
+    prompt: String,
+    working_dir: Option<String>,
+    effort: Option<&str>,
+    text: bool,
+) -> Result<CommandSpec, String> {
+    let connection = profile.connection.as_ref().ok_or("Choose an AI service.")?;
+    // Drafts, repairs and summaries ask for the text alone. They hold words of
+    // others, and nobody can hold such an agent to answering.
+    if text && connection.is_elsewhere() {
+        return Err(
+            "An agent of another system only does steps of a workflow. Choose another AI for this."
+                .into(),
+        );
+    }
+    let model = profile.model.as_deref().unwrap_or_default();
+    Ok(CommandSpec {
+        executable: crate::direct::PROGRAM.into(),
+        args: crate::direct::arguments(connection, model, effort, text)?,
+        working_dir,
+        stdin: Some(prompt),
+    })
+}
+
 /// Claude `stream-json` / Codex JSONL invocation, optionally resuming an
 /// explicit session. The prompt travels on stdin.
 fn build_structured_command(
@@ -1326,14 +1397,18 @@ fn build_structured_command(
     node_working_dir: Option<&str>,
     resume_id: Option<&str>,
 ) -> Result<CommandSpec, String> {
-    if !profile.adapter.supports_profile_controls() {
-        return Err("This CLI profile does not support structured output.".into());
+    let direct = profile.adapter == AdapterKind::Direct;
+    if !direct && !profile.adapter.supports_profile_controls() {
+        return Err("This program cannot give an answer in fixed fields.".into());
     }
     let Prepared {
         working_dir,
         prompt,
         effort,
     } = prepare(profile, rendered_prompt, node_working_dir)?;
+    if direct {
+        return direct_command(profile, prompt, working_dir, effort.as_deref(), false);
+    }
     let mut args: Vec<String> = if profile.adapter == AdapterKind::Claude {
         vec![
             "-p".into(),
@@ -1400,7 +1475,7 @@ pub fn use_supported_sessions(
 pub fn validate_session_profile(profile: &AgentProfile) -> Result<(), String> {
     if !profile.adapter.supports_profile_controls() {
         return Err(format!(
-            "{} profiles do not support session groups.",
+            "{} cannot go on with an earlier conversation.",
             profile.adapter.display_name()
         ));
     }
@@ -1446,7 +1521,7 @@ pub fn validate_session_profile(profile: &AgentProfile) -> Result<(), String> {
                 || arg.starts_with(&format!("{flag}="))
                 || (flag.len() == 2 && flag.starts_with('-') && arg.starts_with(flag))
         }) {
-            return Err(format!("Extra argument '{arg}' conflicts with managed session groups. Remove it or use a fresh-session node."));
+            return Err(format!("The option '{arg}' conflicts with managed session groups. Remove it or use a fresh-session node."));
         }
     }
     Ok(())
@@ -1496,6 +1571,7 @@ mod tests {
         let mut profiles: Vec<serde_json::Value> =
             serde_json::from_str(include_str!("../../../src/test/reader-profiles.json")).unwrap();
         let app = AppAgentSettings {
+            servers: Vec::new(),
             permission: PermissionLevel::FullAccess,
             abilities: crate::abilities::AppAbilities {
                 browser: true,
@@ -1589,6 +1665,8 @@ mod tests {
 
     fn claude_profile() -> AgentProfile {
         AgentProfile {
+            connection: None,
+            second_choice: None,
             id: "p1".to_string(),
             name: "Claude — Implementation".to_string(),
             adapter: AdapterKind::Claude,
@@ -1704,7 +1782,7 @@ mod tests {
             let profile = serde_json::from_value(conflicting).unwrap();
             assert!(build_agent_command(&profile, "hello", None)
                 .unwrap_err()
-                .contains("conflicts with Speed"));
+                .contains("sets the speed too"));
         }
     }
 
@@ -1961,7 +2039,10 @@ mod tests {
     fn permission_settings_are_validated_per_adapter() {
         let mut p = claude_profile();
         p.permission_level = PermissionLevel::AllowedTools;
-        assert!(p.validate().iter().any(|e| e.contains("at least one tool")));
+        assert!(p
+            .validate()
+            .iter()
+            .any(|e| e.contains("at least one thing")));
         p.allowed_tools = vec![
             "Bash(git *)".into(),
             "--dangerously-skip-permissions".into(),
@@ -1975,7 +2056,7 @@ mod tests {
         assert!(p
             .validate()
             .iter()
-            .any(|e| e.contains("conflicts with the profile's permission setting")));
+            .any(|e| e.contains("sets what it may do too")));
         // Extra permission flags stay the user's own choice at the default level.
         p.permission_level = PermissionLevel::CliSettings;
         assert!(p.validate().is_empty(), "{:?}", p.validate());
@@ -1986,9 +2067,7 @@ mod tests {
         codex.allowed_tools = vec!["Edit".into()];
         let errors = codex.validate();
         assert!(errors.iter().any(|e| e.contains("no tool allow-list")));
-        assert!(errors
-            .iter()
-            .any(|e| e.contains("only to Claude Code profiles")));
+        assert!(errors.iter().any(|e| e.contains("only with Claude Code")));
         codex.allowed_tools.clear();
         codex.permission_level = PermissionLevel::FullAccess;
         assert!(codex.validate().is_empty());
@@ -2002,7 +2081,7 @@ mod tests {
         assert!(custom
             .validate()
             .iter()
-            .any(|e| e.contains("only to Claude Code and Codex")));
+            .any(|e| e.contains("Only Claude Code and Codex")));
     }
 
     #[test]
@@ -2397,7 +2476,7 @@ mod tests {
             p.effort = None;
             assert!(p.validate().is_empty());
             p.effort = Some("high".into());
-            assert!(p.validate().iter().any(|e| e.contains("override")));
+            assert!(p.validate().iter().any(|e| e.contains("Remove it there")));
         }
     }
 
@@ -2410,6 +2489,7 @@ mod tests {
 
     fn app(permission: PermissionLevel, browser: bool, allowed: &[&str]) -> AppAgentSettings {
         AppAgentSettings {
+            servers: Vec::new(),
             permission,
             abilities: crate::abilities::AppAbilities {
                 browser,
@@ -2601,7 +2681,7 @@ mod tests {
         };
         assert!(codex
             .validate()
-            .contains(&"Browser use applies only to Claude Code profiles.".to_string()));
+            .contains(&"Only Claude Code can use your browser.".to_string()));
         let conflict = AgentProfile {
             browser: Some(true),
             extra_args: vec!["--no-chrome".into()],

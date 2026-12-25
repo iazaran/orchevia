@@ -87,7 +87,7 @@ describe('agent profiles', () => {
       ['codex', ['-c', '"service_tier" = "fast"']],
     ] as const) {
       const managed = { ...createDefaultProfile(adapter), extraArgs: [...extraArgs] };
-      expect(validateProfile(managed).join()).toContain('conflicts with Speed');
+      expect(validateProfile(managed).join()).toContain('sets the speed too');
       const legacy = { ...managed, speed: undefined };
       expect(validateProfile(legacy)).toEqual([]);
       expect(speedArgs(legacy)).toEqual([]);
@@ -100,7 +100,7 @@ describe('agent profiles', () => {
     ).toEqual([]);
     expect(
       validateProfile({ ...createDefaultProfile('gemini'), speed: 'normal' }).join(),
-    ).toContain('Speed');
+    ).toContain('have a speed to choose');
     expect(
       validateProfile({ ...createDefaultProfile('claude'), speed: 'fast' }).join(),
     ).toContain('model');
@@ -134,7 +134,7 @@ describe('agent profiles', () => {
 
   it('requires a directory in profile-dir mode', () => {
     const errors = validateProfile(profile({ workingDirMode: 'profile' }));
-    expect(errors.some((e) => e.includes('directory'))).toBe(true);
+    expect(errors.some((e) => e.includes('folder it always works in'))).toBe(true);
   });
 
   it('accepts a valid profile', () => {
@@ -209,7 +209,7 @@ describe('prompt composition', () => {
     expect(rows[0]!.stdout).toBe(stdout);
     expect(() =>
       composeAgentContext('Work', ['n'], 256, [{ ...rows[0]!, status: 'running' }]),
-    ).toThrow('completed');
+    ).toThrow('is not there yet');
   });
   it('substitutes workflow and node variables', () => {
     const out = renderPromptLenient('Implement {{ticket.key}} for {{workflow.name}}', {
@@ -307,7 +307,7 @@ describe('recommendations', () => {
         { ...p, extraArgs: ['--config', 'model_reasoning_effort="low"'] },
         codexTool.catalog,
       )[0],
-    ).toContain('override');
+    ).toContain('Remove it there');
     expect(
       validateProfile({
         ...p,
@@ -334,7 +334,7 @@ describe('recommendations', () => {
     expect(effortChoices(createDefaultProfile('gemini'))).toEqual([]);
     expect(
       validateProfile({ ...createDefaultProfile('gemini'), effort: 'low' })[0],
-    ).toContain('CLI');
+    ).toContain('does not know that level');
     expect(
       switchProfileAdapter(p, 'claude', { isNew: false, knownModels: [], existing: [] })
         .effort,
@@ -406,8 +406,8 @@ describe('recommendations', () => {
     const sorted = profilesForRole(made, 'planning');
     expect(sorted.slice(0, 3).map(profileOptionLabel)).toEqual([
       'Codex — Planner (gpt-6.3-astra)',
-      'Gemini CLI — Planner (CLI default)',
-      'OpenCode — Planner (CLI default)',
+      'Gemini CLI — Planner (its usual model)',
+      'OpenCode — Planner (its usual model)',
     ]);
     expect(new Set(sorted)).toEqual(new Set(made));
   });
@@ -718,10 +718,10 @@ describe('profile permissions', () => {
       expect(permissionArgs(resolved)).toEqual([]);
     }
     expect(permissionLevelLabel('claude', undefined)).toBe(
-      'App default (CLI settings, not chosen yet)',
+      'As for all my AIs (as set in the program, not chosen yet)',
     );
     expect(permissionLevelLabel('codex', 'appDefault', 'fullAccess')).toBe(
-      'App default (Full access)',
+      'As for all my AIs (full access)',
     );
   });
 
@@ -787,7 +787,7 @@ describe('profile permissions', () => {
 
   it('mirrors the core permission validation messages', () => {
     expect(validateProfile(profile({ permissionLevel: 'allowedTools' }))).toEqual([
-      'Allowed tools needs at least one tool.',
+      'Name at least one thing it may use.',
     ]);
     expect(
       validateProfile(
@@ -808,7 +808,7 @@ describe('profile permissions', () => {
         }),
       ),
     ).toEqual([
-      "Extra argument '--permission-mode' conflicts with the profile's permission setting. Remove it or use the CLI settings level.",
+      "The option '--permission-mode' sets what it may do too. Remove it, or choose the settings of the program.",
     ]);
     // At the default level the user's own permission flags stay allowed.
     expect(
@@ -822,7 +822,7 @@ describe('profile permissions', () => {
         allowedTools: ['Edit'],
       }),
     ).toEqual([
-      'Allowed tools apply only to Claude Code profiles.',
+      '“Also what I name” works only with Claude Code.',
       'Codex has no tool allow-list. Use Codex settings or Full access.',
     ]);
     expect(
@@ -831,7 +831,7 @@ describe('profile permissions', () => {
         executable: '/usr/local/bin/aichat',
         permissionLevel: 'fullAccess',
       }),
-    ).toEqual(['Permission levels apply only to Claude Code and Codex profiles.']);
+    ).toEqual(['Only Claude Code and Codex let Orchevia choose what they may do.']);
   });
 
   it('recognises full access set through extra arguments', () => {

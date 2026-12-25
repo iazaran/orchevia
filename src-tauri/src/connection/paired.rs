@@ -325,6 +325,14 @@ fn revision(kind: &str, value: &Value) -> Result<Value> {
         _ => None,
     };
     let Some(list) = list else {
+        // Runs that start meanwhile are no change of what is saved.
+        if kind == "other_ais" {
+            let mut saved = value.clone();
+            if let Some(all) = saved.as_object_mut() {
+                all.remove("today");
+            }
+            return Ok(json!(digest(&saved)?));
+        }
         return Ok(json!(digest(value)?));
     };
     let mut items = serde_json::Map::new();
@@ -362,6 +370,7 @@ fn target(args: &Value) -> Option<&str> {
         "memory",
         "preference",
         "template",
+        "example",
     ]
     .iter()
     .find_map(|field| {
@@ -394,11 +403,101 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
         None => base == &current,
     })
 }
+/// Examples are listed for one workflow. A change names only the example, so the
+/// list to compare with is the one of its workflow. An example never moves to
+/// another one, so a change that says so was made for something else.
+fn about_its_workflow(db: &orchevia_core::db::SqliteDb, cmd: &str, args: &mut Value) -> Result<()> {
+    let own = |id: &str| db.workflow_of_example(id).map_err(|_| CONFLICT);
+    let workflow = if cmd == "delete_example" {
+        own(args["id"].as_str().ok_or(INVALID)?)?.ok_or(CONFLICT)?
+    } else {
+        let example = &args["example"];
+        let given = example["workflowId"].as_str().ok_or(INVALID)?;
+        let known = example["id"].as_str().map(own).transpose()?.flatten();
+        if known.is_some_and(|own| own != given) {
+            return Err(CONFLICT.into());
+        }
+        given.to_owned()
+    };
+    args["workflowId"] = json!(workflow);
+    Ok(())
+}
 /// The workflow that a schedule starts.
 fn scheduled(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<String> {
     let id = args["id"].as_str().ok_or(INVALID)?;
     let schedule = db.get_schedule(id).map_err(|_| CONFLICT)?;
     Ok(schedule.ok_or(CONFLICT)?.workflow_id)
+}
+/// Whether a failed run goes on with another version of its workflow.
+fn goes_on_changed(cmd: &str, args: &Value) -> bool {
+    cmd == "go_on_with_run" && args["changed"] != false
+}
+fn failed_run(
+    db: &orchevia_core::db::SqliteDb,
+    args: &Value,
+) -> Result<orchevia_core::db::StoredRun> {
+    let id = args["runId"].as_str().ok_or(INVALID)?;
+    let run = db.get_run(id).map_err(|_| CONFLICT)?;
+    run.ok_or_else(|| CONFLICT.into())
+}
+/// A value that the run was given and that the saved workflow does not ask for
+/// any more. Nobody can tell what a step does with it.
+fn no_longer_asked(
+    run: &orchevia_core::db::StoredRun,
+    then: Option<&orchevia_core::workflow::Workflow>,
+    now: &orchevia_core::workflow::Workflow,
+) -> Result<()> {
+    let asks = |workflow: &orchevia_core::workflow::Workflow, name: &str| {
+        workflow.inputs.iter().any(|input| input.name == name)
+    };
+    let gone = run
+        .inputs
+        .keys()
+        .find(|name| then.map_or(true, |then| asks(then, name)) && !asks(now, name));
+    match gone {
+        Some(name) => Err(format!(
+            "The workflow does not ask for '{name}' any more, and this run was started with it. Go on from the computer instead."
+        )),
+        None => Ok(()),
+    }
+}
+/// Values that a browser without Full control may not give a step.
+fn check_inputs(
+    app: &tauri::AppHandle,
+    db: &orchevia_core::db::SqliteDb,
+    workflow: &orchevia_core::workflow::Workflow,
+    inputs: &HashMap<String, String>,
+) -> Result<()> {
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|_| "Home folder unavailable.")?;
+    let root = orchevia_core::workspace::root(db);
+    let below = orchevia_core::nested::below(db, workflow);
+    orchevia_core::browser_inputs::check(
+        orchevia_core::browser_inputs::Who::Browser,
+        workflow,
+        &below,
+        inputs,
+        &home,
+        root.as_deref(),
+    )
+}
+/// Words of a browser without Full control in place of the answer of a step.
+/// The answer as it stands was made on this computer.
+fn check_words(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<()> {
+    let run = failed_run(db, args)?;
+    let step = args["nodeId"].as_str().ok_or(INVALID)?;
+    let words = args["words"].as_str().ok_or(INVALID)?;
+    let rows = db.list_node_results(&run.id).map_err(|_| CONFLICT)?;
+    let answer = rows.iter().rev().find(|row| row.node_id == step);
+    if answer.is_some_and(|row| row.stdout.trim() == words.trim()) {
+        return Ok(());
+    }
+    let workflow = db.get_run_snapshot(&run.id).map_err(|_| CONFLICT)?;
+    let workflow = workflow.ok_or(CONFLICT)?;
+    let below = orchevia_core::nested::below(db, &workflow);
+    orchevia_core::browser_inputs::check_words(&workflow, &below, step, words)
 }
 /// Arguments can hold a key that someone pasted there. Only a browser that
 /// may edit them needs to see them.
@@ -527,6 +626,16 @@ async fn named_result(app: &tauri::AppHandle, args: &Value) -> Result<()> {
             .into(),
     )
 }
+/// The evidence of a run without the files that only changed meanwhile, by the
+/// same rule.
+async fn named_evidence(app: &tauri::AppHandle, found: Value) -> Result<Value> {
+    let db = Arc::clone(&app.state::<AppState>().db);
+    let found: orchevia_core::evidence::Evidence =
+        serde_json::from_value(found).map_err(|e| e.to_string())?;
+    let named = tokio::task::spawn_blocking(move || found.only_named(&db));
+    let named = named.await.map_err(|e| e.to_string())??;
+    serde_json::to_value(named).map_err(|e| e.to_string())
+}
 const UNKNOWN_OUTCOME: &str = "Outcome unknown. Check the computer before trying again.";
 
 /// A refused change stays refused, also when the same message comes again after
@@ -590,22 +699,28 @@ async fn execute(
     // A name that is no command comes from no page of ours.
     let unknown = kind.is_err() && class(&request.cmd).is_err();
     if unknown || routine(&request.cmd, &request.args) || access.level.is_none() && access.full {
-        return perform(app, access, message, request, kind?, writes, progress).await;
+        let name = access.title(&*state.connector.inner.lock().await);
+        let work = perform(app, access, message, request, kind?, writes, progress);
+        return orchevia_core::decided_from::browser(name, work).await;
     }
     // Read the name first: the command may delete the item.
     let (cmd, detail) = (
         request.cmd.clone(),
         subject(&state.db, &request.cmd, &request.args),
     );
-    let result = match kind {
-        Ok(kind) => perform(app, access, message, request, kind, writes, progress).await,
-        Err(error) => Err(error),
-    };
-    let now = Utc::now().timestamp_millis();
     let name = {
         let session = state.connector.inner.lock().await;
         access.title(&session)
     };
+    let result = match kind {
+        // A decision keeps the browser that it came from.
+        Ok(kind) => {
+            let work = perform(app, access, message, request, kind, writes, progress);
+            orchevia_core::decided_from::browser(name.clone(), work).await
+        }
+        Err(error) => Err(error),
+    };
+    let now = Utc::now().timestamp_millis();
     let _ =
         state
             .db
@@ -631,11 +746,21 @@ async fn perform(
         None
     };
     let read = cmd == "run_form" || kind == "read";
+    if kind == "list_examples" {
+        about_its_workflow(&state.db, cmd, &mut request.args)?;
+    }
     if cmd == "run_workflow" {
         let workflow = request.args["workflowId"].as_str().ok_or(INVALID)?;
         state
             .connector
             .before_remote_start(&state.db, workflow)
+            .await?;
+    } else if goes_on_changed(cmd, &request.args) {
+        // Another version of the workflow, so this is like a new start.
+        let workflow = failed_run(&state.db, &request.args)?.workflow_id;
+        state
+            .connector
+            .before_remote_start(&state.db, &workflow)
             .await?;
     } else if cmd == "fire_schedule_now" {
         let workflow = scheduled(&state.db, &request.args)?;
@@ -729,21 +854,44 @@ async fn perform(
         // Limited sharing has no levels: there the person chose the workflows
         // that take inputs from the browser.
         if access.level.is_some_and(|level| level != Level::Full) && !options.dry_run {
-            let home = app
-                .path()
-                .home_dir()
-                .map_err(|_| "Home folder unavailable.")?;
-            let root = orchevia_core::workspace::root(&state.db);
-            let below = orchevia_core::nested::below(&state.db, &w);
-            orchevia_core::browser_inputs::check(&w, &below, &inputs, &home, root.as_deref())?;
+            check_inputs(app, &state.db, &w, &inputs)?;
         }
-        let started = commands::start_saved(&state, w, inputs, options)?;
+        let rehearsed = args["rehearsed"].as_str();
+        let started = commands::start_saved(&state, w, inputs, options, rehearsed)?;
         if cmd == "start_form" {
             if let Some(c) = session.controls.as_mut() {
                 c.invalidate(now)
             }
         }
         return Ok(json!({"value":started}));
+    }
+    if goes_on_changed(cmd, args) {
+        let run = failed_run(&state.db, args)?;
+        let stored = state
+            .db
+            .get_workflow(&run.workflow_id)
+            .map_err(|_| CONFLICT)?
+            .ok_or(CONFLICT)?;
+        // Exactly the version that is checked here goes on.
+        if args["updatedAt"] != json!(stored.updated_at) {
+            return Err(CONFLICT.into());
+        }
+        if access.level != Some(Level::Full) {
+            let then = state.db.get_run_workflow(&run.id).map_err(|_| CONFLICT)?;
+            no_longer_asked(&run, then.as_ref(), &stored.definition)?;
+            check_inputs(app, &state.db, &stored.definition, &run.inputs)?;
+        }
+    }
+    if cmd == "go_on_with_words" && access.level != Some(Level::Full) {
+        check_words(&state.db, args)?;
+    }
+    if cmd == "give_assistant_task" && access.level != Some(Level::Full) {
+        let home = (app.path().home_dir()).map_err(|_| "Home folder unavailable.")?;
+        let root = orchevia_core::workspace::root(&state.db);
+        for file in args["files"].as_array().into_iter().flatten() {
+            let file = std::path::Path::new(file.as_str().ok_or(INVALID)?);
+            orchevia_core::browser_inputs::visible(&home, root.as_deref(), file)?;
+        }
     }
     drop(session);
     if edited {
@@ -776,6 +924,9 @@ async fn perform(
     access.check(&*state.connector.inner.lock().await)?;
     let result = if cmd.ends_with("browser_alerts") {
         own_alerts(app, access, cmd, args).await?
+    } else if cmd == "run_evidence" && access.level == Some(Level::View) {
+        let found = dispatch::dispatch(app, cmd, args, progress).await?;
+        named_evidence(app, found).await?
     } else {
         trimmed(
             access,
@@ -1341,6 +1492,31 @@ mod tests {
         }
     }
     #[test]
+    fn a_value_that_nobody_asks_for_any_more_stays_on_the_computer() {
+        use orchevia_core::workflow::Workflow;
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let workflow = |inputs: Value| -> Workflow {
+            serde_json::from_value(json!({
+                "schemaVersion": 6, "id": "w", "name": "W", "inputs": inputs, "edges": [],
+                "nodes": [{"id": "s", "type": "start", "position": {"x": 0, "y": 0}, "config": {}}]
+            }))
+            .unwrap()
+        };
+        let then = workflow(json!([{"name": "folder"}, {"name": "topic"}]));
+        db.upsert_workflow(&then).unwrap();
+        let inputs = [("folder", "/home"), ("topic", "x"), ("prNumber", "7")];
+        let inputs = inputs.map(|(name, value)| (name.to_string(), value.to_string()));
+        db.create_run("r", "w", &HashMap::from(inputs)).unwrap();
+        let run = db.get_run("r").unwrap().unwrap();
+        // What an event gave was never asked for.
+        assert!(no_longer_asked(&run, Some(&then), &then).is_ok());
+        let now = workflow(json!([{"name": "topic"}]));
+        let error = no_longer_asked(&run, Some(&then), &now).unwrap_err();
+        assert!(error.contains("'folder'"), "{error}");
+        // Nobody knows what the run was asked.
+        assert!(no_longer_asked(&run, None, &now).is_err());
+    }
+    #[test]
     fn an_answered_browser_leaves_the_inbox() {
         let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
         let (one, other) = ("aa0f26933970afad", "bb0f26933970afad");
@@ -1788,6 +1964,90 @@ mod tests {
             Some(&before)
         )
         .unwrap());
+    }
+    #[test]
+    fn a_run_that_another_ai_starts_is_no_conflict() {
+        let seen = |today: u32, per_day: u32| json!({"tools":[],"perDay":per_day,"today":today});
+        let base = revision("other_ais", &seen(1, 20)).unwrap();
+        for (now, allowed) in [(seen(2, 20), true), (seen(1, 30), false)] {
+            assert_eq!(
+                matches_base("other_ais", &now, &json!({"perDay":25}), Some(&base)).unwrap(),
+                allowed
+            );
+        }
+    }
+    #[test]
+    fn an_example_is_compared_with_the_list_of_its_workflow() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        // An older page names no workflow, and one that is wrong does not count.
+        for mut args in [
+            json!({"example":{"id":"e","workflowId":"w"}}),
+            json!({"example":{"id":"e","workflowId":"w"},"workflowId":"other"}),
+        ] {
+            about_its_workflow(&db, "save_example", &mut args).unwrap();
+            assert_eq!(args["workflowId"], "w");
+        }
+        assert!(about_its_workflow(&db, "save_example", &mut json!({"example":{}})).is_err());
+        // Somebody else deleted it.
+        let mut gone = json!({"id":"e","workflowId":"w"});
+        assert_eq!(
+            about_its_workflow(&db, "delete_example", &mut gone),
+            Err(CONFLICT.into())
+        );
+    }
+    #[test]
+    fn an_example_changes_only_as_the_browser_saw_it_and_in_its_workflow() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        for id in ["a", "b"] {
+            let workflow = json!({"schemaVersion":6,"id":id,"name":id,"nodes":[],"edges":[]});
+            db.upsert_workflow(&serde_json::from_value(workflow).unwrap())
+                .unwrap();
+        }
+        let listed = |workflow: &Value| {
+            let id = workflow.as_str().unwrap();
+            json!(db.list_examples(id).unwrap())
+        };
+        // What `perform` does for these two, without the window.
+        let change = |cmd: &str, mut args: Value, base: &Value| -> Result<()> {
+            about_its_workflow(&db, cmd, &mut args)?;
+            let current = listed(&args["workflowId"]);
+            if !matches_base("list_examples", &current, &args, Some(base))? {
+                return Err(CONFLICT.into());
+            }
+            if cmd == "delete_example" {
+                assert!(db.delete_example(args["id"].as_str().unwrap()).unwrap());
+            } else {
+                let example = serde_json::from_value(args["example"].clone()).unwrap();
+                db.save_example(example).unwrap();
+            }
+            Ok(())
+        };
+        let seen = |id: &str| revision("list_examples", &listed(&json!(id))).unwrap();
+        let example = |id: &str, workflow: &str, name: &str| json!({"id":id,"workflowId":workflow,"name":name,"at":"2026-12-24T10:00:00Z","expected":{}});
+        let names = |id: &str| -> Vec<String> {
+            let all = db.list_examples(id).unwrap();
+            all.into_iter().map(|one| one.name).collect()
+        };
+        let save =
+            |example: Value, base: &Value| change("save_example", json!({"example":example}), base);
+        // A new one, with and without an id of the browser.
+        save(example("e", "a", "First"), &seen("a")).unwrap();
+        save(example("", "b", "Other"), &seen("b")).unwrap();
+        let before = seen("a");
+        save(example("e", "a", "On the computer"), &before).unwrap();
+        // The browser still has the first one, and says that it is of `b`, where
+        // nothing changed.
+        let conflict: Result<()> = Err(CONFLICT.into());
+        assert_eq!(save(example("e", "a", "Late"), &before), conflict);
+        assert_eq!(save(example("e", "b", "Late"), &seen("b")), conflict);
+        assert_eq!(names("a"), ["On the computer"]);
+        assert_eq!(names("b"), ["Other"]);
+        let gone = json!({"id":"e","workflowId":"b"});
+        assert_eq!(change("delete_example", gone.clone(), &before), conflict);
+        assert_eq!(names("a"), ["On the computer"]);
+        change("delete_example", gone.clone(), &seen("a")).unwrap();
+        assert!(names("a").is_empty());
+        assert_eq!(change("delete_example", gone, &seen("a")), conflict);
     }
     #[test]
     fn repeated_requests_are_not_dispatched_after_a_lost_receipt() {

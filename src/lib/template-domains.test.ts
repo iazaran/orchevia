@@ -32,6 +32,24 @@ it('puts every built-in in a domain shown on Home and Templates', () => {
     'product-spec',
     'customer-replies',
     'training-plan',
+    'payment-reminders',
+    'payments-match',
+    'ends-soon',
+    'arrivals',
+    'review-answers',
+    'request-table',
+    'price-quote',
+    'open-answers',
+    'request-sorter',
+    'open-questions',
+    'delivery-notes',
+    'late-deliveries',
+    'low-stock',
+    'delay-message',
+    'application-table',
+    'interview-questions',
+    'candidate-answers',
+    'job-ad',
   ]);
   expect(byDomain.get('media')).toEqual(['image-set', 'social-video-cuts']);
   expect(templateDomain('General')).toBe('other');
@@ -65,7 +83,7 @@ it('names what a template needs and checks local tools against detection', () =>
     'Web search',
   ]);
   expect(templateNeeds(find('web-page-brief'), []).map((n) => n.label)).toEqual([
-    'MCP server',
+    'App for your AI',
   ]);
   expect(templateNeeds(find('create-draft-pr'), []).map((n) => n.label)).toContain(
     'Git repository',
@@ -76,4 +94,17 @@ it('names what a template needs and checks local tools against detection', () =>
       { id: 'python', displayName: 'Python', installed: true },
     ]),
   ).toEqual([expect.objectContaining({ label: 'Python', ready: true })]);
+  // It only looks which tools are there.
+  expect(templateNeeds(find('computer-check'), [])).toEqual([]);
+  // Without Python the invoices still arrive, so nothing is missing.
+  const python = { id: 'python', displayName: 'Python', installed: false };
+  expect(templateNeeds(find('spreadsheet-insights'), [python])).toEqual([
+    expect.objectContaining({ label: 'Python', ready: false }),
+  ]);
+  expect(templateNeeds(find('mail-invoices'), [python])).toEqual([
+    expect.objectContaining({
+      label: 'Python, only for Word files and e-books',
+      ready: null,
+    }),
+  ]);
 });

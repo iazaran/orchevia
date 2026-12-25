@@ -99,9 +99,9 @@ impl Subscription {
         let token = format!("{signed}.{}", B64.encode(signature));
         Some(format!("vapid t={token}, k={}", self.public))
     }
-    /// The request for one alert, ready to send.
+    /// The request for one alert, ready to send. A push service takes little, so
+    /// a long text ends with `…`. The whole of it stands in the run.
     pub fn request(&self, event: &Outgoing, computer: &str, now: i64) -> Result<Request, String> {
-        let short = |text: &str, max: usize| text.chars().take(max).collect::<String>();
         let content = json!({
             "title": short(&event.title, 120),
             "body": short(&event.body, 500),
@@ -143,6 +143,13 @@ impl Subscription {
             body,
         })
     }
+}
+
+fn short(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.into();
+    }
+    text.chars().take(most - 1).chain(['…']).collect()
 }
 
 pub struct Request {
@@ -238,6 +245,12 @@ pub(crate) mod tests {
             B64.encode(body),
             "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
         );
+    }
+
+    #[test]
+    fn a_cut_text_says_that_it_goes_on() {
+        assert_eq!(short("Offer", 5), "Offer");
+        assert_eq!(short("Offers", 5), "Offe…");
     }
 
     #[test]

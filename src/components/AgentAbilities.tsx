@@ -75,21 +75,19 @@ export function AgentAbilitiesPanel(): React.JSX.Element {
   return (
     <div className="abilities">
       <p className="field-hint section-hint" style={{ marginBottom: 0 }}>
-        Workflow steps run your own Claude Code and Codex, so they already load the MCP
-        servers, claude.ai connectors, skills and personal instructions you use in your
-        terminal. See what is there, then choose what steps may use without asking.
+        Steps use your own Claude Code and Codex, with the apps and skills you connected
+        there. See what they have, and choose what a step may use without asking.
       </p>
       <div className="section-actions" style={{ marginBottom: 0 }}>
         <button className="btn" disabled={detecting} onClick={detectAll}>
-          {detecting ? 'Looking…' : 'Find what my agents can use'}
+          {detecting ? 'Looking…' : 'See what they can use'}
         </button>
         <span className="field-hint">
-          Runs <code>claude mcp list</code> and <code>codex mcp list</code>, which start
-          your MCP servers to check them. Sends no prompt.
+          Asks both programs, which connect to your apps to check them. Sends no task.
         </span>
       </div>
       {error !== null && (
-        <Notice variant="error" style={{ marginBottom: 0 }}>
+        <Notice inline variant="error" style={{ marginBottom: 0 }}>
           {error}
         </Notice>
       )}
@@ -109,9 +107,8 @@ export function AgentAbilitiesPanel(): React.JSX.Element {
             <BrowserChoice
               abilities={abilities}
               affected={affected}
-              appDefault={appDefault}
               busy={busy}
-              detail="Claude Code is not installed. Install it to let steps use your browser."
+              detail="Claude Code is not installed. With it, a step can use your browser."
               onChange={update}
             />
           </ul>
@@ -157,10 +154,10 @@ function DetectionStatus({
 }
 
 const ACCESS_LABEL: Record<AbilityAccess, string> = {
-  fullAccess: 'Allowed: full access',
-  settings: 'Allowed in your Claude settings',
-  orchevia: 'Allowed for workflow steps',
-  needed: 'Would be refused',
+  fullAccess: 'Allowed, as everything',
+  settings: 'Allowed in Claude Code',
+  orchevia: 'Allowed here',
+  needed: 'Not allowed yet',
 };
 
 const STATUS_LABEL: Record<HostConnector['status'], [string, string]> = {
@@ -176,7 +173,6 @@ const STATUS_LABEL: Record<HostConnector['status'], [string, string]> = {
 function BrowserChoice({
   abilities,
   affected,
-  appDefault,
   busy,
   detail,
   onChange,
@@ -184,7 +180,6 @@ function BrowserChoice({
   abilities: AppAbilities;
   /** Enabled automations that would start using the browser. */
   affected: string[];
-  appDefault: AppPermissionDefault | null;
   busy: boolean;
   detail: string;
   onChange: (next: AppAbilities) => void;
@@ -196,19 +191,14 @@ function BrowserChoice({
         <p className="field-hint">{detail}</p>
         {abilities.browser && (
           <p className="field-hint">
-            Steps run Claude Code with <code>--chrome</code>
-            {appDefault === 'fullAccess'
-              ? ''
-              : ', and may use the browser tools without asking'}
-            . Claude acts in your signed-in browser. Profiles whose Browser is set in
-            Agents keep their own choice, and workflows list it among their automation
-            risks.
+            Claude opens pages and acts there without asking. An AI with its own choice
+            for the browser keeps it, and a workflow says it before it runs by itself.
           </p>
         )}
       </div>
       <div className="ability-side">
         <Switch
-          label="Let workflow steps use my browser"
+          label="Let steps use my browser"
           checked={abilities.browser}
           busy={busy}
           onText="On"
@@ -219,8 +209,8 @@ function BrowserChoice({
               return;
             }
             void confirmDialog({
-              title: 'Let workflow steps use your browser?',
-              message: `Claude Code steps run with Claude in Chrome unless their profile's Browser is set to Off in Settings → AI agents: Claude can open pages and act in the browser you are signed in to, without asking.${
+              title: 'Let steps use your browser?',
+              message: `Claude can then open pages and act in the browser you are signed in to, without asking. An AI where you turned the browser off does not.${
                 affected.length > 0
                   ? ` These enabled automations will use it too, unattended: ${affected.join(', ')}.`
                   : ''
@@ -307,29 +297,28 @@ function ClaudeAbilities({
         <BrowserChoice
           abilities={abilities}
           affected={affected}
-          appDefault={appDefault}
           busy={busy}
           detail={browserDetail}
           onChange={onChange}
         />
         <li className="ability-row">
           <div>
-            <strong>Web search and fetch</strong>
+            <strong>The web</strong>
             <p className="field-hint">
               {webAllowed
                 ? `${ACCESS_LABEL[webAccess.includes('fullAccess') ? 'fullAccess' : webAccess.includes('settings') ? 'settings' : 'orchevia']}.`
-                : 'Claude Code’s WebSearch and WebFetch. Without permission a step that searches the web fails.'}
+                : 'A step that needs the web fails without this.'}
             </p>
           </div>
           <div className="ability-side">
             {appDefault !== 'fullAccess' && (
               <Switch
-                label="Let workflow steps search and read the web"
+                label="Let steps search and read the web"
                 checked={webOn}
                 disabled={webAccess.every((a) => a === 'settings')}
                 busy={busy}
                 onText="Allowed"
-                offText="Ask"
+                offText="Not allowed"
                 onChange={(on) => {
                   onChange(withAllowedRules(abilities, WEB_TOOL_RULES, on));
                 }}
@@ -340,18 +329,16 @@ function ClaudeAbilities({
         <li className="ability-row">
           <div>
             <strong>
-              Connectors and MCP servers
-              {found !== null && ` (${String(connectors.length)})`}
+              Connected apps {found !== null && ` (${String(connectors.length)})`}
             </strong>
             {found === null ? (
               <p className="field-hint">
-                Your claude.ai connectors (Jira, Slack, Gmail…) and the MCP servers you
-                added to Claude Code. Choose Find to list them.
+                Apps such as Jira, Slack or Gmail that you connected in claude.ai or in
+                Claude Code. Choose See what they can use.
               </p>
             ) : connectors.length === 0 ? (
               <p className="field-hint">
-                {found.connectorsNote ??
-                  'Claude Code lists no MCP servers or connectors.'}
+                {found.connectorsNote ?? 'No apps are connected in Claude Code.'}
               </p>
             ) : (
               <>
@@ -360,12 +347,12 @@ function ClaudeAbilities({
                 )}
                 <p className="field-hint">
                   {appDefault === 'fullAccess'
-                    ? 'Full access: steps can use all of them without asking.'
+                    ? 'Steps can use all of them, because everything is allowed.'
                     : refused.length > 0
-                      ? `${String(refused.length)} would be refused in a step. Allow the ones workflows should use.`
-                      : 'Steps can use every connected one without asking.'}
+                      ? `${String(refused.length)} ${refused.length === 1 ? 'is' : 'are'} not allowed yet. Allow what your workflows need.`
+                      : 'Steps can use all of them without asking.'}
                 </p>
-                <ul className="connector-list" aria-label="Claude Code connectors">
+                <ul className="connector-list" aria-label="Apps of Claude Code">
                   {connectors.map((connector) => (
                     <ConnectorRow
                       key={connector.name}
@@ -407,11 +394,11 @@ function ClaudeAbilities({
               <strong>Skills and instructions</strong>
               <p className="field-hint">
                 {found.skills.length === 0
-                  ? 'No personal skills in ~/.claude/skills; plugin and claude.ai skills still load.'
-                  : `${String(found.skills.length)} personal skill${found.skills.length === 1 ? '' : 's'} (${found.skills.slice(0, 4).join(', ')}${found.skills.length > 4 ? ', …' : ''}), plus plugin skills.`}{' '}
+                  ? 'No skills of your own. Those of plugins and claude.ai still count.'
+                  : `${String(found.skills.length)} skill${found.skills.length === 1 ? '' : 's'} (${found.skills.slice(0, 4).join(', ')}${found.skills.length > 4 ? ', …' : ''}), and those of plugins.`}{' '}
                 {found.instructions.length > 0
-                  ? `${found.instructions.join(', ')} applies to every step.`
-                  : 'No personal CLAUDE.md.'}
+                  ? `Every step reads your instructions in ${found.instructions.join(', ')}.`
+                  : 'You have no instructions for every step.'}
               </p>
             </div>
           </li>
@@ -420,7 +407,7 @@ function ClaudeAbilities({
       <StoredRules abilities={abilities} shown={shown} busy={busy} onChange={onChange} />
       {missing.length > 0 && (
         <Notice inline variant="warn" style={{ marginTop: 12, marginBottom: 0 }}>
-          <strong>Workflows ask for MCP servers Claude Code does not list.</strong>
+          <strong>Some workflows need an app that Claude Code does not have.</strong>
           <ul className="mcp-update-changes">
             {missing.map((m) => (
               <li key={m.server}>
@@ -435,16 +422,14 @@ function ClaudeAbilities({
               </li>
             ))}
           </ul>
-          Reconnecting a connector can rename it; update the step’s required tools and the
-          prompt that names it. Servers added for one project only are listed when a step
-          runs there, so those may be fine.
+          An app that you connected again can have a new name: change it in the step. An
+          app that you added for one project only is not listed here and may be fine.
         </Notice>
       )}
       {appDefault !== 'fullAccess' && (
         <p className="field-hint" style={{ marginBottom: 0, marginTop: 10 }}>
-          Connectors and web tools allowed here reach profiles whose Permissions follow
-          the app default; a profile with its own level in AI agents keeps its own rules.
-          The browser follows each profile’s Browser choice.
+          This counts for every AI that follows the choice above. An AI with its own
+          permission keeps it.
         </p>
       )}
     </div>
@@ -471,10 +456,10 @@ function StoredRules({
   return (
     <div className="ability-stored">
       <p className="field-hint">
-        Also allowed for workflow steps (not in the list above: not listed yet, or renamed
-        or removed in Claude Code). Steps get these until you remove them.
+        Also allowed, but not in the list above. An app can be renamed or removed in
+        Claude Code. Steps may use these until you remove them.
       </p>
-      <ul className="connector-list" aria-label="Other allowed abilities">
+      <ul className="connector-list" aria-label="Also allowed">
         {rules.map((rule) => (
           <li key={rule} className="connector-row">
             <code title={rule}>{rule}</code>
@@ -517,16 +502,16 @@ function ConnectorRow({
       <span className={`status-pill ${tone}`}>{label}</span>
       {access === 'fullAccess' || access === 'settings' ? (
         <span className="field-hint" title={ACCESS_LABEL[access]}>
-          {access === 'settings' ? 'Allowed in settings' : 'Allowed'}
+          {access === 'settings' ? 'Allowed in Claude Code' : 'Allowed'}
         </span>
       ) : (
         <Switch
-          label={`Let workflow steps use ${connector.name}`}
+          label={`Let steps use ${connector.name}`}
           checked={access === 'orchevia'}
           disabled={!usable && access !== 'orchevia'}
           busy={busy}
           onText="Allowed"
-          offText="Ask"
+          offText="Not allowed"
           onChange={onAllow}
         />
       )}
@@ -554,15 +539,15 @@ function CodexAbilities({
         </p>
       )}
       <p className="field-hint">
-        Codex has no allow-list:{' '}
+        {' '}
         {appDefault === 'fullAccess'
-          ? 'with full access, steps use all of these without asking.'
-          : 'its own approval settings decide, or choose full access above.'}
+          ? 'Steps can use all of these, because everything is allowed.'
+          : 'The settings of Codex decide what a step may use. You cannot choose it for single apps here.'}
       </p>
       {found === null ? (
         <p className="field-hint" style={{ marginBottom: 0 }}>
-          Its MCP servers, plugins (browser, Gmail, Slack…) and ~/.codex/AGENTS.md load in
-          every step. Choose Find to list them.
+          Every step has the apps, plugins and instructions that you set up in Codex.
+          Choose See what they can use.
         </p>
       ) : (
         <ul className="ability-list" aria-label="Codex abilities">
@@ -574,13 +559,13 @@ function CodexAbilities({
           </li>
           <li className="ability-row">
             <div>
-              <strong>MCP servers ({found.connectors.length})</strong>
+              <strong>Connected apps ({found.connectors.length})</strong>
               {found.connectors.length === 0 ? (
                 <p className="field-hint">
-                  {found.connectorsNote ?? 'Codex lists no MCP servers.'}
+                  {found.connectorsNote ?? 'No apps are connected in Codex.'}
                 </p>
               ) : (
-                <ul className="connector-list" aria-label="Codex MCP servers">
+                <ul className="connector-list" aria-label="Apps of Codex">
                   {found.connectors.map((connector) => {
                     const [label, tone] = STATUS_LABEL[connector.status];
                     return (
@@ -603,8 +588,8 @@ function CodexAbilities({
                   ? `Plugins on: ${found.plugins.join(', ')}.`
                   : 'No plugins on.'}{' '}
                 {found.instructions.length > 0
-                  ? `${found.instructions.join(', ')} applies to every step.`
-                  : 'No personal AGENTS.md.'}
+                  ? `Every step reads your instructions in ${found.instructions.join(', ')}.`
+                  : 'You have no instructions for every step.'}
               </p>
             </div>
           </li>

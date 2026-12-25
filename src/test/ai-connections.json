@@ -1,0 +1,207 @@
+[
+  {
+    "connection": {
+      "service": "nobody"
+    },
+    "problems": ["Choose an AI service."]
+  },
+  {
+    "connection": {
+      "service": "anthropic"
+    },
+    "effort": "ultra",
+    "problems": [
+      "Anthropic needs a key.",
+      "Choose a model.",
+      "Anthropic does not know this effort."
+    ]
+  },
+  {
+    "connection": {
+      "service": "anthropic",
+      "key": "claude",
+      "address": "https://evil.example/v1",
+      "files": "write",
+      "web": true
+    },
+    "model": "claude-opus-5-6",
+    "effort": "high",
+    "problems": []
+  },
+  {
+    "connection": {
+      "service": "perplexity",
+      "key": "mine",
+      "files": "read"
+    },
+    "model": "sonar",
+    "problems": ["Perplexity cannot use files, web pages or apps. Turn them off."]
+  },
+  {
+    "connection": {
+      "service": "ollama",
+      "files": "write"
+    },
+    "model": "tiny",
+    "problems": []
+  },
+  {
+    "connection": {
+      "service": "other"
+    },
+    "model": "tiny",
+    "problems": ["Enter the address of the AI service."]
+  },
+  {
+    "connection": {
+      "service": "other",
+      "address": "ftp://ai.example.com"
+    },
+    "model": "tiny",
+    "problems": [
+      "Enter the full address of the AI service, such as https://ai.example.com/v1."
+    ]
+  },
+  {
+    "connection": {
+      "service": "other",
+      "address": "https://me:pw@ai.example.com"
+    },
+    "model": "tiny",
+    "problems": ["The address of the AI service must not hold a password or a key."]
+  },
+  {
+    "connection": {
+      "service": "other",
+      "address": "https://ai.example.com/v1?key=a"
+    },
+    "model": "tiny",
+    "problems": ["The address of the AI service must not hold a password or a key."]
+  },
+  {
+    "connection": {
+      "service": "other",
+      "address": "http://ai.example.com/v1"
+    },
+    "model": "tiny",
+    "problems": ["An address outside your own network must start with https://."]
+  },
+  {
+    "connection": {
+      "service": "other",
+      "address": "http://172.32.0.1/v1"
+    },
+    "model": "tiny",
+    "problems": ["An address outside your own network must start with https://."]
+  },
+  {
+    "connection": {
+      "service": "ollama",
+      "address": "http://192.168.1.20:11434/v1",
+      "key": "a"
+    },
+    "model": "tiny",
+    "problems": ["A key is only sent to an address that starts with https://."]
+  },
+  {
+    "connection": {
+      "service": "ollama",
+      "address": "http://192.168.1.20:11434/v1/"
+    },
+    "model": "tiny",
+    "problems": [],
+    "address": "http://192.168.1.20:11434/v1"
+  },
+  {
+    "connection": {
+      "service": "other",
+      "address": "http://nas.local/v1"
+    },
+    "model": "tiny",
+    "problems": []
+  },
+  {
+    "connection": {
+      "service": "other",
+      "address": "http://[fd12:3456::1]:8080/v1"
+    },
+    "model": "tiny",
+    "problems": []
+  },
+  {
+    "connection": {
+      "service": "other",
+      "address": "http://[::1]:8080/v1",
+      "key": "a"
+    },
+    "model": "tiny",
+    "problems": []
+  },
+  {
+    "connection": {
+      "service": "a2a"
+    },
+    "problems": [
+      "Enter the address of the AI service.",
+      "Look this agent up first, to see where it takes its messages."
+    ]
+  },
+  {
+    "connection": {
+      "service": "a2a",
+      "address": "https://agents.example.com/",
+      "sendsTo": "api.example.com"
+    },
+    "problems": [],
+    "address": "https://agents.example.com"
+  },
+  {
+    "connection": {
+      "service": "a2a",
+      "address": "http://agents.example.com",
+      "sendsTo": "agents.example.com"
+    },
+    "problems": ["An address outside your own network must start with https://."]
+  },
+  {
+    "connection": {
+      "service": "mistral-agent"
+    },
+    "problems": ["Mistral agent needs a key.", "Choose an agent."]
+  },
+  {
+    "connection": {
+      "service": "mistral-agent",
+      "key": "mine",
+      "answersOnly": true
+    },
+    "model": "ag_1",
+    "problems": [],
+    "address": "https://api.mistral.ai/v1"
+  },
+  {
+    "connection": {
+      "service": "n8n-agent",
+      "address": "https://n8n.example.com/webhook/1/chat"
+    },
+    "problems": [],
+    "address": "https://n8n.example.com/webhook/1/chat"
+  },
+  {
+    "connection": {
+      "service": "dify",
+      "address": "https://dify.example.com/v1",
+      "key": "mine",
+      "files": "read"
+    },
+    "problems": ["Dify cannot use files, web pages or apps. Turn them off."]
+  },
+  {
+    "connection": {
+      "service": "flowise",
+      "address": "http://localhost:3000/api/v1/prediction/1"
+    },
+    "effort": "high",
+    "problems": ["Flowise does not know this effort."]
+  }
+]

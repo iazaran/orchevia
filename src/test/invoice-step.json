@@ -1,0 +1,372 @@
+{
+  "settings": [
+    [
+      {
+        "action": "invoice",
+        "path": ""
+      },
+      ["Choose the e-invoice, or a folder with e-invoices."]
+    ],
+    [
+      {
+        "action": "invoice",
+        "path": "~/In"
+      },
+      []
+    ],
+    [
+      {
+        "action": "invoice",
+        "path": "{{input.filePaths}}",
+        "invoice": {
+          "rules": "peppol",
+          "earlier": "~/Invoices.csv"
+        }
+      },
+      []
+    ],
+    [
+      {
+        "action": "invoice",
+        "path": "~/In",
+        "invoice": {
+          "earlier": "~/Invoices.xlsx"
+        }
+      },
+      ["The table with earlier invoices must be a file that ends in .csv or .tsv."]
+    ],
+    [
+      {
+        "action": "makeInvoice",
+        "path": ""
+      },
+      ["Choose where the e-invoice is saved.", "Choose the data of the invoice."]
+    ],
+    [
+      {
+        "action": "makeInvoice",
+        "path": "~/Out/{{run.date}}.XML",
+        "text": "{{input.data}}",
+        "invoice": {
+          "form": "cii",
+          "own": {
+            "supplier": "Molenbos Print BV"
+          }
+        }
+      },
+      []
+    ],
+    [
+      {
+        "action": "makeInvoice",
+        "path": "~/Out/{{input.name}}",
+        "text": "x"
+      },
+      []
+    ],
+    [
+      {
+        "action": "makeInvoice",
+        "path": "~/Out/",
+        "text": "x"
+      },
+      ["Write the name of the file after its folder."]
+    ],
+    [
+      {
+        "action": "makeInvoice",
+        "path": "~/Out/new.txt",
+        "text": "x"
+      },
+      ["An e-invoice is an XML file. Choose a name that ends in .xml."]
+    ],
+    [
+      {
+        "action": "makeInvoice",
+        "path": "~/Out/new",
+        "text": " "
+      },
+      [
+        "An e-invoice is an XML file. Choose a name that ends in .xml.",
+        "Choose the data of the invoice."
+      ]
+    ],
+    [
+      {
+        "action": "makeInvoice",
+        "path": "~/Out/new.xml",
+        "text": "x",
+        "invoice": {
+          "own": {
+            "color": "red",
+            "supplierVat": "{{input.vat}}"
+          }
+        }
+      },
+      [
+        "“color” cannot stand in the step. Put it into the data of the invoice.",
+        "Write “supplierVat” as it stands on your invoices. A value of the run belongs into the data."
+      ]
+    ]
+  ],
+  "references": [
+    [
+      {
+        "action": "invoice",
+        "path": "{{input.b}}",
+        "text": "{{node.order.output}}",
+        "invoice": {
+          "earlier": "{{input.a}}/t.csv"
+        }
+      },
+      ["input.a", "input.b", "node.order.output"]
+    ],
+    [
+      {
+        "action": "read",
+        "path": "{{input.b}}",
+        "text": "{{input.c}}",
+        "invoice": {
+          "earlier": "{{input.a}}/t.csv"
+        }
+      },
+      ["input.b"]
+    ],
+    [
+      {
+        "action": "makeInvoice",
+        "path": "{{input.b}}.xml",
+        "text": "{{input.c}}",
+        "invoice": {
+          "earlier": "{{input.a}}/t.csv"
+        }
+      },
+      ["input.b", "input.c"]
+    ]
+  ],
+  "told": [
+    {
+      "result": {
+        "invoices": []
+      },
+      "told": {
+        "summary": "There is no e-invoice to read.",
+        "problems": 0,
+        "details": ""
+      }
+    },
+    {
+      "result": {
+        "invoices": [
+          {
+            "source": "a.xml",
+            "file": "/in/a.xml",
+            "result": "good",
+            "form": "Peppol BIS Billing 3.0",
+            "kind": "invoice",
+            "number": "2026-0417",
+            "supplier": "Molenbos Print BV",
+            "currency": "EUR",
+            "amount": "984.86",
+            "problems": "",
+            "toCheck": []
+          }
+        ]
+      },
+      "told": {
+        "summary": "Invoice 2026-0417 from Molenbos Print BV, 984.86 EUR: everything fits.",
+        "problems": 0,
+        "details": ""
+      }
+    },
+    {
+      "result": {
+        "invoices": [
+          {
+            "source": "c.xml",
+            "result": "look",
+            "kind": "credit note",
+            "number": "C-7",
+            "supplier": "",
+            "currency": "EUR",
+            "amount": "12.00",
+            "problems": "x",
+            "toCheck": ["The invoice names no order. (R003)"]
+          }
+        ]
+      },
+      "told": {
+        "summary": "Credit note C-7, 12.00 EUR: 1 thing to look at.",
+        "problems": 1,
+        "details": "Credit note C-7 (c.xml)\n- The invoice names no order. (R003)"
+      }
+    },
+    {
+      "result": {
+        "invoices": [
+          {
+            "source": "scan.pdf",
+            "result": "unread",
+            "problems": "y",
+            "toCheck": ["This is an ordinary PDF."]
+          }
+        ]
+      },
+      "told": {
+        "summary": "scan.pdf could not be read as an e-invoice.",
+        "problems": 1,
+        "details": "scan.pdf\n- This is an ordinary PDF."
+      }
+    },
+    {
+      "result": {
+        "invoices": [
+          {
+            "source": "a.xml",
+            "file": "/in/a.xml",
+            "result": "good",
+            "form": "Peppol BIS Billing 3.0",
+            "kind": "invoice",
+            "number": "2026-0417",
+            "supplier": "Molenbos Print BV",
+            "currency": "EUR",
+            "amount": "984.86",
+            "problems": "",
+            "toCheck": []
+          },
+          {
+            "source": "b.xml",
+            "file": "/in/a.xml",
+            "result": "wrong",
+            "form": "Peppol BIS Billing 3.0",
+            "kind": "invoice",
+            "number": "",
+            "supplier": "Molenbos Print BV",
+            "currency": "EUR",
+            "amount": "984.86",
+            "problems": "",
+            "toCheck": ["One.", "Two."]
+          },
+          {
+            "source": "c.xml",
+            "result": "look",
+            "kind": "credit note",
+            "number": "C-7",
+            "supplier": "",
+            "currency": "EUR",
+            "amount": "12.00",
+            "problems": "x",
+            "toCheck": ["The invoice names no order. (R003)"]
+          },
+          {
+            "source": "scan.pdf",
+            "result": "unread",
+            "problems": "y",
+            "toCheck": ["This is an ordinary PDF."]
+          },
+          {
+            "source": "scan.pdf",
+            "result": "unread",
+            "problems": "y",
+            "toCheck": ["This is an ordinary PDF."]
+          }
+        ]
+      },
+      "told": {
+        "summary": "5 files: 1 is good, 1 needs a look, 1 is wrong, 2 could not be read as e-invoices.",
+        "problems": 5,
+        "details": "Invoice b.xml from Molenbos Print BV (b.xml)\n- One.\n- Two.\n\nCredit note C-7 (c.xml)\n- The invoice names no order. (R003)\n\nscan.pdf\n- This is an ordinary PDF.\n\nscan.pdf\n- This is an ordinary PDF."
+      }
+    }
+  ],
+  "lists": [
+    ["[\"/in/a.xml\", \"/in/b.pdf\"]", ["/in/a.xml", "/in/b.pdf"]],
+    [" [{\"name\":\"a.xml\",\"path\":\"/in/a.xml\",\"size\":3}] ", ["/in/a.xml"]],
+    ["[]", []],
+    ["/in/a.xml", null],
+    ["[1]", null],
+    ["[\"/in/a.xml\"", null]
+  ],
+  "mended": [
+    {
+      "name": "the same company and number",
+      "first": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749",
+        "file": "a.xml"
+      },
+      "later": {
+        "supplier": "molenbos print bv",
+        "number": "7",
+        "supplierVat": "BE 0123.456.749",
+        "file": "b.xml"
+      },
+      "same": true
+    },
+    {
+      "name": "another company with the same name",
+      "first": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749",
+        "file": "a.xml"
+      },
+      "later": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0987654324",
+        "file": "a.xml"
+      },
+      "same": false
+    },
+    {
+      "name": "the same company under another name",
+      "first": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749"
+      },
+      "later": { "supplier": "Molenbos", "number": "7", "supplierVat": "BE0123456749" },
+      "same": true
+    },
+    {
+      "name": "the VAT number was missing",
+      "first": { "supplier": "Molenbos Print BV", "number": "7" },
+      "later": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749"
+      },
+      "same": true
+    },
+    {
+      "name": "another number",
+      "first": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749",
+        "file": "a.xml"
+      },
+      "later": {
+        "supplier": "Molenbos Print BV",
+        "number": "8",
+        "supplierVat": "BE0123456749",
+        "file": "a.xml"
+      },
+      "same": false
+    },
+    {
+      "name": "nothing says which invoice the first file was",
+      "first": { "file": "a.xml" },
+      "later": { "supplier": "Molenbos Print BV", "number": "7", "file": "a.xml" },
+      "same": false
+    },
+    {
+      "name": "nobody says from whom both are",
+      "first": { "number": "7", "file": "a.xml" },
+      "later": { "number": "7", "file": "a.xml" },
+      "same": false
+    }
+  ]
+}

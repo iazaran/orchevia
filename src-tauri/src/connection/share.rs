@@ -78,6 +78,8 @@ impl Link {
     }
 }
 
+const LOCAL: &str = "Nothing of this run may leave this computer, so its report gets no link. You can copy the text or save it as a file.";
+
 /// What a reader sees. The relay cannot read any of it, also not the title.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Deserialize))]
@@ -100,12 +102,16 @@ impl Content {
         ) {
             return Err("Wait until the run has finished.".into());
         }
+        // The service cannot read a report, but it would hold it.
+        if orchevia_core::private_mode::of_run(db, run_id).is_local() {
+            return Err(LOCAL.into());
+        }
         let text = db
             .list_node_results(run_id)
             .map_err(failed)?
             .into_iter()
             .find(|row| row.id == result_id)
-            .map(|row| shared_text(&row.stdout, run.execution.options.dry_run))
+            .map(|row| shared_text(&row.stdout, run.execution.options.note()))
             .filter(|text| !text.trim().is_empty())
             .ok_or("This run has no report.")?;
         // The name shown in Runs: today's, or the saved one of a deleted workflow.

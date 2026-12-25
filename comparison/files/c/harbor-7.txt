@@ -1,0 +1,7 @@
+Invoice
+
+From: Blue Harbor
+To: Orchard Books
+Number: INV-7
+Date: 2026-12-10
+Total: EUR 120.00

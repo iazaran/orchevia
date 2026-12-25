@@ -592,6 +592,7 @@ mod tests {
             command: "true".into(),
             args: vec![],
             enabled: true,
+            keys: Default::default(),
         };
         let source = JiraMcpSource::new(server);
         assert!(source.load_ticket("   ").is_err());

@@ -1,0 +1,528 @@
+{
+  "about": "What the advisor knows about work, for crates/core/src/advisor and src/lib/advisor.ts. Words are small and have no accents, in English, French, Dutch, German and Spanish; a * at an end stands for more letters there. `care` says why a person has to look closely. `next` names steps that exist. `assistant` is the ready-made assistant of `assistants.json` for a topic.",
+  "topics": {
+    "invoice": {
+      "words": {
+        "en": "invoice*, bill, bills",
+        "fr": "facture*",
+        "nl": "factuur*, facturen*, *factuur, *facturen",
+        "de": "rechnung*, *rechnung, *rechnungen",
+        "es": "factura*"
+      },
+      "person": ["pay"],
+      "assistant": "bookkeeping"
+    },
+    "receipt": {
+      "words": {
+        "en": "receipt*",
+        "fr": "recu, recus, justificatif*",
+        "nl": "bonnetje*, kassabon*",
+        "de": "beleg, belege, quittung*, kassenbon*",
+        "es": "recibo*"
+      },
+      "assistant": "bookkeeping"
+    },
+    "order": {
+      "words": {
+        "en": "order, orders",
+        "fr": "commande*",
+        "nl": "bestelling*",
+        "de": "bestellung*, bestellbestatigung*, auftrag, auftrage, auftragsbestatigung*",
+        "es": "pedido*"
+      },
+      "assistant": "deliveries"
+    },
+    "offer": {
+      "words": {
+        "en": "quote, quotes, quotation*, estimate, estimates",
+        "fr": "devis",
+        "nl": "offerte*",
+        "de": "angebot*, kostenvoranschlag*",
+        "es": "presupuesto*, cotizacion*"
+      },
+      "person": ["decide"],
+      "assistant": "sales"
+    },
+    "booking": {
+      "words": {
+        "en": "booking*, reservation*",
+        "fr": "reservation*",
+        "nl": "boeking*, reservering*",
+        "de": "buchung*, reservierung*",
+        "es": "reserva, reservas"
+      },
+      "assistant": "front-desk"
+    },
+    "delivery": {
+      "words": {
+        "en": "delivery, deliveries, shipment*",
+        "fr": "livraison*",
+        "nl": "levering*, pakbon*, verzending*",
+        "de": "lieferung*, lieferschein*",
+        "es": "entrega, entregas, albaran*"
+      },
+      "assistant": "deliveries"
+    },
+    "reminder": {
+      "words": {
+        "en": "reminder*, overdue",
+        "fr": "rappel*, relance*",
+        "nl": "herinnering*, aanmaning*",
+        "de": "mahnung*, zahlungserinnerung*",
+        "es": "recordatorio*"
+      },
+      "person": ["decide"],
+      "assistant": "bookkeeping"
+    },
+    "complaint": {
+      "words": {
+        "en": "complaint*, refund*",
+        "fr": "reclamation*, plainte*, remboursement*",
+        "nl": "klacht*, terugbetaling*",
+        "de": "beschwerde*, reklamation*, ruckerstattung*",
+        "es": "queja*, reclamacion*, reembolso*"
+      },
+      "person": ["decide"],
+      "assistant": "customer-care"
+    },
+    "question": {
+      "words": {
+        "en": "question*, enquiry, enquiries, inquiry, inquiries, request, requests",
+        "fr": "question*, demande, demandes",
+        "nl": "vraag, vragen, aanvraag*",
+        "de": "frage, fragen, anfrage*, *anfrage, *anfragen",
+        "es": "pregunta*, consulta*, solicitud*"
+      },
+      "general": true,
+      "assistant": "customer-care"
+    },
+    "report": {
+      "words": {
+        "en": "report, reports",
+        "fr": "rapport*",
+        "nl": "verslag*, weekrapport*, maandrapport*",
+        "de": "monatsbericht*, wochenbericht*, tagesbericht*, jahresbericht*",
+        "es": "informe*, reporte*"
+      }
+    },
+    "statement": {
+      "words": {
+        "en": "statement, statements",
+        "fr": "releve, releves",
+        "nl": "rekeningoverzicht*, rekeningafschrift*",
+        "de": "kontoauszug*",
+        "es": "extracto*"
+      },
+      "assistant": "bookkeeping"
+    },
+    "meeting": {
+      "words": {
+        "en": "meeting*, minutes",
+        "fr": "reunion*",
+        "nl": "vergadering*, notulen",
+        "de": "protokoll*, besprechung*, sitzung*",
+        "es": "reuniones, acta, actas"
+      },
+      "assistant": "office"
+    },
+    "newsletter": {
+      "words": {
+        "en": "newsletter*, digest",
+        "fr": "infolettre*",
+        "nl": "nieuwsbrief*, nieuwsbrieven",
+        "de": "rundbrief*",
+        "es": "boletin, boletines"
+      }
+    },
+    "timesheet": {
+      "words": {
+        "en": "timesheet*",
+        "fr": "pointage*",
+        "nl": "urenstaat*, urenregistratie*",
+        "de": "stundenzettel*, arbeitszeit*",
+        "es": "fichaje*"
+      },
+      "care": "people"
+    },
+    "payslip": {
+      "words": {
+        "en": "payslip*, payroll*, salary, salaries, wages",
+        "fr": "paie, salaire*",
+        "nl": "loonstrook*, loonbrief*, salaris*",
+        "de": "lohnabrechnung*, gehaltsabrechnung*, gehalt, lohn",
+        "es": "nomina*, salario*"
+      },
+      "care": "people"
+    },
+    "applicant": {
+      "words": {
+        "en": "cv, cvs, resume, resumes, applicant*, vacancy",
+        "fr": "candidature*, candidat*",
+        "nl": "sollicitatie*, kandidaat*, vacature*",
+        "de": "bewerbung*, lebenslauf*",
+        "es": "candidatura*, curriculum*"
+      },
+      "care": "people",
+      "assistant": "recruitment"
+    },
+    "contract": {
+      "words": {
+        "en": "contract*, agreement*",
+        "fr": "contrat*",
+        "nl": "overeenkomst*",
+        "de": "vertrag*, vertrage*, *vertrag",
+        "es": "contrato*"
+      },
+      "care": "law",
+      "assistant": "office"
+    },
+    "tax": {
+      "words": {
+        "en": "tax, taxes, vat",
+        "fr": "tva, impot*, fiscal*",
+        "nl": "btw, belasting*",
+        "de": "steuer*, ust, umsatzsteuer*",
+        "es": "impuesto*, iva"
+      },
+      "care": "law",
+      "assistant": "bookkeeping"
+    },
+    "health": {
+      "words": {
+        "en": "medical, patient*, prescription*",
+        "fr": "medical*, ordonnance*",
+        "nl": "medisch*",
+        "de": "arztlich*, befund*, attest*",
+        "es": "medico, medica, medicos"
+      },
+      "care": "health"
+    }
+  },
+  "actions": {
+    "pay": {
+      "by": "person",
+      "why": "paying",
+      "words": {
+        "en": "pay, pays, paying, transfer, transfers, refund",
+        "fr": "payer, payez, virer, virement*, rembourser, paie, paye, payons, vire, rembourse",
+        "nl": "betaal, betaalt, betalen, overmaken",
+        "de": "bezahle*, zahle, uberweise*, erstatte*",
+        "es": "pagar, paga, pague, transferir, reembolsar, pago, pagamos, transfiero, reembolso"
+      }
+    },
+    "decide": {
+      "by": "person",
+      "why": "deciding",
+      "words": {
+        "en": "decide*, approve*, choose, chooses, sign, signs, authorize*, accept, accepts, reject, rejects, negotiate*, confirm, confirms",
+        "fr": "decider, decide*, approuver, valider, validez, choisir, choisissez, signer, signez, accepter, refuser, negocier, confirmer, approuve, valide, choisis, signe, accepte, refuse, negocie, confirme",
+        "nl": "beslis*, beslissen, goedkeuren, kies, kiezen, teken, tekenen, ondertekenen, weigeren, onderhandel*, bevestig*, keur, onderteken, weiger",
+        "de": "entscheide*, genehmige*, freigeben, wahle*, auswahlen, unterschreibe*, ablehnen, verhandle*, bestatige*, lehne, akzeptiere*",
+        "es": "decidir, decide, aprobar, aprueba, elegir, elige, firmar, aceptar, rechazar, negociar, confirmar, decido, apruebo, elijo, firmo, acepto, rechazo, confirmo"
+      }
+    },
+    "talk": {
+      "by": "person",
+      "why": "people",
+      "words": {
+        "en": "call, calls, visit, visits, meet, talk, talks, interview*, hire*",
+        "fr": "appeler, appelez, telephoner, rencontrer, visiter, parler, recruter, appelle, rencontre, parle",
+        "nl": "bel, belt, bellen, bezoek, bezoeken, spreek, spreken, praten, aannemen",
+        "de": "anrufen, rufe, telefoniere*, besuche, besuchen, treffen, sprechen, spreche, einstellen",
+        "es": "llamar, llama, visitar, visita, hablar, habla, contratar, llamo, visito, hablo"
+      }
+    },
+    "send": {
+      "by": "person",
+      "why": "sending",
+      "words": {
+        "en": "send, sends, sending, forward, forwards, submit, submits, publish*, reply, replies",
+        "fr": "envoyer, envoie, envoyez, transmettre, publier, repondre, repondez, transmets, publie, reponds",
+        "nl": "verstuur*, versturen, stuur, stuurt, sturen, verzend*, publiceer*, publiceren, beantwoord*",
+        "de": "senden, sende, sendet, schicke, schicken, versende*, verschicke*, veroffentliche*, weiterleiten, antworte*, beantworte*, verschicke, leite",
+        "es": "enviar, envia, envie, mandar, manda, publicar, publica, responder, responde, reenviar, envio, mando, respondo, reenvio"
+      }
+    },
+    "read": {
+      "by": "ai",
+      "words": {
+        "en": "read, reads, summarize*, summarise*, extract*, classify, understand",
+        "fr": "lire, lisez, lis, resumer, resumez, extraire, classer, resume, extrais, classe",
+        "nl": "lees, leest, lezen, samenvatten, samenvatting",
+        "de": "lesen, lies, liest, zusammenfassen, zusammenfassung, lese, fasse",
+        "es": "leer, lee, lea, resumir, resume, extraer, clasificar, leo, resumo, extraigo, clasifico"
+      }
+    },
+    "write": {
+      "by": "ai",
+      "words": {
+        "en": "write, writes, draft, drafts, answer, answers, translate*, describe*, prepare, prepares",
+        "fr": "rediger, redige, redigez, ecrire, ecrivez, traduire, preparer, preparez, ecris, traduis, prepare",
+        "nl": "schrijf, schrijft, schrijven, vertaal*, vertalen, opstellen, voorbereiden, stel, bereid",
+        "de": "schreibe*, verfasse*, formuliere*, ubersetze*, vorbereiten, erstelle*, bereite",
+        "es": "escribir, escribe, redactar, redacta, traducir, traduce, preparar, prepara, escribo, redacto, traduzco, preparo"
+      }
+    },
+    "collect": {
+      "by": "rule",
+      "words": {
+        "en": "download*, open, opens, get, collect*, save, saves, copy, copies, move, moves, rename*, export*, import*, print, prints, file, files, archive*",
+        "fr": "telecharger, telechargez, ouvrir, ouvrez, enregistrer, enregistrez, copier, copiez, deplacer, renommer, exporter, imprimer, telecharge, ouvre, enregistre, copie, deplace, exporte, imprime, archive, archiver",
+        "nl": "downloaden, openen, opslaan, kopieer*, kopieren, verplaats*, hernoem*, exporteer*, exporteren, afdrukken, bewaar*, bewaren, exporteer, archiveer*, archiveren",
+        "de": "herunterladen, offne, offnen, speichere*, kopiere*, verschiebe*, umbenennen, exportiere*, drucken, lade, drucke, archiviere*, ablegen, lege",
+        "es": "descargar, descarga, abrir, abre, guardar, guarda, copiar, copia, mover, renombrar, exportar, imprimir, descargo, abro, guardo, copio, muevo, exporto, imprimo, archivar, archiva, archivo"
+      }
+    },
+    "check": {
+      "by": "rule",
+      "words": {
+        "en": "check, checks, compare*, calculate*, count, counts, verify, verifies",
+        "fr": "verifier, verifiez, comparer, comparez, calculer, calculez, compter, controler, controlez, verifie, compare, calcule, compte, controle",
+        "nl": "controleer*, controleren, vergelijk*, bereken*, tellen, tel, bekijk*",
+        "de": "prufe*, vergleiche*, berechne*, kontrolliere*",
+        "es": "comprobar, comprueba, verificar, verifica, comparar, compara, calcular, calcula, contar, revisar, revisa, reviso, compruebo, verifico, comparo, calculo, cuento"
+      }
+    },
+    "table": {
+      "by": "rule",
+      "words": {
+        "en": "enter, enters, fill, fills, add, adds, update*, record, records, type, types",
+        "fr": "saisir, saisissez, remplir, remplissez, ajouter, ajoutez, noter, saisis, remplis, ajoute, note",
+        "nl": "invoeren, invullen, toevoegen, bijwerken, noteer, noteren, vul, vult, voeg, voegt, typ, typt",
+        "de": "eintragen, trage, ausfullen, hinzufugen, aktualisiere*, erfassen, fulle, fuge, erfasse",
+        "es": "introducir, introduce, rellenar, rellena, anadir, actualizar, actualiza, anotar, introduzco, relleno, anado, actualizo, anoto"
+      }
+    }
+  },
+  "then": {
+    "en": "after that, then, afterwards, next, finally, lastly",
+    "fr": "ensuite, puis, apres cela, enfin, finalement",
+    "nl": "daarna, vervolgens, dan, ten slotte, tot slot",
+    "de": "danach, dann, anschliessend, zuletzt, schliesslich",
+    "es": "a continuacion, despues, luego, entonces, finalmente, por ultimo"
+  },
+  "first": {
+    "en": "first of all, first, firstly",
+    "fr": "tout d abord, d abord",
+    "nl": "eerst, allereerst",
+    "de": "zuerst, zunachst",
+    "es": "en primer lugar, primero"
+  },
+  "and": {
+    "en": "and",
+    "fr": "et",
+    "nl": "en",
+    "de": "und",
+    "es": "y"
+  },
+  "step": {
+    "en": "step",
+    "fr": "etape",
+    "nl": "stap",
+    "de": "schritt",
+    "es": "paso"
+  },
+  "replies": [
+    "re",
+    "fw",
+    "fwd",
+    "aw",
+    "wg",
+    "tr",
+    "rv",
+    "antw",
+    "doorst",
+    "enc",
+    "res",
+    "ref"
+  ],
+  "shapes": {
+    "files": {
+      "parts": [
+        ["notice", "rule"],
+        ["read", "ai"],
+        ["check", "rule"],
+        ["table", "rule"],
+        ["decide", "person", "deciding"]
+      ],
+      "next": [
+        {
+          "kind": "template",
+          "template": "folder-table"
+        },
+        {
+          "kind": "generate"
+        }
+      ],
+      "for": {
+        "meeting": "meeting-actions"
+      }
+    },
+    "tables": {
+      "parts": [
+        ["notice", "rule"],
+        ["readTable", "rule"],
+        ["check", "rule"],
+        ["sumUp", "ai"],
+        ["decide", "person", "deciding"]
+      ],
+      "next": [
+        {
+          "kind": "template",
+          "template": "spreadsheet-insights"
+        },
+        {
+          "kind": "generate"
+        }
+      ],
+      "for": {}
+    },
+    "answers": {
+      "parts": [
+        ["notice", "rule"],
+        ["read", "ai"],
+        ["draft", "ai"],
+        ["check", "rule"],
+        ["send", "person", "sending"]
+      ],
+      "next": [
+        {
+          "kind": "template",
+          "template": "mail-replies"
+        },
+        {
+          "kind": "teach"
+        },
+        {
+          "kind": "generate"
+        }
+      ],
+      "for": {
+        "booking": "guest-welcome"
+      }
+    },
+    "attachments": {
+      "parts": [
+        ["notice", "rule"],
+        ["read", "ai"],
+        ["check", "rule"],
+        ["table", "rule"],
+        ["decide", "person", "deciding"]
+      ],
+      "next": [
+        {
+          "kind": "generate"
+        },
+        {
+          "kind": "teach"
+        }
+      ],
+      "for": {
+        "invoice": "mail-invoices",
+        "receipt": "mail-invoices"
+      }
+    },
+    "reading": {
+      "parts": [
+        ["notice", "rule"],
+        ["sumUp", "ai"],
+        ["decide", "person", "deciding"]
+      ],
+      "next": [
+        {
+          "kind": "generate"
+        },
+        {
+          "kind": "teach"
+        }
+      ],
+      "for": {
+        "booking": "guest-welcome",
+        "invoice": "mail-invoices"
+      }
+    },
+    "rows": {
+      "parts": [
+        ["gaps", "rule"],
+        ["check", "rule"],
+        ["sumUp", "ai"],
+        ["decide", "person", "deciding"]
+      ],
+      "next": [
+        {
+          "kind": "template",
+          "template": "spreadsheet-insights"
+        },
+        {
+          "kind": "generate"
+        }
+      ],
+      "for": {}
+    },
+    "asked": {
+      "parts": [
+        ["start", "rule"],
+        ["ask", "ai"],
+        ["decide", "person", "deciding"]
+      ],
+      "next": [
+        {
+          "kind": "repeats"
+        },
+        {
+          "kind": "teach"
+        }
+      ],
+      "for": {}
+    },
+    "started": {
+      "parts": [["start", "rule"]],
+      "next": [
+        {
+          "kind": "schedule"
+        }
+      ],
+      "for": {}
+    },
+    "corrected": {
+      "parts": [
+        ["learn", "rule"],
+        ["draft", "ai"],
+        ["decide", "person", "deciding"]
+      ],
+      "next": [
+        {
+          "kind": "whatIf"
+        },
+        {
+          "kind": "alongside"
+        }
+      ],
+      "for": {}
+    },
+    "waiting": {
+      "parts": [
+        ["remind", "rule"],
+        ["decide", "person", "deciding"]
+      ],
+      "next": [
+        {
+          "kind": "whatIf"
+        }
+      ],
+      "for": {}
+    },
+    "process": {
+      "parts": [],
+      "next": [
+        {
+          "kind": "generate"
+        },
+        {
+          "kind": "teach"
+        }
+      ],
+      "for": {}
+    }
+  }
+}

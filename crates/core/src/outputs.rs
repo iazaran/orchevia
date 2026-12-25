@@ -862,20 +862,26 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         ) {
             continue;
         }
-        let Some(node) = workflow
-            .nodes
-            .iter()
-            .find(|n| n.id == row.node_id && matches!(n.kind, NodeKind::Agent | NodeKind::Command))
-        else {
+        let Some(node) = workflow.nodes.iter().find(|n| {
+            n.id == row.node_id
+                && (matches!(n.kind, NodeKind::Agent | NodeKind::Command | NodeKind::File)
+                    || n.config.app_action.is_some())
+        }) else {
             continue;
         };
         let metadata =
             serde_json::from_str(&row.structured_json).unwrap_or(serde_json::Value::Null);
         if metadata.get("reusedFrom").is_some()
             || metadata.get("feedbackCheck").is_some()
-            || metadata["notDispatched"] == true
+            || (metadata["notDispatched"] == true && !crate::second_opinion::is_result(&metadata))
             || metadata["simulated"] == true
         {
+            continue;
+        }
+        // It says itself which file it wrote, and it changes nothing else.
+        let wrote = metadata["file"]["wrote"].as_str();
+        let one_file = node.kind == NodeKind::File || node.config.app_action.is_some();
+        if one_file && wrote.is_none() {
             continue;
         }
         let Some(folder) = step_folder(node, &metadata, &workflow, &profiles, workspace.as_deref())
@@ -897,7 +903,9 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         }
         // A workflow edited since a pre-snapshot run must never be able to
         // add outputs retroactively. Honor only the old step's own reply.
-        let paths = if immutable {
+        let paths = if let Some(wrote) = wrote.filter(|_| one_file) {
+            vec![wrote.to_string()]
+        } else if immutable {
             if node.kind == NodeKind::Agent {
                 let count = run
                     .inputs
@@ -923,7 +931,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         }
         // Without a copy of the workflow as it ran, its folder today may be
         // another one: only a folder the step recorded is searched for changes.
-        if immutable || metadata.get("outputFolder").is_some() {
+        if !one_file && (immutable || metadata.get("outputFolder").is_some()) {
             steps.insert(canonical.clone());
         }
         roots.insert(canonical);
@@ -943,13 +951,13 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
     let mut inputs = BTreeSet::new();
     for folder in &roots {
         truncated |= owned_paths(folder, run_id, &mut candidates);
-        for input in workflow
-            .inputs
-            .iter()
-            .filter(|i| i.path_kind() == Some("file"))
-        {
-            if let Some(value) = run.inputs.get(&input.name) {
-                let input = folder.join(value);
+        for input in &workflow.inputs {
+            if input.path_kind() == Some("folder") {
+                continue;
+            }
+            let given = run.inputs.get(&input.name);
+            for file in given.map(|value| input.paths_in(value)).unwrap_or_default() {
+                let input = folder.join(file);
                 inputs.insert(crate::paths::real(&input).unwrap_or(input));
             }
         }

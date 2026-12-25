@@ -42,20 +42,54 @@ const FOLDER_NAME_MAX: usize = 80;
 /// The path a file or folder input stands for. A full path that is there is
 /// kept exactly (the system picker's choice, even a name ending in a space).
 /// Windows gets `C:/a/b`: a shell step finds the end of a folder only at `/`,
-/// and other programs take both.
+/// and other programs take both. It has no names with a space at the end, and
+/// opens the file without it.
 pub fn clean_path_input(value: &str) -> String {
     let path = Path::new(value);
-    if path.is_absolute() && path.exists() {
+    let no_name = cfg!(windows) && value.ends_with(' ');
+    if !no_name && path.is_absolute() && path.exists() {
         return crate::paths::with_slashes(path);
     }
     plain_path_input(value)
 }
 
+/// Why a file or folder with this name cannot be used: as text its path would
+/// become the path of another one (`pickedNameProblem` in `picked-names.ts`,
+/// shared cases in `src/test/picked-names.json`).
+pub fn path_name_problem(path: &str) -> Option<String> {
+    let mut parts = path.split(['/', '\\']);
+    if let Some(name) = parts.clone().find(|part| part.contains(char::is_control)) {
+        let words: Vec<&str> = (name.split(char::is_control))
+            .filter(|word| !word.is_empty())
+            .collect();
+        return Some(format!(
+            "The name “{}” has a hidden character in it, such as a line break. Rename it, then choose it again.",
+            words.join(" ")
+        ));
+    }
+    if path.trim() == path {
+        return None;
+    }
+    let name = if path.trim_start() == path {
+        parts.next_back()
+    } else {
+        parts.next()
+    };
+    let name = name.unwrap_or(path);
+    Some(format!(
+        "The name “{name}” begins or ends with a space. Rename it, then choose it again."
+    ))
+}
+
 /// The same without a look at the disk: no quotes, no `file://`, and `~/`
 /// spelled out.
 pub fn plain_path_input(value: &str) -> String {
-    let path = crate::workflow::normalize_path_input(value);
-    let path = crate::paths::with_slashes(Path::new(&path));
+    spelled_out(&crate::workflow::normalize_path_input(value))
+}
+
+/// A path with the home folder in the place of `~`.
+pub(crate) fn spelled_out(path: &str) -> String {
+    let path = crate::paths::with_slashes(Path::new(path));
     let Some(home) = home_dir() else {
         return path;
     };
@@ -159,7 +193,10 @@ pub fn workflow_folder(root: &Path, workflow_name: &str, workflow_id: &str) -> P
 /// A Command or Agent step with no folder of its own in a workflow without a
 /// repository folder runs in the workspace.
 pub fn uses_workspace(node: &Node, defaults: Option<&WorkflowDefaults>) -> bool {
-    if !matches!(node.kind, NodeKind::Command | NodeKind::Agent) {
+    if !matches!(
+        node.kind,
+        NodeKind::Command | NodeKind::Agent | NodeKind::File
+    ) {
         return false;
     }
     let blank = |value: Option<&str>| value.map(str::trim).unwrap_or("").is_empty();
@@ -185,7 +222,12 @@ pub fn step_uses_workspace(
         .agent_profile_id
         .as_deref()
         .and_then(|id| profiles.iter().find(|p| p.id == id))
-        .is_none_or(|p| p.working_dir_mode == crate::agents::WorkingDirMode::Node)
+        .is_none_or(|p| {
+            let follows = |p: &crate::agents::AgentProfile| {
+                p.working_dir_mode == crate::agents::WorkingDirMode::Node
+            };
+            follows(p) || crate::no_answer::second_of(p, profiles).is_some_and(follows)
+        })
 }
 
 /// Whether any of a workflow's steps works in its workspace folder.
@@ -279,6 +321,7 @@ mod tests {
             &node(NodeKind::Command, Some(" ")),
             Some(&blank)
         ));
+        assert!(uses_workspace(&node(NodeKind::File, None), None));
         assert!(!uses_workspace(&node(NodeKind::Command, None), Some(&repo)));
         assert!(!uses_workspace(&node(NodeKind::Agent, Some("/x")), None));
         for kind in [

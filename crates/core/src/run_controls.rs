@@ -1,7 +1,7 @@
 //! Additive run controls. Workflow routing remains owned by the engine.
 use crate::{
     db::{StoredNodeResult, StoredRun},
-    workflow::{NodeKind, Workflow},
+    workflow::{Node, NodeKind, Workflow},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -17,6 +17,10 @@ pub fn is_new_execution(row: &StoredNodeResult) -> bool {
 pub struct RunOptions {
     #[serde(default)]
     pub dry_run: bool,
+    /// Real data and real AI, but nothing is sent or changed (v1.2.0,
+    /// `rehearsal.rs`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rehearsal: bool,
     #[serde(default)]
     pub fixtures: HashMap<String, Vec<FixtureResult>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,7 +44,7 @@ pub struct RunOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FixtureResult {
     pub status: String,
@@ -60,6 +64,18 @@ pub struct RunExecution {
     pub options: RunOptions,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovered_from: Option<String>,
+    /// The test on past work that this run belongs to (`examples.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial: Option<crate::examples::TrialRun>,
+    /// The observation that this run prepares a draft for (`alongside.rs`).
+    /// Such a run only rehearses, whatever its options say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alongside: Option<crate::alongside::AlongsideRun>,
+    /// The language of the app when the run started (v1.2.0): another choice
+    /// in between does not change the half of a result. Absent in a run of an
+    /// earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default)]
     pub recovery_choices: HashMap<String, RecoveryChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,6 +84,10 @@ pub struct RunExecution {
     /// edits never change an existing run.
     #[serde(default)]
     pub resolved_limits: ResolvedLimits,
+    /// What may leave this computer in this run (v1.2.0). Absent in a run of
+    /// an earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<crate::private_mode::Privacy>,
     /// Agent attempts dispatched so far in this run (retries and loop
     /// visits count). Survives approvals, restarts and continuations;
     /// recovery starts a new budget and reused results are not re-charged.
@@ -87,6 +107,10 @@ pub struct RunExecution {
     /// waiting, and its Files still look in the right place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
+    /// A rehearsal or a one-time task whose workspace folder was not there
+    /// before (v1.2.0). It goes again when nothing is in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub workspace_is_new: bool,
     /// The run's own Git worktree (v1.1.0), when the workflow asks for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::worktree::RunWorktree>,
@@ -100,22 +124,49 @@ pub struct RunExecution {
     /// The step of another run that started this one (v1.1.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nested: Option<crate::nested::Origin>,
+    /// The event of a watcher that started this run (v1.2.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<StartEvent>,
+    /// Another AI started this run (v1.2.0). One that goes on after a failure
+    /// keeps it: its inputs are still from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<crate::other_ais::StartedBy>,
     /// Paused because a run this one started waits for the person. It goes on
     /// by itself after that; approving or answering here cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_pause: Option<crate::nested::ChildPause>,
     /// The file this run was started from, when its workflow is not saved in
-    /// Orchevia (v1.1.0).
+    /// Orchevia (v1.1.0), or a task that is done once (v1.2.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<RunFile>,
 }
+/// What a watcher found, as it was when it started the run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartEvent {
+    /// After a restart it tells whether the event had its run.
+    pub id: String,
+    /// What the watcher looked for, as a hash. An approval that goes on by
+    /// itself holds only for that.
+    pub scope: String,
+    /// The inputs that the event brought. The others are the person's choice.
+    pub brought: Vec<String>,
+}
+
 /// Mirrors `RunFile` in `run-controls.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunFile {
     /// The name of the workflow in it.
     pub name: String,
+    /// Empty for a task that is done once.
     pub path: String,
+}
+impl RunFile {
+    /// A task that is done once, see `once.rs`.
+    pub fn is_once(&self) -> bool {
+        self.path == crate::once::NO_FILE
+    }
 }
 /// When a run paused for answers (see `RunExecution::questions_pause`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,6 +208,11 @@ pub struct WorkflowLimits {
     /// Correction rounds feedback may start in one run (1–5, default 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_correction_rounds: Option<u32>,
+    /// What may leave this computer (v1.2.0, `private_mode.rs`). It stands
+    /// here because every version before that refuses a limit it does not
+    /// know, so none of them runs the workflow with less protection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<crate::private_mode::Privacy>,
 }
 
 /// Effective per-run limits after merging saved workflow limits with the
@@ -204,10 +260,10 @@ pub fn validate_workflow_limits(limits: &WorkflowLimits) -> Result<(), String> {
         validate_limit_value("Agent attempt limit", n, MAX_ATTEMPTS_LIMIT)?;
     }
     if let Some(n) = limits.max_tool_calls {
-        validate_limit_value("Tool-call allowance", n, MAX_TOOL_CALL_LIMIT)?;
+        validate_limit_value("The number of tool uses", n, MAX_TOOL_CALL_LIMIT)?;
     }
     if let Some(n) = limits.max_subagents {
-        validate_limit_value("Subagent allowance", n, MAX_SUBAGENT_LIMIT)?;
+        validate_limit_value("The number of helpers", n, MAX_SUBAGENT_LIMIT)?;
     }
     if let Some(n) = limits.spend_limit_usd {
         if !n.is_finite() || n <= 0.0 {
@@ -288,6 +344,23 @@ pub(crate) fn is_dispatched_record(status: &str, structured_json: &str) -> bool 
         && metadata["simulated"] != true
         && metadata["notDispatched"] != true
 }
+/// How often one visit of an AI step can ask the AI: its retries, and once more
+/// when the answer breaks a check of the person.
+pub(crate) fn tries(node: &Node) -> u32 {
+    let retries = node.config.retry.as_ref().map_or(1, |r| r.max_attempts);
+    let tested = crate::checks::on(node)
+        .into_iter()
+        .any(crate::checks::is_tested);
+    let again = tested && crate::engine::kind_of(node).is_none();
+    retries.max(1) + u32::from(again)
+}
+
+/// The same with the AIs that check its answer.
+pub(crate) fn questions(node: &Node) -> u32 {
+    let acts = crate::engine::kind_of(node).is_some();
+    tries(node) + crate::second_opinion::attempts(node, acts)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RecoveryChoice {
@@ -323,11 +396,50 @@ pub fn effectful(kind: NodeKind) -> bool {
             | NodeKind::Ticket
             | NodeKind::Mcp
             | NodeKind::Workflow
+            | NodeKind::Http
+            | NodeKind::Message
+            | NodeKind::File
     )
 }
 
+/// Steps that a recovery keeps by itself when nothing before them runs again:
+/// a wait is over, and the items of a list count as handled only with the
+/// result that had them.
+pub fn carried(node: &Node) -> bool {
+    use crate::data::DataOp;
+    let remembers = |change: &crate::data::DataChange| {
+        let mut changes = change.changes.iter();
+        changes.any(|op| matches!(op, DataOp::New { .. }))
+    };
+    node.kind == NodeKind::Wait
+        || (node.kind == NodeKind::Data && node.config.data.as_ref().is_some_and(remembers))
+}
+
 impl RunOptions {
+    /// A dry run or a rehearsal: nothing outside this run may count on it.
+    pub fn practice(&self) -> bool {
+        self.dry_run || self.rehearsal
+    }
+
+    /// What a report of this run starts with, so that nobody takes it for a
+    /// real one.
+    pub fn note(&self) -> Option<&'static str> {
+        if self.dry_run {
+            Some(crate::run_report::DRY_RUN_NOTE)
+        } else if self.rehearsal {
+            Some(crate::run_report::REHEARSAL_NOTE)
+        } else {
+            None
+        }
+    }
+
     pub fn validate(&self, workflow: &Workflow) -> Result<(), String> {
+        if self.rehearsal && self.dry_run {
+            return Err("Choose a rehearsal or a dry run, not both.".into());
+        }
+        if self.rehearsal && crate::motif::enabled(workflow) {
+            return Err("This workflow only reads. Run it instead of rehearsing it.".into());
+        }
         if self
             .spend_limit_usd
             .is_some_and(|n| !n.is_finite() || n <= 0.0)
@@ -338,10 +450,10 @@ impl RunOptions {
             validate_limit_value("Agent attempt limit", n, MAX_ATTEMPTS_LIMIT)?;
         }
         if let Some(n) = self.max_tool_calls {
-            validate_limit_value("Tool-call allowance", n, MAX_TOOL_CALL_LIMIT)?;
+            validate_limit_value("The number of tool uses", n, MAX_TOOL_CALL_LIMIT)?;
         }
         if let Some(n) = self.max_subagents {
-            validate_limit_value("Subagent allowance", n, MAX_SUBAGENT_LIMIT)?;
+            validate_limit_value("The number of helpers", n, MAX_SUBAGENT_LIMIT)?;
         }
         if !self.dry_run && !self.fixtures.is_empty() {
             return Err("Fixtures require Dry run.".into());
@@ -357,14 +469,14 @@ impl RunOptions {
                 .nodes
                 .iter()
                 .find(|n| n.id == *id)
-                .ok_or_else(|| format!("Unknown fixture node '{key}'."))?;
+                .ok_or_else(|| format!("There is no step '{key}' for this result."))?;
             if check.is_some() && node.kind != NodeKind::Agent {
                 return Err(format!(
                     "Feedback-check fixtures need an AI step; '{id}' is not one."
                 ));
             }
             if !effectful(node.kind) && node.kind != NodeKind::Approval {
-                return Err(format!("Node '{id}' does not accept fixtures."));
+                return Err(format!("'{id}' gives no result that you could write."));
             }
             if fixtures.len() > 1000 {
                 return Err("At most 1000 fixture attempts per node.".into());
@@ -400,6 +512,10 @@ impl RunOptions {
                         "correction",
                         "feedbackCheck",
                         "nested",
+                        "secondOpinion",
+                        crate::no_answer::MARK,
+                        crate::no_answer::STANDS_IN,
+                        crate::no_answer::UNTOUCHED,
                     ]
                     .iter()
                     .any(|k| o.contains_key(*k))
@@ -423,6 +539,88 @@ pub fn current_results(rows: &[StoredNodeResult]) -> Vec<StoredNodeResult> {
         .collect()
 }
 
+/// The steps of a changed workflow that are not as they were: another setting
+/// or another way in. Names and places on the canvas do not count.
+pub fn changed_steps(before: &Workflow, now: &Workflow) -> HashSet<String> {
+    // Its folder and branch hold for every step.
+    let moved = before.defaults != now.defaults;
+    now.nodes
+        .iter()
+        .filter(|node| {
+            moved
+                || !before.nodes.iter().any(|old| {
+                    old.id == node.id
+                        && old.kind == node.kind
+                        && old.config == node.config
+                        && same_ways(before, now, &node.id)
+                })
+        })
+        .map(|node| node.id.clone())
+        .collect()
+}
+
+/// Whether the same lines lead to a step in both.
+pub fn same_ways(before: &Workflow, now: &Workflow, id: &str) -> bool {
+    let ways = |workflow: &Workflow| -> HashSet<(String, Option<String>)> {
+        let into = workflow.edges.iter().filter(|edge| edge.target == id);
+        into.map(|edge| (edge.source.clone(), edge.label.clone()))
+            .collect()
+    };
+    ways(before) == ways(now)
+}
+
+/// What a step says that the person left out of a recovery.
+pub const LEFT_OUT: &str = "Explicitly skipped during recovery.";
+
+/// Whether the way of a loop's last round did not lead to a step that did its
+/// work in a round before. That work still stands.
+fn only_later_round(before: Option<&StoredNodeResult>, row: &StoredNodeResult) -> bool {
+    row.status == "skipped"
+        && row.error.as_deref() != Some(LEFT_OUT)
+        && before.is_some_and(|before| before.status == "succeeded")
+}
+
+/// Steps that a run did not do: the way to them was not taken, or (`true`) the
+/// person left them out. No result after them has anything of theirs.
+pub fn passed_by(rows: &[StoredNodeResult]) -> HashMap<String, bool> {
+    let mut last: HashMap<String, Option<bool>> = HashMap::new();
+    let mut before: HashMap<String, StoredNodeResult> = HashMap::new();
+    for row in current_results(rows) {
+        if only_later_round(before.get(&row.node_id), &row) {
+            continue;
+        }
+        let left_out = row.error.as_deref() == Some(LEFT_OUT);
+        let state = (row.status == "skipped").then_some(left_out);
+        last.insert(row.node_id.clone(), state);
+        before.insert(row.node_id.clone(), row);
+    }
+    last.into_iter()
+        .filter_map(|(id, state)| Some((id, state?)))
+        .collect()
+}
+
+/// A step that is done again although it worked. The id tells apart steps with
+/// the same name, and the same step for each item of a list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Again {
+    pub id: String,
+    pub name: String,
+}
+
+/// The ways on from a failed run, and what each does again although it worked.
+/// Mirrors `WaysOn` in `run-controls.ts`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaysOn {
+    /// Those steps, with the workflow as the run used it.
+    pub again: Vec<Again>,
+    /// The same with the workflow as it is saved now. `None` when that one,
+    /// and those that it runs, are not different.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Vec<Again>>,
+}
+
 /// Data references supplement graph dependencies, including ids containing dots.
 pub fn recovery_plan(
     run: &StoredRun,
@@ -430,16 +628,17 @@ pub fn recovery_plan(
     rows: &[StoredNodeResult],
 ) -> RecoveryPlan {
     let current = current_results(rows);
-    let latest: HashMap<_, _> = current
-        .iter()
-        .filter(|r| {
-            matches!(
-                r.status.as_str(),
-                "succeeded" | "failed" | "cancelled" | "approved" | "rejected" | "skipped"
-            )
-        })
-        .map(|r| (r.node_id.as_str(), r))
-        .collect();
+    let mut latest: HashMap<&str, &StoredNodeResult> = HashMap::new();
+    for row in current.iter().filter(|r| {
+        matches!(
+            r.status.as_str(),
+            "succeeded" | "failed" | "cancelled" | "approved" | "rejected" | "skipped"
+        )
+    }) {
+        if !only_later_round(latest.get(row.node_id.as_str()).copied(), row) {
+            latest.insert(&row.node_id, row);
+        }
+    }
     let affected = invalidated_nodes(workflow, &current);
     let nodes = workflow
         .nodes
@@ -663,7 +862,10 @@ pub(crate) fn reported_cost(status: &str, structured_json: &str) -> Option<Optio
         return None;
     }
     let metadata: serde_json::Value = serde_json::from_str(structured_json).unwrap_or_default();
-    if metadata.get("reusedFrom").is_some() || metadata["simulated"] == true {
+    if metadata.get("reusedFrom").is_some()
+        || metadata["simulated"] == true
+        || metadata["notDispatched"] == true
+    {
         return None;
     }
     let cost = metadata["agentUsage"]["reported_cost_usd"].as_f64();
@@ -756,6 +958,7 @@ mod tests {
             started_at: chrono::Utc::now(),
             finished_at: None,
             inputs: HashMap::new(),
+            not_ready: None,
         };
         let plan = recovery_plan(&run, &wf, &rows);
         let node = |id: &str| {

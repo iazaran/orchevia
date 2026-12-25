@@ -203,7 +203,7 @@ describe('mock feedback during a run', () => {
     const pause = run?.execution?.feedback?.pause;
     if (pause === undefined) throw new Error('feedback pause expected');
     // An approval cannot clear a feedback pause.
-    await expect(backend.approveRun(runId, true)).rejects.toThrow('not paused');
+    await expect(backend.approveRun(runId, true)).rejects.toThrow('decided already');
     await expect(backend.continueFeedbackRun(runId, pause.id + 1)).rejects.toThrow();
     await backend.continueFeedbackRun(runId, pause.id);
     await vi.runAllTimersAsync();

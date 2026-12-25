@@ -49,7 +49,7 @@ impl Setup {
             .find(|p| !p.validate_for_save().is_empty())
         {
             return Err(format!(
-                "Check AI profile ‘{}’ before transferring this setup.",
+                "Look at the AI ‘{}’ before you transfer this setup.",
                 profile.name
             ));
         }
@@ -67,12 +67,12 @@ impl Setup {
         Ok(())
     }
     fn portable(&mut self) {
-        // A custom CLI requires an executable path. Never copy the binding or
-        // resolve its role to an unrelated local profile on another computer.
+        // A custom CLI requires an executable path, and an AI service a key that
+        // is saved on one computer. Never copy the binding or resolve its role to an unrelated local profile on another computer.
         let custom: std::collections::HashSet<_> = self
             .profiles
             .iter()
-            .filter(|p| p.adapter == AdapterKind::Custom)
+            .filter(|p| matches!(p.adapter, AdapterKind::Custom | AdapterKind::Direct))
             .map(|p| p.id.clone())
             .collect();
         let mut used = std::collections::HashSet::new();
@@ -86,10 +86,25 @@ impl Setup {
                         used.insert(id.clone());
                     }
                 }
+                if let Some(setting) = &mut n.config.second_opinion {
+                    // Without any, the step says that one has to be chosen.
+                    setting.by.retain(|id| !custom.contains(id));
+                    used.extend(setting.by.iter().cloned());
+                }
             }
         }
+        // The second choice of an AI comes along with it.
+        let seconds: Vec<String> = (self.profiles.iter())
+            .filter(|p| used.contains(&p.id))
+            .filter_map(|p| p.second_choice.clone())
+            .filter(|id| !custom.contains(id))
+            .collect();
+        used.extend(seconds);
         self.profiles.retain(|p| used.contains(&p.id));
+        let kept: std::collections::HashSet<_> =
+            self.profiles.iter().map(|p| p.id.clone()).collect();
         for p in &mut self.profiles {
+            p.second_choice = p.second_choice.take().filter(|id| kept.contains(id));
             p.executable = None;
             p.extra_args.clear();
             p.skills.clear();
@@ -129,10 +144,14 @@ impl Setup {
             p.id = new_id;
             if !p.validate_for_save().is_empty() {
                 return Err(format!(
-                    "Check AI profile ‘{}’ before restoring this setup.",
+                    "Look at the AI ‘{}’ before you restore this setup.",
                     p.name
                 ));
             }
+        }
+        for p in &mut self.profiles {
+            let second = p.second_choice.take();
+            p.second_choice = second.and_then(|id| profiles.get(&id).cloned());
         }
         for w in &mut self.workflows {
             let new_id = Uuid::new_v4().to_string();
@@ -145,6 +164,10 @@ impl Setup {
                     .agent_profile_id
                     .as_ref()
                     .and_then(|id| profiles.get(id).cloned());
+                if let Some(setting) = &mut n.config.second_opinion {
+                    let by = setting.by.iter();
+                    setting.by = by.filter_map(|id| profiles.get(id).cloned()).collect();
+                }
             }
         }
         for n in self.workflows.iter_mut().flat_map(|w| &mut w.nodes) {
@@ -241,6 +264,51 @@ mod tests {
         let cfg = &copy.workflows[0].nodes[0].config;
         assert!(cfg.agent_profile_id.is_none() && cfg.agent_role.is_none());
         assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+    }
+    #[test]
+    fn the_second_choice_of_an_ai_comes_along_with_it() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let ai = |id: &str, adapter: &str, second: Option<&str>| {
+            let profile = serde_json::json!({"id": id, "name": id, "adapter": adapter,
+                "executable": "tool", "secondChoice": second});
+            let profile: AgentProfile = serde_json::from_value(profile).unwrap();
+            db.upsert_agent_profile(&profile).unwrap();
+        };
+        ai("first", "claude", Some("second"));
+        ai("second", "codex", Some("other"));
+        ai("other", "gemini", None);
+        let mut w = crate::workflow::sample_workflow();
+        w.nodes[1].kind = crate::workflow::NodeKind::Agent;
+        w.nodes[1].config =
+            serde_json::from_value(serde_json::json!({"agentProfileId": "first", "prompt": "Hi"}))
+                .unwrap();
+        db.upsert_workflow(&w).unwrap();
+        let capture = || Setup::capture(&db, std::slice::from_ref(&w.id)).unwrap();
+        let copy = capture();
+        let ids: Vec<&str> = copy.profiles.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["first", "second"]);
+        // Nobody asks the second choice of the second one, so it stays here.
+        assert_eq!(copy.profiles[1].second_choice, None);
+        let known: Vec<String> = (db.list_agent_profiles().unwrap().into_iter())
+            .map(|p| p.id)
+            .collect();
+        let mut state = State {
+            device_id: "computer".into(),
+            ..State::default()
+        };
+        state.save(&db).unwrap();
+        copy.restore(&db, &mut state, "receipt").unwrap();
+        let mut added = db.list_agent_profiles().unwrap();
+        added.retain(|p| !known.contains(&p.id));
+        let first = added.iter().find(|p| p.second_choice.is_some()).unwrap();
+        let second = added.iter().find(|p| p.second_choice.is_none()).unwrap();
+        assert_eq!(first.second_choice.as_ref(), Some(&second.id));
+
+        // A program that only this computer knows does not come along.
+        ai("second", "custom", None);
+        let copy = capture();
+        assert_eq!(copy.profiles.len(), 1);
+        assert_eq!(copy.profiles[0].second_choice, None);
     }
     #[test]
     fn steps_that_run_a_workflow_follow_its_copy_or_ask_again() {

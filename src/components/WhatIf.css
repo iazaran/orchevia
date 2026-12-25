@@ -1,0 +1,172 @@
+/* A workflow as a process, and what a change would do to it. */
+.what-if {
+  display: grid;
+  gap: 16px;
+}
+.what-if > *,
+.what-if section > * {
+  min-width: 0;
+}
+.what-if p,
+.what-if h3,
+.what-if ul,
+.what-if ol {
+  margin: 0;
+}
+.what-if h3 {
+  font-size: 14px;
+}
+.what-if section {
+  display: grid;
+  gap: 8px;
+}
+.what-if ul,
+.what-if ol {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+.what-if-headline {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.what-if details > summary {
+  min-height: 32px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+.what-if[aria-busy='true'] .what-if-numbers {
+  opacity: 0.6;
+}
+
+/* Before and after, each with a bar and its number as text. */
+.what-if .what-if-numbers {
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+.what-if-numbers > li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-card);
+}
+.what-if-side {
+  display: grid;
+  grid-template-columns: 5em minmax(60px, 1fr) minmax(0, 14em);
+  gap: 10px;
+  align-items: center;
+}
+.what-if-side > :first-child {
+  color: var(--text-2);
+}
+.what-if-side > :last-child {
+  grid-column: 3;
+}
+.what-if-bar {
+  position: relative;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--bg-2);
+}
+.what-if-bar > span {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  min-width: 2px;
+  border-radius: 5px;
+  background: var(--text-2);
+}
+.what-if-bar > span:first-child {
+  opacity: 0.4;
+}
+.what-if-side[data-side='after'] .what-if-bar > span {
+  background: var(--accent);
+}
+.what-if-shift {
+  font-weight: 600;
+}
+.what-if-shift[data-verdict='same'],
+.what-if-shift[data-verdict='unclear'] {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+/* What the person typed: never looks like something that was measured. */
+.what-if-assumed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--warning);
+  border-radius: var(--radius-m);
+}
+.what-if .what-if-changes {
+  gap: 8px;
+}
+.what-if-changes > li > button,
+.what-if-missing > li > button {
+  margin-inline-start: 8px;
+}
+.what-if-form {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+}
+.what-if-form > button {
+  justify-self: start;
+}
+.what-if-between {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.what-if-between .field {
+  min-width: 0;
+  margin: 0;
+}
+.what-if-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.what-if .what-if-steps {
+  gap: 10px;
+  margin-top: 8px;
+  padding: 0;
+  list-style: none;
+}
+.what-if-step {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+}
+@media (max-width: 640px) {
+  .what-if-side {
+    grid-template-columns: 5em 1fr;
+  }
+  .what-if-side > .what-if-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .what-if-side > :last-child {
+    grid-column: 2;
+  }
+  .what-if button,
+  .what-if details > summary {
+    min-height: 44px;
+  }
+}

@@ -182,7 +182,7 @@ it('lines every page title and body up in one full-width column', () => {
   expect(rule('.topbar')).toMatch(/padding: 12px var\(--page-gutter\)/);
   expect(rule('.update-banner')).toContain('var(--page-gutter)');
   // No view centres itself with inline padding of its own.
-  expect(css).not.toMatch(/\.[a-z-]*view[^{]*\{[^}]*padding-inline/);
+  expect(css).not.toMatch(/\.[a-z-]*view[^{]*\{[^}]*padding-inline:/);
   const actions = view.querySelector('.section-actions') as HTMLElement;
   expect(['normal', 'flex-start', 'start', '']).toContain(
     getComputedStyle(actions).justifyContent,
@@ -293,7 +293,7 @@ it('matches collapsed card heights across groups and can shrink after reflow', a
   const { container } = render(
     <main>
       <div className="tool-grid">
-        <div className="automation-pair">
+        <div className="mcp-pair">
           <div className="tool-card">First</div>
           <p>Extra details</p>
         </div>
@@ -340,7 +340,7 @@ it('gives fingers room on a phone or tablet', () => {
       item instanceof CSSMediaRule && item.conditionText === '(pointer: coarse)',
   );
   const first = touch?.cssRules[0]?.cssText ?? '';
-  expect(first).toContain('min-height: 40px');
+  expect(first).toContain('min-height: 44px');
   for (const control of ['.btn', '.filter-chip', '.switch', '.modal-dismiss'])
     expect(first, control).toContain(control);
 });
@@ -360,5 +360,60 @@ it('keeps space between buttons that stand next to each other', () => {
       '8px',
     ]);
   }
-  expect(getComputedStyle(document.getElementById('follow')!).marginLeft).toBe('8px');
+  expect(
+    getComputedStyle(document.getElementById('follow')!).getPropertyValue(
+      'margin-inline-start',
+    ),
+  ).toBe('8px');
+});
+
+it('follows the reading direction', () => {
+  // The map is a drawing: its places stay where they are.
+  const drawn = /react-flow|canvas|orchevia-node/;
+  for (const [, selector = '', body = ''] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+    if (!drawn.test(selector)) {
+      expect(body, selector).not.toMatch(
+        /text-align: (left|right)|(margin|padding|border)-(left|right)|(^|\s)(left|right):/,
+      );
+      // `margin: 18px 60px 16px 24px` names both sides as well.
+      for (const [all, right, left] of body.matchAll(
+        /(?:margin|padding): [\w.-]+ ([\w.-]+) [\w.-]+ ([\w.-]+);/g,
+      ))
+        expect(left, `${selector.trim()} { ${all} }`).toBe(right);
+    }
+});
+
+it('shows where the keyboard is on the map', () => {
+  expect(rule('.react-flow__node.selectable:focus-visible .orchevia-node')).toMatch(
+    /outline: 3px solid/,
+  );
+  expect(
+    rule('.react-flow__edge.selectable:focus-visible .react-flow__edge-path'),
+  ).toMatch(/stroke: /);
+});
+
+it('gives fingers 44 pixels', () => {
+  const [, touch = ''] = /\(pointer: coarse\) \{\s*:is\(([^{]*)\) \{/.exec(css) ?? [];
+  expect(touch).toContain('.segmented-option');
+  for (const file of readdirSync('src/components').filter((one) => one.endsWith('.css')))
+    for (const [, selector = '', body = ''] of readFileSync(
+      `src/components/${file}`,
+      'utf8',
+    ).matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      if (/min-height: (3\d|4[0-3])px/.test(body) && body.includes('cursor: pointer'))
+        expect(touch, file).toContain(selector.trim());
+});
+
+it('keeps the tools of the map on a phone', () => {
+  const layout = document.createElement('div');
+  layout.className = 'workflows-layout';
+  layout.innerHTML = '<div class="compact-tools"></div>';
+  document.body.append(layout);
+  const shown = (): string =>
+    getComputedStyle(layout.firstElementChild as Element).display;
+  layout.dataset.panel = 'map';
+  expect(shown()).toBe('block');
+  layout.dataset.panel = 'steps';
+  expect(shown()).toBe('none');
+  layout.remove();
 });

@@ -103,6 +103,24 @@ async fn a_link_opens_exactly_the_report_and_can_be_deleted() {
 }
 
 #[test]
+fn a_run_that_stays_here_gets_no_link() {
+    let db = SqliteDb::open_in_memory().unwrap();
+    let mut workflow = sample(&db);
+    workflow.limits = serde_json::from_value(json!({"privacy": {"mayLeave": "local"}})).unwrap();
+    db.create_run_with_workflow("own", &workflow, &Default::default())
+        .unwrap();
+    let step = &workflow.nodes[0].id;
+    db.record_node_result(NewNodeResult {
+        stdout: "Private.",
+        ..NewNodeResult::simple("own", step, "succeeded", Some(0), None)
+    })
+    .unwrap();
+    db.finish_run("own", RunStatus::Succeeded).unwrap();
+    let result = db.list_node_results("own").unwrap()[0].id;
+    assert_eq!(Content::read(&db, "own", result).err(), Some(LOCAL.into()));
+}
+
+#[test]
 fn a_shared_dry_run_says_that_it_is_one() {
     let db = SqliteDb::open_in_memory().unwrap();
     let workflow = sample(&db);

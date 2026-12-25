@@ -1,6 +1,9 @@
+import { appActionChanges, appActionSaves } from './business-apps';
+import { writesFile } from './file-step';
 import { projectScope } from './memory';
-import { hasFullAccess, referencedVariables, usesBrowser } from './agents';
+import { hasFullAccess, usesBrowser } from './agents';
 import type { AgentProfile } from './agents';
+import { secondOf } from './no-answer';
 import {
   commandPublishes,
   isPublicationStep,
@@ -9,22 +12,35 @@ import {
   type Workflow,
 } from './workflow';
 import { errorMessage } from './errors';
+import {
+  originsOf,
+  outsideInputsOf,
+  scriptProblem,
+  templatesOf,
+  variablesIn,
+} from './outside';
+import { missingIn } from './unfinished';
 import { isFullPath } from './paths';
 import {
   checkCron,
   nextRun,
   validTimezone,
-  weeklyTimes,
   WEEKDAYS,
   type WeekdayDto,
 } from './schedule-times';
-import { formatTime } from './time';
 import {
   branchProblem,
   labelProblem,
+  isOutlookMailbox,
+  mailboxProblems,
+  normalizeMailbox,
   patternProblem,
   safeEventValue,
   safeValue,
+  UNSAFE_FOLDER,
+  watchedAddressProblem,
+  wordsProblem,
+  type Mailbox,
 } from './watch';
 /**
  * Automation types (TypeScript mirror of `orchevia-core` schedule/notify/trust).
@@ -71,28 +87,39 @@ export type WatcherKind =
   | 'feedback'
   | 'checksFailed'
   | 'newIssue'
-  | 'folderChanged';
-
-/** What starts the run, as the editor and the card name it. */
-export const WATCHER_KINDS: Record<WatcherKind, string> = {
-  reviewRequested: 'GitHub review requested',
-  prUpdated: 'GitHub PR updated',
-  feedback: 'Check / review feedback',
-  checksFailed: 'GitHub checks failed',
-  newIssue: 'New GitHub issue',
-  folderChanged: 'New or changed files in a folder',
-};
+  | 'folderChanged'
+  | 'newEntry'
+  | 'pageChanged'
+  | 'newMail'
+  | 'workflowFailed'
+  | 'workflowFinished';
 
 /** Mirrors `WatcherKind::records_first`: the first check only records what is
  * already there. */
 export function recordsFirst(kind: WatcherKind): boolean {
-  return kind === 'checksFailed' || kind === 'newIssue' || kind === 'folderChanged';
+  return kind !== 'reviewRequested' && kind !== 'prUpdated' && kind !== 'feedback';
+}
+
+/** Mirrors `WatcherKind::is_github`. */
+export function isGithubKind(kind: WatcherKind): boolean {
+  return !recordsFirst(kind) || kind === 'checksFailed' || kind === 'newIssue';
+}
+
+/** Looks at a site or a page. */
+export function isWebKind(kind: WatcherKind): boolean {
+  return kind === 'newEntry' || kind === 'pageChanged';
+}
+
+/** Mirrors `Watcher::follows_runs`. */
+export function followsRuns(kind: WatcherKind): boolean {
+  return kind === 'workflowFailed' || kind === 'workflowFinished';
 }
 
 /** Mirrors `WatcherKind::min_interval_secs`: GitHub limits how often it
  * answers, a local folder does not. */
 export function minWatcherInterval(kind: WatcherKind): number {
-  return kind === 'folderChanged' ? 30 : 300;
+  if (kind === 'folderChanged' || followsRuns(kind)) return 30;
+  return kind === 'newMail' ? 60 : 300;
 }
 
 export interface Watcher {
@@ -102,7 +129,8 @@ export interface Watcher {
   /** Only explicit overrides. Omitted fields follow the workflow defaults. */
   inputs?: Record<string, string>;
   kind: WatcherKind;
-  /** The repository, or the folder a `folderChanged` watcher looks through. */
+  /** The repository, the folder a `folderChanged` watcher looks through, or
+   * where a `newMail` watcher saves attached files. Empty for the others. */
   repoDir: string;
   prNumber?: number | undefined;
   /** `checksFailed`: the branch to follow; without it, your own open PRs. */
@@ -111,6 +139,18 @@ export interface Watcher {
   label?: string | undefined;
   /** `folderChanged`: file name patterns such as `*.pdf, *.docx`. */
   pattern?: string | undefined;
+  /** `newEntry`, `pageChanged`: the site, feed or page to look at. */
+  address?: string | undefined;
+  /** `newEntry`, `pageChanged`, `newMail`: only what has one of these words. */
+  words?: string | undefined;
+  /** `newMail`. */
+  mailbox?: Mailbox | undefined;
+  /** `workflowFailed`, `workflowFinished`: the one to follow; absent = all. */
+  afterWorkflow?: string | undefined;
+  /** The first check also takes the newest that is there already. */
+  startWithNewest?: boolean | undefined;
+  /** Set by the scheduler: more was found than could start. */
+  more?: boolean | undefined;
   enabled: boolean;
   /** As on a schedule. */
   approvedRisks?: RiskCategory[];
@@ -139,7 +179,11 @@ export function automationTriggerInputs(
     automationKind: 'watcher',
     automationTrigger: 'watcher',
     watcherKind: kind.charAt(0).toUpperCase() + kind.slice(1),
-    repoDir: automation.repoDir,
+  };
+  if (isGithubKind(kind) || kind === 'folderChanged')
+    trigger.repoDir = automation.repoDir;
+  const pending = (...names: string[]): void => {
+    for (const name of names) trigger[name] = undefined;
   };
   switch (kind) {
     case 'checksFailed':
@@ -156,8 +200,28 @@ export function automationTriggerInputs(
       trigger.issueUrl = undefined;
       break;
     case 'folderChanged':
+      if (workflowConsumesInput(workflow, 'fileNames')) trigger.fileNames = undefined;
       if (workflowConsumesInput(workflow, 'filePath')) trigger.filePath = undefined;
-      else trigger.filePaths = undefined;
+      else if (!namesOnly(workflow)) trigger.filePaths = undefined;
+      break;
+    case 'newEntry':
+      if (workflowConsumesInput(workflow, 'entryList')) trigger.entryList = undefined;
+      else if (workflowConsumesInput(workflow, 'entries')) trigger.entries = undefined;
+      else pending('entryTitle', 'entryUrl', 'entryText');
+      break;
+    case 'pageChanged':
+      pending('pageUrl', 'pageChanges');
+      break;
+    case 'newMail':
+      pending('mailFrom', 'mailSubject', 'mailText', 'mailFiles');
+      if (isOutlookMailbox(automation.mailbox)) {
+        pending('mailId', 'mailThread');
+        trigger.mailAccount = automation.mailbox.account;
+      }
+      break;
+    case 'workflowFailed':
+    case 'workflowFinished':
+      pending('endedWorkflow', 'endedRunId', 'endedResult');
       break;
     case 'reviewRequested':
     case 'prUpdated':
@@ -247,16 +311,20 @@ export type RiskCategory =
   | 'remoteWrite'
   | 'externalTool'
   | 'fullAccessAgent'
-  | 'browserAgent';
+  | 'browserAgent'
+  | 'webAccess'
+  | 'sendMessages';
 
 export const RISK_LABELS: Record<RiskCategory, string> = {
   readOnly: 'Read repository',
   localWrite: 'Modify local files',
   repositoryMutation: 'Create commits / branches',
-  remoteWrite: 'Publish, push or write to pull requests',
+  remoteWrite: 'Publish, push or send data to a service',
   externalTool: 'Invoke external tools (AI CLI / MCP)',
   fullAccessAgent: 'Run AI CLI with full access (permission checks bypassed)',
   browserAgent: 'Use your browser and its signed-in sites',
+  webAccess: 'Contact web addresses',
+  sendMessages: 'Send messages through your services',
 };
 
 const RISK_ORDER: RiskCategory[] = [
@@ -267,6 +335,8 @@ const RISK_ORDER: RiskCategory[] = [
   'externalTool',
   'fullAccessAgent',
   'browserAgent',
+  'webAccess',
+  'sendMessages',
 ];
 
 /**
@@ -283,6 +353,8 @@ export function workflowRisks(
   const risks = new Set<RiskCategory>(['readOnly']);
   for (const node of [workflow, ...below].flatMap((w) => w.nodes)) {
     const config = node.config;
+    // A run stops before it does anything.
+    if (missingIn(node) !== undefined) continue;
     // Marked by the person, or by the workflow's author.
     if (node.type !== 'workflow' && config.publishes === true && isPublicationStep(node))
       risks.add('remoteWrite');
@@ -296,11 +368,16 @@ export function workflowRisks(
         risks.add('localWrite');
         risks.add('externalTool');
         const id = (config.agentProfileId ?? '').trim();
-        const candidates = profiles.filter((p) =>
+        const chosen = profiles.filter((p) =>
           id !== ''
             ? p.id === id
             : config.agentRole !== undefined && p.role === config.agentRole,
         );
+        // The second choice of an AI can do the step as well.
+        const candidates = chosen.flatMap((p) => {
+          const second = secondOf(p, profiles);
+          return second === undefined ? [p] : [p, second];
+        });
         if (candidates.some(hasFullAccess)) risks.add('fullAccessAgent');
         if (candidates.some(usesBrowser)) risks.add('browserAgent');
         break;
@@ -308,6 +385,22 @@ export function workflowRisks(
       case 'mcp':
       case 'ticket':
         risks.add('externalTool');
+        break;
+      case 'http':
+        risks.add('webAccess');
+        // Whether feedback is asked before it changes nothing here.
+        if ((config.http?.method ?? 'get') !== 'get') risks.add('remoteWrite');
+        if (config.appAction !== undefined) {
+          if (appActionChanges(config.appAction)) risks.add('remoteWrite');
+          if (appActionSaves(config.appAction)) risks.add('localWrite');
+        }
+        break;
+      case 'message':
+        // A draft stays in the person's own mailbox at Microsoft.
+        risks.add(config.draft === undefined ? 'sendMessages' : 'remoteWrite');
+        break;
+      case 'file':
+        if (writesFile(config.file)) risks.add('localWrite');
         break;
       case 'git':
         if (
@@ -404,32 +497,6 @@ export function newScheduleId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}${rand}`;
 }
 
-export function describeScheduleKind(kind: ScheduleKind): string {
-  const weekly = weeklyTimes(kind);
-  if (weekly !== undefined) {
-    const { days, hour, minute } = weekly;
-    const names =
-      days.length === 7
-        ? 'every day'
-        : days.join() === 'mon,tue,wed,thu,fri'
-          ? 'weekdays'
-          : days.join(', ');
-    return `${names} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  }
-  switch (kind.kind) {
-    case 'oneTime':
-      return `once at ${formatTime(kind.at)}`;
-    case 'interval':
-      return `every ${String(kind.everySecs)}s`;
-    case 'daily':
-      return `daily ${String(kind.hour).padStart(2, '0')}:${String(kind.minute).padStart(2, '0')}`;
-    case 'cron':
-      return `cron ${kind.expr}`;
-    case 'weekly':
-      return '';
-  }
-}
-
 /** Value for an `<input type="datetime-local">`: the instant in local time. */
 export function toLocalInputValue(iso: string): string {
   const date = new Date(iso);
@@ -456,6 +523,35 @@ function validClock(hour: number, minute: number): boolean {
   );
 }
 
+/** Mirrors `ScheduleKind::problem`. */
+export function scheduleKindProblem(kind: ScheduleKind): string | null {
+  switch (kind.kind) {
+    case 'oneTime':
+      return null;
+    case 'interval':
+      return Number.isInteger(kind.everySecs) &&
+        kind.everySecs >= 60 &&
+        kind.everySecs <= 2_592_000
+        ? null
+        : 'Interval must be 60 s – 30 days.';
+    case 'daily':
+      return validClock(kind.hour, kind.minute)
+        ? null
+        : 'Daily time must be a valid HH:MM.';
+    case 'weekly':
+      return validClock(kind.hour, kind.minute)
+        ? null
+        : 'Weekly time must be a valid HH:MM.';
+    case 'cron':
+      try {
+        checkCron(kind.expr);
+        return null;
+      } catch (err) {
+        return `Invalid cron: ${err instanceof Error ? err.message : String(err)}`;
+      }
+  }
+}
+
 /** Mirrors `Schedule::validate` (same messages), so the browser mock refuses
  * what the desktop app refuses. */
 export function validateSchedule(schedule: Schedule): string[] {
@@ -467,34 +563,8 @@ export function validateSchedule(schedule: Schedule): string[] {
     errors.push(
       "Timezone must be 'utc', 'local', '±HH:MM', or a name such as 'Europe/Brussels'.",
     );
-  const kind = schedule.kind;
-  switch (kind.kind) {
-    case 'oneTime':
-      break;
-    case 'interval':
-      if (
-        !Number.isInteger(kind.everySecs) ||
-        kind.everySecs < 60 ||
-        kind.everySecs > 2592000
-      )
-        errors.push('Interval must be 60 s – 30 days.');
-      break;
-    case 'daily':
-      if (!validClock(kind.hour, kind.minute))
-        errors.push('Daily time must be a valid HH:MM.');
-      break;
-    case 'weekly':
-      if (!validClock(kind.hour, kind.minute))
-        errors.push('Weekly time must be a valid HH:MM.');
-      break;
-    case 'cron':
-      try {
-        checkCron(kind.expr);
-      } catch (err) {
-        errors.push(`Invalid cron: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      break;
-  }
+  const problem = scheduleKindProblem(schedule.kind);
+  if (problem !== null) errors.push(problem);
   return errors;
 }
 
@@ -574,12 +644,18 @@ export function prepareScheduleSave(
   return next;
 }
 
+/** How soon to look again when more was found than could start. */
+const MORE_SECS = 30;
+
 /** Next eligible check; the scheduler may run it on its next wake/tick. */
 export function watcherNextCheck(watcher: Watcher): string | undefined {
   if (!watcher.enabled || watcher.lastCheckedAt === undefined) return undefined;
   const last = Date.parse(watcher.lastCheckedAt);
   if (!Number.isFinite(last)) return undefined;
-  const every = Math.max(minWatcherInterval(watcher.kind), watcher.checkIntervalSecs);
+  const every =
+    watcher.more === true
+      ? MORE_SECS
+      : Math.max(minWatcherInterval(watcher.kind), watcher.checkIntervalSecs);
   return new Date(last + every * 1000).toISOString();
 }
 
@@ -587,21 +663,23 @@ export function watcherNextCheck(watcher: Watcher): string | undefined {
 export function validateWatcher(watcher: Watcher): string[] {
   const errors: string[] = [];
   const folder = watcher.kind === 'folderChanged';
+  const mail = watcher.kind === 'newMail';
+  const github = isGithubKind(watcher.kind);
   if (watcher.id.trim() === '') errors.push('Watcher id must not be empty.');
   if (watcher.name.trim() === '') errors.push('Watcher name must not be empty.');
   if (watcher.workflowId.trim() === '') errors.push('Watcher needs a workflow.');
-  if (watcher.repoDir.trim() === '')
+  if (watcher.repoDir.trim() === '') {
+    if (folder) errors.push('Watcher needs a folder to watch.');
+    else if (github) errors.push('Watcher needs a repository directory.');
+  } else if ((folder || mail) && !isFullPath(watcher.repoDir))
     errors.push(
       folder
-        ? 'Watcher needs a folder to watch.'
-        : 'Watcher needs a repository directory.',
+        ? 'The folder to watch must be a full path.'
+        : 'The folder for attached files must be a full path.',
     );
-  else if (folder && !isFullPath(watcher.repoDir))
-    errors.push('The folder to watch must be a full path.');
-  else if (folder && !safeValue(watcher.repoDir))
-    errors.push(
-      'The folder path has characters that are not safe in a workflow, such as quotes or $.',
-    );
+  // For a watched folder this depends on what its workflow reads: see
+  // `validateWatcherScope`.
+  else if (mail && !safeValue(watcher.repoDir)) errors.push(UNSAFE_FOLDER);
   if (
     watcher.prNumber !== undefined &&
     (!Number.isInteger(watcher.prNumber) || watcher.prNumber <= 0)
@@ -613,9 +691,9 @@ export function validateWatcher(watcher: Watcher): string[] {
     watcher.checkIntervalSecs > 2592000
   )
     errors.push(
-      folder
-        ? 'Watcher interval must be 30 s to 30 days.'
-        : 'Watcher interval must be 300 s to 30 days (be kind to the API).',
+      `Watcher interval must be ${String(minWatcherInterval(watcher.kind))} s to 30 days${
+        github ? ' (be kind to the API)' : ''
+      }.`,
     );
   const detail = (
     value: string | undefined,
@@ -633,16 +711,44 @@ export function validateWatcher(watcher: Watcher): string[] {
     watcher.prNumber === undefined
   )
     errors.push('PR-scoped watchers need a PR number.');
+  if (isWebKind(watcher.kind)) {
+    if ((watcher.address ?? '').trim() === '')
+      errors.push('Enter the address of the site or page.');
+    else detail(watcher.address, watchedAddressProblem);
+  }
+  if (mail)
+    errors.push(...mailboxProblems(watcher.mailbox ?? { host: '', user: '', key: '' }));
+  detail(watcher.words, wordsProblem);
+  if (
+    followsRuns(watcher.kind) &&
+    (watcher.afterWorkflow ?? '').trim() === watcher.workflowId.trim() &&
+    watcher.workflowId.trim() !== ''
+  )
+    errors.push('A workflow cannot wait for itself. Choose another one.');
   return errors;
 }
 
 /** Mirrors `Watcher::normalize`: only the details this kind uses, without
  * stray spaces. */
 export function normalizeWatcher(watcher: Watcher): Watcher {
-  const { branch, label, pattern, prNumber, ...rest } = watcher;
+  const {
+    branch,
+    label,
+    pattern,
+    prNumber,
+    address,
+    words,
+    mailbox,
+    afterWorkflow,
+    startWithNewest,
+    ...rest
+  } = watcher;
   const { kind } = watcher;
+  const web = isWebKind(kind);
+  const mail = kind === 'newMail';
+  if (web || followsRuns(kind)) rest.repoDir = '';
   // Its files go into commands, where `\` is more than part of a name.
-  if (kind === 'folderChanged' && /^(?:[A-Za-z]:|\\)\\/.test(rest.repoDir))
+  if ((kind === 'folderChanged' || mail) && /^(?:[A-Za-z]:|\\)\\/.test(rest.repoDir))
     rest.repoDir = rest.repoDir.replaceAll('\\', '/');
   const keep = (value: string | undefined, used: boolean): string | undefined =>
     (used && value?.trim()) || undefined;
@@ -650,6 +756,9 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
     branch: keep(branch, kind === 'checksFailed'),
     label: keep(label, kind === 'newIssue'),
     pattern: keep(pattern, kind === 'folderChanged'),
+    address: keep(address, web),
+    words: keep(words, web || mail),
+    afterWorkflow: keep(afterWorkflow, followsRuns(kind)),
     prNumber: recordsFirst(kind) ? undefined : prNumber,
   };
   return {
@@ -658,25 +767,25 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
     ...(kept.branch !== undefined ? { branch: kept.branch } : {}),
     ...(kept.label !== undefined ? { label: kept.label } : {}),
     ...(kept.pattern !== undefined ? { pattern: kept.pattern } : {}),
+    ...(kept.address !== undefined ? { address: kept.address } : {}),
+    ...(kept.words !== undefined ? { words: kept.words } : {}),
+    ...(kept.afterWorkflow !== undefined ? { afterWorkflow: kept.afterWorkflow } : {}),
+    ...(mail && mailbox !== undefined ? { mailbox: normalizeMailbox(mailbox) } : {}),
+    ...(startWithNewest === true && (web || mail) ? { startWithNewest } : {}),
   };
 }
 
 export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watcher {
   const next = normalizeWatcher(watcher);
   if (previous !== undefined) {
-    if (
-      next.repoDir === previous.repoDir &&
-      next.workflowId === previous.workflowId &&
-      next.kind === previous.kind &&
-      next.prNumber === previous.prNumber &&
-      next.branch === previous.branch &&
-      next.label === previous.label &&
-      next.pattern === previous.pattern
-    ) {
+    if (next.workflowId === previous.workflowId && samePlace(next, previous)) {
       next.lastHeadSha = previous.lastHeadSha;
       next.lastCheckedAt = previous.lastCheckedAt;
       next.lastResult = previous.lastResult;
+      if (previous.more === true) next.more = true;
+      else delete next.more;
       if (watcher.enabled && !previous.enabled) {
+        delete next.more;
         delete next.lastCheckedAt;
         next.lastResult = 'waiting: first check after enabling';
       }
@@ -684,17 +793,42 @@ export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watche
       delete next.lastHeadSha;
       delete next.lastCheckedAt;
       delete next.lastResult;
+      delete next.more;
     }
   }
   return next;
 }
 
-function readsVariable(value: unknown, name: string): boolean {
-  if (typeof value === 'string') return referencedVariables(value).includes(name);
-  if (Array.isArray(value)) return value.some((item) => readsVariable(item, name));
-  if (typeof value === 'object' && value !== null)
-    return Object.values(value).some((item) => readsVariable(item, name));
-  return false;
+/**
+ * Whether both look at the same place for the same things, whatever they are
+ * called and whatever they give their workflow. Mirrors `Watcher::same_place` in
+ * `schedule.rs`; `src/test/alongside.json` pins both.
+ */
+export function samePlace(a: Watcher, b: Watcher): boolean {
+  const same = (one: string | undefined, other: string | undefined): boolean =>
+    (one ?? '').trim() === (other ?? '').trim();
+  return (
+    a.kind === b.kind &&
+    same(a.repoDir, b.repoDir) &&
+    a.prNumber === b.prNumber &&
+    same(a.branch, b.branch) &&
+    same(a.label, b.label) &&
+    same(a.pattern, b.pattern) &&
+    same(a.address, b.address) &&
+    same(a.words, b.words) &&
+    same(a.afterWorkflow, b.afterWorkflow) &&
+    sameMailbox(a.mailbox, b.mailbox)
+  );
+}
+
+function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {
+  return (
+    a?.host === b?.host &&
+    a?.user === b?.user &&
+    a?.key === b?.key &&
+    (a?.account ?? '') === (b?.account ?? '') &&
+    (a?.folder ?? '') === (b?.folder ?? '')
+  );
 }
 
 export function workflowConsumesPrNumber(workflow: Workflow): boolean {
@@ -727,35 +861,31 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
       ['prDetails', 'prFiles', 'prChecks', 'postComment'].includes(op.op)
     )
       return true;
-    switch (node.type) {
-      case 'condition':
-        return (
-          config.condition?.clauses.some((clause) => clause.left === variable) === true
-        );
-      case 'command':
-        return readsVariable(config.args, variable);
-      case 'agent':
-        return readsVariable(config.prompt, variable);
-      case 'approval':
-        return readsVariable(config.message, variable);
-      case 'mcp':
-        return readsVariable(config.mcpArgs, variable);
-      case 'ticket':
-        return readsVariable(config.ticketKey, variable);
-      case 'workflow':
-        return (
-          readsVariable(config.workflowInputs, variable) ||
-          readsVariable(config.forEach, variable)
-        );
-      case 'git':
-        return config.gitOp?.op !== 'stage' && readsVariable(config.gitOp, variable);
-      case 'github':
-        return op?.op !== 'listPrs' && readsVariable(op, variable);
-      default:
-        return false;
-    }
+    if (node.type === 'condition')
+      return (
+        config.condition?.clauses.some((clause) => clause.left === variable) === true
+      );
+    return variablesIn(templatesOf(node)).includes(variable);
   });
 }
+
+/** The workflow gets the names of new files as a text and never where they
+ * are, so any name will do. Mirrors `names_only`. */
+export function namesOnly(workflow: Workflow): boolean {
+  const reads = (input: string): boolean => workflowConsumesInput(workflow, input);
+  return reads('fileNames') && !reads('filePath') && !reads('filePaths');
+}
+
+/** The folder that an AI works in when its step has this one. */
+const placeOf = (
+  { workingDirMode, workingDir }: AgentProfile,
+  ofStep: string | undefined,
+): string | undefined =>
+  workingDirMode === 'node'
+    ? ofStep
+    : workingDirMode === 'profile'
+      ? workingDir
+      : undefined;
 
 /** Browser mock mirrors declared directory checks; native resolves Git roots and symlinks. */
 export function validateWatcherScope(
@@ -764,8 +894,18 @@ export function validateWatcherScope(
   profiles: AgentProfile[],
   below: readonly Workflow[] = [],
 ): string[] {
-  // A folder of files is not a repository.
-  if (watcher.kind === 'folderChanged') return [];
+  const origins = originsOf(workflow, outsideInputsOf(watcher.kind));
+  for (const node of workflow.nodes) {
+    const problem = scriptProblem(node, origins);
+    if (problem !== null) return [`Step '${node.id}': ${problem}`];
+  }
+  // Only the names of the files reach the steps, so the folder may have any
+  // name as well.
+  const readsPlace = !namesOnly(workflow) || workflowConsumesInput(workflow, 'repoDir');
+  if (watcher.kind === 'folderChanged' && readsPlace && !safeValue(watcher.repoDir))
+    return [UNSAFE_FOLDER];
+  // Only a repository says where the steps must work.
+  if (!isGithubKind(watcher.kind)) return [];
   const expected = projectScope(watcher.repoDir);
   const nodes = [workflow, ...below].flatMap((w) =>
     w.nodes.map((node) => ({ node, defaults: w.defaults })),
@@ -773,23 +913,24 @@ export function validateWatcherScope(
   for (const { node, defaults } of nodes) {
     const explicit = node.config.workingDir?.trim() || undefined;
     const fallback = defaults?.repoDir?.trim() || undefined;
-    let directory: string | undefined;
+    const usual = explicit ?? fallback;
+    const directories: (string | undefined)[] = [];
     if (node.type === 'git' || node.type === 'github' || node.type === 'command')
-      directory = explicit ?? fallback;
+      directories.push(usual);
     else if (node.type === 'agent') {
-      const profile = profiles.find(
-        (profile) => profile.id === node.config.agentProfileId,
-      );
-      if (profile?.workingDirMode === 'node') directory = explicit;
-      else if (profile?.workingDirMode === 'profile') directory = profile.workingDir;
+      const first = profiles.find(({ id }) => id === node.config.agentProfileId);
+      // Its second choice can do the step as well.
+      const second = first && secondOf(first, profiles);
+      directories.push(first && placeOf(first, usual), second && placeOf(second, usual));
     }
-    if (directory !== undefined && projectScope(directory) !== expected)
+    const known = directories.filter((directory) => directory !== undefined);
+    if (known.some((directory) => projectScope(directory) !== expected))
       return [
-        `Watcher repository does not match workflow node '${node.id}'. Set its working directory (or applicable workflow/profile default) to the watched repository.`,
+        `The step '${node.id}' works in another folder than the one that is watched. Choose the watched folder there, or in the settings of the workflow.`,
       ];
-    if (directory === undefined && (node.type === 'git' || node.type === 'github'))
+    if (known.length === 0 && (node.type === 'git' || node.type === 'github'))
       return [
-        `Workflow node '${node.id}' needs a repository directory matching the watcher; input.repoDir does not override directories.`,
+        `The step '${node.id}' needs the watched folder. Choose it there, or in the settings of the workflow.`,
       ];
   }
   return [];
