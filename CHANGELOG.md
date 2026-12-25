@@ -8,384 +8,182 @@ All notable changes are recorded here, following
 
 It takes repeated work off your hands, for any kind of work, and stays on your computer.
 
+**The short version**
+
+- Say what you want done, or start with a ready-made assistant. No drawing, no code.
+- Many steps need no AI at all: read a page, a mail or a file, fill a table, send a message.
+- Read the exact words before they go out. Nothing is sent twice.
+- See what a workflow would do before it does it, and undo what it did to your files.
+- Works in English, French, Dutch, German and Spanish, also on a phone.
+
 ### Added
 
 **Easy to read, for everyone**
 
-- **Steps** shows a workflow as a plan that reads from top to bottom, with what happens if yes, if
-  no and if something fails. Add, move, copy and delete steps right there, also on a phone. The
-  picture with boxes and lines is now called **Map**.
-- **Simple** and **Advanced**: begin with what most people need, or see every setting at once.
-  Menus, settings, steps and templates follow it, and one click shows the rest. Workflows do the
-  same in both.
-- **Start with a real task.** The first screen asks what you do and offers tasks from that work,
-  with a made-up text to try them on. Hotels, bookkeeping, offices and recruitment are new.
-- **A Home of your own**: what waits for you comes first, then shortcuts to what you use often and
-  at which day, and ideas from your own work. Keep a shortcut with one click.
-- **Help** on every page says what it is for, how to do the usual things, and shows you where.
-- **Usage & costs** has three parts: costs, results and plans. Steps in a business app carry its
-  name, and a text says in plain words which results it uses.
-- **Five languages** ([guide](./docs/languages.md)): English, French, Dutch, German and Spanish, for the
-  pages, messages, alerts and ready-made workflows. Orchevia starts in the language of your computer,
-  and **Settings → General** changes it at once. What you wrote yourself stays as it is.
+- **Steps** shows a workflow as a plan from top to bottom, with what happens if yes, if no and if
+  something fails. Change it right there, also on a phone. The picture with boxes and lines is now
+  called **Map**.
+- **Simple** and **Advanced**: begin with what most people need, or see every setting. One click shows
+  the rest, and workflows do the same in both.
+- **A first task from your own work.** Say what you do and try a real task with a made-up text.
+- **A Home of your own**: what waits for you comes first, then shortcuts to what you use often.
+- **Help** on every page says what it is for and shows you where things are.
+- **Five languages** ([guide](./docs/languages.md)) for the pages, messages, alerts, ready-made
+  workflows and their results. The translations were not yet checked by native speakers.
 - **On a phone** the pages are at the bottom, with their names, and a workflow opens as steps.
-
-**Assistants for a small business** ([guide](./docs/assistants.md))
-
-- **Seven ready-made assistants**: front desk, bookkeeping, office, sales, customer care, deliveries
-  and stock, and recruitment. Choose one, pick its jobs and answer a few questions. It prepares the
-  work that comes back, and you send, pay and decide.
-- **Say it once.** What you write about your business counts for all your assistants from their next
-  run, and every run keeps what it used.
-- **Give it a task.** Ask an assistant for something that comes once. You get a draft in which claims
-  without a source are marked.
-- **18 new templates** with made-up examples, such as reminders for unpaid invoices, payments without
-  an invoice, who arrives tomorrow, what runs out and an offer from your price list. Seven of them
-  work without an AI.
-
-**Your AIs, wherever they are**
-
-- **Use an agent from another system** ([guide](./docs/agents-elsewhere.md)). A step can ask an agent
-  that you made in Dify, n8n, Flowise, Langflow or Mistral, or any agent that speaks A2A. Orchevia
-  cannot see what it does there, so each task stands under **Sent and changed**, is never repeated
-  without your yes, and is only shown in a rehearsal.
-- **Use your workflows from other AIs** ([guide](./docs/use-from-other-ais.md)). Claude Desktop, Claude
-  Code, Codex, Cursor, VS Code, Gemini CLI and other apps can start the workflows that you switch on
-  for them, and get the result. You still approve every step that asks you, and you set how many runs
-  they may start in a day. **Settings → Apps** shows the text to paste for each app.
-- **A second AI for when the first one does not answer** ([guide](./docs/agents.md#when-an-ai-does-not-answer)).
-  Your plan reached its limit, or an AI is signed out, has no credit or cannot be reached: the step goes
-  on with the other AI, and Runs says who did it and why. Nobody else is asked once the first AI has
-  started to change something, or when it may not get the texts.
-- **Newer apps for your AI.** Orchevia can now use apps that speak only the newest version of MCP.
-
-**Steps that need no AI and no program** ([guide](./docs/steps-without-ai.md))
-
-- **Web page or service** reads a page as clean text, finds the newest entries of a news site,
-  blog, podcast or YouTube channel, and works with online services. **Try it now** shows the
-  result before you run anything.
-- **Find a service by name** turns thousands of online services into simple forms: choose
-  weather, holidays, WordPress or Notion, then what it should do. Many need no key. Paste the
-  address of any other service that describes itself (OpenAPI), also one of your company.
-- **From a website where I sign in** ([guide](./docs/steps-without-ai.md#a-list-on-a-website-where-you-sign-in)).
-  Some websites show your orders or invoices but give them to no program. Show Orchevia the way
-  once: sign in, go to the list, point at it and choose the columns. A step then reads it again,
-  over several pages and on a schedule. It only reads: it never presses anything that sends, buys
-  or deletes. When the website changed or wants a new sign-in, it stops and says what is
-  different instead of giving you wrong data. **Settings → Websites** has all of them.
-- **Work on a list** keeps what matches, keeps only what is new since the last run, sorts,
-  counts, removes duplicates and writes a text for each item, with a live preview. It also counts
-  the days between two dates, works out sums and compares two tables. What is not clear goes to a
-  list for you, and nothing is guessed.
-- **Teach by example** ([guide](./docs/teach-by-example.md)). Show two texts with the answer that
-  you would write, and one that gets no answer. Orchevia finds the rule without any AI, shows it in
-  plain words, asks only what your examples leave open, and makes normal steps. When a new text
-  misses something or says more, it writes nothing and asks you.
-- **Work alongside me** ([guide](./docs/work-alongside-me.md)). Not sure whether a workflow is
-  ready? Let it prepare in private what it would do, for a week, while you go on working as
-  always. Then compare: what was the same, what was different, what it missed and where it was a
-  false alarm. It sends and changes nothing, and it works by itself only when you turn it on.
-  Before it begins you read which places it reads, which AI gets the text, what it may cost and
-  when it ends. You can stop it or delete all of it at any time.
-- **Pick values out of a text** takes names, dates and numbers out of texts that always look the
-  same, checks them, and gives each one a name for the later steps.
-- **Several files at once.** A workflow can ask for a file, a folder or, new, several files that
-  you pick one by one. An AI gets all of them, and a step without AI reads their texts. **Add
-  files…** on Home gives them to a task that you do once.
-- **An AI may read the files that you choose.** Claude Code asks before it opens a file outside of
-  its folder, and in a run nobody answers. Choosing the file is your yes now, for that file only.
 - **Browse** is there wherever a file or a folder is asked for, so no path has to be typed.
-- **Read or save a file** saves a result with the date in its name, adds a row to a table for
-  Excel or Google Sheets, reads a text and lists what is in a folder. Nothing is overwritten
-  unless you ask for it, and **Undo file changes** takes it back.
-- **Wait** pauses for up to 12 hours.
-- **Send a message** writes to your Inbox, phone, Slack, Discord, Teams or email.
-- **Settings → Apps** is one page for everything that you connect: business apps, mailboxes and
-  apps for your AI.
-- **Settings → Keys** keeps the keys of online services in the password store of your computer.
-  Each key goes only to the websites you allow. Workflows, exports and backups hold only its
-  name.
-- **Agents that need no program** ([guide](./docs/agents.md#agents-without-a-program)). Connect
-  Claude, GPT, Gemini, Mistral, OpenRouter and 14 more services with only a key, or use a model
-  on your own computer with Ollama or LM Studio. You choose what each one may do: files, web
-  pages, apps, or only answer.
-- One agent is enough to start: **General purpose** now does every kind of work that has no
-  agent of its own.
-- **Add a step** asks what should happen next, in everyday words: read a page, sum it up, ask me
-  first, add a row to a table. Type what you want, also in your own words. The new step connects
-  itself, already uses the result before it, and you can say what happens when a step does not
-  work. A **+** on the selected step does the same.
-- **30 more app setups** (123), all run by the companies themselves: Wix, Typeform, Jotform,
-  Buffer, beehiiv, Evernote, Basecamp, PayPal, trivago, IFTTT and more.
-- **Search the public registry of apps (MCP)** from **+ Add an app**, with thousands more.
-  Each result says who published it and where it runs, and a program from there is saved in
-  one fixed version.
-- Apps (MCP) can use a saved key. You no longer have to edit shell files to connect one.
-- **Workflows start by themselves when something happens** ([guide](./docs/scheduling.md#watchers)):
-  a new entry on a site, blog, podcast or channel, new text on a page, a new mail (with its
-  attached files), or another workflow that is done or failed. Choose what happens, fill in one
-  or two fields and press **Try it now** to see what it finds. Many watchers need only words
-  such as `invoice, order` to stay quiet until something matters.
-- Mail works with Gmail, iCloud, Yahoo, GMX and most other providers that offer IMAP with a password.
-  Orchevia finds the server from your address, only reads, and marks nothing as read.
-- **Outlook and Microsoft 365** ([guide](./docs/scheduling.md#outlook-and-microsoft-365)). Sign in on
-  Microsoft's own page, choose a mailbox and a folder, and new mails start your workflow. **Prepare a
-  reply draft in Outlook** puts the answer into the same conversation, for you to read and send.
-  Orchevia never sends from your mailbox. This was tested against a stand-in for Microsoft only, not
-  with a real mailbox, and it needs a version of Orchevia that is
-  [registered at Microsoft](./docs/microsoft-sign-in.md). Without that, the app says so and names
-  what works instead.
-- What strangers wrote (mails, pages, titles, answers of web services) reaches an AI only as
-  marked data, and a command only as one plain line of text, also after other steps changed it.
-  Scripts and programs that would read it as code are refused.
-- AI drafts can use these steps, so simple jobs cost less.
 
 **Find out what to automate**
 
-- **What could Orchevia do for you?** ([guide](./docs/advisor.md)). Look once, with your yes, at your
-  runs, a folder, a mailbox or a description of your work. Orchevia names the work that comes back,
-  what preparing it could save each month and how sure that is, and says where it is better left as it
-  is. It looks on your computer and forgets everything when you say so.
-- **Do it now** ([guide](./docs/getting-started.md#do-a-task-once-then-let-it-repeat)). Type a task on
-  Home and your AI does it, once, without building a workflow first. When it was good, **Let it
-  repeat** keeps it: every day, every week, when something happens, or when you press Run. Choose the
-  words that are other ones each time, and Orchevia asks you for them. You read who does the task and
-  where before it starts, and choose another AI there.
-- **Find the work you repeat** ([guide](./docs/getting-started.md#find-the-work-you-repeat)).
-  Orchevia compares what you asked Claude Code, Codex or Gemini CLI, or an export of your ChatGPT
-  or Claude chats, and shows what comes back. One press makes a workflow of it: it asks you for what
-  changes each time, and starts by itself at your usual time. It stays on your computer, and no AI
-  reads it.
-- Do you start a workflow yourself every Monday at nine? Home offers to do that for you.
-- **Time given back.** Say once how long a workflow takes by hand. Home adds up what the runs of the
-  last 30 days saved you. It replaces the run time there.
+- **What could Orchevia do for you?** ([guide](./docs/advisor.md)). With your yes it looks at your runs, a
+  folder, a mailbox or a description of your work, names what comes back and what preparing it could
+  save, and says what is better left as it is. It looks on your computer only.
+- **Do it now** ([guide](./docs/getting-started.md#do-a-task-once-then-let-it-repeat)). Type a task on Home
+  and your AI does it once. When it was good, **Let it repeat** keeps it.
+- **Find the work you repeat** ([guide](./docs/getting-started.md#find-the-work-you-repeat)) in what you
+  asked Claude Code, Codex, Gemini CLI, ChatGPT or Claude. One press makes a workflow of it.
+- **Teach by example** ([guide](./docs/teach-by-example.md)). Show two texts with your answers and one that
+  gets none. Orchevia finds the rule without an AI and makes normal steps.
+- **Seven assistants for a small business** ([guide](./docs/assistants.md)): front desk, bookkeeping, office,
+  sales, customer care, deliveries and stock, and recruitment. They prepare the work, and you send,
+  pay and decide.
+- **30 new templates** (69 in all) for everyday and business work, some without any AI. The code review,
+  the invoices and the mail replies bring made-up examples, so you can test them at once.
+- **Three short demos** show a stale comment, an invoice that comes twice and a promise that nobody
+  made, and how each one is stopped.
 
-- **Nine everyday helpers** ([guide](./docs/getting-started.md#everyday-helpers)): a morning news
-  brief, a draft reply for every mail, invoices from mail into a table, a page or a website that is
-  watched, posts from new articles, a welcome for guests, a table of the documents in a folder. They
-  start by themselves: choose one, fill in one or two fields, done. They tell you in your Inbox, or in
-  the service that you choose.
+**Steps that need no AI and no program** ([guide](./docs/steps-without-ai.md))
+
+- **Web page or service** reads a page, a news site, a blog, a podcast or a channel, and works with
+  thousands of online services through simple forms. **Try it now** shows the result first.
+- **From a website where I sign in** ([guide](./docs/steps-without-ai.md#a-list-on-a-website-where-you-sign-in)).
+  Show Orchevia the way to your list once, and a step reads it again. It only reads, and stops when
+  the website changed instead of giving you wrong data.
+- **Work on a list** filters, sorts, counts, compares two tables and works out days and sums.
+- **Pick values out of a text** takes names, dates and numbers out of texts that look the same.
+- **Read or save a file**, **several files at once**, **Wait** and **Send a message** to your Inbox, phone,
+  Slack, Discord, Teams or email.
+- **Keep records in a table, each one once.** A forwarded invoice adds no second row, and a revised one
+  never replaces the first by itself. What is unclear waits for you in one place.
+- **Check the facts** ([guide](./docs/steps-without-ai.md#check-the-facts-in-a-text)) compares prices, dates
+  and promises in a text with your bookings, files and mails, and shows the source of each.
+- **Business apps** ([guide](./docs/business-apps.md)): 75 ready actions in 17 apps, such as Odoo, Pennylane,
+  Billit, Sage, Excel, Outlook Calendar, Stripe and HubSpot. No action moves money.
+- **E-invoices** ([guide](./docs/e-invoices.md)). Read, check, make and send them (UBL, CII, Factur-X,
+  ZUGFeRD, Peppol) without an AI. Sending needs your own account at Peppyrus, Recommand or Billit.
+
+**Workflows that start by themselves** ([guide](./docs/scheduling.md#watchers))
+
+- They start with a new entry on a site, new text on a page, a new mail with its files, or when
+  another workflow is done or failed. A few words keep a watcher quiet until something matters.
+- Mail works with Gmail, iCloud, Yahoo, GMX and most other providers. Orchevia only reads there.
+- **Outlook and Microsoft 365** ([guide](./docs/scheduling.md#outlook-and-microsoft-365)). New mails start a
+  workflow, and a reply is prepared as a draft. Orchevia never sends from your mailbox. This was
+  tested with a stand-in only, and needs a version that is
+  [registered at Microsoft](./docs/microsoft-sign-in.md). Without that, the app says so.
+- **See what is new in a folder or on a website**, without a workflow. Nothing is told twice, and a
+  pause swallows nothing.
+
+**Your AIs, wherever they are**
+
+- **AIs that need no program** ([guide](./docs/agents.md#agents-without-a-program)): Claude, GPT, Gemini,
+  Mistral, OpenRouter and 14 more with only a key, or a model on your own computer.
+- **Agents of other systems** ([guide](./docs/agents-elsewhere.md)), made in Dify, n8n, Flowise, Langflow or
+  Mistral, or any that speaks A2A.
+- **Your workflows from other AIs** ([guide](./docs/use-from-other-ais.md)). Claude Desktop, Cursor, VS Code
+  and others can start the workflows that you switch on for them. You still approve what asks you.
+- **A second AI for when the first one does not answer**
+  ([guide](./docs/agents.md#when-an-ai-does-not-answer)). Runs says who did the step and why.
+- **123 app setups**, 30 of them new, and thousands more in the public registry of apps (MCP). Apps can
+  use a saved key, and the newest version of MCP works.
+- **Settings → Keys** keeps keys in the password store of your computer. Each one goes only to the
+  websites that you allow.
 
 **Trust it before you let it work alone**
 
-- **Rehearse a workflow** ([guide](./docs/execution.md#rehearse-a-workflow)). It reads real data
-  and asks the real AI, but holds back what would send or change something. You see every message,
-  request and command it would have done, with the exact text, and **Run it for real** does it. The
-  only commands that run are the ones that Orchevia knows to be reading, checked with every option
-  and value filled in, and the ones that you marked as only reading. Claude Code and Codex get no
-  apps, plug-ins or hooks.
+- **Rehearse a workflow** ([guide](./docs/execution.md#rehearse-a-workflow)). It reads real data and asks the
+  real AI, but holds back what would send or change something, and shows it to you.
+- **Work alongside me** ([guide](./docs/work-alongside-me.md)). For a week, a workflow prepares in private what
+  it would do while you go on as always. Then you compare.
+- **Try a change on past work first** ([guide](./docs/execution.md#test-a-change-on-past-work)). See what comes
+  out differently, then and now. What could not be tested says so and never counts as passed.
+- **What it can touch** and **Check before running**
+  ([guide](./docs/execution.md#check-before-running-v120)). Read by name what a workflow uses and what is
+  missing, before it starts.
+- **What may leave this computer** ([guide](./docs/security.md#what-may-leave-this-computer-v120)). Send
+  everything a step needs, hide personal data first, or let nothing leave. Each AI step shows the
+  exact text that the AI gets.
+- **Approve the exact words** ([guide](./docs/execution.md#approve-the-exact-words)). Your yes sends the text
+  that you read and nothing else. When something changed since, you are asked again.
+- **Nothing is sent twice** ([guide](./docs/execution.md#sent-and-changed)). When an answer gets lost, Orchevia
+  looks there, or asks you, before it does anything again. **Sent and changed** lists it all.
+- **Let another AI check the answer** ([guide](./docs/second-opinion.md)). It must quote the texts. What stays
+  open comes to you.
+- **Correct it once** ([guide](./docs/execution.md#turn-a-correction-into-a-check-v120)). Turn a correction
+  into a check, and every later answer is tested by it without an AI.
+- **Approvals that learn** ([guide](./docs/execution.md#approvals-that-learn)). After three times yes in a row,
+  the same approval can answer itself ten times.
+- **Decide from the Inbox**, also on your phone, with the question and the exact text in one place.
 
-- **Let another AI check the answer** ([guide](./docs/second-opinion.md)). One to three of your other
-  AIs go through the answer of an AI step, each by itself. They must quote the texts, and Orchevia
-  looks for every quote. The first AI corrects a mistake or defends its answer, and what stays open
-  comes to you, also in the Inbox on your phone.
+**When something goes wrong, and afterwards**
 
-- **Try a change on past work first** ([guide](./docs/execution.md#test-a-change-on-past-work)). Keep
-  runs that went well as examples. After each change Orchevia goes through the workflow with them and
-  shows what comes out differently: each text, each field and each message, then and now. The answers
-  of then are used again, so this costs nothing. When the AI has to be asked anew, you read who gets
-  the texts and what it could cost before you say yes. What could not be tested says so and never
-  counts as passed. Works for the changes that an AI proposes too.
+- **A failed run says what went wrong and goes on** ([guide](./docs/execution.md#when-a-run-fails)). Finished
+  steps are not done again. **Suggest a repair** lets an AI propose the smallest change.
+- **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)), all or only some,
+  also without Git.
+- **When Orchevia closes in the middle of a run**, the next start tells you what it was working on.
+- **What is certain** ([guide](./docs/execution.md#what-is-certain-v120)) keeps what was really checked apart
+  from what an AI only says, and marks what is out of date. Make a copy without private details to
+  share it.
+- **What it brought** and **What if** ([guide](./docs/what-if-and-benefit.md)). See the time and money that your
+  workflows saved, with the runs behind each number, and what a change would do before you make it.
+- **Does this step need an AI?** ([guide](./docs/execution.md#does-this-step-need-an-ai)) and **Compare AIs**
+  ([guide](./docs/execution.md#compare-ais-on-the-same-past-work)) find a fixed rule or a cheaper AI that does
+  your work as well. Nothing changes until you say so.
 
-- **See what is new in a folder or on a website**, without AI, an account or a workflow. Choose a
-  folder or write an address, and look again later to see only what came since. One press more, and
-  Orchevia tells you in the Inbox. Nothing is told twice, also after a restart.
-- **A pause does not swallow anything.** When you resume a paused watcher, Orchevia shows what came in
-  the meantime, and you choose whether it still counts.
+**Share, switch and install**
 
-- **Check before running** ([guide](./docs/execution.md#check-before-running-v120)). Orchevia looks at the folders, programs,
-  AIs, keys, apps and values that a workflow needs before it starts, says what to fix and opens the
-  right place. The check only reads, sends nothing and costs nothing. Before a schedule or a watcher
-  starts by itself, a problem comes to the Inbox once, and says so when it is solved.
-
-- **Keep records in a table, each one once** ([guide](./docs/steps-without-ai.md)). Invoices, orders,
-  bookings or applicants go into a CSV table. A forwarded copy adds no second row, and a revised
-  invoice never replaces the first by itself. Amounts and dates are read in German, French, English
-  and Swiss formats, and never guessed when they can mean two things.
-- **Decide about the rest in one place.** Entries that changed, lack something, are unclear or
-  unusual wait in the Inbox. You see the old and the new row, correct a value and see what that does
-  to the others, or add all that are ready, also from your phone. **Invoices from your mail** works
-  like this now.
-- **Ready-made workflows bring their own examples.** The code review, the invoices and the mail
-  replies come with made-up cases, also difficult ones. Test the new workflow at once: no AI is
-  asked and nothing is sent.
-- **Watch it catch a mistake.** Three short demos in the app: a comment about old code is stopped, an
-  invoice that comes twice is kept out, and a promise that nobody made is found. Change the texts, or
-  break the connection, and see what happens.
-- **Compare it yourself** ([kit](./comparison/README.md)). The same 18 cases with made-up files, a small
-  local test destination and a score sheet, for Orchevia, another tool or doing it by hand. It counts what
-  you measured and claims nothing that you did not.
-- **Share a workflow that shows that it works** ([guide](./docs/share-a-routine.md)). Save a
-  workflow as one file with made-up examples. Orchevia looks for names, addresses and keys first
-  and asks what should happen with each. The other person tries it on their own computer before
-  connecting anything.
-- **Look first, then connect.** A shared workflow opens read-only, shows what it can touch and what
-  it needs, and arrives with nothing switched on.
-- **Make up an example from a real one.** Orchevia suggests other names, addresses and amounts, and
-  your real example stays as it is.
-- **Business apps** ([guide](./docs/business-apps.md)). A step can look things up and prepare
-  things in 17 apps, such as Odoo, Pennylane, Billit, Sage, Excel, Outlook Calendar, Stripe and
-  HubSpot. Choose what it should do, such as “Create a draft invoice”, connect the app once and
-  fill in a small form. No AI and no program is needed, and no action moves money.
-- **Safe changes in an app.** Orchevia notes each change under **Sent and changed** before it asks
-  the app. When the answer gets lost, it does not simply try again.
-- **Try and rehearse an app.** Try a reading action from the step itself, and rehearse a changing
-  one before the first real run. When you name an app in your request, an AI draft uses its ready
-  actions.
-- **E-invoices** ([guide](./docs/e-invoices.md)). Orchevia reads e-invoices (UBL, CII, Factur-X and
-  ZUGFeRD) exactly and without AI, and says in plain words what is wrong with them. It compares one
-  with your order and tells you when a supplier suddenly has a new bank account.
-- **Make and send an e-invoice** for the Peppol network from your own data. The sums are worked out,
-  and nothing is made up. Send it through Peppyrus, Recommand or Billit with your own account. Each
-  one is checked first, and the same one is never sent twice.
-- **Check E-invoices from a Folder**, a template that puts good e-invoices into your table and lets
-  you decide about the rest.
-- **Check the facts before you say yes**
-  ([guide](./docs/steps-without-ai.md#check-the-facts-in-a-text)). A new step compares the prices,
-  dates, times and promises in a text with your bookings, files and mails, on your computer and
-  without AI. You see the exact words of the source for each fact, and what has none is marked.
-- **A Draft Reply for Every Mail** checks its drafts like this now. A draft with a price, a time or a
-  promise that nobody confirmed comes to your Inbox first, with the reason beside it.
-- **Drafts that became wrong step back.** When a later mail or file cancels or changes something while
-  a text waits for your yes, it is no longer listed as ready, and you see why.
-- **Your own rules for texts**, such as "Do not offer discounts", with the exception that a booking
-  confirms one.
-- **What if** ([guide](./docs/what-if-and-benefit.md)). See a workflow as a process: how long each
-  step takes, where work waits and what it costs, all from your own runs. Try a change, such as twice
-  the work, another AI or one approval less, and see what it would do before you use it.
-- **What it brought.** See what your workflows finished, how much time they saved, what they cost and
-  which problems were caught. Every number opens the runs behind it, and estimates are marked. It
-  also says which workflows you really used again in their second week.
-- **Pilots.** Find out whether a workflow really helps. Time the work by hand first, write down what
-  counts as success, and get a plain answer at the end, also when it did not help. A report with a
-  data file, without private content, lets somebody else check every number.
-- **Find the AI that does your work well enough**
-  ([guide](./docs/execution.md#compare-ais-on-the-same-past-work)). Up to four AIs do the same past
-  work. You judge their answers without knowing who wrote them, then see results, time and cost side
-  by side. Orchevia suggests a cheaper or a local AI only when it was right as often as yours, and
-  changes nothing until you say so.
-- **Does this step need an AI?** ([guide](./docs/execution.md#does-this-step-need-an-ai)). Some AI
-  steps only filter, sort, count or fill in a text. Orchevia looks at their past answers, on your
-  computer and without an AI, for a fixed rule that gives the same. It learns from the older
-  answers and tries the rule on the newer ones, shows every difference and what you would save,
-  and changes the step only when you say so. **Usage & costs** looks through all workflows, and
-  **Compare AIs** can compare the rule too.
-
-- **Correct it once, not every time** ([guide](./docs/execution.md#turn-a-correction-into-a-check-v120)).
-  Change what an AI wrote, or say no to it, and Orchevia asks: **Just this time**, or **Make this a
-  check**? It proposes a short rule, such as "Do not offer a discount that is not confirmed", and
-  shows whether results that you called right would break it. From then on every answer is tested
-  without an AI. One that breaks a check is written once more. If that does not help, the run stops
-  before anything goes out, and you change the words or allow them once.
-
-- **What is certain** ([guide](./docs/execution.md#what-is-certain-v120)). Each run shows what was really
-  checked, what was skipped or failed, what people decided, what the outside confirmed and what is
-  still open. What an AI only says is kept apart from what really happened. When reviewers disagree,
-  you see both sides, which answer the run went on with, and whether a test really tried it. Results
-  that are out of date, because a file or a pull request changed after the check, are marked.
-- **A copy to share.** Make a copy of what is certain about a run with names, addresses, folders and
-  keys replaced by neutral words. You read and change it first, and nothing is uploaded.
-
-- **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)). The run
-  page lists the files that an AI or a command changed, made or deleted. Put all of them back, or
-  only some, and bring the changes back if you change your mind. It works without Git. Files over
-  20 MB, very large folders and folders that tools make again are left out.
-
-- **A failed run says what went wrong and goes on** ([guide](./docs/execution.md#when-a-run-fails)).
-  You read the cause in plain words, often with a fix for one click, such as **Give it 20 minutes and
-  go on**. Otherwise **Suggest a repair** lets an AI look at the failed step and propose the smallest
-  change. Finished steps are not done again, also after you changed the workflow. When one has to be,
-  you read its name before you press the button.
-
-- **What it can touch** ([guide](./docs/execution.md#what-a-workflow-can-touch)). Before a run, an
-  automation or a new template you read, by name, which services get something from you, which folders
-  can change, which AI reads along and which keys are used, and what waits for your yes first.
-- **What may leave this computer** ([guide](./docs/security.md#what-may-leave-this-computer-v120)).
-  Choose for each workflow, or for all: everything a step needs, hide personal data first, or nothing
-  leaves this computer. With hiding, an AI outside gets “Person 1” or “IBAN 1”, and Orchevia puts the
-  real values back here. Rules cannot find everything, so look at the text first.
-- **Only on this computer.** With “Nothing leaves this computer”, only an AI on your computer works. A
-  step that would send something out is refused before the run, with what to change.
-- **See what the AI gets.** Each AI step shows the exact text and the service that receives it, before
-  a run and afterwards.
-- **Approve the exact words** ([guide](./docs/execution.md#approve-the-exact-words)). Before a comment,
-  a message or a file goes out you read the finished text, where it goes and what it was made from,
-  and you can change it. Your yes sends that text and nothing else. When there is a new commit, or
-  anything else is different by then, nothing is sent and you are asked again.
-- **Nothing is sent twice** ([guide](./docs/execution.md#sent-and-changed)). Orchevia keeps a line for
-  everything that goes out. When an answer gets lost it looks there, or asks you, before it does
-  anything again. **Sent and changed** in the Inbox shows it all.
-- **Decide from the Inbox**, also on your phone: the question, the exact text and the buttons are in
-  one place.
-- **Approvals that learn** ([guide](./docs/execution.md#approvals-that-learn)). You read what follows
-  your yes. After three in a row, the same approval can answer itself the next 10 times. It asks again
-  after that, and at once when the workflow changes or a run goes wrong.
-
-**Install, update and recover** ([guide](./docs/install-and-recover.md))
-
-- **A window that says why Orchevia cannot start with your data**, and the way back. It names the
-  reason, such as a damaged file or a full disk, offers the copies that Orchevia made and any backup
-  that you saved, and never deletes the file. Before, Orchevia ended without a word.
-- One page for everybody: the warnings that you can see and what they mean, how to check a download,
-  go back to an older version, restore, and remove Orchevia with or without your data.
+- **Share a workflow that shows that it works** ([guide](./docs/share-a-routine.md)), as one file with made-up
+  examples. The other person tries it before connecting anything.
+- **Import from n8n with a report** ([guide](./docs/integrations.md#bring-a-workflow-from-n8n)). Every node says
+  whether it works the same. Nothing starts by itself afterwards, and you can compare the results
+  with those of n8n.
+- **Compare it yourself** ([kit](./comparison/README.md)): 18 cases with made-up files and a score sheet, for
+  Orchevia, another tool or doing it by hand.
+- **Install, update and recover** ([guide](./docs/install-and-recover.md)) on one page. When Orchevia cannot
+  start with your data, a window says why and offers the way back.
 - **Windows preview: Install and restart.** From this version on, a copy on Windows can install the
-  next one itself, after it checked the signature of the update.
-- Releases can sign the Windows app with a certificate. The notes of each release say whether its
-  files are signed.
-- **Import from n8n with a report** ([guide](./docs/integrations.md#bring-a-workflow-from-n8n)). Every node gets a line:
-  works the same, works a little differently, connect it again, or not supported and what to do
-  instead. The report stays with the workflow, and you can save it as a file.
-- **Nothing runs by accident after an import.** Starts are switched off until you set them up, and
-  a run stops with an explanation at every step that is not finished.
-- **Compare with n8n.** Use pinned data or a saved run of n8n to see, step by step, whether the
-  workflow does the same. Nothing is sent, and no AI is asked.
+  next one itself. The notes of each release say whether its files are signed.
 
 ### Changed
 
-- n8n import turns web requests, feeds, waits, simple list nodes and chat messages into these
-  steps. They were `curl` commands, approvals or missing.
-- **A schedule in plain words.** Choose days, a time or “every 15 minutes”, read the next three
-  starts, and allow once what the workflow may do. New schedules start switched on at 8:00 and catch
-  up once when the computer was off. Cards say “Every weekday at 8:00 AM”.
-- What an AI agent may do is asked in plain words, and the smaller permission comes first.
-- **The panel of a step shows what matters**: its name, the task and which AI does it. Everything else
-  is under **More settings**, with a line that names what is set there. Times have a unit you choose.
-- **Conditions are sentences**: “Result of “Open the page” has the text “sold out””. Choose from
-  lists; there is no name to type. **Write it as text** still takes the short form.
-- The canvas shows the names of your steps and questions instead of `{{node.…}}`, and every screen
-  uses the same words for a state: Running, Waiting, Succeeded.
-- What a workflow asks at its start is made from the question. Its short name comes from the words.
-- **Plain words for the rest of the app too.** Runs, limits, permissions, notifications and the forms
-  of an AI and of Git, GitHub, ticket and app steps say what they do. They said “CLI default”, “node”
-  or `worktreeAdd`. The form of an AI starts with the few fields that matter.
-- When an AI may not use something, **Allow these** gives it the rules for what it asked for, shows
-  them, and is the first choice.
-- A condition offers only results that are there when it runs, and can have a third way for when it
-  gets no answer.
-- Automations shows what starts by itself first, and the settings below.
-- **The canvas is easier to follow.** A line goes around the steps between its two ends instead of
-  behind them. All steps have one width, and the picture opens below the toolbar.
-- A problem names its step. **Run** opens the first step that is not finished and says how many are
-  left.
-- A run that waits shows your answers first: approve, reject or decide about a limit.
-- Search (Ctrl or ⌘ + K) offers **Do it now** and a draft for what you type. A task that you typed
-  on Home stays there while you look at another page.
-- **Connected devices** starts with your devices. The switch for the whole access comes last.
+- **Plain words everywhere**, for schedules, conditions, permissions, limits and the forms of steps.
+  Conditions are sentences that you choose from lists.
+- **The panel of a step shows what matters.** Everything else is under **More settings**. A problem names
+  its step, and **Run** opens the first one that is not finished.
+- **Add a step** asks what should happen next, and the new step connects itself.
+- **Settings → Apps** is one page for business apps, mailboxes and apps for your AI. **Usage & costs** has
+  three parts: costs, results and plans.
+- What strangers wrote (mails, pages, titles) reaches an AI only as marked data, and a command only
+  as one plain line of text. Scripts and programs that would read it as code are refused.
+- An AI may read a file that you chose for a run, and that file only.
+- n8n import makes real steps of web requests, feeds, waits, lists and chat messages.
+- New schedules start switched on at 8:00 and catch up once when the computer was off.
+- Lines on the map go around the steps, and all steps have one width.
 
 ### Fixed
 
-- After **Arrange** from left to right, lines still left a step at its bottom.
-- A tick box beside a long text is no longer squeezed on a phone.
 - On a Mac, a step may ask to control another app, such as Finder or Mail. macOS refused without
   asking you.
 - The `.deb` package no longer installs on systems that are too old for Orchevia, such as Debian 12
   and Ubuntu 22.04. It installed there and did not start. `apt` now says what is missing.
 - Orchevia starts when the desktop cannot show its tray icon.
-- Escape closes a question, such as “Delete this run?”, and counts as no. Nothing happened before.
-- The limit for the cost of a run also holds between two tries of one step. It was only looked at
-  after the step.
+- Escape closes a question, such as “Delete this run?”, and counts as no.
+- The limit for the cost of a run also holds between two tries of one step.
 - A watcher of a repository also checks an AI step that works in the folder of the workflow. When
   that is another repository, the watcher says so and does not start.
+- After **Arrange** from left to right, lines still left a step at its bottom.
+- A tick box beside a long text is no longer squeezed on a phone.
 
 ## [1.1.1] - 2026-12-23
 
