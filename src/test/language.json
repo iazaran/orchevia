@@ -28,7 +28,9 @@
     "{0} is not clear: {1}.": "{0} ist nicht klar: {1}.",
     "{0} so far": "bisher {0}",
     "It is not over yet. This is known so far.": "Er ist noch nicht zu Ende. Das weiß man bisher.",
-    "The step '{0}' stopped. Look at it.": "Der Schritt „{0}“ hielt an. Sehen Sie ihn an."
+    "The step '{0}' stopped. Look at it.": "Der Schritt „{0}“ hielt an. Sehen Sie ihn an.",
+    "Result of {0}": "Ergebnis von {0}",
+    "{0} is {1}": "{0} ist {1}"
   },
   "names": {
     "{0} needs {1}.": [0]
@@ -88,6 +90,9 @@
     [
       "Saved\nThe step 'Home' stopped. Look at it.",
       "Gespeichert\nDer Schritt „Home“ hielt an. Sehen Sie ihn an."
-    ]
+    ],
+    ["Result of “Only what is new”", "Ergebnis von “Only what is new”"],
+    ["Result of “How urgent is it?”", "Ergebnis von “How urgent is it?”"],
+    ["Result of “Only what is new” is Home", "Ergebnis von “Only what is new” ist Start"]
   ]
 }

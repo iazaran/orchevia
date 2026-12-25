@@ -393,21 +393,22 @@ export function numberedPath(path: string, number: number): string {
   return `${stem} (${String(number)})${end}`;
 }
 
-const DOES: Record<FileAction, string> = {
-  read: 'Reads',
-  list: 'Lists the files of',
-  save: 'Saves',
-  add: 'Adds to',
-  record: 'Keeps records in',
-  invoice: 'Checks e-invoices from',
-  makeInvoice: 'Makes the e-invoice',
+// Whole sentences, so that every language can put the name where it belongs.
+const DOES: Record<FileAction, (name: string) => string> = {
+  read: (name) => `Reads ${name}`,
+  list: (name) => `Lists the files of ${name}`,
+  save: (name) => `Saves ${name}`,
+  add: (name) => `Adds to ${name}`,
+  record: (name) => `Keeps records in ${name}`,
+  invoice: (name) => `Checks e-invoices from ${name}`,
+  makeInvoice: (name) => `Makes the e-invoice ${name}`,
 };
 
 /** One line about a File step. */
 export function fileText(work: FileWork | undefined): string {
   const path = work?.path.trim() ?? '';
   if (work === undefined || path === '') return 'No file chosen';
-  return `${DOES[work.action]} ${path.split(/[/\\]/).filter(Boolean).at(-1) ?? path}`;
+  return DOES[work.action](path.split(/[/\\]/).filter(Boolean).at(-1) ?? path);
 }
 
 /** The folder and the name of a path, as two fields of a form. */

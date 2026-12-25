@@ -363,6 +363,10 @@ function buildPatterns({ words: list, names }: List): Patterns {
   return { byWord, others };
 }
 
+/** Whether a text ends within a name in quotes, such as `Result of “Only what`. */
+const isWithinName = (text: string): boolean =>
+  text.split('“').length !== text.split('”').length;
+
 /** What stands in the numbers of a pattern, or `null` when it does not fit. */
 function fits({ parts }: Pattern, text: string): string[] | null {
   const last = parts.length - 1;
@@ -374,8 +378,16 @@ function fits({ parts }: Pattern, text: string): string[] | null {
   let from = first.length;
   for (let at = 1; at < last; at++) {
     const part = parts[at] ?? '';
-    const found = text.indexOf(part, from);
-    if (found < 0 || found + part.length > end) return null;
+    const next = (after: number): number => {
+      const found = text.indexOf(part, after);
+      return found + part.length > end ? -1 : found;
+    };
+    const first = next(from);
+    if (first < 0) return null;
+    // The words of a name do not count: “Only what is new” is empty.
+    let found = first;
+    while (found >= 0 && isWithinName(text.slice(from, found))) found = next(found + 1);
+    if (found < 0) found = first;
     out.push(text.slice(from, found));
     from = found + part.length;
   }
@@ -457,6 +469,7 @@ function filled(list: List, { is, parts }: Fit, depth: number): string {
     // Names that people gave stand in quotes, or the list knows them.
     const given =
       is.names.includes(at) ||
+      /^“[^“”]*”$/.test(part) ||
       (/[“‘„«"'`]\s?$/.test(fixed[at] ?? '') &&
         /^\s?[”’“»"'`]/.test(fixed[at + 1] ?? ''));
     if (given || depth >= DEEPEST) return part;

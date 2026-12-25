@@ -271,6 +271,8 @@ impl Words {
                     let before = pattern.parts.get(at).map_or("", |one| one.trim_end());
                     let after = pattern.parts.get(at + 1).map_or("", |one| one.trim_start());
                     let quoted = before.ends_with(OPENING) && after.starts_with(CLOSING);
+                    let alone = part.strip_prefix('“').and_then(|one| one.strip_suffix('”'));
+                    let quoted = quoted || alone.is_some_and(|one| !one.contains(['“', '”']));
                     let given = quoted || pattern.names.contains(&at);
                     let look = |text: &str| self.look(text, depth + 1, false);
                     // `X is not clear: “Y” is missing.` has the full stop of both messages.
@@ -411,12 +413,22 @@ fn fits<'a>(parts: &[String], text: &'a str) -> Option<Vec<&'a str>> {
         .strip_suffix(last.as_str())?;
     let mut out = Vec::new();
     for part in middle {
-        let (value, after) = left.split_once(part.as_str())?;
-        out.push(value);
-        left = after;
+        // The words of a name do not count: “Only what is new” is empty.
+        let whole = left
+            .match_indices(part.as_str())
+            .map(|(at, _)| at)
+            .find(|at| !is_within_name(&left[..*at]));
+        let at = whole.or_else(|| left.find(part.as_str()))?;
+        out.push(&left[..at]);
+        left = &left[at + part.len()..];
     }
     out.push(left);
     Some(out)
+}
+
+/// Whether a text ends within a name in quotes, such as `Result of “Only what`.
+fn is_within_name(text: &str) -> bool {
+    text.matches('“').count() != text.matches('”').count()
 }
 
 /// The pieces of a text with what stands between them.

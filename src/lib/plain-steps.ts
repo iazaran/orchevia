@@ -3,7 +3,6 @@
  * interface says about them, and what this computer lacks for one.
  */
 
-import { capital } from './capital';
 import type { AlertChannel } from './alerts';
 import { appActionTitle, appSetupProblem, type AppConnection } from './business-apps';
 import type { DataChange, DataOp } from './data-change';
@@ -96,7 +95,7 @@ const CHANGE_TEXT: Record<DataOp['op'], string> = {
   take: 'takes one part',
   keep: 'keeps what matches',
   fields: 'keeps some fields',
-  sort: 'sorts',
+  sort: 'sorts them',
   first: 'keeps the first ones',
   unique: 'removes duplicates',
   new: 'keeps only new items',
@@ -108,11 +107,29 @@ const CHANGE_TEXT: Record<DataOp['op'], string> = {
   pick: 'picks values out of a text',
   check: 'checks the facts in a text',
 };
+/** The same at the beginning. Every language has both. */
+const FIRST_CHANGE: Record<DataOp['op'], string> = {
+  take: 'Takes one part',
+  keep: 'Keeps what matches',
+  fields: 'Keeps some fields',
+  sort: 'Sorts them',
+  first: 'Keeps the first ones',
+  unique: 'Removes duplicates',
+  new: 'Keeps only new items',
+  total: 'Counts or adds up',
+  days: 'Counts the days to a date',
+  calc: 'Works out a number',
+  match: 'Finds the matching entries',
+  text: 'Writes a text for each',
+  pick: 'Picks values out of a text',
+  check: 'Checks the facts in a text',
+};
 
 /** One line about a list step: `Keeps only new items, sorts`. */
 export function dataChangeText(change: DataChange | undefined): string {
-  const parts = (change?.changes ?? []).map((op) => CHANGE_TEXT[op.op]);
-  const none = change?.read === 'text' ? 'writes a text' : 'works on a list';
-  const text = parts.length === 0 ? none : parts.join(', ');
-  return capital(text);
+  const parts = (change?.changes ?? []).map(({ op }, at) =>
+    at === 0 ? FIRST_CHANGE[op] : CHANGE_TEXT[op],
+  );
+  if (parts.length > 0) return parts.join(', ');
+  return change?.read === 'text' ? 'Writes a text' : 'Works on a list';
 }
