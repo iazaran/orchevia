@@ -1098,11 +1098,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const request = ++navigationSequence;
     const backend = getBackend();
     const connection = get().pairedConnection;
-    const [run, workflow, results] = await Promise.all([
+    const [run, workflow] = await Promise.all([
       backend.getRun(runId),
       backend.getRunWorkflow(runId),
-      backend.getRunResults(runId),
     ]);
+    // After the run, so the steps of a finished one are complete.
+    const results = await backend.getRunResults(runId);
     if (run === null || workflow === null)
       throw new Error(`Unknown run '${runId}' or its saved workflow is unavailable.`);
     if (request !== navigationSequence || connection !== get().pairedConnection)

@@ -90,7 +90,7 @@ fn in_english(text: &str, language: Language, depth: usize) -> Option<String> {
                         let whole = in_english(&format!("{inner}."), language, depth + 1)?;
                         whole.strip_suffix('.').map(String::from)
                     };
-                    let known = in_english(inner, language, depth + 1).or_else(with_stop);
+                    let known = with_stop().or_else(|| in_english(inner, language, depth + 1));
                     english.push_str(known.as_deref().unwrap_or(inner));
                 }
             }

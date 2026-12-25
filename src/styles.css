@@ -7121,6 +7121,9 @@ body:has(.phone-nav) > .notice-stack {
 .home-shortcut {
   margin-inline-start: auto;
 }
+.home-shortcut kbd {
+  padding: 0;
+}
 .home-examples {
   align-items: center;
   display: flex;

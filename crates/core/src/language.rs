@@ -280,7 +280,7 @@ impl Words {
                         whole.strip_suffix('.').map(String::from)
                     };
                     let known = (!given && depth < DEEPEST)
-                        .then(|| look(part).or_else(with_stop))
+                        .then(|| with_stop().or_else(|| look(part)))
                         .flatten();
                     out.push_str(known.as_deref().unwrap_or(part));
                 }

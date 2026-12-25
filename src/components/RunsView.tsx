@@ -1010,11 +1010,11 @@ export function RunsView(): React.JSX.Element {
     const field = memoryFields[memoryKey(runId, nodeId)] ?? suggested;
     void (async () => {
       const backend = getBackend();
-      const [run, workflow, recorded] = await Promise.all([
+      const [run, workflow] = await Promise.all([
         backend.getRun(runId),
         backend.getRunWorkflow(runId),
-        backend.getRunResults(runId),
       ]);
+      const recorded = await backend.getRunResults(runId);
       if (!workflow || run?.status !== 'succeeded' || isPractice(run))
         throw new Error('Only commands from a successful run can be promoted.');
       const result = [...recorded].reverse().find((r) => r.nodeId === nodeId);
