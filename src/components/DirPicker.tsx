@@ -4,6 +4,7 @@ import { errorMessage } from '../lib/errors';
 import { t } from '../lib/language';
 import { isFullPath } from '../lib/paths';
 import { pickedNameProblem } from '../lib/picked-names';
+import { useNow } from '../lib/use-now';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { useDraftText } from './DraftText';
@@ -57,6 +58,8 @@ export function BrowseButton({
   className?: string;
 }): React.JSX.Element | null {
   const [busy, setBusy] = useState(false);
+  // The window of the system can stay open while the page changes.
+  const now = useNow({ onPicked, onPickedAll, refuse });
   const browser = pairedBrowser();
   const [folders, setFolders] = useState<{
     path: string;
@@ -80,6 +83,7 @@ export function BrowseButton({
   };
   if (!isDesktop() && !browser) return null;
   const take = (paths: readonly string[]): void => {
+    const { onPicked, onPickedAll, refuse } = now();
     const why = (path: string): string | null =>
       pickedNameProblem(path) ?? refuse?.(path) ?? null;
     setRefused([...new Set(paths.flatMap((path) => why(path) ?? []))]);

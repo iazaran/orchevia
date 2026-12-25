@@ -457,6 +457,84 @@ describe('changing the plan', () => {
       expect([...deleteSteps(starts, [id]).gone], id).toEqual([id]);
   });
 
+  it('takes only the step itself where the start does not lead to it', () => {
+    // Without a start, with a second one, and with steps that hang free.
+    for (const [lines, id] of [
+      [['a>shared', 'shared>end', 'b>shared'], 'a'],
+      [['a>b', 'b>c', 'c>end'], 'a'],
+      [['q?>a:true', 'q?>b:false', 'a>c', 'b>c', 'c>end'], 'q?'],
+      [['start>x', 'x>end', 'a>shared', 'b>shared', 'shared>end'], 'a'],
+      [['start>x', 'x>end', 'q?>a:true', 'q?>b:false', 'a>end', 'b>end'], 'q?'],
+    ] as const) {
+      const workflow = flow(...lines);
+      const less = deleteSteps(workflow, [id]);
+      expect([...less.gone], lines.join()).toEqual([id]);
+      expect(less.back, lines.join()).toEqual([]);
+    }
+    const two = flow('start>x', 'x>end', 'start2>q?', 'q?>a:true', 'q?>b:false', 'a>end');
+    two.nodes = two.nodes.map((node) =>
+      node.id === 'start2' ? { ...node, type: 'start', config: {} } : node,
+    );
+    expect([...deleteSteps(two, ['q?']).gone]).toEqual(['q?']);
+  });
+
+  it('keeps a step to which another one leads, also one that hangs free', () => {
+    const lines = ['start>q?', 'q?>a:true', 'q?>b:false', 'a>end', 'b>end'];
+    expect([...deleteSteps(flow(...lines), ['q?']).gone].sort()).toEqual([
+      'a',
+      'b',
+      'q?',
+    ]);
+    const { gone, workflow } = deleteSteps(flow(...lines, 'free>a'), ['q?']);
+    expect([...gone].sort()).toEqual(['b', 'q?']);
+    expect(ways(workflow)).toEqual(['a>end', 'free>a', 'start>end']);
+  });
+
+  it('never says that nothing else leads to a step when something does', () => {
+    const whole = [
+      'start>write',
+      'write>good?',
+      'good?>short?:true',
+      'good?>fix:false',
+      'fix>write',
+      'short?>send:true',
+      'short?>print:false',
+      'send>tell',
+      'print>tell',
+      'send>note:failure',
+      'note>end',
+      'tell>end',
+    ];
+    // Every workflow that is left when one or two connections are missing, with
+    // its start, without it, and with a second one.
+    for (let one = 0; one < whole.length; one += 1)
+      for (let two = one; two < whole.length; two += 1)
+        for (const kind of ['one', 'none', 'two'] as const) {
+          const lines = whole.filter((_, at) => at !== one && at !== two);
+          const made = flow(...lines, ...(kind === 'two' ? ['start2>send'] : []));
+          const workflow: Workflow = {
+            ...made,
+            nodes: made.nodes.map((node) =>
+              node.id === 'start2'
+                ? { ...node, type: 'start', config: {} }
+                : node.id === 'start' && kind === 'none'
+                  ? { ...node, type: 'agent', config: { prompt: 'Do it' } }
+                  : node,
+            ),
+          };
+          for (const { id, type } of workflow.nodes) {
+            if (type === 'start' || type === 'end') continue;
+            const { gone } = deleteSteps(workflow, [id]);
+            const kept = workflow.edges.filter(
+              ({ source, target }) =>
+                target !== id && gone.has(target) && !gone.has(source),
+            );
+            expect(kept, `${lines.join()} without ${id}`).toEqual([]);
+            if (kind === 'none') expect([...gone]).toEqual([id]);
+          }
+        }
+  });
+
   /** What goes with one step in the ready-made workflows, and to which step the
    * run does not go back any more. With every other step nothing else goes. */
   const WITH: Record<string, [others: string, back?: string]> = {

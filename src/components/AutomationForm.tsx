@@ -24,7 +24,6 @@ export function AutomationInputs({
   workflow: Workflow;
   onChange: (inputs: Record<string, string>) => void;
 }): React.JSX.Element | null {
-  const [picked, setPicked] = useState<Record<string, string>>({});
   if (!workflow.inputs?.length) return null;
   const trigger = automationTriggerInputs(workflow, form);
   return (
@@ -42,8 +41,6 @@ export function AutomationInputs({
         fields={workflow.inputs}
         inputs={form.inputs ?? {}}
         trigger={trigger}
-        picked={picked}
-        setPicked={setPicked}
         setInput={(name, value) => onChange({ ...form.inputs, [name]: value })}
         onReset={(name) => {
           onChange(

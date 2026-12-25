@@ -139,6 +139,12 @@ function wholeNumber(text: string): number | null {
   return text.trim() !== '' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
+/** The workflow as it is now. While a question or a window of the system was
+ * open, another device can have changed other parts of it. */
+const asItIsNow = (workflow: Workflow): Workflow =>
+  useAppStore.getState().workflows.find((one) => one.id === workflow.id)?.definition ??
+  workflow;
+
 function useNodeConfig(
   workflow: Workflow,
   nodeId: string,
@@ -147,9 +153,10 @@ function useNodeConfig(
 } {
   const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
   const patchNode = (config: WorkflowNode['config'], label?: string): void => {
+    const now = asItIsNow(workflow);
     updateActiveWorkflow({
-      ...workflow,
-      nodes: workflow.nodes.map((n) => {
+      ...now,
+      nodes: now.nodes.map((n) => {
         if (n.id !== nodeId) return n;
         const updated = { ...n, config: keepMark(n.config, config) };
         // A cleared label falls back to the step's kind everywhere it shows.
@@ -1166,10 +1173,7 @@ export function NodeInspector(): React.JSX.Element | null {
                           : Promise.resolve(true)
                       ).then((ok) => {
                         if (!ok) return;
-                        const latest = useAppStore
-                          .getState()
-                          .workflows.find((w) => w.id === workflow.id)?.definition;
-                        const base = latest ?? workflow;
+                        const base = asItIsNow(workflow);
                         updateActiveWorkflow({
                           ...base,
                           // Two rows can have the same name while one is typed.
@@ -1442,11 +1446,12 @@ export function NodeInspector(): React.JSX.Element | null {
 
   const meta = stepMeta(node);
   const patch = (config: typeof node.config, label?: string): void => {
+    const now = asItIsNow(workflow);
     const next = {
-      ...workflow,
-      nodes: workflow.nodes.map((n) => {
+      ...now,
+      nodes: now.nodes.map((n) => {
         if (n.id !== node.id) return n;
-        const updated = { ...n, config: keepMark(node.config, config) };
+        const updated = { ...n, config: keepMark(n.config, config) };
         if (label === undefined) {
           delete updated.label;
         } else {

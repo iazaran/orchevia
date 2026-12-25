@@ -304,7 +304,6 @@ function Choose({
   };
   const { source, form } = draft;
   const inputs = workflow.inputs ?? [];
-  const [picked, setPicked] = useState<Record<string, string>>({});
   const trigger =
     source === null || source === 'paste'
       ? { [draft.paste]: undefined }
@@ -470,8 +469,6 @@ function Choose({
               workflow={workflow}
               fields={asked}
               inputs={draft.inputs}
-              picked={picked}
-              setPicked={setPicked}
               setInput={(name, value) =>
                 onDraft((now) => ({ ...now, inputs: { ...now.inputs, [name]: value } }))
               }

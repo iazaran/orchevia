@@ -10554,6 +10554,7 @@
   "The workflow does not ask for '{0}' any more, and this run was started with it. Go on from the computer instead.": "El flujo ya no pide «{0}», y esta ejecución se inició con ese dato. Continúa mejor desde el ordenador.",
   "The workflow ends here.": "Aquí termina el flujo.",
   "The workflow for assistance no longer exists.": "El flujo para el que se pide ayuda ya no existe.",
+  "The workflow has changed since you were asked.": "El flujo ha cambiado desde que se te preguntó.",
   "The workflow has no step that sends or changes something. You compare its result.": "El flujo no tiene ningún paso que envíe o cambie algo. Comparas su resultado.",
   "The workflow in this file cannot be read: {0}": "No se puede leer el flujo de este archivo: {0}",
   "The workflow in this file cannot work: {0}": "El flujo de este archivo no puede funcionar: {0}",

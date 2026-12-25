@@ -305,6 +305,9 @@ it('does a task once, with its limits, and keeps no workflow for it', async () =
   await expect(backend.giveAssistantTask('sales', 'Write', [])).rejects.toThrow(
     'Set this assistant up first.',
   );
+  await expect(
+    backend.giveAssistantTask('front-desk', 'Read this', ['/tmp/letter.txt ']),
+  ).rejects.toThrow('The name “letter.txt ” begins or ends with a space.');
   const { runId } = await backend.giveAssistantTask(
     'front-desk',
     'Write a sign for the pool',

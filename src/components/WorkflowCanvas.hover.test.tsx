@@ -1,7 +1,8 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { ConfirmHost } from './ConfirmDialog';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import type { Edge, Node } from '@xyflow/react';
 
@@ -307,4 +308,38 @@ it('deletes only the connection when only that is chosen', async () => {
   const saved = update.mock.calls[0]?.[0] as typeof wf;
   expect(saved.nodes).toEqual(wf.nodes);
   expect(saved.edges.map(({ id }) => id)).toEqual(['e-end']);
+});
+
+it('deletes on the map from the workflow that is there after the question', async () => {
+  const update = vi.fn();
+  useAppStore.setState({
+    selectedNodeId: null,
+    selectedEdgeId: null,
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+    updateActiveWorkflow: update,
+  });
+  const wf = hoverWorkflow();
+  const [start, end] = wf.nodes;
+  if (start === undefined || end === undefined) throw new Error('missing ends');
+  wf.nodes.push({ ...end, id: 'ask', type: 'condition', label: 'Ask' });
+  wf.edges = [
+    { id: 'a', source: start.id, target: 'ask' },
+    { id: 'b', source: 'ask', target: 'middle', label: 'true' },
+    { id: 'c', source: 'ask', target: end.id, label: 'false' },
+    { id: 'd', source: 'middle', target: end.id },
+  ];
+  const { rerender } = render(<WorkflowCanvas workflow={wf} />);
+  render(<ConfirmHost />);
+  const deleted = flow.current?.onBeforeDelete?.({ nodes: [{ id: 'ask' }], edges: [] });
+  const asked = await screen.findByRole('alertdialog', { name: 'Delete “Ask”?' });
+  rerender(<WorkflowCanvas workflow={{ ...wf, name: 'Changed elsewhere' }} />);
+  fireEvent.click(within(asked).getByRole('button', { name: 'Delete' }));
+  await act(async () => {
+    await deleted;
+  });
+  const saved = update.mock.calls[0]?.[0] as typeof wf;
+  expect(saved.name).toBe('Changed elsewhere');
+  expect(saved.nodes.map(({ id }) => id)).toEqual([start.id, end.id]);
 });

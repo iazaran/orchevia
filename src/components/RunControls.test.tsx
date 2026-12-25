@@ -833,3 +833,36 @@ it('leaves out a remembered value of an input that no longer exists', async () =
   fireEvent.click(screen.getByRole('button', { name: /^Start/ }));
   await waitFor(() => expect(start).toHaveBeenCalledWith({ topic: 'News' }, {}));
 });
+
+it('starts with the path as it stands, also with a space at its end', async () => {
+  __setMockBackendForTests();
+  const start = vi.fn(() => Promise.resolve());
+  const workflow = createEmptyWorkflow('Report');
+  workflow.inputs = [
+    { name: 'report', label: 'Report', kind: 'file', default: '/tmp/report.txt ' },
+    { name: 'letters', label: 'Letters', kind: 'folder' },
+  ];
+  render(
+    <StartRunDialog
+      workflow={workflow}
+      initialMode="live"
+      onStart={start}
+      onClose={() => undefined}
+    />,
+  );
+  const folder = screen.getByLabelText('Letters');
+  // The quotes go and the space stays: it is part of the name.
+  fireEvent.change(folder, { target: { value: " '/tmp/Letters ' " } });
+  fireEvent.blur(folder);
+  expect(folder).toHaveValue('/tmp/Letters ');
+  // Only looked at.
+  fireEvent.focus(screen.getByLabelText('Report'));
+  fireEvent.blur(screen.getByLabelText('Report'));
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  await waitFor(() =>
+    expect(start).toHaveBeenCalledWith(
+      { report: '/tmp/report.txt ', letters: '/tmp/Letters ' },
+      {},
+    ),
+  );
+});

@@ -712,6 +712,13 @@ async fn a_task_is_done_once_with_the_knowledge_and_the_limits() {
     assert!(task(&bench.db, "front-desk", " ", &[]).is_err());
     let none = ["/not/there.pdf".to_string()];
     assert!(task(&bench.db, "front-desk", "Read this", &none).is_err());
+    // Never the file next to it that has no space at its end.
+    let dir = tempfile::tempdir().unwrap();
+    let near = dir.path().join("letter.txt");
+    std::fs::write(&near, "x").unwrap();
+    let spaced = [format!("{} ", near.display())];
+    let refused = task(&bench.db, "front-desk", "Read this", &spaced).unwrap_err();
+    assert!(refused.starts_with("The name “letter.txt ” begins or ends"));
 
     let (workflow, inputs) =
         task(&bench.db, "front-desk", "Write a sign for the pool", &[]).unwrap();

@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  cleanPathInputs,
   cleanPaths,
+  exactPathInput,
   inputFiles,
   inputInWords,
   inputPathKind,
@@ -16,6 +18,7 @@ import { decodeDocument } from './workflow-document';
 
 const fixture = JSON.parse(readFileSync('src/test/path-inputs.json', 'utf8')) as {
   cases: [string, string][];
+  exact: [string, string][];
   lists: [string, string[]][];
 };
 
@@ -24,6 +27,40 @@ describe('file and folder inputs (v0.5.2)', () => {
     expect(fixture.cases.length).toBeGreaterThan(10);
     for (const [input, expected] of fixture.cases)
       expect(normalizePathInput(input), JSON.stringify(input)).toBe(expected);
+  });
+
+  it('takes nothing from a path itself, as the desktop app does', () => {
+    for (const [input, expected] of fixture.exact) {
+      expect(exactPathInput(input), JSON.stringify(input)).toBe(expected);
+      expect(exactPathInput(expected), JSON.stringify(input)).toBe(expected);
+    }
+  });
+
+  it('sends a name with a space at its end as it is, so that the run refuses it', () => {
+    const said = 'The name “report.txt ” begins or ends with a space.';
+    const [one, two] = ['/tmp/report.txt ', '/tmp/a.txt'];
+    for (const [kind, value, sent] of [
+      ['file', one, one],
+      ['file', `'${one}'`, one],
+      ['folder', `  ${one}`, one],
+      [
+        'files',
+        `${two}
+${one}`,
+        listOfFiles([two, one]),
+      ],
+      ['files', listOfFiles([two, one]), listOfFiles([two, one])],
+    ] as const) {
+      const inputs = [{ name: 'it', kind }];
+      expect(cleanPathInputs({ inputs }, { it: value })).toEqual({ it: sent });
+      expect(() => resolveRunInputs(inputs, { it: value }), value).toThrow(said);
+    }
+    // The usual answer goes as it is saved: the computer looks for the file.
+    for (const saved of [one, ` ${one}`]) {
+      const usual = [{ name: 'it', kind: 'file', default: saved }];
+      expect(cleanPathInputs({ inputs: usual }, { it: saved })).toEqual({ it: saved });
+      expect(resolveRunInputs(usual, { it: saved })).toEqual({ it: '/tmp/report.txt' });
+    }
   });
 
   it('reads several files exactly like the desktop app', () => {

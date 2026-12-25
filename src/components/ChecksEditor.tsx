@@ -4,7 +4,8 @@ import { MOST_CHECKS, type Check } from '../lib/checks';
 import { aboutProofs, howTested } from '../lib/corrections';
 import type { Example } from '../lib/examples';
 import { useSampleValues } from '../lib/useSampleValues';
-import type { Workflow, WorkflowNode } from '../lib/workflow';
+import { useNow } from '../lib/use-now';
+import { sameContent, type Workflow, type WorkflowNode } from '../lib/workflow';
 import { CheckForm } from './CheckForm';
 import { confirmDialog } from './ConfirmDialog';
 import { Notice } from './Notice';
@@ -22,8 +23,9 @@ export function ChecksEditor({
   onChange: (checks: Check[]) => void;
 }): React.JSX.Element {
   const checks = node.config.checks ?? [];
-  // The place of the check that is open, or one more for a new one.
-  const [open, setOpen] = useState<number | null>(null);
+  const now = useNow({ checks, onChange });
+  // The check that is open, or a new one.
+  const [open, setOpen] = useState<Check | 'new' | null>(null);
   const [examples, setExamples] = useState<Example[]>([]);
   const editing = open !== null;
   useEffect(() => {
@@ -40,20 +42,23 @@ export function ChecksEditor({
       alive = false;
     };
   }, [editing, workflow.id]);
-  const put = (index: number, check: Check): void =>
-    onChange(
-      index < checks.length
-        ? checks.map((one, at) => (at === index ? check : one))
-        : [...checks, check],
-    );
-  const remove = (index: number): void => {
+  /** Puts a check in the place of another one, or takes that one away. The
+   * list can have changed while a question or the form was open. */
+  const put = (before: Check | 'new', check: Check | null): void => {
+    const { checks: list, onChange: change } = now();
+    const at = list.findIndex((one) => sameContent(one, before));
+    const instead = check === null ? [] : [check];
+    if (at !== -1) change([...list.slice(0, at), ...instead, ...list.slice(at + 1)]);
+    else if (check !== null) change([...list, check]);
+  };
+  const remove = (check: Check): void => {
     void confirmDialog({
       title: 'Remove this check?',
-      message: `“${checks[index]?.says ?? ''}” does not count any more. To stop it only for a while, turn it off.`,
+      message: `“${check.says}” does not count any more. To stop it only for a while, turn it off.`,
       confirmLabel: 'Remove',
       danger: true,
     }).then((yes) => {
-      if (yes) onChange(checks.filter((_, at) => at !== index));
+      if (yes) put(check, null);
     });
   };
   const values = useSampleValues(
@@ -63,7 +68,6 @@ export function ChecksEditor({
   const proofs = checks.map((check) =>
     check.off === true ? null : aboutProofs(check, workflow, node, values),
   );
-  const opened = open === null ? undefined : checks[open];
   return (
     <div className="field checks-field" role="group" aria-label="Checks">
       <span className="field-label">Checks</span>
@@ -78,7 +82,7 @@ export function ChecksEditor({
                   label={`Use the check “${check.says}”`}
                   onChange={(on) => {
                     const { off: _old, ...rest } = check;
-                    put(index, on ? rest : { ...rest, off: true });
+                    put(check, on ? rest : { ...rest, off: true });
                   }}
                 />
               </div>
@@ -97,7 +101,7 @@ export function ChecksEditor({
                   type="button"
                   className="btn"
                   aria-label={`Change the check “${check.says}”`}
-                  onClick={() => setOpen(index)}
+                  onClick={() => setOpen(check)}
                 >
                   Change
                 </button>
@@ -105,7 +109,7 @@ export function ChecksEditor({
                   type="button"
                   className="btn btn-ghost"
                   aria-label={`Remove the check “${check.says}”`}
-                  onClick={() => remove(index)}
+                  onClick={() => remove(check)}
                 >
                   Remove
                 </button>
@@ -118,7 +122,7 @@ export function ChecksEditor({
         type="button"
         className="btn btn-inline"
         disabled={checks.length >= MOST_CHECKS}
-        onClick={() => setOpen(checks.length)}
+        onClick={() => setOpen('new')}
       >
         + Add a check
       </button>
@@ -129,11 +133,10 @@ export function ChecksEditor({
       </span>
       {open !== null && (
         <CheckForm
-          key={String(open)}
-          title={opened === undefined ? 'A new check' : 'Change the check'}
+          title={open === 'new' ? 'A new check' : 'Change the check'}
           workflow={workflow}
           node={node}
-          proposals={[opened ?? { says: '', test: { kind: 'told' } }]}
+          proposals={[open === 'new' ? { says: '', test: { kind: 'told' } } : open]}
           examples={examples}
           onSave={(check) => {
             put(open, check);

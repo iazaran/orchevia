@@ -47,6 +47,7 @@ import { stepDetail } from '../lib/step-detail';
 import { stepInYourWords } from '../lib/your-words';
 import { usualProfile } from '../lib/step-choices';
 import type { WorkflowLook } from '../lib/ui-mode';
+import { useNow } from '../lib/use-now';
 import { useAppStore } from '../store';
 import { askToDelete } from './delete-steps';
 import { Icon } from './Icon';
@@ -273,6 +274,7 @@ export function WorkflowCanvas({
   /** On a wide one the settings stand beside the steps or the map. */
   wide?: { look: WorkflowLook; show: (look: WorkflowLook) => void };
 }): React.JSX.Element {
+  const now = useNow(workflow);
   const narrow = compact !== undefined;
   const asSteps = (compact?.panel ?? wide?.look) === 'steps';
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -1002,7 +1004,7 @@ export function WorkflowCanvas({
                   ),
                 };
               const deletion = await askToDelete(
-                workflow,
+                now,
                 ids,
                 new Set(
                   doomedEdges

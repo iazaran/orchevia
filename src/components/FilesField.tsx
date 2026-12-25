@@ -69,8 +69,8 @@ export function FilesField({
 }): React.JSX.Element {
   // Where nothing can be picked, the paths are all there is.
   const [writes, setWrites] = useState(!canBrowse());
-  // The exact names from before the person wrote. `null`: only looked at.
-  const written = useRef<readonly string[] | null>(null);
+  // Whether the person wrote, and did not only look.
+  const written = useRef(false);
   const files = inputFiles(value);
   const described = describedBy === undefined ? {} : { 'aria-describedby': describedBy };
   const keep = (next: string[]): void => onChange(listOfFiles([...new Set(next)]));
@@ -86,14 +86,14 @@ export function FilesField({
           disabled={disabled}
           spellCheck={false}
           onChange={(e) => {
-            written.current ??= files;
+            written.current = true;
             onChange(e.target.value);
           }}
           onBlur={() => {
-            if (written.current === null) return;
-            const clean = cleanPaths('files', value, written.current);
-            written.current = null;
-            if (clean !== value) onChange(clean);
+            if (!written.current) return;
+            written.current = false;
+            const list = cleanPaths('files', value);
+            if (list !== value) onChange(list);
           }}
           {...described}
         />

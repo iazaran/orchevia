@@ -492,22 +492,25 @@ function waysBackLost(workflow: Workflow, id: string, after: Workflow): WayBack[
 }
 
 /** A step without the steps that only belong to it, such as those under a
- * question. */
+ * question. Where the start does not lead to the step, nothing says what
+ * belongs to it: then it goes alone. */
 function deleteOne(workflow: Workflow, id: string): { after: Workflow; gone: string[] } {
   // Only one start can lead on. What a second one leads to stays.
   const isStart = workflow.nodes.some((node) => node.id === id && node.type === 'start');
   const start = workflow.nodes.find((node) => node.type === 'start');
   const healed = isStart ? workflow : heal(workflow, id);
-  const before = reachableFrom(workflow, start?.id ?? id);
-  const still = reachableFrom(healed, start?.id ?? id);
-  const gone = workflow.nodes
-    .filter(
-      (node) =>
-        node.id === id ||
-        (!isStart && before.has(node.id) && !still.has(node.id) && node.type !== 'end'),
-    )
-    .map((node) => node.id);
-  return { after: removeFromWorkflow(healed, new Set(gone), new Set()), gone };
+  const gone = new Set([id]);
+  const before = start === undefined ? gone : reachableFrom(workflow, start.id);
+  if (start !== undefined && !isStart && before.has(id)) {
+    // Steps that hang free, or that a second start leads to, stay as well.
+    const begins = workflow.nodes.filter(
+      (node) => node === start || !before.has(node.id),
+    );
+    const still = new Set(begins.flatMap((node) => [...reachableFrom(healed, node.id)]));
+    for (const node of workflow.nodes)
+      if (!still.has(node.id) && node.type !== 'end') gone.add(node.id);
+  }
+  return { after: removeFromWorkflow(healed, gone, new Set()), gone: [...gone] };
 }
 
 /** What happens when steps are deleted. */

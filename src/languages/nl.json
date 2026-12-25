@@ -10554,6 +10554,7 @@
   "The workflow does not ask for '{0}' any more, and this run was started with it. Go on from the computer instead.": "De workflow vraagt niet meer om '{0}', en deze uitvoering is daarmee gestart. Ga in plaats daarvan op de computer verder.",
   "The workflow ends here.": "Hier eindigt de workflow.",
   "The workflow for assistance no longer exists.": "De workflow voor de hulp bestaat niet meer.",
+  "The workflow has changed since you were asked.": "De workflow is veranderd sinds de vraag aan je werd gesteld.",
   "The workflow has no step that sends or changes something. You compare its result.": "De workflow heeft geen stap die iets verstuurt of wijzigt. Je vergelijkt het resultaat.",
   "The workflow in this file cannot be read: {0}": "De workflow in dit bestand kan niet worden gelezen: {0}",
   "The workflow in this file cannot work: {0}": "De workflow in dit bestand kan niet werken: {0}",

@@ -1955,6 +1955,31 @@ mod tick_tests {
         assert!(last.contains("tone") && last.contains("Long"), "{last}");
     }
 
+    /// Schedules and watchers both get their answers here.
+    #[test]
+    fn automation_inputs_never_take_the_file_without_the_space() {
+        let dir = tempfile::tempdir().expect("folder");
+        let folder = crate::paths::real(dir.path()).expect("folder");
+        let near = crate::paths::with_slashes(&folder.join("report.txt"));
+        std::fs::write(&near, "x").expect("file");
+        let mut workflow = linear_workflow("wf-1");
+        workflow.inputs =
+            serde_json::from_value(serde_json::json!([{"name":"doc", "kind":"file"}]))
+                .expect("inputs");
+        let given = |path: &str| {
+            let answers = HashMap::from([("doc".to_string(), path.to_string())]);
+            automation_inputs(&workflow, &answers, HashMap::new(), &[])
+        };
+        assert_eq!(given(&near).expect("the file is there")["doc"], near);
+        for path in [format!("{near} "), format!("'{near} '")] {
+            let refused = given(&path).expect_err("another file");
+            assert!(
+                refused.contains("“report.txt ” begins or ends"),
+                "{refused}"
+            );
+        }
+    }
+
     #[test]
     fn automation_inputs_are_rechecked_on_the_definition_entering_the_engine() {
         let db = SqliteDb::open_in_memory().expect("db");

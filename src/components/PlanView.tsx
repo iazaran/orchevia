@@ -16,6 +16,7 @@ import {
 import { stepName } from '../lib/run-report';
 import { statusWords } from '../lib/run-status';
 import { stepDetail } from '../lib/step-detail';
+import { useNow } from '../lib/use-now';
 import {
   stepMeta,
   type ValidationIssue,
@@ -90,6 +91,7 @@ export function PlanView({
     () => new Map(workflow.nodes.map((node) => [node.id, node])),
     [workflow],
   );
+  const now = useNow(workflow);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (selectedId === null) return;
@@ -117,7 +119,7 @@ export function PlanView({
   };
 
   const remove = async (node: WorkflowNode): Promise<void> => {
-    const deletion = await askToDelete(workflow, [node.id]);
+    const deletion = await askToDelete(now, [node.id]);
     if (deletion === null) return;
     onChange(
       deletion.workflow,

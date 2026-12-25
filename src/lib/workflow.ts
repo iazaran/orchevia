@@ -13,8 +13,9 @@ import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './age
 import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
 import { shown } from './language';
-import { joinPath } from './paths';
+import { isFullPath, joinPath } from './paths';
 import { validateToolRules } from './permissions';
+import { pickedNameProblem } from './picked-names';
 import { trimLikeRust } from './trim';
 import {
   dataChangeProblems,
@@ -200,22 +201,15 @@ export function inputFiles(value: string): string[] {
 export const listOfFiles = (files: readonly string[]): string =>
   files.length === 0 ? '' : JSON.stringify(files);
 
-/** The clean value of an input that names one file, a folder or several files.
- * A list comes from the system picker or is clean already, so its names stay as
- * they are: one may really end in a space. `picked` are names that stay in lines
- * that a person wrote, too. */
-export const cleanPaths = (
-  kind: InputPathKind,
-  value: string,
-  picked: readonly string[] = [],
-): string => {
-  if (kind !== 'files') return normalizePathInput(value);
+/** The value of an input that names one file, a folder or several files, as
+ * paths. Nothing is taken from a path itself: with a space at its end it is the
+ * path of another file, and the run says so. */
+export const cleanPaths = (kind: InputPathKind, value: string): string => {
+  if (kind !== 'files') return exactPathInput(value);
   const files = inputFiles(value);
   if (listedFiles(value) !== null) return listOfFiles(files);
-  const clean = files.map((path) =>
-    picked.includes(path) ? path : normalizePathInput(path),
-  );
-  return listOfFiles([...new Set(clean.filter((path) => path !== ''))]);
+  const paths = files.map(exactPathInput).filter((path) => path !== '');
+  return listOfFiles([...new Set(paths)]);
 };
 
 /** An answer of the start form as people read it: a list shows its names. */
@@ -244,13 +238,33 @@ export function inputValueKind(
  * A URI that does not decode stays as it was.
  */
 export function normalizePathInput(value: string): string {
-  let text = trimLikeRust(value);
-  for (const quote of ["'", '"']) {
-    if (text.length >= 2 && text.startsWith(quote) && text.endsWith(quote)) {
-      text = trimLikeRust(text.slice(1, -1));
-      break;
-    }
-  }
+  return fromUri(trimLikeRust(unquoted(trimLikeRust(value))));
+}
+
+/**
+ * What a typed or pasted path says, with nothing taken from the path itself
+ * (Rust `exact_path_input`): no quotes around it, no `file://`, no spaces in
+ * front of a full path, and not the line break that a program prints after it.
+ * A space at its end stays, because with it another file is meant.
+ */
+export function exactPathInput(value: string): string {
+  const text = trimLikeRust(value);
+  const inside = unquoted(text);
+  const uri = trimLikeRust(inside);
+  if (uri.startsWith('file://')) return fromUri(uri);
+  const path = inside === text ? value.replace(/[\r\n]+$/, '') : inside;
+  const full = path.replace(/^\p{White_Space}+/u, '');
+  return isFullPath(full) || full.startsWith('~/') ? full : path;
+}
+
+/** Without one pair of quotes around it. */
+function unquoted(text: string): string {
+  const quote = text.length >= 2 && /^['"]/.test(text) ? text.charAt(0) : null;
+  return quote !== null && text.endsWith(quote) ? text.slice(1, -1) : text;
+}
+
+/** A `file://` address of this computer as a path, and any other text as it is. */
+function fromUri(text: string): string {
   if (!text.startsWith('file://')) return text;
   let rest = text.slice('file://'.length);
   if (rest.startsWith('localhost')) rest = rest.slice('localhost'.length);
@@ -267,14 +281,12 @@ export function normalizePathInput(value: string): string {
 }
 
 /**
- * Run input values with every file or folder input's path cleaned. `exact`
- * holds paths the system picker returned, kept as they are: a file name may
- * really end in a space.
+ * Run input values with every file or folder input as a path. The usual answer
+ * goes as it stands in the workflow: the computer sees which file is there.
  */
 export function cleanPathInputs(
   workflow: Pick<Workflow, 'inputs'>,
   values: Record<string, string>,
-  exact: Record<string, string> = {},
 ): Record<string, string> {
   const out = { ...values };
   for (const input of workflow.inputs ?? []) {
@@ -284,7 +296,7 @@ export function cleanPathInputs(
       kind !== null &&
       Object.hasOwn(out, input.name) &&
       value !== undefined &&
-      exact[input.name] !== value
+      value !== input.default
     )
       out[input.name] = cleanPaths(kind, value);
   }
@@ -303,8 +315,25 @@ export function resolveRunInputs(
       field.default === undefined ? [] : [[field.name, field.default] as const],
     ),
   );
-  const values = cleanPathInputs({ inputs: declared }, { ...defaults, ...inputs });
+  const values: Record<string, string> = { ...defaults, ...inputs };
   for (const input of declared) {
+    const kind = inputPathKind(input);
+    const given = values[input.name];
+    if (kind !== null && given !== undefined && Object.hasOwn(values, input.name)) {
+      const exact = cleanPaths(kind, given);
+      const paths = kind === 'files' ? inputFiles(exact) : [exact];
+      // Here nobody can look for the file of a usual answer.
+      const isUsual = given === input.default && listedFiles(given) === null;
+      if (!dryRun && !isUsual)
+        for (const path of paths) {
+          const problem = pickedNameProblem(path);
+          if (problem !== null) throw new Error(problem);
+        }
+      values[input.name] =
+        kind === 'files'
+          ? listOfFiles(paths.map(normalizePathInput))
+          : normalizePathInput(given);
+    }
     const value = Object.hasOwn(values, input.name) ? (values[input.name] ?? '') : '';
     if (input.required && !value.trim())
       throw new Error(`Workflow input '${input.name}' is required.`);

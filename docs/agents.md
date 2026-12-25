@@ -316,7 +316,8 @@ yours, so it opens nothing. A file that a watched folder brings may be read.
 Some names cannot be used as they are. A line break in a name, or a space at its beginning or end,
 would get lost on the way to the AI. With `*` or brackets in a name, a rule of Claude Code would
 allow other files too. Orchevia refuses such a file when you choose it and again before the run, and
-says which one it is. Rename the file, then choose it again.
+says which one it is. Rename the file, then choose it again. A path that you write yourself counts
+as you wrote it, so take away a space at its end that does not belong to the name.
 
 Claude and Codex receive the prompt on **stdin**, so prompt text can never become
 flags, is not limited by the operating system's argument size (128 KiB per argument

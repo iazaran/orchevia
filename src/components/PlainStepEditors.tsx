@@ -24,8 +24,9 @@ import { currentLanguage, useWordsOf } from '../lib/language';
 import { SEND_VALUES } from '../lib/invoice-step';
 import { fixedHost } from '../lib/keys';
 import { messageTarget, siteOf } from '../lib/plain-steps';
-import { newRequest, signInOf } from '../lib/services';
+import { newRequest, signInOf, type ActionForm } from '../lib/services';
 import { onTry, rememberTry, sampleValues, valuesBefore } from '../lib/step-values';
+import { useNow } from '../lib/use-now';
 import {
   noTry,
   webRequestProblems,
@@ -309,6 +310,7 @@ function RequestEditor({
       ) as unknown as WebRequest,
     );
   };
+  const now = useNow({ request, set });
   const pairs = (list: Pair[]): Pair[] | undefined =>
     list.length === 0 ? undefined : list;
   const host = fixedHost(request.url);
@@ -385,7 +387,8 @@ function RequestEditor({
       </>
     );
 
-  const replace = async (next: WebRequest): Promise<void> => {
+  const replace = async (form: ActionForm): Promise<void> => {
+    const next = newRequest(form, request);
     const filled =
       from === undefined
         ? request.url.trim() !== ''
@@ -404,14 +407,12 @@ function RequestEditor({
     setPlain(false);
     setAnswer(null);
     setError(null);
-    set(next);
+    // The step can have changed while the question was open.
+    now().set(newRequest(form, now().request));
   };
 
   const picker = finding && (
-    <ServicePicker
-      onClose={() => setFinding(false)}
-      onPick={(form) => replace(newRequest(form, request))}
-    />
+    <ServicePicker onClose={() => setFinding(false)} onPick={(form) => replace(form)} />
   );
 
   const technical = (from === undefined || plain) && (

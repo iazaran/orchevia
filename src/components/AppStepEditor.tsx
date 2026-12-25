@@ -24,6 +24,7 @@ import {
 import { HIGHEST_MOST, MOST, USUAL_MOST } from '../lib/business-fields';
 import { errorMessage } from '../lib/errors';
 import { rememberTry, sampleValues } from '../lib/step-values';
+import { useNow } from '../lib/use-now';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AppConnect, ChooseCompany } from './AppConnect';
@@ -400,6 +401,7 @@ export function AppStepEditor({
   const [picking, setPicking] = useState(false);
   const known = knownAction(action);
   const filled = Object.values(action.fields).some((text) => text.trim() !== '');
+  const now = useNow({ action, onChange });
 
   const pick = async ({ app, deed }: AppChoice): Promise<void> => {
     if (
@@ -414,15 +416,17 @@ export function AppStepEditor({
     )
       return;
     setPicking(false);
-    const before = businessApp(action.app);
+    // The step can have changed while the question was open.
+    const { action: old, onChange: change } = now();
+    const before = businessApp(old.app);
     const same = before !== undefined && appFamily(before) === appFamily(app);
     const own = (connections ?? []).filter((one) => one.app === appFamily(app));
-    onChange({
+    change({
       app: app.id,
       action: deed.id,
-      account: same ? action.account : own.length === 1 ? (own[0]?.name ?? '') : '',
+      account: same ? old.account : own.length === 1 ? (own[0]?.name ?? '') : '',
       fields: Object.fromEntries(
-        Object.entries(action.fields).filter(
+        Object.entries(old.fields).filter(
           ([name]) =>
             deed.fields.some((field) => field.name === name) ||
             (name === MOST && deed.list !== undefined),

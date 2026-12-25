@@ -299,6 +299,20 @@ function usedBy(id: string, workflows: StoredWorkflow[]): string {
     : ` Steps of ${all} run it: those workflows cannot run until you choose another one there.`;
 }
 
+/** Holds the workflow of the moment when a window opened. What the window makes
+ * of it is saved on that version: when another device has saved a newer one
+ * since, the person chooses, and nothing is written over. */
+function AsOpened({
+  workflow,
+  children,
+}: {
+  workflow: StoredWorkflow;
+  children: (opened: StoredWorkflow) => React.JSX.Element;
+}): React.JSX.Element {
+  const [opened] = useState(workflow);
+  return children(opened);
+}
+
 /** Whether the access of this window includes an entry of the workflow menu. */
 function allowedAction({ id }: MenuItem): boolean {
   if (
@@ -3663,29 +3677,37 @@ export function WorkflowsView(): React.JSX.Element {
         )}
       </div>
       {whatIfOpen && active !== null && (
-        <WhatIf
-          key={active.id}
-          workflow={active.definition}
-          onUse={async (changed) =>
-            (await saveActiveWorkflow(changed, undefined, 'whatIf')) !== undefined
-          }
-          onLessAi={(stepId) => {
-            selectNode(stepId);
-            setLessAiStep(stepId);
-          }}
-          onClose={() => setWhatIfOpen(false)}
-        />
+        <AsOpened key={active.id} workflow={active}>
+          {(opened) => (
+            <WhatIf
+              workflow={opened.definition}
+              onUse={async (changed) =>
+                (await saveActiveWorkflow(changed, opened.updatedAt, 'whatIf')) !==
+                undefined
+              }
+              onLessAi={(stepId) => {
+                selectNode(stepId);
+                setLessAiStep(stepId);
+              }}
+              onClose={() => setWhatIfOpen(false)}
+            />
+          )}
+        </AsOpened>
       )}
       {lessAiStep !== null && active !== null && (
-        <LessAi
-          key={`${active.id} ${lessAiStep}`}
-          workflow={active.definition}
-          stepId={lessAiStep}
-          onUse={async (changed) =>
-            (await saveActiveWorkflow(changed, undefined, 'examples')) !== undefined
-          }
-          onClose={() => setLessAiStep(null)}
-        />
+        <AsOpened key={`${active.id} ${lessAiStep}`} workflow={active}>
+          {(opened) => (
+            <LessAi
+              workflow={opened.definition}
+              stepId={lessAiStep}
+              onUse={async (changed) =>
+                (await saveActiveWorkflow(changed, opened.updatedAt, 'examples')) !==
+                undefined
+              }
+              onClose={() => setLessAiStep(null)}
+            />
+          )}
+        </AsOpened>
       )}
       {jsonModal && active !== null && (
         <Modal

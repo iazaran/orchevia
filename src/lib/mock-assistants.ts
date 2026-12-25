@@ -30,12 +30,14 @@ import { cellSign, cellsOf, columnNames, hasContent } from './data-change';
 import { errorMessage } from './errors';
 import type { Example } from './examples';
 import { plainPath, type Picks } from './pick';
+import { pickedNameProblem } from './picked-names';
 import { shown } from './language';
 import { csvLine } from './table-file';
 import type { WorkflowTemplate } from './generation';
 import { dayOrderOf, decimalsOf } from './values';
 import type { Schedule, Watcher } from './scheduler';
 import {
+  exactPathInput,
   listOfFiles,
   type StoredRun,
   type StoredWorkflow,
@@ -640,6 +642,10 @@ export class MockAssistants {
     if (files.length > MAX_FILES)
       throw new Error(`Give at most ${String(MAX_FILES)} files.`);
     this.checkProfile(own.profile);
+    for (const file of files) {
+      const problem = pickedNameProblem(exactPathInput(file));
+      if (problem !== null) throw new Error(problem);
+    }
     let workflow = structuredClone(TASK_WORKFLOW);
     workflow.id = `wf-${crypto.randomUUID()}`;
     const first = Array.from((text.split('\n')[0] ?? '').trim())

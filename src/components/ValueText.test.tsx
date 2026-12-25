@@ -51,6 +51,26 @@ it('keeps a name that somebody pastes as the text that it is', async () => {
   expect(field).toHaveValue('Use the box “[Input: Topic] ”');
 });
 
+it('has the value again when the text is what it was before, letter by letter', async () => {
+  setUiMode('simple');
+  let kept = '';
+  render(<Field onText={(text) => (kept = text)} />);
+  const user = userEvent.setup();
+  const field = screen.getByLabelText('Task');
+  // A bracket too many deleted, and typed again: nobody can see a difference.
+  await user.type(field, '{Backspace}');
+  expect(kept).toBe('Write about [Input: Topic');
+  await user.type(field, ']');
+  expect(kept).toBe('Write about {{input.topic}}');
+  await user.clear(field);
+  await user.type(field, 'Write about [[Input: Topic]');
+  expect(kept).toBe('Write about {{input.topic}}');
+  // In any other text it is what somebody wrote.
+  await user.clear(field);
+  await user.type(field, 'Write on [[Input: Topic]');
+  expect(kept).toBe('Write on [Input: Topic]');
+});
+
 it('moves a value with cut and paste', async () => {
   setUiMode('simple');
   let kept = '';

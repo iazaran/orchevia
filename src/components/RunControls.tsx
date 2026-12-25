@@ -142,8 +142,6 @@ export function StartRunDialog({
     );
     return { ...seeded, ...Object.fromEntries(entered) };
   });
-  // Paths the system picker returned, sent exactly as picked.
-  const [picked, setPicked] = useState<Record<string, string>>({});
   const modes = MODES.filter(
     (item) => item.id !== 'rehearse' || (!limited && canRehearse(workflow)),
   );
@@ -246,7 +244,7 @@ export function StartRunDialog({
         return;
       }
       // Paths are sent as paths: no quotes, no file:// (the run does the same).
-      const values = cleanPathInputs(workflow, inputs, picked);
+      const values = cleanPathInputs(workflow, inputs);
       for (const input of workflow.inputs ?? []) {
         if (input.required && !values[input.name]?.trim())
           throw new Error(`Input '${input.name}' is required.`);
@@ -346,8 +344,6 @@ export function StartRunDialog({
         inputs={inputs}
         setInput={setInput}
         busy={busy}
-        picked={picked}
-        setPicked={setPicked}
       />
       {!dryRun && !motif && (
         <div className="field">
@@ -375,7 +371,7 @@ export function StartRunDialog({
             {memoryHint(
               workflow,
               memory,
-              cleanPathInputs(workflow, inputs, picked),
+              cleanPathInputs(workflow, inputs),
               memories,
               rehearsing,
             )}
@@ -545,7 +541,7 @@ export function StartRunDialog({
       {!dryRun && !rehearsing && (
         <StartCheck
           workflow={workflow}
-          by={{ kind: 'person', inputs: cleanPathInputs(workflow, inputs, picked) }}
+          by={{ kind: 'person', inputs: cleanPathInputs(workflow, inputs) }}
           inForm
           onLeave={onClose}
           {...(onShowNode && { onShowNode })}

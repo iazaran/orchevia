@@ -1,8 +1,8 @@
-import { useId, useState, type Dispatch, type SetStateAction } from 'react';
+import { useId, useState } from 'react';
 import {
   inputInWords,
   inputPathKind,
-  normalizePathInput,
+  exactPathInput,
   type Workflow,
   type WorkflowInput,
 } from '../lib/workflow';
@@ -20,8 +20,6 @@ export function WorkflowInputFields({
   historyFor,
   inputs,
   setInput,
-  picked,
-  setPicked,
   busy = false,
   onReset,
   trigger = {},
@@ -32,8 +30,6 @@ export function WorkflowInputFields({
   historyFor?: string | undefined;
   inputs: Record<string, string>;
   setInput: (name: string, value: string) => void;
-  picked: Record<string, string>;
-  setPicked: Dispatch<SetStateAction<Record<string, string>>>;
   busy?: boolean;
   onReset?: (name: string) => void;
   trigger?: Record<string, string | undefined>;
@@ -178,12 +174,9 @@ export function WorkflowInputFields({
                   onBlur={() => {
                     // A pasted file manager URI or quoted path becomes the path.
                     // Focusing a default must never turn it into a saved override.
-                    if (!overridden || picked[input.name] === value) return;
-                    const clean = normalizePathInput(value);
-                    if (clean === value) return;
-                    // Cleaned once: Start sends it as it now reads.
-                    setPicked((current) => ({ ...current, [input.name]: clean }));
-                    setInput(input.name, clean);
+                    const path = exactPathInput(value);
+                    if (overridden && value !== input.default && path !== value)
+                      setInput(input.name, path);
                   }}
                   {...described}
                 />
@@ -193,10 +186,7 @@ export function WorkflowInputFields({
                   disabled={busy}
                   label={`Browse for ${ownName}`}
                   refuse={refuse}
-                  onPicked={(path) => {
-                    setPicked((current) => ({ ...current, [input.name]: path }));
-                    setInput(input.name, path);
-                  }}
+                  onPicked={(path) => setInput(input.name, path)}
                 />
               </div>
             ) : isExpanded ? (

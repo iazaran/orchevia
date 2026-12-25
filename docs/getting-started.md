@@ -603,7 +603,8 @@ repeat from there. **Undo** brings a step back. To delete only a connection, cho
 at the start. In the simple view you see its name in brackets, such as `[Result: Write the
 draft]`. With **Advanced** on you see its code, such as `{{node.a1.output}}`. Both mean the same,
 and the list only offers what is there by the time the step runs. Always choose it in the list, or
-copy it from another text here: a name in brackets that you write yourself stays a text.
+copy it from another text here: a name in brackets that you write yourself stays a text. Only when
+the field says exactly the same as before, for example after **Undo**, the value is back.
 
 ## Undo changes and go back to an earlier version
 

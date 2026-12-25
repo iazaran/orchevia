@@ -1577,19 +1577,27 @@ impl Engine {
                 continue;
             }
             if let Some(value) = merged.get_mut(&input.name) {
-                // A list names its files exactly, and so does a full path that
-                // is there or that somebody gave for this run: without the
-                // space at its end it would be another file.
+                // Without the space at its end a path would be the one of
+                // another file. Only the usual answer of an older workflow may
+                // have one too many, when no such file is there.
                 let is_list = crate::file_step::listed(value).is_some();
-                let given = inputs.contains_key(&input.name);
-                let is_exact = |path: &str| {
-                    let full = std::path::Path::new(path);
-                    is_list || full.is_absolute() && (given || full.exists())
+                let is_usual = !is_list && input.default.as_ref() == Some(&*value);
+                // On Windows it would be the file without the space.
+                let is_there = |path: &str| {
+                    let path = crate::workspace::spelled_out(path);
+                    let path = std::path::Path::new(&path);
+                    !cfg!(windows) && path.is_absolute() && path.exists()
+                };
+                let problem_of = |path: &String| {
+                    let path = match is_list {
+                        true => path.clone(),
+                        false => crate::workflow::exact_path_input(path),
+                    };
+                    let problem = crate::workspace::path_name_problem(&path)?;
+                    (!is_usual || is_there(&path)).then_some(problem)
                 };
                 if !dry_run {
-                    let problem = (input.paths_in(value).iter())
-                        .filter(|path| is_exact(path))
-                        .find_map(|path| crate::workspace::path_name_problem(path));
+                    let problem = input.paths_in(value).iter().find_map(problem_of);
                     if let Some(problem) = problem {
                         unusable.insert(input.name.clone(), problem);
                         continue;
@@ -11019,75 +11027,143 @@ mod tests {
         assert_eq!(run.inputs["out"], crate::paths::with_slashes(&home));
     }
 
+    /// A workflow that asks for a file, files and a folder, next to a folder
+    /// with files in it.
+    struct Asking {
+        _dir: tempfile::TempDir,
+        root: std::path::PathBuf,
+        db: Arc<SqliteDb>,
+        engine: Engine,
+        workflow: Workflow,
+    }
+
+    impl Asking {
+        fn new(files: &[&str]) -> Self {
+            let (db, engine) = harness();
+            let dir = tempfile::tempdir().unwrap();
+            let root = crate::paths::real(dir.path()).unwrap();
+            for name in files {
+                std::fs::write(root.join(name), "x").unwrap();
+            }
+            let mut workflow = agent_workflow("missing-profile");
+            workflow.nodes.retain(|n| n.kind != NodeKind::Agent);
+            workflow.edges = vec![edge("e0", "start", "end", None)];
+            workflow.inputs = [("doc", "file"), ("docs", "files"), ("out", "folder")]
+                .map(|(name, kind)| WorkflowInput {
+                    name: name.into(),
+                    kind: Some(kind.into()),
+                    ..Default::default()
+                })
+                .into();
+            db.upsert_workflow(&workflow).unwrap();
+            Self {
+                _dir: dir,
+                root,
+                db,
+                engine,
+                workflow,
+            }
+        }
+
+        fn at(&self, name: &str) -> String {
+            crate::paths::with_slashes(&self.root.join(name))
+        }
+
+        /// What the run has for `doc`, or why it does not start.
+        fn start(&self, name: &str, value: &str) -> Result<String, String> {
+            let id = uuid::Uuid::new_v4().to_string();
+            let inputs = HashMap::from([(name.to_string(), value.to_string())]);
+            let started = self.engine.start_run(&self.workflow, &id, &inputs);
+            started.map_err(|e| e.to_string())?;
+            let run = self.db.get_run(&id).unwrap().unwrap();
+            Ok(run.inputs.get("doc").cloned().unwrap_or_default())
+        }
+    }
+
     #[test]
     fn a_file_with_a_name_that_text_would_change_is_never_taken_for_another() {
-        let (db, engine) = harness();
-        let dir = tempfile::tempdir().unwrap();
-        let root = crate::paths::real(dir.path()).unwrap();
-        let mut wf = agent_workflow("missing-profile");
-        wf.nodes.retain(|n| n.kind != NodeKind::Agent);
-        wf.edges = vec![edge("e0", "start", "end", None)];
-        for (name, kind) in [("doc", "file"), ("docs", "files"), ("out", "folder")] {
-            wf.inputs.push(WorkflowInput {
-                name: name.into(),
-                kind: Some(kind.into()),
-                ..Default::default()
-            });
-        }
-        db.upsert_workflow(&wf).unwrap();
-        let start = |wf: &Workflow, id: &str, name: &str, value: String| {
-            let inputs = HashMap::from([(name.to_string(), value)]);
-            let started = engine.start_run(wf, id, &inputs);
-            started.map(|_| ()).map_err(|e| e.to_string())
-        };
-        let at = |name: &str| crate::paths::with_slashes(&root.join(name));
-        std::fs::write(root.join("notes.txt"), "the other file").unwrap();
+        let asking = Asking::new(&["notes.txt"]);
+        let at = |name: &str| asking.at(name);
+        let list = crate::workflow::file_list;
         let spaced =
             "The name “notes.txt ” begins or ends with a space. Rename it, then choose it again.";
         // Gone or there, it is not its sibling. Windows has no such names.
         for there in [false, cfg!(unix)] {
             if there {
-                std::fs::write(root.join("notes.txt "), "x").unwrap();
+                std::fs::write(asking.root.join("notes.txt "), "x").unwrap();
             }
             for (name, value) in [
                 ("doc", at("notes.txt ")),
-                (
-                    "docs",
-                    crate::workflow::file_list(&[at("notes.txt"), at("notes.txt ")]),
-                ),
+                ("docs", list(&[at("notes.txt"), at("notes.txt ")])),
                 ("docs", format!("{}\n{}", at("notes.txt"), at("notes.txt "))),
             ] {
-                let err = start(&wf, "spaced", name, value).unwrap_err();
+                let err = asking.start(name, &value).unwrap_err();
                 assert!(err.contains(spaced), "{err}");
             }
         }
-        let broken = crate::workflow::file_list(&[at("notes.txt\nplan.txt")]);
-        let err = start(&wf, "broken", "docs", broken).unwrap_err();
+        let broken = list(&[at("notes.txt\nplan.txt")]);
+        let err = asking.start("docs", &broken).unwrap_err();
         assert!(
             err.contains("The name “notes.txt plan.txt” has a hidden character in it"),
             "{err}"
         );
-        let err = start(&wf, "folder", "out", at("Letters ")).unwrap_err();
+        let err = asking.start("out", &at("Letters ")).unwrap_err();
         assert!(err.contains("The name “Letters ” begins or ends"), "{err}");
-        assert!(db.get_run("spaced").unwrap().is_none());
-        // Spaces around what somebody pasted are no part of a name.
-        let pasted = format!("  '{}' ", at("notes.txt"));
-        start(&wf, "pasted", "doc", pasted).expect("the file is there");
-        assert_eq!(
-            db.get_run("pasted").unwrap().unwrap().inputs["doc"],
-            at("notes.txt")
-        );
-        // The usual answer of an older workflow may end in a space.
-        let mut old = wf.clone();
-        old.id = "old".into();
-        std::fs::write(root.join("plan.txt"), "x").unwrap();
-        old.inputs[wf.inputs.len() - 3].default = Some(format!("{} ", at("plan.txt")));
-        db.upsert_workflow(&old).unwrap();
-        start(&old, "old", "docs", String::new()).expect("the file is there");
-        assert_eq!(
-            db.get_run("old").unwrap().unwrap().inputs["doc"],
-            at("plan.txt")
-        );
+    }
+
+    #[test]
+    fn a_space_at_the_end_of_a_path_is_seen_however_it_is_written() {
+        let asking = Asking::new(&["notes.txt"]);
+        let notes = asking.at("notes.txt");
+        for value in [
+            format!("  {notes} "),
+            format!("'{notes} '"),
+            format!("file:///{}%20", notes.trim_start_matches('/')),
+            // Nobody can look for these here.
+            "notes.txt ".to_string(),
+            "~/notes.txt ".to_string(),
+        ] {
+            let err = asking.start("doc", &value).unwrap_err();
+            let said = "The name “notes.txt ” begins or ends with a space.";
+            assert!(err.contains(said), "{value:?}: {err}");
+        }
+        // Spaces around the quotes are no part of a name.
+        let pasted = asking.start("doc", &format!("  '{notes}' "));
+        assert_eq!(pasted, Ok(notes));
+    }
+
+    #[test]
+    fn a_path_that_a_step_prints_is_the_path_without_its_line_break() {
+        let asking = Asking::new(&["notes.txt"]);
+        let notes = asking.at("notes.txt");
+        for end in ["\n", "\r\n"] {
+            let started = asking.start("doc", &format!("{notes}{end}"));
+            assert_eq!(started, Ok(notes.clone()));
+        }
+    }
+
+    #[test]
+    fn the_usual_answer_of_an_older_workflow_may_end_in_a_space() {
+        let mut asking = Asking::new(&["plan.txt"]);
+        let plan = asking.at("plan.txt");
+        for usual in [format!("{plan} "), format!(" {plan} ")] {
+            asking.workflow.inputs[0].default = Some(usual.clone());
+            // The start form sends it as it stands in the workflow.
+            for (name, value) in [("docs", ""), ("doc", usual.as_str())] {
+                assert_eq!(asking.start(name, value), Ok(plan.clone()), "{usual:?}");
+            }
+            // With a file of this very name there, nobody can say which is meant.
+            if cfg!(unix) {
+                let other = asking.root.join("plan.txt ");
+                std::fs::write(&other, "x").unwrap();
+                for (name, value) in [("docs", ""), ("doc", usual.as_str())] {
+                    let err = asking.start(name, value).unwrap_err();
+                    let said = "The name “plan.txt ” begins or ends";
+                    assert!(err.contains(said), "{usual:?}: {err}");
+                }
+                std::fs::remove_file(other).unwrap();
+            }
+        }
     }
 
     #[tokio::test]

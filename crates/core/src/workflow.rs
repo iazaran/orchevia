@@ -145,13 +145,40 @@ impl WorkflowInput {
 /// for this computer turned into its path. A URI that does not decode, or
 /// names another computer, stays as it was.
 pub fn normalize_path_input(value: &str) -> String {
-    let mut text = value.trim();
-    for quote in ['\'', '"'] {
-        if text.len() >= 2 && text.starts_with(quote) && text.ends_with(quote) {
-            text = text[1..text.len() - 1].trim();
-            break;
-        }
+    from_uri(unquoted(value.trim()).trim())
+}
+
+/// What a typed or pasted path says, with nothing taken from the path itself
+/// (`exactPathInput` in `workflow.ts`): no quotes around it, no `file://`, no
+/// spaces in front of a full path, and not the line break that a program prints
+/// after it. A space at its end stays, because with it another file is meant.
+pub fn exact_path_input(value: &str) -> String {
+    let path = unquoted(value.trim());
+    if path.trim().starts_with("file://") {
+        return from_uri(path.trim());
     }
+    let path = if path == value.trim() {
+        value.trim_end_matches(['\r', '\n'])
+    } else {
+        path
+    };
+    let start = path.trim_start();
+    let has_drive = matches!(start.as_bytes(), [letter, b':', b'/' | b'\\', ..]
+        if letter.is_ascii_alphabetic());
+    let has_root = ["/", "\\\\", "~/"]
+        .iter()
+        .any(|root| start.starts_with(root));
+    if has_drive || has_root { start } else { path }.to_string()
+}
+
+/// Without one pair of quotes around it.
+fn unquoted(text: &str) -> &str {
+    let inside = |quote| text.strip_prefix(quote)?.strip_suffix(quote);
+    inside('\'').or_else(|| inside('"')).unwrap_or(text)
+}
+
+/// A `file://` address of this computer as a path, and any other text as it is.
+fn from_uri(text: &str) -> String {
     let Some(rest) = text.strip_prefix("file://") else {
         return text.to_string();
     };
@@ -3982,6 +4009,12 @@ mod tests {
                 case[1].as_str().unwrap(),
                 "{input:?}"
             );
+        }
+        for case in fixture["exact"].as_array().unwrap() {
+            let input = case[0].as_str().unwrap();
+            let exact = exact_path_input(input);
+            assert_eq!(exact, case[1].as_str().unwrap(), "{input:?}");
+            assert_eq!(exact_path_input(&exact), exact, "{input:?}");
         }
         for case in fixture["lists"].as_array().unwrap() {
             let input = case[0].as_str().unwrap();

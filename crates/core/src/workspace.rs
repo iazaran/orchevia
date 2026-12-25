@@ -82,8 +82,12 @@ pub fn path_name_problem(path: &str) -> Option<String> {
 /// The same without a look at the disk: no quotes, no `file://`, and `~/`
 /// spelled out.
 pub fn plain_path_input(value: &str) -> String {
-    let path = crate::workflow::normalize_path_input(value);
-    let path = crate::paths::with_slashes(Path::new(&path));
+    spelled_out(&crate::workflow::normalize_path_input(value))
+}
+
+/// A path with the home folder in the place of `~`.
+pub(crate) fn spelled_out(path: &str) -> String {
+    let path = crate::paths::with_slashes(Path::new(path));
     let Some(home) = home_dir() else {
         return path;
     };

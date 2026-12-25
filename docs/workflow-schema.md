@@ -695,7 +695,9 @@ Errors block execution; warnings don't. Current rules:
   (`input-settings-invalid`). When a run starts, its value loses surrounding quotes,
   a `file://` URI becomes its path and `~/` the home folder; a full path that names
   nothing, or a folder where a file is asked for, refuses the run
-  (`input-path-missing`). Relative paths are left to the steps.
+  (`input-path-missing`). So does a path with a space at its end, which would be the path
+  of another file without it. Only a `default` may have one too many, as long as no file has
+  that name. Relative paths are left to the steps.
 - `kind: "files"` (since 1.2.0) asks for up to 200 files. A run keeps them as a JSON list,
   such as `["/home/me/a.pdf","/home/me/b.pdf"]`; a value with one path in each line works
   too. A `file` step whose `path` is exactly `{{input.NAME}}` reads the texts of all of

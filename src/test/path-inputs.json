@@ -1,5 +1,5 @@
 {
-  "note": "normalize_path_input (Rust) and normalizePathInput (workflow.ts) turn each typed or pasted value into the path on the right.",
+  "note": "normalize_path_input (Rust) and normalizePathInput (workflow.ts) turn each typed or pasted value into the path on the right. `exact` is what exact_path_input and exactPathInput make of it, which take nothing from the path itself.",
   "cases": [
     ["/home/me/Documents/launch.md", "/home/me/Documents/launch.md"],
     ["  /home/me/a b.pdf  ", "/home/me/a b.pdf"],
@@ -21,6 +21,29 @@
     ["''", ""],
     ["﻿/home/me/a.txt", "﻿/home/me/a.txt"],
     ["/home/me/a.txt", "/home/me/a.txt"]
+  ],
+  "exact": [
+    ["/home/me/a.txt", "/home/me/a.txt"],
+    ["/home/me/a.txt ", "/home/me/a.txt "],
+    ["  /home/me/a.txt", "/home/me/a.txt"],
+    ["  /home/me/a.txt ", "/home/me/a.txt "],
+    [" '/home/me/a.txt' ", "/home/me/a.txt"],
+    ["'/home/me/a.txt '", "/home/me/a.txt "],
+    ["\"/home/me/a.txt \"", "/home/me/a.txt "],
+    [" file:///home/me/a%20b.txt ", "/home/me/a b.txt"],
+    ["file:///home/me/a.txt%20", "/home/me/a.txt "],
+    ["' file:///home/me/a.txt '", "/home/me/a.txt"],
+    ["/home/me/a.txt\n", "/home/me/a.txt"],
+    ["/home/me/a.txt \r\n", "/home/me/a.txt "],
+    ["  C:\\Users\\me\\a.txt ", "C:\\Users\\me\\a.txt "],
+    ["  \\\\server\\share\\a.txt", "\\\\server\\share\\a.txt"],
+    ["~/a.txt ", "~/a.txt "],
+    [" ~/a.txt", "~/a.txt"],
+    ["notes.txt ", "notes.txt "],
+    [" notes.txt", " notes.txt"],
+    ["", ""],
+    ["'", "'"],
+    ["''", ""]
   ],
   "lists": [
     ["", []],

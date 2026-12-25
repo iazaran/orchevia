@@ -26,7 +26,6 @@ function Form({
   config?: NodeConfig;
 }): React.JSX.Element {
   const [values, setValues] = useState<Record<string, string>>({});
-  const [picked, setPicked] = useState<Record<string, string>>({});
   return (
     <WorkflowInputFields
       workflow={{
@@ -38,8 +37,6 @@ function Form({
         sent = value;
         setValues((all) => ({ ...all, [name]: value }));
       }}
-      picked={picked}
-      setPicked={setPicked}
     />
   );
 }

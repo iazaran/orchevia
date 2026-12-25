@@ -1320,6 +1320,10 @@ pub fn task(
     check_profile(db, &own.profile)?;
     let mut paths = Vec::new();
     for file in files {
+        let exact = crate::workflow::exact_path_input(file);
+        if let Some(problem) = crate::workspace::path_name_problem(&exact) {
+            return Err(problem);
+        }
         let path = crate::workspace::clean_path_input(file);
         if !Path::new(&path).is_file() {
             return Err(format!("This file is not there: {path}"));
