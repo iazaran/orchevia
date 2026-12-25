@@ -639,10 +639,16 @@ describe('a yes is about the AIs that the person saw', () => {
     );
     if (writer === undefined) throw new Error('no AI');
     await backend.saveAgentProfile({ ...writer, secondChoice: 'second' });
-    const below = chain([think('Greet Noor')]);
+    const check = step('check', 'agent', { agentProfileId: 'second', prompt: 'Check' });
+    const below = chain([think('Greet Noor'), check]);
     await backend.saveWorkflow({ ...below, id: 'below', name: 'Below' });
     const above = chain([step('starts', 'workflow', { workflowId: 'below' })]);
     await backend.keepExample(await ran(above));
+    expect(only(await tried(above)).verdict).toBe('same');
+    // Both AIs are still asked, but nobody stands in any more.
+    await backend.saveAgentProfile(writer);
+    expect(only(await tried(above)).verdict).toBe('untested');
+    await backend.saveAgentProfile({ ...writer, secondChoice: 'second' });
     expect(only(await tried(above)).verdict).toBe('same');
     await ai('second', 'of-somebody-else');
     expect(only(await tried(above)).verdict).toBe('untested');

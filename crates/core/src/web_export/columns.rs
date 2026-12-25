@@ -540,6 +540,61 @@ fn is_moment(word: &str) -> bool {
         }
 }
 
+/// What websites put in the place of a digit.
+const MASKS: &str = "·•*∙●⋅○■▪‧･＊";
+
+/// A heading with `xxxx` wherever a website hides digits: `•••• 1234`, `* * * *
+/// 1234`, `1234****5678`, `1234…5678` and `...1234`.
+fn unmasked(heading: &str) -> String {
+    let chars: Vec<char> = heading.chars().collect();
+    let (mut out, mut at) = (String::new(), 0);
+    while let Some(&sign) = chars.get(at) {
+        let rest = &chars[at..];
+        // The same sign again and again, also with spaces.
+        let run = rest.iter().take_while(|c| **c == sign || c.is_whitespace());
+        let run = run.count();
+        let last = rest[..run].iter().rposition(|c| *c == sign).unwrap_or(0);
+        let dots = match sign {
+            '…' => 1,
+            '.' => rest.iter().take_while(|c| **c == '.').count(),
+            _ => 0,
+        };
+        let hides = dots > usize::from(sign == '.')
+            && rest.get(dots).is_some_and(char::is_ascii_digit)
+            && !is_page(&out, &rest[dots..]);
+        let len = match MASKS.contains(sign) && last > 0 {
+            true => last + 1,
+            false if hides => dots,
+            false => {
+                out.push(sign);
+                at += 1;
+                continue;
+            }
+        };
+        out.push_str(" xxxx ");
+        at += len;
+    }
+    out
+}
+
+/// `1…10 of 23`, with what stands before and after the dots.
+fn is_page(before: &str, after: &[char]) -> bool {
+    let from = before.rsplit(|c: char| !c.is_ascii_digit()).next();
+    let after: String = after.iter().collect();
+    let mut words = after.split_whitespace();
+    let to = words.next().and_then(|word| word.parse::<u64>().ok());
+    let from = from.and_then(|digits| digits.parse::<u64>().ok());
+    from.zip(to).is_some_and(|(from, to)| from < to)
+        && words.next().is_some_and(is_between)
+        && words.next().is_some_and(is_count)
+}
+
+/// `1 of 23`, `1 bis 10`.
+fn is_between(word: &str) -> bool {
+    let words = "of to von bis sur à de a van tot";
+    is_one_of(words, word)
+}
+
 /// The words of a heading, each with what stands between it and the one before.
 fn words_of(heading: &str) -> Vec<(&str, &str)> {
     let is_break = |c: char| c.is_whitespace() || "()[]–—|·".contains(c);
@@ -562,21 +617,18 @@ fn is_hidden(word: &str) -> bool {
     word.chars().all(|c| c.eq_ignore_ascii_case(&'x'))
 }
 
-/// What websites put in the place of a digit.
-const MASKS: &str = "·•*∙●⋅○■▪‧･＊";
-
-/// Whether the digits before this word are hidden, whatever stands before them:
-/// `Account ···· 1234`, `Giro Family * * * * 1234`, `•••• 1234`, `Savings …1234`.
+/// Whether the digits next to these are hidden, whatever else the heading says:
+/// `xxxx 1234 Transactions`, `Card 1234 xxxx`, `Card x x x x 1234`.
 fn is_masked(words: &[(&str, &str)], at: usize) -> bool {
-    let gap = words[at].0;
-    let signs: Vec<char> = gap.chars().filter(|c| !c.is_whitespace()).collect();
-    let is_mask = |two: &[char]| two[0] == two[1] && MASKS.contains(two[0]);
-    let before = words[..at].iter().rev().map(|(_, word)| *word);
-    let hidden: usize = before
-        .take_while(|word| is_hidden(word))
-        .map(str::len)
-        .sum();
-    signs.windows(2).any(is_mask) || hidden > 2 || gap.ends_with('…') || gap.ends_with("..")
+    let joins = |gap: &str| gap.chars().all(|c| c.is_whitespace() || "-/.".contains(c));
+    let before = (1..=at)
+        .rev()
+        .map(|here| (words[here].0, words[here - 1].1));
+    let hides = |next: &mut dyn Iterator<Item = (&str, &str)>| {
+        let hidden = next.take_while(|(gap, word)| joins(gap) && is_hidden(word));
+        hidden.map(|(_, word)| word.len()).sum::<usize>() > 2
+    };
+    hides(&mut before.into_iter()) || hides(&mut words[at + 1..].iter().copied())
 }
 
 /// Whether the word at this place belongs to a word like `Account`, with
@@ -634,10 +686,6 @@ fn is_name(words: &[(&str, &str)], at: usize) -> bool {
     if !is_told(words, at) || is_moment(word) {
         return false;
     }
-    let between = [
-        "of", "to", "von", "bis", "sur", "à", "de", "a", "van", "tot",
-    ];
-    let is_between = |word: &str| between.contains(&word.to_lowercase().as_str());
     let number = |word: &str| {
         let last = word.rsplit('-').next().unwrap_or(word);
         let digits: String = last.chars().filter(char::is_ascii_digit).collect();
@@ -695,10 +743,11 @@ fn uncounted(heading: &str) -> String {
 /// Whether both headings are the same one. `exact`: another list of the page
 /// differed only in its numbers, so they say which one it is: `Invoices 2025`.
 fn same_heading(shown: &str, now: &str, exact: bool) -> bool {
+    let (one, two) = (unmasked(shown), unmasked(now));
     let other = if exact {
-        uncounted(shown) != uncounted(now)
+        uncounted(&one) != uncounted(&two)
     } else {
-        lasting(shown) != lasting(now)
+        lasting(&one) != lasting(&two)
     };
     !shown.is_empty() && !now.is_empty() && (shown == now || !other)
 }
@@ -1220,6 +1269,11 @@ mod tests {
             ("Transactions x x x x 1234", "Transactions x x x x 5678"),
             ("Transactions ...1234", "Transactions ...5678"),
             ("Transactions …1234 (12)", "Transactions …5678 (12)"),
+            ("Transactions 1234…5678", "Transactions 1234…9012"),
+            ("Transactions 1234...5678", "Transactions 1234...9012"),
+            ("Transactions 1234****5678", "Transactions 1234****9012"),
+            ("Transactions 1234 ****", "Transactions 5678 ****"),
+            ("Transactions (1234…5678)", "Transactions (1234…9012)"),
             ("Family Giro **** 1234", "Family Giro **** 5678"),
             ("Family Giro xxxx 1234", "Family Giro xxxx 5678"),
             (

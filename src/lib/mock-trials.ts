@@ -467,9 +467,9 @@ export class MockTrials {
       ),
     );
     // Nobody notes here which one stood in for another, so all of them count.
-    const ais = new Set(
-      [...asked].flatMap((id) => [id, this.host.profile(id)?.secondChoice ?? id]),
-    );
+    const second = (id: string): string | undefined =>
+      this.host.profile(id)?.secondChoice;
+    const ais = new Set([...asked].flatMap((id) => [id, second(id) ?? id]));
     return named(
       JSON.stringify([
         node.type,
@@ -483,7 +483,7 @@ export class MockTrials {
         ...(told.length > 0 ? [checksSection(told)] : []),
         ...(language === undefined ? [] : [{ language }]),
         ...(below.length > 0
-          ? [below, [...ais].sort().map((id) => this.markNow(id) ?? null)]
+          ? [below, [...ais].sort().map((id) => [id, second(id), this.markNow(id)])]
           : []),
       ]),
     );

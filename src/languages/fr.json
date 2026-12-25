@@ -12679,6 +12679,7 @@
   "Write in your own words what the AI should do.": "Écrivez avec vos mots ce que l’IA doit faire.",
   "Write instructions": "Écrire des consignes",
   "Write it as text": "L’écrire en texte",
+  "Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.": "Écrivez comme à une personne. Les noms entre […] deviennent les vrais textes au lancement. Les fichiers que vous demandez apparaissent sur la page de l’exécution.",
   "Write it as to a person. The names in {{…}} become the real texts when it runs. Files that you ask for appear on the run page.": "Écrivez comme à une personne. Les noms entre {{…}} deviennent les vrais textes au lancement. Les fichiers que vous demandez apparaissent sur la page de l’exécution.",
   "Write it in the box and choose Do it now. Your AI does it, and you read the result in Runs.": "Écrivez-le dans le champ et choisissez Le faire maintenant. Votre IA le fait, et vous lisez le résultat dans Exécutions.",
   "Write it in the box and choose Draft a workflow. Your AI prepares the steps, and you check them before anything runs.": "Écrivez-le dans le champ et choisissez Préparer un workflow. Votre IA prépare les étapes, et vous les vérifiez avant que quoi que ce soit ne tourne.",
@@ -15039,6 +15040,5 @@
   "“{0}”: {1} {2} more are open.": "« {0} » : {1} {2} autres restent.",
   "… [diff truncated]": "… [différences tronquées]",
   "… [truncated]": "… [tronqué]",
-  "−{0} vs the 7 days before": "−{0} par rapport aux 7 jours précédents",
-  "Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.": "Écrivez comme à une personne. Les noms entre […] deviennent les vrais textes au lancement. Les fichiers que vous demandez apparaissent sur la page de l’exécution."
+  "−{0} vs the 7 days before": "−{0} par rapport aux 7 jours précédents"
 }

@@ -271,7 +271,9 @@ fn parts_of(
         let second = |id: &String| db.get_agent_profile(id).ok().flatten()?.second_choice;
         let seconds: Vec<_> = ais.iter().filter_map(second).collect();
         ais.extend(seconds);
-        let ais: Vec<_> = ais.iter().map(|id| who.ai(db, id, |_| None)).collect();
+        let ais: Vec<_> = (ais.iter())
+            .map(|id| serde_json::json!([id, second(id), who.ai(db, id, |_| None)]))
+            .collect();
         parts["below"] = serde_json::json!([id, below, ais]);
     }
     parts

@@ -1528,7 +1528,7 @@ export function HomeView(): React.JSX.Element {
                       <div>
                         <strong>Nothing is running.</strong>
                         <p className="field-hint">
-                          {next === undefined
+                          {next === undefined || Date.parse(next.at) <= now
                             ? 'Start a workflow below, or let one start by itself.'
                             : next.kind === 'schedule'
                               ? `${next.name} starts ${formatRelative(next.at, now)}.`

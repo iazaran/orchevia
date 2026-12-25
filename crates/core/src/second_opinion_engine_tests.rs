@@ -969,6 +969,51 @@ async fn an_answer_of_a_started_workflow_counts_while_its_other_ais_are_the_same
     }
 }
 
+/// Two steps with two AIs, and one of them may stand in for the other one.
+#[tokio::test]
+async fn an_answer_of_a_started_workflow_knows_who_stands_in_for_whom() {
+    for deleted in [false, true] {
+        let bench = Bench::new();
+        let _writer = Ai::new(&bench.db, "writer", &[RIGHT]);
+        let _second = Ai::new(&bench.db, "second", &[RIGHT]);
+        let mut writer = bench.db.get_agent_profile("writer").unwrap().unwrap();
+        writer.second_choice = Some("second".into());
+        bench.db.upsert_agent_profile(&writer).unwrap();
+        let ask = |id: &str, ai: &str| {
+            step(
+                id,
+                "agent",
+                json!({"agentProfileId": ai, "prompt": "Greet Noor"}),
+            )
+        };
+        let steps = match deleted {
+            true => vec![ask("one", "writer")],
+            false => vec![ask("one", "writer"), ask("two", "second")],
+        };
+        let below = flow("below", steps);
+        bench.db.upsert_workflow(&below).unwrap();
+        let starts = json!({"workflowId": "below"});
+        let above = flow("above", vec![step("starts", "workflow", starts)]);
+        bench.db.upsert_workflow(&above).unwrap();
+        let run = bench.go(&above, "r1", &HashMap::new()).await;
+        assert_eq!(run, RunStatus::Succeeded);
+        let engine = bench.engine();
+        if deleted {
+            // Before anybody kept the run.
+            bench.db.delete_agent_profile("second").unwrap();
+        }
+        engine.keep_example("r1").unwrap();
+        if !deleted {
+            writer.second_choice = None;
+            bench.db.upsert_agent_profile(&writer).unwrap();
+        }
+        let trial = engine.new_trial(None, &above, &[], Allowed::default(), None);
+        let trial = engine.run_trial(&trial.unwrap()).await.unwrap();
+        let case = &trial.cases[0];
+        assert_eq!(case.verdict, Some(Verdict::Untested), "{deleted} {case:#?}");
+    }
+}
+
 /// The writer needs a while, and the AI that checks is another one by then.
 #[tokio::test]
 async fn a_yes_for_a_test_ends_when_the_ai_that_checks_changes() {

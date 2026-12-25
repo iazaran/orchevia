@@ -3710,11 +3710,13 @@ impl SqliteDb {
             "UPDATE memories SET summarizer_profile_id = NULL WHERE summarizer_profile_id = ?1",
             params![id],
         )?;
-        // Nobody is asked any more in the place of those that had chosen it.
+        // Nobody is asked any more in the place of those that had chosen it. They
+        // are others from now on (`agent_profile_changed_at`).
         tx.execute(
-            "UPDATE agent_profiles SET definition = json_remove(definition, '$.secondChoice') \
+            "UPDATE agent_profiles SET definition = json_remove(definition, '$.secondChoice'), \
+             updated_at = ?2 \
              WHERE json_valid(definition) AND json_extract(definition, '$.secondChoice') = ?1",
-            params![id],
+            params![id, Utc::now().to_rfc3339()],
         )?;
         tx.commit()?;
         Ok(changed > 0)

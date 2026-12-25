@@ -12679,6 +12679,7 @@
   "Write in your own words what the AI should do.": "Schrijf in je eigen woorden wat de AI moet doen.",
   "Write instructions": "Instructies schrijven",
   "Write it as text": "Als tekst schrijven",
+  "Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.": "Schrijf het alsof je het aan een mens vraagt. De namen in […] worden de echte teksten als hij draait. Bestanden waar je om vraagt, verschijnen op de pagina van de uitvoering.",
   "Write it as to a person. The names in {{…}} become the real texts when it runs. Files that you ask for appear on the run page.": "Schrijf het alsof je het aan een mens vraagt. De namen in {{…}} worden de echte teksten als hij draait. Bestanden waar je om vraagt, verschijnen op de pagina van de uitvoering.",
   "Write it in the box and choose Do it now. Your AI does it, and you read the result in Runs.": "Schrijf het in het veld en kies ‘Nu doen’. Je AI doet het en je leest het resultaat in Uitvoeringen.",
   "Write it in the box and choose Draft a workflow. Your AI prepares the steps, and you check them before anything runs.": "Schrijf het in het veld en kies ‘Een workflow ontwerpen’. Je AI bereidt de stappen voor en jij controleert ze voordat er iets wordt uitgevoerd.",
@@ -15039,6 +15040,5 @@
   "“{0}”: {1} {2} more are open.": "‘{0}’: {1} Er staan er nog {2} open.",
   "… [diff truncated]": "… [verschil ingekort]",
   "… [truncated]": "… [ingekort]",
-  "−{0} vs the 7 days before": "−{0} vergeleken met de 7 dagen ervoor",
-  "Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.": "Schrijf het alsof je het aan een mens vraagt. De namen in […] worden de echte teksten als hij draait. Bestanden waar je om vraagt, verschijnen op de pagina van de uitvoering."
+  "−{0} vs the 7 days before": "−{0} vergeleken met de 7 dagen ervoor"
 }

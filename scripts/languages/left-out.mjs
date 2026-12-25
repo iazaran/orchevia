@@ -239,6 +239,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/web_export/columns.rs': [
     'DATE_WORDS',
     'NAMING',
+    'is_between',
     'ENDING',
     'LAST',
     'JOINING',
