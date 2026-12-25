@@ -6,14 +6,14 @@ import { Icon } from './Icon';
 export function HelpMark(): React.JSX.Element {
   const view = useAppStore((s) => s.view);
   const setHelpOpen = useAppStore((s) => s.setHelpOpen);
-  const name = `Help for ${PAGE_HELP[view].title}`;
+  const label = `Help for ${PAGE_HELP[view].title}`;
   return (
     <button
       type="button"
       className="help-mark"
       aria-haspopup="dialog"
-      aria-label={name}
-      title={name}
+      aria-label={label}
+      title={label}
       onClick={() => setHelpOpen(true)}
     >
       <Icon name="help" size={17} />

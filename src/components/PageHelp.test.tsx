@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as access from '../lib/backend';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setLanguage, setWordsForTests } from '../lib/language';
 import { PAGE_HELP } from '../lib/page-help';
 import { useAppStore } from '../store';
 import { HelpMark } from './HelpMark';
@@ -78,6 +79,22 @@ it('names the page beside its title, and opens the help of that page', async () 
   expect(useAppStore.getState().helpOpen).toBe(true);
   act(() => useAppStore.setState({ view: 'runs' }));
   expect(screen.getByRole('button', { name: 'Help for Runs' })).toBeVisible();
+});
+
+it('names the page in the language of the person', async () => {
+  await setLanguage('de');
+  setWordsForTests('de', { 'Help for {0}': 'Hilfe zu {0}', Runs: 'Läufe' });
+  useAppStore.setState({ view: 'runs' });
+  try {
+    render(<HelpMark />);
+    expect(screen.getByRole('button', { name: 'Hilfe zu Läufe' })).toHaveAttribute(
+      'title',
+      'Hilfe zu Läufe',
+    );
+  } finally {
+    setWordsForTests('de', null);
+    await setLanguage('en');
+  }
 });
 
 it('says in a browser what is done on the computer', () => {

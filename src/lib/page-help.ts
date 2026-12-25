@@ -96,7 +96,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Find the one for your work',
-        how: 'Those for the work that you chose in the setup come first. Show all assistants lists the others too.',
+        how: 'Those for the work that you chose in the setup come first. The button below them shows the others.',
       },
       {
         want: 'Try it before you trust it',
