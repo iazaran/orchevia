@@ -1688,6 +1688,53 @@ impl Engine {
         (merged, issues)
     }
 
+    /// A usual answer of an older workflow may have a space too many at its end,
+    /// and loses it. Not when a step would find a file with exactly this name in
+    /// its folder: then nobody can say which one is meant.
+    fn spaced_usual_answer(
+        &self,
+        workflow: &Workflow,
+        below: &Tree,
+        inputs: &HashMap<String, String>,
+    ) -> Option<crate::workflow::ValidationIssue> {
+        // On Windows it would be the file without the space.
+        if cfg!(windows) {
+            return None;
+        }
+        let used = |input: &&crate::workflow::WorkflowInput| {
+            let given = inputs.get(&input.name);
+            given.is_none() || given == input.default.as_ref()
+        };
+        let paths: Vec<(String, String)> = (workflow.inputs.iter().filter(used))
+            .flat_map(|input| input.paths_in(input.default.as_deref().unwrap_or("")))
+            .filter_map(|path| {
+                let path = crate::workflow::exact_path_input(&path);
+                let problem = crate::workspace::path_name_problem(&path)?;
+                Some((path, problem))
+            })
+            .collect();
+        if paths.is_empty() {
+            return None;
+        }
+        let root = crate::workspace::root(&self.db);
+        let folders: Vec<_> = (below.values().chain([workflow]))
+            .flat_map(|each| each.nodes.iter().map(move |node| (each, node)))
+            .filter_map(|(each, node)| {
+                crate::browser_inputs::folder_of(each, node, root.as_deref())
+            })
+            .collect();
+        let (_, message) = paths
+            .into_iter()
+            .find(|(path, _)| folders.iter().any(|folder| folder.join(path).exists()))?;
+        Some(crate::workflow::ValidationIssue {
+            code: "input-path-missing".to_string(),
+            message,
+            severity: ValidationSeverity::Error,
+            node_id: None,
+            edge_id: None,
+        })
+    }
+
     /// "Run it for real" does what the rehearsal showed: this workflow and
     /// those that it runs (`below`) are still the ones that were rehearsed.
     fn check_rehearsed(
@@ -1920,6 +1967,9 @@ impl Engine {
             let (tree, nested_issues) = crate::nested::check_saved(&self.db, workflow);
             issues.extend(nested_issues);
             below = tree;
+        }
+        if !no_look {
+            issues.extend(self.spaced_usual_answer(workflow, &below, inputs));
         }
         let motif = crate::motif::enabled(workflow);
         if motif {
@@ -11139,6 +11189,31 @@ mod tests {
         for end in ["\n", "\r\n"] {
             let started = asking.start("doc", &format!("{notes}{end}"));
             assert_eq!(started, Ok(notes.clone()));
+        }
+    }
+
+    #[test]
+    fn a_usual_answer_is_looked_for_in_the_folders_of_the_steps() {
+        let mut asking = Asking::new(&["plan.txt"]);
+        asking.workflow.inputs[0].default = Some("plan.txt ".into());
+        let mut step = simple_node("read", NodeKind::Command, 80.0);
+        step.config.working_dir = Some(crate::paths::with_slashes(&asking.root));
+        asking.workflow.nodes.push(step);
+        asking.workflow.edges = vec![
+            edge("e0", "start", "read", None),
+            edge("e1", "read", "end", None),
+        ];
+        asking.workflow.nodes[2].config.executable = Some("true".into());
+        for (name, value) in [("docs", ""), ("doc", "plan.txt ")] {
+            assert_eq!(asking.start(name, value), Ok("plan.txt".into()));
+        }
+        // Now nobody can say which one is meant. Windows has no such names.
+        if cfg!(unix) {
+            std::fs::write(asking.root.join("plan.txt "), "x").unwrap();
+            for (name, value) in [("docs", ""), ("doc", "plan.txt ")] {
+                let err = asking.start(name, value).unwrap_err();
+                assert!(err.contains("The name “plan.txt ” begins or ends"), "{err}");
+            }
         }
     }
 

@@ -303,6 +303,29 @@ export function cleanPathInputs(
   return out;
 }
 
+/**
+ * Why a path that somebody gave cannot be used, or `null`. An older computer
+ * would take the file without the space. Of a usual answer the computer says it:
+ * it sees which file is there.
+ */
+export function pathInputProblem(
+  workflow: Pick<Workflow, 'inputs'>,
+  values: Record<string, string>,
+): string | null {
+  for (const input of workflow.inputs ?? []) {
+    const kind = inputPathKind(input);
+    const value = Object.hasOwn(values, input.name) ? values[input.name] : undefined;
+    if (kind === null || value === undefined) continue;
+    if (value === input.default && listedFiles(value) === null) continue;
+    const exact = cleanPaths(kind, value);
+    for (const path of kind === 'files' ? inputFiles(exact) : [exact]) {
+      const problem = pickedNameProblem(path);
+      if (problem !== null) return problem;
+    }
+  }
+  return null;
+}
+
 /** Merge defaults, clean paths and check choices like Engine::resolve_run_inputs.
  * Only the desktop can expand ~ and check absolute paths on disk. */
 export function resolveRunInputs(
@@ -320,18 +343,11 @@ export function resolveRunInputs(
     const kind = inputPathKind(input);
     const given = values[input.name];
     if (kind !== null && given !== undefined && Object.hasOwn(values, input.name)) {
-      const exact = cleanPaths(kind, given);
-      const paths = kind === 'files' ? inputFiles(exact) : [exact];
-      // Here nobody can look for the file of a usual answer.
-      const isUsual = given === input.default && listedFiles(given) === null;
-      if (!dryRun && !isUsual)
-        for (const path of paths) {
-          const problem = pickedNameProblem(path);
-          if (problem !== null) throw new Error(problem);
-        }
+      const wrong = dryRun ? null : pathInputProblem({ inputs: [input] }, values);
+      if (wrong !== null) throw new Error(wrong);
       values[input.name] =
         kind === 'files'
-          ? listOfFiles(paths.map(normalizePathInput))
+          ? listOfFiles(inputFiles(cleanPaths(kind, given)).map(normalizePathInput))
           : normalizePathInput(given);
     }
     const value = Object.hasOwn(values, input.name) ? (values[input.name] ?? '') : '';
@@ -1065,6 +1081,21 @@ export function comparisonJson(value: unknown): string | undefined {
 export function sameContent(a: unknown, b: unknown): boolean {
   return a === b || comparisonJson(a) === comparisonJson(b);
 }
+
+/** Without what is empty or turned off: a computer that saves leaves it out. */
+function filledOnly(value: unknown): unknown {
+  if (Array.isArray(value)) return value.length === 0 ? undefined : value.map(filledOnly);
+  if (value === null || value === false || value === '') return undefined;
+  if (typeof value !== 'object') return value;
+  const kept = Object.entries(value)
+    .map(([key, item]) => [key, filledOnly(item)] as const)
+    .filter(([, item]) => item !== undefined);
+  return kept.length === 0 ? undefined : Object.fromEntries(kept);
+}
+
+/** Whether both do the same, also when one of them was saved in between. */
+export const sameWork = (a: Workflow | undefined, b: Workflow): boolean =>
+  sameContent(a, b) || sameContent(filledOnly(a), filledOnly(b));
 
 /** "Name (copy)", within the length a shared workflow name may have. */
 export function copyName(name: string): string {

@@ -11,6 +11,8 @@ import { NO_STEPS, type Mails } from './theirs';
 import type { StoredNodeResult, WorkflowNode } from './workflow';
 
 export const MOST_CHECKS = 20;
+export const tooManyChecks = (): string =>
+  `A step can have at most ${String(MOST_CHECKS)} checks.`;
 /** The longest sentence of a check, in characters. */
 export const MAX_SAYS = 300;
 /** Words that one check looks for, and the longest of them in characters. */
@@ -362,8 +364,7 @@ export function checksProblems(node: Pick<WorkflowNode, 'type' | 'config'>): str
   if (checks.length === 0) return [];
   if (node.type !== 'agent') return ['Only a step with an AI can have checks.'];
   const found: string[] = [];
-  if (checks.length > MOST_CHECKS)
-    found.push(`A step can have at most ${String(MOST_CHECKS)} checks.`);
+  if (checks.length > MOST_CHECKS) found.push(tooManyChecks());
   for (const { says: sentence, test, unless = [] } of checks) {
     const says = sentence.trim();
     if (says === '') {

@@ -199,7 +199,8 @@ fn automation_inputs(
                 .or_insert_with(|| value.clone());
         }
     }
-    let (values, issues) = crate::engine::Engine::resolve_run_inputs(declared, &trigger, false);
+    let (mut values, issues) =
+        crate::engine::Engine::resolve_run_inputs(declared.clone(), &trigger, false);
     if let Some(issue) = issues.first() {
         return Err(format!(
             "{} Edit the automation or update the workflow.",
@@ -208,6 +209,13 @@ fn automation_inputs(
     }
     if crate::motif::enabled(workflow) {
         crate::motif::validate(workflow, &values)?;
+    }
+    // A usual path goes as it is saved: the run looks once more for its file, in
+    // the folders of its steps.
+    for field in declared.filter(|field| field.path_kind().is_some()) {
+        if let (Some(usual), false) = (&field.default, trigger.contains_key(&field.name)) {
+            values.insert(field.name.clone(), usual.clone());
+        }
     }
     Ok(values)
 }
@@ -1978,6 +1986,10 @@ mod tick_tests {
                 "{refused}"
             );
         }
+        // Only the run knows the folders in which it looks for a usual answer.
+        workflow.inputs[0].default = Some("report.txt ".into());
+        let usual = automation_inputs(&workflow, &HashMap::new(), HashMap::new(), &[]);
+        assert_eq!(usual.expect("it may be there")["doc"], "report.txt ");
     }
 
     #[test]

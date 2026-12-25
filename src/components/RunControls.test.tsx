@@ -834,7 +834,7 @@ it('leaves out a remembered value of an input that no longer exists', async () =
   await waitFor(() => expect(start).toHaveBeenCalledWith({ topic: 'News' }, {}));
 });
 
-it('starts with the path as it stands, also with a space at its end', async () => {
+it('sends no path with a space at its end, and leaves a usual answer as it is', async () => {
   __setMockBackendForTests();
   const start = vi.fn(() => Promise.resolve());
   const workflow = createEmptyWorkflow('Report');
@@ -851,17 +851,24 @@ it('starts with the path as it stands, also with a space at its end', async () =
     />,
   );
   const folder = screen.getByLabelText('Letters');
-  // The quotes go and the space stays: it is part of the name.
+  // The quotes go and the space stays: it is part of the name. An older computer
+  // would take the folder without it, so it is said before anything is sent.
   fireEvent.change(folder, { target: { value: " '/tmp/Letters ' " } });
   fireEvent.blur(folder);
   expect(folder).toHaveValue('/tmp/Letters ');
+  fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The name “Letters ” begins or ends with a space. Rename it, then choose it again.',
+  );
+  expect(start).not.toHaveBeenCalled();
+  fireEvent.change(folder, { target: { value: '/tmp/Letters' } });
   // Only looked at.
   fireEvent.focus(screen.getByLabelText('Report'));
   fireEvent.blur(screen.getByLabelText('Report'));
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() =>
     expect(start).toHaveBeenCalledWith(
-      { report: '/tmp/report.txt ', letters: '/tmp/Letters ' },
+      { report: '/tmp/report.txt ', letters: '/tmp/Letters' },
       {},
     ),
   );

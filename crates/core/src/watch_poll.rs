@@ -626,6 +626,25 @@ impl Scheduler {
         Ok(state.review(&watcher.repo_dir, files, &spans, limit, gets))
     }
 
+    /// Say once which files were left out, and why the first one was.
+    fn tell_unusable(&self, watcher: &Watcher, files: &[(String, String)], why: &str) {
+        let shown: Vec<String> = (files.iter().take(3))
+            .map(|(name, _)| format!("“{}”", shown_name(name)))
+            .collect();
+        let text = if files.len() == 1 {
+            format!("Watcher '{}': {why}", watcher.name)
+        } else {
+            format!(
+                "Watcher '{}': {} files were left out, because their names cannot be used: {}{}. Rename them to use them.",
+                watcher.name,
+                files.len(),
+                shown.join(", "),
+                if files.len() > shown.len() { ", …" } else { "" }
+            )
+        };
+        self.notify("watcher-error", "Watcher skipped files", &text, None);
+    }
+
     pub(crate) fn poll_folder(
         &self,
         starter: &Arc<dyn RunStarter>,
@@ -707,8 +726,8 @@ impl Scheduler {
                 None,
             );
         }
-        let mut ready = state.settled();
-        if ready.is_empty() {
+        let settled = state.settled();
+        if settled.is_empty() {
             return quiet(if !state.waiting.is_empty() {
                 format!(
                     "{} to stay the same for one check",
@@ -730,23 +749,59 @@ impl Scheduler {
             });
         }
         if !self.may_start(watcher, None, budget)? {
-            return summary(watcher, &[], ready.len(), "");
+            return summary(watcher, &[], settled.len(), "");
         }
-        let total = ready.len();
-        ready.truncate(if one_by_one { 1 } else { MAX_WAITING });
+        let brought = crate::scheduler::brought_by_event(&workflow, watcher);
+        let input = if one_by_one { "filePath" } else { "filePaths" };
+        let value_of = |paths: &[String]| {
+            if one_by_one {
+                return Ok(paths.concat());
+            }
+            serde_json::to_string(paths).map_err(|e| e.to_string())
+        };
+        let why_never = |paths: &[String]| -> Result<Option<String>, String> {
+            if !brought.contains(&input) {
+                return Ok(None);
+            }
+            let paths: Vec<String> = paths.iter().map(|path| full_path(folder, path)).collect();
+            let value = value_of(&paths)?;
+            Ok(crate::chosen_files::never_starts(
+                &self.db, &workflow, input, &value,
+            ))
+        };
+        // A name that the run would refuse must not hold up the files behind it.
+        let (mut ready, mut unusable) = (Vec::new(), Vec::new());
+        for path in settled {
+            if ready.len() == if one_by_one { 1 } else { MAX_WAITING } {
+                break;
+            }
+            match why_never(std::slice::from_ref(&path))? {
+                Some(why) => {
+                    state.leave_out(&path);
+                    unusable.push((path, why));
+                }
+                None => ready.push(path),
+            }
+        }
+        if let Some((_, why)) = unusable.first() {
+            self.save_watch_state(watcher, &state)?;
+            self.tell_unusable(watcher, &unusable, why);
+            if ready.is_empty() {
+                return quiet(why.clone());
+            }
+        }
+        // Together their names can be too long for one run. The rest waits.
+        while ready.len() > 1 && why_never(&ready)?.is_some() {
+            ready.truncate(ready.len().div_ceil(2));
+        }
+        let total = state.settled().len();
         let paths: Vec<String> = ready.iter().map(|path| full_path(folder, path)).collect();
         let named: Vec<(&str, bool)> = (ready.iter())
             .map(|path| (path.as_str(), state.seen.contains_key(path)))
             .collect();
         let mut event =
             HashMap::from([("fileNames".to_string(), crate::lookout::names_text(&named))]);
-        if one_by_one {
-            event.insert("filePath".into(), paths.concat());
-        } else {
-            let list = serde_json::to_string(&paths).map_err(|e| e.to_string())?;
-            event.insert("filePaths".into(), list);
-        }
-        let brought = crate::scheduler::brought_by_event(&workflow, watcher);
+        event.insert(input.into(), value_of(&paths)?);
         event.retain(|name, _| brought.contains(&name.as_str()));
         let before = state.clone();
         state.claim(&ready);

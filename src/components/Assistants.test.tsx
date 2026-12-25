@@ -308,6 +308,28 @@ describe('the page of one', () => {
     expect(gives).not.toHaveBeenCalled();
   });
 
+  it('shows a task that has begun, also when the first look at it fails', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    render(<AssistantsView />);
+    await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+    const dialog = screen.getByRole('dialog', { name: 'A task for Front desk' });
+    await user.type(
+      within(dialog).getByLabelText('What should it prepare?'),
+      'A sign for the pool',
+    );
+    const gives = vi.spyOn(backend, 'giveAssistantTask');
+    vi.spyOn(backend, 'listRuns').mockRejectedValue(new Error('Offline.'));
+    await user.click(within(dialog).getByRole('button', { name: 'Do it now' }));
+    await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+    expect(gives).toHaveBeenCalledOnce();
+    const started = (await gives.mock.results[0]?.value) as { runId: string };
+    expect(useAppStore.getState().activeRunId).toBe(started.runId);
+    expect(useAppStore.getState().uiNotices.map(({ content }) => content)).toEqual([
+      expect.stringMatching(/^The run has started, but it could not be shown yet\./),
+    ]);
+  });
+
   it('only shows itself to a browser that may look', async () => {
     await setUp();
     vi.spyOn(access, 'mayEdit').mockReturnValue(false);

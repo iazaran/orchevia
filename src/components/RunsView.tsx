@@ -27,6 +27,7 @@ import { changedSince, rehearsed } from '../lib/rehearsal';
 import { RehearsalSummary, RehearsedStep } from './Rehearsal';
 import './Rehearsal.css';
 import { playbookField, successfulCommand } from '../lib/memory';
+import { showStarted } from '../lib/go-on';
 import { stepMeta, type Workflow, type WorkflowNode } from '../lib/workflow';
 import {
   Fragment,
@@ -1324,8 +1325,7 @@ export function RunsView(): React.JSX.Element {
         saved?.updatedAt,
         ...(forReal ? [run.id] : []),
       );
-      await refreshRuns();
-      await selectRun(started.runId);
+      await showStarted(started.runId);
     })()
       .catch((error: unknown) => setMessage(errorMessage(error), 'error'))
       .finally(() => setStartingForReal(false));
@@ -1437,10 +1437,7 @@ export function RunsView(): React.JSX.Element {
           key={recoveryId}
           runId={recoveryId}
           onClose={() => setRecoveryId(null)}
-          onRecovered={async (runId) => {
-            await refreshRuns();
-            await selectRun(runId);
-          }}
+          onRecovered={showStarted}
         />
       )}
       {spendDecision !== null &&
@@ -2035,10 +2032,7 @@ export function RunsView(): React.JSX.Element {
                       step={ending.row && stepNumber.get(ending.row.id)}
                       waiting={offline || holdActions}
                       filesMoved={filesMoved}
-                      onStarted={async (runId) => {
-                        await refreshRuns();
-                        await selectRun(runId);
-                      }}
+                      onStarted={showStarted}
                       onChoose={() => setRecoveryId(activeRun.id)}
                     />
                   )}

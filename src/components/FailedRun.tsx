@@ -9,7 +9,6 @@ import {
   doneAgainAsBefore,
   goOn as startAgain,
   goOnWithWords,
-  showStarted,
 } from '../lib/go-on';
 import { isNestedRun } from '../lib/nested';
 import { standsInOf } from '../lib/no-answer';
@@ -147,7 +146,7 @@ export function FailedRun({
         throw new Error('Other steps are done again now. Read which, then go on.');
       }
       const started = await startAgain(run.id, withChanges ? (saw ?? null) : null);
-      await showStarted(onStarted(started));
+      await onStarted(started);
     })()
       .catch((err: unknown) => {
         setError(errorMessage(err));
@@ -173,7 +172,7 @@ export function FailedRun({
     setBusy(true);
     setError(null);
     void goOnWithWords(run.id, row.nodeId, words)
-      .then((started) => showStarted(onStarted(started)))
+      .then(onStarted)
       .catch((err: unknown) => setError(errorMessage(err)))
       .finally(() => setBusy(false));
   };

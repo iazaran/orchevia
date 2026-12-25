@@ -208,16 +208,6 @@ it('asks for the same run again when the answer was lost', async () => {
   expect(requests[2]).not.toBe(requests[0]);
 });
 
-it('says that the run goes on when only the page could not follow', async () => {
-  vi.spyOn(backend, 'goOnWithRun').mockResolvedValue({ runId: 'next' });
-  onStarted.mockRejectedValueOnce(new Error('Offline.'));
-  show();
-  await userEvent.click(button('Go on from this step'));
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'The run goes on, but this page could not show it.',
-  );
-});
-
 it('asks only an AI for a repair that can be held to reading', () => {
   useAppStore.setState({ profiles: [createDefaultProfile('gemini')] });
   show({ error: 'Command exited with status 2.' });

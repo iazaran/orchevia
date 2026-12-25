@@ -132,6 +132,24 @@ it('keeps no example of a run that did not succeed, and asks one by one', async 
   expect(screen.getByText(second.about)).toBeVisible();
 });
 
+it('never makes more checks than a step can have', async () => {
+  const many = Array.from({ length: 20 }, (_, index) => ({
+    says: `Rule ${String(index)}`,
+    test: { kind: 'told' as const },
+  }));
+  await changeWorkflow((workflow) => ({
+    ...workflow,
+    nodes: workflow.nodes.map((node) =>
+      node.id === 'write' ? { ...node, config: { ...node.config, checks: many } } : node,
+    ),
+  }));
+  offer();
+  await userEvent.click(button('Make this a check'));
+  await userEvent.click(button('Save the check'));
+  expect(await screen.findByText('A step can have at most 20 checks.')).toBeVisible();
+  expect(await checks()).toHaveLength(20);
+});
+
 it('shows a wrong check instead of saving it', async () => {
   offer();
   await userEvent.click(button('Make this a check'));

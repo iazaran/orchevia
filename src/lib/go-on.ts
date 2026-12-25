@@ -1,3 +1,4 @@
+import { useAppStore } from '../store';
 import { getBackend } from './backend';
 import { errorMessage } from './errors';
 import type { Again } from './run-controls';
@@ -65,13 +66,24 @@ async function once(
   }
 }
 
-/** Show the run that goes on. It works, also when it cannot be shown. */
-export const showStarted = (show: Promise<void>): Promise<void> =>
-  show.catch((err: unknown) => {
-    throw new Error(
-      `The run goes on, but this page could not show it. It is in the list of runs. ${errorMessage(err)}`,
-    );
-  });
+/**
+ * Choose the run that has just begun, for the page Runs. It works, also when
+ * this look at it fails: that is said, and never offered to start once more.
+ */
+export async function showStarted(runId: string): Promise<void> {
+  const { refreshRuns, selectRun, pushUiNotice } = useAppStore.getState();
+  try {
+    await refreshRuns();
+    await selectRun(runId);
+  } catch (err) {
+    // Runs shows it as soon as a look works.
+    useAppStore.setState({ activeRunId: runId });
+    pushUiNotice({
+      content: `The run has started, but it could not be shown yet. Do not start it again: Runs shows it as soon as the computer answers. ${errorMessage(err)}`,
+      variant: 'warn',
+    });
+  }
+}
 
 /** What going on with a changed workflow does again. */
 export const doneAgain = (steps: readonly Again[]): string =>

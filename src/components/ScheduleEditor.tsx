@@ -24,7 +24,7 @@ import {
   type Schedule,
   type ScheduleKind,
 } from '../lib/scheduler';
-import type { Workflow } from '../lib/workflow';
+import { pathInputProblem, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import {
   AutomationInputs,
@@ -253,6 +253,8 @@ function formProblems(
     return ['Type how often it starts, from every minute to every 30 days.'];
   const problem = scheduleKindProblem(form.kind);
   if (problem !== null) return [problem];
+  const path = pathInputProblem(workflow, withOverrides(form, workflow).inputs ?? {});
+  if (path !== null) return [path];
   if (!form.enabled) return [];
   try {
     resolveAutomationInputs(workflow, form);

@@ -488,7 +488,7 @@ fn visible_or_new(home: &Path, workspace: Option<&Path>, path: &Path) -> bool {
 }
 
 /// The folder in which a step looks for a relative path.
-fn folder_of(workflow: &Workflow, node: &Node, root: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn folder_of(workflow: &Workflow, node: &Node, root: Option<&Path>) -> Option<PathBuf> {
     let filled = |dir: Option<&str>| {
         let dir = dir.map(str::trim).filter(|dir| !dir.is_empty());
         dir.map(|dir| PathBuf::from(workspace::clean_path_input(dir)))

@@ -79,7 +79,7 @@ import {
   type ProjectMemoryContext,
 } from '../lib/generation';
 import { stepName } from '../lib/run-report';
-import { tellLeftOut } from '../lib/save-step';
+import { CHANGED_MEANWHILE, tellLeftOut } from '../lib/save-step';
 import {
   issueLine,
   createAgentDemoWorkflow,
@@ -90,6 +90,7 @@ import {
   createReviewWorkflow,
   newId,
   sameContent,
+  sameWork,
   SETUP_ISSUE_CODES,
   validateWorkflowLocal,
   type ValidationIssue,
@@ -344,9 +345,7 @@ export function WorkflowsView(): React.JSX.Element {
   const deleteWorkflow = useAppStore((s) => s.deleteWorkflow);
   const activeSaveState = active === null ? undefined : workflowSaveStates[active.id];
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
-  const refreshRuns = useAppStore((s) => s.refreshRuns);
   const setView = useAppStore((s) => s.setView);
-  const selectRun = useAppStore((s) => s.selectRun);
   const setValidation = useAppStore((s) => s.setValidation);
   const selectNode = useAppStore((s) => s.selectNode);
   const profiles = useAppStore((s) => s.profiles);
@@ -1146,6 +1145,9 @@ export function WorkflowsView(): React.JSX.Element {
       // An undo while the start is being prepared must not change what runs.
       const version =
         saved ?? useAppStore.getState().workflows.find((w) => w.id === active.id);
+      // Only what the person saw starts, and not what came in while it was checked.
+      if (!sameWork(version?.definition, active.definition))
+        throw new Error(CHANGED_MEANWHILE);
       if (!active.definition.inputs?.length && startMode === null) {
         const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
           (issue) => issue.severity === 'error',
@@ -1170,8 +1172,7 @@ export function WorkflowsView(): React.JSX.Element {
         options,
         version?.updatedAt,
       );
-      await refreshRuns();
-      await selectRun(runId);
+      await showStarted(runId);
       setView('runs');
     } catch (err) {
       setRunMessage(errorMessage(err), 'error');
@@ -1438,7 +1439,7 @@ export function WorkflowsView(): React.JSX.Element {
       return;
     const started = await goOn(runId, version);
     setView('runs');
-    await showStarted(refreshRuns().then(() => selectRun(started)));
+    await showStarted(started);
   };
   const goOnUnchanged = (): void => {
     if (repairedRun === null || acceptingPreview) return;

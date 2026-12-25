@@ -1,6 +1,6 @@
 // Choosing and adding a saved key. The value goes to the credential store of
 // this computer and is never shown again (v1.2.0).
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { cleanHost, keyMayGoTo, keyNameProblem, type KeyInfo } from '../lib/keys';
@@ -218,6 +218,15 @@ export function KeyPicker({
   const [error, setError] = useState<string | null>(null);
   const chosen = keys?.find((key) => key.name === value);
   const paired = pairedBrowser();
+  // Saving a key takes a while. It goes into the step as that is then, and
+  // nowhere when the step does not ask for a key any more.
+  const choose = useRef<((name: string) => void) | null>(null);
+  useLayoutEffect(() => {
+    choose.current = onChange;
+    return () => {
+      choose.current = null;
+    };
+  });
   const blocked =
     !forApp && chosen !== undefined && host !== null && !keyMayGoTo(chosen.hosts, host);
 
@@ -291,7 +300,7 @@ export function KeyPicker({
           onClose={() => setAdding(false)}
           onSaved={(key) => {
             setAdding(false);
-            onChange(key.name);
+            choose.current?.(key.name);
             void reload();
           }}
         />

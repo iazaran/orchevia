@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
-import { MOST_CHECKS, type Check } from '../lib/checks';
+import { MOST_CHECKS, tooManyChecks, type Check } from '../lib/checks';
 import { aboutProofs, howTested } from '../lib/corrections';
 import type { Example } from '../lib/examples';
 import { useSampleValues } from '../lib/useSampleValues';
@@ -11,6 +11,9 @@ import { confirmDialog } from './ConfirmDialog';
 import { Notice } from './Notice';
 import { Switch } from './Switch';
 import './Checks.css';
+
+/** A check without whether it is turned on. */
+const ruleOf = ({ off: _off, ...rule }: Check): Check => rule;
 
 /** The rules that an AI step keeps from now on, made from earlier corrections. */
 export function ChecksEditor({
@@ -42,14 +45,37 @@ export function ChecksEditor({
       alive = false;
     };
   }, [editing, workflow.id]);
-  /** Puts a check in the place of another one, or takes that one away. The
-   * list can have changed while a question or the form was open. */
-  const put = (before: Check | 'new', check: Check | null): void => {
+  /** Puts something else in the place of a check, if it is still there. The list
+   * can have changed while a question or the form was open. */
+  const replace = (check: Check, by: (standing: Check) => Check[]): boolean => {
     const { checks: list, onChange: change } = now();
-    const at = list.findIndex((one) => sameContent(one, before));
-    const instead = check === null ? [] : [check];
-    if (at !== -1) change([...list.slice(0, at), ...instead, ...list.slice(at + 1)]);
-    else if (check !== null) change([...list, check]);
+    const at = list.findIndex((one) => sameContent(ruleOf(one), ruleOf(check)));
+    const standing = list[at];
+    if (standing === undefined) return false;
+    change([...list.slice(0, at), ...by(standing), ...list.slice(at + 1)]);
+    return true;
+  };
+  const save = async (before: Check | 'new', check: Check): Promise<void> => {
+    if (before !== 'new') {
+      // One that was turned off elsewhere stays off.
+      const changed = ({ off }: Check): Check[] => [
+        { ...ruleOf(check), ...(off === true && { off }) },
+      ];
+      if (replace(before, changed)) return;
+      const adds = await confirmDialog({
+        title: 'Add it as a new check?',
+        message:
+          'The check that you opened was changed or removed in the meantime, for example on another device. Your version would come below the checks that are there now.',
+        confirmLabel: 'Add it',
+      });
+      if (!adds)
+        throw new Error(
+          'Your check is not saved. Close this window to see the checks that are there now.',
+        );
+    }
+    const { checks: list, onChange: change } = now();
+    if (list.length >= MOST_CHECKS) throw new Error(tooManyChecks());
+    change([...list, check]);
   };
   const remove = (check: Check): void => {
     void confirmDialog({
@@ -58,7 +84,7 @@ export function ChecksEditor({
       confirmLabel: 'Remove',
       danger: true,
     }).then((yes) => {
-      if (yes) put(check, null);
+      if (yes) replace(check, () => []);
     });
   };
   const values = useSampleValues(
@@ -81,8 +107,9 @@ export function ChecksEditor({
                   checked={check.off !== true}
                   label={`Use the check “${check.says}”`}
                   onChange={(on) => {
-                    const { off: _old, ...rest } = check;
-                    put(check, on ? rest : { ...rest, off: true });
+                    replace(check, () => [
+                      on ? ruleOf(check) : { ...ruleOf(check), off: true },
+                    ]);
                   }}
                 />
               </div>
@@ -138,10 +165,9 @@ export function ChecksEditor({
           node={node}
           proposals={[open === 'new' ? { says: '', test: { kind: 'told' } } : open]}
           examples={examples}
-          onSave={(check) => {
-            put(open, check);
+          onSave={async (check) => {
+            await save(open, check);
             setOpen(null);
-            return Promise.resolve();
           }}
           onClose={() => setOpen(null)}
         />

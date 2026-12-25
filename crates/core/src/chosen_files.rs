@@ -91,6 +91,26 @@ pub(crate) fn problem(
     })
 }
 
+/// Why a file with this name never starts the workflow of a folder watcher that
+/// hands it over as `value` of the input `name`.
+pub(crate) fn never_starts(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    name: &str,
+    value: &str,
+) -> Option<String> {
+    let input = workflow.inputs.iter().find(|input| input.name == name)?;
+    let paths = input.paths_in(value);
+    let own = (paths.iter()).find_map(|path| crate::workspace::path_name_problem(path));
+    own.or_else(|| {
+        let inputs = HashMap::from([
+            (name.to_string(), value.to_string()),
+            ("watcherKind".to_string(), "FolderChanged".to_string()),
+        ]);
+        problem(db, workflow, &inputs).map(|issue| issue.message)
+    })
+}
+
 /// The rules for all of them. Never only for some: the AI would work with a
 /// part of the files, and nobody would know. What is in the folder where it
 /// works can be read without a rule.

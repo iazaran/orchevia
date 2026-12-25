@@ -797,6 +797,104 @@ async fn unsafe_file_names_are_refused_visibly_and_once() {
     assert!(inbox[0].contains("5 file names have") && inbox[0].contains("a;b.txt"));
 }
 
+/// A workflow that asks for a file, with a step of an AI that asks before it reads.
+fn asks_for_files(bench: &Bench, input: &str, kind: &str) {
+    let profile: crate::agents::AgentProfile = serde_json::from_value(serde_json::json!({
+        "id": "reader", "name": "Reader", "adapter": "claude", "extraArgs": [],
+        "workingDirMode": "node", "defaultTimeoutSecs": 60
+    }))
+    .expect("profile");
+    bench.db.upsert_agent_profile(&profile).expect("profile");
+    let mut workflow = workflow_reading(input);
+    workflow.inputs.push(crate::workflow::WorkflowInput {
+        name: input.into(),
+        kind: Some(kind.into()),
+        ..Default::default()
+    });
+    let mut step = workflow.nodes[1].clone();
+    step.id = "reads".into();
+    step.kind = crate::workflow::NodeKind::Agent;
+    step.config.agent_profile_id = Some(profile.id);
+    workflow.nodes.push(step);
+    bench.db.upsert_workflow(&workflow).expect("workflow");
+}
+
+#[tokio::test]
+async fn a_name_that_no_run_takes_never_holds_up_the_files_behind_it() {
+    // Windows has no names with a space at the end.
+    let names: &[&str] = if cfg!(unix) {
+        &["a.txt ", "a [1].txt"]
+    } else {
+        &["a [1].txt"]
+    };
+    for (input, kind) in [("filePath", "file"), ("filePaths", "files")] {
+        for name in names {
+            let bench = Bench::new(WatcherKind::FolderChanged, input, |_| {});
+            asks_for_files(&bench, input, kind);
+            bench.check().await;
+            bench.drop_file(name, "x");
+            bench.drop_file("b.txt", "x");
+            for _ in 0..4 {
+                bench.check().await;
+            }
+            let started = bench.values(input);
+            assert_eq!(started.len(), 1, "{name:?}: {started:?}");
+            assert!(started[0].contains("/b.txt") && !started[0].contains("/a"));
+            // Told once, and again when there is something new in it.
+            let inbox = bench.inbox();
+            assert_eq!(inbox.len(), 1, "{inbox:?}");
+            assert!(
+                inbox[0].contains(&format!("The name “{name}”")),
+                "{inbox:?}"
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn files_with_names_too_long_for_one_run_come_in_several() {
+    let bench = Bench::new(WatcherKind::FolderChanged, "filePaths", |_| {});
+    asks_for_files(&bench, "filePaths", "files");
+    bench.check().await;
+    // Each path has 1,000 characters, which one file may have.
+    let mut deep = "d".repeat(200) + "/";
+    deep = deep.repeat(4);
+    let short = bench.path("").to_string_lossy().len() + deep.len() + "/000.txt".len();
+    deep.push_str(&"e".repeat(1_000 - short));
+    for number in 100..200 {
+        bench.drop_file(&format!("{deep}/{number}.txt"), "x");
+    }
+    for _ in 0..2 {
+        bench.check().await;
+    }
+    let started = bench.values("filePaths");
+    assert_eq!(started.len(), 1, "{:?}", bench.inbox());
+    // How many depends on where the system keeps its temporary files.
+    assert!((1..100).contains(&started[0].matches(".txt").count()));
+    assert!(bench.inbox().is_empty());
+}
+
+#[tokio::test]
+async fn several_names_that_no_run_takes_are_told_together() {
+    let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});
+    asks_for_files(&bench, "filePath", "file");
+    bench.check().await;
+    for number in 1..=4 {
+        bench.drop_file(&format!("a [{number}].txt"), "x");
+    }
+    for _ in 0..3 {
+        bench.check().await;
+    }
+    assert!(bench.started().is_empty());
+    let inbox = bench.inbox();
+    assert_eq!(inbox.len(), 1, "{inbox:?}");
+    assert!(
+        inbox[0].contains("4 files were left out") && inbox[0].contains("“a [3].txt”, …"),
+        "{inbox:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_burst_of_files_is_bounded_and_reported() {
     let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});

@@ -6,6 +6,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
+import type { Check } from '../lib/checks';
 import type { Workflow, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { ConfirmHost } from './ConfirmDialog';
@@ -252,6 +253,68 @@ it('saves a check in its own place, also when the list has changed', async () =>
   );
 });
 
+/** Another device changes the list of checks. */
+const checksElsewhere = (change: (checks: Check[]) => Check[]): Promise<void> =>
+  elsewhere((workflow) => {
+    const answer = workflow.nodes.find(({ id }) => id === 'Answer');
+    if (answer) answer.config.checks = change(answer.config.checks ?? []);
+    return workflow;
+  });
+/** Opens “Be kind.”, changes its words, and saves after the other device. */
+const saveAfter = async (change: (checks: Check[]) => Check[]): Promise<void> => {
+  editor('Answer');
+  await press('Change the check “Be kind.”');
+  const says = screen.getByRole('textbox', { name: 'The rule, in your words' });
+  await user.clear(says);
+  await user.type(says, 'Be friendly.');
+  await checksElsewhere(change);
+  await press('Save the check');
+};
+
+it('leaves a check off that was turned off meanwhile', async () => {
+  await saveAfter((all) =>
+    all.map((one) => (one.says === 'Be kind.' ? { ...one, off: true } : one)),
+  );
+  await waitFor(() => expect(checksNow()).toEqual(['Be short.', 'Be friendly.']));
+  expect(
+    now()
+      .nodes.find(({ id }) => id === 'Answer')
+      ?.config.checks?.map(({ off }) => off),
+  ).toEqual([undefined, true]);
+});
+
+it('asks before it brings back a check that was removed meanwhile', async () => {
+  await saveAfter((all) => all.slice(0, 1));
+  const asked = await screen.findByRole('alertdialog', {
+    name: 'Add it as a new check?',
+  });
+  expect(checksNow()).toEqual(['Be short.']);
+  await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
+  // What was written is still there.
+  expect(await screen.findByText(/^Your check is not saved\./)).toBeVisible();
+  expect(checksNow()).toEqual(['Be short.']);
+  await press('Save the check');
+  await user.click(await screen.findByRole('button', { name: 'Add it' }));
+  await waitFor(() => expect(checksNow()).toEqual(['Be short.', 'Be friendly.']));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('never makes more checks than a step can have', async () => {
+  const many = Array.from({ length: 19 }, (_, index) => ({
+    says: `Rule ${String(index)}`,
+    test: { kind: 'told' as const },
+  }));
+  await saveAfter(([first]) => [
+    ...(first ? [first] : []),
+    ...many.slice(0, 18),
+    // The same words, so the form itself sees no difference.
+    { says: 'Be kind.', test: { kind: 'words', words: ['kind'], must: true } } as never,
+  ]);
+  await user.click(await screen.findByRole('button', { name: 'Add it' }));
+  expect(await screen.findByText('A step can have at most 20 checks.')).toBeVisible();
+  expect(checksNow()).toHaveLength(20);
+});
+
 it('replaces what a step does in the workflow of now', async () => {
   editor('Book');
   await press('Change');
@@ -297,6 +360,42 @@ it('replaces what a request does in the workflow of now', async () => {
     ),
   );
   expect(promptOf('Book')).toBe('Elsewhere');
+});
+
+it.each([
+  ['with the key', { type: 'bearer', key: '' } as const, 'booking'],
+  ['without one when it asks for none any more', undefined, undefined],
+])('keeps a newer address of the step, %s', async (_, auth, key) => {
+  const request = (http: NonNullable<WorkflowNode['config']['http']>): Promise<void> =>
+    elsewhere((workflow) => ({
+      ...workflow,
+      nodes: workflow.nodes.map((node) =>
+        node.id === 'Book' ? { ...node, config: { http } } : node,
+      ),
+    }));
+  await request({
+    url: 'https://api.example.com/old',
+    auth: { type: 'bearer', key: '' },
+  });
+  editor('Book');
+  await press('Add a key');
+  const form = within(screen.getByRole('dialog', { name: 'Add a key' }));
+  await user.clear(form.getByLabelText('Name'));
+  await user.type(form.getByLabelText('Name'), 'booking');
+  await user.type(form.getByLabelText('Key'), 'made-up');
+  const save = backend.saveKey.bind(backend);
+  vi.spyOn(backend, 'saveKey').mockImplementationOnce(async (...given) => {
+    await request({ url: 'https://api.example.com/new', ...(auth && { auth }) });
+    return save(...given);
+  });
+  await user.click(form.getByRole('button', { name: 'Save key' }));
+  await waitFor(async () =>
+    expect((await backend.listKeys()).map(({ name }) => name)).toContain('booking'),
+  );
+  const http = (): WorkflowNode['config']['http'] =>
+    now().nodes.find(({ id }) => id === 'Book')?.config.http;
+  await waitFor(() => expect(http()?.auth?.key).toBe(key));
+  expect(http()?.url).toBe('https://api.example.com/new');
 });
 
 it('keeps the other steps when a new key was saved for this one', async () => {

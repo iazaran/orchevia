@@ -3,6 +3,9 @@ import { getBackend, pairedBrowser } from './backend';
 import { LEFT_OUT, leftOut } from './older-computer';
 import type { NodeConfig, StoredWorkflow, Workflow } from './workflow';
 
+export const CHANGED_MEANWHILE =
+  'The workflow changed in the meantime. Look at it, then try again.';
+
 /** Whether an older computer kept less than it was given. */
 const keptLess = (sent: Workflow, stored: StoredWorkflow): boolean =>
   pairedBrowser() !== null && leftOut(sent, stored.definition);
@@ -36,8 +39,7 @@ export async function changeStep(
   const node = saved?.definition.nodes.find((n) => n.id === nodeId);
   if (saved === null || node === undefined)
     throw new Error('This step is not in the workflow any more.');
-  if (seen !== undefined && saved.updatedAt !== seen)
-    throw new Error('The workflow changed in the meantime. Look at it, then try again.');
+  if (seen !== undefined && saved.updatedAt !== seen) throw new Error(CHANGED_MEANWHILE);
   const next: Workflow = {
     ...saved.definition,
     nodes: saved.definition.nodes.map((n) =>

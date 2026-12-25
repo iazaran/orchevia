@@ -17,6 +17,7 @@ import {
 } from '../lib/assistants';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { showStarted } from '../lib/go-on';
 import { statusWords } from '../lib/run-status';
 import { startIntent } from '../lib/template-start';
 import { formatRelative, formatTime } from '../lib/time';
@@ -559,7 +560,7 @@ export function AssistantPage({
           onJob={showJob}
           onStarted={(runId) => {
             close();
-            app.openRunInRuns(runId).catch(fail);
+            void showStarted(runId).then(() => app.setView('runs'));
           }}
           onClose={close}
         />

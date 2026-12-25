@@ -667,6 +667,17 @@ it('edits declared inputs, clears them on a workflow change and saves only overr
   expect(await screen.findByRole('alert')).toHaveTextContent(/topic.*required/);
   await user.type(screen.getByLabelText('topic (required)'), 'Release');
   await user.selectOptions(screen.getByLabelText('tone'), 'Long');
+  // A name that an older computer would take for another one, switched off or not.
+  const starts = screen.getByRole('checkbox', { name: /starts by itself/ });
+  await user.type(screen.getByLabelText('document'), "'/tmp/one two '");
+  for (const _ of ['on', 'off']) {
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The name “one two ” begins or ends with a space.',
+    );
+    await user.click(starts);
+  }
+  await user.clear(screen.getByLabelText('document'));
   await user.type(screen.getByLabelText('document'), 'file:///tmp/one%20two');
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

@@ -475,6 +475,9 @@ matching files, or 50,000 files and folders in all, is an error: watch a smaller
   (quotes, `$`, `;`, `{{` and similar) are refused, and the Inbox names them. A
   workflow that reads only `fileNames` gets every name, because it never uses it
   as a path.
+- A file whose name the run cannot take, such as one with a space at its end, is left out, and the
+  Inbox says so once. The files after it still start their runs. See
+  [which names cannot be used](./agents.md#files-that-you-choose). Rename it to use it.
 - In an AI step the path is marked as data, because whoever sent the file chose
   its name.
 

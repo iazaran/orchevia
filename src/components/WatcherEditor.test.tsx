@@ -466,6 +466,27 @@ describe('starting when something happens', () => {
     expect(dialog().getByLabelText(offer)).toBeInTheDocument();
   });
 
+  it('refuses a path with a space at its end, also while it is switched off', async () => {
+    const stored = await addWorkflow('Digest', '{{input.filePath}} {{input.list}}');
+    const workflow = await backend.saveWorkflow(
+      { ...stored.definition, inputs: [{ name: 'list', kind: 'file' }] },
+      stored.updatedAt,
+    );
+    await open([workflow]);
+    await user.click(dialog().getByRole('button', { name: /A file arrives/ }));
+    await user.type(dialog().getByLabelText('Folder to watch'), '/home/ana/Downloads');
+    await user.type(dialog().getByLabelText('list'), "'/home/ana/list.txt '");
+    const enabled = dialog().queryByRole('checkbox', { name: /starts by itself/ });
+    if (enabled) await user.click(enabled);
+    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    expect(await dialog().findByRole('alert')).toHaveTextContent(
+      'The name “list.txt ” begins or ends with a space.',
+    );
+    expect(await backend.listWatchers()).toEqual([]);
+  });
+
   it('shows a problem of saving in the form', async () => {
     await open([await addWorkflow('Digest', '{{input.entryTitle}}')]);
     backend.saveWatcher = () => Promise.reject(new Error('The disk is full.'));

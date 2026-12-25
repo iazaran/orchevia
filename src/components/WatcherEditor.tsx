@@ -42,7 +42,7 @@ import {
   withArrival,
   withArrivalInputs,
 } from '../lib/watch-use';
-import { setWorkflowDefaults, type Workflow } from '../lib/workflow';
+import { pathInputProblem, setWorkflowDefaults, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import {
   AutomationInputs,
@@ -813,8 +813,13 @@ export function WatcherEditor({
       clearTimeout(timer);
     };
   }, [checked, scopeKey]);
+  const path =
+    workflow === undefined
+      ? null
+      : pathInputProblem(workflow, withOverrides(ready, workflow).inputs ?? {});
   const validation = useSubmitValidation([
     ...errors,
+    ...(path === null ? [] : [path]),
     ...(scopeResult?.key === scopeKey ? scopeResult.issues : []),
   ]);
   // A new workflow from a template got its folder a moment ago. Another one

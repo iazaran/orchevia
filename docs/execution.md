@@ -171,7 +171,8 @@ that is refused when you save and again when a run starts. Steps that run a work
 turns: the next one starts when the whole list of the one before is done.
 
 **What runs is fixed at the start.** The first run keeps a copy of every workflow below
-it. A change you make meanwhile counts for the next run.
+it. A change you make meanwhile counts for the next run. When the workflow changes on another device
+right when you press **Start run**, nothing starts: look at it, then press again.
 
 **Waiting.** When a run below asks for an approval or an answer, or reaches a limit, the
 runs above it wait as soon as nothing else in them can go on. Decide in the run that
@@ -852,6 +853,8 @@ own program or an agent of another system that can act. When the answer still br
 
 Open an AI step to change its checks, turn one off or remove it, or to add one without a correction. A step
 can have 20. They are saved in the workflow, so they are also in its history, its exports and its copies.
+When you save a check that was changed or removed on another device while you had it open, Orchevia asks
+before it adds yours. One that was turned off there stays off.
 
 ## Let another AI check the answer (v1.2.0)
 

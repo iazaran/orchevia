@@ -24,6 +24,7 @@ import {
 } from '../lib/run-controls';
 import {
   cleanPathInputs,
+  pathInputProblem,
   inputChoiceProblem,
   isMotif,
   issueNodeLabel,
@@ -251,6 +252,8 @@ export function StartRunDialog({
         const choice = inputChoiceProblem(input, values[input.name] ?? '');
         if (choice !== null) throw new Error(choice);
       }
+      const wrong = dryRun ? null : pathInputProblem(workflow, values);
+      if (wrong !== null) throw new Error(wrong);
       let options: RunOptions;
       if (dryRun) {
         const value: unknown = JSON.parse(fixtures);

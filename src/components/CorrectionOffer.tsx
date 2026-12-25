@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { getBackend } from '../lib/backend';
-import type { Check } from '../lib/checks';
+import { MOST_CHECKS, tooManyChecks, type Check } from '../lib/checks';
 import {
   correctionsIn,
   proposeChecks,
@@ -123,6 +123,8 @@ export function CorrectionOffer({
     await changeStep(run.workflowId, node.id, (config) => {
       const checks = config.checks ?? [];
       const same = checks.find(({ says }) => says.trim() === check.says);
+      if (same === undefined && checks.length >= MOST_CHECKS)
+        throw new Error(tooManyChecks());
       if (same === undefined) return { ...config, checks: [...checks, check] };
       const { off: _off, ...rule } = same;
       if (!sameContent(rule, check))

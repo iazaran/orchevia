@@ -799,12 +799,17 @@ impl FolderState {
         ready.into_iter().map(|(_, path)| path.clone()).collect()
     }
 
+    /// A file that never starts a run waits no more.
+    pub(crate) fn leave_out(&mut self, path: &str) {
+        if let Some(file) = self.waiting.remove(path) {
+            self.seen.insert(path.to_string(), file.stamp);
+        }
+    }
+
     /// Hand files over to a run: they never start another one unchanged.
     pub fn claim(&mut self, paths: &[String]) {
         for path in paths {
-            if let Some(file) = self.waiting.remove(path) {
-                self.seen.insert(path.clone(), file.stamp);
-            }
+            self.leave_out(path);
         }
         self.left_out.clear();
         self.left_out_count = 0;
