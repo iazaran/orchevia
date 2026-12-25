@@ -898,11 +898,14 @@ async fn words_that_the_ais_did_not_agree_about_stay_here() {
     assert!(text.contains("“Offer” failed"), "{text}");
     let db = home.db();
     let run = db.list_runs(1).unwrap().remove(0).id;
-    let row = db.list_node_results(&run).unwrap().pop().unwrap();
+    let step = |rows: Vec<crate::db::StoredNodeResult>| {
+        rows.into_iter().find(|row| row.node_id == "s").unwrap()
+    };
+    let row = step(db.list_node_results(&run).unwrap());
     let open = json!({"part": "result", "open": [{"words": "120 euros"}]});
     db.merge_result_metadata(row.id, crate::second_opinion::KEY, &open)
         .unwrap();
-    let row = db.list_node_results(&run).unwrap().pop().unwrap();
+    let row = step(db.list_node_results(&run).unwrap());
     assert!(crate::second_opinion::is_kept_back(&row));
     let told = summary::of(&db, &run).unwrap().unwrap();
     // The person still reads why.
