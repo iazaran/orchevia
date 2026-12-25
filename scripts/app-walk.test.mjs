@@ -35,8 +35,8 @@ test('the walk uses words that the app still has', () => {
   const source = words('src') + readFileSync('crates/core/src/templates.rs', 'utf8');
   assert.ok(said.length > 25);
   for (const text of said)
-    // One button has a name and a note, which come from two places.
-    for (const part of text.split(/ (?=See how it works)/))
+    // One button has a name and a note, another names the steps beside it.
+    for (const part of text.split(/ (?=See how it works)|\. Between “|” and “|”$/))
       assert.ok(source.includes(part), part);
   // `ALL_DONE` counts on these.
   assert.ok(source.includes('} steps done`'));
