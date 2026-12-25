@@ -331,6 +331,10 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
     expect(within(sidebar).queryByRole('button', { name })).toBeNull();
   const user = userEvent.setup();
   await user.click(within(sidebar).getByRole('button', { name: 'Settings' }));
+  // The help says which page it is about, and follows the page.
+  expect(
+    within(sidebar).getByRole('button', { name: 'Help for Settings' }),
+  ).toHaveTextContent('HelpFor Settings');
   // Settings is laid out like Templates: the page header, then its tabs.
   expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
   const settings = screen.getByRole('navigation', { name: 'Settings sections' });
@@ -373,6 +377,8 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   within(tabs).getByRole('button', { name: 'Apps' }).focus();
   await user.keyboard('{Enter}');
   expect(await screen.findByRole('heading', { level: 2, name: 'Apps' })).toHaveFocus();
+  await user.tab();
+  expect(document.activeElement).toHaveAccessibleName('Help for Apps');
   await user.tab();
   const add = screen.getByRole('button', { name: '+ Add an app' });
   expect(add).toHaveFocus();

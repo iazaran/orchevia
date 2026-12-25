@@ -107,7 +107,18 @@
 .phone-workspace:empty {
   display: none;
 }
+/* It looks like the other places of the sheet, because it opens a page like them. */
 .phone-workspace .nav-btn {
   width: 100%;
-  min-height: 48px;
+  min-height: 56px;
+  gap: 14px;
+  padding: 8px 12px;
+  color: var(--text-0);
+  font-weight: 600;
+}
+.phone-workspace .nav-device {
+  color: var(--text-1);
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

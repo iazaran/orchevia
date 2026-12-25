@@ -7,6 +7,8 @@ import { Icon } from './Icon';
 import { mayFindRepeats } from './RepeatedWork';
 
 const DISMISSED = 'orchevia.advisor.card.v1';
+/** The programs that keep on this computer what a person asked. */
+const KEEPS_QUESTIONS = ['claude', 'codex', 'gemini'];
 
 export function useAdvisorCard(): { offered: boolean; dismiss: () => void } {
   const [offered, setOffered] = useState(() => readLocal(DISMISSED) !== 'dismissed');
@@ -23,6 +25,9 @@ export function useAdvisorCard(): { offered: boolean; dismiss: () => void } {
 export function AdvisorCard({ onDismiss }: { onDismiss: () => void }): React.JSX.Element {
   const setView = useAppStore((s) => s.setView);
   const setRepeatsOpen = useAppStore((s) => s.setRepeatsOpen);
+  const asksAnAi = useAppStore((s) =>
+    s.tools.some((tool) => tool.installed && KEEPS_QUESTIONS.includes(tool.id)),
+  );
   return (
     <section
       className="home-card advisor-card has-dismiss"
@@ -55,9 +60,14 @@ export function AdvisorCard({ onDismiss }: { onDismiss: () => void }): React.JSX
           >
             Find out
           </button>
-          {mayFindRepeats() && (
-            <button type="button" className="btn" onClick={() => setRepeatsOpen(true)}>
-              Look only at my questions to an AI
+          {asksAnAi && mayFindRepeats() && (
+            <button
+              type="button"
+              className="btn"
+              title="Compares what you asked Claude Code, Codex or Gemini CLI on this computer. No AI reads it."
+              onClick={() => setRepeatsOpen(true)}
+            >
+              What do I ask my AI again and again?
             </button>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { errorMessage } from './errors';
 import { locale } from './language';
 import { formatDate } from './time';
 import type { Workflow } from './workflow';
@@ -79,12 +80,23 @@ export interface LookoutTarget {
   place?: string;
 }
 
-/** A paired computer with a version before 1.2.0 does not know these actions. */
+/** What a person reads when the paired computer does not know something yet. */
+export const OLDER_COMPUTER =
+  'The computer has an older version of Orchevia. Update it there to use this.';
+
+/** A paired computer with an older version does not know every action. */
 export function olderComputer(message: string): boolean {
   return (
+    message === OLDER_COMPUTER ||
     message === 'This action requires the desktop app.' ||
     message.startsWith('Update Orchevia on the selected computer')
   );
+}
+
+/** The message of an error, or what to do when the computer is too old for it. */
+export function computerMessage(err: unknown): string {
+  const message = errorMessage(err);
+  return olderComputer(message) ? OLDER_COMPUTER : message;
 }
 
 function isToday(iso: string, now: number): boolean {

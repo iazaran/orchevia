@@ -26,6 +26,7 @@ import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
 import { tellsOnly } from '../lib/lookout';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore, type AutomationIntent } from '../store';
+import { HelpMark } from './HelpMark';
 import { AlertChannels } from './AlertChannels';
 import './Automations.css';
 import { CloseButton } from './CloseButton';
@@ -451,6 +452,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     <>
       <div className="topbar">
         <h1>Automations</h1>
+        <HelpMark />
         <span className="topbar-sub">
           What starts by itself, and how you hear about it.
         </span>

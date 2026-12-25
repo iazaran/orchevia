@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
-import { errorMessage } from '../lib/errors';
+import { computerMessage } from '../lib/lookout';
 import {
   EVERYTHING,
   likeForAll,
@@ -244,7 +244,7 @@ export function PrivacySection(): React.JSX.Element {
           setBusy(true);
           setError(null);
           save(value ?? EVERYTHING)
-            .catch((reason: unknown) => setError(errorMessage(reason)))
+            .catch((reason: unknown) => setError(computerMessage(reason)))
             .finally(() => setBusy(false));
         }}
       />
@@ -291,7 +291,7 @@ function OwnWords(): React.JSX.Element {
         setMessage('Saved the words.');
         return useAppStore.getState().refreshPrivacy();
       })
-      .catch((reason: unknown) => setMessage(errorMessage(reason), 'error'))
+      .catch((reason: unknown) => setMessage(computerMessage(reason), 'error'))
       .finally(() => setBusy(false));
   };
   return (

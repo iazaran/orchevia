@@ -36,11 +36,23 @@ fn permitted(cmd: &str) -> bool {
     class(cmd) == Ok("read") && passive_commands().iter().any(|name| name == cmd)
 }
 
+/// A page can be newer than this app and ask for something that the app does not
+/// know yet. That is no damaged message, so the answer says it. What the app knows
+/// but does not answer here can still come as a durable request.
+fn known(cmd: &str) -> Result<()> {
+    class(cmd)?;
+    if permitted(cmd) {
+        Ok(())
+    } else {
+        Err(INVALID.into())
+    }
+}
+
 async fn refresh(app: &tauri::AppHandle, access: &Access, request: Request) -> Result<Value> {
     let now = Utc::now().timestamp_millis();
+    known(&request.cmd)?;
     if !access.multi
         || !access.full
-        || !permitted(&request.cmd)
         || authorize(access, &request, now)? != "read"
         || request.expires > now + 120_000
         || request.base.as_ref().is_some_and(|v| !v.is_string())
@@ -349,6 +361,14 @@ mod tests {
             "unknown",
         ] {
             assert!(!permitted(cmd), "{cmd}");
+            // From the first words the page knows that the app is older than itself.
+            let answer = if cmd == "unknown" {
+                "This action requires the desktop app."
+            } else {
+                INVALID
+            };
+            assert_eq!(known(cmd), Err(answer.into()), "{cmd}");
         }
+        assert_eq!(known("list_runs"), Ok(()));
     }
 }

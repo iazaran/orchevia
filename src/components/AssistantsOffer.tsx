@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ASSISTANTS } from '../lib/assistants';
+import { fittingAssistants, OWN_BUSINESS } from '../lib/assistants';
 import { getBackend } from '../lib/backend';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useAppStore } from '../store';
@@ -8,9 +8,6 @@ import { Icon } from './Icon';
 import './Assistants.css';
 
 const DISMISSED = 'orchevia.assistants-offer-dismissed';
-/** Somebody who does a bit of everything. */
-const OWN_BUSINESS = ['founder', 'localBusiness'];
-
 /**
  * On Home, for people whose work has an assistant, until somebody set one up
  * or closed it. `work` is what the person said about their work.
@@ -24,7 +21,7 @@ export function AssistantsOffer({
   const setOpen = useAppStore((s) => s.setAssistantOpen);
   const [none, setNone] = useState(false);
   const [dismissed, setDismissed] = useState(() => readLocal(DISMISSED) === '1');
-  const fitting = ASSISTANTS.filter((kind) => kind.work.some((id) => work.includes(id)));
+  const fitting = fittingAssistants(work);
   const offered = fitting.length > 0 || OWN_BUSINESS.some((id) => work.includes(id));
   const ask = offered && !dismissed;
   useEffect(() => {

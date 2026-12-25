@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { entryWords, locale, shown, t } from '../lib/language';
 import { useAppStore } from '../store';
+import { HelpMark } from './HelpMark';
 import { WorkspaceShortcut } from './ConnectedWorkspace';
 import { AssistantsOffer } from './AssistantsOffer';
 import { Icon, type IconName } from './Icon';
@@ -1167,6 +1168,7 @@ export function HomeView(): React.JSX.Element {
     <>
       <div className="topbar">
         <h1>Home</h1>
+        <HelpMark />
         <span className="topbar-sub">Your AI does the work. You stay in charge.</span>
       </div>
       <div className="view home-view">

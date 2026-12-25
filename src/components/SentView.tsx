@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { errorMessage } from '../lib/errors';
+import { computerMessage } from '../lib/lookout';
 import { useAppStore } from '../store';
+import { HelpMark } from './HelpMark';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
 import { SentLine, useSentActions } from './SentActions';
@@ -21,6 +22,7 @@ export function SentView(): React.JSX.Element {
     <>
       <div className="topbar">
         <h1>Sent and changed</h1>
+        <HelpMark />
         <span className="topbar-sub">
           Every message, comment and file that your workflows sent or wrote, and whether
           it arrived.
@@ -75,7 +77,7 @@ export function SentView(): React.JSX.Element {
                 onOpenRun={() => {
                   setMessage(null);
                   openRunInRuns(action.runId).catch((err: unknown) =>
-                    setMessage(errorMessage(err)),
+                    setMessage(computerMessage(err)),
                   );
                 }}
               />

@@ -5,7 +5,7 @@ import {
   beforeLine,
   clock,
   newsLine,
-  olderComputer,
+  computerMessage,
   type Looked,
   type Lookout as Known,
   type LookoutTarget,
@@ -65,13 +65,7 @@ export function Lookout({ target }: { target: LookoutTarget }): React.JSX.Elemen
         if (alive.current) setLooked(result);
       })
       .catch((err: unknown) => {
-        const message = errorMessage(err);
-        if (alive.current)
-          setError(
-            olderComputer(message)
-              ? 'The computer has an older version of Orchevia. Update it there to use this.'
-              : message,
-          );
+        if (alive.current) setError(computerMessage(err));
       })
       .finally(() => {
         looking.current = false;

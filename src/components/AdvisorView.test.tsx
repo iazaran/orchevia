@@ -366,7 +366,16 @@ it('is offered on Home', async () => {
   act(() => useAppStore.setState({ view: 'home' }));
   await userEvent.click(button('Find out'));
   expect(useAppStore.getState().view).toBe('advisor');
-  await userEvent.click(button('Look only at my questions to an AI'));
+  // Without a program that keeps the questions there is nothing to look at.
+  const again = 'What do I ask my AI again and again?';
+  act(() => useAppStore.setState({ tools: [] }));
+  expect(screen.queryByRole('button', { name: again })).toBeNull();
+  act(() =>
+    useAppStore.setState({
+      tools: [{ id: 'codex', displayName: 'Codex', installed: true }],
+    }),
+  );
+  await userEvent.click(button(again));
   expect(useAppStore.getState().repeatsOpen).toBe(true);
   await userEvent.click(button(/^Dismiss/));
   expect(dismiss).toHaveBeenCalled();

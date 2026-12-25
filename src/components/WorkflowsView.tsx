@@ -4,8 +4,10 @@ import {
   GenerationTimings,
 } from './GenerationProgress';
 import { allNames, doneAgain, doneAgainAsBefore, goOn, showStarted } from '../lib/go-on';
+import { readableText } from '../lib/plain-condition';
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { isElsewhere } from '../lib/ai-services';
+import { HelpMark } from './HelpMark';
 import { AlongsideCard } from './Alongside';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
@@ -2218,6 +2220,7 @@ export function WorkflowsView(): React.JSX.Element {
     <>
       <div className="topbar workflow-topbar">
         <h1 className={compact ? 'sr-only' : undefined}>Workflows</h1>
+        {!compact && <HelpMark />}
         {compact && (
           <button
             className="workflow-choice"
@@ -3279,7 +3282,10 @@ export function WorkflowsView(): React.JSX.Element {
                       const detail =
                         review && n.type === 'agent'
                           ? ''
-                          : describeGeneratedStep(n, profiles);
+                          : readableText(
+                              preview.workflow,
+                              describeGeneratedStep(n, profiles),
+                            );
                       return (
                         <li key={n.id}>
                           <div className="preview-step-heading">

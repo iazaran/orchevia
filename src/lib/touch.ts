@@ -49,7 +49,7 @@ import {
  * for word, so it stays as `step_name` in `reach.rs` has it: without the app. */
 const kindName = ({ type }: WorkflowNode): string => NODE_KIND_META[type].label;
 
-/** `sends`: it leaves this computer. `thinks`: an AI reads along. */
+/** `sends`: it leaves this computer. `thinks`: an AI reads the texts. */
 export type TouchGroup = 'sends' | 'changes' | 'reads' | 'thinks';
 
 export interface Touch {
@@ -602,7 +602,7 @@ export const TOUCH_TITLES: Record<TouchGroup, string> = {
   sends: 'Leaves this computer',
   changes: 'Changes on this computer',
   reads: 'Only reads',
-  thinks: 'AI that reads along',
+  thinks: 'AI that reads the texts',
 };
 
 /** The label in one line, for a place with little room. */
@@ -622,7 +622,11 @@ export function touchLine({ touches }: TouchLabel): string {
     ...(drafts ? ['writes drafts into your mailbox'] : []),
     ...(of('changes').length > 0 ? ['changes something on this computer'] : []),
     ...(of('thinks').length > 0
-      ? [t('{0} reads along', [placesInWords(of('thinks').flatMap((one) => one.where))])]
+      ? [
+          t('{0} reads the texts', [
+            placesInWords(of('thinks').flatMap((one) => one.where)),
+          ]),
+        ]
       : []),
   ];
   if (parts.length === 0)

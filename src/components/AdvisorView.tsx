@@ -14,9 +14,10 @@ import type {
 } from '../lib/advisor';
 import { titleOf, totalText, VERDICTS, worthText } from '../lib/advisor-text';
 import { getBackend, mayEdit } from '../lib/backend';
-import { errorMessage } from '../lib/errors';
+import { computerMessage } from '../lib/lookout';
 import { useAppStore } from '../store';
 import './Advisor.css';
+import { HelpMark } from './HelpMark';
 import { AdvisorAssumptions } from './AdvisorNumbers';
 import { AdvisorPlaces } from './AdvisorPlaces';
 import { AdvisorAnswers, AdvisorQuestions } from './AdvisorQuestions';
@@ -69,7 +70,7 @@ export function AdvisorView(): React.JSX.Element {
         setLines((now) => ({ ...now, ...evidence }));
       }
     } catch (err) {
-      error = errorMessage(err);
+      error = computerMessage(err);
     }
     if (going === mine) going = null;
     if (!here.current) return error === null;
@@ -90,7 +91,7 @@ export function AdvisorView(): React.JSX.Element {
           setState(next);
         })
         .catch((err: unknown) => {
-          if (here.current) setProblem(errorMessage(err));
+          if (here.current) setProblem(computerMessage(err));
         });
     }, 0);
     return () => {
@@ -120,7 +121,7 @@ export function AdvisorView(): React.JSX.Element {
       if (here.current) setState(next);
       return null;
     } catch (err) {
-      return errorMessage(err);
+      return computerMessage(err);
     } finally {
       if (here.current) setBusy(false);
     }
@@ -137,7 +138,7 @@ export function AdvisorView(): React.JSX.Element {
     try {
       await openNext(task, step);
     } catch (err) {
-      setMessage(errorMessage(err), 'error');
+      setMessage(computerMessage(err), 'error');
     }
   };
 
@@ -167,7 +168,7 @@ export function AdvisorView(): React.JSX.Element {
       const shown = kept ? await getBackend().advisorEvidence(task.id) : (now ?? []);
       setOpen({ what: 'evidence', task, lines: shown, kept });
     } catch (err) {
-      setMessage(errorMessage(err), 'error');
+      setMessage(computerMessage(err), 'error');
     }
   };
 
@@ -187,7 +188,7 @@ export function AdvisorView(): React.JSX.Element {
       setLines({});
       setMessage('Everything on this page was deleted.', 'info');
     } catch (err) {
-      setMessage(errorMessage(err), 'error');
+      setMessage(computerMessage(err), 'error');
     }
   };
 
@@ -207,6 +208,7 @@ export function AdvisorView(): React.JSX.Element {
     <>
       <div className="topbar">
         <h1>What could Orchevia do for you?</h1>
+        <HelpMark />
         <span className="topbar-sub">
           Work that repeats, what could be prepared for you, and what is better left as it
           is

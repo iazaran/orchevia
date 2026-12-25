@@ -1,4 +1,4 @@
-import { mayEdit } from '../lib/backend';
+import { mayEdit, pairedBrowser } from '../lib/backend';
 import { guideUrl, PAGE_HELP, type HelpAction } from '../lib/page-help';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
@@ -59,6 +59,12 @@ export function PageHelp(): React.JSX.Element {
       <h2 className="modal-title">{help.title}</h2>
       <div className="modal-body">
         <p className="page-help-what">{help.what}</p>
+        {help.inBrowser !== undefined && pairedBrowser() !== null && (
+          <p className="page-help-note page-help-place">
+            <Icon name="home" size={16} />
+            <span>{help.inBrowser}</span>
+          </p>
+        )}
         <ul className="page-help-ways">
           {help.ways.map(({ want, how, point, go }) => (
             <li key={want}>

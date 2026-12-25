@@ -22,8 +22,7 @@ import {
   WAIT_CHOICES,
 } from '../lib/alongside-words';
 import { getBackend } from '../lib/backend';
-import { errorMessage } from '../lib/errors';
-import { olderComputer } from '../lib/lookout';
+import { computerMessage } from '../lib/lookout';
 import { mailServiceAt } from '../lib/mail-services';
 import {
   automationTriggerInputs,
@@ -83,13 +82,6 @@ const SOURCES: { id: Source; title: string; help: string; icon: IconName }[] = [
 ];
 const isSource = (kind: WatcherKind | undefined): kind is Exclude<Source, 'paste'> =>
   SOURCES.some(({ id }) => id === kind);
-
-const older = (err: unknown): string => {
-  const message = errorMessage(err);
-  return olderComputer(message)
-    ? 'The computer has an older version of Orchevia. Update it there to use this.'
-    : message;
-};
 
 /** What the workflow reads says where its things come from. */
 function firstSource(
@@ -633,7 +625,7 @@ export function Consent({
         if (current) setTerms(found);
       })
       .catch((err: unknown) => {
-        if (current) setError(older(err));
+        if (current) setError(computerMessage(err));
       });
     return () => {
       current = false;
@@ -648,7 +640,7 @@ export function Consent({
       .then(onBegun)
       .catch((err: unknown) => {
         // What they read is not what would happen now: show it anew.
-        setError(older(err));
+        setError(computerMessage(err));
         setTerms(null);
         setAgain((count) => count + 1);
         setBusy(false);

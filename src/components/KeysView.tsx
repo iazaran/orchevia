@@ -20,6 +20,7 @@ export function KeysView(): React.JSX.Element {
   const { connections } = useAppConnections();
   const workflows = useAppStore((s) => s.workflows);
   const servers = useAppStore((s) => s.mcpServers);
+  const profiles = useAppStore((s) => s.profiles);
   const watchers = useAppStore((s) => s.watchers);
   const [editing, setEditing] = useState<KeyInfo | 'new' | null>(null);
   const [message, setMessage, variant, event] = useNoticeMessage();
@@ -33,6 +34,9 @@ export function KeysView(): React.JSX.Element {
     ...servers
       .filter((server) => Object.values(server.keys ?? {}).includes(name))
       .map((server) => `${server.name} (app)`),
+    ...profiles
+      .filter((profile) => profile.connection?.key === name)
+      .map((profile) => `${profile.name} (AI)`),
     ...watchers
       .filter((watcher) => watcher.mailbox?.key === name)
       .map((watcher) => `${watcher.name} (watcher)`),
@@ -63,10 +67,14 @@ export function KeysView(): React.JSX.Element {
       <SettingsHeader
         current="keys"
         actions={
-          local && (
+          local ? (
             <button className="btn btn-primary" onClick={() => setEditing('new')}>
               Add a key
             </button>
+          ) : (
+            <span className="only-at-computer">
+              Add keys in Orchevia on your computer
+            </span>
           )
         }
       />
@@ -82,10 +90,14 @@ export function KeysView(): React.JSX.Element {
           </h2>
           <p className="field-hint">
             A key is like a password that an online service gives you, so that a program
-            can use the service for you. Save it once here. Then choose it by name in a
-            “Web page or service” step or in an app. Orchevia keeps keys in this
-            computer’s own password store, sends each one only to the websites you allow,
-            and never shows it again.
+            can use the service for you. Save it once here and choose it by name in a “Web
+            page or service” step, in an app or for an AI service. After that, every run
+            uses it by itself. Orchevia keeps keys in this computer’s own password store,
+            sends each one only to the websites you allow, and never shows it again.
+          </p>
+          <p className="field-hint">
+            AI programs such as Claude Code and Codex use their own sign-in and need no
+            key here.
           </p>
           {keys === null ? (
             <WorkspaceLoader>Reading your keys…</WorkspaceLoader>
@@ -141,7 +153,8 @@ export function KeysView(): React.JSX.Element {
           )}
           {!local && (
             <p className="field-hint">
-              Keys stay on the paired computer. Add or change them in the desktop app.
+              For your safety, keys never go to a browser. You add or change them in
+              Orchevia on your computer, and your workflows can use them from here too.
             </p>
           )}
         </section>

@@ -4,6 +4,37 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-25
+
+A small release that makes 1.2.0 easier to understand. All of it comes from people who used it.
+
+### Changed
+
+- **Help names its page.** The button in the sidebar says which page it is about, and a question mark
+  stands beside the title of every page.
+- **Assistants show your work first.** The others open with one press. When none fits your work, the
+  page says so and lets you describe it instead.
+- **Let other AIs use your workflows** says in plain words what it is for, with an example, and shows
+  the two parts in order.
+- **Keys** says who needs one: a service that asks for it, not Claude Code or Codex. In a browser, Keys
+  and Websites say that you add them in Orchevia on your computer. The list also names the AIs that use
+  a key, so nobody deletes one that is needed.
+- **Simple and Advanced** tell you once what changed, with a
+  [list of all differences](./docs/getting-started.md#simple-and-advanced).
+- **Auto** as the theme says whether it is dark or light now.
+- On Home, **What do I ask my AI again and again?** replaces a button that was hard to understand. It is
+  there when a program is installed that keeps your questions.
+
+### Fixed
+
+- In the browser, a page that is newer than the app on the computer said "Could not verify the paired
+  message." It now says that the computer has an older version, and what to do.
+- The sidebar wrote the state of the connection and the account as one word.
+- On a phone, the last line under **More** did nothing when you pressed it. It opens **Account & sync**
+  again.
+- The page that shows a draft named the result of a step `{{node.write.output}}`. It now says
+  "Result of “Write one page”", as the workflow itself does.
+
 ## [1.2.0] - 2026-12-24
 
 It takes repeated work off your hands, for any kind of work, and stays on your computer.
@@ -2535,7 +2566,10 @@ repository release access.
 - Commands are not sandboxed. CLI output is stored locally and can contain
   sensitive information; review logs before sharing them.
 
-[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/iazaran/orchevia/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/iazaran/orchevia/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/iazaran/orchevia/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/iazaran/orchevia/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/iazaran/orchevia/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/iazaran/orchevia/compare/v1.0.0...v1.0.2
 [1.0.0]: https://github.com/iazaran/orchevia/compare/v0.8.0...v1.0.0

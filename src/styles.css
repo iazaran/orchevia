@@ -339,7 +339,7 @@ body:has(.app-shell.sidebar-collapsed) {
   color: var(--accent);
   flex-shrink: 0;
 }
-.nav-workspace .nav-btn-label {
+.nav-btn-label {
   min-width: 0;
 }
 .nav-device {
@@ -494,6 +494,37 @@ body:has(.app-shell.sidebar-collapsed) {
 .topbar-sub {
   color: var(--text-2);
   font-size: 12.5px;
+}
+
+/* The question mark beside the title of a page. It touches the title, so that
+   it belongs to it. */
+.help-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.help-mark:hover {
+  background: var(--bg-2);
+  color: var(--text-0);
+}
+/* In a browser, where the button of the app would be. */
+.only-at-computer {
+  color: var(--text-1);
+  font-size: 13px;
+}
+.settings-section-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .topbar-actions {
@@ -5487,15 +5518,15 @@ body:has(.phone-nav) > .notice-stack {
   padding: 3px 10px;
   font-size: 12px;
 }
-/* Fills its container with equal options, like the sidebar's theme switch. */
+/* Fills its container with equal options, like the sidebar's theme switch. A long word,
+   such as "Automatisch · Dunkel", takes the room that it needs. */
 .segmented.segmented-fill {
   display: flex;
   width: 100%;
-  flex-wrap: nowrap;
 }
 .segmented-fill > .segmented-option {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: max-content;
   text-align: center;
 }
 [data-theme='light'] .segmented-option.is-selected {

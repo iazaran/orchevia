@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
-import { errorMessage } from '../lib/errors';
+import { computerMessage } from '../lib/lookout';
 import {
   appSetups,
   MOST_PER_DAY,
@@ -44,6 +44,8 @@ function useOtherAis(): Shown {
   const turn = useRef(0);
   // One change after the other, so the last answer knows all of them.
   const before = useRef<Promise<unknown>>(Promise.resolve());
+  // What the last look said when it failed. The next one that works takes it away.
+  const failed = useRef<string | null>(null);
   useEffect(() => {
     let alive = true;
     const look = (): void => {
@@ -53,10 +55,16 @@ function useOtherAis(): Shown {
         .otherAis()
         .then(
           (found) => {
-            if (isLast()) setAll(found);
+            if (!isLast()) return;
+            setAll(found);
+            const old = failed.current;
+            failed.current = null;
+            if (old !== null) setError((now) => (now === old ? null : now));
           },
           (problem: unknown) => {
-            if (isLast()) setError(errorMessage(problem));
+            if (!isLast()) return;
+            failed.current = computerMessage(problem);
+            setError(failed.current);
           },
         );
     };
@@ -83,7 +91,7 @@ function useOtherAis(): Shown {
         setAll(next);
         return true;
       } catch (problem) {
-        setError(errorMessage(problem));
+        setError(computerMessage(problem));
         return false;
       } finally {
         setSaving((now) => (now === what ? null : now));
@@ -184,9 +192,11 @@ export function OtherAisSection(): React.JSX.Element {
         Let other AIs use your workflows
       </h2>
       <p className="field-hint section-hint">
-        Claude Desktop, Codex, Cursor and other apps with an AI can start the workflows
-        that you switch on here, and get their results. All are off at first. Another AI
-        can never approve a step, answer a question or change a workflow.{' '}
+        Do you talk to an AI in another app, such as Claude Desktop, Codex or Cursor? It
+        can start your workflows for you. You write “Make my weekly report” there, the
+        workflow runs here on your computer, and the AI gets the result. All are off at
+        first. Another AI can never approve a step, answer a question or change a
+        workflow.{' '}
         <button
           type="button"
           className="btn btn-ghost btn-inline"
@@ -211,6 +221,7 @@ export function OtherAisSection(): React.JSX.Element {
       )}
       {all !== null && rows.length > 0 && (
         <>
+          <h3 className="other-ai-part">1. Switch on what other AIs may start</h3>
           <ul className="other-ai-list">
             {visible.map(({ workflow, tool }) => (
               <li key={workflow.id}>
@@ -230,7 +241,7 @@ export function OtherAisSection(): React.JSX.Element {
             </button>
           )}
           <Limit key={all.perDay} all={all} shown={shown} />
-          <AddToApp program={all.program} />
+          <AddToApp program={all.program} ready={on.length > 0} />
         </>
       )}
     </section>
@@ -279,15 +290,38 @@ function Limit({ all, shown }: { all: OtherAis; shown: Shown }): React.JSX.Eleme
 }
 
 /** What to paste in another app. Orchevia never changes its settings. */
-function AddToApp({ program }: { program: AiProgram }): React.JSX.Element {
+function AddToApp({
+  program,
+  ready,
+}: {
+  program: AiProgram;
+  /** A workflow is on. Before that, there is nothing to use in another app. */
+  ready: boolean;
+}): React.JSX.Element {
+  const [folded, setFolded] = useState<boolean | null>(null);
+  const open = folded === null ? ready : !folded;
   const setups = appSetups(program);
   const [chosen, setChosen] = useState('claude-desktop');
   const setup = setups.find(({ id }) => id === chosen);
   return (
-    <div className="other-ai-setup">
-      <h3 className="card-title">Add Orchevia to another app</h3>
+    <details
+      className="other-ai-setup"
+      open={open}
+      onToggle={(event) => {
+        if (event.currentTarget.open !== open) setFolded(!event.currentTarget.open);
+      }}
+    >
+      <summary>
+        <h3 className="other-ai-part">2. Add Orchevia to another app</h3>
+        {!ready && (
+          <span className="field-hint">
+            When a workflow is on, this is the next step.
+          </span>
+        )}
+      </summary>
       <p className="field-hint">
-        Do this once in each app that may use your workflows
+        The other app has to know that Orchevia is there. Do this once in each app that
+        may use your workflows
         {pairedBrowser() !== null && ', on the computer where Orchevia is installed'}.
         Orchevia only shows the text and never changes another app itself.
       </p>
@@ -336,7 +370,7 @@ function AddToApp({ program }: { program: AiProgram }): React.JSX.Element {
           <p>{setup.after}</p>
         </>
       )}
-    </div>
+    </details>
   );
 }
 
@@ -383,6 +417,7 @@ export function OtherAiDialog({
           className="btn"
           onClick={() => {
             onClose();
+            useAppStore.getState().setPendingSettingsSection('apps-other-ais');
             setView('apps');
           }}
         >

@@ -20,6 +20,7 @@ import {
   withAnswerLanguage,
   type AnswerLanguage,
 } from '../lib/answer-language';
+import { HelpMark } from './HelpMark';
 import { AnswerLanguageField } from './AnswerLanguage';
 import { StepAppPicker } from './StepAppPicker';
 import { Icon } from './Icon';
@@ -737,6 +738,7 @@ export function TemplatesView(): React.JSX.Element {
     <>
       <div className="topbar">
         <h1>Templates</h1>
+        <HelpMark />
         <span className="topbar-sub">
           Pick a starting point and review the setup. Nothing runs until you choose Run.
         </span>

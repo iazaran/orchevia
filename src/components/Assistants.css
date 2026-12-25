@@ -11,6 +11,31 @@
   font-size: 15px;
   line-height: 1.5;
 }
+.assistants-none {
+  margin-bottom: 24px;
+  padding: 18px 20px;
+}
+.assistants-none .section-title {
+  margin: 0;
+  color: var(--text-0);
+  font-size: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.assistants-none p {
+  max-width: 68ch;
+  margin: 6px 0 14px;
+  color: var(--text-1);
+  line-height: 1.5;
+}
+.assistants-none-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.assistants-others {
+  margin-top: 24px;
+}
 .assistant-cards,
 .assistant-job-list,
 .assistant-lines,

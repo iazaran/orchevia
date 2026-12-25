@@ -45,6 +45,9 @@
   margin-top: 2px;
   color: var(--accent);
 }
+.page-help .page-help-place {
+  margin: 0 0 14px;
+}
 .page-help .page-help-more {
   margin: 22px 0 8px;
 }

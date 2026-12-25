@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
-import { errorMessage } from '../lib/errors';
 import {
   learn,
   MAX_LESSON,
@@ -14,7 +13,7 @@ import {
   type Lesson,
   type Question,
 } from '../lib/learn';
-import { olderComputer } from '../lib/lookout';
+import { computerMessage } from '../lib/lookout';
 import { quoted } from '../lib/values';
 import { pickValues } from '../lib/pick';
 import {
@@ -577,12 +576,7 @@ function Found({
       setDraft(newTeachDraft());
       close(false);
     })().catch((err: unknown) => {
-      const message = errorMessage(err);
-      setError(
-        olderComputer(message)
-          ? 'The computer has an older version of Orchevia. Update it there to use this.'
-          : message,
-      );
+      setError(computerMessage(err));
       setSaving(false);
     });
   };

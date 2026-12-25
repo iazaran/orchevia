@@ -23,13 +23,16 @@ export function saveThemeLocal(theme: ThemeChoice): void {
   writeLocal(STORAGE_KEY, theme);
 }
 
+/** What the system wants. No answer counts as dark, as in `resolveTheme`. */
+export const LIGHT = '(prefers-color-scheme: light)';
+
 /** Resolve `system` against the OS preference; light/dark pass through. */
 export function resolveTheme(theme: ThemeChoice): 'light' | 'dark' {
   if (theme !== 'system') return theme;
   if (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: light)').matches
+    window.matchMedia(LIGHT).matches
   ) {
     return 'light';
   }

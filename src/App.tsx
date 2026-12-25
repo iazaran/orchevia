@@ -47,6 +47,7 @@ import { getBackend, mayEdit, pairedBrowser } from './lib/backend';
 import { AccessNote } from './components/EditOnly';
 import { ModeSwitch } from './components/ModeSwitch';
 import { PageHelp } from './components/PageHelp';
+import { PAGE_HELP } from './lib/page-help';
 import { PhoneNav } from './components/PhoneNav';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
@@ -463,8 +464,8 @@ export function App(): React.JSX.Element {
           <button
             className="nav-btn"
             aria-haspopup="dialog"
-            aria-label="Help with this page"
-            title={collapsed ? 'Help with this page' : 'What this page is for'}
+            aria-label={`Help for ${PAGE_HELP[view].title}`}
+            title={`Help for ${PAGE_HELP[view].title}`}
             onClick={() => {
               setHelpOpen(true);
             }}
@@ -472,7 +473,10 @@ export function App(): React.JSX.Element {
             <span className="nav-icon" aria-hidden="true">
               <Icon name="help" />
             </span>
-            <span className="nav-btn-label">Help</span>
+            <span className="nav-btn-label">
+              <span>Help</span>
+              <span className="nav-device">For {PAGE_HELP[view].title}</span>
+            </span>
           </button>
           <button
             className={`nav-btn${isSettingsView(view) ? ' active' : ''}`}

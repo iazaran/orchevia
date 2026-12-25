@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { HelpMark } from './HelpMark';
 import { LinkedText } from './LinkedText';
 import { Notice } from './Notice';
 import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
@@ -153,6 +154,7 @@ export function InboxView(): React.JSX.Element {
     <>
       <div className="topbar">
         <h1>Inbox</h1>
+        <HelpMark />
         <span className="topbar-sub">
           {waiting === 0
             ? unread === 0

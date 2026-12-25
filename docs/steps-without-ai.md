@@ -389,7 +389,10 @@ a stand-in for Microsoft only.
 ## Keys
 
 A key is like a password that an online service gives you, so that a program can use the service
-for you. Add it once in **Settings → Keys**, then choose it by name.
+for you. Add it once in **Settings → Keys**, then choose it by name in a step, in an app or for an AI
+service. Every run uses it by itself. AI programs such as Claude Code and Codex use their own sign-in
+and need no key here. In a browser you see the names of the keys, and you add or change them in
+Orchevia on your computer.
 
 - The value stays in the password store of your computer (Keychain, Windows Credential Manager
   or Secret Service). Orchevia never shows it again. It is not in workflows, exports, backups or

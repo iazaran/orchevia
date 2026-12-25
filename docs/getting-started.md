@@ -266,7 +266,7 @@ Not sure what to automate? Choose **Find out** on Home. It looks at a folder, a 
 process that you describe, and says what could be prepared for you and what it could save. See
 [What could Orchevia do for you?](advisor.md)
 
-To look only at what you ask an AI, choose **Look only at my questions to an AI** on Home, or type
+To look only at what you ask an AI, choose **What do I ask my AI again and again?** on Home, or type
 `repeat` in the search (Ctrl/⌘ + K). Orchevia compares what you asked your AI in the last four months and lists what you asked at least
 three times, on two days or more: "Asked 6 times, every Monday around 9:00".
 
@@ -492,16 +492,30 @@ and shows what most people need, with the rest one click away. **Advanced** open
 every setting. Your workflows do exactly the same in both, a setting that is in
 use is always named, and search finds every page. The choice is for this device.
 
-In **Simple**, look for **Show all** in a menu, **More** in Settings, **More
-settings** in a step, **Memory and limits** when you start a workflow and **Show the
-steps for developers** when you add one. A dry run is in **Advanced**.
+After a switch, a message says what changed and brings you to this list:
+
+| Place          | In **Simple**                                                           | In **Advanced**                                          |
+| -------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
+| Home           | Your work, 4 shortcuts and the last 3 runs                              | Also numbers, activity and costs, 6 shortcuts and 6 runs |
+| A workflow     | Opens as **Steps**, and **+ New** is one menu                           | Opens as **Map**, with **Generate** beside it            |
+| A menu         | What people often use, and **Show all** for the rest                    | Everything                                               |
+| A step         | The task, and **More settings** for the rest                            | More settings are open                                   |
+| Adding a step  | Steps for everybody, and **Show the steps for developers**              | All steps                                                |
+| Starting a run | The questions, and **Memory and limits**                                | Also memory, limits and **Dry run**                      |
+| A schedule     | Day and time                                                            | Also a cron expression                                   |
+| Settings       | General, AI agents, Apps and Usage & costs, and **More** for the others | All sections                                             |
+
+What you use already stays in sight in **Simple**, such as a schedule with a cron
+expression.
+
 A computer on which nobody made a workflow or ran one begins with **Simple**. If you
 already work with Orchevia, you keep **Advanced** until you change it.
 
 ## Help on every page
 
-**Help** at the foot of the sidebar, on a phone under **More**, says what the open
-page is for and how to do the usual things there. **Show me** closes the help and
+**Help** at the foot of the sidebar names the page that it is about, and so does the
+question mark beside the title of a page. On a phone it is under **More**. It says what
+the open page is for and how to do the usual things there. **Show me** closes the help and
 marks the place on the page.
 
 ## Your own Home

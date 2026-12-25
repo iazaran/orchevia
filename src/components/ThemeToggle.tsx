@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { getBackend, mayEdit } from '../lib/backend';
+import { useMedia } from '../lib/use-media';
 import { Segmented } from './Segmented';
 import {
   applyTheme,
+  LIGHT,
   loadThemeLocal,
   saveThemeLocal,
   type ThemeChoice,
@@ -41,7 +43,7 @@ export function useTheme(): { theme: ThemeChoice; setTheme: (t: ThemeChoice) => 
     applyTheme(theme);
     const media =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-        ? window.matchMedia('(prefers-color-scheme: light)')
+        ? window.matchMedia(LIGHT)
         : null;
     const onChange = (): void => {
       if (theme === 'system') applyTheme('system');
@@ -76,6 +78,8 @@ export function ThemeToggle({
   theme: ThemeChoice;
   setTheme: (t: ThemeChoice) => void;
 }): React.JSX.Element {
+  const light = useMedia(LIGHT);
+  const auto = theme !== 'system' ? 'Auto' : light ? 'Auto · Light' : 'Auto · Dark';
   return (
     <div className="theme-toggle">
       <span className="field-hint" id="theme-label">
@@ -88,7 +92,7 @@ export function ThemeToggle({
         value={theme}
         onChange={setTheme}
         options={[
-          { value: 'system', label: 'Auto', title: 'Follow the system theme' },
+          { value: 'system', label: auto, title: 'Follow the system theme' },
           { value: 'dark', label: 'Dark' },
           { value: 'light', label: 'Light' },
         ]}

@@ -22,6 +22,7 @@ import { statusWords } from '../lib/run-status';
 import { startIntent } from '../lib/template-start';
 import { formatRelative, formatTime } from '../lib/time';
 import { useAppStore } from '../store';
+import { HelpMark } from './HelpMark';
 import { KnowledgeWindow } from './AssistantKnowledge';
 import { AssistantTableWindow } from './AssistantTable';
 import { AssistantTaskWindow } from './AssistantTask';
@@ -392,6 +393,7 @@ export function AssistantPage({
           All assistants
         </button>
         <h1>{kind.name}</h1>
+        <HelpMark />
         <div className="topbar-actions">
           {mayEdit() && (starts || view.paused) && (
             <button

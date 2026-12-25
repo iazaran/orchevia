@@ -3,9 +3,12 @@ import { join } from 'node:path';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
+import * as access from '../lib/backend';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setLanguage, setWordsForTests } from '../lib/language';
 import { PAGE_HELP } from '../lib/page-help';
 import { useAppStore } from '../store';
+import { HelpMark } from './HelpMark';
 import { PageHelp } from './PageHelp';
 
 beforeEach(() => {
@@ -67,4 +70,43 @@ it('starts what it suggests', async () => {
   await vi.waitFor(() =>
     expect(useAppStore.getState().lookout).toEqual({ kind: 'folder' }),
   );
+});
+
+it('names the page beside its title, and opens the help of that page', async () => {
+  useAppStore.setState({ helpOpen: false });
+  render(<HelpMark />);
+  await userEvent.click(screen.getByRole('button', { name: 'Help for Automations' }));
+  expect(useAppStore.getState().helpOpen).toBe(true);
+  act(() => useAppStore.setState({ view: 'runs' }));
+  expect(screen.getByRole('button', { name: 'Help for Runs' })).toBeVisible();
+});
+
+it('names the page in the language of the person', async () => {
+  await setLanguage('de');
+  setWordsForTests('de', { 'Help for {0}': 'Hilfe zu {0}', Runs: 'Läufe' });
+  useAppStore.setState({ view: 'runs' });
+  try {
+    render(<HelpMark />);
+    expect(screen.getByRole('button', { name: 'Hilfe zu Läufe' })).toHaveAttribute(
+      'title',
+      'Hilfe zu Läufe',
+    );
+  } finally {
+    setWordsForTests('de', null);
+    await setLanguage('en');
+  }
+});
+
+it('says in a browser what is done on the computer', () => {
+  useAppStore.setState({ view: 'keys' });
+  const { unmount } = render(<PageHelp />);
+  const place = /You add and change keys in Orchevia on your computer/;
+  expect(screen.queryByText(place)).toBeNull();
+  unmount();
+  const browser = vi
+    .spyOn(access, 'pairedBrowser')
+    .mockReturnValue({} as ReturnType<typeof access.pairedBrowser>);
+  render(<PageHelp />);
+  expect(screen.getByText(place)).toBeVisible();
+  browser.mockRestore();
 });

@@ -38,7 +38,8 @@ Two kinds of workflows cannot be switched on, and the page says which step or se
 
 ## Add Orchevia to another app
 
-The same page has **Add Orchevia to another app**. Choose the app, copy the text and paste it where
+The second part of the same page is **Add Orchevia to another app**. It opens when a workflow is on.
+Choose the app, copy the text and paste it where
 the page says. It has the path of your installation already. Orchevia never changes the settings of
 another app itself.
 

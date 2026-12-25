@@ -12,6 +12,7 @@ import {
   type PersonalProfile,
 } from '../lib/personal';
 import { GUIDE_URL, ISSUES_URL, lacksInstaller } from '../lib/updates';
+import { HelpMark } from './HelpMark';
 import { BrandMark, Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import { UpdatesSection, useDesktopInfo } from './Updates';
@@ -182,9 +183,12 @@ export function SettingsHeader({
           <div className="settings-section-copy">
             <Icon name={section.icon} size={21} />
             <div>
-              <h2 id="settings-section-title" tabIndex={-1}>
-                {section.label}
-              </h2>
+              <div className="settings-section-title">
+                <h2 id="settings-section-title" tabIndex={-1}>
+                  {section.label}
+                </h2>
+                <HelpMark />
+              </div>
               <p className="field-hint">{section.hint}</p>
             </div>
           </div>

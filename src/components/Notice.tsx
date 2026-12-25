@@ -11,6 +11,8 @@ import {
   type AnimationEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { shown } from '../lib/language';
+import { OLDER_COMPUTER } from '../lib/lookout';
 import { InWindow, useHidden, useTopWindow } from '../lib/windows';
 import { useAppStore, type UiNotice } from '../store';
 import { CloseButton } from './CloseButton';
@@ -68,7 +70,14 @@ export function useNoticeMessage(
 
 /** Shared feedback: queued outside the layout; inline only for contextual content
  * and in a window, where it stays with what it is about. */
-export function Notice(props: NoticeProps): React.JSX.Element | null {
+export function Notice(given: NoticeProps): React.JSX.Element | null {
+  // An older version on the computer is nothing that went wrong. The build translates
+  // the text before it comes here.
+  const said = contentText(given.children).trim();
+  const props =
+    given.variant === 'error' && [OLDER_COMPUTER, shown(OLDER_COMPUTER)].includes(said)
+      ? { ...given, variant: 'info' as const }
+      : given;
   const push = useAppStore((s) => s.pushUiNotice);
   const inWindow = useContext(InWindow);
   const stays = props.inline === true || inWindow;

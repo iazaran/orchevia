@@ -343,3 +343,36 @@ it("keeps an owner's message when the same message comes back after a remount", 
   const stack = screen.getByRole('region', { name: 'Messages' });
   expect(within(stack).getAllByText('Boom')).toHaveLength(1);
 });
+
+it('stays calm when the computer only has an older version', async () => {
+  const { computerMessage } = await import('../lib/lookout');
+  render(
+    <Notice inline variant="error">
+      {computerMessage(new Error('This action requires the desktop app.'))}
+    </Notice>,
+  );
+  const said = screen.getByRole('status');
+  expect(said).toHaveTextContent('The computer has an older version of Orchevia.');
+  expect(said).not.toHaveClass('error');
+});
+
+it('stays calm about an older version in every language', async () => {
+  const { computerMessage, OLDER_COMPUTER } = await import('../lib/lookout');
+  const { setLanguage, setWordsForTests, shown } = await import('../lib/language');
+  await setLanguage('de');
+  setWordsForTests('de', { [OLDER_COMPUTER]: 'Der Computer hat eine ältere Version.' });
+  try {
+    const error = computerMessage(new Error('This action requires the desktop app.'));
+    render(
+      <Notice inline variant="error">
+        {shown(error)}
+      </Notice>,
+    );
+    const said = screen.getByRole('status');
+    expect(said).toHaveTextContent('Der Computer hat eine ältere Version.');
+    expect(said).not.toHaveClass('error');
+  } finally {
+    setWordsForTests('de', null);
+    await setLanguage('en');
+  }
+});
