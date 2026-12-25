@@ -8,7 +8,8 @@
 # there is one. Each system is a new container of an official image, so this
 # needs Docker or Podman and the network (apt gets the libraries from Debian and
 # Ubuntu). On this computer it writes only to a temporary folder. "latest" gets
-# the package of the newest release and checks it with the release's own sums.
+# the package of the newest release before this version and checks it with the
+# release's own sums. A release that has no files yet does not count.
 #
 # On each system the check
 #   1. installs the .deb with nothing but the packages it asks for, and looks for
@@ -383,12 +384,28 @@ here=$(cd "$(dirname "$0")" && pwd)
 cp "$here/verify-linux-install.sh" "$here/build-apt-repo.sh" "$here/install.sh" "$work/check/"
 cp "$deb" "$work/check/new.deb"
 if [ "$previous" = latest ]; then
-  release=https://github.com/iazaran/orchevia/releases/latest/download
+  # GitHub's own "latest" can be this version: somebody may publish the release
+  # before the files of this run are in it.
+  repository=https://github.com/iazaran/orchevia
+  package=${deb##*/}
+  now=$(cut -d_ -f2 <<<"$package")
+  tags=$(git ls-remote --tags --refs "$repository" 'v[0-9]*') ||
+    fail "could not read the versions of $repository"
+  older=$({ sed 's#.*refs/tags/##' <<<"$tags"; echo "v$now"; } |
+    grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -Vu | sed "/^v$now\$/,\$d" | tail -n 5 | sort -rV)
   mkdir "$work/release"
-  for file in Orchevia-linux-x86_64.deb SHA256SUMS; do
-    curl --proto '=https' -fsSL --retry 5 --retry-all-errors --max-time 300 \
-      -o "$work/release/$file" "$release/$file" || fail "could not download $release/$file"
+  release=
+  for tag in $older; do
+    from="$repository/releases/download/$tag"
+    curl --proto '=https' -fsSL --retry 5 --max-time 300 \
+      -o "$work/release/SHA256SUMS" "$from/SHA256SUMS" || continue
+    release=$from
+    break
   done
+  [ -n "$release" ] || fail "no release before $now has its files."
+  file=Orchevia-linux-x86_64.deb
+  curl --proto '=https' -fsSL --retry 5 --retry-all-errors --max-time 300 \
+    -o "$work/release/$file" "$release/$file" || fail "could not download $release/$file"
   (cd "$work/release" && sha256sum -c SHA256SUMS --ignore-missing >/dev/null) ||
     fail "the package of the last release is not the one it published."
   previous="$work/release/Orchevia-linux-x86_64.deb"

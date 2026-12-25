@@ -91,10 +91,19 @@ test('one failing system fails the check, shows why and leaves nothing behind', 
 
 test('gets the last release itself and believes only its own sums', (t) => {
   const { dir, run, read } = fixture(t);
+  // This version and a newer one are no older version, and 1.1.10 has no files yet.
+  const tags = ['v1.0.9', 'v1.1.10', 'v1.1.9', 'v1.2.0', 'v1.3.0', 'v1.1.11-rc.1'];
+  writeFileSync(
+    join(dir, 'bin/git'),
+    `#!/bin/bash\nprintf 'sha\\trefs/tags/%s\\n' ${'${TAGS:-'}${tags.join(' ')}}\n`,
+    { mode: 0o755 },
+  );
   writeFileSync(
     join(dir, 'bin/curl'),
     `#!/bin/bash
 while [ "$1" != -o ]; do shift; done
+printf '%s\\n' "$3" >> '${dir}/asked'
+case $3 in *"/v1.1.10/"*) exit 22 ;; esac
 case $2 in
   *.deb) printf released > "$2" ;;
   *) printf '%s  ./Orchevia-linux-x86_64.deb\n' "$SUM" > "$2" ;;
@@ -112,6 +121,15 @@ esac
   const right = run([bundle, 'latest'], { SUM: sum });
   assert.equal(right.status, 0, right.stderr);
   assert.match(read('files'), / previous\.deb /);
+  const from = 'https://github.com/iazaran/orchevia/releases/download';
+  assert.deepEqual(read('asked').trim().split('\n').slice(-3), [
+    `${from}/v1.1.10/SHA256SUMS`,
+    `${from}/v1.1.9/SHA256SUMS`,
+    `${from}/v1.1.9/Orchevia-linux-x86_64.deb`,
+  ]);
+  const none = run([bundle, 'latest'], { SUM: sum, TAGS: 'v1.2.0' });
+  assert.notEqual(none.status, 0);
+  assert.match(none.stderr, /no release before 1\.2\.0 has its files/);
 });
 
 test('says what is missing before it starts a container', (t) => {
