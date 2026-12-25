@@ -8,7 +8,7 @@ import {
   type RecordWork,
   type Typed,
 } from './records';
-import { tableWith } from './record-table';
+import { leaveOut, lineOf, openTable, tableWith } from './record-table';
 import { ofSupplier } from './supplier-columns';
 
 interface Case {
@@ -141,4 +141,15 @@ it('says so when it cannot look at every bracket of a text', () => {
   // Nothing more can come there.
   expect(entriesOf(ONE, `${entry} ${odd}`)).toHaveLength(1);
   expect(entriesOf(ONE, `ID,Note\n${`A,${odd}\n`.repeat(3)}`)).toHaveLength(3);
+});
+
+it('leaves out the rows that came later, once each', () => {
+  const text = 'A,B\r\n1,2\r\n"1",3\r\n"x, y",\'=1\r\n1,2';
+  const table = openTable('t.csv', text, ['A', 'B']);
+  const lines = [lineOf(table, ['x, y', '=1']), lineOf(table, ['1', '2'])];
+  const left = leaveOut(table, lines);
+  expect(left).toBe('A,B\r\n1,2\r\n"1",3\r\n');
+  expect(leaveOut(table, [])).toBe(text);
+  // One of them is not there any more, so nobody can tell.
+  expect(leaveOut(openTable('t.csv', left, ['A', 'B']), lines)).toBeNull();
 });

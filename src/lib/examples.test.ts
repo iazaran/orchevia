@@ -178,6 +178,9 @@ describe('a test on past work in the browser copy', () => {
     expect((await backend.getRun(later.runId))?.execution?.language).toBe('de');
   });
 
+  /** With the settings of the AIs that the page shows. */
+  const yes = async (): Promise<Allowed> => ({ ...ASK, ais: await backend.aiMarks() });
+
   it('asks an AI only after a yes, and only once for the same question', async () => {
     const now = change(1, { prompt: 'Greet {{input.guest}} warmly' });
     const free = await tried(now);
@@ -186,7 +189,7 @@ describe('a test on past work in the browser copy', () => {
     await expect(
       backend.acceptCase(free.id, free.cases[0]?.exampleId ?? ''),
     ).rejects.toThrow('tested to its end');
-    await backend.allowTrial(free.id, ASK);
+    await backend.allowTrial(free.id, await yes());
     const asked = await over(free.id);
     expect(asked.cases[0]?.asked).toEqual(['think']);
     expect(['same', 'different']).toContain(asked.cases[0]?.verdict);
@@ -213,21 +216,21 @@ describe('a test on past work in the browser copy', () => {
     expect(openSteps(free, ASK)).toEqual({ [id]: ['think', 'check'] });
     // A message reads nothing.
     expect(openSteps(free, { ask: false, read: true })).toEqual({});
-    await backend.allowTrial(free.id, { ...ASK, steps: { [id]: ['think'] } });
+    await backend.allowTrial(free.id, { ...(await yes()), steps: { [id]: ['think'] } });
     const half = await over(free.id);
     expect(half.cases[0]?.asked).toEqual(['think']);
     expect(half.cases[0]?.verdict).toBe('untested');
     // It is another question to somebody, so it needs another yes.
     expect(stillOpen(half)).toEqual({ ask: 1, read: 0 });
-    await backend.allowTrial(free.id, ASK);
+    await backend.allowTrial(free.id, await yes());
     const whole = await over(free.id);
     expect(whole.round).toBe(2);
     expect(whole.cases[0]?.asked).toEqual(['check']);
     expect(whole.cases[0]?.stored).toEqual(['think']);
     expect(whole.cases[0]?.verdict).toBe('different');
-    const both = await backend.allowTrial(free.id, ASK);
+    const both = await backend.allowTrial(free.id, await yes());
     expect(both.state).toBe('running');
-    await expect(backend.allowTrial(free.id, ASK)).rejects.toThrow('still runs');
+    await expect(backend.allowTrial(free.id, await yes())).rejects.toThrow('still runs');
     await over(free.id);
   });
 

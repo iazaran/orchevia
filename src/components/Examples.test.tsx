@@ -180,6 +180,57 @@ describe('examples', () => {
     expect(await screen.findByText(/Done anew: “Think”/)).toBeInTheDocument();
   });
 
+  it('offers no yes while nobody can tell how the AIs are set', async () => {
+    const backend = getBackend();
+    const example = await backend.keepExample(runId);
+    const next = flow(profile);
+    const think = next.nodes[1];
+    if (think !== undefined) think.config.prompt = 'Greet {{input.guest}} warmly';
+    const marks = vi.spyOn(backend, 'aiMarks').mockRejectedValue(new Error('offline'));
+    await useAppStore.getState().refreshProfiles();
+    panel(await saved(next));
+    fireEvent.click(await screen.findByRole('button', { name: 'Test on 1 example' }));
+    const why = /could not read the settings of your AIs/;
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Ask the AI/ })).toBeNull();
+    // Still nothing, so there is still no yes.
+    click('Try again');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled(),
+    );
+    expect(screen.queryByRole('button', { name: /^Ask the AI/ })).toBeNull();
+    marks.mockRestore();
+    click('Try again');
+    const allow = vi.spyOn(backend, 'allowTrial');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask the AI for it' }));
+    expect(screen.queryByText(why)).toBeNull();
+    await waitFor(() => expect(allow).toHaveBeenCalledOnce());
+    expect(allow.mock.calls[0]?.[1]).toEqual({
+      ask: true,
+      read: false,
+      steps: { [example.id]: ['think'] },
+      ais: await backend.aiMarks(),
+    });
+  });
+
+  it('starts no comparison while nobody can tell how the AIs are set', async () => {
+    const backend = getBackend();
+    await backend.saveAgentProfile({ ...createDefaultProfile('codex'), name: 'Second' });
+    await backend.keepExample(runId);
+    const marks = vi.spyOn(backend, 'aiMarks').mockRejectedValue(new Error('offline'));
+    await useAppStore.getState().refreshProfiles();
+    panel(await saved(flow(profile)));
+    fireEvent.click(await screen.findByRole('button', { name: 'Compare AIs' }));
+    const box = screen.getByRole('dialog', { name: 'Compare AIs' });
+    fireEvent.click(within(box).getByRole('checkbox', { name: /^Second/ }));
+    const start = within(box).getByRole('button', { name: 'Compare on 1 example' });
+    expect(start).toBeDisabled();
+    marks.mockRestore();
+    fireEvent.click(within(box).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(start).toBeEnabled());
+    expect(within(box).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('says which other AIs can get the texts of a comparison', async () => {
     const backend = getBackend();
     const more = async (name: string): Promise<string> =>
@@ -232,7 +283,7 @@ describe('examples', () => {
       ...createDefaultProfile('codex'),
       name: 'Second AI',
     });
-    useAppStore.setState({ profiles: await backend.listAgentProfiles() });
+    await useAppStore.getState().refreshProfiles();
     await backend.keepExample(runId);
     const mine = flow(profile);
     panel(await saved(mine));

@@ -473,23 +473,114 @@ fn is_count(word: &str) -> bool {
         && around.contains(&letters.to_lowercase().as_str())
 }
 
+fn is_date_word(word: &str) -> bool {
+    let word = word.to_lowercase();
+    DATE_WORDS.split_whitespace().any(|one| one == word)
+}
+
+/// A number directly after one of these says which one it is: `Account 123`. Only
+/// one of each, as `Orders 12` counts them. In the five languages of the app.
+const NAMING: &str = "account customer client project order contract invoice quote supplier vendor
+member case ticket policy branch store
+konto kunde projekt auftrag bestellung vertrag rechnung angebot lieferant mitglied mandant akte
+filiale
+compte projet commande contrat facture fournisseur dossier adhérent magasin agence
+rekening klant cliënt bestelling opdracht factuur offerte leverancier lid polis winkel filiaal
+cuenta cliente proyecto pedido contrato factura presupuesto proveedor socio expediente póliza
+tienda sucursal
+no nr n nº num núm number numéro numero número nummer id ref réf reference référence referenz
+referentie referencia";
+
+/// `Kundennummer`, `Konto-Nr.` and `klantnr.` are such words too.
+fn is_naming(word: &str) -> bool {
+    let word = word.to_lowercase();
+    let last = word.rsplit(['-', '/', '.']).next().unwrap_or(&word);
+    let joined = last.ends_with("nummer") || last.ends_with("nr");
+    joined || NAMING.split_whitespace().any(|one| one == last)
+}
+
+/// `14:30`, `24/12/2026`, `24.12.26` and `2026-12-24`.
+fn is_moment(word: &str) -> bool {
+    let parts: Option<Vec<u32>> = (word.split(['/', '.', '-']))
+        .map(|part| part.parse().ok())
+        .collect();
+    let day = |day: u32, month: u32| (1..=31).contains(&day) && (1..=31).contains(&month);
+    word.contains(':')
+        || match parts.as_deref() {
+            Some([1900..=2199, month, date]) => day(*date, *month),
+            Some([date, month, 0..=99 | 1900..=2199]) => day(*date, *month),
+            _ => false,
+        }
+}
+
+/// The words of a heading, each with what stands between it and the one before.
+fn words_of(heading: &str) -> Vec<(&str, &str)> {
+    let is_break = |c: char| c.is_whitespace() || "()[]–—|·".contains(c);
+    let (mut words, mut from, mut done) = (Vec::new(), 0, 0);
+    for piece in heading.split_inclusive(is_break) {
+        let cut = piece.trim_start_matches(|c: char| !c.is_alphanumeric());
+        let start = from + piece.len() - cut.len();
+        let word = cut.trim_end_matches(|c: char| !c.is_alphanumeric());
+        from += piece.len();
+        if !word.is_empty() {
+            words.push((&heading[done..start], word));
+            done = start + word.len();
+        }
+    }
+    words
+}
+
+/// Whether the number at this place is the name of something, such as the 123 of
+/// `Account 123 orders`. Tomorrow it is still the same, or it is another list.
+fn is_name(words: &[(&str, &str)], at: usize) -> bool {
+    let (gap, word) = words[at];
+    if gap.contains(['#', '№']) {
+        return true;
+    }
+    let direct = |c: char| c.is_whitespace() || ".:°'\"“”„«»".contains(c);
+    let after = at.checked_sub(1).map(|before| words[before].1);
+    if !after.is_some_and(is_naming) || !gap.chars().all(direct) || is_moment(word) {
+        return false;
+    }
+    let number = |word: &str| {
+        let last = word.rsplit('-').next().unwrap_or(word);
+        let digits: String = last.chars().filter(char::is_ascii_digit).collect();
+        digits.parse::<u64>().unwrap_or(u64::MAX)
+    };
+    let own = number(word);
+    let next = |more: usize| words.get(at + more).copied();
+    // `Order 24 December`, but not `Customer 24, December 2026`.
+    let is_day =
+        own <= 31 && next(1).is_some_and(|(gap, word)| !gap.contains(',') && is_date_word(word));
+    // `Order 1 of 23` and `Order 1–10 of 23` are pages. A year is no count.
+    let goes_to = |word: &str| {
+        is_count(word) && !(1900..=2199).contains(&number(word)) && number(word) >= own
+    };
+    let between = [
+        "of", "to", "von", "bis", "sur", "à", "de", "a", "van", "tot",
+    ];
+    let is_part = match (next(1), next(2)) {
+        (Some((_, word)), Some((_, end))) if between.contains(&word.to_lowercase().as_str()) => {
+            goes_to(end)
+        }
+        (Some((gap, end)), _) => ["–", "—"].contains(&gap) && goes_to(end),
+        _ => false,
+    };
+    !is_day && !is_part
+}
+
 /// A heading without what changes by itself: `Orders (12)`, `Orders 1–10 of
 /// 23` and `Orders of 24 December 2026` are the same one tomorrow.
 fn lasting(heading: &str) -> Vec<&str> {
-    let words: Vec<&str> = heading
-        .split(|c: char| c.is_whitespace() || "()[]–—|·".contains(c))
-        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
-        .filter(|word| !word.is_empty())
-        .collect();
+    let words = words_of(heading);
     // `Orders you may cancel` has no date.
-    let dated = words.iter().any(|word| is_count(word));
-    let of_a_date = |word: &str| {
-        let word = word.to_lowercase();
-        dated && DATE_WORDS.split_whitespace().any(|one| one == word)
+    let dated = words.iter().any(|(_, word)| is_count(word));
+    let changes = |at: usize| match words[at].1 {
+        word if is_count(word) => !is_name(&words, at),
+        word => dated && is_date_word(word),
     };
-    let mut words = words;
-    words.retain(|word| !is_count(word) && !of_a_date(word));
-    words
+    let left = (0..words.len()).filter(|at| !changes(*at));
+    left.map(|at| words[at].1).collect()
 }
 
 /// `Invoices 2026 (12)` without the number in brackets, which only counts.
@@ -896,6 +987,24 @@ mod tests {
             ),
             ("December 2026", "January 2027"),
             ("Thursday 24 December: orders", "Friday 25 December: orders"),
+            // Also next to a word that a number can name.
+            ("12 open invoices", "9 open invoices"),
+            ("Orders 12", "Orders 7"),
+            ("Orders: 12", "Orders: 7"),
+            ("Customer (12)", "Customer (7)"),
+            ("Customer | 12", "Customer | 7"),
+            ("Order 24 December 2026", "Order 2 January 2027"),
+            ("Order 24/12/2026", "Order 02/01/2027"),
+            ("Order 2026-12-24, 14:30", "Order 2027-01-02, 9:05"),
+            ("Order 1 of 23", "Order 2 of 24"),
+            ("Order 1–10 of 23", "Order 11–20 of 24"),
+            ("Order 1-10 of 23", "Order 11-20 of 24"),
+            ("Kunden 12", "Kunden 7"),
+            // The name stays, and the count beside it changes.
+            ("Account 123 orders (12)", "Account 123 orders (7)"),
+            ("Account 123: 12 orders", "Account 123: 7 orders"),
+            ("Project 7, December 2026", "Project 7, January 2027"),
+            ("Orders of customer #12 (3)", "Orders of customer #12 (4)"),
         ] {
             assert_eq!(found(shown, now), Ok(0), "{shown} and {now}");
         }
@@ -909,9 +1018,30 @@ mod tests {
             // These only begin like the name of a month.
             ("Settled orders (12)", "Orders (12)"),
             ("Orders you may cancel", "Orders you cancel"),
+            // The number says whose list it is.
+            ("Account 123 orders", "Account 456 orders"),
+            ("Account 123 orders (12)", "Account 456 orders (12)"),
+            ("Account 123 orders", "Account orders"),
+            ("Orders (customer 123)", "Orders (customer 456)"),
+            ("Customer: 123", "Customer: 456"),
+            ("Customer 24, December 2026", "Customer 25, December 2026"),
+            ("Account 123 – 200 orders", "Account 456 – 500 orders"),
+            ("Order 2026-0417", "Order 2026-0499"),
+            ("Account no. 12 orders", "Account no. 13 orders"),
+            ("Orders #12", "Orders #13"),
+            ("Orders # 12", "Orders # 13"),
+            ("Konto-Nr. 12", "Konto-Nr. 13"),
+            ("Kundennummer 12", "Kundennummer 13"),
+            ("Rechnungen für Kunde 12", "Rechnungen für Kunde 13"),
+            ("Commandes du client 12", "Commandes du client 13"),
+            ("Compte n° 12", "Compte n° 13"),
+            ("Bestellingen van klant 12", "Bestellingen van klant 13"),
+            ("Pedidos del cliente 12", "Pedidos del cliente 13"),
+            ("Cuenta núm. 12", "Cuenta núm. 13"),
         ] {
             let stop = found(shown, now).unwrap_err();
             assert_eq!(stop.why, Why::Changed, "{shown} and {now}");
+            assert!(stop.message.contains(shown), "{}", stop.message);
         }
         // A very long one is stored in a shorter form.
         let long = "Orders and what else there is ".repeat(20);

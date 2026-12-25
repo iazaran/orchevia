@@ -571,10 +571,19 @@ pub fn unknown_answers(workflow: &Workflow, rows: &[StoredNodeResult]) -> HashSe
         unknown.insert(TICKET.into());
     }
     for (id, row) in &latest {
-        // Its table was looked into.
-        if unknown.contains(*id) && about(row)["recordsKept"].is_object() {
-            let names = crate::file_step::RECORD_VALUES.iter();
-            unknown.extend(names.map(|name| known(&format!("node.{id}.{name}"))));
+        if !unknown.contains(*id) {
+            continue;
+        }
+        let about = about(row);
+        // Its table was looked into, or its e-invoice was worked out.
+        for (told, names) in [
+            ("recordsKept", crate::file_step::RECORD_VALUES),
+            ("invoicesChecked", crate::file_step::INVOICE_VALUES),
+        ] {
+            if about[told].is_object() {
+                let names = names.iter();
+                unknown.extend(names.map(|name| known(&format!("node.{id}.{name}"))));
+            }
         }
     }
     unknown

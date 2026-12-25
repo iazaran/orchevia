@@ -179,8 +179,9 @@ interface AppState {
   checkedExecutables: ToolStatus[];
   adapters: AdapterInfo[];
   profiles: AgentProfile[];
-  /** The settings of these as names, for a yes to ask them in a test. */
-  aiMarks: Record<string, string>;
+  /** The settings of these as names, for a yes to ask them in a test. `null`: nobody
+   * could read them, so there is nothing to say yes to. */
+  aiMarks: Record<string, string> | null;
   /** App-wide agent permission level; `null` until the user chooses. */
   agentPermissionDefault: AppPermissionDefault | null;
   /** What Claude Code steps may use from the user's own setup (Environment). */
@@ -493,7 +494,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   checkedExecutables: [],
   adapters: [],
   profiles: [],
-  aiMarks: {},
+  aiMarks: null,
   agentPermissionDefault: null,
   agentAbilities: NO_ABILITIES,
   privacy: NO_PRIVACY,
@@ -837,7 +838,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     void get().refreshPrivacy();
     try {
       // First these: an AI that changes in between is asked about again.
-      const aiMarks = await backend.aiMarks().catch(() => ({}));
+      const aiMarks = await backend.aiMarks().catch(() => null);
       const [profiles, adapters, knownFolders, permissionDefault, abilities] =
         await Promise.all([
           backend.listAgentProfiles(),
@@ -862,7 +863,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   agentsNow: async () => {
     const backend = getBackend();
-    const aiMarks = await backend.aiMarks().catch(() => ({}));
+    const aiMarks = await backend.aiMarks().catch(() => null);
     const [profiles, permissionDefault, abilities] = await Promise.all([
       backend.listAgentProfiles(),
       backend.getSetting(PERMISSION_DEFAULT_SETTING),
@@ -897,7 +898,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     await getBackend().setSetting(ABILITIES_SETTING, serializeAbilities(abilities));
     const aiMarks = await getBackend()
       .aiMarks()
-      .catch(() => get().aiMarks);
+      .catch(() => null);
     set({ agentAbilities: abilities, aiMarks });
   },
 

@@ -1069,8 +1069,11 @@ impl RecordWork {
 
 impl<'a> Sheet<'a> {
     pub fn open(path: &Path, work: &'a RecordWork) -> Result<Self, String> {
+        Self::of(Table::read(path, &work.names())?, path, work)
+    }
+
+    pub fn of(table: Table, path: &Path, work: &'a RecordWork) -> Result<Self, String> {
         let names = work.names();
-        let table = Table::read(path, &names)?;
         let columns = table.columns_of(&names, &crate::record_table::name_of(path))?;
         let styles = (work.fields.iter().zip(&columns))
             .map(|(field, column)| {

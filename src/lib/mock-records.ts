@@ -6,7 +6,14 @@
 
 import { localDay } from './dashboard';
 import { keepsRecords } from './file-step';
-import { headOf, rowText, tableName, tableWith } from './record-table';
+import {
+  headOf,
+  leaveOut,
+  openTable,
+  rowText,
+  tableName,
+  tableWith,
+} from './record-table';
 import {
   CURRENCY_LOST,
   cameFor,
@@ -73,6 +80,13 @@ export interface MockTables {
     content: string,
     rows: { keeper: MockKeeper; title: string; line: string }[],
   ) => void;
+}
+
+/** What a table did not have at the time of an example (`Since`). */
+export interface TableSince {
+  at: string;
+  /** The rows that came from this app since then. */
+  rows: readonly string[];
 }
 
 type Fate = 'write' | 'there' | 'wait' | 'left';
@@ -325,14 +339,48 @@ export class MockRecords {
 
   constructor(private readonly tables: MockTables) {}
 
-  private look(place: string, work: RecordWork, text: string): Looked {
+  /** The table as it was then, or `null` when nobody can tell any more. */
+  private tableOf(place: string, work: RecordWork, since: TableSince): string | null {
+    const replaced = this.rows.some(
+      (one) =>
+        one.place === place && one.state === 'replaced' && one.decidedAt >= since.at,
+    );
+    if (replaced) return null;
+    const table = openTable(place, this.tables.read(place), fieldNames(work));
+    return leaveOut(table, since.rows);
+  }
+
+  /** Whether a test on past work can tell what the table held then (`knows_table`). */
+  knows(place: string, work: RecordWork, since: TableSince): boolean {
+    try {
+      return this.tableOf(place, work, since) !== null;
+    } catch {
+      // What is wrong with the table itself is said when it is read.
+      return true;
+    }
+  }
+
+  private look(
+    place: string,
+    work: RecordWork,
+    text: string,
+    since?: TableSince,
+  ): Looked {
     const entries = entriesOf(work, text);
-    const sheet = openSheet(place, this.tables.read(place), work);
+    const now = this.tables.read(place);
+    const content =
+      since === undefined || now === null ? now : this.tableOf(place, work, since);
+    const sheet = openSheet(place, content, work);
     const before = entries.map((entry) => {
       const digest = digestOf(work, entry);
-      return this.rows
+      const found = this.rows
         .filter((one) => one.place === place && one.digest === digest)
+        .filter((one) => since === undefined || one.createdAt < since.at)
         .at(-1);
+      const isLater = found !== undefined && since !== undefined;
+      return isLater && found.decidedAt >= since.at
+        ? { ...found, state: 'waiting' as const }
+        : found;
     });
     const typed = before.map((one) =>
       one !== undefined && ['added', 'same', 'replaced'].includes(one.state)
@@ -384,8 +432,13 @@ export class MockRecords {
     };
   }
 
-  preview(place: string, work: RecordWork, text: string): RecordPreview {
-    const looked = this.look(place, work, text);
+  preview(
+    place: string,
+    work: RecordWork,
+    text: string,
+    since?: TableSince,
+  ): RecordPreview {
+    const looked = this.look(place, work, text, since);
     const rows = rowsOf(looked);
     const counts = countsOf(looked);
     const { table } = looked.sheet;

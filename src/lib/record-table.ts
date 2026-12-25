@@ -162,6 +162,29 @@ export const rowText = (table: RecordTable, row: number): string => {
   return line === undefined ? '' : table.content.slice(line.from, line.to);
 };
 
+/** The table without these rows, each once and the last one like it. `null`: one of
+ * them is not there as it was written (`leave_out`). */
+export function leaveOut(table: RecordTable, lines: readonly string[]): string | null {
+  const places = new Map<string, Line[]>();
+  for (const row of table.rows) {
+    const line = lineOf(
+      table,
+      row.cells.map(({ text }) => text),
+    );
+    places.set(line, [...(places.get(line) ?? []), row]);
+  }
+  const gone: Line[] = [];
+  for (const line of lines) {
+    const row = places.get(line)?.pop();
+    if (row === undefined) return null;
+    gone.push(row);
+  }
+  let { content } = table;
+  for (const { from, to } of gone.sort((a, b) => b.from - a.from))
+    content = content.slice(0, from) + content.slice(to).replace(/^\r?\n/, '');
+  return content;
+}
+
 /** The column of each field, by its name in any way of writing it. */
 export function columnsOf(
   table: RecordTable,

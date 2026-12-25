@@ -101,7 +101,8 @@ pages that you showed and further pages of the list.
 - something to press is gone, or two things or two lists look the same;
 - your list had a heading and no list has it now, or more than one has it. Orchevia never takes
   another list in its place, also when only one is left. A number or a date in the heading may
-  change, such as **Orders (12)**;
+  change, such as **Orders (12)**. A number that is a name must stay the same: with **Account 123**
+  or **#123** in the heading, Orchevia does not take the list of **Account 456**;
 - your list has no heading, and Orchevia cannot tell it from another list with the same columns;
 - a choice, a date or a filter does not stay as you showed it, or does nothing. Orchevia looks again
   after every step and on every page. One that closes after your choice is no problem;

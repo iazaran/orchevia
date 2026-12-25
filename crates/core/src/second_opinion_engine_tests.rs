@@ -4,6 +4,7 @@
 use crate::db::{RunStatus, SqliteDb, StoredNodeResult};
 use crate::engine::Engine;
 use crate::evidence::{of_run, Evidence, OpenKind};
+use crate::examples::tests::seen;
 use crate::examples::{Allowed, Verdict};
 use crate::plain_steps_tests::{flow, step, Bench};
 use crate::questions::Answer;
@@ -899,7 +900,13 @@ async fn a_test_on_past_work_counts_every_question_and_asks_no_person() {
         ais: None,
     };
     let trial = engine
-        .new_trial(Some(&before), &now, &[], allowed.clone(), None)
+        .new_trial(
+            Some(&before),
+            &now,
+            &[],
+            seen(&bench, allowed.clone()),
+            None,
+        )
         .unwrap();
     let trial = engine.run_trial(&trial).await.unwrap();
     let case = &trial.cases[0];
@@ -911,7 +918,7 @@ async fn a_test_on_past_work_counts_every_question_and_asks_no_person() {
     other.nodes[1].config.prompt = Some("Now answer {{input.mail}} with {{input.prices}}.".into());
     bench.db.upsert_workflow(&other).unwrap();
     let trial = engine
-        .new_trial(Some(&now), &other, &[], allowed, None)
+        .new_trial(Some(&now), &other, &[], seen(&bench, allowed), None)
         .unwrap();
     let trial = engine.run_trial(&trial).await.unwrap();
     let case = &trial.cases[0];
@@ -937,7 +944,9 @@ async fn a_yes_for_a_test_ends_when_the_ai_that_checks_changes() {
         ..Allowed::default()
     };
     let engine = bench.engine();
-    let trial = engine.new_trial(None, &now, &[], allowed, None).unwrap();
+    let trial = engine
+        .new_trial(None, &now, &[], seen(&bench, allowed), None)
+        .unwrap();
     let change = async {
         while writer.asked().len() < 2 {
             tokio::time::sleep(Duration::from_millis(20)).await;

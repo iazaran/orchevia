@@ -1,4 +1,4 @@
-import { writesFile } from './file-step';
+import { keepsRecords, writesFile } from './file-step';
 import { ONLY_IN_APP } from './invoice-step';
 import { mockLetter, NO_DATA } from './mock-invoices';
 import { appAbout, mockAppWould, unknownAppValues } from './mock-business';
@@ -294,11 +294,21 @@ export function goesTo(
   }
 }
 
-/** What a step works on that only confirms what it did (`target`). */
-export function targetOf(workflow: Workflow, node: WorkflowNode, vars: Vars): string {
+/** What a step works on that only confirms what it did (`target`). A step that keeps
+ * records tells about the rows of a table, so it has none. */
+export function targetOf(
+  workflow: Workflow,
+  node: WorkflowNode,
+  vars: Vars,
+): string | undefined {
   const { config, type } = node;
+  if (keepsRecords(node)) return undefined;
   if (type === 'file')
-    return JSON.stringify([config.file?.action, strict(config.file?.path, vars)]);
+    return JSON.stringify([
+      config.file?.action,
+      strict(config.file?.path, vars),
+      config.file?.replace === true,
+    ]);
   // The words of these say it, but for the texts of the person.
   const branch = workflow.defaults?.branch?.trim() ?? '';
   const place = goesTo(workflow, node, vars);

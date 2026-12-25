@@ -715,7 +715,7 @@ async fn a_workflow_that_a_step_runs_follows_the_stricter_choice() {
 
 #[tokio::test]
 async fn a_comparison_of_ais_hides_and_refuses_like_a_run() {
-    use crate::examples::{Allowed, Contender};
+    use crate::examples::{tests::seen, Allowed, Contender};
     let bench = Bench::new();
     let cloud = Cloud::saying("Dear Person 1");
     cloud.outside(&bench, "ai", json!({}));
@@ -742,7 +742,7 @@ async fn a_comparison_of_ais_hides_and_refuses_like_a_run() {
         };
         bench
             .engine()
-            .new_trial(None, &other, &[], ask, Some(contender))
+            .new_trial(None, &other, &[], seen(&bench, ask), Some(contender))
             .unwrap()
     };
     let mut profile = bench.db.get_agent_profile("second").unwrap().unwrap();

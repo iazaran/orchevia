@@ -14,7 +14,7 @@ use crate::records::{
     self, Case, Difference, Entry, FieldType, Judged, Outcome, Problem, RecordField, RecordWork,
     Sheet, Typed,
 };
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{params, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -227,20 +227,25 @@ pub(crate) struct Before {
 
 impl SqliteDb {
     /// What became of the same entries before, the last time that each came.
+    /// `until`: as it was at this time.
     pub(crate) fn decided_records(
         &self,
         place: &str,
         work: &RecordWork,
         entries: &[Entry],
+        until: Option<DateTime<Utc>>,
     ) -> DbResult<Vec<Option<Before>>> {
+        let until = until.map(|until| until.to_rfc3339());
         let conn = self.connection()?;
         let mut found = conn.prepare(
-            "SELECT state, typed FROM record_entries WHERE place = ?1 AND digest = ?2
+            "SELECT CASE WHEN decided_at >= ?3 THEN 'waiting' ELSE state END, typed
+             FROM record_entries WHERE place = ?1 AND digest = ?2
+               AND (?3 IS NULL OR created_at < ?3)
              ORDER BY id DESC LIMIT 1",
         )?;
         let mut all = Vec::with_capacity(entries.len());
         for entry in entries {
-            let mut rows = found.query(params![place, digest_of(work, entry)])?;
+            let mut rows = found.query(params![place, digest_of(work, entry), until])?;
             let Some(row) = rows.next()? else {
                 all.push(None);
                 continue;
@@ -252,6 +257,17 @@ impl SqliteDb {
             }));
         }
         Ok(all)
+    }
+
+    /// Whether an entry took the place of a row in this table since then. What
+    /// that row said is not kept.
+    pub(crate) fn replaced_since(&self, place: &str, at: DateTime<Utc>) -> DbResult<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS (SELECT 1 FROM record_entries
+               WHERE place = ?1 AND state = 'replaced' AND decided_at >= ?2)",
+            [place, &at.to_rfc3339()],
+            |row| row.get(0),
+        )?)
     }
 
     /// Let a person look at these entries. The same one never waits twice.

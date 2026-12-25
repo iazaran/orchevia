@@ -48,7 +48,7 @@ import { factCheckOf } from './data-change';
 import { notGiven } from './fact-check';
 import { asksFirst } from './mock-business';
 import { judgeOf, mailsOfRun } from './mock-checks';
-import { keepsRecords } from './file-step';
+import { keepsRecords, makesInvoice } from './file-step';
 import { goesTo, targetOf, unknownApp, unknownParts } from './mock-rehearsal';
 import { standsInOf } from './no-answer';
 import {
@@ -107,6 +107,13 @@ export interface TrialHost {
     /** What a table has now does not matter for past work. */
     past?: boolean,
   ): ShownRow;
+  /** Whether anybody can tell what the table of a step held then. */
+  knowsTable(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+  ): boolean;
   /** The words that a person approved for a step. */
   approved(runId: string, nodeId: string): { content: string } | null;
   start(
@@ -182,6 +189,8 @@ function workOf(workflow: Workflow, rows: StoredNodeResult[]): Work {
 }
 
 interface Held {
+  /** The values that nobody knows (`unknownNames`). */
+  names?: string[];
   reason?: string;
   unknown?: boolean;
   untested?: string;
@@ -282,6 +291,10 @@ const FAILED_TOO = 'It failed then too.';
 const TABLE_ELSEWHERE =
   'It first looks into a table, and the file has no answer for that.';
 const INVOICE_ELSEWHERE = 'It sends an e-invoice, and that file is not here.';
+const NOT_SEEN =
+  'Orchevia cannot tell which settings of the AI you saw, so it did not ask it. Load the page again and say yes once more.';
+const TABLE_SINCE =
+  'Its table was changed since that run, so nobody can tell what it would have done then.';
 const NO_TABLE = 'It first looks into a table, and this test opens none.';
 const NO_INVOICE = 'It sends an e-invoice, and this test does not open that file.';
 
@@ -490,15 +503,14 @@ export class MockTrials {
     return allowed.ais?.[profile.id] === aiMark(profile).askedAi ? null : AI_CHANGED;
   }
 
-  /** The settings of every AI as a name (`Engine::ai_marks`). */
-  private knowing(allowed: Allowed, workflow: Workflow): Allowed {
-    if (!allowed.ask) return allowed;
-    const ais: Record<string, string> = {};
-    for (const id of workflow.nodes.flatMap(aisOf)) {
-      const mark = allowed.ais?.[id] ?? this.markNow(id);
-      if (mark !== undefined) ais[id] = mark;
-    }
-    return { ...allowed, ais };
+  /** Refuse a yes to ask an AI that does not say with which settings the person saw
+   * it (`Allowed::check_seen`). */
+  private checkSeen({ ask, steps, ais }: Allowed, workflow: Workflow): void {
+    const named = steps && new Set(Object.values(steps).flat());
+    const asked = workflow.nodes.filter(({ id }) => named?.has(id) ?? true);
+    const isUnknown = (id: string): boolean =>
+      ais?.[id] === undefined && this.markNow(id) !== undefined;
+    if (ask && asked.flatMap(aisOf).some(isUnknown)) throw new Error(NOT_SEEN);
   }
 
   /** A step of a test that is over, or `null` when it is really done now. */
@@ -564,6 +576,10 @@ export class MockTrials {
         return untested(node, INVOICE_ELSEWHERE);
       if (opens !== null)
         return untested(node, trial.portable === true ? TABLE_ELSEWHERE : READ_AGAIN);
+      const looks =
+        keepsRecords(node) && !isRecord(found?.result.structured?.recordsKept);
+      if (looks && !this.host.knowsTable(workflow, run, node, rows))
+        return untested(node, TABLE_SINCE);
       const shown = show(why);
       if (found === undefined) {
         const reason = trial.portable === true ? LOOKUP_ELSEWHERE : READ_AGAIN;
@@ -571,12 +587,17 @@ export class MockTrials {
           ? shown
           : this.withLookup(workflow, run, node, rows, shown, reason);
       }
-      const rehearsed = { ...(shown.about.rehearsed as object), unknown: false };
       const {
         recordsKept: kept,
         invoicesChecked: checked,
         app,
       } = found.result.structured ?? {};
+      // Only the app can make an e-invoice of other data, and tell about it.
+      const isOther = makesInvoice(node) && found.asked !== asked;
+      if (isOther && trial.portable !== true) return shown;
+      // The answer of then has its values, so none of them is unknown.
+      const { names: _names, ...words } = shown.about.rehearsed as Held;
+      const rehearsed = { ...words, unknown: false };
       return {
         ...shown,
         answer: found.result.stdout ?? '',
@@ -872,6 +893,9 @@ export class MockTrials {
       if (over || row.status !== 'succeeded' || missingIn(node) !== undefined) return;
       const act = this.act(workflow, run, node, before);
       if (act === null) return;
+      // Two steps with the same entries can do something else with them.
+      const kept = about(row).recordsKept;
+      if (isRecord(kept) && typeof kept.summary === 'string') act.to = kept.summary;
       if (corrections.has(row.id))
         actions = actions.filter(({ nodeId }) => nodeId !== node.id);
       actions.push({ nodeId: node.id, step, ...act });
@@ -1078,12 +1102,13 @@ export class MockTrials {
       throw new Error(
         `One test goes through at most ${String(MAX_CASES)} examples. Turn some off.`,
       );
+    this.checkSeen(allowed, workflow);
     const trial: Trial = {
       id: this.id('trial'),
       workflowId: workflow.id,
       workflow: structuredClone(workflow),
       ...(before === null ? {} : { before: structuredClone(before) }),
-      allowed: withSteps(this.knowing(allowed, workflow), workflow, chosen),
+      allowed: withSteps(allowed, workflow, chosen),
       ...(contender === undefined ? {} : { contender: { ...contender } }),
       state: 'running',
       cases: chosen.map((one) => ({
@@ -1107,7 +1132,8 @@ export class MockTrials {
   allow(id: string, allowed: Allowed): Trial {
     const trial = this.wanted(id);
     if (trial.state === 'running') throw new Error('This test still runs.');
-    const { ais } = this.knowing(allowed, trial.workflow);
+    this.checkSeen(allowed, trial.workflow);
+    const { ais } = allowed;
     // The yes of before was about an AI as it was then. Only the steps that the
     // new one names may ask it as it is now.
     const known = trial.allowed.ais ?? {};

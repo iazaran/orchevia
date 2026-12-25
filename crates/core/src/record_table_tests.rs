@@ -103,3 +103,18 @@ fn a_folder_that_cannot_be_written_leaves_the_table_as_it_is() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "A,B\n1,2\n");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn rows_that_came_later_are_left_out_once_each() {
+    let new = |one: &Table| {
+        let line = |a: &str, b: &str| one.line(&[a.into(), b.into()]);
+        [line("x, y", "=1"), line("1", "2")]
+    };
+    let mut one = table(b"A,B\r\n1,2\r\n\"1\",3\r\n\"x, y\",'=1\r\n1,2\r\n").unwrap();
+    let lines = new(&one);
+    assert!(one.leave_out(&[]) && one.leave_out(&lines));
+    assert_eq!(cells(&one), [["1", "2"], ["1", "3"]]);
+    // One of them is not there any more, so nothing is left out.
+    assert!(!one.leave_out(&lines));
+    assert_eq!(one.len(), 2);
+}

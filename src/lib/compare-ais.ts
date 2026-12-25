@@ -8,7 +8,7 @@ import { isElsewhere, staysHere } from './ai-services';
 import type { Allowed, Outcome, Trial, TrialCase } from './examples';
 import { aisOf, opinionOn } from './second-opinion';
 import { formatUsd } from './usage';
-import type { Workflow } from './workflow';
+import type { Workflow, WorkflowNode } from './workflow';
 
 /** The most AIs beside the one of today. */
 export const MAX_OTHERS = 3;
@@ -45,6 +45,18 @@ export const alsoAsked = (workflow: Workflow, steps: readonly string[]): string[
     ),
   ),
 ];
+
+/** Whether the page can say with which settings each AI of these steps is asked
+ * (`Allowed::check_seen`). One that is gone is not asked. */
+export const knowsAis = (
+  marks: Readonly<Record<string, string>> | null,
+  profiles: readonly AgentProfile[],
+  steps: readonly WorkflowNode[],
+): boolean =>
+  marks !== null &&
+  steps
+    .flatMap(aisOf)
+    .every((id) => Object.hasOwn(marks, id) || !profiles.some((one) => one.id === id));
 
 /** The yes for the AI steps whose AIs may all get the texts. */
 export function mayAsk(

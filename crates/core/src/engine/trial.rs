@@ -1154,12 +1154,13 @@ impl Engine {
                 examples::MAX_CASES
             )));
         }
+        allowed.check_seen(now, &self.ai_marks()?).map_err(refuse)?;
         let trial = Trial {
             id: format!("trial-{}", uuid::Uuid::new_v4().simple()),
             workflow_id: now.id.clone(),
             workflow: now.clone(),
             before: before.cloned(),
-            allowed: allowed.knowing(self.ai_marks()?).named(now, &chosen),
+            allowed: allowed.named(now, &chosen),
             contender,
             state: TrialState::Running,
             round: 0,
@@ -1175,7 +1176,9 @@ impl Engine {
     /// allows more.
     pub fn allow_trial(&self, trial_id: &str, allowed: Allowed) -> Result<Trial, EngineError> {
         let gone = || EngineError::Validation("This test is gone.".into());
-        let allowed = allowed.knowing(self.ai_marks()?);
+        let workflow = self.db.get_trial(trial_id)?.ok_or_else(gone)?.workflow;
+        let seen = allowed.check_seen(&workflow, &self.ai_marks()?);
+        seen.map_err(EngineError::Validation)?;
         let (trial, over) = (self.db.go_on_with_trial(trial_id, allowed)?).ok_or_else(gone)?;
         for run in over {
             // The test is on its way, and a run too many does no harm.

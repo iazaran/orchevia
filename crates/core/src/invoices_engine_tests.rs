@@ -389,12 +389,12 @@ async fn an_invoice_is_compared_with_the_order_of_a_step_before() {
     assert!(body.contains("836.25") && body.contains("800"), "{body}");
 }
 
-const NEW: &str = r#"{"number": "2027-001", "date": "2027-01-04", "due": "2027-02-03", "order": "PO-9",
+pub(crate) const NEW: &str = r#"{"number": "2027-001", "date": "2027-01-04", "due": "2027-02-03", "order": "PO-9",
   "customer": {"name": "Atelier Noord BV", "vat": "BE0777712346", "peppol": "0208:0777712346",
     "address": {"street": "Kaai 7", "postcode": "2000", "city": "Antwerpen", "country": "BE"}},
   "lines": [{"name": "Design", "quantity": 2, "unit": "hours", "price": 50, "vatRate": 21}]}"#;
 
-fn make(path: &Path) -> Value {
+pub(crate) fn make(path: &Path) -> Value {
     step(
         "make",
         "file",

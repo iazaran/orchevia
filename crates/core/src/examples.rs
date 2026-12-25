@@ -58,8 +58,8 @@ pub struct Act {
     /// In words for people, with where it goes.
     pub what: String,
     pub text: String,
-    /// What the words do not say: the project, the folder, the key. `None`:
-    /// nobody noted it then.
+    /// What the words do not say: the project, the folder, the key, or what
+    /// became of the records. `None`: nobody noted it then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
 }
@@ -380,6 +380,9 @@ pub enum TrialState {
 
 /// The steps of examples, by the id of the example.
 pub type Steps = BTreeMap<String, BTreeSet<String>>;
+/// The page could not read the settings of the AIs, or it is an old one.
+const NOT_SEEN: &str = "Orchevia cannot tell which settings of the AI you saw, so it did not ask it. Load the page again and say yes once more.";
+
 /// AIs with a name for their settings, by the id of the AI (`Engine::ai_marks`).
 pub type Marks = BTreeMap<String, String>;
 
@@ -397,8 +400,8 @@ pub struct Allowed {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<Steps>,
     /// The AIs with the settings that the person saw. One that is set to another
-    /// model, service or folder gives the texts to somebody else. Those that are
-    /// not named here count as they are when the yes comes in.
+    /// model, service or folder gives the texts to somebody else. A yes that
+    /// leaves out one that it lets ask is refused ([`Self::check_seen`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ais: Option<Marks>,
 }
@@ -414,15 +417,19 @@ pub(crate) fn asked_by(node: &Node) -> impl Iterator<Item = &str> {
 }
 
 impl Allowed {
-    /// With the settings of now for the AIs that the person did not name.
-    pub(crate) fn knowing(mut self, now: Marks) -> Self {
-        if self.ask {
-            let all = self.ais.get_or_insert_default();
-            for (id, mark) in now {
-                all.entry(id).or_insert(mark);
-            }
+    /// Refuse a yes to ask an AI that does not say with which settings the
+    /// person saw it. Nobody can tell afterwards. `now`: the AIs that there are.
+    pub(crate) fn check_seen(&self, workflow: &Workflow, now: &Marks) -> Result<(), String> {
+        let is_named = |node: &&Node| match &self.steps {
+            Some(steps) => steps.values().any(|own| own.contains(&node.id)),
+            None => true,
+        };
+        let is_seen = |id: &str| self.ais.as_ref().is_some_and(|all| all.contains_key(id));
+        let mut asked = workflow.nodes.iter().filter(is_named).flat_map(asked_by);
+        if self.ask && asked.any(|id| now.contains_key(id) && !is_seen(id)) {
+            return Err(NOT_SEEN.into());
         }
-        self
+        Ok(())
     }
 
     /// Whether this AI is still set as it was when the person said yes.

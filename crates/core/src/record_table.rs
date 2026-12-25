@@ -5,6 +5,7 @@
 //! line ends, columns and letters stay what they are.
 
 use crate::data::{column_key, csv_line, no_formula};
+use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Read, Write};
 use std::ops::Range;
@@ -305,6 +306,27 @@ impl Table {
     pub fn row_text(&self, row: usize) -> String {
         let raw = self.rows.get(row).map_or(0..0, |line| line.at.clone());
         self.text_of(&self.bytes[raw])
+    }
+
+    /// The table without these rows, each once and the last one like it.
+    /// `false`: one of them is not here as it was written.
+    pub fn leave_out(&mut self, lines: &[String]) -> bool {
+        if lines.is_empty() {
+            return true;
+        }
+        let mut places: HashMap<String, Vec<usize>> = HashMap::new();
+        for (at, row) in self.rows.iter().enumerate() {
+            let cells: Vec<String> = row.cells.iter().map(|cell| cell.text.clone()).collect();
+            places.entry(self.line(&cells)).or_default().push(at);
+        }
+        let found = lines.iter().map(|line| places.get_mut(line)?.pop());
+        let Some(gone) = found.collect::<Option<HashSet<usize>>>() else {
+            return false;
+        };
+        let mut at = 0..;
+        self.rows
+            .retain(|_| at.next().is_none_or(|at| !gone.contains(&at)));
+        true
     }
 
     /// The column of each field, by its name in any way of writing it.

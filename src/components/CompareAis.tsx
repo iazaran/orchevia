@@ -8,6 +8,7 @@ import { getBackend } from '../lib/backend';
 import {
   alsoAsked,
   isLocalAi,
+  knowsAis,
   MAX_OTHERS,
   mayAsk,
   saysMore,
@@ -27,6 +28,7 @@ import { useTrials } from '../lib/useTrial';
 import { formatDurationMs, formatUsd } from '../lib/usage';
 import { newId, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { AisUnknown } from './AisUnknown';
 import { AttemptEstimate } from './AttemptEstimate';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
@@ -295,7 +297,7 @@ export function CompareAis({
   // With the settings that the window shows.
   const ask = (now: Workflow): Allowed => ({
     ...mayAsk(now, examples, mayGet),
-    ais: aiMarks,
+    ...(aiMarks !== null && { ais: aiMarks }),
   });
   const rest = steps.filter(({ id }) => !which.includes(id));
   // Another answer is another question for the AIs after it.
@@ -323,6 +325,12 @@ export function CompareAis({
     }),
     edges: [],
   };
+  // The AIs of today are asked too, where their earlier answers fit no more.
+  const first = new Set(Object.values(ask(workflow).steps ?? {}).flat());
+  const known = knowsAis(aiMarks, profiles, [
+    ...workflow.nodes.filter(({ id }) => first.has(id)),
+    ...estimate.nodes,
+  ]);
   const doing = (work: () => Promise<void>): void => {
     setBusy(true);
     setError(null);
@@ -528,6 +536,7 @@ export function CompareAis({
                 The AI of today is asked only where its earlier answer fits no more.
               </div>
             )}
+            {!known && <AisUnknown />}
           </>
         )}
         {!choosing && (
@@ -656,7 +665,7 @@ export function CompareAis({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy || (picked.length === 0 && !withoutStep)}
+            disabled={busy || !known || (picked.length === 0 && !withoutStep)}
             onClick={start}
           >
             {busy ? 'Starting…' : `Compare on ${times(examples.length, 'example')}`}

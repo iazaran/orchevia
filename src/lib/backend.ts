@@ -455,7 +455,13 @@ import {
   type Way,
 } from './earlier';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
-import { keptAbout, MockRecords, sampleKept, type StoredRecord } from './mock-records';
+import {
+  keptAbout,
+  MockRecords,
+  sampleKept,
+  type StoredRecord,
+  type TableSince,
+} from './mock-records';
 import {
   checkedAbout,
   mockChecked,
@@ -9937,6 +9943,13 @@ class MockBackend implements Backend {
       const { answer, about } = this.shownStep(workflow, run, node, rows, why, past);
       return { answer, about: { ...about } };
     },
+    knowsTable: (workflow, run, node, rows) => {
+      const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
+      const place = this.mockFilePlace(workflow, run, node, vars);
+      const since = this.tableSince(run, place);
+      const work = node.config.file?.records ?? { fields: [] };
+      return since !== null && (!since || this.records.knows(place, work, since));
+    },
     approved: (runId, nodeId) => {
       const rows = this.results.get(runId) ?? [];
       const exact = [...rows].reverse().map((row) => exactIn(row));
@@ -10398,6 +10411,7 @@ class MockBackend implements Backend {
     const place =
       node.type === 'file' ? this.mockFilePlace(workflow, run, node, vars) : '';
     const wanted = node.config.file?.records ?? { fields: [] };
+    const since = past ? null : this.tableSince(run, place);
     return mockShownStep(workflow, node, why, vars, {
       command:
         node.type === 'command' ? mockStepCommand(workflow, run.id, node, inputs) : '',
@@ -10406,8 +10420,43 @@ class MockBackend implements Backend {
       file: place,
       ...(past
         ? {}
-        : { records: (text: string) => this.records.preview(place, wanted, text) }),
+        : {
+            records: (text: string) =>
+              this.records.preview(place, wanted, text, since ?? undefined),
+          }),
     });
+  }
+
+  /** What the table of a step did not have at the time of the example that a test is
+   * about (`Since::of`). `null`: nobody can tell any more. */
+  private tableSince(run: StoredRun, place: string): TableSince | null | undefined {
+    const trial = run.execution?.trial;
+    if (trial === undefined) return undefined;
+    const isThere = (id: string): boolean => this.runs.some((one) => one.id === id);
+    const example = this.trials.examples.find(({ id }) => id === trial.exampleId);
+    if (example === undefined) return null;
+    const lines = this.outside.filter(
+      (one) =>
+        one.kind === 'file' &&
+        one.target === place &&
+        isThere(one.runId) &&
+        (one.runId === example.runId || one.createdAt >= example.at),
+    );
+    if (example.runId !== undefined) {
+      const known = isThere(example.runId);
+      const kept = (example.answers ?? [])
+        .map(({ result }) => result.structured?.recordsKept)
+        .filter(isRecord)
+        // An answer of a test does not name its table.
+        .filter((one) => one.place === place || (!known && one.place === ''));
+      const sum = (name: 'added' | 'toReview'): number =>
+        kept.reduce((all, one) => all + Number(one[name] ?? 0), 0);
+      const own = lines.filter(({ runId }) => runId === example.runId).length;
+      if (own < sum('added') || (!known && sum('toReview') > 0)) return null;
+    }
+    const written = lines.filter(({ state }) => state !== 'failed');
+    if (written.some(({ state }) => state !== 'confirmed')) return null;
+    return { at: example.at, rows: written.map(({ content }) => content) };
   }
 
   /** Why a rehearsal only shows this step after `rows` (`rehearse::reason`). */

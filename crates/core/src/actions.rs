@@ -853,6 +853,23 @@ impl SqliteDb {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// What went into a file since then, and all that this run put there.
+    pub(crate) fn lines_since(
+        &self,
+        file: &str,
+        run_id: Option<&str>,
+        at: DateTime<Utc>,
+    ) -> DbResult<Vec<Action>> {
+        let conn = self.connection()?;
+        let mut found = conn.prepare(&format!(
+            "SELECT {COLUMNS} {FROM}
+             WHERE a.kind = 'file' AND a.target = ?1 AND (a.run_id = ?2 OR a.created_at >= ?3)
+             ORDER BY a.id"
+        ))?;
+        let rows = found.query_map(params![file, run_id, at.to_rfc3339()], action)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Close a line. One that is closed already stays as it is, unless nobody
     /// could tell yet.
     pub(crate) fn close_action(&self, id: i64, end: &End) -> DbResult<bool> {

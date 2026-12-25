@@ -666,6 +666,28 @@ pub(super) fn record_plan(
     recording::preview(db, task, &place, &text, &work)
 }
 
+/// Whether a test on past work can tell what the table of such a step held then.
+pub(super) fn knows_table(db: &SqliteDb, task: &TaskInput) -> bool {
+    if task.execution.trial.is_none() {
+        return true;
+    }
+    let vars = rehearse::vars_of(db, task).unwrap_or_default();
+    let place = file_place(db, task, &vars);
+    place.map_or(true, |(place, _)| recording::knows_table(db, task, &place))
+}
+
+/// The e-invoice that a step would make, in the values that later steps use.
+pub(super) fn invoice_told(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<serde_json::Value, String> {
+    let (_, text) = file_place(db, task, vars)?;
+    Ok(serde_json::json!(invoicing::told_of(&invoicing::make(
+        task, &text
+    )?)))
+}
+
 /// The rows that such a step is for, also those that are there already.
 pub(super) fn record_rows(
     db: &SqliteDb,

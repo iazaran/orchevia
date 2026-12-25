@@ -705,10 +705,17 @@ example is **Not tested** until you decide:
   needed for an app step that first looks up a name, for example a customer, for a table that records go
   into, and for an e-invoice that a web request sends.
 
+A step that keeps records is another question as soon as its table, its fields or its other settings
+change. After your yes, the test works it out on the table as it was then: without the rows that Orchevia
+added since. When nobody can tell any more what the table held, for example because one of these rows was
+corrected or the run is deleted, the example stays **Not tested**. A step on GitHub that got another
+folder shows this folder, and the test does not look into it.
+
 A yes is only about the steps that you see there. When the new answer leads to another step that asks an
 AI or reads something, the test stops there and asks you again. It is also only about the AI with the
 settings that it had when you said yes. When somebody gives it another model, service or right meanwhile,
-Orchevia asks you again before it gets any text.
+Orchevia asks you again before it gets any text. While the page cannot read these settings, it offers no
+yes. Press **Try again** there.
 
 | Result     | Meaning                                                                          |
 | ---------- | -------------------------------------------------------------------------------- |

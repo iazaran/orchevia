@@ -100,6 +100,15 @@ impl Bench {
     }
 }
 
+/// A yes as the app gives it: with the settings that the page shows.
+pub(crate) fn seen(bench: &Bench, allowed: Allowed) -> Allowed {
+    let ais = bench.engine().ai_marks().unwrap();
+    Allowed {
+        ais: allowed.ask.then_some(ais),
+        ..allowed
+    }
+}
+
 pub(crate) async fn tried(
     bench: &Bench,
     before: &Workflow,
@@ -108,7 +117,7 @@ pub(crate) async fn tried(
 ) -> Trial {
     let engine = bench.engine();
     let trial = engine
-        .new_trial(Some(before), now, &[], allowed, None)
+        .new_trial(Some(before), now, &[], seen(bench, allowed), None)
         .unwrap();
     engine.run_trial(&trial).await.unwrap()
 }
@@ -228,17 +237,29 @@ async fn another_ai_does_the_same_work_and_each_keeps_what_it_took() {
         rule: false,
     };
     let engine = bench.engine();
-    let refused = engine.new_trial(None, &workflow, &[], ASK, Some(as_one(" ", None)));
+    let refused = engine.new_trial(
+        None,
+        &workflow,
+        &[],
+        seen(&bench, ASK),
+        Some(as_one(" ", None)),
+    );
     assert!(refused.unwrap_err().to_string().contains("a name"));
     let today = engine
-        .new_trial(None, &workflow, &[], ASK, Some(as_one("Writer", None)))
+        .new_trial(
+            None,
+            &workflow,
+            &[],
+            seen(&bench, ASK),
+            Some(as_one("Writer", None)),
+        )
         .unwrap();
     let new = engine
         .new_trial(
             None,
             &other,
             &[],
-            ASK,
+            seen(&bench, ASK),
             Some(as_one("Second", Some("second"))),
         )
         .unwrap();
@@ -345,7 +366,7 @@ async fn another_question_is_untested_until_the_person_allows_it() {
     assert_eq!(ai.calls(), 1);
 
     let engine = bench.engine();
-    let trial = engine.allow_trial(&trial.id, ASK).unwrap();
+    let trial = engine.allow_trial(&trial.id, seen(&bench, ASK)).unwrap();
     let trial = engine.run_trial(&trial).await.unwrap();
     let case = &trial.cases[0];
     assert_eq!(case.verdict, Some(Verdict::Different), "{case:#?}");

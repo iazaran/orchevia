@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getBackend, mayEdit } from '../lib/backend';
+import { knowsAis } from '../lib/compare-ais';
 import { isOnce } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import {
@@ -22,6 +23,7 @@ import { formatUsd } from '../lib/usage';
 import { useTrial } from '../lib/useTrial';
 import type { StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { AisUnknown } from './AisUnknown';
 import { AttemptEstimate } from './AttemptEstimate';
 import { BesideN8n } from './BesideN8n';
 import { CloseButton } from './CloseButton';
@@ -200,6 +202,8 @@ function AskAnew({
   busy: boolean;
   onAsk: () => void;
 }): React.JSX.Element {
+  const aiMarks = useAppStore((s) => s.aiMarks);
+  const profiles = useAppStore((s) => s.profiles);
   const asked = useMemo(() => {
     const { workflow } = trial;
     const ids = new Set(Object.values(openSteps(trial, ASK)).flat());
@@ -226,11 +230,20 @@ function AskAnew({
       </p>
       <p className="field-hint">For each example:</p>
       <AttemptEstimate workflow={asked} test />
-      <div>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={onAsk}>
-          Ask the AI for {count === 1 ? 'it' : `these ${String(count)}`}
-        </button>
-      </div>
+      {knowsAis(aiMarks, profiles, asked.nodes) ? (
+        <div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={onAsk}
+          >
+            Ask the AI for {count === 1 ? 'it' : `these ${String(count)}`}
+          </button>
+        </div>
+      ) : (
+        <AisUnknown />
+      )}
     </div>
   );
 }
@@ -270,7 +283,7 @@ export function TrialView({
         await getBackend().allowTrial(trial.id, {
           ...more,
           steps: openSteps(trial, more),
-          ...(more.ask && { ais: aiMarks }),
+          ...(more.ask && aiMarks !== null && { ais: aiMarks }),
         }),
       ),
     );

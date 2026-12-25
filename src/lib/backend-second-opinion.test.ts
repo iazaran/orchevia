@@ -666,7 +666,7 @@ describe('other AIs check an answer in the browser copy', () => {
       return now;
     };
     const tried = async (now: Workflow): Promise<TrialCase | undefined> => {
-      const allowed = { ask: true, read: false };
+      const allowed = { ask: true, read: false, ais: await backend.aiMarks() };
       const { id } = await backend.startTrial(now, before, [], allowed);
       await vi.runAllTimersAsync();
       return (await backend.getTrial(id))?.cases[0];

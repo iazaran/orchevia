@@ -99,11 +99,12 @@ beforeEach(async () => {
   const { id } = await backend.saveAgentProfile(createDefaultProfile('claude'));
   workflow = flow(id);
   await backend.saveWorkflow(workflow);
-  const [workflows, profiles] = [
+  const [workflows, profiles, aiMarks] = [
     await backend.listWorkflows(),
     await backend.listAgentProfiles(),
+    await backend.aiMarks(),
   ];
-  act(() => useAppStore.setState({ workflows, profiles, pendingIntent: null }));
+  act(() => useAppStore.setState({ workflows, profiles, aiMarks, pendingIntent: null }));
 });
 
 describe('steps that need no AI', () => {

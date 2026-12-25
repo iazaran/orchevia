@@ -2,6 +2,7 @@
 //! sends nothing, asks nobody and says what it could not try.
 
 use crate::db::RunStatus;
+use crate::examples::tests::seen;
 use crate::examples::{Allowed, Example, Verdict};
 use crate::from_n8n::Compared;
 use crate::plain_steps_tests::{flow, serve, step, Bench};
@@ -239,7 +240,7 @@ async fn compared(bench: &Bench, workflow: &Workflow, example: Example) -> crate
     };
     let engine = bench.engine();
     let trial = engine
-        .new_trial(None, workflow, &[], everything, None)
+        .new_trial(None, workflow, &[], seen(bench, everything), None)
         .unwrap();
     let trial = engine.run_trial(&trial).await.unwrap();
     trial.cases.into_iter().next().unwrap()

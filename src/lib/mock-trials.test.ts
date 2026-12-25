@@ -123,6 +123,72 @@ describe('files that a test would have to open', () => {
     expect(only(now).now?.text).toContain('1 added');
   });
 
+  /** The same step with a change, after a run that added one row. */
+  const changed = (
+    more: Partial<NonNullable<NonNullable<WorkflowNode['config']['file']>['records']>>,
+  ): Workflow => {
+    const now = chain(steps('/work/first.csv'), ['list']);
+    const work = now.nodes[1]?.config.file;
+    if (work?.records !== undefined) work.records = { ...work.records, ...more };
+    return now;
+  };
+
+  it('never takes the result of a records step for a changed one', async () => {
+    const before = chain(steps('/work/first.csv'), ['list']);
+    const kept = await backend.keepExample(await ran(before, given));
+    expect(kept.expected.actions[0]?.to).toBe('1 added.');
+    expect(only(await tried(before)).verdict).toBe('same');
+
+    const open = await tried(changed({ ask: true }));
+    expect(only(open).verdict).toBe('untested');
+    expect(whys(open)[0]).toEqual(['keep', 'It reads something else now.']);
+    const now = only(await allowed(open, READ));
+    expect(now.verdict).toBe('different');
+    expect(now.now?.untested ?? []).toEqual([]);
+    expect(now.now?.text).toContain('1 needs a look');
+    expect(now.now?.actions[0]?.to).toBe('1 needs a look.');
+
+    // The row of its own run is not in the table of then.
+    const another = await allowed(await tried(changed({ decimals: 'comma' })), READ);
+    expect(only(another).verdict).toBe('same');
+  });
+
+  it('does not guess what a table held that changed since the run', async () => {
+    const before = chain(steps('/work/first.csv'), ['list']);
+    const run = await ran(before, given);
+    await backend.keepExample(run);
+    // A later run adds another row. The table of then did not have it.
+    await ran(before, { list: '[{"supplier": "Elm"}]' });
+    const open = await allowed(await tried(changed({ ask: true })), READ);
+    expect(only(open).now?.text).toContain('1 needs a look');
+    // Without the run nobody knows which row was its own.
+    await backend.deleteRun(run);
+    const gone = await allowed(await tried(changed({ ask: true })), READ);
+    expect(whys(gone)[0]).toEqual([
+      'keep',
+      'Its table was changed since that run, so nobody can tell what it would have done then.',
+    ]);
+  });
+
+  it('tells nothing about an e-invoice of other data', async () => {
+    const make = (currency: string): Workflow =>
+      chain([
+        step('make', 'file', {
+          file: {
+            action: 'makeInvoice',
+            path: '/work/out.xml',
+            text: '{"number": "2027-001"}',
+            invoice: { own: { currency } },
+          },
+        }),
+        tell('{{node.make.summary}}'),
+      ]);
+    await backend.keepExample(await ran(make('EUR')));
+    const same = only(await tried(make('EUR')));
+    expect([same.changes, same.verdict]).toEqual([[], 'same']);
+    expect(only(await tried(make('USD'))).verdict).toBe('untested');
+  });
+
   it('opens none at all for a comparison with n8n', async () => {
     const workflow = chain(steps('/work/first.csv'), ['list']);
     await backend.saveWorkflow(workflow);
@@ -189,6 +255,25 @@ describe('a yes is about the AIs that the person saw', () => {
     };
     await ai('writer');
     await ai('second');
+  });
+
+  it('refuses a yes that does not say how the AI was set', async () => {
+    const flow = (prompt: string): Workflow =>
+      chain([think(prompt), tell('{{node.think.output}}')], ['guest']);
+    await backend.keepExample(await ran(flow('Greet {{input.guest}}'), NOOR));
+    const now = flow('Greet {{input.guest}} warmly');
+    const open = await tried(now);
+    const id = only(open).exampleId;
+    const named = { ...ASK, steps: { [id]: ['think'] } };
+    for (const yes of [ASK, { ...ASK, ais: {} }, named]) {
+      await expect(backend.allowTrial(open.id, yes)).rejects.toThrow('say yes once more');
+      await expect(backend.startTrial(now, null, [], yes)).rejects.toThrow(
+        'say yes once more',
+      );
+    }
+    // It names no step with an AI.
+    await allowed(open, { ...ASK, steps: { [id]: ['tell'] } });
+    expect(only(await tried(now)).asked).toEqual([]);
   });
 
   it('asks again when the AI that writes changed since then', async () => {

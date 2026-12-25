@@ -235,7 +235,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/github.rs': ['refused', 'api_lines', /^review-requested/],
   'crates/core/src/login_start.rs': ['desktop_entry'],
   'crates/core/src/watch.rs': ['found'],
-  'crates/core/src/web_export/columns.rs': ['DATE_WORDS'],
+  'crates/core/src/web_export/columns.rs': ['DATE_WORDS', 'NAMING'],
   'crates/core/src/tools.rs': [/^echo /],
   'crates/core/src/tools/windows.rs': ['COMPUTER'],
   'crates/core/src/app_registry.rs': ['header_value'],

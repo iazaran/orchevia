@@ -3,6 +3,7 @@
 
 use crate::agents::AgentProfile;
 use crate::db::{RunStatus, StoredNodeResult};
+use crate::examples::tests::seen;
 use crate::examples::{Allowed, Trial, Verdict};
 use crate::plain_steps_tests::{flow, step, Bench};
 use crate::run_controls::RunOptions;
@@ -544,7 +545,7 @@ async fn tried(bench: &Bench, before: &Workflow, now: &Workflow, ask: bool) -> T
         ..Allowed::default()
     };
     let trial = engine
-        .new_trial(Some(before), now, &[], allowed, None)
+        .new_trial(Some(before), now, &[], seen(bench, allowed), None)
         .unwrap();
     engine.run_trial(&trial).await.unwrap()
 }

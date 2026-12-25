@@ -1335,8 +1335,15 @@ async fn a_job_that_a_list_leaves_out_is_not_started_again() {
 
 /// What comes out of the only example, without asking anybody.
 async fn tried(engine: &Engine, now: &Workflow) -> crate::examples::Case {
-    let free = crate::examples::Allowed::default();
-    let trial = engine.new_trial(None, now, &[], free, None).unwrap();
+    tried_with(engine, now, crate::examples::Allowed::default()).await
+}
+
+async fn tried_with(
+    engine: &Engine,
+    now: &Workflow,
+    allowed: crate::examples::Allowed,
+) -> crate::examples::Case {
+    let trial = engine.new_trial(None, now, &[], allowed, None).unwrap();
     let trial = engine.run_trial(&trial).await.unwrap();
     trial.cases.into_iter().next().unwrap()
 }
@@ -1404,6 +1411,16 @@ async fn a_test_on_past_work_tells_another_branch_and_another_project() {
     let mut now = bench.workflow.clone();
     now.defaults.as_mut().unwrap().repo_dir = Some(bank.to_string_lossy().into_owned());
     let other = tried(&engine, &now).await;
+    assert_eq!(other.verdict, Some(Verdict::Different), "{other:#?}");
+    // Nobody allowed the test to look into it, so it names the folder only.
+    let folder = crate::paths::with_slashes(&bank);
+    assert!(told(&other, &folder), "{other:#?}");
+    assert!(!told(&other, "acme/bank"), "{other:#?}");
+    let read = crate::examples::Allowed {
+        read: true,
+        ..Default::default()
+    };
+    let other = tried_with(&engine, &now, read).await;
     assert_eq!(other.verdict, Some(Verdict::Different), "{other:#?}");
     assert!(told(&other, "acme/bank"), "{other:#?}");
     assert_eq!(calls(), before);

@@ -3,9 +3,13 @@
 
 use super::*;
 use crate::rehearsal::{Filled, Reason};
+use std::path::Path;
 
 /// The longest text of a step that was only shown.
 const MAX_SHOWN_CHARS: usize = 8_000;
+
+const TABLE_SINCE: &str =
+    "Its table was changed since that run, so nobody can tell what it would have done then.";
 
 /// One line that says what a step would do, and the text it would do it with.
 struct Would {
@@ -186,6 +190,11 @@ pub(super) fn show_with(
     // The table is known, so later steps read what a real run would tell. A test
     // on past work takes what the step told then: the table has changed since.
     let mut kept = then.and_then(|(result, _)| recording::noted(&result.structured));
+    let looks = kept.is_none() && crate::file_step::keeps_records(&task.node);
+    if looks && !steps::knows_table(db, task) {
+        return untested(db, task, TABLE_SINCE);
+    }
+    let mut told = None;
     let mut open = None;
     let would = vars_of(db, task).and_then(|mut vars| {
         if task.node.kind == NodeKind::Command {
@@ -193,11 +202,14 @@ pub(super) fn show_with(
             task.origins.check_script(&task.node)?;
             task.origins.tame(&mut vars);
         }
-        if kept.is_none() && crate::file_step::keeps_records(&task.node) {
+        if looks {
             let found = steps::record_plan(db, task, &vars)?;
             let (what, text) = found.words();
             kept = Some(found.kept);
             return Ok(Would { what, text });
+        }
+        if crate::file_step::makes_invoice(&task.node) {
+            told = Some(steps::invoice_told(db, task, &vars)?);
         }
         // A name that the app does not know stops a real run too.
         let action = task.node.config.app_action.as_ref();
@@ -217,7 +229,12 @@ pub(super) fn show_with(
     });
     match would {
         Ok(would) => {
-            let noted = Noted { then, kept, open };
+            let noted = Noted {
+                then,
+                kept,
+                told,
+                open,
+            };
             record(db, &task.run_id, &task.node, reason, &would, noted)
         }
         // What a real run would stop at too.
@@ -329,7 +346,11 @@ pub(super) fn act(
         Some((what, text)) => Would { what, text },
         None => would(db, task, &vars).ok()?,
     };
-    let to = goes_to(task, &vars);
+    // Two steps with the same entries can do something else with them.
+    let to = match recording::noted(&about) {
+        Some(kept) => kept["summary"].as_str().unwrap_or("").to_string(),
+        None => goes_to(db, task, &vars),
+    };
     if let crate::exact::Standing::Approved(approved) = crate::exact::standing(before, &node.id) {
         if approved.action.edited {
             would.text = approved.action.content.clone();
@@ -352,6 +373,8 @@ struct Noted<'a> {
     /// The answer of then, and what it was asked.
     then: Option<(&'a run_controls::FixtureResult, &'a str)>,
     kept: Option<serde_json::Value>,
+    /// About the e-invoice that it would make.
+    told: Option<serde_json::Value>,
     /// Why nobody knows yet whether the step could do it.
     open: Option<&'static str>,
 }
@@ -372,13 +395,18 @@ pub(super) fn target(
 ) -> Option<String> {
     use crate::workflow::{GitHubOp, GitOp};
     let config = &task.node.config;
-    let place = goes_to(task, vars);
+    let place = goes_to(db, task, vars);
     let vars = &in_any_run(vars);
     let parts = match task.node.kind {
         NodeKind::File => {
-            let action = config.file.as_ref()?.action;
+            let work = config.file.as_ref()?;
+            // It tells about the rows of a table, and not only that it is done.
+            if crate::file_step::keeps_records(&task.node) {
+                return None;
+            }
             let (place, _) = steps::file_place(db, task, vars).ok()?;
-            serde_json::json!([action, crate::paths::with_slashes(&place.path)])
+            let path = crate::paths::with_slashes(&place.path);
+            serde_json::json!([work.action, path, work.replace])
         }
         NodeKind::Git => {
             let op = render_git_op(config.git_op.as_ref()?, vars).ok()?;
@@ -400,34 +428,57 @@ pub(super) fn target(
                 }
                 _ => {}
             }
-            serde_json::json!([place, op])
+            serde_json::json!([place, op, folder_of(task)])
         }
         _ => return None,
     };
     Some(parts.to_string())
 }
 
+/// The folder that a step works in: its own one, or that of the workflow.
+fn folder_of(task: &TaskInput) -> String {
+    let project = task.workflow_defaults.as_ref();
+    let project = project.and_then(|defaults| defaults.repo_dir.as_deref());
+    let mut folders = [task.node.config.working_dir.as_deref(), project].into_iter();
+    let folder = folders.find_map(|dir| dir.map(str::trim).filter(|dir| !dir.is_empty()));
+    crate::paths::with_slashes(Path::new(folder.unwrap_or_default()))
+}
+
+/// Whether the folder of a GitHub step may be opened to see its project. A test
+/// on past work opens the one of then, and another one only after a yes.
+fn may_see_project(db: &SqliteDb, task: &TaskInput) -> bool {
+    let Some(trial) = &task.execution.trial else {
+        return true;
+    };
+    let Some(example) = db.example(&trial.example_id).ok().flatten() else {
+        return false;
+    };
+    if example.from_n8n.is_some() || trial.portable {
+        return false;
+    }
+    let folder = folder_of(task);
+    let own = example
+        .answers
+        .iter()
+        .filter(|one| one.node_id == task.node.id);
+    let mut then = own.filter_map(|one| {
+        let target: serde_json::Value = serde_json::from_str(one.target.as_deref()?).ok()?;
+        Some(target[2] == folder)
+    });
+    trial.allowed.may_read(&trial.example_id, &task.node.id) || then.any(|same| same)
+}
+
 /// Where a step sends or changes something, as far as its words do not say it:
 /// the project, the folder, the key and the names beside an address. Two steps
 /// with the same words and another one of these do not do the same.
-pub(super) fn goes_to(task: &TaskInput, vars: &HashMap<String, String>) -> String {
+fn goes_to(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> String {
     let config = &task.node.config;
-    let own = |dir: &Option<String>| {
-        let dir = dir.as_deref().map(str::trim);
-        dir.filter(|dir| !dir.is_empty()).map(str::to_string)
-    };
-    let project = task.workflow_defaults.as_ref();
-    let folder = || {
-        let project = project.and_then(|defaults| own(&defaults.repo_dir));
-        let folder = own(&config.working_dir).or(project).unwrap_or_default();
-        crate::paths::with_slashes(std::path::Path::new(&folder))
-    };
     match task.node.kind {
-        NodeKind::GitHub => match resolve_repo_root(task) {
+        NodeKind::GitHub if may_see_project(db, task) => match resolve_repo_root(task) {
             Ok(root) => crate::github::project_name(&root),
-            Err(_) => folder(),
+            Err(_) => folder_of(task),
         },
-        NodeKind::Git | NodeKind::Command => folder(),
+        NodeKind::GitHub | NodeKind::Git | NodeKind::Command => folder_of(task),
         NodeKind::Http => {
             let vars = &in_any_run(vars);
             let request = config.http.as_ref();
@@ -455,7 +506,12 @@ fn record(
     would: &Would,
     noted: Noted<'_>,
 ) -> TaskOutcome {
-    let Noted { then, kept, open } = noted;
+    let Noted {
+        then,
+        kept,
+        told,
+        open,
+    } = noted;
     let label = node.label.as_deref().unwrap_or("").trim();
     let label = if label.is_empty() { &node.id } else { label };
     // A message is its own answer, and waiting or asking has none.
@@ -479,7 +535,7 @@ fn record(
         // No AI was asked, so it uses up none of the allowed attempts.
         "notDispatched": true,
     });
-    if unknown && kept.is_none() {
+    if unknown && kept.is_none() && told.is_none() {
         note_names(node, &answer, &mut about);
     }
     if let Some(why) = open {
@@ -492,6 +548,9 @@ fn record(
     }
     if let Some(kept) = kept {
         recording::note(&mut about, kept);
+    }
+    if let Some(told) = told {
+        about[invoicing::KEPT] = told;
     }
     let status = if node.kind == NodeKind::Approval {
         "approved"

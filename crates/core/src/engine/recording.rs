@@ -8,7 +8,9 @@ use crate::actions::{Action, End, Intent, Kind, Start, State as LineState};
 use crate::data::Value as Json;
 use crate::file_step::{Done, FileWork, Place};
 use crate::record_review::{self, Before, Keeper, State};
+use crate::record_table::Table;
 use crate::records::{Case, Counts, Entry, Judged, Outcome, RecordWork, Sheet, Typed};
+use chrono::{DateTime, Utc};
 use std::path::{Path, PathBuf};
 
 /// Where the numbers of such a step are kept, for the app and for the values
@@ -63,6 +65,75 @@ fn intent(sheet: &Sheet<'_>, one: &Judged, place: &str) -> Intent {
     }
 }
 
+/// What a table did not have at the time of an example, for a test on past work
+/// whose step is another one now.
+#[derive(Default)]
+struct Since {
+    at: Option<DateTime<Utc>>,
+    /// The rows that came from this app since then, also after a person looked
+    /// at them.
+    rows: Vec<String>,
+}
+
+impl Since {
+    /// `None`: nobody can tell any more what the table held then.
+    fn of(db: &SqliteDb, task: &TaskInput, place: &str) -> Option<Self> {
+        let Some(trial) = &task.execution.trial else {
+            return Some(Self::default());
+        };
+        let run = trial.from_run.as_deref();
+        let lines = db.lines_since(place, run, trial.at).ok()?;
+        if let Some(run) = run {
+            let is_there = db.get_run(run).ok()?.is_some();
+            let example = db.example(&trial.example_id).ok().flatten()?;
+            let kept = example.answers.iter();
+            let kept = kept.filter_map(|one| noted(&one.result.structured));
+            // An answer of a test does not name its table.
+            let kept = kept.filter(|kept| {
+                kept["place"] == place || (!is_there && kept["place"].as_str() == Some(""))
+            });
+            let count = |kept: serde_json::Value, name: &str| kept[name].as_u64().unwrap_or(0);
+            let (added, waited) = kept.fold((0, 0), |(added, waited), one| {
+                let more = count(one.clone(), "added");
+                (added + more, waited + count(one, "toReview"))
+            });
+            let own = lines.iter().filter(|line| line.run_id == run).count() as u64;
+            // The lines of a run go with it.
+            if own < added || (!is_there && waited > 0) {
+                return None;
+            }
+        }
+        if db.replaced_since(place, trial.at).ok()? {
+            return None;
+        }
+        let mut rows = Vec::new();
+        for line in lines {
+            match line.state {
+                LineState::Confirmed => rows.push(line.content),
+                LineState::Failed => {}
+                LineState::Pending | LineState::Uncertain | LineState::Again => return None,
+            }
+        }
+        Some(Self {
+            at: Some(trial.at),
+            rows,
+        })
+    }
+}
+
+/// Whether a test on past work can tell what the table held then.
+pub(super) fn knows_table(db: &SqliteDb, task: &TaskInput, place: &Place) -> bool {
+    // What is wrong with the table itself is said when it is read.
+    let Ok(path) = crate::file_step::table_of(place) else {
+        return true;
+    };
+    let since = Since::of(db, task, &crate::paths::with_slashes(&path));
+    let work = task.node.config.file.as_ref();
+    let names = work.and_then(|work| work.records.as_ref().map(RecordWork::names));
+    let table = Table::read(&path, &names.unwrap_or_default());
+    since.is_some_and(|since| table.map_or(true, |mut table| table.leave_out(&since.rows)))
+}
+
 /// The entries beside the table as it is at this moment.
 struct Looked<'w> {
     sheet: Sheet<'w>,
@@ -77,11 +148,17 @@ fn look<'w>(
     path: &Path,
     work: &'w RecordWork,
     entries: &[Entry],
+    since: &Since,
 ) -> Result<Looked<'w>, String> {
     let read = |error: DbError| error.to_string();
-    let sheet = Sheet::open(path, work)?;
+    let mut table = Table::read(path, &work.names())?;
+    if !table.leave_out(&since.rows) {
+        return Err("The table was changed at this moment. Try it again.".into());
+    }
+    let sheet = Sheet::of(table, path, work)?;
     let place = crate::paths::with_slashes(path);
-    let before = db.decided_records(&place, work, entries).map_err(read)?;
+    let before = db.decided_records(&place, work, entries, since.at);
+    let before = before.map_err(read)?;
     // What a person typed for the same entry still counts.
     let typed: Vec<Typed> = (before.iter())
         .map(|before| match before {
@@ -206,7 +283,8 @@ pub(super) fn preview(
     let work = work.records.clone().unwrap_or_default();
     let entries = crate::records::entries(&work, text)?;
     let path = crate::file_step::table_of(place)?;
-    let looked = look(db, &Step::of(task), &path, &work, &entries)?;
+    let since = Since::of(db, task, &crate::paths::with_slashes(&path)).unwrap_or_default();
+    let looked = look(db, &Step::of(task), &path, &work, &entries, &since)?;
     let rows = looked.rows();
     let counts = looked.counts();
     let mut notes = Vec::new();
@@ -258,7 +336,8 @@ pub(super) fn wanted(
     let work = work.records.clone().unwrap_or_default();
     let entries = crate::records::entries(&work, text)?;
     let path = crate::file_step::table_of(place)?;
-    let looked = look(db, &Step::of(task), &path, &work, &entries)?;
+    let now = Since::default();
+    let looked = look(db, &Step::of(task), &path, &work, &entries, &now)?;
     let lines = |all: &[Fate]| -> Vec<String> {
         let some = looked.with(|fate| all.contains(&fate));
         some.filter(|one| one.twin.is_none())
@@ -289,7 +368,7 @@ pub(super) fn keep(
     record_review::recover(db, &path)?;
     let _alone = record_review::alone(db, &path)?;
     for _ in 0..record_review::MAX_TRIES {
-        let looked = look(db, step, &path, &work, &entries)?;
+        let looked = look(db, step, &path, &work, &entries, &Since::default())?;
         if (step.approved.as_ref()).is_some_and(|approved| *approved != looked.revision()) {
             return Err(format!(
                 "“{name}” was changed since your yes, so nothing was written. Go on with the run to look at the rows again."
