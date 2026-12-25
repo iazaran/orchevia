@@ -104,6 +104,19 @@ describe('the settings for other AIs', () => {
     });
   });
 
+  it('takes the message of a failed look away when the next look works', async () => {
+    await save('Weekly report');
+    const looks = vi
+      .spyOn(backend, 'otherAis')
+      .mockRejectedValue(new Error('This action requires the desktop app.'));
+    render(<OtherAisSection />);
+    await screen.findByText(/The computer has an older version of Orchevia/);
+    looks.mockRestore();
+    window.dispatchEvent(new Event('orchevia-refresh-view'));
+    await screen.findByRole('switch', { name: /Weekly report/ });
+    expect(screen.queryByText(/The computer has an older version/)).toBeNull();
+  });
+
   it('never shows an answer that is older than the last change', async () => {
     const { id } = await save('Weekly report');
     render(<OtherAisSection />);

@@ -44,6 +44,8 @@ function useOtherAis(): Shown {
   const turn = useRef(0);
   // One change after the other, so the last answer knows all of them.
   const before = useRef<Promise<unknown>>(Promise.resolve());
+  // What the last look said when it failed. The next one that works takes it away.
+  const failed = useRef<string | null>(null);
   useEffect(() => {
     let alive = true;
     const look = (): void => {
@@ -53,10 +55,16 @@ function useOtherAis(): Shown {
         .otherAis()
         .then(
           (found) => {
-            if (isLast()) setAll(found);
+            if (!isLast()) return;
+            setAll(found);
+            const old = failed.current;
+            failed.current = null;
+            if (old !== null) setError((now) => (now === old ? null : now));
           },
           (problem: unknown) => {
-            if (isLast()) setError(computerMessage(problem));
+            if (!isLast()) return;
+            failed.current = computerMessage(problem);
+            setError(failed.current);
           },
         );
     };

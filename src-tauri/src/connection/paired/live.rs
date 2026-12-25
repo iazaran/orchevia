@@ -37,13 +37,14 @@ fn permitted(cmd: &str) -> bool {
 }
 
 /// A page can be newer than this app and ask for something that the app does not
-/// know yet. That is no damaged message, so the answer says what to do about it.
+/// know yet. That is no damaged message, so the answer says it. What the app knows
+/// but does not answer here can still come as a durable request.
 fn known(cmd: &str) -> Result<()> {
     class(cmd)?;
     if permitted(cmd) {
         Ok(())
     } else {
-        Err("Update Orchevia on the selected computer to use this action.".into())
+        Err(INVALID.into())
     }
 }
 
@@ -360,13 +361,13 @@ mod tests {
             "unknown",
         ] {
             assert!(!permitted(cmd), "{cmd}");
-            // The page shows from these words that the app is older than the page.
-            let answer = known(cmd).expect_err(cmd);
-            assert!(
-                answer == "This action requires the desktop app."
-                    || answer.starts_with("Update Orchevia on the selected computer"),
-                "{cmd}: {answer}"
-            );
+            // From the first words the page knows that the app is older than itself.
+            let answer = if cmd == "unknown" {
+                "This action requires the desktop app."
+            } else {
+                INVALID
+            };
+            assert_eq!(known(cmd), Err(answer.into()), "{cmd}");
         }
         assert_eq!(known("list_runs"), Ok(()));
     }
