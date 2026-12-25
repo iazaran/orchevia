@@ -506,9 +506,11 @@ async fn a_change_while_no_step_was_at_work_is_news_also_in_the_own_copy() {
         let copy = run.execution.worktree.unwrap().path;
         let file = std::path::Path::new(&copy).join("prices.txt");
         if !by_the_run {
+            // Nobody writes or answers in the same moment in which a step ends.
+            let moment = std::time::Duration::from_millis(100);
+            tokio::time::sleep(moment).await;
             std::fs::write(&file, "Room 150").unwrap();
-            // Nobody writes and answers in the same moment.
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(moment).await;
         }
         let rows = bench.db.list_node_results("one").unwrap();
         if let Some(earlier) = earlier {

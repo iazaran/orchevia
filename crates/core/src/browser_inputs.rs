@@ -669,6 +669,29 @@ pub enum Who {
     OtherAi,
 }
 
+/// What stands in the way of a value of another AI.
+#[derive(Clone, Copy)]
+enum Limit {
+    Number,
+    Name,
+    File,
+    Folder,
+    /// The name that a step makes out of the values.
+    Made,
+}
+
+/// The reason in the words that the other AI reads.
+fn for_an_ai(limit: Limit, input: &str) -> String {
+    let rest = match limit {
+        Limit::Number => "is used in a command, so it can only be a number here. Leave it out to use the saved value, or ask the person to start it in Orchevia.",
+        Limit::Name => "is used as a name in a command. It can only have letters, digits and . _ / # @ + - here.",
+        Limit::File => "is used in the name of a file. It can only be a plain name without a folder here.",
+        Limit::Folder => "is outside the folders that another AI may use. It has to be a visible file or folder in the home folder of the person or in their workspace.",
+        Limit::Made => return "With these values, a step would use a file that another AI may not use. Choose another name.".into(),
+    };
+    format!("“{input}” {rest}")
+}
+
 /// Refuse words that a browser puts in place of the answer of a step, when a
 /// step after it uses that answer in a command or for the place of a file.
 pub fn check_words(
@@ -742,10 +765,7 @@ pub fn check(
         };
         if uses.commands.contains(&input.name) && !parts.iter().all(|part| is_number(part)) {
             if by_ai {
-                return Err(format!(
-                    "A step uses “{}” in a command, so it can only be a number here. Leave it out to use the saved value, or ask the person to start it in Orchevia.",
-                    input.name
-                ));
+                return Err(for_an_ai(Limit::Number, &input.name));
             }
             return Err(format!(
                 "A step uses “{}” in a command. Only a browser with Full control can change it. Keep the saved value, or start this run on the computer.",
@@ -754,10 +774,7 @@ pub fn check(
         }
         if uses.names.contains(&input.name) && !parts.iter().all(|part| is_name(part)) {
             if by_ai {
-                return Err(format!(
-                    "A step uses “{}” as a name in a command. It can only have letters, digits and . _ / # @ + - here.",
-                    input.name
-                ));
+                return Err(for_an_ai(Limit::Name, &input.name));
             }
             return Err(format!(
                 "A step uses “{}” as a name in a command. Use only letters, digits and . _ / # @ + - here, or start this run on the computer.",
@@ -766,10 +783,7 @@ pub fn check(
         }
         if uses.files.contains(&input.name) && !parts.iter().all(|part| is_file_name(part)) {
             if by_ai {
-                return Err(format!(
-                    "A step uses “{}” in the name of a file. It can only be a plain name without a folder here.",
-                    input.name
-                ));
+                return Err(for_an_ai(Limit::File, &input.name));
             }
             return Err(format!(
                 "A step uses “{}” in the name of a file. Use a plain name without a folder here, or start this run on the computer.",
@@ -806,10 +820,7 @@ pub fn check(
         };
         if uses.paths.contains(&input.name) && !parts.iter().all(allowed) {
             if by_ai {
-                return Err(format!(
-                    "“{}” is outside the folders that another AI may use. It has to be a visible file or folder in the home folder of the person or in their workspace.",
-                    input.name
-                ));
+                return Err(for_an_ai(Limit::Folder, &input.name));
             }
             return Err(format!(
                 "“{}” is outside the folders that this browser may use. Choose a visible file or folder inside your home or workspace.",
@@ -825,7 +836,7 @@ pub fn check(
     let seen = Seen { tree, home, root };
     if !changed.is_empty() && !seen.files(workflow, &values, &changed, 0) {
         if by_ai {
-            return Err("With these values, a step would use a file that another AI may not use. Choose another name.".into());
+            return Err(for_an_ai(Limit::Made, ""));
         }
         return Err("With these values, a step would use a file that this browser may not see. Choose another name, or start this run on the computer.".into());
     }

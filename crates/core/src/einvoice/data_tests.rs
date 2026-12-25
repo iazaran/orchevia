@@ -1154,7 +1154,7 @@ fn fields_that_contradict_each_other_make_no_invoice() {
         for (a, b) in [(one, two), (two, one)] {
             let new = format!("{a}, {b}");
             let problem = changed(NEW, &[(price, &new)]);
-            let problem = make(Form::Peppol, &problem, &own()).unwrap_err();
+            let problem = make(Form::Peppol, &problem, &own(), Names::English).unwrap_err();
             for part in [says, "Give only one of them."] {
                 assert!(problem.contains(part), "{new}: {problem}");
             }
@@ -1181,7 +1181,12 @@ fn fields_that_contradict_each_other_make_no_invoice() {
         format!(r#"{price}, "priceAmount": 64.9990"#),
         format!(r#"{price}, "priceCurrency": "eur", "currency": "EUR""#),
     ] {
-        let made = make(Form::Peppol, &changed(NEW, &[(price, &same)]), &own());
+        let made = make(
+            Form::Peppol,
+            &changed(NEW, &[(price, &same)]),
+            &own(),
+            Names::English,
+        );
         let made = made.map(|made| value(&made.invoice.totals.gross));
         assert_eq!(made.as_deref(), Ok("1008.84"), "{same}");
     }
