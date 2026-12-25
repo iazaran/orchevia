@@ -519,7 +519,7 @@ export function StartRunDialog({
               const label = issueNodeLabel(workflow, issue);
               return (
                 <li key={`${issue.code}-${issue.nodeId ?? ''}-${String(index)}`}>
-                  {label !== null && <strong>{label}: </strong>}
+                  {label !== null && <strong dir="auto">{label}: </strong>}
                   {issue.message}
                   {label !== null && issue.nodeId !== undefined && onShowNode && (
                     <>

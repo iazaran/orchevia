@@ -869,6 +869,14 @@ body:has(.app-shell.sidebar-collapsed) {
   border-radius: var(--radius-m);
   box-shadow: var(--shadow);
 }
+/* The list keeps to the width of the toolbar, wherever its button stands in it. */
+.canvas-toolbar > .setup-status {
+  position: static;
+}
+.canvas-toolbar > .setup-status > ul {
+  inset-inline: auto 0;
+  width: min(440px, 100%);
+}
 .setup-issue {
   display: flex;
   flex-wrap: wrap;
@@ -6584,8 +6592,9 @@ body:has(.phone-nav) > .notice-stack {
 }
 .connector-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   font-size: 12.5px;
   min-width: 0;
 }
