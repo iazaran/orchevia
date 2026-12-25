@@ -734,10 +734,12 @@ async fn a_run_that_is_stopped_ends_the_question_too() {
     let bench = Bench::new();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let (asked, question) = tokio::sync::oneshot::channel();
     // Takes the question, never answers, and notices when nobody waits.
     let left = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         read(&mut stream);
+        asked.send(Instant::now()).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(20)))
             .unwrap();
@@ -746,14 +748,14 @@ async fn a_run_that_is_stopped_ends_the_question_too() {
     save_profile(&bench, &local(&base));
     let cancel = bench.cancel.clone();
     let stopper = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        cancel.cancel("r1")
+        let asked = question.await.unwrap();
+        (cancel.cancel("r1"), asked)
     });
-    let started = Instant::now();
     let status = bench.run(&asks(), "r1", "text", json!({})).await;
     assert_eq!(status, RunStatus::Cancelled);
-    assert!(stopper.await.unwrap());
-    assert!(started.elapsed() < Duration::from_secs(10));
+    let (is_stopped, asked) = stopper.await.unwrap();
+    assert!(is_stopped);
+    assert!(asked.elapsed() < Duration::from_secs(10));
     assert!(left.join().unwrap());
 }
 
