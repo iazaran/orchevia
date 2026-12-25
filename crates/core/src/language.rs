@@ -264,7 +264,13 @@ impl Words {
                     .all(|c| c.is_ascii_digit() || c.is_whitespace() || ".,:".contains(c))
         };
         self.patterns.iter().find_map(|one| {
-            let found = fits(one, text)?;
+            let found = fits(&one.parts, one.weight >= WEAK, text)?;
+            let mut around = one.parts.iter().zip(one.parts.iter().skip(1)).zip(&found);
+            if around.any(|((before, after), part)| {
+                is_one_word(before, part) || is_one_word(part, after)
+            }) {
+                return None;
+            }
             // `{0} steps` counts, so it says nothing about “Dance steps”.
             let counts = matches!(&one.parts[..], [first, word]
             if first.is_empty()
@@ -430,9 +436,9 @@ fn has_tag(message: &str) -> bool {
     })
 }
 
-/// What stands in the numbers of a pattern, or `None` when it does not fit.
-fn fits<'a>(pattern: &Pattern, text: &'a str) -> Option<Vec<&'a str>> {
-    let parts = &pattern.parts;
+/// What stands in the numbers of a pattern, or `None` when it does not fit. Only a
+/// `strong` one can cut a name in two.
+fn fits<'a>(parts: &[String], strong: bool, text: &'a str) -> Option<Vec<&'a str>> {
     let (first, rest) = parts.split_first()?;
     let (last, middle) = rest.split_last()?;
     let mut left = text
@@ -445,16 +451,13 @@ fn fits<'a>(pattern: &Pattern, text: &'a str) -> Option<Vec<&'a str>> {
             .match_indices(part.as_str())
             .map(|(at, _)| at)
             .find(|at| !is_within_name(&left[..*at]));
-        let cut = || (pattern.weight >= WEAK).then(|| left.find(part.as_str()));
+        let cut = || strong.then(|| left.find(part.as_str()));
         let at = whole.or_else(|| cut().flatten())?;
         out.push(&left[..at]);
         left = &left[at + part.len()..];
     }
     out.push(left);
-    let mut around = parts.iter().zip(parts.iter().skip(1)).zip(&out);
-    let grown =
-        around.any(|((before, after), one)| is_one_word(before, one) || is_one_word(one, after));
-    (!grown).then_some(out)
+    Some(out)
 }
 
 /// Whether a text ends within a name in quotes or within brackets, such as

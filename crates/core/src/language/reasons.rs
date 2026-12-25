@@ -76,7 +76,7 @@ fn in_english(text: &str, language: Language, depth: usize) -> Option<String> {
                 Piece::Number(at) => numbers.push(at),
             }
         }
-        let found = fits(&parts, text).filter(|_| !numbers.is_empty())?;
+        let found = fits(&parts, true, text).filter(|_| !numbers.is_empty())?;
         let mut english = String::new();
         for piece in cut(reason) {
             match piece {
