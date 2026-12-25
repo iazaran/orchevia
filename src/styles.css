@@ -650,6 +650,10 @@ body:has(.app-shell.sidebar-collapsed) {
   font-size: 12px;
   color: var(--text-2);
 }
+/* A folder or an address has few places to break. */
+.field-hint code {
+  overflow-wrap: anywhere;
+}
 
 /* Views. Positioned so absolutely positioned children (.sr-only labels,
    corner buttons) stay inside the view's scroll area instead of stretching
