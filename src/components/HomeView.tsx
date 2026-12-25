@@ -6,6 +6,7 @@ import { AssistantsOffer } from './AssistantsOffer';
 import { Icon, type IconName } from './Icon';
 import { formatRelative, formatTime } from '../lib/time';
 import { windowSystem } from '../lib/system';
+import { TOUCH, useMedia } from '../lib/use-media';
 import {
   TEMPLATE_DOMAINS,
   templateDomain,
@@ -652,6 +653,7 @@ export function HomeView(): React.JSX.Element {
   const agent = profiles.find((one) => one.id === agentId);
   const [now, setNow] = useState(() => Date.now());
   // The recent list plus older runs that still work or wait.
+  const touch = useMedia(TOUCH);
   const runsCurrent = useAppStore((s) => s.runsCurrent);
   // Something that is not known yet can still run or wait.
   const unsure = useAppStore((s) => !s.runsCurrent || s.activeRunsLate);
@@ -1269,14 +1271,21 @@ export function HomeView(): React.JSX.Element {
                   >
                     Browse templates
                   </button>
-                  <span className="field-hint home-shortcut">
-                    A task with several steps? Draft a workflow (
-                    <kbd>
-                      {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
-                      {shown('Enter')}
-                    </kbd>
-                    ) and check it before it runs.
-                  </span>
+                  {touch ? (
+                    <span className="field-hint home-shortcut">
+                      A task with several steps? Draft a workflow and check it before it
+                      runs.
+                    </span>
+                  ) : (
+                    <span className="field-hint home-shortcut">
+                      A task with several steps? Draft a workflow (
+                      <kbd>
+                        {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
+                        {shown('Enter')}
+                      </kbd>
+                      ) and check it before it runs.
+                    </span>
+                  )}
                 </div>
                 {goal.trim() !== '' && agent !== undefined && (
                   <TaskAgentLine

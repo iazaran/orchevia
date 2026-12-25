@@ -703,6 +703,7 @@
   "A task needs an AI, and Orchevia found none here that is signed in. You can use the plan that you have for Claude or ChatGPT, a key, or a free model on your computer.": "Voor een taak is een AI nodig, en Orchevia heeft hier geen AI gevonden die is ingelogd. Je kunt je abonnement op Claude of ChatGPT gebruiken, een sleutel, of een gratis model op je computer.",
   "A task that nobody took": "Een taak die niemand op zich nam",
   "A task with several steps? Draft a workflow ({0}) and check it before it runs.": "Een taak met meerdere stappen? Ontwerp een workflow ({0}) en controleer hem voordat hij wordt uitgevoerd.",
+  "A task with several steps? Draft a workflow and check it before it runs.": "Een taak met meerdere stappen? Ontwerp een workflow en controleer hem voordat hij wordt uitgevoerd.",
   "A team can keep its workflows in {0} inside a project, for example in Git.": "Een team kan zijn workflows in {0} binnen een project bewaren, bijvoorbeeld in Git.",
   "A template starts again and again, not at one moment.": "Een sjabloon start steeds opnieuw, niet op één moment.",
   "A test compares the workflow with past work that you kept ({0}). Nothing is sent or changed, and it asks an AI only when you allow it.": "Een test vergelijkt de workflow met eerder werk dat je hebt bewaard ({0}). Er wordt niets verstuurd of gewijzigd, en een AI wordt alleen gevraagd als jij dat toestaat.",

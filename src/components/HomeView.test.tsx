@@ -13,6 +13,7 @@ import { builtinTemplates } from '../lib/templates';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { localDayStart } from '../lib/dashboard';
 import { daysInMonth, emptyUsageSummary, formatUsd } from '../lib/usage';
+import { TOUCH } from '../lib/use-media';
 import { useAppStore } from '../store';
 import { HomeView } from './HomeView';
 import { CommandPalette, paletteMatches } from './CommandPalette';
@@ -910,4 +911,21 @@ it('knows the work as soon as the first task closes, and still offers the setup'
   expect(
     within(setup).getByRole('button', { name: 'Answer setup questions' }),
   ).toBeVisible();
+});
+
+it('names the key for a draft only where there is a keyboard', () => {
+  __setMockBackendForTests();
+  const { unmount } = render(<HomeView />);
+  expect(screen.getByText(/Draft a workflow/, { selector: 'span' })).toHaveTextContent(
+    'Draft a workflow ( Ctrl + Enter ) and check it before it runs.',
+  );
+  unmount();
+  vi.stubGlobal('matchMedia', (query: string) =>
+    Object.assign(new EventTarget(), { matches: query === TOUCH }),
+  );
+  render(<HomeView />);
+  expect(screen.getByText(/Draft a workflow/, { selector: 'span' })).toHaveTextContent(
+    'Draft a workflow and check it before it runs.',
+  );
+  vi.unstubAllGlobals();
 });

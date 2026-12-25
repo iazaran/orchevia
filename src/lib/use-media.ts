@@ -24,3 +24,6 @@ export function useMedia(query: string): boolean {
 
 /** A window as narrow as a phone. The same width as in `styles.css`. */
 export const PHONE = '(max-width: 760px)';
+
+/** A finger and no keyboard, so there is no key to name. */
+export const TOUCH = '(pointer: coarse)';

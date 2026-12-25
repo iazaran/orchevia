@@ -10634,9 +10634,6 @@ textarea.textarea,
   .insert-value > .input {
     min-height: 44px;
   }
-  .home-shortcut kbd {
-    display: none;
-  }
 }
 
 .usage-parts {
