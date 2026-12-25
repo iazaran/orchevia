@@ -8,7 +8,7 @@ use crate::examples::tests::seen;
 use crate::examples::{Allowed, Verdict};
 use crate::plain_steps_tests::{flow, step, Bench};
 use crate::questions::Answer;
-use crate::run_controls::{count_agent_attempts, RunOptions};
+use crate::run_controls::{count_agent_attempts, RecoveryChoice, RunOptions};
 use crate::second_opinion::{opinions_in, Chosen, End, Opinions, Same, State};
 use crate::workflow::Workflow;
 use serde_json::{json, Value};
@@ -966,6 +966,73 @@ async fn an_answer_of_a_started_workflow_counts_while_its_other_ais_are_the_same
             let case = &trial.cases[0];
             assert_eq!(case.verdict, Some(verdict), "{checks} {case:#?}");
         }
+    }
+}
+
+/// What was taken over from an earlier run is as old as that run, and settings of
+/// the whole app count like those of the AI itself.
+#[tokio::test]
+async fn an_answer_of_a_started_workflow_keeps_the_ais_of_then() {
+    for change in ["none", "app", "deleted"] {
+        let bench = Bench::new();
+        let dir = tempfile::tempdir().unwrap();
+        let _writer = Ai::new(&bench.db, "writer", &[RIGHT, RIGHT]);
+        let _second = Ai::new(&bench.db, "second", &[RIGHT]);
+        let mut writer = bench.db.get_agent_profile("writer").unwrap().unwrap();
+        writer.permission_level = crate::agents::PermissionLevel::AppDefault;
+        writer.second_choice = Some("second".into());
+        bench.db.upsert_agent_profile(&writer).unwrap();
+        let ask = json!({"agentProfileId": "writer", "prompt": "Greet Noor"});
+        let below = flow("below", vec![step("one", "agent", ask)]);
+        bench.db.upsert_workflow(&below).unwrap();
+        let starts = json!({"workflowId": "below"});
+        let go = dir.path().join("go").display().to_string();
+        let wait = json!({"executable": "test", "args": ["-e", go]});
+        let steps = vec![
+            step("starts", "workflow", starts),
+            step("last", "command", wait),
+        ];
+        let above = flow("above", steps);
+        bench.db.upsert_workflow(&above).unwrap();
+        let run = bench.go(&above, "r1", &HashMap::new()).await;
+        assert_eq!(run, RunStatus::Failed);
+        match change {
+            "app" => {
+                let key = crate::agents::PERMISSION_DEFAULT_SETTING;
+                bench.db.set_setting(key, "fullAccess").unwrap();
+            }
+            "deleted" => assert!(bench.db.delete_agent_profile("second").unwrap()),
+            _ => {}
+        }
+        std::fs::write(dir.path().join("go"), "").unwrap();
+        // The run that goes on takes the answer over, and begins later.
+        let engine = bench.engine();
+        let plan = engine.preview_recovery("r1").unwrap();
+        let choices = (plan.nodes.iter())
+            .map(|node| {
+                let choice = match node.node_id.as_str() {
+                    "last" => RecoveryChoice::Replay,
+                    _ => RecoveryChoice::Reuse,
+                };
+                (node.node_id.clone(), choice)
+            })
+            .collect();
+        engine
+            .recover_run("r1", "r2", &choices, &plan.fingerprint, "r2")
+            .unwrap();
+        let snapshot = bench.db.get_run_workflow("r2").unwrap().unwrap();
+        engine.execute(snapshot, "r2".into()).await;
+        let status = bench.db.get_run("r2").unwrap().unwrap().status;
+        assert_eq!(status, RunStatus::Succeeded);
+        engine.keep_example("r2").unwrap();
+        let trial = engine.new_trial(None, &above, &[], Allowed::default(), None);
+        let trial = engine.run_trial(&trial.unwrap()).await.unwrap();
+        let expected = match change {
+            "none" => Verdict::Same,
+            _ => Verdict::Untested,
+        };
+        let case = &trial.cases[0];
+        assert_eq!(case.verdict, Some(expected), "{change} {case:#?}");
     }
 }
 

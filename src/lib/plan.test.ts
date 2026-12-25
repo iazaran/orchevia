@@ -287,13 +287,15 @@ describe('changing the plan', () => {
     expect(ways(deleteSteps(meet, ['tell']).workflow)).toContain('a>b:failure');
     const two = flow('start>a', 'a>end', 'a>tell:failure', 'tell>log', 'log>end');
     expect(ways(deleteSteps(two, ['tell']).workflow)).toContain('a>log:failure');
-    // A person who says no knows it.
+    // A “no” of a person ends the run by itself.
     const nodes = line.nodes.map((node) =>
       node.id === 'a' ? { ...node, type: 'approval' as const, config: {} } : node,
     );
-    expect(ways(deleteSteps({ ...line, nodes }, ['tell']).workflow)).toContain(
-      'a>end:failure',
-    );
+    expect(ways(deleteSteps({ ...line, nodes }, ['tell']).workflow)).toEqual([
+      'a>b',
+      'b>end',
+      'start>a',
+    ]);
   });
 
   it('keeps the steps that follow when a step with a way for failure goes', () => {

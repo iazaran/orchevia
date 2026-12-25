@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{DbResult, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
 use crate::earlier::{did_something, history, way_of, works_on_new_results, Way};
+use crate::engine::trial::{asked_below, AI};
 use crate::engine::{Engine, EngineError, WORKSPACE_BUSY};
 use crate::ownership::Process;
 use crate::run_controls::{self, FixtureResult, ResolvedLimits, RunExecution, RunOptions};
@@ -1281,6 +1282,7 @@ impl SqliteDb {
         run_id: &str,
         node_id: &str,
         progress: &Progress,
+        ais: &str,
     ) -> DbResult<StoredNodeResult> {
         let id = {
             let conn = self.connection()?;
@@ -1291,7 +1293,7 @@ impl SqliteDb {
                     run_id,
                     node_id,
                     chrono::Utc::now().to_rfc3339(),
-                    serde_json::json!({ "nested": progress }).to_string()
+                    serde_json::json!({ "nested": progress, AI: ais }).to_string()
                 ],
             )?;
             conn.last_insert_rowid()
@@ -1549,7 +1551,8 @@ fn begin(db: &SqliteDb, step: &Step<'_>) -> Result<Result<Open, String>, EngineE
         on_item_failure: config.on_item_failure.unwrap_or_default(),
         results: Vec::new(),
     };
-    let row = db.start_nested_row(step.run_id, &step.node.id, &progress)?;
+    let ais = asked_below(db, step.run_id);
+    let row = db.start_nested_row(step.run_id, &step.node.id, &progress, &ais)?;
     Ok(Ok(Open { row, progress }))
 }
 
@@ -1925,6 +1928,15 @@ fn close(
     if open.progress.results.iter().any(|item| item.unknown) {
         metadata["unknownAnswer"] = serde_json::json!(true);
     }
+    // Which AIs it asked. When somebody changed one meanwhile, or an answer is from
+    // an earlier run, nobody can tell any more.
+    let began: serde_json::Value =
+        serde_json::from_str(&open.row.structured_json).unwrap_or_default();
+    let taken = open.progress.results.iter().any(|item| item.reused);
+    metadata[AI] = match began[AI].as_str() {
+        Some(ais) if !taken && ais == asked_below(db, step.run_id) => ais.into(),
+        _ => format!("mixed {}", open.row.id).into(),
+    };
     db.finish_node_result(
         open.row.id,
         NewNodeResult {

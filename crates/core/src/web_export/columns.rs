@@ -577,16 +577,22 @@ fn unmasked(heading: &str) -> String {
     out
 }
 
-/// `1…10 of 23`, with what stands before and after the dots.
+/// `11…20 of 23`, with what stands before and after the dots. Only real pages
+/// count: they begin where one before them ended.
 fn is_page(before: &str, after: &[char]) -> bool {
-    let from = before.rsplit(|c: char| !c.is_ascii_digit()).next();
     let after: String = after.iter().collect();
-    let mut words = after.split_whitespace();
-    let to = words.next().and_then(|word| word.parse::<u64>().ok());
-    let from = from.and_then(|digits| digits.parse::<u64>().ok());
-    from.zip(to).is_some_and(|(from, to)| from < to)
-        && words.next().is_some_and(is_between)
-        && words.next().is_some_and(is_count)
+    let words: Vec<&str> = after.split_whitespace().take(3).collect();
+    let [to, of, all] = words[..] else {
+        return false;
+    };
+    let number = |text: &str| text.trim_end_matches([')', ',', ':']).parse::<u64>().ok();
+    let from = before.rsplit(|c: char| !c.is_ascii_digit()).next();
+    let (Some(from), Some(to), Some(all)) = (from.and_then(number), number(to), number(all)) else {
+        return false;
+    };
+    let size = (to + 1).saturating_sub(from);
+    let begins = from > 0 && (1..=500).contains(&size) && (from - 1) % size == 0;
+    is_one_of("of von sur de van", of) && (begins || (to == all && size < 500)) && to <= all
 }
 
 /// `1 of 23`, `1 bis 10`.
@@ -620,7 +626,7 @@ fn is_hidden(word: &str) -> bool {
 /// Whether the digits next to these are hidden, whatever else the heading says:
 /// `xxxx 1234 Transactions`, `Card 1234 xxxx`, `Card x x x x 1234`.
 fn is_masked(words: &[(&str, &str)], at: usize) -> bool {
-    let joins = |gap: &str| gap.chars().all(|c| c.is_whitespace() || "-/.".contains(c));
+    let joins = |gap: &str| !gap.contains(['(', ',', ';', '|']);
     let before = (1..=at)
         .rev()
         .map(|here| (words[here].0, words[here - 1].1));
@@ -1274,6 +1280,13 @@ mod tests {
             ("Transactions 1234****5678", "Transactions 1234****9012"),
             ("Transactions 1234 ****", "Transactions 5678 ****"),
             ("Transactions (1234…5678)", "Transactions (1234…9012)"),
+            (
+                "Transfers 1234…5678 to 9876…5432",
+                "Transfers 1234…6789 to 9876…5432",
+            ),
+            ("Umsätze 1234…5678 von 9876", "Umsätze 1234…6789 von 9876"),
+            ("Transactions ••••–1234", "Transactions ••••–5678"),
+            ("Transactions xxxx: 1234", "Transactions xxxx: 5678"),
             ("Family Giro **** 1234", "Family Giro **** 5678"),
             ("Family Giro xxxx 1234", "Family Giro xxxx 5678"),
             (

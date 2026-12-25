@@ -89,7 +89,7 @@ pub(super) fn first_question(
 }
 
 /// Beside an answer: which AI gave it, with the settings that it had then.
-pub(super) const AI: &str = "askedAi";
+pub(crate) const AI: &str = "askedAi";
 
 /// An AI as a name, without what only says how it is called.
 pub(crate) fn mark_of(profile: &AgentProfile) -> String {
@@ -170,9 +170,12 @@ impl<'a> Who<'a> {
             }
             // A run of before did not note it. Its AI is the one of now only
             // when nobody changed that one since. The steps of a file name no
-            // AI yet, and its answers count until the person chooses one.
+            // AI yet, and its answers count until the person chooses one. What
+            // was taken over from an earlier run is older than this one.
             let changed = db.agent_profile_changed_at(id).ok().flatten();
-            let known = id.is_empty() || changed.is_some_and(|changed| changed <= then.began);
+            let own = about(then.row)["reusedFrom"].is_null();
+            let since = |changed: chrono::DateTime<Utc>| own && changed <= then.began;
+            let known = id.is_empty() || changed.is_some_and(since);
             if !known {
                 return serde_json::json!(["unknown", then.row.id]);
             }
@@ -251,32 +254,56 @@ fn parts_of(
         parts["target"] = serde_json::json!(rehearse::target(db, task, &vars));
     }
     if let Some(id) = crate::nested::target(node) {
-        let kept = db
-            .first_run(&task.run_id)
-            .and_then(|first| db.nested_definitions(&first));
-        // With those below it: a change anywhere can change what comes out.
-        let below: std::collections::BTreeMap<_, _> =
-            (kept.unwrap_or_default().into_iter()).collect();
-        let steps = below.values().flat_map(|one| &one.nodes);
-        let mut ais: std::collections::BTreeSet<String> = steps
-            .filter(|step| step.kind == NodeKind::Agent)
-            .flat_map(|step| {
-                // Those that check an answer can change it too.
-                let checks = crate::second_opinion::on(step).map(|setting| setting.by.clone());
-                let own = step.config.agent_profile_id.clone();
-                own.into_iter().chain(checks.unwrap_or_default())
-            })
-            .collect();
-        // Nobody notes here which one stood in for another, so all of them count.
-        let second = |id: &String| db.get_agent_profile(id).ok().flatten()?.second_choice;
-        let seconds: Vec<_> = ais.iter().filter_map(second).collect();
-        ais.extend(seconds);
-        let ais: Vec<_> = (ais.iter())
-            .map(|id| serde_json::json!([id, second(id), who.ai(db, id, |_| None)]))
-            .collect();
+        let ais = match &who {
+            Who::Then(then) => then.noted(),
+            _ => None,
+        };
+        let below = below(db, &task.run_id);
+        let ais = ais.unwrap_or_else(|| asked(db, &below, who));
         parts["below"] = serde_json::json!([id, below, ais]);
     }
     parts
+}
+
+/// The workflows that a run can start, with those below them: a change anywhere
+/// can change what comes out.
+fn below(db: &SqliteDb, run_id: &str) -> std::collections::BTreeMap<String, Workflow> {
+    let kept = db
+        .first_run(run_id)
+        .and_then(|first| db.nested_definitions(&first));
+    kept.unwrap_or_default().into_iter().collect()
+}
+
+/// Their AIs as a name.
+fn asked(
+    db: &SqliteDb,
+    below: &std::collections::BTreeMap<String, Workflow>,
+    who: Who<'_>,
+) -> String {
+    let steps = below.values().flat_map(|one| &one.nodes);
+    let mut ais: std::collections::BTreeSet<String> = steps
+        .filter(|step| step.kind == NodeKind::Agent)
+        .flat_map(|step| {
+            // Those that check an answer can change it too.
+            let checks = crate::second_opinion::on(step).map(|setting| setting.by.clone());
+            let own = step.config.agent_profile_id.clone();
+            own.into_iter().chain(checks.unwrap_or_default())
+        })
+        .collect();
+    // Any of them can have stood in for another one.
+    let second = |id: &String| db.get_agent_profile(id).ok().flatten()?.second_choice;
+    let seconds: Vec<_> = ais.iter().filter_map(second).collect();
+    ais.extend(seconds);
+    let ais: Vec<_> = (ais.iter())
+        .map(|id| serde_json::json!([id, second(id), who.ai(db, id, |_| None)]))
+        .collect();
+    name_of(&serde_json::json!(ais))
+}
+
+/// The AIs of the workflows below a run as they are set now. A step that starts
+/// one of them notes it beside its answer (`AI`).
+pub(crate) fn asked_below(db: &SqliteDb, run_id: &str) -> String {
+    asked(db, &below(db, run_id), Who::Now)
 }
 
 /// How long an answer took when the AI was asked, in milliseconds.
