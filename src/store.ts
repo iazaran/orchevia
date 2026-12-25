@@ -159,6 +159,8 @@ interface AppState {
   automationsCurrent: boolean;
   /** Whether the last look for messages got no answer from the computer. */
   notificationsLate: boolean;
+  /** `activeRuns` is from an earlier look: the last one got no answer. */
+  activeRunsLate: boolean;
   confirmedRunId: string | null;
   runs: StoredRun[];
   /**
@@ -467,6 +469,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   runsCurrent: true,
   automationsCurrent: true,
   notificationsLate: false,
+  activeRunsLate: false,
   confirmedRunId: null,
   setPairedConnection: (online, lastSeen) => {
     if (get().pairedConnection?.online === online) {
@@ -792,10 +795,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const activeRuns = await getBackend()
       .listActiveRuns()
       .catch((error: unknown) => {
-        if (connection && current()) set({ activeRuns: [] });
+        if (connection && current()) set({ activeRunsLate: true });
         throw error;
       });
-    if (current()) set({ activeRuns });
+    if (current()) set({ activeRuns, activeRunsLate: false });
   },
 
   refreshTools: async () => {
@@ -1059,16 +1062,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const backend = getBackend();
     try {
       const [templates, preferences, generations] = await Promise.all([
-        backend.listTemplates().catch(() => ({ builtin: [], user: [] })),
-        backend.listPreferences().catch(() => [] as Preference[]),
-        backend.listGenerations(50).catch(() => [] as StoredGeneration[]),
+        backend.listTemplates().catch(() => null),
+        backend.listPreferences().catch(() => null),
+        backend.listGenerations(50).catch(() => null),
       ]);
-      set({
-        builtinTemplates: templates.builtin,
-        userTemplates: templates.user,
-        preferences,
-        generations,
-      });
+      // What got no answer stays as it was.
+      set((now) => ({
+        builtinTemplates: templates?.builtin ?? now.builtinTemplates,
+        userTemplates: templates?.user ?? now.userTemplates,
+        preferences: preferences ?? now.preferences,
+        generations: generations ?? now.generations,
+      }));
     } catch {
       // Mock backend: stay empty.
     }

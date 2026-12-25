@@ -236,18 +236,22 @@ function AskingRun({
   );
 }
 
+type SentActions = ReturnType<typeof useSentActions>;
+
 /** Things whose answer got lost, over all runs: only the person can tell. */
-export function UnsureActions({
-  onOpenRun,
-}: {
-  onOpenRun: (runId: string) => void;
-}): React.JSX.Element | null {
+export function useUnsureActions(): SentActions {
   // A run that ended may have left something.
   const version = useAppStore((s) => s.runs.map((run) => run.status).join());
-  const { actions, more, busy, loadMore, put } = useSentActions(
-    { uncertain: true },
-    version,
-  );
+  return useSentActions({ uncertain: true }, version);
+}
+
+export function UnsureActions({
+  found: { actions, more, busy, loadMore, put },
+  onOpenRun,
+}: {
+  found: SentActions;
+  onOpenRun: (runId: string) => void;
+}): React.JSX.Element | null {
   if (actions === null || actions.length === 0) return null;
   return (
     <section className="waiting-list" aria-label="Please look">

@@ -19,17 +19,19 @@ import {
   type PersonalProfile,
 } from '../lib/personal';
 import { isFullPath } from '../lib/paths';
+import { pickedNameProblem } from '../lib/picked-names';
 import { reportResult, runProgress, stepsDone } from '../lib/run-report';
 import { inYourWords } from '../lib/your-words';
-import type {
-  StoredNodeResult,
-  StoredRun,
-  StoredWorkflow,
-  Workflow,
+import {
+  exactPathInput,
+  type StoredNodeResult,
+  type StoredRun,
+  type StoredWorkflow,
+  type Workflow,
 } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { BrowseButton, canBrowse, DirPicker } from './DirPicker';
-import { FirstTask, WhatYouDo } from './FirstTask';
+import { FirstTask, WhatYouDo, type TaskDrafts } from './FirstTask';
 import { MarkdownText } from './Markdown';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -63,6 +65,7 @@ export function FirstResult(): React.JSX.Element {
   const [personal, setPersonal] = useState<PersonalProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [folder, setFolder] = useState('');
+  const [drafts, setDrafts] = useState<TaskDrafts>({ at: null, texts: {} });
   const [choice, setChoice] = useState<ReaderAdapter | 'none' | null>(null);
   // Running a sample again changes its workflow instead of adding another one.
   const [made] = useState(() => new Map<SampleId, StoredWorkflow>());
@@ -143,6 +146,8 @@ export function FirstResult(): React.JSX.Element {
         <FirstTask
           titleRef={title}
           profile={personal}
+          drafts={drafts}
+          onDrafts={setDrafts}
           choice={choice === 'none' ? null : choice}
           onChoice={setChoice}
           onStarted={(task) => setStarted({ ...task, workflowId: null })}
@@ -203,8 +208,9 @@ function ChooseSample({
   // Until the person picks, a signed-in tool runs the sample.
   const picked = choice ?? (toolsChecked ? (signedIn?.adapter ?? 'none') : null);
   const reader = readers.find((r) => r.adapter === picked);
-  const folder = typed.trim();
-  const folderOk = isFullPath(folder);
+  const folder = typed.trim() === '' ? '' : exactPathInput(typed);
+  const problem = pickedNameProblem(folder);
+  const folderOk = isFullPath(folder) && problem === null;
 
   // Without AI the folder decides which sample runs, so look at it first.
   const lookForGit = picked === 'none' && folderOk;
@@ -291,7 +297,7 @@ function ChooseSample({
     picked === null || (lookForGit && lookedAt === null) || template === undefined;
   const folderHint =
     folder !== '' && !folderOk
-      ? 'Use the full path of the folder.'
+      ? (problem ?? 'Use the full path of the folder.')
       : reader !== undefined
         ? 'It can be a code project or any other folder with documents.'
         : folder === ''
@@ -523,10 +529,11 @@ function SampleRun({
   const [run, setRun] = useState<StoredRun | null>(null);
   const [results, setResults] = useState<StoredNodeResult[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [startedAt] = useState(() => Date.now());
   const status = run?.status ?? 'running';
-  const finished = FINISHED.includes(status);
+  const finished = gone || FINISHED.includes(status);
 
   useEffect(() => {
     if (finished) return;
@@ -544,6 +551,8 @@ function SampleRun({
         const next = await backend.getRun(runId);
         const rows = await backend.getRunResults(runId);
         if (!alive) return;
+        // Somebody deleted it on another page or device.
+        if (next === null) setGone(true);
         setResults(rows);
         setRun(next);
         setError(null);
@@ -597,8 +606,9 @@ function SampleRun({
   const progress = runProgress(definition, results);
   const report = status === 'succeeded' ? reportResult(definition, results) : undefined;
   const failedRow = [...results].reverse().find((r) => r.status === 'failed');
-  const heading =
-    status === 'succeeded'
+  const heading = gone
+    ? 'It is not there any more'
+    : status === 'succeeded'
       ? 'Your first result'
       : status === 'cancelled'
         ? 'You stopped it'
@@ -646,6 +656,7 @@ function SampleRun({
             </p>
           </div>
         )}
+        {gone && <p>That run is not there any more. It may have been deleted.</p>}
         {status === 'paused' && <p>Open it in Runs to see what it needs.</p>}
         {status === 'succeeded' &&
           (report === undefined ? (
@@ -757,9 +768,11 @@ function SampleRun({
             </button>
           )
         )}
-        <button type="button" className="btn btn-ghost" onClick={openRun}>
-          Open in Runs
-        </button>
+        {!gone && (
+          <button type="button" className="btn btn-ghost" onClick={openRun}>
+            Open in Runs
+          </button>
+        )}
       </div>
     </>
   );

@@ -30,6 +30,13 @@ export interface StartedTask {
   adapter: ReaderAdapter;
 }
 
+/** What the person wrote for each task, kept while they look around. */
+export interface TaskDrafts {
+  /** The task that is open, by its label. */
+  at: string | null;
+  texts: Record<string, string>;
+}
+
 /** The first question: everything after it fits the answer. */
 export function WhatYouDo({
   titleRef,
@@ -123,6 +130,8 @@ export function WhatYouDo({
 export function FirstTask({
   titleRef,
   profile,
+  drafts,
+  onDrafts,
   choice,
   onChoice,
   onStarted,
@@ -132,6 +141,8 @@ export function FirstTask({
 }: {
   titleRef: TitleRef;
   profile: PersonalProfile | null;
+  drafts: TaskDrafts;
+  onDrafts: (drafts: TaskDrafts) => void;
   choice: ReaderAdapter | null;
   onChoice: (choice: ReaderAdapter) => void;
   onStarted: (started: StartedTask) => void;
@@ -147,8 +158,12 @@ export function FirstTask({
   const setDemo = useAppStore((s) => s.setDemo);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const tasks = firstTasks(profile);
-  const [at, setAt] = useState(0);
-  const [text, setText] = useState(tasks[0]?.task ?? '');
+  const at = Math.max(
+    0,
+    tasks.findIndex(({ label }) => label === drafts.at),
+  );
+  const label = tasks[at]?.label ?? '';
+  const text = drafts.texts[label] ?? tasks[at]?.task ?? '';
   const [starting, setStarting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -217,8 +232,7 @@ export function FirstTask({
           value={String(at)}
           options={tasks.map(({ label }, index) => ({ value: String(index), label }))}
           onChange={(next) => {
-            setAt(Number(next));
-            setText(tasks[Number(next)]?.task ?? '');
+            onDrafts({ ...drafts, at: tasks[Number(next)]?.label ?? null });
           }}
         />
         <textarea
@@ -227,7 +241,8 @@ export function FirstTask({
           rows={9}
           value={text}
           onChange={(event) => {
-            setText(event.target.value);
+            const texts = { ...drafts.texts, [label]: event.target.value };
+            onDrafts({ ...drafts, texts });
           }}
         />
         {reader !== undefined ? (

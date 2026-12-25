@@ -4,6 +4,7 @@
  * text, so that the task works at once. `''` needs no text, and a task
  * without one needs something of the person, like a project.
  */
+import { shown } from './language';
 import type { PersonalProfile } from './personal';
 
 export type ExampleTask = readonly [label: string, task: string, madeUp?: string];
@@ -393,8 +394,10 @@ export const firstTasks = (
     .slice(0, 4)
     .map(([label, task, madeUp = '']) => ({
       label,
-      task:
-        madeUp === '' || task.endsWith('\n\n') ? task + madeUp : `${task}:\n\n${madeUp}`,
+      // The person changes this text, so it is in their language from the start.
+      task: `${shown(task.trimEnd())}${
+        madeUp === '' ? '' : `${task.endsWith('\n\n') ? '' : ':'}\n\n${shown(madeUp)}`
+      }`,
     }));
 
 /** Up to six tasks to try. Each kind of work gets its best ones first. */

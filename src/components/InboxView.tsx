@@ -3,7 +3,7 @@ import { LinkedText } from './LinkedText';
 import { Notice } from './Notice';
 import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
 import { StartWarningButton } from './Preflight';
-import { UnsureActions, WaitingRuns } from './WaitingRuns';
+import { UnsureActions, useUnsureActions, WaitingRuns } from './WaitingRuns';
 import { asWritten, entryWords, shown } from '../lib/language';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
@@ -29,7 +29,8 @@ export function InboxView(): React.JSX.Element {
   const runs = useAppStore((s) => s.runs);
   /** The list can be from before: the computer did not answer, or is off. */
   const late = useAppStore(
-    (s) => s.notificationsLate || s.pairedConnection?.online === false,
+    (s) =>
+      s.notificationsLate || s.activeRunsLate || s.pairedConnection?.online === false,
   );
   const activeRuns = useAppStore((s) => s.activeRuns);
   // Those stand above with their question.
@@ -55,6 +56,13 @@ export function InboxView(): React.JSX.Element {
       // The tables stand above.
       !(!showRead && n.kind === 'records' && someWait),
   );
+
+  const unsure = useUnsureActions();
+  const nothing =
+    visible.length === 0 &&
+    asking.size === 0 &&
+    !someWait &&
+    (unsure.actions?.length ?? 0) === 0;
 
   const track = (id: number, busy: boolean): void => {
     if (busy) busyRef.current.add(id);
@@ -188,8 +196,8 @@ export function InboxView(): React.JSX.Element {
         )}
         <WaitingRuns onOpenRun={openWaiting} />
         <WaitingRecords tables={tables} />
-        <UnsureActions onOpenRun={openWaiting} />
-        {visible.length === 0 && asking.size === 0 && !someWait && (
+        <UnsureActions found={unsure} onOpenRun={openWaiting} />
+        {nothing && (
           <div className="empty-state">
             <h2>{late ? 'Nothing is known yet' : 'All caught up'}</h2>
             <p>
@@ -199,7 +207,7 @@ export function InboxView(): React.JSX.Element {
             </p>
           </div>
         )}
-        {late && visible.length > 0 && (
+        {late && !nothing && (
           <p className="field-hint" role="status">
             The computer has not answered yet, so something new can be missing here.
           </p>

@@ -94,9 +94,12 @@ function greeting(now: Date): string {
 /** At most this many live runs get a progress card. */
 const LIVE_LIMIT = 3;
 
+/** `late`: the last look got no answer, so this is from an earlier one. */
+type LiveProgress = RunProgress & { late?: boolean };
+
 /** Each running run's progress, read again while it runs. */
-function useLiveProgress(runIds: string[]): Record<string, RunProgress> {
-  const [progress, setProgress] = useState<Record<string, RunProgress>>({});
+function useLiveProgress(runIds: string[]): Record<string, LiveProgress> {
+  const [progress, setProgress] = useState<Record<string, LiveProgress>>({});
   // A run's workflow snapshot never changes: read it once per run.
   const snapshots = useRef(new Map<string, Workflow>());
   const key = runIds.join('|');
@@ -136,10 +139,12 @@ function useLiveProgress(runIds: string[]): Record<string, RunProgress> {
       if (!alive) return;
       // A computer that does not answer in time says nothing about the progress.
       setProgress((before) => {
-        const next: Record<string, RunProgress> = {};
+        const next: Record<string, LiveProgress> = {};
         ids.forEach((id, at) => {
-          const progress = entries[at]?.[1] ?? before[id];
-          if (progress !== undefined) next[id] = progress;
+          const now = entries[at]?.[1];
+          const known = before[id];
+          if (now !== undefined) next[id] = now;
+          else if (known !== undefined) next[id] = { ...known, late: true };
         });
         return next;
       });
@@ -648,6 +653,9 @@ export function HomeView(): React.JSX.Element {
   const [now, setNow] = useState(() => Date.now());
   // The recent list plus older runs that still work or wait.
   const runsCurrent = useAppStore((s) => s.runsCurrent);
+  // Something that is not known yet can still run or wait.
+  const unsure = useAppStore((s) => !s.runsCurrent || s.activeRunsLate);
+  const inboxLate = useAppStore((s) => s.notificationsLate);
   const automationsCurrent = useAppStore((s) => s.automationsCurrent);
   const connection = useAppStore((s) => s.pairedConnection);
   const current = useMemo(() => {
@@ -816,7 +824,10 @@ export function HomeView(): React.JSX.Element {
       requestAnimationFrame(() => box?.setSelectionRange(example.length, example.length));
     };
     const own = goal.trim();
-    if (own === '' || exampleTasks(personal).some(([, text]) => shown(text) === own))
+    if (
+      own === '' ||
+      exampleTasks(personal).some(([, text]) => shown(text).trim() === own)
+    )
       show();
     else
       void confirmDialog({
@@ -942,7 +953,7 @@ export function HomeView(): React.JSX.Element {
     : upcoming[0];
 
   const pulse: { key: string; tone: string; text: string }[] = [];
-  if (!runsCurrent)
+  if (!runsCurrent || (unsure && running.length === 0))
     pulse.push({ key: 'unconfirmed', tone: 'idle', text: 'Run status unavailable' });
   if (running.length > 0)
     pulse.push({
@@ -1097,7 +1108,7 @@ export function HomeView(): React.JSX.Element {
         </h2>
         {attention.total > 0 && <span className="home-count">{attention.total}</span>}
       </div>
-      {!runsCurrent && attention.total === 0 ? (
+      {(unsure || inboxLate) && attention.total === 0 ? (
         <p className="field-hint">
           Approvals and other requests will update when the computer responds.
         </p>
@@ -1489,7 +1500,7 @@ export function HomeView(): React.JSX.Element {
                     </h2>
                     {live && <LiveBadge />}
                   </div>
-                  {!runsCurrent ? (
+                  {!runsCurrent || (unsure && liveRuns.length === 0) ? (
                     <p className="field-hint">
                       {connection?.online === false
                         ? 'Can’t reach the computer. Recent runs show the last available history.'
@@ -1567,6 +1578,12 @@ export function HomeView(): React.JSX.Element {
                                 ? 'Starting…'
                                 : `${stepsDone(finished, p.total)}${current === '' ? '' : ` · ${current}`}`}
                             </span>
+                            {p?.late === true && (
+                              <span className="field-hint">
+                                The computer has not answered yet, so this can be from
+                                before.
+                              </span>
+                            )}
                           </li>
                         );
                       })}

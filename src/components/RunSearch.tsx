@@ -30,11 +30,35 @@ export interface RunSearch {
   searching: boolean;
   /** The history could not be read: only the recent runs were searched. */
   recentOnly: boolean;
+  /** The last look at the history got no answer: what it found earlier is shown. */
+  late: boolean;
   /** More runs match than one search returns. */
   capped: boolean;
   showOlder: (() => void) | null;
   /** Read the history again, after runs were removed or on request. */
   refresh: () => void;
+}
+
+/** What an earlier look found, brought up to date with the recent runs. */
+function withRecent(
+  found: StoredRun[],
+  recent: StoredRun[],
+  matching: StoredRun[],
+): StoredRun[] {
+  const known = new Set(recent.map((run) => run.id));
+  const oldest = recent[recent.length - 1]?.startedAt;
+  const older = found.filter(
+    (run) =>
+      !known.has(run.id) &&
+      // One that the recent runs should have was deleted. They leave out what
+      // a step of another run started.
+      (run.execution?.nested !== undefined ||
+        oldest === undefined ||
+        run.startedAt < oldest),
+  );
+  return [...matching, ...older].sort((a, b) =>
+    a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0,
+  );
 }
 
 /**
@@ -52,8 +76,11 @@ export function useRunSearch(
   const [reads, setReads] = useState(0);
   const [found, setFound] = useState<{
     key: string;
+    /** How many the last look asked for, and the look that brought `runs`. */
+    asked: number;
     limit: number;
     runs: StoredRun[] | null;
+    late: boolean;
   } | null>(null);
   const { text, status, workflowId } = query;
   const filtered = text.trim() !== '' || status !== '' || workflowId !== '';
@@ -68,8 +95,9 @@ export function useRunSearch(
       if (stale) return;
       // What was found before for the same search is more than the recent runs.
       setFound((before) => {
-        const known = before?.key === key ? before.runs : null;
-        return { key, limit, runs: runs ?? known };
+        if (runs === null && before?.key === key && before.runs !== null)
+          return { ...before, asked: limit, late: true };
+        return { key, asked: limit, limit, runs, late: false };
       });
     };
     const timer = setTimeout(() => {
@@ -88,11 +116,15 @@ export function useRunSearch(
 
   const answered = needed && found?.key === key ? found : null;
   const current = new Map(recent.map((run) => [run.id, run]));
+  const matching = (): StoredRun[] =>
+    recent.filter((run) => runMatches(run, query, [nameOf(run)]));
   const runs = !needed
     ? recent
-    : answered?.runs
-      ? answered.runs.map((run) => current.get(run.id) ?? run)
-      : recent.filter((run) => runMatches(run, query, [nameOf(run)]));
+    : answered === null || answered.runs === null
+      ? matching()
+      : answered.late
+        ? withRecent(answered.runs, recent, matching())
+        : answered.runs.map((run) => current.get(run.id) ?? run);
   // The recent list does not tell when an older run finishes.
   const older = answered?.runs?.some((run) => !current.has(run.id) && unfinished(run));
   useEffect(() => {
@@ -108,7 +140,7 @@ export function useRunSearch(
     };
   }, [older, connection]);
   const complete = needed ? answered?.runs : recent;
-  const more = !!complete && complete.length >= limit;
+  const more = !!complete && complete.length >= (answered?.limit ?? limit);
   return {
     query,
     setQuery: (next) => {
@@ -117,13 +149,17 @@ export function useRunSearch(
     },
     runs,
     filtered,
-    searching: needed && answered?.limit !== limit,
+    searching: needed && answered?.asked !== limit,
     recentOnly: answered !== null && answered.runs === null,
+    late: answered?.late === true,
     capped: more && limit >= MAX_FOUND_RUNS,
     showOlder:
       more && limit < MAX_FOUND_RUNS
         ? () => {
-            setLimit(limit + PAGE);
+            // The page that did not come is asked again.
+            if (answered?.late === true && answered.limit < limit)
+              setReads((count) => count + 1);
+            else setLimit(limit + PAGE);
           }
         : null,
     refresh: () => {
@@ -225,6 +261,11 @@ export function RunSearchFooter({ search }: { search: RunSearch }): React.JSX.El
       {search.recentOnly && (
         <p className="field-hint" role="status">
           Only recent runs were searched. The full history is on the computer.
+        </p>
+      )}
+      {search.late && (
+        <p className="field-hint" role="status">
+          The computer has not answered yet, so something new can be missing here.
         </p>
       )}
     </>

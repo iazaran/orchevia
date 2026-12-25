@@ -17,6 +17,7 @@ import {
   type StoredNodeResult,
   type StoredRun,
 } from './lib/workflow';
+import type { OutsideAction } from './lib/actions';
 import { useAppStore } from './store';
 
 let delay = 0;
@@ -109,6 +110,7 @@ it('keeps the progress of a run on Home when an answer is late', async () => {
   await act(() => vi.advanceTimersByTimeAsync(7_000));
   expect(results.mock.calls.length).toBeGreaterThan(before);
   expect(within(live).getByText('1 of 2 steps done · Edit')).toBeVisible();
+  expect(within(live).getByText(/has not answered yet/)).toBeVisible();
   // As rarely as the connection wants it, also for what starts by itself.
   delay = 300_000;
   const schedules = vi.spyOn(backend, 'listSchedules');
@@ -153,20 +155,109 @@ it('keeps the older runs that a search found', async () => {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const recent = run('recent', 'failed');
   vi.spyOn(backend, 'listRuns').mockResolvedValue([recent]);
-  const search = vi
-    .spyOn(backend, 'searchRuns')
-    .mockResolvedValue([recent, run('older', 'failed')]);
+  const search = vi.spyOn(backend, 'searchRuns').mockResolvedValue([
+    recent,
+    { ...run('older', 'failed'), startedAt: '2026-01-01T10:00:00Z' },
+    // Deleted meanwhile, so the recent runs do not have it any more.
+    { ...run('deleted', 'failed'), startedAt: '2099-01-01T10:00:00Z' },
+  ]);
   useAppStore.setState({ runs: [recent], view: 'runs', activeRunId: null });
   render(<RunsView />);
   await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'failed');
   const history = screen.getByRole('region', { name: 'Run history' });
   const rows = (): number => history.querySelectorAll('.run-row').length;
-  await waitFor(() => expect(rows()).toBe(2));
+  await waitFor(() => expect(rows()).toBe(3));
   search.mockImplementation(late);
   const before = search.mock.calls.length;
+  // What the recent runs say is newer: one more failed, and one did not.
+  const again = { ...recent, status: 'running' as const };
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run('new', 'failed'), again]);
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
   await waitFor(() => expect(search.mock.calls.length).toBeGreaterThan(before));
   await act(() => vi.advanceTimersByTimeAsync(500));
   expect(rows()).toBe(2);
+  expect(screen.getByText(/something new can be missing here/)).toBeVisible();
   expect(screen.queryByText(/Only recent runs were searched/)).toBeNull();
+});
+
+it('asks again for the older runs that did not come', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const many = (count: number): StoredRun[] =>
+    Array.from({ length: count }, (_, at) => run(`r${String(at)}`, 'failed'));
+  const search = vi.spyOn(backend, 'searchRuns').mockResolvedValue(many(100));
+  vi.spyOn(backend, 'listRuns').mockResolvedValue(many(1));
+  useAppStore.setState({ runs: many(1), view: 'runs', activeRunId: null });
+  render(<RunsView />);
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'failed');
+  const older = await screen.findByRole('button', { name: 'Show older runs' });
+  search.mockImplementation(late);
+  await user.click(older);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(older).toBeEnabled();
+  search.mockResolvedValue(many(120));
+  await user.click(older);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 200 }));
+  const history = screen.getByRole('region', { name: 'Run history' });
+  expect(history.querySelectorAll('.run-row')).toHaveLength(120);
+});
+
+it('does not call the Inbox done while something is left to look at', async () => {
+  const action: OutsideAction = {
+    id: 1,
+    runId: 'r',
+    workflowId: 'wf',
+    workflowName: 'Weekly report',
+    nodeId: 'send',
+    step: 'Send it',
+    visit: 1,
+    part: '',
+    kind: 'message',
+    target: 'Phone',
+    account: '',
+    title: '',
+    content: 'Hello',
+    revision: '',
+    state: 'uncertain',
+    proof: 'none',
+    externalId: '',
+    url: '',
+    problem: 'No answer came.',
+    approvalId: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  vi.spyOn(backend, 'listOutsideActions').mockResolvedValue([action]);
+  render(<InboxView />);
+  expect(await screen.findByRole('heading', { name: 'Did this happen?' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'All caught up' })).toBeNull();
+  vi.spyOn(backend, 'listNotifications').mockImplementation(late);
+  await act(() => useAppStore.getState().refreshNotifications());
+  expect(screen.getByText(/something new can be missing here/)).toBeVisible();
+});
+
+it('never says that nothing runs or waits while that is not known', async () => {
+  const active = vi.spyOn(backend, 'listActiveRuns').mockResolvedValue([]);
+  const look = (): Promise<void> =>
+    useAppStore
+      .getState()
+      .refreshActiveRuns()
+      .catch(() => undefined);
+  useAppStore.setState({ runsCurrent: true });
+  render(<HomeView />);
+  await act(look);
+  expect(screen.getByText('Nothing is running.')).toBeVisible();
+  expect(screen.getByText('All clear.')).toBeVisible();
+  active.mockImplementation(late);
+  await act(look);
+  expect(screen.queryByText(/Nothing (is )?running/)).toBeNull();
+  expect(screen.queryByText('All clear.')).toBeNull();
+  // One that works for days is not among the recent runs. It stays in view.
+  active.mockResolvedValue([run('long', 'running')]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  await act(look);
+  active.mockImplementation(late);
+  await act(look);
+  expect(useAppStore.getState().activeRuns).toHaveLength(1);
 });

@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PERMISSION_DEFAULT_SETTING } from '../lib/agents';
 import { __setMockBackendForTests } from '../lib/backend';
-import { PERSONAL_SETTING } from '../lib/personal';
+import { setLanguage } from '../lib/language';
+import {
+  EMPTY_PROFILE,
+  PERSONAL_SETTING,
+  serializePersonalProfile,
+} from '../lib/personal';
 import { builtinTemplates } from '../lib/templates';
 import { WHATS_NEW, WHATS_NEW_SETTING } from '../lib/whats-new';
 import type { ToolStatus } from '../lib/workflow';
@@ -315,6 +320,71 @@ it('asks for the work first and does a real task from it', async () => {
   await user.click(screen.getByRole('button', { name: 'Try another one' }));
   expect(screen.getByRole('radio', { name: 'Answer a review' })).toBeInTheDocument();
 }, 15_000);
+
+it('keeps what the person wrote while they look around', async () => {
+  const backend = setup({ tools: [tool('claude', true)] });
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    serializePersonalProfile({ ...EMPTY_PROFILE, roles: ['localBusiness'] }),
+  );
+  render(<FirstResult />);
+  const user = userEvent.setup();
+  const box = (): HTMLElement =>
+    screen.getByRole('textbox', { name: 'What the AI should do' });
+  await screen.findByRole('heading', { name: 'Try it with a real task' });
+  await user.clear(box());
+  await user.type(box(), 'Answer my own guest');
+  await user.click(screen.getByRole('radio', { name: 'Answer a customer' }));
+  expect(box()).toHaveTextContent('Do you have the blue vase in large');
+  await user.click(
+    screen.getByRole('button', { name: 'Look at a folder or this computer' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  // The page is the one that was open, and each task has its own text.
+  expect(screen.getByRole('radio', { name: 'Answer a customer' })).toBeChecked();
+  await user.click(screen.getByRole('radio', { name: 'Answer a review' }));
+  expect(box()).toHaveValue('Answer my own guest');
+});
+
+it('begins with a text in the language of the person', async () => {
+  const backend = setup({ tools: [tool('claude', true)] });
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    serializePersonalProfile({ ...EMPTY_PROFILE, roles: ['localBusiness'] }),
+  );
+  await setLanguage('nl');
+  try {
+    render(<FirstResult />);
+    const box = await screen.findByRole('textbox');
+    expect((box as HTMLTextAreaElement).value).toContain('De soep was heerlijk');
+    expect((box as HTMLTextAreaElement).value).not.toMatch(/The soup|Write a/);
+  } finally {
+    await setLanguage('en');
+  }
+});
+
+it('says it when the run was deleted meanwhile', async () => {
+  const backend = setup();
+  vi.spyOn(backend, 'getRun').mockResolvedValue(null);
+  render(<FirstResult />);
+  await openSamples();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Check this computer' }));
+  await screen.findByRole('heading', { name: 'It is not there any more' });
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open in Runs' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Choose again' }));
+  expect(screen.getByRole('button', { name: 'Check this computer' })).toBeEnabled();
+});
+
+it('refuses a folder whose name could mean another one', async () => {
+  setup({ tools: [tool('claude', true)] });
+  render(<FirstResult />);
+  await openSamples();
+  await userEvent.type(screen.getByLabelText('Folder to explain'), '/home/me/shop ');
+  expect(screen.getByText(/“shop ” begins or ends with a space/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Explain this project' })).toBeDisabled();
+});
 
 it('offers a way to an AI, and what works without one', async () => {
   setup();
