@@ -27,6 +27,7 @@
   "list_mcp_servers",
   "workspace_root",
   "privacy_settings",
+  "other_ais",
   "get_import_report",
   "list_examples",
   "list_outside_actions",

@@ -1,0 +1,77 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useAppStore } from '../store';
+import {
+  __setMockBackendForTests,
+  usePairedComputer as pairWith,
+  type PairedBrowser,
+} from './backend';
+import { LEFT_OUT, leftOut } from './older-computer';
+import { createEmptyWorkflow, type NodeConfig, type Workflow } from './workflow';
+
+function asks(config: NodeConfig, name = 'Asks'): Workflow {
+  const workflow = createEmptyWorkflow(name);
+  workflow.nodes.push({
+    id: 'ask',
+    type: 'agent',
+    label: 'Ask',
+    position: { x: 0, y: 0 },
+    config,
+  });
+  return workflow;
+}
+
+/** As a computer with 1.1.1 keeps it. */
+function older(workflow: Workflow): Workflow {
+  const kept = structuredClone(workflow);
+  delete kept.defaults?.language;
+  for (const { config } of kept.nodes) {
+    delete config.language;
+    delete config.exact;
+    delete config.checks;
+  }
+  return kept;
+}
+
+beforeEach(() => {
+  __setMockBackendForTests();
+  useAppStore.setState({ uiNotices: [], workflowSaveStates: {} });
+});
+afterEach(() => {
+  pairWith(null as unknown as PairedBrowser);
+  vi.restoreAllMocks();
+});
+
+it('sees only settings that somebody chose and that are gone', () => {
+  const plain = asks({ prompt: 'Go', language: 'automatic', checks: [], exact: false });
+  expect(leftOut(plain, older(plain))).toBe(false);
+  for (const config of [{ language: 'fr' }, { exact: true }] satisfies NodeConfig[]) {
+    const workflow = asks({ prompt: 'Go', ...config });
+    expect(leftOut(workflow, workflow)).toBe(false);
+    expect(leftOut(workflow, older(workflow))).toBe(true);
+  }
+  const french = { ...asks({ prompt: 'Go' }), defaults: { language: 'fr' as const } };
+  expect(leftOut(french, older(french))).toBe(true);
+});
+
+it.each([false, true])(
+  'tells only a paired browser (%s) that it is gone',
+  async (pair) => {
+    if (pair) pairWith({ device: 'Office PC', scope: 'a' } as PairedBrowser);
+    const backend = __setMockBackendForTests();
+    const workflow = asks({ prompt: 'Go' });
+    await backend.saveWorkflow(workflow);
+    await useAppStore.getState().refreshWorkflows();
+    useAppStore.getState().selectWorkflow(workflow.id);
+    const save = backend.saveWorkflow.bind(backend);
+    vi.spyOn(backend, 'saveWorkflow').mockImplementation((sent, ...rest) =>
+      save(older(sent), ...rest),
+    );
+    const now = useAppStore.getState().workflows.find(({ id }) => id === workflow.id);
+    if (now === undefined) throw new Error('No workflow');
+    const next = structuredClone(now.definition);
+    for (const { id, config } of next.nodes) if (id === 'ask') config.language = 'fr';
+    await useAppStore.getState().saveActiveWorkflow(next, now.updatedAt);
+    const told = useAppStore.getState().uiNotices.map(({ content }) => content);
+    expect(told).toEqual([pair ? LEFT_OUT : 'Saved']);
+  },
+);

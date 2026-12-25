@@ -72,6 +72,18 @@ describe('the settings for other AIs', () => {
     });
   });
 
+  it('shows what another device changed', async () => {
+    const { id } = await save('Weekly report');
+    render(<OtherAisSection />);
+    const report = await screen.findByRole('switch', { name: /Weekly report/ });
+    expect(report).not.toBeChecked();
+    await backend.switchOtherAi(id, true);
+    window.dispatchEvent(new Event('orchevia-refresh-view'));
+    await waitFor(() => {
+      expect(report).toBeChecked();
+    });
+  });
+
   it('says when an AI can send something without a question', async () => {
     await save('Tell the team', { message: 'Hello', sendTo: 'team' });
     render(

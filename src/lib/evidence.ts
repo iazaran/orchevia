@@ -810,7 +810,10 @@ function decisionLine(one: Decision, index: number): ProofLine {
           : 'The person went on with the words as they were.',
     });
     for (const { words, why } of one.broken ?? [])
-      notes.push({ words: `Their words break this check: “${words}”`, quote: why });
+      notes.push({
+        words: `The words of this person break this check: “${words}”`,
+        quote: why,
+      });
   }
   if (one.kind === 'byItself')
     notes.push({

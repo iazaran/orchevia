@@ -42,18 +42,24 @@ function useOtherAis(): Shown {
   const [saving, setSaving] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    getBackend()
-      .otherAis()
-      .then(
-        (found) => {
-          if (alive) setAll(found);
-        },
-        (problem: unknown) => {
-          if (alive) setError(errorMessage(problem));
-        },
-      );
+    const look = (): void => {
+      getBackend()
+        .otherAis()
+        .then(
+          (found) => {
+            if (alive) setAll(found);
+          },
+          (problem: unknown) => {
+            if (alive) setError(errorMessage(problem));
+          },
+        );
+    };
+    look();
+    // Another device can switch one on or off, which changes no workflow.
+    window.addEventListener('orchevia-refresh-view', look);
     return () => {
       alive = false;
+      window.removeEventListener('orchevia-refresh-view', look);
     };
   }, [workflows]);
   const change = useCallback(

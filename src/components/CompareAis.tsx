@@ -502,7 +502,9 @@ export function CompareAis({
             </fieldset>
             {variants.length > 0 && (
               <div className="field-hint">
-                For each of the {times(examples.length, 'example')}:
+                {examples.length === 1
+                  ? 'For your example:'
+                  : `For each of the ${String(examples.length)} examples:`}
                 <AttemptEstimate workflow={estimate} test />
                 {asked.length > 0 && (
                   <p>

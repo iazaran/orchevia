@@ -676,6 +676,18 @@ fn a_broken_part_of_a_task_is_not_left_out() {
         assert_eq!(outcome(&task), None);
     }
     assert_eq!(parts(&json!("10")), None);
+    let said = json!({"message": {"parts": [text]}, "state": "completed"});
+    for broken in [
+        json!([{"parts": [text]}, {"name": "second"}]),
+        json!([{"parts": [text]}, {"parts": null}]),
+        json!([{"parts": [text]}, null]),
+        json!({"parts": [text]}),
+    ] {
+        let task = json!({"artifacts": broken, "status": said});
+        assert_eq!(outcome(&task), None, "{task}");
+    }
+    let task = json!({"artifacts": [], "status": said});
+    assert_eq!(outcome(&task).as_deref(), Some("Total: "));
 }
 
 #[test]

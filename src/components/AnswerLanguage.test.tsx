@@ -78,7 +78,7 @@ it('has one setting for a workflow, also in the Simple view', async () => {
   ).toEqual(['Automatic', 'English', 'Français', 'Nederlands', 'Deutsch', 'Español']);
   await user.selectOptions(choice, 'nl');
   expect(choice).toHaveAccessibleDescription(
-    'Everything that people read is in Nederlands, also a reply to a message in another language.',
+    'Everything that people read is in Dutch, also a reply to a message in another language.',
   );
   await waitFor(async () => expect((await saved(id))?.defaults?.language).toBe('nl'));
   await expectNoAxeViolations(document.body);
@@ -90,7 +90,7 @@ it('says the same about a task in another language in every app', async () => {
   expect(
     screen.getByRole('combobox', { name: 'Language of the results' }),
   ).toHaveAccessibleDescription(
-    'A reply is in the language of the message that it answers. What is for you is in the language of the app: Nederlands. When you write a task in another language than this one or English, its answer is in the language of the task.',
+    'A reply is in the language of the message that it answers. What is for you is in the language of the app: Dutch. When you write a task in another language than this one or English, its answer is in the language of the task.',
   );
 });
 
@@ -117,7 +117,7 @@ it('lets one AI step differ from its workflow, under More settings', async () =>
   const choice = screen.getByRole('combobox', { name: 'Language of its answer' });
   expect(choice).toHaveValue('');
   expect(choice).toHaveAccessibleDescription(
-    /^Everything that people read is in Français/,
+    /^Everything that people read is in French/,
   );
   const language = async (): Promise<string | undefined> =>
     (await saved(id))?.nodes.find((node) => node.id === 'write')?.config.language;

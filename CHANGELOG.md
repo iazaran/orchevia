@@ -29,7 +29,8 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **A Home of your own**: what waits for you comes first, then shortcuts to what you use often.
 - **Help** on every page says what it is for and shows you where things are.
 - **Five languages** ([guide](./docs/languages.md)) for the pages, messages, alerts, ready-made
-  workflows and their results. The translations were not yet checked by native speakers.
+  workflows and their results. Orchevia follows the language of your computer, and you can choose
+  another one in Settings. The translations were not yet checked by native speakers.
 - **Each result in the right language** ([guide](./docs/languages.md#language-of-the-results)). A reply is
   in the language of the mail that it answers, and what is for you is in yours. Tables can have their
   column names in any of the five.

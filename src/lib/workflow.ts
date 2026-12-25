@@ -2463,7 +2463,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
             ['contains', 'notContains'].includes(clauseOp(clause)) &&
             clause.right === ''
           )
-            error('condition-value-required', CONDITION_NEEDS_VALUE, at);
+            // Older versions let it run, so it still does.
+            warning('condition-value-required', CONDITION_NEEDS_VALUE, at);
         }
         const outs = wf.edges.filter((e) => e.source === node.id);
         const hasTrue = outs.some((e) => classifyEdgeLabel(e.label) === 'true');

@@ -437,7 +437,7 @@ export const LEFT_OUT: Record<Doubt, string> = {
     'It was left out, because this step answers somebody, and nothing says which text is theirs.',
 };
 export const MAY_BE_THEIRS =
-  'Somebody else may have written this, and nobody can confirm a promise to themselves. Take it out, unless the words are yours.';
+  'Somebody else may have written this. The words of the one who asks cannot prove a promise to them. Take it out, unless the words are yours.';
 
 /** What to know about the proofs of a saved check, or null when they are fine. */
 export function aboutProofs(
@@ -453,8 +453,8 @@ export function aboutProofs(
   const names = valueNames(workflow, node.id, all).map((name) => `“${name}”`);
   if (names.length === 0) return null;
   return names.length === 1
-    ? `Somebody else may have written ${names[0] ?? ''}, and nobody can confirm a promise to themselves. Change the check, unless the words are yours.`
-    : `Somebody else may have written these texts, and nobody can confirm a promise to themselves: ${names.join(', ')}. Change the check, unless the words are yours.`;
+    ? `Somebody else may have written ${names[0] ?? ''}. The words of the one who asks cannot prove a promise to them. Change the check, unless the words are yours.`
+    : `Somebody else may have written these texts: ${names.join(', ')}. The words of the one who asks cannot prove a promise to them. Change the check, unless the words are yours.`;
 }
 
 /** What an answer promises, as the words that say so. */

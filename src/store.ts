@@ -43,6 +43,7 @@ import type { DemoId } from './lib/catch-demos';
 import type { TemplateDomain } from './lib/template-domains';
 import type { AlongsideTarget, Glance } from './lib/alongside';
 import type { LookoutTarget } from './lib/lookout';
+import { LEFT_OUT, leftOut } from './lib/older-computer';
 import { newTeachDraft, type TeachDraft } from './lib/taught';
 
 /** One CLI's detection: running, its result, or why it failed. */
@@ -1629,11 +1630,11 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
           : {}),
       });
       status({ status: 'saved', error: null });
-      current.pushUiNotice({
-        content: 'Saved',
-        group: `workflow-save:${id}`,
-        waits: true,
-      });
+      current.pushUiNotice(
+        pairedBrowser() !== null && leftOut(workflow, stored.definition)
+          ? { content: LEFT_OUT, variant: 'warn', group: `workflow-save:${id}` }
+          : { content: 'Saved', group: `workflow-save:${id}`, waits: true },
+      );
     }
     if (before && stored.definition.defaults?.repoDir?.trim()) {
       try {

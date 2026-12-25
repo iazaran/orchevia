@@ -1,7 +1,7 @@
 // The settings of the four steps that need no AI and no program: Web page or
 // service, Work on a list, Wait and Send a message (v1.2.0).
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import { languageOfResults } from '../lib/answer-language';
+import { languageOfResults, nameOfLanguage } from '../lib/answer-language';
 import { getBackend } from '../lib/backend';
 import {
   dataChangeProblems,
@@ -20,7 +20,7 @@ import {
   type WriteAs,
 } from '../lib/data-change';
 import { errorMessage } from '../lib/errors';
-import { currentLanguage, LANGUAGES, useWordsOf } from '../lib/language';
+import { currentLanguage, useWordsOf } from '../lib/language';
 import { SEND_VALUES } from '../lib/invoice-step';
 import { fixedHost } from '../lib/keys';
 import { messageTarget, siteOf } from '../lib/plain-steps';
@@ -972,7 +972,7 @@ function ChangesEditor({
 
   const language = languageOfResults(workflow.defaults, currentLanguage().language);
   const hasWords = useWordsOf(language ?? 'en');
-  const spoken = LANGUAGES.find(({ id: code }) => code === language)?.name ?? '';
+  const spoken = nameOfLanguage(language ?? 'en');
   const problems = dataChangeProblems(change);
   let preview: Changed | null = null;
   let failed: string | null = null;

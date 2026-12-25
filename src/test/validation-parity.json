@@ -1825,7 +1825,7 @@
         ]
       },
       "issues": [
-        { "code": "condition-value-required", "severity": "error", "nodeId": "decide" }
+        { "code": "condition-value-required", "severity": "warning", "nodeId": "decide" }
       ]
     },
     {

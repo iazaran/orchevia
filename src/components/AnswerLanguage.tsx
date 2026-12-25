@@ -4,6 +4,7 @@ import {
   answerLanguageOf,
   AUTOMATIC,
   isAnswerLanguage,
+  nameOfLanguage,
   type AnswerLanguage,
 } from '../lib/answer-language';
 import { pairedBrowser } from '../lib/backend';
@@ -13,10 +14,6 @@ import type { WorkflowDefaults } from '../lib/workflow';
 import './AnswerLanguage.css';
 
 export const ANSWER_LANGUAGE_TITLE = 'Language of the results';
-
-/** A language calls itself by its own name, as in Settings. */
-const own = (language: AnswerLanguage | undefined): string =>
-  LANGUAGES.find(({ id }) => id === language)?.name ?? '';
 
 function explained(language: AnswerLanguage | undefined): string {
   if (language === undefined)
@@ -28,9 +25,9 @@ function explained(language: AnswerLanguage | undefined): string {
     const app = currentLanguage().language;
     return app === 'en'
       ? 'A reply is in the language of the message that it answers. What is for you is in the language of the app: English. When you write a task in another language, its answer is in the language of the task.'
-      : `A reply is in the language of the message that it answers. What is for you is in the language of the app: ${own(app)}. When you write a task in another language than this one or English, its answer is in the language of the task.`;
+      : `A reply is in the language of the message that it answers. What is for you is in the language of the app: ${nameOfLanguage(app)}. When you write a task in another language than this one or English, its answer is in the language of the task.`;
   }
-  return `Everything that people read is in ${own(language)}, also a reply to a message in another language.`;
+  return `Everything that people read is in ${nameOfLanguage(language)}, also a reply to a message in another language.`;
 }
 
 /** Automatic, or one of the languages of the app. */

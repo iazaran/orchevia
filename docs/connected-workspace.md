@@ -66,7 +66,8 @@ Pairing alone never gives a browser control of the workspace.
 You choose a level when you pair or approve a browser. Change it later next to
 the browser under **Connected devices**. Making and opening a
 [workflow file with examples](./share-a-routine.md) needs **Full control**: the file shows examples, and
-adding it makes a workflow. The computer checks each request, and the
+adding it makes a workflow. With **Run and approve**, a browser cannot put its own words into a
+command: not at the start, and not in place of an answer that a check stopped. The computer checks each request, and the
 open page follows with the next one or when you come back to it. **What browsers did here** lists the
 changes, runs and approvals of each browser for up to 90 days. It is kept only on
 this computer.

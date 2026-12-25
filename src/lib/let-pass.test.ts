@@ -86,7 +86,7 @@ it('tests other words against every check, and tells which of them they break', 
     lines.flatMap(({ notes }) => notes.map(({ words }) => words)),
   );
   expect(told).toContain(`A check stopped this step: “${CALM}”`);
-  expect(told).toContain(`Their words break this check: “${STARTS}”`);
+  expect(told).toContain(`The words of this person break this check: “${STARTS}”`);
 
   // The same words are what the check had stopped.
   const same = await on(stopped.stdout);

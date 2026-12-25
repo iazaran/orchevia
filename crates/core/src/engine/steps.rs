@@ -1101,7 +1101,7 @@ pub(super) async fn message(
             String::from("An earlier try already sent this message, so it was not sent again.");
         if !late.is_empty() {
             note.push_str(&format!(
-                "\nNot sent to somebody who was not there then: {}. Start the workflow again to send it to them too.",
+                "\nNot sent to these, because they were added later: {}. Start the workflow again to send it to them too.",
                 late.join(", ")
             ));
         }

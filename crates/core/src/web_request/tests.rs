@@ -224,6 +224,22 @@ async fn a_redirect_does_not_carry_a_key_to_another_host() {
     assert!(error.contains("sent the request on"), "{error}");
     assert!(!error.contains("secret-token"), "{error}");
     assert_eq!(served.join().unwrap().len(), 1);
+    // Somebody typed the key into a header instead of choosing it.
+    let (base, served) = serve(vec![answer(
+        "307 Temporary Redirect",
+        "Location: http://localhost:9/taken\r\n",
+        "",
+    )]);
+    request.url = base;
+    request.auth = None;
+    request.headers = serde_json::from_value(serde_json::json!([
+        {"name": "X-Api-Key", "value": "typed-token-456"}
+    ]))
+    .unwrap();
+    let error = go(&request, 3).await.unwrap_err().message;
+    assert!(error.contains("sent the request on"), "{error}");
+    assert_eq!(served.join().unwrap().len(), 1);
+    request.headers.clear();
     // Without a key it is an ordinary redirect.
     let (end, last) = serve(vec![answer("200 OK", "", "here")]);
     let (base, first) = serve(vec![answer(
@@ -232,7 +248,6 @@ async fn a_redirect_does_not_carry_a_key_to_another_host() {
         "",
     )]);
     request.url = base;
-    request.auth = None;
     assert_eq!(go(&request, 1).await.unwrap().text, "here");
     first.join().unwrap();
     last.join().unwrap();

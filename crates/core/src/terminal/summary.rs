@@ -55,6 +55,9 @@ pub struct RunSummary {
     /// Why it failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The same for another AI: without words that the AIs did not agree about.
+    #[serde(skip)]
+    pub error_for_ais: Option<String>,
 }
 
 /// Steps that do work or wait for a person. The others only route.
@@ -159,20 +162,29 @@ pub fn of(db: &SqliteDb, run_id: &str) -> DbResult<Option<RunSummary>> {
                             || e.ends_with("failed with no failure route.")
                 }))
     };
-    let error = (run.status == RunStatus::Failed)
+    let failed = (run.status == RunStatus::Failed)
         .then(|| states.iter().rev().find(says_more))
-        .flatten()
-        .map(|state| {
-            let why = clean(&failure(state));
-            if state.node_id == "run" || state.node_id.starts_with("__") {
-                why
-            } else {
-                format!("'{}': {why}", step_name(&workflow, &state.node_id))
-            }
-        });
+        .flatten();
+    let named = |state: &StepState, why: &str| {
+        if state.node_id == "run" || state.node_id.starts_with("__") {
+            clean(why)
+        } else {
+            format!("'{}': {}", step_name(&workflow, &state.node_id), clean(why))
+        }
+    };
+    let error = failed.map(|state| named(state, &failure(state)));
+    let rows = match run.status {
+        RunStatus::Succeeded | RunStatus::Failed => db.list_node_results(run_id)?,
+        _ => Vec::new(),
+    };
+    let kept_back = failed.and_then(|state| {
+        let row = rows.iter().find(|row| row.id == state.id)?;
+        let row = (crate::second_opinion::is_kept_back(row)).then_some(row)?;
+        Some(named(state, crate::second_opinion::error_to_pass_on(row)?))
+    });
+    let error_for_ais = kept_back.or_else(|| error.clone());
     let result = if run.status == RunStatus::Succeeded {
-        crate::run_report::report(&workflow, &db.list_node_results(run_id)?)
-            .map(|text| clean(text).trim().to_string())
+        crate::run_report::report(&workflow, &rows).map(|text| clean(text).trim().to_string())
     } else {
         None
     };
@@ -203,6 +215,7 @@ pub fn of(db: &SqliteDb, run_id: &str) -> DbResult<Option<RunSummary>> {
             .collect(),
         result,
         error,
+        error_for_ais,
         run_id: run.id,
         workflow_id: run.workflow_id,
         workflow_name: workflow.name,

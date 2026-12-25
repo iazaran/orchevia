@@ -898,7 +898,7 @@ impl reqwest::dns::Resolve for Finder {
 /// only read, whatever the request was before.
 fn redirects(
     url: &reqwest::Url,
-    signed: bool,
+    with_key: bool,
     moved: Arc<AtomicBool>,
     reads: Arc<AtomicBool>,
     guard: Arc<Guard>,
@@ -912,7 +912,7 @@ fn redirects(
         }
         let next = attempt.url();
         let weaker = scheme == "https" && next.scheme() != "https";
-        let elsewhere = signed && next.origin() != origin;
+        let elsewhere = with_key && next.origin() != origin;
         if weaker || elsewhere || !guard.allows(next) {
             attempt.error("The service sent the request on to another address.")
         } else if attempt.previous().len() > MAX_REDIRECTS {
@@ -997,10 +997,13 @@ async fn fetch(
     }
     let moved = Arc::new(AtomicBool::new(false));
     let reads = Arc::new(AtomicBool::new(false));
+    // Somebody may have typed the key into the header instead of choosing it.
+    let is_key = |name: &reqwest::header::HeaderName| KEY_HEADERS.contains(&name.as_str());
+    let with_key = ready.signed || ready.headers.keys().any(is_key);
     let follow = if ready.follow {
         redirects(
             &ready.url,
-            ready.signed,
+            with_key,
             Arc::clone(&moved),
             Arc::clone(&reads),
             Arc::clone(guard),

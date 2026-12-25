@@ -468,7 +468,30 @@ fn check_inputs(
         .map_err(|_| "Home folder unavailable.")?;
     let root = orchevia_core::workspace::root(db);
     let below = orchevia_core::nested::below(db, workflow);
-    orchevia_core::browser_inputs::check(workflow, &below, inputs, &home, root.as_deref())
+    orchevia_core::browser_inputs::check(
+        orchevia_core::browser_inputs::Who::Browser,
+        workflow,
+        &below,
+        inputs,
+        &home,
+        root.as_deref(),
+    )
+}
+/// Words of a browser without Full control in place of the answer of a step.
+/// The answer as it stands was made on this computer.
+fn check_words(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<()> {
+    let run = failed_run(db, args)?;
+    let step = args["nodeId"].as_str().ok_or(INVALID)?;
+    let words = args["words"].as_str().ok_or(INVALID)?;
+    let rows = db.list_node_results(&run.id).map_err(|_| CONFLICT)?;
+    let answer = rows.iter().rev().find(|row| row.node_id == step);
+    if answer.is_some_and(|row| row.stdout.trim() == words.trim()) {
+        return Ok(());
+    }
+    let workflow = db.get_run_snapshot(&run.id).map_err(|_| CONFLICT)?;
+    let workflow = workflow.ok_or(CONFLICT)?;
+    let below = orchevia_core::nested::below(db, &workflow);
+    orchevia_core::browser_inputs::check_words(&workflow, &below, step, words)
 }
 /// Arguments can hold a key that someone pasted there. Only a browser that
 /// may edit them needs to see them.
@@ -852,6 +875,9 @@ async fn perform(
             no_longer_asked(&run, then.as_ref(), &stored.definition)?;
             check_inputs(app, &state.db, &stored.definition, &run.inputs)?;
         }
+    }
+    if cmd == "go_on_with_words" && access.level != Some(Level::Full) {
+        check_words(&state.db, args)?;
     }
     if cmd == "give_assistant_task" && access.level != Some(Level::Full) {
         let home = (app.path().home_dir()).map_err(|_| "Home folder unavailable.")?;

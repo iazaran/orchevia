@@ -7766,6 +7766,10 @@ class MockBackend implements Backend {
   ): Promise<SharedReport> {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) throw new Error('This run is no longer in Orchevia.');
+    if (this.privacyOfRun(run).mayLeave === 'local')
+      throw new Error(
+        'Nothing of this run may leave this computer, so its report gets no link. You can copy the text or save it as a file.',
+      );
     const row = this.results.get(runId)?.find((r) => r.id === resultId);
     return this.sharedReports.create(
       this.workspace.sharing(),
@@ -9227,7 +9231,7 @@ class MockBackend implements Backend {
       profiles: this.effectiveProfiles(),
       servers: [...this.mcpServers.values()],
       channels: await this.listAlertChannels(),
-      mailboxes: await this.listOutlookAccounts(),
+      mailboxes: this.outlook.accounts(),
       permissionDefault: this.permissionDefault(),
       abilities: this.abilities(),
       lookup: this.savedWorkflow,

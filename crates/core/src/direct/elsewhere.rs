@@ -899,8 +899,13 @@ fn told(task: &Value) -> Option<String> {
 /// `None` when a part of it cannot be read.
 fn outcome(task: &Value) -> Option<String> {
     let mut texts = Vec::new();
-    for one in task["artifacts"].as_array().into_iter().flatten() {
-        texts.push(parts(&one["parts"])?);
+    let artifacts = match &task["artifacts"] {
+        Value::Null => &[],
+        artifacts => artifacts.as_array()?.as_slice(),
+    };
+    for one in artifacts {
+        // One without its parts is one that did not arrive whole.
+        texts.push(parts(one.get("parts").filter(|all| all.is_array())?)?);
     }
     texts.retain(|text| !text.trim().is_empty());
     if !texts.is_empty() {

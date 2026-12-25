@@ -397,7 +397,7 @@ fn payment_reminders() -> Template {
             "Write the reminders",
             "due",
             vec![lines_with(
-                "{{item.email}}\nInvoice {{item.invoice}}, {{item.late}} days late\n\n{{input.greeting}} {{item.customer}},\n\n{{input.words}}\n\n{{item.invoice}}: {{item.amount}}, {{item.due}}\n\n{{input.sign}}\n\n---\n",
+                "{{item.email}}\nInvoice {{item.invoice}} (days late: {{item.late}})\n\n{{input.greeting}} {{item.customer}},\n\n{{input.words}}\n\n{{item.invoice}}: {{item.amount}}, {{item.due}}\n\n{{input.sign}}\n\n---\n",
                 "No invoice is late.",
                 &["amount", "due"],
             )],
@@ -648,14 +648,14 @@ fn ends_soon() -> Template {
             row(3),
             "What you have to decide",
             "decide",
-            "- {{item.name}}: cancel or change it by {{item.decide}}, in {{item.left}} days{{item.who}}",
+            "- {{item.name}}: cancel or change it by {{item.decide}} (days left: {{item.left}}){{item.who}}",
         ),
         soon(
             "ends",
             row(4),
             "What ends",
             "end",
-            "- {{item.name}}: ends on {{item.end}}, in {{item.left}} days{{item.who}}",
+            "- {{item.name}}: ends on {{item.end}} (days left: {{item.left}}){{item.who}}",
         ),
         unclear(row(5), "rows", "{{item.name}}"),
         keep_list(row(6), "Ends soon", TEXT),
@@ -796,7 +796,7 @@ fn open_answers() -> Template {
                 keep("waits", DataTest::AtLeast, "{{input.days}}"),
                 sort("waits", true),
                 lines(
-                    "- {{item.name}}, {{item.waits}} days{{item.about}}{{item.contact}}",
+                    "- {{item.name}} (days waiting: {{item.waits}}){{item.about}}{{item.contact}}",
                     "Nobody.",
                 ),
             ],
@@ -860,7 +860,7 @@ fn late_deliveries() -> Template {
                 keep("late", DataTest::Greater, "0"),
                 sort("late", true),
                 lines_with(
-                    "- {{item.order}}{{item.who}}: expected on {{item.day}}, {{item.late}} days late{{item.note}}",
+                    "- {{item.order}}{{item.who}}: expected on {{item.day}} (days late: {{item.late}}){{item.note}}",
                     "Nothing.",
                     &["day"],
                 ),

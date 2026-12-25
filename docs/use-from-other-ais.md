@@ -88,6 +88,16 @@ and nobody checks it.
 A start by another AI never uses an approval that [goes on by itself](./execution.md#approvals-that-learn): you
 are asked. What the other AI wrote into the inputs reaches the AI steps as information from outside.
 
+Another AI may have read something that wants to mislead it. So its values have the same limits as those
+of a phone that may only run and approve:
+
+- A file or folder has to be a visible one in your home folder or your workspace.
+- An answer that a step uses in a command can only be a number, or a plain name where Git takes one.
+  After a script, as an argument of its own, any text is fine.
+- An answer in the name of a file can only be a plain name without a folder.
+
+The other AI sees these limits in the description of the workflow.
+
 ## Good to know
 
 - **The same start twice.** When an app starts the same workflow with the same inputs while the first

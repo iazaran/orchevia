@@ -26,6 +26,7 @@ use tokio::time::Instant;
 
 use super::summary::{self, RunSummary, WaitsFor};
 use super::{ask_the_app, cancel_requested, for_a_log, Asked, Failure, POLL};
+use crate::browser_inputs;
 use crate::db::{RunStatus, SqliteDb, StoredWorkflow};
 use crate::engine::{CancellationRegistry, Engine, EngineError};
 use crate::other_ais::names::{app_name, STATUS_TOOL};
@@ -930,8 +931,10 @@ fn describe(db: &SqliteDb, tool: &str, workflow: &Workflow) -> Result<Value, Str
     let changes = does(Group::Sends) || does(Group::Changes);
     let mut properties = Map::new();
     let mut required = Vec::new();
+    let only = browser_inputs::only(workflow, &crate::nested::below(db, workflow));
     for input in &workflow.inputs {
-        properties.insert(input.name.clone(), property(input, &way)?);
+        let only = only.get(&input.name).copied();
+        properties.insert(input.name.clone(), property(input, only, &way)?);
         if is_missing_without(input) {
             required.push(input.name.clone());
         }
@@ -982,13 +985,17 @@ fn is_missing_without(input: &WorkflowInput) -> bool {
     input.required && default.is_empty()
 }
 
-fn property(input: &WorkflowInput, way: &Way) -> Result<Value, String> {
+/// `only` says what a step can take there, when that is less than any text.
+fn property(input: &WorkflowInput, only: Option<&str>, way: &Way) -> Result<Value, String> {
     let label = input.label.as_deref().unwrap_or("").trim();
     let mut about = vec![plain(input.description.as_deref().unwrap_or(""))];
     match input.path_kind() {
         Some("folder") => about.push("The full path of a folder on this computer.".into()),
         Some(_) => about.push("The full path of a file on this computer.".into()),
         None => {}
+    }
+    if input.options.is_empty() && input.path_kind().is_none() {
+        about.extend(only.map(String::from));
     }
     let mut property = json!({"type": "string"});
     if !label.is_empty() {
@@ -1077,6 +1084,27 @@ fn read_arguments(
         inputs.insert(name.clone(), value);
     }
     Ok((inputs, made))
+}
+
+/// Another AI gets no more than a paired browser that may only run and approve:
+/// what it read somewhere can stand behind every value.
+fn check_values(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    inputs: &std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    let home = crate::workspace::home_dir().ok_or("The home folder is not available.")?;
+    let root = crate::workspace::root(db);
+    let below = crate::nested::below(db, workflow);
+    browser_inputs::check(
+        browser_inputs::Who::OtherAi,
+        workflow,
+        &below,
+        inputs,
+        &home,
+        root.as_deref(),
+    )
+    .map_err(|reason| format!("{reason} Nothing was started."))
 }
 
 /// The progress that the other side asked for.
@@ -1194,6 +1222,7 @@ async fn start_and_follow(
     let workflow = &stored.definition;
     let hidden = |reason: String| hidden_reason(&visit.db, workflow, &reason);
     let (inputs, made) = read_arguments(workflow, given).map_err(hidden)?;
+    check_values(&visit.db, workflow, &inputs).map_err(hidden)?;
     let claim = other_ais::claim(
         &visit.db,
         Wish {
@@ -1498,7 +1527,7 @@ fn tell(run: &RunSummary, way: &Way, privacy: &Privacy, here: bool) -> Told {
         RunStatus::Cancelled => refused(format!("{name} was cancelled (run {id}).")),
         RunStatus::Failed => {
             let mut text = format!("{name} failed (run {id}).");
-            match run.error.as_deref().and_then(out) {
+            match run.error_for_ais.as_deref().and_then(out) {
                 Some(error) => {
                     let (error, _) = shortened(&error);
                     text +=

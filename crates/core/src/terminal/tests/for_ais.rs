@@ -886,3 +886,33 @@ async fn an_open_app_hears_when_the_person_switches_something() {
     older.close().await;
     newer.close().await;
 }
+
+#[tokio::test]
+async fn words_that_the_ais_did_not_agree_about_stay_here() {
+    let home = Home::new();
+    let fails = shell("echo 'A room is 120 euros.' >&2; exit 3");
+    home.save("w", "Offer", json!([]), &[("s", fails)]);
+    home.on("w");
+    let mut client = Client::newer(desk(&home, LONG, &[]));
+    let (text, _) = client.call("offer", json!({})).await;
+    assert!(text.contains("“Offer” failed"), "{text}");
+    let db = home.db();
+    let run = db.list_runs(1).unwrap().remove(0).id;
+    let row = db.list_node_results(&run).unwrap().pop().unwrap();
+    let open = json!({"part": "result", "open": [{"words": "120 euros"}]});
+    db.merge_result_metadata(row.id, crate::second_opinion::KEY, &open)
+        .unwrap();
+    let row = db.list_node_results(&run).unwrap().pop().unwrap();
+    assert!(crate::second_opinion::is_kept_back(&row));
+    let told = summary::of(&db, &run).unwrap().unwrap();
+    // The person still reads why.
+    let own = told.error.clone().unwrap();
+    assert!(!own.contains("did not agree"), "{own}");
+    let (for_ais, why) = (
+        told.error_for_ais.clone().unwrap(),
+        "'Shell': The AIs did not agree about its answer.",
+    );
+    assert_eq!(for_ais, why);
+    assert!(!serde_json::to_string(&told).unwrap().contains(why));
+    client.close().await;
+}

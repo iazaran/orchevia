@@ -78,6 +78,8 @@ impl Link {
     }
 }
 
+const LOCAL: &str = "Nothing of this run may leave this computer, so its report gets no link. You can copy the text or save it as a file.";
+
 /// What a reader sees. The relay cannot read any of it, also not the title.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Deserialize))]
@@ -99,6 +101,10 @@ impl Content {
             RunStatus::Succeeded | RunStatus::Failed | RunStatus::Cancelled
         ) {
             return Err("Wait until the run has finished.".into());
+        }
+        // The service cannot read a report, but it would hold it.
+        if orchevia_core::private_mode::of_run(db, run_id).is_local() {
+            return Err(LOCAL.into());
         }
         let text = db
             .list_node_results(run_id)

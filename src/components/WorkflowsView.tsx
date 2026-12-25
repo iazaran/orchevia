@@ -2683,7 +2683,9 @@ export function WorkflowsView(): React.JSX.Element {
             {overlayRun?.execution?.options.dryRun
               ? 'Dry run: you wrote the results, and nothing ran. '
               : ''}
-            You see run {overlayRunId} ({overlayResults.length} results).{' '}
+            {overlayResults.length === 1
+              ? `You see run ${overlayRunId} (1 result).`
+              : `You see run ${overlayRunId} (${String(overlayResults.length)} results).`}{' '}
             <button
               className="btn btn-ghost"
               onClick={() => {

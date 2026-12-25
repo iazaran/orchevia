@@ -75,7 +75,7 @@ const TO_AN_AI = {
   'crates/core/src/ticket.rs': ['prompt_context'],
   'crates/core/src/usage.rs': ['policy_coverage_note', 'build_usage_policy'],
   'src/lib/answer-language-prompt.ts': true,
-  'src/lib/agents.ts': ['composeSkillPrompt', 'composeAgentContext'],
+  'src/lib/agents.ts': ['composeSkillPrompt', 'composeAgentContext', 'contextExcerpt'],
   'src/lib/checks.ts': ['checksSection', 'askedAgain', 'except'],
   'src/lib/generation.ts': ['generationRequest'],
   'src/lib/memory.ts': ['projectContext'],

@@ -2137,7 +2137,8 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                                 ConditionOp::Contains | ConditionOp::NotContains
                             );
                             if looks_inside && clause.right.is_empty() {
-                                push_error(
+                                // Older versions let it run, so it still does.
+                                push_warning(
                                     &mut issues,
                                     "condition-value-required",
                                     CONDITION_NEEDS_VALUE.to_string(),

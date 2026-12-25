@@ -340,7 +340,7 @@ Orchevia checks before the run, and again when each step starts.
 | File, data, condition, approval, wait, Git                          | always                                                                                                                                                                                                                                      |
 
 Alerts about such a run stay in the Inbox and on the screen. They do not go to your message services or
-to a paired browser as an alert.
+to a paired browser as an alert. Its report gets no link to share.
 
 What this does not do:
 
@@ -411,8 +411,9 @@ What this does not do:
   result. Importing a workflow does not disable an already enabled server;
   review its MCP nodes before running.
 - **Web steps and keys (1.2.0).** A workflow names a key and never holds its value. A key goes
-  only to the hosts listed for it, only over HTTPS (or to this computer), and never along with a
-  redirect to another host. The value is hidden in results, errors and logs. An imported
+  only to the hosts listed for it, on any port of them, only over HTTPS (or to this computer), and
+  never along with a redirect to another host. A key that you typed into a header such as
+  `X-Api-Key` does not go along either. The value of a saved key is hidden in results, errors and logs. An imported
   workflow cannot add a host to a key. A web step can reach your local network, as any program
   you start can; the risks shown before an automation starts name it as **Contact web
   addresses**, and a step that sends as **Publish, push or send data to a service**.
