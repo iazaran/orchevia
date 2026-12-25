@@ -13,7 +13,7 @@ import {
 import { formatRelative, formatTime } from '../lib/time';
 import type { StoredRun, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
-import { OutsideLink } from './ExactActions';
+import { OutsideLink } from './OutsideLink';
 import { Notice } from './Notice';
 import { ShareCopy } from './ShareCopy';
 import './RunProof.css';

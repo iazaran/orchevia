@@ -12,24 +12,12 @@ import {
 import { kindWords } from '../lib/actions';
 import { outgoingParts, type OutgoingPart, type TextCheck } from '../lib/fact-check';
 import { FactsChecked, MarkedText } from './FactsChecked';
-import { openClickedLink } from './Markdown';
+import { EarlierTries } from './EarlierTries';
+import { OutsideLink } from './OutsideLink';
 import './ExactActions.css';
 
 const isWebAddress = (text: string | undefined): text is string =>
   text !== undefined && /^https:\/\/\S+$/.test(text);
-
-/** A place that opens in the browser, after showing where it goes. */
-export const OutsideLink = ({
-  url,
-  children,
-}: {
-  url: string;
-  children: React.ReactNode;
-}): React.JSX.Element => (
-  <a href={url} onClick={openClickedLink}>
-    {children}
-  </a>
-);
 
 /** What is known about the facts in the words of one action. */
 export interface ActionFacts {
@@ -48,6 +36,7 @@ function OneAction({
   onDraft,
   locked,
   facts,
+  onSettled,
 }: {
   action: PlannedAction;
   draft: ExactDraft;
@@ -55,6 +44,8 @@ function OneAction({
   onDraft?: (draft: ExactDraft) => void;
   locked: boolean;
   facts: ActionFacts;
+  /** The person said what became of an earlier try. */
+  onSettled?: () => void;
 }): React.JSX.Element {
   const id = useId();
   const changed = draft[action.nodeId] !== undefined;
@@ -67,6 +58,7 @@ function OneAction({
     onDraft?.({ ...draft, [action.nodeId]: { ...draft[action.nodeId], ...next } });
   const fields = now.fields ?? [];
   const parts = outgoingParts(now);
+  const { earlier = [] } = action;
   const marked = (text: string, where: OutgoingPart['in'], at = 0): React.ReactNode => {
     const part = parts.filter((one) => one.in === where)[at];
     return part === undefined || facts.checks === undefined ? (
@@ -109,10 +101,14 @@ function OneAction({
           </div>
         )}
       </dl>
-      {action.done === true && (
-        <p className="field-hint">
-          An earlier try did this, so it will not be done a second time.
-        </p>
+      {earlier.length > 0 ? (
+        <EarlierTries tries={earlier} locked={locked} {...(onSettled && { onSettled })} />
+      ) : (
+        action.done === true && (
+          <p className="field-hint">
+            An earlier try did this, so it will not be done a second time.
+          </p>
+        )
       )}
       {now.title !== undefined &&
         (editing ? (
@@ -290,12 +286,15 @@ export function ExactActions({
   onDraft,
   locked = false,
   factsOf,
+  onSettled,
 }: {
   exact: ExactApproval;
   draft: ExactDraft;
   onDraft?: (draft: ExactDraft) => void;
   locked?: boolean;
   factsOf: (action: PlannedAction) => ActionFacts;
+  /** The person said what became of an earlier try. Absent: they can only look. */
+  onSettled?: () => void;
 }): React.JSX.Element {
   const open = exact.actions.filter((action) => action.done !== true).length;
   const { sources = [], later = [] } = exact;
@@ -320,6 +319,7 @@ export function ExactActions({
               locked={locked}
               facts={factsOf(action)}
               {...(onDraft && { onDraft })}
+              {...(onSettled && { onSettled })}
             />
           ))}
         </ul>

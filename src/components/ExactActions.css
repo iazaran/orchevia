@@ -117,6 +117,16 @@
 .exact-notice {
   margin-bottom: 12px;
 }
+.exact-earlier {
+  margin-bottom: 0;
+}
+.exact-earlier p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.exact-earlier p:last-child {
+  margin-bottom: 0;
+}
 .exact-problem {
   color: var(--danger);
   font-size: 14px;

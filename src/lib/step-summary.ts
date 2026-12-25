@@ -719,9 +719,11 @@ export function summarizeStep(
       text:
         standing !== null
           ? 'Went on by itself, as you agreed'
-          : row.status === 'approved'
-            ? 'Approved'
-            : 'Rejected',
+          : metadata.sent === true
+            ? 'Nobody had to answer: an earlier try did this already'
+            : row.status === 'approved'
+              ? 'Approved'
+              : 'Rejected',
       tone: row.status === 'approved' ? 'ok' : 'bad',
     });
     for (const { words, note } of (exactIn(row)?.actions ?? [])

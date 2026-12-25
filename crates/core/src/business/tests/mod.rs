@@ -91,7 +91,7 @@ impl Bench {
         let door = self.door();
         door.resolve(self.deed(id), &mut given).await.unwrap();
         let since = chrono::Utc::now();
-        door.find_again(self.deed(id), &given, since, true)
+        door.find_again(self.deed(id), &given.scope, since)
             .await
             .unwrap()
     }
@@ -1215,7 +1215,7 @@ async fn files_go_to_onedrive_and_sharepoint_and_come_back() {
         bench.stand.trick("PUT", Trick::DoAndHangUp);
         assert!(door.run(deed, &given, Some(b"new")).await.is_err());
         let seen = door
-            .find_again(deed, &given, chrono::Utc::now(), true)
+            .find_again(deed, &given.scope, chrono::Utc::now())
             .await
             .unwrap();
         assert!(there(seen).ends_with(&format!("{app_id}.pdf")));
@@ -1228,7 +1228,7 @@ async fn files_go_to_onedrive_and_sharepoint_and_come_back() {
         assert!(problem.contains("already exists"), "{problem}");
         given.scope.set("name", "else.pdf".into());
         let seen = door
-            .find_again(deed, &given, chrono::Utc::now(), true)
+            .find_again(deed, &given.scope, chrono::Utc::now())
             .await
             .unwrap();
         assert_eq!(seen, Seen::NotThere);
@@ -1307,7 +1307,7 @@ async fn a_file_is_only_there_with_its_own_content() {
                 office.changed = changed.into();
                 office.no_hashes = no_hashes;
             }
-            let seen = door.find_again(deed, &given, chrono::Utc::now(), true);
+            let seen = door.find_again(deed, &given.scope, chrono::Utc::now());
             let seen = match seen.await.unwrap() {
                 Seen::There { .. } => "there",
                 Seen::NotThere => "not there",

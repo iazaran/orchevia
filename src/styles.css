@@ -8172,6 +8172,10 @@ body:has(.phone-nav) > .notice-stack {
   font-size: 15px;
   font-weight: 650;
 }
+.questions-acted {
+  margin: 0;
+  font-size: 14px;
+}
 .questions-head-text .field-hint {
   margin: 0;
 }

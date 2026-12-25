@@ -1156,7 +1156,13 @@ pub(crate) fn office(office: &Arc<Mutex<Office>>) -> Stand {
             ("GET", "/me/calendar/calendarView") => {
                 assert!(asked.q("startDateTime") < asked.q("endDateTime"));
                 assert_eq!(asked.h("prefer"), "outlook.timezone=\"UTC\"");
-                linked(office.events.clone(), 10)
+                let day = |text: &str| text.get(..16).unwrap_or("").to_string();
+                let (from, to) = (day(asked.q("startDateTime")), day(asked.q("endDateTime")));
+                let within = office.events.iter().filter(|one| {
+                    let time = |name: &str| day(one[name]["dateTime"].as_str().unwrap_or(""));
+                    time("start") < to && time("end") > from
+                });
+                linked(within.cloned().collect(), 10)
             }
             ("POST", "/me/events") => {
                 let mut one = asked.json();

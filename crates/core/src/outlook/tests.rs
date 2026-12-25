@@ -9,7 +9,7 @@ use crate::schedule::{Watcher, WatcherKind};
 use crate::watch_poll::tests::Bench;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io::{Read, Write};
 
 // -- The credential store ----------------------------------------------------------------
@@ -602,6 +602,7 @@ impl World {
             "subject": format!("RE: {}", mail["subject"].as_str().unwrap()),
             "from": {"emailAddress": {"address": self.me["mail"]}},
             "toRecipients": to,
+            "ccRecipients": if all { mail["ccRecipients"].clone() } else { json!([]) },
             "body": {"contentType": body["message"]["body"]["contentType"], "content": text},
             "webLink": format!("https://outlook.example/?ItemID={number}"),
         });
@@ -1276,9 +1277,17 @@ async fn a_lost_answer_is_unknown_and_the_draft_is_found_once() {
     let answered = mail_to_answer(&db, &account, &id).await.unwrap();
     let thread = answered.thread.clone();
     let find = async |text: &str, since| {
-        find_reply_draft(&db, &account, &answered, false, text, since)
-            .await
-            .unwrap()
+        find_reply_draft(
+            &db,
+            &account,
+            &answered,
+            false,
+            text,
+            since,
+            &HashSet::new(),
+        )
+        .await
+        .unwrap()
     };
     let long_ago = Utc::now() - chrono::Duration::hours(1);
     assert_eq!(find(TEXT, long_ago).await, Found::Nowhere);
@@ -1334,9 +1343,17 @@ async fn an_answer_of_somebody_else_is_not_the_draft() {
     let thread = answered.thread.clone();
     let long_ago = Utc::now() - chrono::Duration::hours(1);
     let find = async || {
-        find_reply_draft(&db, &account, &answered, false, "Thank you", long_ago)
-            .await
-            .unwrap()
+        find_reply_draft(
+            &db,
+            &account,
+            &answered,
+            false,
+            "Thank you",
+            long_ago,
+            &HashSet::new(),
+        )
+        .await
+        .unwrap()
     };
     // Ben writes the same words into the same conversation.
     let answer = there.mail("F-inbox=", "RE: Question", 10);
@@ -1362,13 +1379,61 @@ async fn an_answer_of_somebody_else_is_not_the_draft() {
 }
 
 #[tokio::test]
+async fn only_one_draft_with_the_same_words_people_and_time_is_ours() {
+    let (there, db, account) = connected();
+    let id = there.mail("F-inbox=", "Question", 50);
+    there.change_mail(&id, |mail| {
+        mail["ccRecipients"] = json!([{"emailAddress": {"address": "cleo@example.org"}}]);
+    });
+    let answered = mail_to_answer(&db, &account, &id).await.unwrap();
+    let began = Utc::now() - chrono::Duration::hours(1);
+    let none = HashSet::new();
+    let find = async |all: bool| {
+        let found = find_reply_draft(&db, &account, &answered, all, "Thank you", began, &none);
+        found.await.unwrap()
+    };
+    let write = async |all: bool| {
+        let draft = create_reply_draft(&db, &account, &id, "Thank you", all, &GO);
+        draft.await.unwrap().id
+    };
+    let own = write(true).await;
+    assert!(matches!(find(true).await, Found::Here(draft) if draft.id == own));
+    // The person wrote the same to Ben alone. The step writes to everybody.
+    there.world().mails.retain(|mail| mail["id"] != own);
+    let other = write(false).await;
+    assert!(matches!(find(true).await, Found::CannotSay(_)));
+    assert!(matches!(find(false).await, Found::Here(_)));
+    // Another title is another mail.
+    there.change_mail(&other, |mail| mail["subject"] = "RE: Another".into());
+    assert!(matches!(find(false).await, Found::CannotSay(_)));
+    there.change_mail(&other, |mail| mail["subject"] = "AW: Question".into());
+    assert!(matches!(find(false).await, Found::Here(_)));
+    // Two of them: nobody can tell which one it is.
+    let second = write(false).await;
+    assert!(matches!(find(false).await, Found::CannotSay(_)));
+    there.world().mails.retain(|mail| mail["id"] != second);
+    // Without a time it can be older or newer.
+    there.change_mail(&other, |mail| mail["createdDateTime"] = Value::Null);
+    assert!(matches!(find(false).await, Found::CannotSay(_)));
+}
+
+#[tokio::test]
 async fn a_search_that_ends_early_never_says_that_nothing_is_there() {
     let (there, db, account) = connected();
     let id = there.mail("F-inbox=", "Question", 50);
     let answered = mail_to_answer(&db, &account, &id).await.unwrap();
     let long_ago = Utc::now() - chrono::Duration::hours(1);
     let find = async || {
-        let found = find_reply_draft(&db, &account, &answered, false, TEXT, long_ago).await;
+        let found = find_reply_draft(
+            &db,
+            &account,
+            &answered,
+            false,
+            TEXT,
+            long_ago,
+            &HashSet::new(),
+        )
+        .await;
         found.unwrap()
     };
     assert_eq!(find().await, Found::Nowhere);
@@ -1519,7 +1584,7 @@ async fn the_step_writes_a_draft_and_a_rehearsal_only_shows_it() {
 #[tokio::test]
 async fn a_draft_waits_for_the_exact_yes_and_is_never_written_twice() {
     use crate::actions::{Kind, Proof, State};
-    use crate::sending_tests::{approve, asked, gate, go_on, lines};
+    use crate::sending_tests::{approve, asked, found, gate, go_on, lines};
     let (there, db, account) = connected();
     there.mail("F-inbox=", "Late arrival", 50);
     let bench = crate::plain_steps_tests::Bench {
@@ -1558,12 +1623,14 @@ async fn a_draft_waits_for_the_exact_yes_and_is_never_written_twice() {
     assert_eq!(there.drafts().len(), 1);
     assert_eq!(lines(&bench)[0].state, State::Uncertain);
 
-    // Going on finds it, and nothing is written again.
+    // Going on finds it, so nothing is asked and nothing is written again.
     let status = go_on(&bench, "r1", "r2").await;
-    assert_eq!(status, RunStatus::Paused);
-    let (_, exact) = asked(&bench, "r2");
+    assert_eq!(status, RunStatus::Succeeded);
+    let passed = bench.row("r2", "gate");
+    assert_eq!(passed.status, "approved");
+    let exact = crate::exact::exact_in(&passed.structured_json).unwrap();
     assert_eq!(exact.actions[0].content, "Yes, until 22:00.");
-    approve(&bench, &wf, "r2", Vec::new()).await;
+    assert_eq!(found(&exact), [crate::exact::Found::There]);
     let row = bench.row("r2", "reply");
     assert_eq!(row.status, "succeeded", "{row:?}");
     assert!(row.stderr.contains("already did this"), "{}", row.stderr);

@@ -16,7 +16,7 @@ mod sage;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use calls::{quick_xor_hash, Done, Door, Got, Record, Seen, Trouble, MAX_FILE};
+pub use calls::{quick_xor_hash, values_to_keep, Done, Door, Got, Record, Seen, Trouble, MAX_FILE};
 pub use catalog::{app, catalog, Again, App, Deed, Kind, SignInKind};
 #[cfg(test)]
 pub(crate) use connections::connect;
@@ -27,7 +27,7 @@ pub use connections::{
 pub(crate) use connections::{host_of, key_of, rights};
 pub use draft::actions_for;
 pub use fields::Given;
-pub(crate) use fill::text_of;
+pub(crate) use fill::{text_of, Scope};
 pub use sage::{
     begin as begin_sign_in, callback, cancel as cancel_sign_in, finish as finish_sign_in,
 };

@@ -8,6 +8,7 @@ import {
   draftProblem,
   editsOf,
   exactIn,
+  holds,
   VALID_HOURS,
   type ExactApproval,
 } from '../lib/exact';
@@ -164,6 +165,13 @@ export function ApprovalDecision({
   const wrong = exact?.actions.some((action) => draftProblem(action, words) !== null);
   const changed = exact !== null && editsOf(exact, words).length > 0;
   const blocked = exact?.blocked !== undefined;
+  const tries = (exact?.actions ?? []).flatMap(({ earlier = [] }) => earlier);
+  const doubts = tries.filter((one) => one.found === 'nobodyKnows').length;
+  const held = tries.some(holds);
+  const isDone =
+    exact !== null &&
+    exact.actions.length > 0 &&
+    exact.actions.every((action) => action.done === true);
   return (
     <div className="approval-decision">
       {/* The question belongs next to its answer, not only in the step below. */}
@@ -228,6 +236,7 @@ export function ApprovalDecision({
                 }),
             })}
             {...(mayRun() && !blocked && { onDraft: (words) => keep({ words }) })}
+            {...(mayRun() && { onSettled: look })}
           />
           {mayRun() && (
             <div className="approval-looks">
@@ -276,6 +285,13 @@ export function ApprovalDecision({
                 : `${String(facts.open)} things in the text still need you: change the words, or allow them and write why.`}
             </p>
           )}
+          {doubts > 0 && (
+            <p className="exact-problem" role="status">
+              {doubts === 1
+                ? 'Nobody can tell whether an earlier try did one thing already. Say above whether it is there, then decide.'
+                : `Nobody can tell whether earlier tries did ${String(doubts)} things already. Say above whether they are there, then decide.`}
+            </p>
+          )}
           <div className="approval-buttons">
             <button
               type="button"
@@ -283,6 +299,7 @@ export function ApprovalDecision({
               disabled={
                 locked ||
                 blocked ||
+                held ||
                 wrong === true ||
                 looking ||
                 (facts !== null && (facts.open > 0 || facts.waiting))
@@ -291,9 +308,11 @@ export function ApprovalDecision({
             >
               {exact === null
                 ? 'Approve & continue'
-                : changed
-                  ? 'Approve with my changes'
-                  : 'Approve exactly this'}
+                : isDone
+                  ? 'Go on'
+                  : changed
+                    ? 'Approve with my changes'
+                    : 'Approve exactly this'}
             </button>
             <button
               type="button"

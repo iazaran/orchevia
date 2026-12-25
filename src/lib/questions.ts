@@ -449,6 +449,18 @@ export interface PendingQuestions {
   round: QuestionRound;
   /** Rounds this visit asked before, with their answers. */
   earlier: AskedRound[];
+  /** The step can send or change something, and may have done so before it asked. */
+  mayHaveActed: boolean;
+}
+
+/** Whether a step that asks was at something that others see (`program_ended`). */
+function mayHaveActed(row: StoredNodeResult | undefined): boolean {
+  const about = row === undefined ? null : metadataOf(row);
+  return (
+    typeof about?.sent === 'number' &&
+    about.notDispatched !== true &&
+    about.untouched !== true
+  );
 }
 
 /** Every step of a run that waits for answers, in the order they asked. */
@@ -461,7 +473,14 @@ export function pendingQuestions(rows: StoredNodeResult[]): PendingQuestions[] {
       .at(-1);
     if (asked !== undefined && asksAboutOpinions(asked)) {
       const round = roundOf(asked);
-      if (round) out.push({ nodeId, resultId: asked.id, round, earlier: [] });
+      if (round)
+        out.push({
+          nodeId,
+          resultId: asked.id,
+          round,
+          earlier: [],
+          mayHaveActed: mayHaveActed(asked),
+        });
       continue;
     }
     const history = visitHistory(rows, nodeId);
@@ -472,6 +491,7 @@ export function pendingQuestions(rows: StoredNodeResult[]): PendingQuestions[] {
       resultId: last.resultId,
       round: last.round,
       earlier: history.slice(0, -1),
+      mayHaveActed: mayHaveActed(asked),
     });
   }
   return out.sort((a, b) => a.resultId - b.resultId);

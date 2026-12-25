@@ -6,14 +6,14 @@ use super::catalog::{
 };
 use super::connections::{Company, Connection};
 use super::fields::{Given, HIGHEST_MOST};
-use super::fill::{at, fill, fill_path, first_at, is_empty, look, text_of, Scope};
+use super::fill::{at, fill, fill_path, first_at, is_empty, look, named, names_in, text_of, Scope};
 use crate::db::SqliteDb;
 use crate::values::{alike, Decimal};
 use crate::web_request::{percent, send_prepared, Arrived, Fetched, Method, Prepared};
 use chrono::{DateTime, Utc};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -745,7 +745,7 @@ impl<'a> Door<'a> {
     // -- Lists -------------------------------------------------------------------------
 
     /// Everything of a list, page after page, up to `most` that `keep` lets
-    /// through, and whether there is more.
+    /// through, and whether there is more. An error when nobody can tell.
     async fn list(
         &self,
         request: &Request,
@@ -755,11 +755,22 @@ impl<'a> Door<'a> {
         deed: &Deed,
     ) -> Result<(Vec<Value>, bool), Trouble> {
         let mut whole = true;
-        self.pages_of(request, place, scope, most, deed, &mut whole)
-            .await
+        let all = self.pages_of(request, place, scope, most, deed, &mut whole);
+        let all = all.await?;
+        if !whole {
+            return Err(Trouble {
+                again: true,
+                ..Trouble::here(format!(
+                    "{} did not give the whole list, so nobody can tell what is missing. Try it again.",
+                    self.app.name
+                ))
+            });
+        }
+        Ok(all)
     }
 
-    /// The same. `whole` is `false` after an answer without its list.
+    /// The same. `whole` is `false` when a page had no list, or when the app
+    /// says that there is more and does not say how to get it.
     async fn pages_of(
         &self,
         request: &Request,
@@ -801,6 +812,7 @@ impl<'a> Door<'a> {
             _ => None,
         };
         let mut read = 0u64;
+        let mut gone_to = HashSet::new();
         for page in 0..MAX_PAGES as u64 {
             extra.page.clear();
             if size > 0 && !pages.size.is_empty() {
@@ -837,34 +849,48 @@ impl<'a> Door<'a> {
             }
             let said = |place: &str| (!place.is_empty()).then(|| at(&reply.value, place).clone());
             let full = size > 0 && count >= size;
-            let ends = said(&pages.last) == Some(Value::Bool(true))
-                || said(&pages.more) == Some(Value::Bool(false));
-            // A page that filters its entries can be empty before the last one.
-            let goes_on = matches!(pages.by, PagesBy::Link)
-                && said(&pages.next).is_some_and(|next| !is_empty(&next));
-            if ends || (count == 0 && !goes_on) {
+            if said(&pages.last) == Some(Value::Bool(true))
+                || said(&pages.more) == Some(Value::Bool(false))
+            {
                 return Ok((found, false));
             }
+            let has_more = said(&pages.more) == Some(Value::Bool(true));
+            // A page can be empty before the last one, so what the app names as
+            // the next one counts, and not how much this one has.
+            let named = said(&pages.next).filter(|next| !is_empty(next));
             match pages.by {
-                PagesBy::Link => match said(&pages.next).filter(|next| !is_empty(next)) {
-                    Some(link) => extra.next = Some(text_of(&link)),
-                    None => return Ok((found, false)),
-                },
-                PagesBy::Cursor => match said(&pages.next).filter(|next| !is_empty(next)) {
-                    Some(cursor) => next = Some(cursor),
-                    None => return Ok((found, false)),
-                },
+                PagesBy::Link | PagesBy::Cursor => {
+                    // The same place once more leads nowhere.
+                    let new = named.filter(|next| gone_to.insert(text_of(next)));
+                    match new {
+                        Some(link) if matches!(pages.by, PagesBy::Link) => {
+                            extra.next = Some(text_of(&link));
+                        }
+                        Some(cursor) => next = Some(cursor),
+                        None => {
+                            *whole &=
+                                !has_more && said(&pages.next).is_none_or(|one| is_empty(&one));
+                            return Ok((found, false));
+                        }
+                    }
+                }
                 PagesBy::After => {
                     let id = last.map(|last| at(&last, &pages.field).clone());
                     match id.filter(|id| !is_empty(id)) {
                         Some(id) if full || !pages.more.is_empty() => next = Some(id),
-                        _ => return Ok((found, false)),
+                        _ => {
+                            *whole &= !has_more && !full;
+                            return Ok((found, false));
+                        }
                     }
                 }
                 PagesBy::Page | PagesBy::Offset => {
                     let more = match said(&pages.next) {
-                        Some(next) => !is_empty(&next),
-                        None => full || !pages.last.is_empty(),
+                        Some(_) => named.is_some(),
+                        None => {
+                            (count > 0 && (full || !pages.last.is_empty()))
+                                || said(&pages.last) == Some(Value::Bool(false))
+                        }
                     };
                     if !more {
                         return Ok((found, false));
@@ -897,6 +923,13 @@ impl<'a> Door<'a> {
                 ..trouble
             })?;
             let value = if one.take.contains('*') {
+                let next = self.app.pages.as_ref().map_or("", |pages| &pages.next);
+                if !next.is_empty() && !is_empty(at(&reply.value, next)) {
+                    return Err(Trouble::here(format!(
+                        "{} gave only a part of a list that this needs.",
+                        self.app.name
+                    )));
+                }
                 look(&reply.value, &one.take).into_iter().cloned().collect()
             } else {
                 at(&reply.value, &one.take).clone()
@@ -1261,14 +1294,13 @@ impl<'a> Door<'a> {
 
     // -- After a lost answer -------------------------------------------------------------
 
-    /// Look whether a change happened. `since` is when it was tried. `same`:
-    /// it had these very values. With others, only its own mark can tell.
+    /// Look whether a change happened. `values` are those that it had, and
+    /// `since` is when it was tried.
     pub async fn find_again(
         &self,
         deed: &Deed,
-        given: &Given,
+        values: &Scope,
         since: DateTime<Utc>,
-        same: bool,
     ) -> Result<Seen, Trouble> {
         let Some(Again::Find {
             request,
@@ -1282,7 +1314,7 @@ impl<'a> Door<'a> {
         else {
             return Ok(Seen::Unsure(String::new()));
         };
-        let mut scope = self.scope(&given.scope);
+        let mut scope = self.scope(values);
         self.before(&deed.first, &mut scope, Some(deed)).await?;
         let looks = Deed {
             id: String::new(),
@@ -1343,9 +1375,6 @@ impl<'a> Door<'a> {
                 .all(|(place, value)| alike(&text_of(at(row, place))) == alike(value))
         };
         let mut found: Vec<&Value> = rows.iter().filter(fits).collect();
-        if !own_mark && !same {
-            return Ok(Seen::Unsure(String::new()));
-        }
         let long_before = |row: &Value| {
             let made = moment(&text_of(at(row, created)));
             made.map(|made| made < since - chrono::Duration::minutes(2))
@@ -1375,7 +1404,10 @@ impl<'a> Door<'a> {
         }
         // Without its own mark, another one can be among those that nobody read.
         if !whole && (found.is_empty() || !own_mark) {
-            return Ok(Seen::Unsure(String::new()));
+            return Ok(Seen::Unsure(format!(
+                "{} did not give the whole list.",
+                self.app.name
+            )));
         }
         match found.as_slice() {
             [] if *sure => Ok(Seen::NotThere),
@@ -1394,6 +1426,35 @@ impl<'a> Door<'a> {
             ))),
         }
     }
+}
+
+/// The values that a later look for this change needs, as they are sent now.
+/// Keys are not among them.
+pub fn values_to_keep(deed: &Deed, scope: &Scope) -> Result<Map<String, Value>, String> {
+    let mut names = Vec::new();
+    let mut of = |request: &Request| {
+        names_in(&request.path, &mut names);
+        let more = (request.query.values()).chain(request.headers.values());
+        for one in more.chain(&request.body) {
+            names_in(one, &mut names);
+        }
+        for one in request.form.iter().flat_map(BTreeMap::values) {
+            names_in(one, &mut names);
+        }
+    };
+    deed.first.iter().for_each(|one| of(&one.request));
+    if let Some(Again::Find { request, is, .. }) = &deed.again {
+        of(request);
+        is.values().for_each(|one| names_in(one, &mut names));
+    }
+    let mut kept = Map::new();
+    for name in names {
+        let is_own = !name.starts_with("connection.") && !name.starts_with("first.");
+        if let Some(value) = named(&name, scope)?.filter(|_| is_own && name != "mark") {
+            kept.insert(name, value);
+        }
+    }
+    Ok(kept)
 }
 
 /// The hash that Microsoft gives for a file: each byte starts 11 bits further

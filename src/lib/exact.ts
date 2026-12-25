@@ -6,6 +6,7 @@
 import type { OutsideKind } from './actions';
 import type { Allow, NotReady, TextCheck } from './fact-check';
 import { changedAppValueProblem } from './business-fields';
+import { trimLikeRust } from './trim';
 import type { StoredNodeResult } from './workflow';
 
 /** How long a yes counts (`VALID_HOURS`). */
@@ -17,6 +18,25 @@ export interface ExactField {
 }
 
 /** One action as it will happen (Rust `Planned`). */
+/** An earlier try whose answer got lost, and what a look says about it (`exact.rs`
+ * `Earlier`). */
+export interface EarlierTry {
+  /** Its line in the record. */
+  line: number;
+  /** `harmless`: once more changes nothing when it is there already. `atWork`:
+   * another run does it right now. */
+  found: 'there' | 'notThere' | 'nobodyKnows' | 'harmless' | 'atWork';
+  /** Who it was for, when the action has several receivers. */
+  target?: string;
+  /** Why nobody can tell, in words. */
+  why?: string;
+  url?: string;
+}
+
+/** Whether the step would stop because of it (`Earlier::holds`). */
+export const holds = ({ found }: EarlierTry): boolean =>
+  found === 'nobodyKnows' || found === 'atWork';
+
 export interface PlannedAction {
   nodeId: string;
   step: string;
@@ -44,8 +64,11 @@ export interface PlannedAction {
   onlyIf?: string;
   /** An earlier try did it already, so it is not done again. */
   done?: boolean;
-  /** An earlier try did it with other words, so a yes means a second one. */
-  second?: boolean;
+  /** The lines in the record of earlier tries with other words. A yes means a
+   * second one beside exactly these. */
+  second?: number[];
+  /** What became of earlier tries that got no answer. */
+  earlier?: EarlierTry[];
   /** What is known about the facts in these words. */
   checks?: TextCheck[];
 }
@@ -146,6 +169,10 @@ export const wordsOf = ({ content, fields = [] }: PlannedAction): string =>
     ? content
     : fields.map(({ name, value }) => `${name}: ${value}`).join('\n');
 
+/** A title as it goes out: one line, with one space between its words. */
+export const plainTitle = (title: string): string =>
+  trimLikeRust(title).replace(/\p{White_Space}+/gu, ' ');
+
 /** Only what differs from what was shown. */
 export function editsOf(exact: ExactApproval, draft: ExactDraft): ExactEdit[] {
   return exact.actions.flatMap((action) => {
@@ -155,7 +182,9 @@ export function editsOf(exact: ExactApproval, draft: ExactDraft): ExactEdit[] {
     );
     const edit: ExactEdit = {
       nodeId: action.nodeId,
-      ...(now.title !== action.title && now.title !== undefined && { title: now.title }),
+      ...(now.title !== undefined &&
+        now.title !== action.title &&
+        plainTitle(now.title) !== action.title && { title: now.title }),
       ...(now.content !== action.content && { content: now.content }),
       ...(fields.length > 0 && { fields }),
     };

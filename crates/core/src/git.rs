@@ -7,6 +7,7 @@
 
 use crate::process::{run_command, CommandSpec};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,41 +113,48 @@ pub(crate) fn commit_of(dir: &str, name: &str) -> Result<String, String> {
     git(dir, &args, 10).map(|s| s.trim().to_string())
 }
 
-/// Whether everything between two commits was committed in the name of this
-/// checkout, each at a time when a step was at work.
+/// Whether a run made every commit between two. `known` are those whose names
+/// its steps got back. `at_work` says when they worked in a copy of the project
+/// that only the run has, and is empty for a folder that others use too: the
+/// name of the person on a commit does not say who made it.
 pub(crate) fn made_here(
     dir: &str,
-    from: &str,
-    to: &str,
+    (from, to): (&str, &str),
+    known: &HashSet<String>,
     at_work: &[(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)],
 ) -> bool {
     let is_id = |id: &str| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
     if !is_id(from) || !is_id(to) {
         return false;
     }
-    let address = |text: &str| {
-        let (_, rest) = text.split_once('<')?;
-        Some(rest.split_once('>')?.0.to_string())
-    };
-    let me = git(dir, &["var", "GIT_COMMITTER_IDENT"], 10);
-    let Some(me) = me.ok().and_then(|me| address(&me)) else {
-        return false;
-    };
     let range = format!("{from}..{to}");
-    let Ok(all) = git(dir, &["log", "--format=%ct <%ce>", &range, "--"], 10) else {
+    let Ok(all) = git(dir, &["rev-list", &range, "--"], 10) else {
         return false;
     };
-    // Git keeps no parts of a second.
-    let around = |at: i64| {
-        let mut times = at_work.iter();
-        times.any(|(from, to)| from.timestamp() - 1 <= at && at <= to.timestamp() + 1)
-    };
-    let mut lines = all.lines().peekable();
-    lines.peek().is_some()
-        && lines.all(|line| {
-            let at = line.split_once(' ').and_then(|(at, _)| at.parse().ok());
-            at.is_some_and(around) && address(line).as_ref() == Some(&me)
-        })
+    let mut own = known.clone();
+    if !at_work.is_empty() {
+        // What was fetched is of somebody else, so only what Git itself calls a
+        // commit counts. It keeps no parts of a second.
+        let log = [
+            "log",
+            "-g",
+            "--date=unix",
+            "--format=%H %gd %gs",
+            "HEAD",
+            "--",
+        ];
+        let log = git(dir, &log, 10).unwrap_or_default();
+        own.extend(log.lines().filter_map(|line| {
+            let (id, rest) = line.split_once(" HEAD@{")?;
+            let (at, did) = rest.split_once("} ")?;
+            let at: i64 = at.parse().ok()?;
+            let mut times = at_work.iter();
+            let is_in = times.any(|(from, to)| from.timestamp() <= at && at <= to.timestamp());
+            let is_new = did.starts_with("commit") || did.starts_with("revert");
+            (is_in && is_new).then(|| id.to_string())
+        }));
+    }
+    !all.trim().is_empty() && all.lines().all(|id| own.contains(id.trim()))
 }
 
 /// Whether a remote-tracking branch holds `sha`, that is, whether the commit
@@ -375,7 +383,7 @@ fn in_index(root: &str, batch: &[(usize, &str)]) -> Option<Vec<Option<bool>>> {
 
 /// Tracked files under `scope` (relative to the root, empty for all) that
 /// differ from the last commit or the index. One status, no untracked walk.
-fn changed_tracked(root: &str, scope: &str) -> Option<std::collections::HashSet<String>> {
+fn changed_tracked(root: &str, scope: &str) -> Option<HashSet<String>> {
     let spec = format!(":(literal){scope}");
     let mut args = vec![
         "--no-optional-locks",
@@ -436,13 +444,13 @@ fn classify_untracked(root: &str, batch: &[(usize, &str)], states: &mut [FileSta
         }
         _ => return,
     };
-    let new: std::collections::HashSet<&str> = new.iter().map(String::as_str).collect();
+    let new: HashSet<&str> = new.iter().map(String::as_str).collect();
     let ignored_dirs: Vec<&str> = ignored
         .iter()
         .map(String::as_str)
         .filter(|path| path.ends_with('/'))
         .collect();
-    let ignored: std::collections::HashSet<&str> = ignored.iter().map(String::as_str).collect();
+    let ignored: HashSet<&str> = ignored.iter().map(String::as_str).collect();
     for (index, rel) in batch {
         // Another repository inside this one is listed as a folder; its
         // files stay unknown.

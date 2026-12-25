@@ -10,7 +10,8 @@ import type { AccessLevel } from '../lib/access';
 import type { OutsideAction } from '../lib/actions';
 import { __forgetDecisionsForTests } from '../lib/decision-drafts';
 import type { ExactApproval } from '../lib/exact';
-import type { Workflow } from '../lib/workflow';
+import { summarizeStep } from '../lib/step-summary';
+import type { StoredRun, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { InboxView } from './InboxView';
 import { RunsView } from './RunsView';
@@ -218,6 +219,140 @@ it('shows the same card on the run page', async () => {
     await screen.findByRole('button', { name: 'Approve exactly this' }),
   ).toBeInTheDocument();
 });
+
+/** The message went out, its answer got lost, and the person goes on. */
+const goOnAfterALostAnswer = async (): Promise<number> => {
+  const { id, exact } = await exactNow();
+  await backend.approveRun(runId, true, undefined, id, { seen: exact.seen, edits: [] });
+  await waitFor(async () =>
+    expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+  );
+  const inside = backend as unknown as { outside: OutsideAction[]; runs: StoredRun[] };
+  const line = inside.outside.at(-1)!;
+  line.state = 'uncertain';
+  line.proof = 'none';
+  const run = inside.runs.find((one) => one.id === runId)!;
+  run.status = 'failed';
+  const rows = await backend.getRunResults(runId);
+  rows.at(-1)!.status = 'failed';
+  const plan = await backend.previewRecovery(runId);
+  runId = (
+    await backend.recoverRun(
+      runId,
+      Object.fromEntries(plan.nodes.map((one) => [one.nodeId, 'replay'])),
+      plan.fingerprint,
+      'again',
+    )
+  ).runId;
+  await waitFor(async () => expect((await backend.getRun(runId))?.status).toBe('paused'));
+  await useAppStore.getState().refreshAll();
+  await useAppStore.getState().refreshActiveRuns();
+  return line.id;
+};
+
+it('says before the yes that an earlier try got no answer, and takes the word of the person', async () => {
+  level = 'operate';
+  const line = await goOnAfterALostAnswer();
+  const user = userEvent.setup();
+  render(<InboxView />);
+  const card = await screen.findByRole('region', { name: 'What happens after your yes' });
+  expect(within(card).getByText(/Nobody can tell whether it is there/)).toBeVisible();
+  // A yes would only make the step stop.
+  expect(screen.getByRole('button', { name: 'Approve exactly this' })).toBeDisabled();
+  expect(screen.getByText(/Say above whether it is there, then decide/)).toBeVisible();
+  const { id, exact } = await exactNow();
+  await expect(
+    backend.approveRun(runId, true, undefined, id, { seen: exact.seen, edits: [] }),
+  ).rejects.toThrow('Nobody can tell yet');
+  await user.click(within(card).getByRole('button', { name: 'It is there' }));
+  await user.click(await screen.findByRole('button', { name: 'Go on' }));
+  await waitFor(async () =>
+    expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+  );
+  // It is there once: the line of the first try, and nothing new.
+  const all = await backend.listOutsideActions({});
+  expect(all.map((one) => [one.id, one.state])).toEqual([[line, 'confirmed']]);
+});
+
+it('tells a browser that may only look about the earlier try, without buttons', async () => {
+  await goOnAfterALostAnswer();
+  level = 'view';
+  render(<InboxView />);
+  expect(await screen.findByText(/Nobody can tell whether it is there/)).toBeVisible();
+  for (const name of ['It is there', 'It is not there', 'Approve exactly this'])
+    expect(screen.queryByRole('button', { name })).toBeNull();
+});
+
+it('sends it after the person said that it is not there', async () => {
+  await goOnAfterALostAnswer();
+  const user = userEvent.setup();
+  render(<InboxView />);
+  await user.click(await screen.findByRole('button', { name: 'It is not there' }));
+  const approve = await screen.findByRole('button', { name: 'Approve exactly this' });
+  await waitFor(() => expect(approve).toBeEnabled());
+  expect(screen.queryByText(/An earlier try did not get an answer/)).toBeNull();
+  await user.click(approve);
+  await waitFor(async () =>
+    expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+  );
+  const all = await backend.listOutsideActions({});
+  expect(all.map((one) => one.state)).toEqual(['confirmed', 'failed']);
+});
+
+it('asks nothing when an earlier try did everything already', async () => {
+  const line = await goOnAfterALostAnswer();
+  await backend.settleOutsideAction(line, true);
+  const { id, exact } = await exactNow();
+  expect((await backend.lookAgain(runId, id)).actions[0]?.done).toBe(true);
+  expect(exact.actions[0]?.done).toBeUndefined();
+  await backend.approveRun(runId, false, undefined, id);
+  const plan = await backend.previewRecovery(runId);
+  const choices = Object.fromEntries(
+    plan.nodes.map((one) => [one.nodeId, 'replay' as const]),
+  );
+  const next = await backend.recoverRun(runId, choices, plan.fingerprint, 'third');
+  await waitFor(async () =>
+    expect((await backend.getRun(next.runId))?.status).toBe('succeeded'),
+  );
+  const rows = await backend.getRunResults(next.runId);
+  expect(rows.some((row) => row.status === 'paused')).toBe(false);
+  const passed = rows.find((row) => row.nodeId === 'ok');
+  expect(summarizeStep(passed!, undefined).facts.map((fact) => fact.text)).toContain(
+    'Nobody had to answer: an earlier try did this already',
+  );
+  expect(await backend.listOutsideActions({})).toHaveLength(1);
+});
+
+it.each([
+  ['there', /it is there\. It is not done a second time/, true],
+  ['notThere', /looks once more, and does it only when it is still not there/, true],
+  ['harmless', /When it is there already, that changes nothing/, true],
+  ['nobodyKnows', /Look there, then say what you see/, false],
+  ['atWork', /Another run is doing this right now/, false],
+] as const)(
+  'says what a look found and what a yes does: %s',
+  async (found, words, free) => {
+    const { exact } = await exactNow();
+    const url = 'https://github.com/a/b/pull/42#issuecomment-1';
+    const earlier = [
+      { line: 1, found, target: 'Ana', why: 'You are somebody else now.', url },
+    ];
+    const now = { ...exact, actions: exact.actions.map((one) => ({ ...one, earlier })) };
+    vi.spyOn(backend, 'lookAgain').mockResolvedValue(now);
+    render(<InboxView />);
+    expect(await screen.findByText(words)).toHaveTextContent(
+      'Ana: An earlier try did not get an answer.',
+    );
+    expect(screen.getByText('You are somebody else now.')).toBeVisible();
+    expect(screen.getByRole('link', { name: /^Look at/ })).toHaveAttribute('href', url);
+    expect(screen.queryAllByRole('button', { name: /^It is/ })).toHaveLength(
+      found === 'nobodyKnows' ? 2 : 0,
+    );
+    const approve = screen.getByRole('button', { name: 'Approve exactly this' });
+    if (free) await waitFor(() => expect(approve).toBeEnabled());
+    else expect(approve).toBeDisabled();
+  },
+);
 
 it('asks about an answer that got lost, and never does it again by itself', async () => {
   const line: OutsideAction = {

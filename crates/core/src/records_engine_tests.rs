@@ -362,6 +362,43 @@ async fn a_save_that_broke_off_after_one_row_goes_on_from_the_table() {
 }
 
 #[tokio::test]
+async fn a_row_that_the_person_saw_is_not_written_beside_the_others() {
+    let desk = Desk::new();
+    desk.run("r1", SIX).await;
+    // The step broke off. The person looked, found the first row, and moved it
+    // to the table of last month. The others are not there.
+    std::fs::write(&desk.table, format!("{HEAD}\n")).unwrap();
+    {
+        let conn = desk.bench.db.connection().unwrap();
+        conn.execute("UPDATE outside_actions SET state = 'uncertain'", [])
+            .unwrap();
+        conn.execute("DELETE FROM node_results WHERE node_id != 'start'", [])
+            .unwrap();
+        conn.execute("DELETE FROM record_entries", []).unwrap();
+        conn.execute("UPDATE runs SET status = 'failed'", [])
+            .unwrap();
+    }
+    let lines = desk.bench.db.list_outside_actions(&Which::default());
+    let first = lines.unwrap().into_iter().min_by_key(|line| line.id);
+    let first = first.unwrap().id;
+    desk.bench.db.settle_outside_action(first, true).unwrap();
+    let engine = desk.bench.engine();
+    engine.go_on("r1", "r2", false, None, "r2").unwrap();
+    let workflow = desk.bench.db.get_run_workflow("r2").unwrap().unwrap();
+    engine.execute(workflow, "r2".into()).await;
+    let row = desk.bench.row("r2", "keep");
+    assert_eq!(row.status, "succeeded", "{:?}", row.error);
+    let others: Vec<&str> = THREE.lines().skip(1).collect();
+    assert_eq!(desk.text(), format!("{HEAD}\n{}\n", others.join("\n")));
+    let result: Value = serde_json::from_str(&row.stdout).unwrap();
+    // Another mail has the same invoice as the first row.
+    assert_eq!(
+        (&result["added"], &result["decidedBefore"]),
+        (&json!(2), &json!(2))
+    );
+}
+
+#[tokio::test]
 async fn a_decision_that_broke_off_is_never_written_twice() {
     let desk = Desk::new();
     desk.run("r1", SIX).await;

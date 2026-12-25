@@ -9,7 +9,9 @@ import {
   type Check,
   type ChecksMark,
 } from './checks';
+import type { AgentProfile } from './agents';
 import { actsByItself } from './exact-steps';
+import { canOnlyRead } from './rehearsal';
 import type { WorkflowNode } from './workflow';
 
 export interface MockJudge {
@@ -42,11 +44,13 @@ function better(checks: readonly Check[], answer: string): string {
   return text.trim();
 }
 
-/** What tests the answers of one step, or null without checks that are on. */
+/** What tests the answers of one step, or null without checks that are on. The
+ * `writer` writes a wrong answer once more, when it can be held to reading. */
 export function judgeOf(
   node: WorkflowNode,
   vars: Readonly<Record<string, string>>,
   mails: ReadonlySet<string>,
+  writer?: AgentProfile,
 ): MockJudge | null {
   const checks = checksOn(node);
   if (checks.length === 0) return null;
@@ -54,7 +58,7 @@ export function judgeOf(
   return {
     mark: (broken) => markOf(checks, broken),
     broken: (answer) => brokenChecks(checks, answer, given),
-    mayAskAgain: !actsByItself(node),
+    mayAskAgain: writer !== undefined && canOnlyRead(writer) && !actsByItself(node),
     again: (answer) => better(checks, answer),
   };
 }

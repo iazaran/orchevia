@@ -345,6 +345,28 @@ Right before it sends, Orchevia looks once more. It sends nothing and asks you a
 - it would now go to somebody else, or run as somebody else;
 - the text in the workflow is a different one, or your yes is older than 24 hours.
 
+What the run changed itself is no news. That is a commit that one of its Git steps made, and what a
+step of it changed or committed in the run's [own worktree](./integrations.md#a-worktree-for-each-run-v110)
+while it was at work. In a folder that you use too, Orchevia cannot tell a commit of a program or an AI
+from one of yours, so it asks. Do not work in the worktree of a run yourself while its steps are at
+work: at that moment your changes count as those of the run.
+
+**When an earlier try got no answer.** Going on with a run asks for a yes to exact words again. Orchevia
+first looks for what the earlier try sent, and the card says above its buttons what it found:
+
+| The card says                     | What a yes does                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------ |
+| It is there                       | It is not done a second time                                                               |
+| It is not there                   | Orchevia looks once more, and does it only when it is still not there                      |
+| Nobody can tell                   | Nothing yet. Look there, say **It is there** or **It is not there**, and then decide       |
+| The same is done once more        | It changes nothing when it is there already, such as a request that replaces a whole entry |
+| Another run is doing it right now | Nothing yet. Wait until that run is finished, then look again                              |
+
+When everything that the approval is about is there already, there is nothing to ask. The run goes on
+by itself with what is there, and the step says so. A changed file still asks, because it can be gone
+again. An ordinary approval keeps its earlier yes and does not show this. The step after it looks, and
+stops when nobody can tell.
+
 **Check the new version** runs only the steps again whose source changed, and those that build on
 them, and then asks again. A service cannot promise more than it offers: GitHub accepts a comment
 without checking the commit it is about, so between that last look and the comment there is a
@@ -383,22 +405,37 @@ When an answer gets lost, because the line, the program or the power was gone, t
 **Please look**. Whoever goes on with the run, on any device, meets the same line:
 
 - When Orchevia can look there itself, as for a comment, a pull request, a reply draft in Outlook or a
-  file, it does. What it
-  finds is not done again.
+  file, it does. What it finds is not done again.
 - Otherwise the step stops and you say **It is there** or **It is not there**. It is never sent
   again on a guess.
 - What an earlier try confirmed is not repeated, also after a restart, a second tap or a press on
   another device.
+- An approval that [shows exactly what will be sent](#approve-the-exact-words) says all this before you
+  answer.
 
-This holds for a run and for everything that went on from it. When you go on twice from the same
-failed run, both know what the other one did, and the same thing is still done once. When the other
-one is at it at that moment, this one stops and says so. When an earlier try sent **other words**, for
-example because an AI wrote the text again, the step stops once and shows you what went out. Your yes
-then means a second one.
+A look only counts when it is certain. Orchevia asks you, and says why, when
+
+- the list that it got was not whole, or an entry in it had no time.
+- you are signed in with another account now than at that try. It names both.
+- several things could be the one it looks for. A draft in Outlook is the one of the step only with the
+  same people, title and text, and when it was made after the try began.
+- a job on GitHub was started and the answer got lost. A run of the same person on the same branch is
+  shown to you, and it is no proof.
+
+A web request that a service answers with **another page**, as many forms do, does not stop the step.
+The page does not say whether it worked, so the line says **Please look**, and a run that goes on from
+there asks you.
+
+This holds for a run and for everything that went on from it, also when you delete a run in between.
+When you go on twice from the same failed run, both know what the other one did, and the same thing is
+still done once. When the other one is at it at that moment, this one stops and says so. When an
+earlier try sent **other words**, for example because an AI wrote the text again, the step stops once
+and shows you what went out. Your yes then means a second one beside exactly that.
 
 A step that [keeps records in a table](./steps-without-ai.md#keep-records-in-a-table) has a line for
 each row. When a save broke off, the step looks into the table and adds only the rows that are not
-there. Entries that wait for a decision do not stop the run: it goes on, and they wait in
+there. A row that you marked as **It is there** is left out, also when the table does not have it.
+Entries that wait for a decision do not stop the run: it goes on, and they wait in
 **Inbox → Entries for your tables** until somebody decides.
 
 The same [e-invoice](./e-invoices.md#send-an-e-invoice) goes to the same address only once, also from
@@ -410,8 +447,14 @@ can say what it did. So it is not tried again by itself once it was at work, als
 more tries. You look and say **It is there** or **It is not there**. An agent of another system that
 can do more than answer is treated the same way.
 
+- `git push` is the exception: it goes out again by itself while it would push the same commits to the
+  same place. With another commit, or with a forced push, you are asked.
+- An AI that asks you something may have done a part of its work before that. The page with the
+  question says so, and your answer starts the step again.
+
 After putting back a backup, runs from before it are treated as unsure, because the backup does not
-know what was sent since. Orchevia looks where it can and asks you where it cannot.
+know what was sent since. Orchevia looks where it can and asks you where it cannot. When you put back
+another backup later, it asks again.
 
 ### Approvals that learn
 

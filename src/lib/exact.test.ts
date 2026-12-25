@@ -7,6 +7,8 @@ import {
   type ExactField,
   type PlannedAction,
 } from './exact';
+import { createDefaultProfile } from './agents';
+import { judgeOf } from './mock-checks';
 import { mockDecide, mockExact } from './mock-exact';
 import type { Workflow, WorkflowNode } from './workflow';
 
@@ -138,6 +140,67 @@ describe('values with several lines', () => {
     ]);
     expect(draftProblem(action ?? form, {})).toBeNull();
   });
+});
+
+it('a title goes out on one line with one space between its words', () => {
+  const action: PlannedAction = { ...form, kind: 'message', title: 'Our offer' };
+  const typed = (title: string): PlannedAction | undefined => {
+    const edits = editsOf(approval(action), { send: { title } });
+    return mockDecide(approval(action), { seen: 'abc', edits }).actions[0];
+  };
+  expect(typed('  Our \n new   offer ')).toMatchObject({
+    title: 'Our new offer',
+    edited: true,
+  });
+  // Only more space is no change.
+  expect(typed(' Our  offer')).toEqual(action);
+  const spaces = { seen: 'abc', edits: [{ nodeId: 'send', title: ' Our  offer' }] };
+  expect(mockDecide(approval(action), spaces).actions[0]).toEqual(action);
+});
+
+it('a job on GitHub names its branch, also the one of the workflow', () => {
+  const job = (ref: string): Omit<WorkflowNode, 'position'> => ({
+    id: 'release',
+    type: 'github',
+    config: { githubOp: { op: 'runWorkflow', workflow: 'release.yml', ref } },
+  });
+  expect(shown(job('{{input.branch}}'), { 'input.branch': 'staging' })).toMatchObject({
+    does: 'Start release.yml on GitHub',
+    target: 'release.yml on staging',
+    editable: false,
+  });
+  expect(shown(job(''))?.target).toBe('release.yml');
+  const workflow = { ...flow(job('')), defaults: { branch: 'next' } };
+  const [action] = mockExact(
+    workflow,
+    'ask',
+    {},
+    () => '',
+    () => '',
+  ).actions;
+  expect(action?.target).toBe('release.yml on next');
+});
+
+it('only an AI that can be held to reading writes a wrong answer again', () => {
+  const node: WorkflowNode = {
+    ...at,
+    id: 'write',
+    type: 'agent',
+    config: { checks: [{ says: 'Short', test: { kind: 'atMost', count: 5 } }] },
+  };
+  const again = (
+    adapter: 'claude' | 'custom',
+    more: Partial<WorkflowNode['config']> = {},
+  ): boolean | undefined =>
+    judgeOf(
+      { ...node, config: { ...node.config, ...more } },
+      {},
+      new Set(),
+      createDefaultProfile(adapter),
+    )?.mayAskAgain;
+  expect(again('claude')).toBe(true);
+  expect(again('custom')).toBe(false);
+  expect(again('claude', { publishes: true })).toBe(false);
 });
 
 it('a title of a message is never longer than services take', () => {

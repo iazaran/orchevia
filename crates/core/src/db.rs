@@ -608,6 +608,12 @@ impl SqliteDb {
                 )?;
             }
         }
+        for (column, ddl) in crate::actions::COLUMNS_SINCE {
+            if !has_column(&conn, "outside_actions", column)? {
+                let add = format!("ALTER TABLE outside_actions ADD COLUMN {column} {ddl}");
+                conn.execute(&add, [])?;
+            }
+        }
         // One run for one item of one visit of a step, whatever happens.
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_runs_parent ON runs(parent_run_id);

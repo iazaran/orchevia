@@ -4,7 +4,7 @@
 //! step does with it: write it, leave it, or let a person look.
 
 use super::*;
-use crate::actions::{Action, End, Intent, Start, State as LineState};
+use crate::actions::{Action, End, Intent, Kind, Start, State as LineState};
 use crate::data::Value as Json;
 use crate::file_step::{Done, FileWork, Place};
 use crate::record_review::{self, Before, Keeper, State};
@@ -47,8 +47,20 @@ enum Fate {
     Write,
     There,
     Wait,
-    /// The person decided about the very same entry before.
+    /// The person decided about the very same entry before, or said that an
+    /// earlier try already added it.
     Left,
+}
+
+/// A row for the record.
+fn intent(sheet: &Sheet<'_>, one: &Judged, place: &str) -> Intent {
+    Intent {
+        part: one.key.clone(),
+        target: place.into(),
+        title: sheet.title(&one.values),
+        content: sheet.new_line(&one.values),
+        ..Intent::default()
+    }
 }
 
 /// The entries beside the table as it is at this moment.
@@ -93,6 +105,14 @@ fn look<'w>(
         .filter(|line| line.target == place)
         .map(|line| line.part.as_str())
         .collect();
+    // The person can know a row that is not here any more, or that was moved.
+    let is_done = |one: &Judged| {
+        let mut same = lines.iter().filter(|line| line.part == one.key);
+        same.any(|line| {
+            crate::actions::said_done(db, line, Kind::File, &intent(&sheet, one, &place))
+        })
+    };
+    let done: Vec<bool> = judged.iter().map(is_done).collect();
     let mut fates: Vec<Fate> = Vec::with_capacity(judged.len());
     let mut waits = HashSet::new();
     for (at, one) in judged.iter().enumerate() {
@@ -102,7 +122,8 @@ fn look<'w>(
             (Outcome::Duplicate, Some(twin)) if fates[twin] == Fate::Write => Fate::There,
             (Outcome::Duplicate, None) if ours.remove(one.key.as_str()) => Fate::Written,
             (Outcome::Duplicate, None) => Fate::There,
-            _ if left => Fate::Left,
+            (Outcome::Duplicate, Some(twin)) if done[twin] => Fate::Left,
+            _ if left || done[at] => Fate::Left,
             (Outcome::Revised, _) if state == Some(State::Kept) => Fate::Left,
             (Outcome::Ready, _) if !work.ask && typed[at].is_empty() => Fate::Write,
             // The same words twice are one question.
@@ -408,26 +429,21 @@ fn write(
     let content = looked.sheet.table.with(&rows, &[], &name)?;
     crate::file_step::make_folder(path)?;
     let mut begun: Vec<i64> = Vec::with_capacity(writes.len());
-    let mut problem = None;
-    for (one, row) in writes.iter().zip(&rows) {
-        let intent = Intent {
-            part: one.key.clone(),
-            target: shown.clone(),
-            title: looked.sheet.title(&one.values),
-            content: row.clone(),
-            ..Intent::default()
-        };
-        match sending.begin_row(intent) {
+    // Why these rows are not written now.
+    let mut stop = None;
+    for one in &writes {
+        match sending.begin_row(intent(&looked.sheet, one, &shown)) {
             Ok(Start::Go(id)) => begun.push(id),
-            Ok(Start::Done(_)) => {}
-            Ok(Start::Ask(why)) | Err(why) => {
-                problem = Some(why);
-                break;
-            }
+            // Somebody said so at this very moment, and the content has the row.
+            Ok(Start::Done(_)) => stop = Some(Ok(false)),
+            Ok(Start::Ask(why)) | Err(why) => stop = Some(Err(why)),
+        }
+        if stop.is_some() {
+            break;
         }
     }
-    let done = match problem {
-        Some(problem) => Err(problem),
+    let done = match stop {
+        Some(stop) => stop,
         None => {
             // The person can put the table back later (`undo.rs`).
             let follow = |file: &Path| {

@@ -1880,19 +1880,15 @@ pub(crate) fn left_by(db: &SqliteDb, run_id: &str) -> Found<(Vec<Left>, bool)> {
 }
 
 /// Whether a file is now as this run, or one that it goes on from, left it.
-/// Without a note about that nobody can tell, so it is not.
-pub(crate) fn is_as_left(db: &SqliteDb, run_id: &str, path: &Path) -> bool {
-    let Some(store) = Store::of(db).filter(|store| store.0.is_dir()) else {
-        return false;
-    };
+/// `None`: there is no note about it.
+pub(crate) fn is_as_left(db: &SqliteDb, run_id: &str, path: &Path) -> Option<bool> {
+    let store = Store::of(db).filter(|store| store.0.is_dir())?;
     let real = crate::paths::real(path).unwrap_or_else(|_| path.to_path_buf());
     let mut budget = Budget::new(MAX_TIME, u64::MAX);
     let mut next = Some(run_id.to_string());
     let mut seen = BTreeSet::new();
     while let Some(id) = next.filter(|id| seen.insert(id.clone())) {
-        let Some(first) = first_run(db, &id) else {
-            return false;
-        };
+        let first = first_run(db, &id)?;
         let record = store.settled(&first.run.id).ok().flatten();
         let mut changes = record.iter().flat_map(|record| &record.changes);
         let found = changes.find(|(path, change)| Path::new(change.here(path)) == real);
@@ -1900,15 +1896,16 @@ pub(crate) fn is_as_left(db: &SqliteDb, run_id: &str, path: &Path) -> bool {
             let own = change.steps.iter().any(|(run, _)| *run == id);
             let known = [change.after.as_ref()];
             let now = now_at(change.here(path), &known, &mut budget);
-            return own
-                && !change.mixed
-                && change.undone.is_none()
-                && now.is_ok_and(|now| same(now.as_ref(), change.after.as_ref()));
+            return Some(
+                own && !change.mixed
+                    && change.undone.is_none()
+                    && now.is_ok_and(|now| same(now.as_ref(), change.after.as_ref())),
+            );
         }
         let run = db.get_run(&id).ok().flatten();
         next = run.and_then(|run| run.execution.recovered_from);
     }
-    false
+    None
 }
 
 /// Whether a step of this run changed files in the folder that it worked in.

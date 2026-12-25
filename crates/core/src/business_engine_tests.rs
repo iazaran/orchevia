@@ -7,9 +7,9 @@ use crate::business::connect;
 use crate::business::tests::apps::{self, Office};
 use crate::business::tests::stand_in::{says, Stand, Trick};
 use crate::db::RunStatus;
-use crate::exact::{Edit, FieldEdit};
+use crate::exact::{Edit, FieldEdit, Found};
 use crate::plain_steps_tests::{flow, step, Bench};
-use crate::sending_tests::{approve, asked, gate, go_on, lines};
+use crate::sending_tests::{approve, asked, found, gate, go_on, lines};
 use crate::workflow::{NodeConfig, Workflow};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -376,6 +376,61 @@ async fn a_lost_answer_never_makes_a_second_invoice() {
     );
     assert_eq!(go_on(&bench, "four", "five").await, RunStatus::Succeeded);
     assert_eq!(invoices.lock().unwrap().len(), 28);
+}
+
+/// The approval looks in the app first. What is there is not asked about, and
+/// an app that knows the request does it only once.
+#[tokio::test]
+async fn an_approval_says_what_the_app_knows_about_an_earlier_try() {
+    let bench = Bench::new();
+    let (stand, invoices) = pennylane(&bench);
+    let wf = flow("make", vec![gate(), draft("Boulangerie Martin")]);
+    let cannot_look = || {
+        for _ in 0..12 {
+            stand.trick(
+                "GET /api/external/v2/customer_invoices",
+                Trick::Answer(says(503, json!({}))),
+            );
+        }
+    };
+    for (run, next, arrives) in [("one", "two", true), ("three", "four", false)] {
+        let before = invoices.lock().unwrap().len();
+        bench.run(&wf, run, run, json!({})).await;
+        let trick = if arrives {
+            Trick::DoAndHangUp
+        } else {
+            Trick::HangUp
+        };
+        stand.trick(INVOICE, trick);
+        cannot_look();
+        approve(&bench, &wf, run, Vec::new()).await;
+        assert_eq!(lines(&bench)[0].state, State::Uncertain);
+        stand.forget_tricks();
+        let status = go_on(&bench, run, next).await;
+        if arrives {
+            assert_eq!(status, RunStatus::Succeeded);
+            assert_eq!(bench.row(next, "gate").status, "approved");
+        } else {
+            assert_eq!(status, RunStatus::Paused);
+            assert_eq!(found(&asked(&bench, next).1), [Found::NotThere]);
+            approve(&bench, &wf, next, Vec::new()).await;
+        }
+        assert_eq!(invoices.lock().unwrap().len(), before + 1, "{run}");
+    }
+
+    let (stand, customers, mut wf) = stripe(&bench);
+    let add = serde_json::to_value(&wf.nodes[1]).unwrap();
+    wf = flow("add", vec![gate(), add]);
+    bench.run(&wf, "s1", "", json!({})).await;
+    for _ in 0..6 {
+        stand.trick("POST", Trick::DoAndHangUp);
+    }
+    approve(&bench, &wf, "s1", Vec::new()).await;
+    stand.forget_tricks();
+    assert_eq!(go_on(&bench, "s1", "s2").await, RunStatus::Paused);
+    assert_eq!(found(&asked(&bench, "s2").1), [Found::Harmless]);
+    approve(&bench, &wf, "s2", Vec::new()).await;
+    assert_eq!(customers.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -777,4 +832,181 @@ fn the_check_of_a_workflow_knows_actions_and_their_results() {
     let mut open = find;
     open["config"]["appAction"]["account"] = json!("");
     assert_eq!(codes(vec![open])[0].0, "app-connection-missing");
+}
+
+/// So much time went by since everything in the record.
+fn hours_later(bench: &Bench, hours: i64) {
+    let conn = bench.db.connection().unwrap();
+    for line in {
+        let mut all = conn
+            .prepare("SELECT id, created_at, updated_at FROM outside_actions")
+            .unwrap();
+        let rows = all.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+        rows.unwrap()
+            .collect::<Result<Vec<(i64, String, String)>, _>>()
+            .unwrap()
+    } {
+        let before = |time: &str| {
+            let time = chrono::DateTime::parse_from_rfc3339(time).unwrap();
+            (time - chrono::Duration::hours(hours)).to_rfc3339()
+        };
+        conn.execute(
+            "UPDATE outside_actions SET created_at = ?2, updated_at = ?3 WHERE id = ?1",
+            rusqlite::params![line.0, before(&line.1), before(&line.2)],
+        )
+        .unwrap();
+    }
+}
+
+fn stripe(bench: &Bench) -> (Stand, Rows, Workflow) {
+    let customers = apps::rows(vec![]);
+    let stand = apps::stripe(&customers);
+    let url = stand.url();
+    connect(&bench.db, "stripe", "Books", &url, &[], None, "good-key");
+    let fields = json!({"name": "Emma", "email": "emma@example.com"});
+    let wf = flow("add", vec![act("make", "stripe", "add-customer", fields)]);
+    (stand, customers, wf)
+}
+
+fn posts(stand: &Stand) -> usize {
+    let asked = stand.asked();
+    asked.iter().filter(|one| one.method == "POST").count()
+}
+
+#[tokio::test]
+async fn a_key_is_only_trusted_from_its_first_use_on() {
+    let bench = Bench::new();
+    let (stand, customers, wf) = stripe(&bench);
+    let lost = || {
+        for _ in 0..6 {
+            stand.trick("POST", Trick::DoAndHangUp);
+        }
+    };
+    lost();
+    assert_eq!(
+        bench.run(&wf, "one", "", json!({})).await,
+        RunStatus::Failed
+    );
+    hours_later(&bench, 22);
+    // Stripe still knows the key, so the same request is no second customer.
+    stand.forget_tricks();
+    lost();
+    let before = posts(&stand);
+    assert_eq!(go_on(&bench, "one", "two").await, RunStatus::Failed);
+    assert!(posts(&stand) > before);
+    // Now the key is 44 hours old, whatever became of the try in between.
+    hours_later(&bench, 22);
+    stand.forget_tricks();
+    let before = posts(&stand);
+    assert_eq!(go_on(&bench, "two", "three").await, RunStatus::Failed);
+    assert_eq!(posts(&stand), before);
+    let said = problem(&bench, "three", "make");
+    assert!(said.contains("under Sent and changed"), "{said}");
+    assert_eq!(customers.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_no_to_a_later_try_begins_no_new_key_while_an_older_one_is_open() {
+    let bench = Bench::new();
+    let (stand, customers, wf) = stripe(&bench);
+    for _ in 0..6 {
+        stand.trick("POST", Trick::DoAndHangUp);
+    }
+    assert_eq!(
+        bench.run(&wf, "one", "", json!({})).await,
+        RunStatus::Failed
+    );
+    stand.forget_tricks();
+    let no = json!({"error": {"type": "invalid_request_error", "message": "Not now."}});
+    for _ in 0..6 {
+        stand.trick("POST", Trick::Answer(says(400, no.clone())));
+    }
+    assert_eq!(go_on(&bench, "one", "two").await, RunStatus::Failed);
+    stand.forget_tricks();
+    go_on(&bench, "two", "three").await;
+    assert_eq!(customers.lock().unwrap().len(), 1);
+    let keys: std::collections::HashSet<String> = (stand.asked().iter())
+        .filter(|one| one.method == "POST")
+        .map(|one| one.h("idempotency-key").to_string())
+        .collect();
+    assert_eq!(keys.len(), 1, "one thing has one key");
+}
+
+#[tokio::test]
+async fn an_empty_page_with_a_next_one_is_not_the_end() {
+    let bench = Bench::new();
+    let (stand, invoices) = pennylane(&bench);
+    let wf = flow("make", vec![draft("Boulangerie Martin")]);
+    let list = "GET /api/external/v2/customer_invoices";
+    stand.trick(INVOICE, Trick::DoAndHangUp);
+    for _ in 0..12 {
+        stand.trick(list, Trick::Answer(says(503, json!({}))));
+    }
+    let status = bench.run(&wf, "one", "a", json!({})).await;
+    assert_eq!(status, RunStatus::Failed);
+    stand.forget_tricks();
+    // A page can be empty while others follow it.
+    let empty = json!({"items": [], "has_more": true, "next_cursor": "0"});
+    stand.trick(list, Trick::Answer(says(200, empty)));
+    let status = go_on(&bench, "one", "two").await;
+    assert_eq!(status, RunStatus::Succeeded, "{}", problems(&bench, "two"));
+    assert_eq!(invoices.lock().unwrap().len(), 26);
+}
+
+#[tokio::test]
+async fn a_page_without_its_list_does_not_make_the_first_customer_the_only_one() {
+    let bench = Bench::new();
+    let (stand, invoices) = pennylane(&bench);
+    let wf = flow("make", vec![draft("Boulangerie Martin")]);
+    let list = "GET /api/external/v2/customers";
+    let one = json!({"id": 12, "name": "Boulangerie Martin", "emails": ["a@example.com"]});
+    let first = json!({"items": [one], "has_more": true, "next_cursor": "1"});
+    stand.trick(list, Trick::Answer(says(200, first)));
+    stand.trick(list, Trick::Answer(says(200, json!({}))));
+    let status = bench.run(&wf, "one", "a", json!({})).await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(invoices.lock().unwrap().len(), 25);
+}
+
+#[tokio::test]
+async fn an_event_is_looked_for_at_the_time_of_the_first_try() {
+    let bench = Bench::new();
+    let world = Arc::new(Mutex::new(Office::default()));
+    let stand = apps::office(&world);
+    let may = ["Calendars.ReadWrite"];
+    crate::outlook::tests::connect_for_apps(&bench.db, stand.port, "Books", &may);
+    let dir = tempfile::tempdir().unwrap();
+    let day = |day: &str| std::fs::write(dir.path().join("day"), day).unwrap();
+    day("2027-01-04");
+    let pick = json!({"executable": "cat", "args": ["day"], "workingDir": dir.path()});
+    let add = json!({"title": "Tasting", "start": "{{node.pick.output}} 10:00",
+        "end": "{{node.pick.output}} 11:00"});
+    let wf = flow(
+        "plan",
+        vec![
+            step("pick", "command", pick),
+            act("add", "calendar", "add-event", add),
+        ],
+    );
+    stand.trick("POST /v1.0/me/events", Trick::DoAndHangUp);
+    for _ in 0..12 {
+        stand.trick("calendarView", Trick::Answer(says(503, json!({}))));
+    }
+    let status = bench.run(&wf, "one", "", json!({})).await;
+    assert_eq!(status, RunStatus::Failed, "{}", problems(&bench, "one"));
+    assert_eq!(world.lock().unwrap().events.len(), 1);
+    stand.forget_tricks();
+    // The step before it comes to another day now.
+    let changed = bench.db.connection().unwrap().execute(
+        "UPDATE node_results SET status = 'failed', error = 'Interrupted' WHERE node_id = 'pick'",
+        [],
+    );
+    assert_eq!(changed.unwrap(), 1);
+    day("2027-01-05");
+    assert_eq!(go_on(&bench, "one", "two").await, RunStatus::Failed);
+    assert_eq!(world.lock().unwrap().events.len(), 1);
+    // It found the event of the first day, and the person decides.
+    let said = problem(&bench, "two", "add");
+    assert!(said.contains("already did this with other words"), "{said}");
+    assert_eq!(lines(&bench).pop().unwrap().proof, Proof::Found);
 }

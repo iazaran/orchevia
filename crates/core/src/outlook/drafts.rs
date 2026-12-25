@@ -4,6 +4,7 @@
 
 use super::mails::{one, words};
 use super::*;
+use std::collections::{BTreeSet, HashSet};
 
 /// Longer ones are no mail that a person reads before they send it.
 pub(crate) const MAX_TEXT: usize = 50_000;
@@ -105,11 +106,27 @@ pub(crate) struct Answered {
     pub from: String,
     /// The addresses that an answer goes to.
     pub back_to: Vec<String>,
+    /// The others who got it. An answer to everybody goes to them too.
+    pub to: Vec<String>,
+    pub cc: Vec<String>,
     /// The mailbox that it is in.
     pub address: String,
 }
 
 impl Answered {
+    /// Who gets the answer, and who gets a copy.
+    fn goes_to(&self, all: bool) -> (BTreeSet<String>, BTreeSet<String>) {
+        let own = self.address.to_lowercase();
+        let mut to = addresses(&self.back_to);
+        if !all {
+            return (to, BTreeSet::new());
+        }
+        to.extend(addresses(&self.to).into_iter().filter(|one| *one != own));
+        let mut cc = addresses(&self.cc);
+        cc.retain(|one| *one != own && !to.contains(one));
+        (to, cc)
+    }
+
     /// Where the draft goes, for people.
     pub(crate) fn target(&self, all: bool) -> String {
         let subject = self.subject.trim();
@@ -137,7 +154,8 @@ pub(crate) async fn mail_to_answer(
     mail: &str,
 ) -> Result<Answered, Problem> {
     let mailbox = Mailbox::open(db, account)?;
-    one(&mailbox, mail, "id,conversationId,subject,from,replyTo")
+    let fields = "id,conversationId,subject,from,replyTo,toRecipients,ccRecipients";
+    one(&mailbox, mail, fields)
         .await?
         .and_then(|mail| {
             let sender = &mail["from"]["emailAddress"];
@@ -149,6 +167,8 @@ pub(crate) async fn mail_to_answer(
             }
             Some(Answered {
                 back_to,
+                to: people(&mail, "toRecipients"),
+                cc: people(&mail, "ccRecipients"),
                 thread: id_in(&mail, "conversationId")?,
                 subject: text(&mail["subject"]),
                 from: if name.is_empty() || name == address {
@@ -226,16 +246,37 @@ pub(crate) const NO_MAIL: &str = "This is not a mail of Outlook. Use the value â
 const NOT_COMPLETE: &str =
     "Microsoft did not show this whole conversation. Open it in Outlook and look for the draft there.";
 
-/// Whether a draft or mail goes to those that the answer is for.
-fn is_for(written: &Draft, answered: &Answered, all: bool) -> bool {
-    let has = |list: &[String], one: &String| list.iter().any(|it| it.eq_ignore_ascii_case(one));
-    answered.back_to.iter().all(|one| has(&written.to, one))
-        && (all || written.to.iter().all(|one| has(&answered.back_to, one)))
+fn addresses(list: &[String]) -> BTreeSet<String> {
+    list.iter().map(|one| one.trim().to_lowercase()).collect()
+}
+
+/// Whether a title is the one that an answer to a mail gets: with a word such
+/// as `RE:` or `AW:` in front, in place of the one that the mail had.
+fn is_answer_to(title: &str, mail: &str) -> bool {
+    let without = |title: &str| {
+        let (word, rest) = title.trim().split_once([':', '\u{ff1a}'])?;
+        let word = word.trim();
+        let is_one =
+            (1..=6).contains(&word.chars().count()) && word.chars().all(char::is_alphabetic);
+        is_one.then(|| rest.trim().to_string())
+    };
+    let Some(title) = without(title) else {
+        return false;
+    };
+    let mut mail = Some(mail.trim().to_string());
+    while let Some(one) = mail {
+        if same_words(&one, &title) {
+            return true;
+        }
+        mail = without(&one);
+    }
+    false
 }
 
 /// Look for a reply that may have been written: in the thread of this mail, by
-/// this mailbox, for the same people, with exactly this text and not made
-/// before `not_before`. This only reads.
+/// this mailbox, for the same people, with the same title and text and made
+/// after `not_before`. `known` are the drafts that other steps wrote. This only
+/// reads.
 pub(crate) async fn find_reply_draft(
     db: &SqliteDb,
     account: &str,
@@ -243,6 +284,7 @@ pub(crate) async fn find_reply_draft(
     all: bool,
     text: &str,
     not_before: DateTime<Utc>,
+    known: &HashSet<String>,
 ) -> Result<Found, Problem> {
     let thread = &answered.thread;
     if !is_id(thread) {
@@ -259,8 +301,10 @@ pub(crate) async fn find_reply_draft(
     let mut behind = chrono::Duration::zero();
     // Something newer that the person's mailbox wrote here, with other words.
     let mut similar = false;
-    // The same words for other people, or from an address nobody knows here.
+    // The same words with something else that does not fit, or without a time.
     let mut other = false;
+    let mut same: Vec<Draft> = Vec::new();
+    let (to, cc) = answered.goes_to(all);
     while let Some(path) = next.take() {
         pages += 1;
         if pages > MAX_PAGES {
@@ -280,34 +324,40 @@ pub(crate) async fn find_reply_draft(
         }
         // Times of Microsoft have whole seconds.
         let since = not_before + behind - chrono::Duration::seconds(3);
-        let newer = mails.iter().filter(|mail| {
+        for mail in mails {
             let made = mail["createdDateTime"].as_str();
-            made.and_then(|at| at.parse::<DateTime<Utc>>().ok())
-                .is_some_and(|at| at >= since)
-        });
-        for mail in newer {
+            let made = made.and_then(|at| at.parse::<DateTime<Utc>>().ok());
+            let is_known = mail["id"].as_str().is_some_and(|id| known.contains(id));
+            if is_known || made.is_some_and(|at| at < since) {
+                continue;
+            }
             let own = mail["isDraft"] == true
                 || mail["from"]["emailAddress"]["address"]
                     .as_str()
                     .is_some_and(|from| from.eq_ignore_ascii_case(&mailbox.account.address));
-            let written = draft(account, mail).filter(|_| same_words(&words(mail), text));
-            match written {
-                Some(written) if is_for(&written, answered, all) => {
-                    if own {
-                        return Ok(Found::Here(written));
-                    }
-                    other = true;
-                }
-                Some(_) if own => other = true,
+            let fits = addresses(&people(mail, "toRecipients")) == to
+                && addresses(&people(mail, "ccRecipients")) == cc
+                && is_answer_to(mail["subject"].as_str().unwrap_or(""), &answered.subject);
+            match draft(account, mail).filter(|_| same_words(&words(mail), text)) {
+                Some(written) if fits && own && made.is_some() => same.push(written),
+                Some(_) if fits || own => other = true,
                 _ => similar |= own,
             }
         }
         next = page["@odata.nextLink"].as_str().map(str::to_string);
     }
+    if same.len() > 1 {
+        return Ok(Found::CannotSay(
+            "This conversation has several drafts or answers with the same words, title and people, so nobody can tell which one it is. Open it in Outlook and look at them.".into(),
+        ));
+    }
     if other {
         return Ok(Found::CannotSay(
-            "This conversation has a newer draft or answer with the same words, but it is not certain that it is this one. Open it in Outlook and see who gets it.".into(),
+            "This conversation has a draft or answer with the same words, but it is not certain that it is this one. Open it in Outlook and see its title, its time and who gets it.".into(),
         ));
+    }
+    if let Some(one) = same.pop() {
+        return Ok(Found::Here(one));
     }
     // The person can have changed or sent it, or Outlook added something to it.
     if similar {

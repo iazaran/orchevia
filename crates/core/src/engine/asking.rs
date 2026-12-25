@@ -464,6 +464,36 @@ fn cover_items(veil: &Veil, items: &[RunFeedback]) -> Result<Vec<RunFeedback>, S
     Ok(covered)
 }
 
+/// What an AI step asks for, with the values that it has now: the name of its
+/// work in the record. What earlier runs did and what the person was asked
+/// meanwhile say nothing about that.
+pub(super) fn asked(db: &SqliteDb, task: &TaskInput) -> String {
+    let config = &task.node.config;
+    let template = config.prompt.clone().unwrap_or_default();
+    let whole = || {
+        let (run, id) = (&task.run_id, &task.workflow_id);
+        let vars = build_vars(db, id, &task.workflow_name, run, &task.inputs).ok()?;
+        let (rendered, missing) = render_prompt(&template, &vars);
+        missing.is_empty().then_some(())?;
+        let rows = db.list_node_results(run).ok()?;
+        let mut text = crate::prompt::compose_agent_context(
+            &rendered,
+            &config.context_refs,
+            config.context_max_chars,
+            &rows,
+            &task.origins,
+        )
+        .ok()?;
+        if let Some(one) = correction_context(db, run, &task.node.id, &rows) {
+            let more = crate::feedback::correction_section(&one.items, &one.previous);
+            text.push_str(&more);
+        }
+        Some(text)
+    };
+    // Then the step stops with a reason before it asks.
+    whole().unwrap_or(template)
+}
+
 /// The question of an AI step.
 pub(super) fn question(parts: Parts<'_>, to: &Addressee) -> Result<Question, String> {
     let Parts {

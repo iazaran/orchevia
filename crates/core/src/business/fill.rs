@@ -76,8 +76,7 @@ fn parts(text: &str) -> Vec<(bool, &str)> {
     found
 }
 
-/// Every name that a request uses, for the check of the list.
-#[cfg(test)]
+/// Every name that a request uses, with its filter.
 pub fn names_in(value: &Value, found: &mut Vec<String>) {
     match value {
         Value::String(text) => found.extend(
@@ -202,7 +201,11 @@ fn through(filter: &str, value: &Value) -> Result<Value, String> {
 }
 
 /// The value of `name` or `name|filter`. `None` when it is empty.
-fn named(name: &str, scope: &Scope) -> Result<Option<Value>, String> {
+pub fn named(name: &str, scope: &Scope) -> Result<Option<Value>, String> {
+    // As an earlier try sent it, wherever this computer is now.
+    if let Some(sent) = scope.0.get(name).filter(|_| name.contains('|')) {
+        return Ok(Some(sent.clone()));
+    }
     let (name, filter) = name.split_once('|').unwrap_or((name, ""));
     let value = scope.get(name);
     if is_empty(value) {

@@ -911,7 +911,8 @@ upload`, `docker push`, also behind `env` or `bash -c`) without the flag gets th
 `publish-unmarked` warning; a script file's contents are not read. The built-in
 templates mark their push steps, and compiled drafts mark matching Command steps
 themselves. Simple JSON carries the flag. A Command or Agent step with the flag is
-not retried once it was at work, whatever its `retry` says.
+not retried once it was at work, whatever its `retry` says. Only a plain `git push` is, while it would
+push the same commits to the same place.
 
 Recovery previews include a source fingerprint and per-node allowed choices.
 Submission requires those decisions and a request id for idempotence. Retained

@@ -17,7 +17,7 @@ import {
 } from './fact-check';
 import { isAbout } from './claims';
 import { textHash } from './text-hash';
-import { outsideKind } from './exact-steps';
+import { actsByItself, outsideKind } from './exact-steps';
 import { mockChange, mockDecide, mockExact, type MockKnown } from './mock-exact';
 import {
   aiService,
@@ -4738,7 +4738,9 @@ class MockBackend implements Backend {
         continue;
       }
       if (node.type === 'approval') {
-        if (seed && !superseded) {
+        // A yes to exact words does not count for another run.
+        const isExact = node.config.exact === true && !isPractice(run);
+        if (seed && !superseded && !isExact) {
           const row = this.pushResult(runId, nodeId, 'approved', seed.stdout);
           row.structuredJson = JSON.stringify({
             reusedFrom: { runId: seed.runId, resultId: seed.id },
@@ -4766,13 +4768,25 @@ class MockBackend implements Backend {
           this.persist();
           continue;
         }
+        const exact =
+          node.config.exact === true ? this.exactNow(workflow, run, nodeId) : null;
+        // All of it went out in an earlier try, so there is nothing to ask.
+        if (
+          exact !== null &&
+          exact.blocked === undefined &&
+          exact.later === undefined &&
+          exact.actions.length > 0 &&
+          exact.actions.every((action) => action.done === true)
+        ) {
+          const row = this.pushResult(runId, nodeId, 'approved', '');
+          row.structuredJson = JSON.stringify({ exact, sent: true });
+          this.persist();
+          continue;
+        }
         run.status = 'paused';
         // Like the core: the approval's message is the paused row's error.
         const paused = this.pushResult(runId, nodeId, 'paused', '');
-        if (node.config.exact === true)
-          paused.structuredJson = JSON.stringify({
-            exact: this.exactNow(workflow, run, nodeId),
-          });
+        if (exact !== null) paused.structuredJson = JSON.stringify({ exact });
         else if (!isPractice(run))
           paused.structuredJson = JSON.stringify({ asked: this.askedNow(run) });
         const vars = mockVariables(workflow, run, results, run.inputs ?? {});
@@ -5222,9 +5236,21 @@ class MockBackend implements Backend {
               ASKING,
               `${reply}\n(browser mock, profile '${profile.name}')`,
             );
+            const acts = run !== undefined && actsByItself(node) && !isPractice(run);
+            if (acts) {
+              const prompted = { target: 'this computer', content: prompt };
+              this.wentOut(run, node, 'program', {
+                ...prompted,
+                state: 'uncertain',
+                proof: 'none',
+                problem:
+                  'The AI asked you something, and it may have done a part of its work before that.',
+              });
+            }
             live.structuredJson = JSON.stringify({
               ...resultMetadata(live),
               questions: round,
+              ...(acts && { sent: this.outside.at(-1)?.id }),
             });
             continue;
           }
@@ -5233,6 +5259,19 @@ class MockBackend implements Backend {
             ...aiMark(profile),
           });
           this.recordMockFiles(runId, workflow, node, live, profile.name);
+          // The answer of the person was the yes to start it again.
+          const open = this.outside.find(
+            (one) =>
+              one.runId === runId &&
+              one.nodeId === nodeId &&
+              one.kind === 'program' &&
+              one.state === 'uncertain',
+          );
+          if (open !== undefined && run !== undefined) {
+            open.state = 'again';
+            const { target, content } = open;
+            this.wentOut(run, node, 'program', { target, content, proof: 'program' });
+          }
           // Other AIs only look at what this one wrote.
           const alone = opinionOn(node) === null;
           const echo = alone ? `mock-agent$ ${profile.adapter} "${prompt}"\n` : '';
@@ -5245,7 +5284,7 @@ class MockBackend implements Backend {
           } (browser mock, profile '${profile.name}').${
             resultStep ? mockResult(node.label ?? nodeId, profile.name) : ''
           }`;
-          const judge = judgeOf(node, vars, mailSteps(workflow));
+          const judge = judgeOf(node, vars, mailSteps(workflow), profile);
           if (judge === null) this.completeResult(live, 'succeeded', echo + said);
           else if (!(await this.judged(live, judge, echo, said))) return;
           if (!alone && run !== undefined) {
@@ -7138,7 +7177,41 @@ class MockBackend implements Backend {
         return this.records.preview(place, records ?? { fields: [] }, rendered.rendered);
       },
       (node) => this.apps.plan(node.config, vars),
+      (action) => this.earlierTries(run, action),
     );
+  }
+
+  /** What the runs before this one did (`engine/earlier.rs`). The preview has no
+   * service to look at. */
+  private earlierTries(run: StoredRun, action: PlannedAction): Partial<PlannedAction> {
+    const before: string[] = [];
+    let id = run.execution?.recoveredFrom;
+    while (id !== undefined && !before.includes(id)) {
+      before.push(id);
+      const from = this.runs.find((one) => one.id === before.at(-1));
+      id = from?.execution?.recoveredFrom;
+    }
+    const lines = this.outside.filter(
+      (one) => before.includes(one.runId) && one.nodeId === action.nodeId,
+    );
+    const open = lines.filter((one) => one.state === 'uncertain').reverse();
+    if (open.length > 0)
+      return {
+        earlier: open.map(({ id, url }) => ({
+          line: id,
+          found: 'nobodyKnows',
+          ...(url !== '' && { url }),
+        })),
+      };
+    // A file can be gone again, and a program can do something else this time.
+    const done = lines.some(
+      (one) =>
+        one.state === 'confirmed' &&
+        !['file', 'program'].includes(one.kind) &&
+        one.kind === action.kind &&
+        one.content === wordsOf(action),
+    );
+    return done ? { done } : {};
   }
 
   /** What texts were compared with, by its name (`fact_sources`). */
@@ -7345,6 +7418,11 @@ class MockBackend implements Backend {
     return exactIn(row)?.actions.find((action) => action.nodeId === nodeId) ?? null;
   }
 
+  /** Whether the approval said that an earlier try did this. */
+  private isDoneBefore(run: StoredRun, node: WorkflowNode): boolean {
+    return this.approvedWords(run.id, node.id)?.done === true;
+  }
+
   /** The line of the record for a simulated step (`actions.rs`). */
   private wentOut(
     run: StoredRun,
@@ -7352,7 +7430,7 @@ class MockBackend implements Backend {
     kind: OutsideKind,
     about: Pick<OutsideAction, 'target' | 'content'> & Partial<OutsideAction>,
   ): void {
-    if (isPractice(run)) return;
+    if (isPractice(run) || this.isDoneBefore(run, node)) return;
     const now = new Date().toISOString();
     this.outside.push({
       runId: run.id,
@@ -8475,8 +8553,26 @@ class MockBackend implements Backend {
         key,
         items.filter((item) => !lost.has(item.runId)),
       );
+    this.tieOver(ids);
     this.runs = this.runs.filter((run) => !ids.has(run.id));
     for (const id of ids) this.removeRunHistory(id);
+  }
+
+  /** Whoever went on from a run that is deleted goes on from the one before it. */
+  private tieOver(gone: ReadonlySet<string>): void {
+    const from = new Map(this.runs.map((run) => [run.id, run.execution?.recoveredFrom]));
+    for (const { id, execution } of this.runs) {
+      let before = execution?.recoveredFrom;
+      if (execution === undefined || before === undefined || gone.has(id)) continue;
+      for (const known = new Set<string>(); gone.has(before) && !known.has(before);) {
+        known.add(before);
+        // The first one of all. Its name stays the name of the family.
+        before = from.get(before) ?? before;
+      }
+      execution.recoveredFrom = before;
+      for (const request of this.recoveryRequests.values())
+        if (request.runId === id) request.source = before;
+    }
   }
 
   private removeRunHistory(runId: string): void {
@@ -10701,7 +10797,7 @@ class MockBackend implements Backend {
         const words = this.approvedWords(run.id, node.id);
         const [title, body] = [words?.title ?? made.title, words?.content ?? made.body];
         this.wentOut(run, node, 'message', { target: 'Inbox', title, content: body });
-        this.tellInbox('message', title, body, run.id);
+        if (!this.isDoneBefore(run, node)) this.tellInbox('message', title, body, run.id);
         this.pushResult(run.id, node.id, 'succeeded', body).structuredJson =
           JSON.stringify({ message: { sentTo: ['Inbox'] } });
       }

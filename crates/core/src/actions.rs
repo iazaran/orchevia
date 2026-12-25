@@ -15,9 +15,13 @@
 //! - Another run of the family is at it: this one stops.
 //! - Nobody can tell: look, or ask the person. What the person says counts.
 //! - Other words went out already: ask once, unless somebody chose to do the
-//!   step again.
+//!   step again. A yes names the lines that the person saw, and no others.
 //! - The run comes from a backup, so its lines may be too old: the same as
-//!   when nobody can tell.
+//!   when nobody can tell. Each time that a backup is put back is a new doubt.
+//!
+//! Some things can be done again although nobody can tell, because that changes
+//! nothing more. The older line then says so and points to the newer one. When
+//! that one turns out to have done nothing, the older one is open again.
 //!
 //! The last look and the new line are one transaction, so two programs cannot
 //! both find nothing.
@@ -51,15 +55,29 @@ pub(crate) const TABLE: &str = "CREATE TABLE IF NOT EXISTS outside_actions (
    problem TEXT NOT NULL DEFAULT '',
    approval_id INTEGER,
    created_at TEXT NOT NULL,
-   updated_at TEXT NOT NULL
+   updated_at TEXT NOT NULL,
+   kept TEXT NOT NULL DEFAULT '',
+   family TEXT NOT NULL DEFAULT '',
+   again_by INTEGER
  );
  CREATE INDEX IF NOT EXISTS outside_actions_run ON outside_actions(run_id, node_id);
  CREATE INDEX IF NOT EXISTS outside_actions_state ON outside_actions(state);";
+
+/// Columns that came to the table later. Read by `db.rs`.
+pub(crate) const COLUMNS_SINCE: [(&str, &str); 3] = [
+    ("kept", "TEXT NOT NULL DEFAULT ''"),
+    ("family", "TEXT NOT NULL DEFAULT ''"),
+    ("again_by", "INTEGER"),
+];
 
 /// When a backup was put back. The runs before that may have sent more than
 /// this database knows.
 pub(crate) const RESTORED: &str = "actions.restoredAt";
 const FROM_BACKUP: &str = "This run comes from a backup.";
+/// On the line of a step that stopped because of other words.
+const NOT_DONE: &str = "It was not done, because an earlier try already did it.";
+/// Between what became of a try and what a later look at the service said.
+const LOOKED: &str = "What Orchevia saw when it looked:";
 /// How long a file was before something was added to it, when a backup lost it.
 const NOT_KNOWN: &str = "unknown";
 /// How often [`begin`] looks again when another program was faster.
@@ -101,6 +119,9 @@ pub enum State {
     Failed,
     /// Nobody can tell yet whether it happened.
     Uncertain,
+    /// Nobody could tell, and it was started once more. A later line says what
+    /// became of that.
+    Again,
 }
 
 /// Who says that it happened, or that it did not.
@@ -179,16 +200,29 @@ pub struct Action {
     pub updated_at: DateTime<Utc>,
     #[serde(skip)]
     digest: String,
+    /// What a later look needs to know about this try, in the words of the
+    /// step. Never a secret. Empty when that is not known.
+    #[serde(skip)]
+    pub(crate) kept: String,
+    /// The family that it belongs to, when the runs of that are deleted and a
+    /// run above them keeps the line.
+    #[serde(skip)]
+    family: String,
 }
 
 impl Action {
     /// Written down for something that may have happened after a backup.
-    fn may_be_older(&self) -> bool {
+    pub(crate) fn may_be_older(&self) -> bool {
         self.problem.starts_with(FROM_BACKUP)
     }
 
+    /// It only says that the person was told about other words.
+    fn is_a_word(&self) -> bool {
+        self.state == State::Failed && self.proof == Proof::None && self.problem == NOT_DONE
+    }
+
     /// Something was added to a file, and nobody knows where it ended before.
-    fn lost_its_place(&self) -> bool {
+    pub(crate) fn lost_its_place(&self) -> bool {
         self.kind == Kind::File && self.revision == NOT_KNOWN
     }
 
@@ -227,11 +261,16 @@ pub(crate) struct Intent {
     pub place: String,
     pub account: String,
     pub title: String,
+    /// For people. What has names and values also has them in `fields`.
     pub content: String,
+    pub fields: Vec<(String, String)>,
     pub revision: String,
+    /// See `Action::kept`.
+    pub kept: String,
     pub approval_id: Option<i64>,
-    /// The person saw that an earlier try sent other words, and approved these.
-    pub second: bool,
+    /// The lines of earlier tries with other words that the person saw when
+    /// they approved these.
+    pub second: Vec<i64>,
 }
 
 impl Intent {
@@ -243,7 +282,13 @@ impl Intent {
         } else {
             &self.place
         };
-        digest(&[&kind.text(), place, &self.title, &self.content])
+        let kind = kind.text();
+        let mut parts: Vec<&str> = vec![&kind, place, &self.title, &self.content];
+        // Each for itself: put together, two actions can read alike.
+        for (name, value) in &self.fields {
+            parts.extend([name.as_str(), value.as_str()]);
+        }
+        digest(&parts)
     }
 }
 
@@ -282,8 +327,28 @@ pub(crate) enum Look {
     },
     NotThere,
     Unknown,
+    /// Nobody can tell, for this reason. The id and the address are of what may
+    /// be it, so that the person can look there.
+    Unsure {
+        why: String,
+        id: String,
+        url: String,
+    },
     /// Doing it again changes nothing more.
     Harmless,
+    /// It asked the person something. They answered, and know that this starts
+    /// it again.
+    Chosen,
+}
+
+impl Look {
+    pub fn unsure(why: impl Into<String>) -> Self {
+        Self::Unsure {
+            why: why.into(),
+            id: String::new(),
+            url: String::new(),
+        }
+    }
 }
 
 /// Whether the step may do it now.
@@ -301,7 +366,8 @@ const COLUMNS: &str = "a.id, a.run_id, r.workflow_id, COALESCE(w.name, ''), a.no
      a.visit, a.part, a.kind, a.target, a.account, a.title, a.content, a.revision,
      CASE WHEN a.state = 'pending' AND r.status NOT IN ('running', 'pending')
           THEN 'uncertain' ELSE a.state END,
-     a.proof, a.external_id, a.url, a.problem, a.approval_id, a.created_at, a.updated_at, a.digest";
+     a.proof, a.external_id, a.url, a.problem, a.approval_id, a.created_at, a.updated_at, a.digest,
+     a.kept, a.family";
 const FROM: &str = "FROM outside_actions a JOIN runs r ON r.id = a.run_id
      LEFT JOIN workflows w ON w.id = r.workflow_id";
 
@@ -338,6 +404,8 @@ fn action(row: &Row<'_>) -> rusqlite::Result<Action> {
         created_at: when(row, 20)?,
         updated_at: when(row, 21)?,
         digest: row.get(22)?,
+        kept: row.get(23)?,
+        family: row.get(24)?,
     })
 }
 
@@ -377,6 +445,8 @@ struct Family {
     own: Vec<String>,
     /// The others. Nobody who looks at this run has seen what they did.
     others: Vec<String>,
+    /// The runs whose steps started one of these, the nearest first.
+    above: Vec<String>,
 }
 
 /// The run with every run that it goes on from, newest first.
@@ -443,6 +513,7 @@ fn family_of(conn: &Connection, run_id: &str, depth: usize) -> DbResult<Family> 
         name: first,
         began: None,
         own,
+        above: Vec::new(),
     };
     for run in family.own.iter().rev() {
         family.began = (conn.prepare_cached("SELECT started_at FROM runs WHERE id = ?1")?)
@@ -493,6 +564,7 @@ fn family_of(conn: &Connection, run_id: &str, depth: usize) -> DbResult<Family> 
         let item = slot.item.unwrap_or_default();
         let (visit, index) = (visit.to_string(), slot.index.to_string());
         family.name = digest(&[&above.name, &slot.node, &visit, &index, &item]);
+        family.above = [above.own, above.others, above.above].concat();
     }
     let mut seen = HashSet::new();
     family.own.retain(|run| seen.insert(run.clone()));
@@ -531,17 +603,28 @@ fn earlier_in(
     visit: u32,
     part: Option<&str>,
 ) -> DbResult<Vec<Earlier>> {
-    let mut found = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} {FROM}
-         WHERE a.run_id = ?1 AND a.node_id = ?2 AND a.visit = ?3 AND (?4 IS NULL OR a.part = ?4)"
-    ))?;
+    let of = |which: &str| {
+        conn.prepare_cached(&format!(
+            "SELECT {COLUMNS} {FROM}
+             WHERE {which} AND a.node_id = ?2 AND a.visit = ?3 AND (?4 IS NULL OR a.part = ?4)"
+        ))
+    };
     let mut all = Vec::new();
+    let mut found = of("a.run_id = ?1 AND a.family = ''")?;
     for (runs, own) in [(&family.own, true), (&family.others, false)] {
         for run in runs {
             for row in found.query_map(params![run, node_id, visit, part], action)? {
                 all.push(Earlier { action: row?, own });
             }
         }
+    }
+    // Those of deleted runs that a run above them keeps.
+    let mut found = of("a.family = ?1")?;
+    for row in found.query_map(params![family.name, node_id, visit, part], action)? {
+        all.push(Earlier {
+            action: row?,
+            own: false,
+        });
     }
     all.sort_by_key(|one| std::cmp::Reverse(one.action.id));
     Ok(all)
@@ -565,8 +648,8 @@ impl Line<'_> {
         conn.execute(
             "INSERT INTO outside_actions (run_id, node_id, visit, part, step, kind, target,
                account, title, content, digest, revision, state, problem, approval_id,
-               created_at, updated_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+               created_at, updated_at, kept)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
             params![
                 doing.run_id,
                 doing.node_id,
@@ -584,14 +667,16 @@ impl Line<'_> {
                 self.problem,
                 intent.approval_id,
                 self.since.unwrap_or(&now),
-                now
+                now,
+                intent.kept
             ],
         )?;
         Ok(conn.last_insert_rowid())
     }
 
     /// Write it, unless something changed since the family had these lines.
-    fn claim(&self, db: &SqliteDb, seen: &[(i64, State)]) -> DbResult<Option<i64>> {
+    /// `again` are those that this one does once more.
+    fn claim(&self, db: &SqliteDb, seen: &[(i64, State)], again: &[i64]) -> DbResult<Option<i64>> {
         let mut conn = db.connection()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let doing = self.doing;
@@ -606,15 +691,31 @@ impl Line<'_> {
             return Ok(None);
         }
         let id = self.write(&tx)?;
+        // Together with the new line: without it, nothing would say any more
+        // that the older one is open.
+        for older in again {
+            tx.execute(
+                "UPDATE outside_actions SET state = 'again', again_by = ?2, updated_at = ?3
+                 WHERE id = ?1 AND state IN ('pending', 'uncertain')",
+                params![older, id, Utc::now().to_rfc3339()],
+            )?;
+        }
         tx.commit()?;
         Ok(Some(id))
     }
 }
 
+/// The last time that a backup was put back.
+struct Restored {
+    at: DateTime<Utc>,
+    /// The doubts about this one carry it, so the clock may be wrong.
+    name: String,
+}
+
 impl SqliteDb {
     /// When this database is an older copy of what the runs did: the moment it
     /// was put back, if the family began before that.
-    fn put_back_after(&self, family: &Family) -> DbResult<Option<DateTime<Utc>>> {
+    fn put_back_after(&self, family: &Family) -> DbResult<Option<Restored>> {
         let Some(restored) = self.get_setting(RESTORED)? else {
             return Ok(None);
         };
@@ -625,11 +726,12 @@ impl SqliteDb {
         let Some(began) = &family.began else {
             return Ok(None);
         };
-        Ok(match (time(began), time(&restored)) {
-            (Some(began), Some(restored)) => (began < restored).then_some(restored),
+        let at = match (time(began), time(&restored)) {
+            (Some(began), Some(at)) if at <= began => return Ok(None),
             // Whatever it is, the run is not known to be newer.
-            (_, restored) => Some(restored.unwrap_or(DateTime::<Utc>::MAX_UTC)),
-        })
+            (_, at) => at.unwrap_or(DateTime::<Utc>::MAX_UTC),
+        };
+        Ok(Some(Restored { at, name: restored }))
     }
 
     /// What this step sent, or may have sent, at this time of its run: in this
@@ -669,7 +771,12 @@ impl SqliteDb {
         for row in rows {
             let row = row?;
             let is_same_time = row.node_id == doing.node_id && row.visit == visit;
-            if !(is_same_time && ours(&row.run_id)) {
+            let is_ours = if row.family.is_empty() {
+                ours(&row.run_id)
+            } else {
+                row.family == family.name
+            };
+            if !(is_same_time && is_ours) {
                 return Ok(Some(row));
             }
         }
@@ -697,13 +804,24 @@ impl SqliteDb {
         Ok(true)
     }
 
-    /// The names of all jobs on GitHub that a line in the record is about.
-    pub(crate) fn known_jobs(&self) -> DbResult<HashSet<String>> {
+    /// Add the name of what a confirmed line made, when it was found later.
+    pub(crate) fn name_action(&self, id: i64, external_id: &str, url: &str) -> DbResult<()> {
+        self.connection()?.execute(
+            "UPDATE outside_actions SET external_id = ?2, url = ?3
+             WHERE id = ?1 AND state = 'confirmed' AND external_id = ''",
+            params![id, external_id, url],
+        )?;
+        Ok(())
+    }
+
+    /// The names of everything of a kind that a line in the record made for sure.
+    pub(crate) fn known_ids(&self, kind: Kind) -> DbResult<HashSet<String>> {
         let conn = self.connection()?;
         let mut found = conn.prepare(
-            "SELECT external_id FROM outside_actions WHERE kind = ?1 AND external_id != ''",
+            "SELECT external_id FROM outside_actions
+             WHERE kind = ?1 AND external_id != '' AND state = 'confirmed'",
         )?;
-        let rows = found.query_map([Kind::Job.text()], |row| row.get(0))?;
+        let rows = found.query_map([kind.text()], |row| row.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -743,9 +861,14 @@ impl SqliteDb {
                 (State::Confirmed, *proof, id.as_str(), url.as_str(), "")
             }
             End::Failed { proof, problem } => (State::Failed, *proof, "", "", problem.as_str()),
-            End::Uncertain { problem } => (State::Uncertain, Proof::None, "", "", problem.as_str()),
+            End::Uncertain { problem, id, url } => {
+                let (id, url) = (id.as_str(), url.as_str());
+                (State::Uncertain, Proof::None, id, url, problem.as_str())
+            }
         };
-        let changed = self.connection()?.execute(
+        let mut conn = self.connection()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
             "UPDATE outside_actions
              SET state = ?2, proof = ?3, external_id = ?4, url = ?5, updated_at = ?7,
                problem = CASE WHEN ?2 = 'failed' AND substr(problem, 1, length(?8)) = ?8
@@ -763,6 +886,16 @@ impl SqliteDb {
                 FROM_BACKUP
             ],
         )?;
+        // This try did nothing, so the one before it is all that there is. The
+        // word of the person is about both.
+        if changed > 0 && state == State::Failed && proof != Proof::Person {
+            tx.execute(
+                "UPDATE outside_actions SET state = 'uncertain', again_by = NULL
+                 WHERE again_by = ?1 AND state = 'again'",
+                [id],
+            )?;
+        }
+        tx.commit()?;
         Ok(changed > 0)
     }
 
@@ -792,22 +925,29 @@ impl SqliteDb {
             .ok_or_else(|| DbError::NotFound(id.to_string()))
     }
 
-    /// A short name for what a step does at this time of its run, the same for
-    /// every try of it, also in any other run of the family. A clear no of the
-    /// service begins a new one: some of them remember it with the name.
-    pub(crate) fn mark_for(&self, doing: Doing<'_>, parts: &[&str]) -> DbResult<String> {
+    /// The name that this time of the step has for the services that ask for
+    /// one.
+    pub(crate) fn mark_for(&self, doing: Doing<'_>, parts: &[&str]) -> DbResult<Mark> {
         let conn = self.connection()?;
         let visit = time_of(&conn, doing.run_id, doing.node_id, None)?;
         let family = family_of(&conn, doing.run_id, 0)?;
         let earlier = earlier_in(&conn, &family, doing.node_id, visit, Some(""))?;
-        let refused = (earlier.iter().map(|one| &one.action))
+        let earlier: Vec<&Action> = earlier.iter().rev().map(|one| &one.action).collect();
+        let is_open = |one: &&Action| matches!(one.state, State::Pending | State::Uncertain);
+        let refused = (earlier.iter().take_while(|one| !is_open(one)))
             .filter(|one| one.state == State::Failed && one.proof == Proof::Answer)
             .count();
         let (visit, refused) = (visit.to_string(), refused.to_string());
         let mut all = vec![family.name.as_str(), doing.node_id, &visit, &refused];
         all.extend(parts);
-        let digest = digest(&all);
-        Ok(format!("ORC-{}", digest[..10].to_uppercase()))
+        let text = format!("ORC-{}", digest(&all)[..10].to_uppercase());
+        let used = earlier
+            .iter()
+            .filter(|one| one.revision == text && !one.is_a_word());
+        Ok(Mark {
+            first: used.map(|one| one.created_at).min(),
+            text,
+        })
     }
 
     /// Which time the step does its work now, from 1. A correction starts over.
@@ -822,9 +962,23 @@ impl SqliteDb {
     }
 }
 
+/// A short name for what a step does at one time of its run, the same for
+/// every try of it, also in any other run of the family. A clear no of the
+/// service begins a new one, because some of them remember it with the name.
+/// As long as nobody can tell what became of an earlier try, the name stays:
+/// only with it a service knows that both are the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Mark {
+    pub text: String,
+    /// When something was first sent with it. `None`: never.
+    pub first: Option<DateTime<Utc>>,
+}
+
 /// The runs that `which` names are deleted now, with those that they started.
-/// Each leaves what it did to another one of its family, so that nobody does
-/// it again. The last one takes it along.
+/// Each leaves what it did to another one of its family, or to a run above it,
+/// so that nobody does it again. The last one takes it along. A run that goes
+/// on from one of them goes on from the one before that instead, so a family
+/// stays whole.
 pub(crate) fn hand_over(
     conn: &Connection,
     which: &str,
@@ -841,15 +995,51 @@ pub(crate) fn hand_over(
     let mut is_there = conn.prepare("SELECT EXISTS(SELECT 1 FROM runs WHERE id = ?1)")?;
     for run in gone.iter().filter(|(_, did)| **did).map(|(run, _)| run) {
         let family = family_of(conn, run, 0)?;
-        let others = family.own.iter().chain(&family.others);
-        for heir in others.filter(|heir| !gone.contains_key(*heir)) {
+        let same = family.own.iter().chain(&family.others);
+        let others = (same.map(|heir| (heir, "")))
+            .chain(family.above.iter().map(|heir| (heir, family.name.as_str())));
+        for (heir, name) in others.filter(|(heir, _)| !gone.contains_key(*heir)) {
             if is_there.query_row([heir], |row| row.get(0))? {
                 conn.execute(
-                    "UPDATE outside_actions SET run_id = ?2 WHERE run_id = ?1",
-                    [run, heir],
+                    "UPDATE outside_actions
+                     SET run_id = ?2, family = CASE family WHEN '' THEN ?3 ELSE family END
+                     WHERE run_id = ?1",
+                    [run, heir, name],
                 )?;
                 break;
             }
+        }
+    }
+    tie_over(conn, &gone)
+}
+
+/// Whoever went on from a run that is deleted goes on from the one before it.
+fn tie_over(conn: &Connection, gone: &HashMap<String, bool>) -> DbResult<()> {
+    let mut found = conn.prepare(
+        "SELECT id, json_extract(execution_json, '$.recoveredFrom') FROM runs
+         WHERE json_extract(execution_json, '$.recoveredFrom') IS NOT NULL",
+    )?;
+    let from = found.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let from = from.collect::<Result<HashMap<String, String>, _>>()?;
+    for (run, before) in from.iter().filter(|(run, _)| !gone.contains_key(*run)) {
+        let (mut now, mut known) = (before, HashSet::new());
+        while gone.contains_key(now) && known.insert(now) {
+            match from.get(now) {
+                Some(next) => now = next,
+                // The first one of all. Its name stays the name of the family.
+                None => break,
+            }
+        }
+        if now != before {
+            conn.execute(
+                "UPDATE runs SET execution_json = json_set(execution_json, '$.recoveredFrom', ?2)
+                 WHERE id = ?1",
+                [run, now],
+            )?;
+            conn.execute(
+                "UPDATE recovery_requests SET source_run_id = ?2 WHERE run_id = ?1",
+                [run, now],
+            )?;
         }
     }
     Ok(())
@@ -876,6 +1066,9 @@ pub(crate) enum End {
     },
     Uncertain {
         problem: String,
+        /// What may be it.
+        id: String,
+        url: String,
     },
 }
 
@@ -914,20 +1107,59 @@ impl End {
     pub fn lost(problem: impl Into<String>) -> Self {
         Self::Uncertain {
             problem: problem.into(),
+            id: String::new(),
+            url: String::new(),
+        }
+    }
+
+    /// No clear answer came, and this is what a look right after that says.
+    pub fn after(problem: &str, look: Look) -> Self {
+        match look {
+            Look::There { id, url } => Self::Confirmed {
+                proof: Proof::Found,
+                id,
+                url,
+            },
+            Look::NotThere => Self::Failed {
+                proof: Proof::Found,
+                problem: problem.into(),
+            },
+            Look::Unsure { why, id, url } => Self::Uncertain {
+                problem: format!("{problem} {LOOKED} {why}"),
+                id,
+                url,
+            },
+            Look::Unknown | Look::Harmless | Look::Chosen => Self::lost(problem),
         }
     }
 }
 
 /// What people read when a run stops because nobody can tell.
 pub(crate) fn ask(action: &Action) -> String {
+    let why = match action.problem.split_once(LOOKED) {
+        Some((_, why)) => format!(" {}", why.trim()),
+        None => String::new(),
+    };
     let what = if action.title.is_empty() {
         action.target.clone()
     } else {
         format!("“{}” to {}", action.title, action.target)
     };
     format!(
-        "An earlier try did not get an answer, so nobody can tell whether this already happened: {what}. Look there first. Then say under Sent and changed whether it is there, and go on with the run."
+        "An earlier try did not get an answer, so nobody can tell whether this already happened: {what}.{why} Look there first. Then say under Sent and changed whether it is there, and go on with the run."
     )
+}
+
+/// Whether the files of the step were put back, so that the word of the person
+/// is about something else.
+fn was_put_back(db: &SqliteDb, line: &Action) -> bool {
+    crate::undo::undone_steps(db, &line.run_id).is_ok_and(|steps| steps.contains(&line.node_id))
+}
+
+/// Whether the person said that this very thing is done. Then it is not done
+/// again, although the file does not have it.
+pub(crate) fn said_done(db: &SqliteDb, line: &Action, kind: Kind, intent: &Intent) -> bool {
+    line.proof == Proof::Person && line.settles(kind, intent) && !was_put_back(db, line)
 }
 
 /// What the earlier lines say about a new one.
@@ -936,7 +1168,7 @@ enum Weighed {
     Free,
     Start(Start),
     /// Other words went out, and nobody was told yet. The person decides.
-    Second(Box<Action>),
+    Second(Vec<Action>),
     /// Another program closed a line at this moment.
     Again,
 }
@@ -948,6 +1180,8 @@ struct Weighing<'a> {
     intent: &'a Intent,
     digest: String,
     earlier: Vec<Earlier>,
+    /// The lines that may be done once more.
+    again: Vec<i64>,
 }
 
 impl Weighing<'_> {
@@ -971,26 +1205,20 @@ impl Weighing<'_> {
     /// Whether the person has to hear about this one, which is done.
     fn needs_a_word(&self, at: usize) -> DbResult<bool> {
         let Earlier { action, own } = &self.earlier[at];
-        if self.intent.second || self.is_met(at) || action.run_id == self.doing.run_id {
+        let is_named = self.intent.second.contains(&action.id);
+        if is_named || self.is_met(at) || action.run_id == self.doing.run_id {
             return Ok(false);
         }
         Ok(!(*own && self.db.went_through(action)?))
     }
 
-    /// Whether the files of the step were put back, so that the word of the
-    /// person is about something else.
-    fn was_put_back(&self, line: &Action) -> bool {
-        crate::undo::undone_steps(self.db, &line.run_id)
-            .is_ok_and(|steps| steps.contains(&line.node_id))
-    }
-
     fn weigh(&mut self, look: &impl Fn(&Action) -> Look) -> DbResult<Weighed> {
-        let mut second = None;
+        let mut second = Vec::new();
         for at in 0..self.earlier.len() {
             let one = self.earlier[at].action.clone();
             let same = one.digest == self.digest;
             let done = one.state == State::Confirmed;
-            if one.state == State::Failed {
+            if matches!(one.state, State::Failed | State::Again) {
                 continue;
             }
             if one.state == State::Pending && one.run_id != self.doing.run_id {
@@ -1009,7 +1237,7 @@ impl Weighing<'_> {
                 // A table or a file says itself whether the other words are there.
                 let gone = is_file && look(&one) == Look::NotThere;
                 if !gone && self.needs_a_word(at)? {
-                    second.get_or_insert(one);
+                    second.push(one);
                 }
                 continue;
             }
@@ -1023,9 +1251,11 @@ impl Weighing<'_> {
                 // It was there for sure. Only a file without it, or one that was
                 // put back, is written again.
                 let gone = match seen {
-                    Look::There { .. } | Look::Harmless => false,
+                    Look::There { .. } | Look::Harmless | Look::Chosen => false,
                     Look::NotThere if one.proof != Proof::Person => true,
-                    Look::NotThere | Look::Unknown => self.was_put_back(&one),
+                    Look::NotThere | Look::Unknown | Look::Unsure { .. } => {
+                        was_put_back(self.db, &one)
+                    }
                 };
                 if gone {
                     continue;
@@ -1039,50 +1269,79 @@ impl Weighing<'_> {
                     url,
                 },
                 Look::NotThere => End::not_there(),
-                Look::Harmless => End::Failed {
-                    proof: Proof::None,
-                    problem: "Its answer was lost. It was done again, which changes nothing more."
-                        .into(),
-                },
+                // It stays open until the new line is there.
+                Look::Harmless | Look::Chosen => {
+                    self.again.push(one.id);
+                    continue;
+                }
                 // From now on it stands there as one to look at.
-                Look::Unknown => End::lost(if one.problem.is_empty() {
-                    "Orchevia was closed or the run ended before the answer came.".to_string()
-                } else {
-                    one.problem.clone()
-                }),
+                Look::Unknown => End::Uncertain {
+                    problem: still_open(&one, ""),
+                    id: one.external_id.clone(),
+                    url: one.url.clone(),
+                },
+                Look::Unsure { why, id, url } => End::Uncertain {
+                    problem: still_open(&one, &why),
+                    id,
+                    url,
+                },
             };
             if !self.close(at, &end)? {
                 return Ok(Weighed::Again);
             }
             match end {
-                End::Uncertain { .. } => return Ok(Weighed::Start(Start::Ask(ask(&one)))),
+                End::Uncertain { .. } => {
+                    let now = &self.earlier[at].action;
+                    return Ok(Weighed::Start(Start::Ask(ask(now))));
+                }
                 End::Confirmed { .. } => {
                     let now = self.earlier[at].action.clone();
                     if same {
                         return Ok(Weighed::Start(Start::Done(Box::new(now))));
                     }
-                    if !self.intent.second {
-                        second.get_or_insert(now);
+                    if !self.intent.second.contains(&now.id) {
+                        second.push(now);
                     }
                 }
                 End::Failed { .. } => {}
             }
         }
-        Ok(second.map_or(Weighed::Free, |one| Weighed::Second(Box::new(one))))
+        Ok(if second.is_empty() {
+            Weighed::Free
+        } else {
+            Weighed::Second(second)
+        })
     }
 
-    /// Whether these lines say what happened after a backup was made.
-    fn knows_since(&self, restored: DateTime<Utc>) -> bool {
+    /// Whether these lines say what happened after a backup was made. A doubt
+    /// about an earlier backup says nothing about this one, and neither does a
+    /// word about something else.
+    fn knows_since(&self, restored: &Restored) -> bool {
         self.earlier.iter().any(|Earlier { action, .. }| {
-            action.may_be_older()
-                || action.created_at > restored
-                || (action.proof == Proof::Person && action.updated_at > restored)
+            let is_later = action.created_at > restored.at
+                || (action.proof == Proof::Person && action.updated_at > restored.at);
+            !action.is_a_word() && (is_later || action.kept == restored.name)
         })
     }
 
     fn seen(&self) -> Vec<(i64, State)> {
         let all = self.earlier.iter().map(|one| &one.action);
         all.map(|one| (one.id, one.state)).collect()
+    }
+}
+
+/// What an open line says after another look at the service.
+pub(crate) fn still_open(line: &Action, why: &str) -> String {
+    let before = line.problem.split(LOOKED).next().unwrap_or("").trim();
+    let before = if before.is_empty() {
+        "Orchevia was closed or the run ended before the answer came."
+    } else {
+        before
+    };
+    if why.is_empty() {
+        before.to_string()
+    } else {
+        format!("{before} {LOOKED} {why}")
     }
 }
 
@@ -1140,8 +1399,9 @@ fn begun(
             intent,
             digest: intent.digest(doing.kind),
             earlier,
+            again: Vec::new(),
         };
-        let is_known = restored.is_none_or(|restored| weighing.knows_since(restored));
+        let is_known = (restored.as_ref()).is_none_or(|restored| weighing.knows_since(restored));
         let mut line = Line {
             doing,
             visit,
@@ -1153,22 +1413,24 @@ fn begun(
         match weighing.weigh(look)? {
             Weighed::Start(start) => return Ok(Some(start)),
             Weighed::Again => {}
-            Weighed::Second(one) => {
-                // Its own line says that the person heard about it.
+            Weighed::Second(all) => {
+                // Its own line says that the person heard about them.
                 line.state = State::Failed;
-                line.problem = "It was not done, because an earlier try already did it.";
-                if line.claim(db, &weighing.seen())?.is_some() {
-                    return Ok(Some(Start::Ask(second(&one))));
+                line.problem = NOT_DONE;
+                if line.claim(db, &weighing.seen(), &[])?.is_some() {
+                    return Ok(Some(Start::Ask(second(doing.kind, &all))));
                 }
             }
             Weighed::Free if is_known => {
-                if let Some(id) = line.claim(db, &weighing.seen())? {
+                if let Some(id) = line.claim(db, &weighing.seen(), &weighing.again)? {
                     return Ok(Some(Start::Go(id)));
                 }
             }
             // What the runs did after the backup was made is not here.
             Weighed::Free => {
                 let mut then = intent.clone();
+                // What this try is about may not be what that one was about.
+                then.kept = restored.map_or_else(String::new, |one| one.name);
                 if doing.kind == Kind::File && !then.revision.is_empty() {
                     then.revision = NOT_KNOWN.into();
                 }
@@ -1183,17 +1445,20 @@ fn begun(
                     ..line
                 };
                 // The next turn looks for it, or asks.
-                older.claim(db, &weighing.seen())?;
+                older.claim(db, &weighing.seen(), &[])?;
             }
         }
     }
     Ok(None)
 }
 
-/// What people read when other words of the same step went out already.
-fn second(one: &Action) -> String {
-    let there = named(one);
-    if one.kind == Kind::Program {
+/// What people read when other words of the same step went out already. It names
+/// all of them, because the next yes is for all of them.
+fn second(kind: Kind, all: &[Action]) -> String {
+    let mut there: Vec<&str> = all.iter().map(named).collect();
+    there.dedup();
+    let there = there.join(", ");
+    if kind == Kind::Program {
         return format!(
             "An earlier try already did this work: {there}. Look at it under Sent and changed. If you want it done once more, go on with the run again."
         );

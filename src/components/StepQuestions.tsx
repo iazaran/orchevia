@@ -185,6 +185,12 @@ export function QuestionsPanel({
             The step continues as soon as you send your answers. Anything you leave open,
             the AI decides and says what it assumed.
           </p>
+          {pending.mayHaveActed && (
+            <p className="questions-acted">
+              This step may have sent or changed something already, and your answer starts
+              it again.
+            </p>
+          )}
         </div>
       </header>
       {intro !== '' && (

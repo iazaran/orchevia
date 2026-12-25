@@ -5,8 +5,9 @@
 use crate::actions::{State, Which};
 use crate::db::{RunStatus, SqliteDb};
 use crate::engine::{CancellationRegistry, Engine, EngineError};
-use crate::exact::{exact_in, Edit, Exact, Reviewed};
+use crate::exact::{exact_in, Edit, Exact, Found, Reviewed};
 use crate::run_controls::RunOptions;
+use crate::sending_tests::found;
 use crate::workflow::Workflow;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -32,6 +33,7 @@ if os.path.exists(path("down")):
     sys.stderr.write("Post: i/o timeout\n"); sys.exit(1)
 comments = json.loads(read("comments", "[]"))
 me = read("me", "reviewer")
+for one in comments: one["viewerDidAuthor"] = one["author"]["login"] == me
 if args[:2] == ["auth", "status"]:
     print(f"Logged in to github.com account {me} (keyring)")
 elif args[:2] == ["pr", "view"]:
@@ -66,15 +68,19 @@ elif args[:2] == ["repo", "view"]:
     print(json.dumps({"nameWithOwner": "acme/shop", "owner": {"login": "acme"}, "name": "shop"}))
 elif args[:2] == ["workflow", "run"]:
     jobs = json.loads(read("jobs", "[]"))
-    jobs.append({"databaseId": 900 + len(jobs), "createdAt":
+    number = 900 + len(jobs)
+    jobs.append({"databaseId": number,
+        "url": f"https://github.com/acme/shop/actions/runs/{number}", "createdAt":
         datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    if os.path.exists(path("beside")): jobs.append({**jobs[-1], "databaseId": number + 50})
     with open(path("jobs"), "w") as out: out.write(json.dumps(jobs))
     if os.path.exists(path("withhold")):
         if read("withhold") == "down": open(path("down"), "w").close()
         sys.stderr.write("Post: i/o timeout\n"); sys.exit(1)
-    print(f"https://github.com/acme/shop/actions/runs/{jobs[-1]['databaseId']}")
+    if not os.path.exists(path("older")): print(jobs[-1]["url"])
 elif args[:2] == ["run", "list"]:
-    print(read("jobs", "[]"))
+    newest = json.loads(read("jobs", "[]"))[::-1]
+    print(json.dumps(newest[:int(args[args.index("--limit") + 1])]))
 elif args[:2] == ["run", "view"]:
     print(json.dumps({"status": "completed", "conclusion": "success", "jobs": [],
         "url": "https://github.com/acme/shop/actions/runs/" + args[2]}))
@@ -216,6 +222,22 @@ impl Bench {
             allow: Vec::new(),
         };
         self.decide(run, id, true, Some(reviewed)).await.unwrap();
+    }
+
+    /// Nobody can tell what became of the earlier try. A yes would not help, so
+    /// it is not taken yet.
+    async fn doubt(&self, run: &str) -> crate::exact::Earlier {
+        let (id, exact) = self.asked(run);
+        assert_eq!(found(&exact), [Found::NobodyKnows]);
+        let reviewed = Reviewed {
+            seen: exact.seen.clone(),
+            edits: Vec::new(),
+            allow: Vec::new(),
+        };
+        let refused = self.decide(run, id, true, Some(reviewed)).await;
+        assert!(refused.unwrap_err().to_string().contains("Nobody can tell"));
+        assert_eq!(self.status(run), RunStatus::Paused);
+        exact.actions[0].earlier[0].clone()
     }
 
     fn comments(&self) -> Vec<String> {
@@ -366,37 +388,143 @@ async fn a_job_for_another_branch_is_another_job() {
     assert_eq!(started.count(), 2);
 }
 
-/// Only a commit that this run made itself is no news.
-#[tokio::test]
-async fn a_commit_of_somebody_else_is_news_also_when_it_is_here() {
-    for (who, is_news) in [("me@example.com", false), ("bob@example.com", true)] {
-        let mut bench = Bench::new();
-        let repo = bench.file("shop");
-        let git = |args: &[&str]| crate::git::git(repo.to_str().unwrap(), args, 10).unwrap();
+impl Bench {
+    /// The project has a commit, and the pull request is about that one.
+    fn with_a_commit(&self) -> String {
+        let repo = self.file("shop").to_string_lossy().into_owned();
+        let git = |args: &[&str]| crate::git::git(&repo, args, 10).unwrap();
         git(&["config", "user.email", "me@example.com"]);
         git(&["config", "user.name", "Me"]);
         git(&["commit", "-q", "--allow-empty", "-m", "first"]);
-        bench.say(
-            "head",
-            crate::git::head_sha(repo.to_str().unwrap()).unwrap().trim(),
-        );
-        let commit = format!(
-            "git -c user.email={who} commit -q --allow-empty -m next && git rev-parse HEAD > ../head && echo Fine."
-        );
-        let review = bench.workflow.nodes.iter_mut().find(|n| n.id == "review");
-        review.unwrap().config = serde_json::from_value(serde_json::json!({
-            "executable": "sh", "args": ["-c", commit], "workingDir": repo,
-        }))
-        .unwrap();
-        bench.db.upsert_workflow(&bench.workflow).unwrap();
+        self.say("head", crate::git::head_sha(&repo).unwrap().trim());
+        repo
+    }
+
+    /// Put these steps in the place of the review, one after another.
+    fn steps(&mut self, steps: serde_json::Value, in_a_copy: bool) {
+        let mut wf = serde_json::to_value(&self.workflow).unwrap();
+        wf["defaults"]["worktree"] = in_a_copy.into();
+        let nodes = wf["nodes"].as_array_mut().unwrap();
+        nodes.retain(|node| node["id"] != "review");
+        let mut order = vec!["start".to_string(), "files".into()];
+        for mut step in steps.as_array().unwrap().clone() {
+            step["position"] = serde_json::json!({"x": 0, "y": 0});
+            order.push(step["id"].as_str().unwrap().into());
+            nodes.push(step);
+        }
+        order.extend(["gate".into(), "post".into(), "end".into()]);
+        let edges = order.windows(2).enumerate();
+        wf["edges"] = edges
+            .map(|(at, pair)| {
+                serde_json::json!({"id": format!("e{at}"), "source": pair[0], "target": pair[1]})
+            })
+            .collect();
+        self.workflow = serde_json::from_value(wf).unwrap();
+        self.db.upsert_workflow(&self.workflow).unwrap();
+    }
+}
+
+fn shell(id: &str, script: &str) -> serde_json::Value {
+    serde_json::json!({"id": id, "type": "command",
+        "config": {"executable": "sh", "args": ["-c", script]}})
+}
+
+/// Only a commit that this run made itself is no news.
+#[tokio::test]
+async fn a_commit_is_only_ours_with_a_proof() {
+    for (name, in_a_copy, is_news) in [
+        // The person and the run share the folder and the address.
+        ("a program in the folder of the person", false, true),
+        ("a Git step in the folder of the person", false, false),
+        ("a program in the run's own copy", true, false),
+    ] {
+        let mut bench = Bench::new();
+        bench.with_a_commit();
+        let head = bench.file("head");
+        let tell = format!("git rev-parse HEAD > '{}'", head.display());
+        let commit = "git commit -q --allow-empty -m next";
+        let steps = if name.starts_with("a Git step") {
+            serde_json::json!([
+                shell("write", "echo more > more.txt && git add more.txt"),
+                {"id": "save", "type": "git", "config": {"gitOp": {"op": "commit", "message": "next"}}},
+                shell("review", &format!("{tell}; echo Fine.")),
+            ])
+        } else {
+            serde_json::json!([shell(
+                "review",
+                &format!("{commit} && {tell} && echo Fine.")
+            )])
+        };
+        bench.steps(steps, in_a_copy);
         bench.start("one").await;
         let (_, exact) = bench.asked("one");
         assert_eq!(
             exact.blocked.is_some(),
             is_news,
-            "{who} {:?}",
+            "{name} {:?}",
             exact.blocked
         );
+    }
+}
+
+/// The run's own copy of the project is no proof either: the person can work
+/// there while the run waits.
+#[tokio::test]
+async fn a_change_while_no_step_was_at_work_is_news_also_in_the_own_copy() {
+    // The clock of the files can be a few milliseconds behind.
+    let (tick, second) = (Some(10), Some(1_000));
+    for (by_the_run, earlier, is_news) in [
+        (true, None, false),
+        (true, tick, false),
+        (true, second, true),
+        (false, None, true),
+    ] {
+        let mut bench = Bench::new();
+        let repo = bench.with_a_commit();
+        std::fs::write(bench.file("shop").join("prices.txt"), "Room 100").unwrap();
+        for args in [&["add", "."][..], &["commit", "-qm", "prices"]] {
+            crate::git::git(&repo, args, 10).unwrap();
+        }
+        bench.say("head", crate::git::head_sha(&repo).unwrap().trim());
+        let change = if by_the_run {
+            "echo 'Room 120' > prices.txt"
+        } else {
+            "echo more > other.txt"
+        };
+        let read = serde_json::json!({"action": "read", "path": "prices.txt"});
+        bench.steps(
+            serde_json::json!([
+                {"id": "read", "type": "file", "config": {"file": read}},
+                shell("change", change),
+                {"id": "wait", "type": "approval", "config": {"message": "Go on?"}},
+                shell("review", "echo Fine."),
+            ]),
+            true,
+        );
+        bench.start("one").await;
+        let run = bench.db.get_run("one").unwrap().unwrap();
+        let copy = run.execution.worktree.unwrap().path;
+        let file = std::path::Path::new(&copy).join("prices.txt");
+        if !by_the_run {
+            std::fs::write(&file, "Room 150").unwrap();
+            // Nobody writes and answers in the same moment.
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let rows = bench.db.list_node_results("one").unwrap();
+        if let Some(earlier) = earlier {
+            let mut all = rows.iter().filter(|row| row.node_id == "change");
+            let began = all.next_back().unwrap().started_at;
+            let time = began - chrono::Duration::milliseconds(earlier);
+            let file = std::fs::File::options().write(true).open(&file).unwrap();
+            file.set_modified(time.into()).unwrap();
+        }
+        // The first approval is about nothing in particular.
+        let waits = rows.iter().rev().find(|row| row.status == "paused");
+        let waits = waits.unwrap().id;
+        bench.decide("one", waits, true, None).await.unwrap();
+        let (_, exact) = bench.asked("one");
+        let changed = exact.sources.iter().any(crate::exact::Checked::changed);
+        assert_eq!(changed, is_news, "{earlier:?} {:?}", exact.sources);
     }
 }
 
@@ -556,13 +684,142 @@ async fn a_run_that_goes_on_after_a_lost_answer_finds_the_comment() {
     bench.unsay("down");
     bench.unsay("withhold");
     bench.go_on("one", "two").await;
-    // It shows the words of the first try, and posts nothing again.
-    let (_, exact) = bench.asked("two");
-    assert_eq!(exact.actions[0].content, EDITED);
-    bench.approve("two").await;
+    // It is there with the words of the first try. So there is nothing to ask,
+    // and nothing is posted again.
     assert_eq!(bench.status("two"), RunStatus::Succeeded);
+    let rows = bench.db.list_node_results("two").unwrap();
+    assert!(rows.iter().all(|row| row.status != "paused"));
+    let row = rows.iter().find(|row| row.node_id == "gate").unwrap();
+    let exact = exact_in(&row.structured_json).unwrap();
+    assert_eq!(exact.actions[0].content, EDITED);
+    assert_eq!(found(&exact), [Found::There]);
+    assert!(exact.actions[0].earlier[0].url.ends_with("#issuecomment-1"));
     assert_eq!(bench.comments(), [EDITED]);
     assert!(bench.db.list_outside_actions(&open).unwrap().is_empty());
+}
+
+/// The answer got lost, and the comment did not arrive. The approval says so,
+/// and the step looks once more after the yes.
+#[tokio::test]
+async fn an_approval_says_that_an_earlier_try_did_not_arrive() {
+    for arrives_late in [false, true] {
+        let bench = Bench::new();
+        bench.start("one").await;
+        bench.say("withhold", "down");
+        bench.approve("one").await;
+        let late = std::fs::read_to_string(bench.file("comments")).unwrap();
+        for name in ["down", "withhold", "comments"] {
+            bench.unsay(name);
+        }
+        bench.go_on("one", "two").await;
+        let (id, exact) = bench.asked("two");
+        assert_eq!(found(&exact), [Found::NotThere]);
+        assert!(!exact.actions[0].done);
+        // Another look finds the same, and the line stays open until the yes.
+        let again = bench.engine().look_again("two", id).unwrap();
+        assert_eq!(again.seen, exact.seen);
+        if arrives_late {
+            bench.say("comments", &late);
+        }
+        bench.approve("two").await;
+        assert_eq!(bench.status("two"), RunStatus::Succeeded);
+        assert_eq!(bench.comments(), [DRAFT], "late: {arrives_late}");
+    }
+}
+
+/// Nobody can look from another account. The approval asks for the word of the
+/// person, and then it knows.
+#[tokio::test]
+async fn an_approval_takes_the_word_of_the_person_about_an_earlier_try() {
+    for is_there in [true, false] {
+        let bench = Bench::new();
+        bench.start("one").await;
+        bench.say("withhold", "down");
+        bench.approve("one").await;
+        bench.unsay("down");
+        bench.unsay("withhold");
+        bench.say("me", "somebody");
+        bench.go_on("one", "two").await;
+        let (id, exact) = bench.asked("two");
+        assert_eq!(found(&exact), [Found::NobodyKnows]);
+        let doubt = &exact.actions[0].earlier[0];
+        assert!(doubt.why.contains("reviewer") && doubt.why.contains("somebody"));
+        bench
+            .db
+            .settle_outside_action(doubt.line, is_there)
+            .unwrap();
+        let now = bench.engine().look_again("two", id).unwrap();
+        assert!(now.actions[0].earlier.is_empty());
+        assert_eq!(now.actions[0].done, is_there);
+        bench.approve("two").await;
+        assert_eq!(bench.status("two"), RunStatus::Succeeded);
+        assert_eq!(bench.comments().len(), if is_there { 1 } else { 2 });
+    }
+}
+
+/// One thing is there, and another one still needs a yes.
+#[tokio::test]
+async fn an_approval_only_asks_for_what_is_not_there() {
+    let mut bench = Bench::new();
+    let note = bench.file("shop").join("note.txt");
+    let step = serde_json::json!({ "id": "note", "type": "file", "label": "Keep a note",
+        "config": { "file": { "action": "save", "path": note, "text": "Posted." } } });
+    bench
+        .workflow
+        .nodes
+        .push(serde_json::from_value(step).unwrap());
+    let last = bench.workflow.edges.iter_mut().find(|edge| edge.id == "5");
+    last.unwrap().target = "note".into();
+    let edge = serde_json::json!({ "id": "6", "source": "note", "target": "end" });
+    bench
+        .workflow
+        .edges
+        .push(serde_json::from_value(edge).unwrap());
+    bench.db.upsert_workflow(&bench.workflow).unwrap();
+    bench.start("one").await;
+    bench.say("withhold", "down");
+    bench.approve("one").await;
+    bench.unsay("down");
+    bench.unsay("withhold");
+    bench.go_on("one", "two").await;
+    let (id, exact) = bench.asked("two");
+    let done: Vec<bool> = exact.actions.iter().map(|one| one.done).collect();
+    assert_eq!(done, [true, false]);
+    assert_eq!(found(&exact), [Found::There]);
+    // It still says that after another look, although the line is closed now.
+    let again = bench.engine().look_again("two", id).unwrap();
+    assert_eq!(found(&again), [Found::There]);
+    assert!(!note.exists());
+    bench.approve("two").await;
+    assert_eq!(bench.status("two"), RunStatus::Succeeded);
+    assert_eq!(bench.comments(), [DRAFT]);
+    assert_eq!(std::fs::read_to_string(&note).unwrap().trim(), "Posted.");
+}
+
+/// The first try wrote as somebody else, so this account cannot say whether
+/// the comment is there.
+#[tokio::test]
+async fn another_account_cannot_say_what_the_first_one_did() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    bench.say("withhold", "down");
+    bench.approve("one").await;
+    assert_eq!(bench.status("one"), RunStatus::Failed);
+    bench.unsay("down");
+    bench.unsay("withhold");
+    bench.say("me", "somebody");
+    bench.go_on("one", "two").await;
+    let said = bench.doubt("two").await.why;
+    assert!(
+        said.contains("reviewer") && said.contains("somebody"),
+        "{said}"
+    );
+    assert_eq!(bench.comments(), [DRAFT]);
+    // With the first account it finds it, so there is nothing to ask.
+    bench.unsay("me");
+    bench.go_on("one", "three").await;
+    assert_eq!(bench.status("three"), RunStatus::Succeeded);
+    assert_eq!(bench.comments(), [DRAFT]);
 }
 
 #[tokio::test]
@@ -710,9 +967,7 @@ async fn the_evidence_of_a_review_names_the_commit_the_words_and_the_comment() {
     assert_eq!(pull(&down).asked_at, changed.asked_at);
 }
 
-#[tokio::test]
-async fn a_job_on_github_starts_once_also_when_its_answer_is_lost() {
-    let mut bench = Bench::new();
+fn releases(bench: &mut Bench) {
     let post = bench.workflow.nodes.iter_mut().find(|n| n.id == "post");
     post.unwrap().config = serde_json::from_value(serde_json::json!({
         "githubOp": { "op": "runWorkflow", "workflow": "release.yml", "gitRef": "main",
@@ -721,11 +976,25 @@ async fn a_job_on_github_starts_once_also_when_its_answer_is_lost() {
     }))
     .unwrap();
     bench.db.upsert_workflow(&bench.workflow).unwrap();
-    let jobs = || {
-        let text = std::fs::read_to_string(bench.file("jobs")).unwrap_or_else(|_| "[]".into());
-        let all: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
-        all.len()
-    };
+}
+
+fn jobs(bench: &Bench) -> Vec<serde_json::Value> {
+    let text = std::fs::read_to_string(bench.file("jobs")).unwrap_or_else(|_| "[]".into());
+    serde_json::from_str(&text).unwrap()
+}
+
+/// How often the step started its job on GitHub.
+fn starts(bench: &Bench) -> usize {
+    let calls = std::fs::read_to_string(bench.file("calls")).unwrap();
+    let all = calls.lines();
+    all.filter(|line| line.contains(r#""workflow", "run""#))
+        .count()
+}
+
+#[tokio::test]
+async fn a_job_on_github_starts_once_also_when_its_answer_is_lost() {
+    let mut bench = Bench::new();
+    releases(&mut bench);
     // GitHub starts it, and then nobody hears from it.
     bench.say("withhold", "down");
     bench.start("one").await;
@@ -733,7 +1002,10 @@ async fn a_job_on_github_starts_once_also_when_its_answer_is_lost() {
     assert_eq!(exact.actions[0].does, "Start release.yml on GitHub");
     assert_eq!(exact.actions[0].fields[0].value, "internal");
     bench.approve("one").await;
-    assert_eq!((bench.status("one"), jobs()), (RunStatus::Failed, 1));
+    assert_eq!(
+        (bench.status("one"), starts(&bench)),
+        (RunStatus::Failed, 1)
+    );
     let line = || {
         let all = bench.db.list_outside_actions(&Which::default()).unwrap();
         assert_eq!(all.len(), 1);
@@ -741,24 +1013,104 @@ async fn a_job_on_github_starts_once_also_when_its_answer_is_lost() {
     };
     assert_eq!(line().state, State::Uncertain);
 
-    // Later it is there again, and Orchevia finds the job that it started.
+    // Later it is there again. A job of the same person on the same branch may
+    // be this one, and nothing proves it. The person sees which one.
     bench.unsay("withhold");
     bench.unsay("down");
     bench.go_on("one", "two").await;
-    if bench.status("two") == RunStatus::Paused {
-        bench.approve("two").await;
-    }
-    let why = bench.problem("two", "post");
+    let doubt = bench.doubt("two").await;
+    assert!(doubt.url.contains("actions/runs/900"), "{doubt:?}");
+    assert_eq!(starts(&bench), 1);
+    let candidate = line();
     assert_eq!(
-        (bench.status("two"), jobs()),
+        (candidate.state, candidate.external_id.as_str()),
+        (State::Uncertain, "900")
+    );
+    bench.db.settle_outside_action(doubt.line, true).unwrap();
+    bench.go_on("one", "three").await;
+    let why = bench.problem("three", "post");
+    assert_eq!(
+        (bench.status("three"), starts(&bench)),
         (RunStatus::Succeeded, 1),
         "{why}"
     );
-    let found = line();
-    assert_eq!(
-        (found.state, found.external_id.as_str()),
-        (State::Confirmed, "900")
-    );
+}
+
+/// An older program or server does not say which job it started. Then the one
+/// that was not there before is it, unless there are several.
+#[tokio::test]
+async fn a_job_without_a_name_is_the_only_new_one() {
+    for others in [false, true] {
+        let mut bench = Bench::new();
+        releases(&mut bench);
+        bench.say("older", "");
+        // One of somebody else, from the same second.
+        let at = chrono::Utc::now().to_rfc3339();
+        let old = serde_json::json!({"databaseId": 899, "createdAt": at,
+            "url": "https://github.com/acme/shop/actions/runs/899"});
+        bench.say("jobs", &serde_json::json!([old]).to_string());
+        if others {
+            bench.say("beside", "");
+        }
+        bench.start("one").await;
+        bench.approve("one").await;
+        assert_eq!(starts(&bench), 1);
+        let line = bench.db.list_outside_actions(&Which::default()).unwrap();
+        assert_eq!(
+            line[0].state,
+            State::Confirmed,
+            "it said that it started it"
+        );
+        if others {
+            let why = bench.problem("one", "post");
+            assert!(line[0].external_id.is_empty(), "{line:?}");
+            assert_eq!(bench.status("one"), RunStatus::Failed, "{why}");
+        } else {
+            assert_eq!(line[0].external_id, "901");
+            assert_eq!(bench.status("one"), RunStatus::Succeeded);
+        }
+    }
+}
+
+/// A list that is not whole never says that the job is not there.
+#[tokio::test]
+async fn a_job_that_a_list_leaves_out_is_not_started_again() {
+    for name in ["behind ten others", "without a time", "without an id"] {
+        let mut bench = Bench::new();
+        releases(&mut bench);
+        bench.say("withhold", "down");
+        bench.start("one").await;
+        bench.approve("one").await;
+        assert_eq!(starts(&bench), 1, "{name}");
+        bench.unsay("withhold");
+        bench.unsay("down");
+        let mut all = jobs(&bench);
+        match name {
+            "without a time" => all[0]["createdAt"] = serde_json::Value::Null,
+            "without an id" => all[0]["databaseId"] = serde_json::Value::Null,
+            _ => {
+                // Other runs of the workflow started these since.
+                let conn = bench.db.connection().unwrap();
+                for id in 901..=912 {
+                    let mut one = all[0].clone();
+                    one["databaseId"] = id.into();
+                    all.push(one);
+                    conn.execute(
+                        "INSERT INTO outside_actions (run_id, node_id, visit, kind, target, digest,
+                           state, external_id, created_at, updated_at)
+                         SELECT run_id, 'other', visit, kind, target, digest, 'confirmed', ?1,
+                           created_at, updated_at FROM outside_actions WHERE node_id = 'post'",
+                        [id.to_string()],
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        bench.say("jobs", &serde_json::json!(all).to_string());
+        bench.go_on("one", "two").await;
+        bench.doubt("two").await;
+        assert_eq!(starts(&bench), 1, "{name}");
+    }
 }
 
 /// What comes out of the only example, without asking anybody.

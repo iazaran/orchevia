@@ -199,6 +199,12 @@ fn web_line(
 fn web_end(result: &Result<crate::web_request::Answer, crate::web_request::Failed>) -> End {
     use crate::web_request::Arrived;
     match result {
+        // Forms of web pages answer like this, and so does a page where the
+        // person has to sign in first.
+        Ok(answer) if answer.is_another_page => End::lost(format!(
+            "The service took the request and showed another page of {}. That page does not say whether it worked.",
+            answer.address.host_str().unwrap_or_default()
+        )),
         Ok(answer) => {
             let (id, url) = sending::named(&answer.text);
             End::answered(id, url)
@@ -738,28 +744,10 @@ fn file_line(
     };
     let found = std::cell::RefCell::new(None);
     let look = |one: &Action| {
-        *found.borrow_mut() = None;
-        // A line keeps only the beginning of a very long text.
-        let text = if one.says(Kind::File, &intent) {
-            write.text
-        } else if one.whole() {
-            &one.content
-        } else {
-            return Look::Unknown;
-        };
-        let before = one.revision.parse().ok();
-        match crate::file_step::is_there(Path::new(&one.target), before, text) {
-            Some(Some(path)) => {
-                let url = crate::paths::with_slashes(&path);
-                *found.borrow_mut() = Some(path);
-                Look::There {
-                    id: String::new(),
-                    url,
-                }
-            }
-            Some(None) => Look::NotThere,
-            None => Look::Unknown,
-        }
+        let text = one.says(Kind::File, &intent).then_some(write.text);
+        let (look, path) = earlier::in_file(one, text);
+        *found.borrow_mut() = path;
+        look
     };
     match sending.begin(Kind::File, intent.clone(), look)? {
         Start::Go(id) => {

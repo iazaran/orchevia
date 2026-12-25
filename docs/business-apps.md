@@ -105,7 +105,10 @@ the app itself. When there are more than you asked for, the result says so.
 - **An answer gets lost.** Before a change, Orchevia writes a line under **Sent and changed**. When the app
   did its work but the answer never came, it does not simply try again. Depending on the app, it
   sends the same request with a mark that the app knows, looks for the new thing by a mark or by its
-  exact content, or stops and asks you to look. It also asks when it could not read everything there.
+  exact content, or stops and asks you to look. It looks with the values of that try, also when the run
+  goes on another day. It also asks when it could not read everything there, when the connection
+  belongs to another company now, and when the app may not know the mark any more. Stripe, for
+  example, keeps it for a day after its first use.
 - **The app is busy.** Orchevia waits as long as the app asks, up to two minutes, and tries a few
   times. For apps that name a limit, it leaves time between requests.
 - **The key has ended or lacks a right.** The step says which connection it is and where to change

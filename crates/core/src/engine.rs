@@ -43,11 +43,13 @@ mod alongside;
 mod asking;
 mod business_step;
 mod checking;
+mod earlier;
 mod exact;
 mod facts;
 mod invoicing;
 mod opinion;
 mod proof;
+mod pushing;
 mod recording;
 mod rehearse;
 mod reply_draft;
@@ -5048,7 +5050,7 @@ async fn run_check_attempt(
         questions: None,
         judge: None,
         asks: Some((&to, &prompt)),
-        once: false,
+        again_is_same: None,
     })
     .await
 }
@@ -5377,6 +5379,7 @@ async fn execute_node_task(
                     return TaskOutcome::Failed;
                 }
             };
+            let is_same = || program.is_same_again(&task, &args);
             let work = run_with_retries(RetryRequest {
                 db: &db,
                 run_id: &task.run_id,
@@ -5404,15 +5407,18 @@ async fn execute_node_task(
                 questions: None,
                 judge: None,
                 asks: None,
-                once: program.is_once(),
+                again_is_same: match program {
+                    sending::Program::Publishes { .. } => Some(&is_same),
+                    _ => None,
+                },
             });
             let outcome = proof::around_command(&db, &task, &command, work).await;
             sending::program_ended(&db, &task, &program, &outcome);
             outcome
         }
         NodeKind::Agent => {
-            let prompt = task.node.config.prompt.clone().unwrap_or_default();
-            let program = match sending::program(&db, &task, &prompt, &[]) {
+            let asked = asking::asked(&db, &task);
+            let program = match sending::program(&db, &task, &asked, &[]) {
                 Ok(sending::Program::Done(action)) => {
                     return sending::program_was_done(&db, &task, &action);
                 }
@@ -6029,7 +6035,10 @@ async fn execute_agent_turn(
         questions: question_round,
         judge: judge.as_ref(),
         asks: Some((&to, &rendered)),
-        once: sending::kind_of(&task.node).is_some(),
+        again_is_same: match sending::kind_of(&task.node) {
+            Some(_) => Some(&|| false),
+            None => None,
+        },
     })
     .await;
     drop(group_guard);
@@ -7366,18 +7375,20 @@ fn run_actions_workflow(
     flag: &AtomicBool,
 ) -> Result<CiOutcome, String> {
     let now = chrono::Utc::now();
+    let job = (workflow, git_ref);
+    // Not every GitHub says which run it started. Then it is the one that was
+    // not there before.
+    let mut before = None;
     let started = sending::on_github(sending, op, root, runner, || {
-        let id = crate::github::dispatch_workflow(runner, root, workflow, git_ref, inputs)?;
-        Ok((
-            id,
-            id.map_or_else(String::new, |id| id.to_string()),
-            String::new(),
-        ))
+        before = crate::github::dispatched_runs(runner, root, job, None, &now).ok();
+        let run = crate::github::dispatch_workflow(runner, root, workflow, git_ref, inputs)?;
+        let (id, url) = run.map_or_else(Default::default, |run| (run.id.to_string(), run.url));
+        Ok((id.clone(), id, url))
     })?;
-    let (printed, since) = match started {
-        sending::OnGitHub::Done(id) => (id, now),
+    let (printed, line): (Option<u64>, _) = match started {
+        sending::OnGitHub::Done(id, line) => (id.parse().ok(), Some(line)),
         // An earlier try started it, so this one only waits for it.
-        sending::OnGitHub::There(action) => (action.external_id.parse().ok(), action.created_at),
+        sending::OnGitHub::There(action) => (action.external_id.parse().ok(), None),
     };
     let stopped = |id: Option<u64>| CiOutcome::Cancelled {
         report: match id {
@@ -7391,16 +7402,38 @@ fn run_actions_workflow(
     let id = match printed {
         Some(id) => id,
         None => {
+            let (Some(line), Some(before)) = (line, before) else {
+                return Err(format!(
+                    "'{workflow}' was started, and Orchevia does not know which run on GitHub that is, so it cannot wait for it. Look at it there. Then go on with this run and skip this step."
+                ));
+            };
             let mut lookup_errors = 0u32;
+            let mut seen = None;
             let me = crate::github::auth_status(runner).user;
-            let known = sending.db.known_jobs().unwrap_or_default();
+            let known = sending
+                .db
+                .known_ids(crate::actions::Kind::Job)
+                .unwrap_or_default();
             loop {
-                let job = (workflow, git_ref);
-                let runs = crate::github::dispatched_runs(runner, root, job, me.as_deref(), &since);
-                let new = |id: &u64| !known.contains(&id.to_string());
-                match runs.map(|runs| runs.into_iter().filter(new).max()) {
-                    Ok(Some(id)) => break id,
-                    Ok(None) => lookup_errors = 0,
+                let runs = crate::github::dispatched_runs(runner, root, job, me.as_deref(), &now);
+                let new = |run: &crate::github::Job| {
+                    !known.contains(&run.id.to_string()) && !before.contains(run)
+                };
+                let runs = runs.map(|runs| runs.into_iter().filter(new).collect::<Vec<_>>());
+                match runs.as_deref() {
+                    Ok([run]) if seen == Some(run.id) => {
+                        let id = run.id.to_string();
+                        let _ = sending.db.name_action(line, &id, &run.url);
+                        break run.id;
+                    }
+                    // Another one can still come to the list.
+                    Ok([run]) => (seen, lookup_errors) = (Some(run.id), 0),
+                    Ok([]) => (seen, lookup_errors) = (None, 0),
+                    Ok(_) => {
+                        return Err(format!(
+                            "Started '{workflow}', and it was started more than once at that moment, so nobody can tell which run is the one of this step. Look on GitHub. Then go on with this run and skip this step."
+                        ))
+                    }
                     Err(e) => {
                         lookup_errors += 1;
                         if lookup_errors >= 3 {
@@ -8328,8 +8361,9 @@ struct RetryRequest<'a> {
     /// An AI step: who gets its question, and the question itself.
     asks: Option<(&'a asking::Addressee, &'a str)>,
     /// It does something outside that nobody sees, so after it was at work it
-    /// is not started again by itself.
-    once: bool,
+    /// is only started again by itself when this says that it would do the same.
+    /// `None`: it does nothing outside.
+    again_is_same: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
 }
 
 /// What a `checked` row is, by the name of its mark.
@@ -8531,7 +8565,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         questions,
         judge,
         asks,
-        once,
+        again_is_same,
     } = request;
     // A check's rows never route: whatever happens, they close as checks.
     let closing = |status: &'static str| -> &'static str {
@@ -8973,9 +9007,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 // With another AI ready, neither is what no other try can fix.
                 let hopeless = second && no_answer.is_some_and(|why| !why.passes());
                 let did_nothing = !started || untouched || no_answer.is_some();
-                let at_work = once && !did_nothing;
-                let last = attempt == max_attempts || denied.is_some() || hopeless || at_work;
-                if untouched && (!last || once) {
+                let ends = attempt == max_attempts || denied.is_some() || hopeless;
+                let at_work = !ends && !did_nothing && again_is_same.is_some_and(|same| !same());
+                let last = ends || at_work;
+                if untouched && (!last || again_is_same.is_some()) {
                     metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
                 }
                 let error = if let Some(message) = denied {
@@ -8983,7 +9018,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 } else if last {
                     if agent.is_some_and(|a| a.resume_id.is_some()) {
                         format!("Resumed agent exited with status {}. Automatic retries are disabled for resumed turns; the next node in this group starts fresh.", code.unwrap_or(-1))
-                    } else if at_work && attempt < max_attempts {
+                    } else if at_work {
                         format!("Command exited with status {}. It was not tried again, because it may have published something already.", code.unwrap_or(-1))
                     } else {
                         format!("Command exited with status {}.", code.unwrap_or(-1))

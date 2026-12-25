@@ -2,7 +2,9 @@ import type { OutlookAccount } from './outlook';
 import { referencedVariables } from './agents';
 import {
   draftProblem,
+  holds,
   placeOf,
+  plainTitle,
   withDraft,
   wordsOf,
   type ExactApproval,
@@ -24,7 +26,7 @@ import {
   type NotReady,
   type TextCheck,
 } from './fact-check';
-import { mockShownStep, shownValues } from './mock-rehearsal';
+import { jobPlace, mockShownStep, shownValues } from './mock-rehearsal';
 import { templatesOf, variablesIn } from './outside';
 import { dependsOnUnknown, shownReason } from './rehearsal';
 import { stepLabel } from './run-report';
@@ -148,6 +150,7 @@ export function mockExact(
   known: readonly MockKnown[] = [],
   records?: (node: WorkflowNode) => RecordPreview | undefined,
   inApp?: (node: WorkflowNode) => ReturnType<MockBusiness['plan']>,
+  before: (action: PlannedAction) => Partial<PlannedAction> = () => ({}),
 ): ExactApproval {
   const exact: ExactApproval = { actions: [], seen: '' };
   const later: NonNullable<ExactApproval['later']> = [];
@@ -194,9 +197,17 @@ export function mockExact(
           file: file(node),
         }).about.rehearsed;
         const values = shownValues(node, vars);
-        exact.actions.push(
-          checked(node, planned(node, step, kind, what, text, values, onlyIf), known),
-        );
+        const job = jobPlace(workflow, node, vars);
+        const action = {
+          ...planned(node, step, kind, what, text, values, onlyIf),
+          ...(job !== null && {
+            does: job.does,
+            target: job.place,
+            place: job.place,
+            editable: (values ?? []).length > 0,
+          }),
+        };
+        exact.actions.push(checked(node, action, known));
       } catch (error) {
         say('It could not be prepared.');
         exact.blocked ??= `“${step}” cannot be prepared: ${
@@ -207,6 +218,7 @@ export function mockExact(
   }
   const all: ExactApproval = {
     ...exact,
+    actions: exact.actions.map((action) => ({ ...action, ...before(action) })),
     ...(later.length > 0 && { later }),
     ...(sources.length > 0 && { sources }),
   };
@@ -339,13 +351,23 @@ export function mockChange(
   const draft = { [action.nodeId]: typed };
   const problem = draftProblem(action, draft);
   if (problem !== null) throw new Error(problem);
+  const { title, ...rest } = withDraft(action, draft);
+  const same = title === undefined || plainTitle(title) === action.title;
+  const words: PlannedAction = {
+    ...rest,
+    ...(title !== undefined && { title: same ? action.title : plainTitle(title) }),
+  };
+  const changed = (['title', 'content', 'fields'] as const).some(
+    (part) => JSON.stringify(words[part]) !== JSON.stringify(action[part]),
+  );
+  if (!changed) return action;
   const now: PlannedAction = {
-    ...withDraft(action, draft),
+    ...words,
     edited: true,
     before: action.before ?? wordsOf(action),
   };
   if (action.checks === undefined) return now;
-  const words = outgoingText(now);
+  const goesOut = outgoingText(now);
   return {
     ...now,
     checks: action.checks.map((check) => {
@@ -355,7 +377,7 @@ export function mockChange(
           `The sources of “${check.step}” are not kept any more. Look again, then decide.`,
         );
       const { allowed: _allowed, ...rest } = check;
-      return { ...rest, report: compareText(evidence, words) };
+      return { ...rest, report: compareText(evidence, goesOut) };
     }),
   };
 }
@@ -415,6 +437,16 @@ export function mockDecide(
       'What will be sent changed since you opened this. Look at it again, then decide.',
     );
   if (exact.blocked !== undefined) throw new Error(exact.blocked);
+  for (const { step, earlier = [] } of exact.actions) {
+    if (earlier.some((one) => one.found === 'atWork'))
+      throw new Error(
+        `Another run is doing “${step}” right now. Wait until it is finished, then look again.`,
+      );
+    if (earlier.some(holds))
+      throw new Error(
+        `Nobody can tell yet whether an earlier try already did “${step}”. Say whether it is there, then look again.`,
+      );
+  }
   let actions = exact.actions.map((action) => {
     const edit = reviewed.edits.find((one) => one.nodeId === action.nodeId);
     return edit === undefined ? action : mockChange(action, edit, kept);

@@ -171,31 +171,65 @@ async fn looked_up(
     db: &SqliteDb,
     task: &TaskInput,
     goal: &Goal,
-    all: bool,
+    all_now: bool,
 ) -> Result<HashMap<i64, Look>, String> {
     let lines = db
         .sent_before(&task.run_id, &task.node.id)
         .map_err(|error| error.to_string())?;
+    let known = db.known_ids(Kind::Draft).map_err(|e| e.to_string())?;
     let mut found = HashMap::new();
     for line in lines {
         let open = matches!(line.state, State::Pending | State::Uncertain);
-        if !open || line.kind != Kind::Draft || line.part != goal.mail || !line.whole() {
+        if !open || line.kind != Kind::Draft || line.part != goal.mail {
             continue;
         }
-        let (account, words) = (&goal.account, &line.content);
-        let since = line.created_at;
-        let seen = outlook::find_reply_draft(db, account, &goal.answered, all, words, since);
-        let look = match seen.await {
-            Ok(Found::Here(draft)) => Look::There {
-                id: draft.id,
-                url: draft.link,
-            },
-            Ok(Found::Nowhere) => Look::NotThere,
-            _ => Look::Unknown,
+        let answered = &goal.answered;
+        // That try can have been for more or fewer people.
+        let all = if line.target == answered.target(!all_now) {
+            !all_now
+        } else {
+            all_now
+        };
+        let look = if let Some(why) = sending::not_as_then(&line, &answered.address, "Outlook") {
+            Look::unsure(why)
+        } else if !line.whole() || line.target != answered.target(all) {
+            Look::unsure("It is not known any more who should get that draft, or its whole text.")
+        } else {
+            let (account, words) = (&goal.account, &line.content);
+            let since = line.created_at;
+            let seen = outlook::find_reply_draft(db, account, answered, all, words, since, &known);
+            match seen.await {
+                Ok(Found::Here(draft)) => Look::There {
+                    id: draft.id,
+                    url: draft.link,
+                },
+                Ok(Found::Nowhere) => Look::NotThere,
+                Ok(Found::CannotSay(why)) => Look::unsure(why),
+                Err(problem) => Look::unsure(problem.text()),
+            }
         };
         found.insert(line.id, look);
     }
     Ok(found)
+}
+
+/// The same for the approval in front of the step.
+pub(super) fn look(
+    db: &SqliteDb,
+    task: &TaskInput,
+    draft: &ReplyDraft,
+) -> Result<HashMap<i64, Look>, String> {
+    let (id, name) = (&task.workflow_id, &task.workflow_name);
+    let vars = build_vars(db, id, name, &task.run_id, &task.inputs);
+    let (account, mail) = place_of(draft, &vars.map_err(|error| error.to_string())?)?;
+    let looks = async {
+        let goal = goal(db, account, mail).await;
+        let goal = goal.map_err(|problem| problem.text().to_string())?;
+        looked_up(db, task, &goal, draft.all).await
+    };
+    wait_for(looks, || {
+        "The mailbox could not be asked. Try it again.".into()
+    })
 }
 
 pub(super) async fn write(
@@ -326,12 +360,13 @@ async fn look_for(
     began: chrono::DateTime<chrono::Utc>,
     flag: &Arc<AtomicBool>,
 ) -> Option<Draft> {
+    let known = db.known_ids(Kind::Draft).ok()?;
     for pause in LOOKS {
         if !sleep_interruptible(*pause, flag).await {
             return None;
         }
         let (account, answered) = (&goal.account, &goal.answered);
-        let seen = outlook::find_reply_draft(db, account, answered, all, text, began);
+        let seen = outlook::find_reply_draft(db, account, answered, all, text, began, &known);
         if let Ok(Found::Here(draft)) = seen.await {
             return Some(draft);
         }

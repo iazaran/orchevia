@@ -101,7 +101,7 @@ const TO_AN_AI = {
 /** For a program, or words that are looked for in texts of others. */
 const TO_A_PROGRAM = {
   'crates/core/src/abilities.rs': ['browser_host_dirs'],
-  'crates/core/src/actions.rs': ['COLUMNS'],
+  'crates/core/src/actions.rs': ['COLUMNS', 'COLUMNS_SINCE', /^a\.run_id = /],
   'crates/core/src/agent_output.rs': [
     'CHECKERS',
     'TEST_RUNNERS',

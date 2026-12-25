@@ -8,11 +8,14 @@
 use super::sending::Sending;
 use super::steps::Live;
 use super::*;
-use crate::actions::{digest_bytes, Action, End, Intent, Kind, Look, Proof, Start, State};
+use crate::actions::{
+    digest_bytes, Action, Doing, End, Intent, Kind, Look, Mark, Proof, Start, State,
+};
 use crate::business::{self, Again, App, AppAction, Deed, Done, Door, Given, Seen, Trouble};
-use crate::exact::{Field, Planned};
+use crate::exact::{Approved, Field, Planned};
 use crate::file_step::{FileAction, FileWork};
 use crate::web_request::Arrived;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -231,6 +234,7 @@ pub(super) fn intent(planned: &Planned) -> Intent {
         place: planned.place.clone(),
         account: planned.account.clone(),
         content: content(planned),
+        fields: exact::parts(&planned.fields),
         ..Intent::default()
     }
 }
@@ -611,8 +615,66 @@ fn seen(seen: Result<Seen, Trouble>) -> Look {
     match seen {
         Ok(Seen::There { id, link }) => Look::There { id, url: link },
         Ok(Seen::NotThere) => Look::NotThere,
-        Ok(Seen::Unsure(_)) | Err(_) => Look::Unknown,
+        Ok(Seen::Unsure(why)) if why.is_empty() => Look::Unknown,
+        Ok(Seen::Unsure(why)) => Look::unsure(why),
+        Err(trouble) => Look::unsure(trouble.message),
     }
+}
+
+/// What a later look for a change needs to know: with other values it would
+/// look for another thing, and with another connection in another place.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Kept {
+    app: String,
+    action: String,
+    connection: String,
+    company: String,
+    values: Map<String, Value>,
+}
+
+impl Kept {
+    fn of(ready: &Ready<'_>) -> Result<Self, String> {
+        let company = ready.door.company.as_ref();
+        Ok(Self {
+            app: ready.app.id.clone(),
+            action: ready.deed.id.clone(),
+            connection: ready.door.name.clone(),
+            company: company.map_or_else(String::new, |one| one.id.clone()),
+            values: business::values_to_keep(ready.deed, &ready.given.scope)?,
+        })
+    }
+
+    /// The values of that try, or why nobody can look for it from here.
+    fn values_of(line: &Action, now: &Self) -> Result<business::Scope, String> {
+        let Ok(then) = serde_json::from_str::<Self>(&line.kept) else {
+            return Err("Nobody knows any more what exactly that try was about.".into());
+        };
+        if (&then.app, &then.action) != (&now.app, &now.action) {
+            return Err("The step did something else then.".into());
+        }
+        if then.connection != now.connection {
+            return Err(format!(
+                "That was done with the connection “{}”, and this step now uses “{}”.",
+                then.connection, now.connection
+            ));
+        }
+        if then.company != now.company {
+            return Err(format!(
+                "That was done for {}, and the connection “{}” now opens another company.",
+                line.target, now.connection
+            ));
+        }
+        let mut values = business::Scope::default();
+        for (name, value) in then.values {
+            values.set(name, value);
+        }
+        Ok(values)
+    }
+}
+
+/// Whether the app still knows a key that was first used then.
+fn is_known(first: chrono::DateTime<chrono::Utc>, hours: i64) -> bool {
+    chrono::Utc::now() - first < chrono::Duration::hours(hours)
 }
 
 /// What earlier tries of this step left open, as the app has it now.
@@ -621,6 +683,7 @@ async fn looked_up(
     task: &TaskInput,
     ready: &Ready<'_>,
     intent: &Intent,
+    (mark, now): (&Mark, &Kept),
 ) -> Result<HashMap<i64, Look>, String> {
     let lines = db
         .sent_before(&task.run_id, &task.node.id)
@@ -632,19 +695,31 @@ async fn looked_up(
         }
         let same = line.says(Kind::Web, intent);
         let look = match &ready.deed.again {
+            // The time of a key begins when it is first used, in any run.
             Some(Again::Key { hours, .. })
-                if same
-                    && chrono::Utc::now() - line.created_at < chrono::Duration::hours(*hours) =>
+                if same && line.revision == mark.text && !line.may_be_older() =>
             {
-                Look::Harmless
+                let first = mark
+                    .first
+                    .map_or(line.created_at, |at| at.min(line.created_at));
+                if is_known(first, *hours) {
+                    Look::Harmless
+                } else {
+                    Look::unsure(format!(
+                        "{} only knows for a day that a request is the same one, and that day is over.",
+                        ready.app.name
+                    ))
+                }
             }
             Some(Again::Same {}) if same => Look::Harmless,
-            Some(Again::Find { .. }) => {
-                let mut given = ready.given.clone();
-                given.scope.set("mark", line.revision.clone().into());
-                let look = (ready.door).find_again(ready.deed, &given, line.created_at, same);
-                seen(look.await)
-            }
+            Some(Again::Find { .. }) => match Kept::values_of(&line, now) {
+                Ok(mut values) => {
+                    values.set("mark", line.revision.clone().into());
+                    let look = ready.door.find_again(ready.deed, &values, line.created_at);
+                    seen(look.await)
+                }
+                Err(why) => Look::unsure(why),
+            },
             _ => Look::Unknown,
         };
         found.insert(line.id, look);
@@ -686,13 +761,13 @@ fn found(action: &AppAction, id: &str, url: &str) -> (String, Map<String, Value>
     (business::output(&done), values.unwrap_or_default())
 }
 
-async fn change(
-    db: &Arc<SqliteDb>,
+/// The line that a change gets in the record, with its name for the app and
+/// with what a later look for it needs.
+fn as_line(
+    db: &SqliteDb,
     task: &TaskInput,
-    action: &AppAction,
-    mut ready: Ready<'_>,
-) -> Result<Finished, Trouble> {
-    let sending = Sending::of(db, task);
+    ready: &mut Ready<'_>,
+) -> Result<(Intent, Mark, Kept), String> {
     let planned = ready.plan();
     let mut intent = intent(&planned);
     // The same for every try of this step, so that the app or a look in it
@@ -701,12 +776,72 @@ async fn change(
     if matches!(ready.deed.again, Some(Again::Key { .. })) {
         parts.extend([planned.place.as_str(), intent.content.as_str()]);
     }
-    let mark = db.mark_for(sending.doing(Kind::Web), &parts);
+    let doing = Doing {
+        run_id: &task.run_id,
+        node_id: &task.node.id,
+        step: &sending::step_name(&task.node),
+        kind: Kind::Web,
+    };
+    let mark = db.mark_for(doing, &parts);
     let mark = mark.map_err(|error| error.to_string())?;
-    ready.given.scope.set("mark", mark.clone().into());
-    intent.revision = mark;
+    let kept = Kept::of(ready)?;
+    ready.given.scope.set("mark", mark.text.clone().into());
+    intent.revision.clone_from(&mark.text);
+    intent.kept = json!(kept).to_string();
+    Ok((intent, mark, kept))
+}
 
-    let looked = looked_up(db, task, &ready, &intent).await?;
+/// What the app says about earlier tries, for the approval in front of the
+/// step. `planned` has the words that would be sent.
+pub(super) fn look(
+    db: &SqliteDb,
+    task: &TaskInput,
+    action: &AppAction,
+    planned: &Planned,
+) -> Result<HashMap<i64, Look>, String> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let task = TaskInput {
+        approved: Some(Box::new(Approved {
+            approval: String::new(),
+            row: 0,
+            at: chrono::Utc::now(),
+            action: planned.clone(),
+            sources: Vec::new(),
+        })),
+        ..task.clone()
+    };
+    let (id, name) = (&task.workflow_id, &task.workflow_name);
+    let vars = build_vars(db, id, name, &task.run_id, &task.inputs);
+    let vars = vars.map_err(|error| error.to_string())?;
+    let looks = async {
+        let mut ready = get_ready(db, &task, action, &vars, &flag).await?;
+        let (intent, mark, kept) = as_line(db, &task, &mut ready)?;
+        Ok(looked_up(db, &task, &ready, &intent, (&mark, &kept)).await?)
+    };
+    let broken = || Trouble::here("The app could not be asked. Try it again.");
+    reply_draft::wait_for(looks, broken).map_err(|trouble| trouble.message)
+}
+
+/// Whether a file that an app gave was saved.
+pub(super) fn look_for_file(line: &Action) -> Look {
+    match crate::file_step::has_bytes(Path::new(&line.target), &line.revision) {
+        Some(there) => Look::There {
+            id: String::new(),
+            url: crate::paths::with_slashes(&there),
+        },
+        None => Look::NotThere,
+    }
+}
+
+async fn change(
+    db: &Arc<SqliteDb>,
+    task: &TaskInput,
+    action: &AppAction,
+    mut ready: Ready<'_>,
+) -> Result<Finished, Trouble> {
+    let sending = Sending::of(db, task);
+    let (intent, mark, kept) = as_line(db, task, &mut ready)?;
+    let looked = looked_up(db, task, &ready, &intent, (&mark, &kept)).await?;
     let look = |line: &Action| looked.get(&line.id).cloned().unwrap_or(Look::Unknown);
     let line = match sending.begin(Kind::Web, intent, look)? {
         Start::Go(line) => line,
@@ -746,7 +881,11 @@ async fn change(
             trouble.arrived = Arrived::Maybe;
         }
         // Once more with the same key, or the same change once more.
-        let harmless = matches!(ready.deed.again, Some(Again::Key { .. } | Again::Same {}));
+        let harmless = match &ready.deed.again {
+            Some(Again::Key { hours, .. }) => is_known(mark.first.unwrap_or(began), *hours),
+            Some(Again::Same {}) => true,
+            _ => false,
+        };
         if trouble.arrived != Arrived::Maybe || trouble.cancelled || !harmless {
             break trouble;
         }
@@ -791,7 +930,7 @@ async fn after_a_lost_answer(
             if !sleep_interruptible(*pause, &ready.door.cancel).await {
                 break;
             }
-            let look = (ready.door).find_again(ready.deed, &ready.given, began, true);
+            let look = (ready.door).find_again(ready.deed, &ready.given.scope, began);
             last = seen(look.await);
             if matches!(last, Look::There { .. }) {
                 break;
@@ -831,13 +970,13 @@ async fn after_a_lost_answer(
             })
         }
         _ => {
-            sending.end(line, &End::lost(&trouble.message));
+            sending.end(line, &End::after(&trouble.message, last));
             let then = match &ready.deed.again {
                 Some(Again::Ask { place }) => format!(
                     "Look at {place} first. Then say under Sent and changed whether it is there, and go on with the run."
                 ),
                 Some(Again::Key { .. }) => format!(
-                    "When this run goes on, Orchevia sends the same request with the same key, so {name} does it only once."
+                    "When this run goes on within a day, Orchevia sends the same request with the same key, so {name} does it only once. After that it asks you first."
                 ),
                 _ => format!("When this run goes on, Orchevia looks in {name} before it does it again."),
             };

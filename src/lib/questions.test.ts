@@ -145,6 +145,15 @@ describe('a visit', () => {
     expect(visitHistory([...rows, answered], 's')).toHaveLength(1);
   });
 
+  it('knows when a step may have done something before it asked', () => {
+    const asks = (about: object): boolean | undefined =>
+      pendingQuestions([row(1, 's', ASKING, { ...round, ...about })])[0]?.mayHaveActed;
+    expect(asks({})).toBe(false);
+    expect(asks({ sent: 12 })).toBe(true);
+    // It asked before it did anything.
+    expect(asks({ sent: 12, untouched: true })).toBe(false);
+  });
+
   it('allows the default rounds within the limits', () => {
     expect(allowedRounds(undefined)).toBe(3);
     expect(allowedRounds(0)).toBe(1);

@@ -469,6 +469,9 @@
  "The worktree of this run is missing or was replaced: {0}. Nothing more was done there. Start a new run.": [
   0
  ],
+ "There is a newer comment of yours with other words, and nobody can tell whether it is the one of this step: {0}": [
+  0
+ ],
  "These stop working until you choose another connection: {0}. The key is removed from this computer. Delete it in {1} too if you no longer need it.": [
   1
  ],
@@ -564,6 +567,9 @@
  "You already have a connection to {0} with this name. Choose another name.": [
   0
  ],
+ "You have one run of this job on GitHub since then, and nobody can tell whether it is the one of this step: {0}": [
+  0
+ ],
  "Your edits to the {0} playbook are not saved. Switching repositories drops them.": [
   0
  ],
@@ -645,6 +651,12 @@
  "{0} did not give the file (error {1}).": [
   0
  ],
+ "{0} did not give the whole list, so nobody can tell what is missing. Try it again.": [
+  0
+ ],
+ "{0} did not give the whole list.": [
+  0
+ ],
  "{0} did not say which company this key belongs to.": [
   0
  ],
@@ -669,6 +681,9 @@
  ],
  "{0} from {1}": [
   1
+ ],
+ "{0} gave only a part of a list that this needs.": [
+  0
  ],
  "{0} had already changed files.": [
   0
@@ -846,6 +861,9 @@
  ],
  "{0} on {1}.": [
   1
+ ],
+ "{0} only knows for a day that a request is the same one, and that day is over.": [
+  0
  ],
  "{0} opens files by itself, and Orchevia cannot hide anything in them.": [
   0

@@ -1084,7 +1084,7 @@ fn write_group(
                 problems.insert(one.id, changed_since(&now));
                 continue;
             }
-            writes.push(Write {
+            let write = Write {
                 one,
                 typed: typed.clone(),
                 state,
@@ -1096,7 +1096,15 @@ fn write_group(
                 line: now.new_row.unwrap_or_default(),
                 title: now.title,
                 key: judged.key,
-            });
+            };
+            // The person said that an earlier try already wrote it.
+            let lines = db.sent_before(&one.run_id, &one.node_id).map_err(read)?;
+            let intent = intent(path, &write);
+            if (lines.iter()).any(|line| actions::said_done(db, line, Kind::File, &intent)) {
+                settles.push((one, typed, state));
+                continue;
+            }
+            writes.push(write);
         }
         if !writes.is_empty() && !write_rows(db, path, &sheet, &writes)? {
             // Somebody changed the table at this very moment.
@@ -1183,6 +1191,17 @@ fn write_rows(
     done
 }
 
+/// A row for the record of actions.
+fn intent(path: &Path, write: &Write<'_>) -> Intent {
+    Intent {
+        part: write.key.clone(),
+        target: crate::paths::with_slashes(path),
+        title: write.title.clone(),
+        content: write.line.clone(),
+        ..Intent::default()
+    }
+}
+
 /// The line of the record of actions. A run that was deleted has none.
 fn begin(db: &SqliteDb, path: &Path, write: &Write<'_>) -> Result<Option<i64>, String> {
     let one = write.one;
@@ -1199,17 +1218,12 @@ fn begin(db: &SqliteDb, path: &Path, write: &Write<'_>) -> Result<Option<i64>, S
         step: &one.step,
         kind: Kind::File,
     };
-    let intent = Intent {
-        part: write.key.clone(),
-        target: crate::paths::with_slashes(path),
-        title: write.title.clone(),
-        content: write.line.clone(),
-        ..Intent::default()
-    };
     // The table itself says that the row is not there.
-    match actions::begin(db, doing, &intent, |_| Look::NotThere)? {
+    match actions::begin(db, doing, &intent(path, write), |_| Look::NotThere)? {
         Start::Go(id) => Ok(Some(id)),
-        Start::Done(_) => Ok(None),
+        Start::Done(_) => Err(
+            "Somebody said at this moment that this row is done, so nothing was written.".into(),
+        ),
         Start::Ask(problem) => Err(problem),
     }
 }

@@ -345,6 +345,22 @@ export function shownValues(
   return filled(body.fields, { ...vars, ...(invoice && mockLetter().vars) });
 }
 
+/** The job that a step starts, and its branch (`sending::describe`). */
+export function jobPlace(
+  workflow: Workflow,
+  { type, config }: WorkflowNode,
+  vars: Vars,
+): { does: string; place: string } | null {
+  const op = type === 'github' ? config.githubOp : undefined;
+  if (op?.op !== 'runWorkflow') return null;
+  const job = strict(op.workflow, vars);
+  const branch = strict(op.ref, vars).trim() || (workflow.defaults?.branch?.trim() ?? '');
+  return {
+    does: `Start ${job} on GitHub`,
+    place: branch === '' ? job : `${job} on ${branch}`,
+  };
+}
+
 /** What the preview records for a step that a rehearsal only shows. */
 export function mockShownStep(
   workflow: Workflow,

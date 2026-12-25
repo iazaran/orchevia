@@ -723,6 +723,87 @@ async fn what_an_agent_does_elsewhere_is_written_down() {
 }
 
 #[tokio::test]
+async fn a_question_after_a_task_does_not_say_that_nothing_was_done() {
+    let agent = Agent::start(|base, one, before| match one.method() {
+        "" => ("200 OK", new_card(base)),
+        "CancelTask" => result(json!({})),
+        _ if before > 1 => result(json!({"message": {"role": "ROLE_AGENT",
+            "parts": [{"text": "Booked for Monday."}]}})),
+        _ => result(json!({"task": task("TASK_STATE_INPUT_REQUIRED", json!({
+            "status": {"state": "TASK_STATE_INPUT_REQUIRED",
+                "message": {"parts": [{"text": "The room is booked. Which day?"}]}}}))})),
+    });
+    let bench = Bench::new();
+    save(&bench, &agent.connection("a2a"));
+    let config = json!({"agentProfileId": "ai", "prompt": "Book it", "askQuestions": true});
+    let wf = flow("book", vec![node("ai", "agent", config)]);
+    let status = bench.run(&wf, "r1", "", json!({})).await;
+    assert_eq!(
+        status,
+        RunStatus::Paused,
+        "{:?}",
+        bench.row("r1", "ai").error
+    );
+    let states = || {
+        let lines = bench.db.list_outside_actions(&Default::default()).unwrap();
+        lines
+            .iter()
+            .rev()
+            .map(|line| line.state)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(states(), [crate::actions::State::Uncertain]);
+    // The answer is the yes to start it again.
+    let row = bench.row("r1", "ai");
+    let round = crate::questions::round_of(&row).unwrap();
+    let answer = crate::questions::Answer {
+        id: round.items[0].id.clone(),
+        choices: Vec::new(),
+        text: "Monday".into(),
+    };
+    let engine = bench.engine();
+    engine
+        .answer_questions("r1", row.id, &[answer])
+        .await
+        .unwrap();
+    let row = bench.row("r1", "ai");
+    assert_eq!(row.stdout.trim(), "Booked for Monday.", "{:?}", row.error);
+    use crate::actions::State::{Again, Confirmed};
+    assert_eq!(states(), [Again, Confirmed]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_with_other_values_is_another_task() {
+    let agent = overloaded();
+    let bench = Bench::new();
+    save(&bench, &agent.connection("a2a"));
+    let dir = tempfile::tempdir().unwrap();
+    let order = |text: &str| std::fs::write(dir.path().join("order"), text).unwrap();
+    order("A-1");
+    let pick = json!({"executable": "cat", "args": ["order"], "workingDir": dir.path()});
+    let config = json!({"agentProfileId": "ai", "prompt": "Send invoice {{node.pick.output}}"});
+    let wf = flow(
+        "send",
+        vec![node("pick", "command", pick), node("ai", "agent", config)],
+    );
+    assert_eq!(bench.run(&wf, "r1", "", json!({})).await, RunStatus::Failed);
+    let line = bench.db.list_outside_actions(&Default::default()).unwrap();
+    bench.db.settle_outside_action(line[0].id, true).unwrap();
+    // The person saw the invoice of the first order. This is the next one.
+    order("B-2");
+    let changed = bench.db.connection().unwrap().execute(
+        "UPDATE node_results SET status = 'failed', error = 'Interrupted' WHERE node_id = 'pick'",
+        [],
+    );
+    assert_eq!(changed.unwrap(), 1);
+    let status = crate::sending_tests::go_on(&bench, "r1", "r2").await;
+    assert_eq!(status, RunStatus::Failed);
+    let problem = bench.row("r2", "ai").error.unwrap();
+    assert!(problem.contains("already did this work"), "{problem}");
+}
+
+#[tokio::test]
 async fn an_agent_that_only_answers_is_like_any_other_ai() {
     let bench = Bench::new();
     let agent = answers("Rome is warm.");

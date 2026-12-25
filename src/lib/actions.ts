@@ -14,7 +14,8 @@ export type OutsideKind =
   | 'file'
   | 'draft';
 
-export type OutsideState = 'pending' | 'confirmed' | 'failed' | 'uncertain';
+/** `again`: nobody could tell, and it was started once more. */
+export type OutsideState = 'pending' | 'confirmed' | 'failed' | 'uncertain' | 'again';
 
 /** Who says that it happened, or that it did not. */
 export type OutsideProof = 'none' | 'answer' | 'found' | 'person' | 'program';
@@ -78,6 +79,7 @@ export const STATE_WORDS: Record<OutsideState, string> = {
   confirmed: 'Done',
   failed: 'Did not happen',
   uncertain: 'Please look',
+  again: 'Started again',
 };
 
 export const STATE_PILL: Record<OutsideState, string> = {
@@ -85,12 +87,15 @@ export const STATE_PILL: Record<OutsideState, string> = {
   confirmed: 'status-succeeded',
   failed: 'status-failed',
   uncertain: 'status-paused',
+  again: 'status-cancelled',
 };
 
 /** Who says so, in words. Nothing for what nobody knows yet. */
 export function proofWords({ state, proof, kind }: OutsideAction): string {
   if (state === 'pending') return 'Waiting for the answer.';
   if (state === 'uncertain') return '';
+  if (state === 'again')
+    return 'Nobody could tell what this try did. The next one says what became of it.';
   switch (proof) {
     case 'answer':
       return kind === 'file'

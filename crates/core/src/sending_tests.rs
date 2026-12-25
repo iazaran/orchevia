@@ -2,7 +2,7 @@
 
 use crate::actions::{Kind, Proof, State, Which};
 use crate::db::{RunStatus, SqliteDb};
-use crate::exact::{exact_in, Edit, Exact, Reviewed};
+use crate::exact::{exact_in, Edit, Exact, Found, Reviewed};
 use crate::notify::{Delivered, Receipt, Received, PRETEND};
 use crate::plain_steps_tests::{flow, serve, step, Bench};
 use crate::workflow::Workflow;
@@ -21,6 +21,12 @@ pub(crate) fn asked(bench: &Bench, run: &str) -> (i64, Exact) {
     let row = bench.row(run, "gate");
     assert_eq!(row.status, "paused");
     (row.id, exact_in(&row.structured_json).unwrap())
+}
+
+/// What the approval says about earlier tries that got no answer.
+pub(crate) fn found(exact: &Exact) -> Vec<Found> {
+    let earlier = exact.actions.iter().flat_map(|one| &one.earlier);
+    earlier.map(|one| one.found).collect()
 }
 
 pub(crate) async fn approve(bench: &Bench, wf: &Workflow, run: &str, edits: Vec<Edit>) {
@@ -329,6 +335,100 @@ async fn a_web_service_without_an_answer_is_not_asked_again() {
     let before = *count.lock().unwrap();
     go_on(&bench, "p1", "p2").await;
     assert!(*count.lock().unwrap() > before);
+}
+
+/// It takes the request and closes the line. The approval of the next run says
+/// what the same request once more would do.
+#[tokio::test]
+async fn an_approval_says_what_the_same_request_would_do_once_more() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let count = Arc::new(Mutex::new(0));
+    let seen = Arc::clone(&count);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut buffer = [0u8; 4096];
+            let _ = std::io::Read::read(&mut stream.unwrap(), &mut buffer);
+            *seen.lock().unwrap() += 1;
+        }
+    });
+    let bench = Bench::new();
+    let send = |method: &str| {
+        let http = json!({"method": method, "url": base, "body": {"type": "text", "text": "x"}});
+        flow(
+            method,
+            vec![gate(), step("send", "http", json!({ "http": http }))],
+        )
+    };
+    let post = send("post");
+    bench.run(&post, "r1", "", json!({})).await;
+    approve(&bench, &post, "r1", Vec::new()).await;
+    assert_eq!(*count.lock().unwrap(), 1);
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Paused);
+    let (id, exact) = asked(&bench, "r2");
+    assert_eq!(found(&exact), [Found::NobodyKnows]);
+    // A yes does not help before the person has looked.
+    let engine = bench.engine();
+    let reviewed = Reviewed {
+        seen: exact.seen.clone(),
+        edits: Vec::new(),
+        allow: Vec::new(),
+    };
+    let refused = engine.claim_approval("r2", true, None, Some(id), Some(&reviewed), post.clone());
+    assert!(refused.unwrap_err().to_string().contains("Nobody can tell"));
+    let line = exact.actions[0].earlier[0].line;
+    bench.db.settle_outside_action(line, false).unwrap();
+    assert!(found(&engine.look_again("r2", id).unwrap()).is_empty());
+    approve(&bench, &post, "r2", Vec::new()).await;
+    assert_eq!(*count.lock().unwrap(), 2);
+
+    // The same PUT once more leaves everything as it is.
+    let put = send("put");
+    bench.run(&put, "p1", "", json!({})).await;
+    approve(&bench, &put, "p1", Vec::new()).await;
+    let before = *count.lock().unwrap();
+    assert_eq!(go_on(&bench, "p1", "p2").await, RunStatus::Paused);
+    assert_eq!(found(&asked(&bench, "p2").1), [Found::Harmless]);
+    approve(&bench, &put, "p2", Vec::new()).await;
+    assert!(*count.lock().unwrap() > before);
+}
+
+/// Two get the message, and one of them did not answer.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_approval_names_the_one_of_whom_nobody_can_tell() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let answers = [Received::Yes, Received::Maybe("No answer came.".into())];
+    let services = Services::new(&bench, "both", &answers);
+    let once = "[ -e done ] || { touch done; exit 1; }";
+    let wf = flow(
+        "tell",
+        vec![
+            gate(),
+            step("tell", "message", json!({"message": "Hello", "sendTo": ""})),
+            step(
+                "then",
+                "command",
+                json!({"executable": "sh", "args": ["-c", once], "workingDir": dir.path()}),
+            ),
+        ],
+    );
+    bench.run(&wf, "r1", "", json!({})).await;
+    approve(&bench, &wf, "r1", Vec::new()).await;
+    assert_eq!((services.got(0), services.got(1)), (1, 1));
+    cut_off(&bench, "r1", &["tell"]);
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Paused);
+    let (id, exact) = asked(&bench, "r2");
+    assert_eq!(found(&exact), [Found::NobodyKnows]);
+    let doubt = &exact.actions[0].earlier[0];
+    assert_eq!(doubt.target, services.ids[1]);
+    bench.db.settle_outside_action(doubt.line, true).unwrap();
+    let now = bench.engine().look_again("r2", id).unwrap();
+    assert!(now.actions[0].done);
+    approve(&bench, &wf, "r2", Vec::new()).await;
+    assert_eq!(bench.row("r2", "tell").status, "succeeded");
+    assert_eq!((services.got(0), services.got(1)), (1, 1));
 }
 
 #[cfg(unix)]
@@ -784,4 +884,205 @@ async fn another_method_is_another_action() {
     assert_eq!(go_on(&bench, "r2", "r3").await, RunStatus::Succeeded);
     let got = served.join().unwrap();
     assert!(got[0].starts_with("POST") && got[1].starts_with("PATCH"));
+}
+
+/// A project with a place to push to, which answers slowly as long as a file
+/// `slow` is there.
+#[cfg(unix)]
+fn shop(home: &std::path::Path) -> impl Fn(&str) -> String + '_ {
+    let sh = move |script: &str| {
+        let out = crate::process::test_support::program("sh", &["-c", script])
+            .current_dir(home)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{script}: {said}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    sh(
+        "git init -q --bare -b main there.git && git init -q -b main shop
+        printf '#!/bin/sh\\n[ ! -e slow ] || sleep 20\\n' > there.git/hooks/post-receive
+        chmod +x there.git/hooks/post-receive && touch there.git/slow && cd shop
+        git config user.email me@example.com && git config user.name Me
+        git remote add origin ../there.git && git commit -q --allow-empty -m first",
+    );
+    sh
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_push_goes_out_again_only_with_the_same_commit() {
+    for moves_on in [false, true] {
+        let bench = Bench::new();
+        let home = tempfile::tempdir().unwrap();
+        let sh = shop(home.path());
+        let push = json!({
+            "executable": "git", "args": ["push", "origin", "HEAD"],
+            "workingDir": home.path().join("shop"), "publishes": true, "timeoutSecs": 3,
+        });
+        let wf = flow("push", vec![step("push", "command", push)]);
+        assert_eq!(bench.run(&wf, "r1", "", json!({})).await, RunStatus::Failed);
+        assert_eq!(lines(&bench)[0].state, State::Uncertain);
+        let there = || sh("git -C there.git rev-parse main");
+        let first = there();
+        sh("rm there.git/slow");
+        if moves_on {
+            sh("cd shop && git commit -q --allow-empty -m second");
+        }
+        let status = go_on(&bench, "r1", "r2").await;
+        assert_eq!(there(), first, "nobody approved another commit");
+        if moves_on {
+            assert_eq!(status, RunStatus::Failed);
+            let problem = bench.row("r2", "push").error.unwrap();
+            assert!(problem.contains("Sent and changed"), "{problem}");
+        } else {
+            let problem = bench.row("r2", "push").error;
+            assert_eq!(status, RunStatus::Succeeded, "{problem:?}");
+        }
+    }
+}
+
+/// The same when the step tries again by itself: only with the same commit.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_push_that_is_tried_again_sends_nothing_new() {
+    for moves_on in [false, true] {
+        let bench = Bench::new();
+        let home = tempfile::tempdir().unwrap();
+        let sh = shop(home.path());
+        // Another program commits while the first try waits for its answer.
+        sh("printf '#!/bin/sh\\necho x >> tries\\n[ ! -e slow ] || { rm slow; [ ! -e more ] || (unset GIT_DIR; cd ../shop && git commit -q --allow-empty -m second); sleep 20; }\\n' > there.git/hooks/post-receive");
+        if moves_on {
+            sh("touch there.git/more");
+        }
+        let push = json!({
+            "executable": "git", "args": ["push", "origin", "HEAD"],
+            "workingDir": home.path().join("shop"), "publishes": true, "timeoutSecs": 3,
+            "retry": {"maxAttempts": 2, "delayMs": 0},
+        });
+        let wf = flow("push", vec![step("push", "command", push)]);
+        let first = sh("git -C shop rev-parse HEAD");
+        let status = bench.run(&wf, "r1", "", json!({})).await;
+        assert_eq!(sh("git -C there.git rev-parse main"), first);
+        let problem = bench.row("r1", "push").error;
+        if moves_on {
+            assert_ne!(sh("git -C shop rev-parse HEAD"), first);
+            assert_eq!(status, RunStatus::Failed);
+            assert_eq!(lines(&bench)[0].state, State::Uncertain);
+        } else {
+            assert_eq!(status, RunStatus::Succeeded, "{problem:?}");
+        }
+    }
+}
+
+/// Without a word about how it ended, nobody knows what a program did.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_whose_end_was_not_kept_is_a_doubt() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    // The disk is full at that moment.
+    bench
+        .db
+        .connection()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON node_results WHEN NEW.node_id = 'make'
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END",
+        )
+        .unwrap();
+    let wf = flow("make", vec![publishes(dir.path(), "exit 1", json!({}))]);
+    bench.run(&wf, "r1", "", json!({})).await;
+    assert_eq!(made(dir.path()), 1);
+    assert_eq!(lines(&bench)[0].state, State::Uncertain);
+}
+
+/// The step of a run that ended well is not over after all.
+fn broke_off(bench: &Bench, run: &str, nodes: &[&str]) {
+    cut_off(bench, run, nodes);
+    let conn = bench.db.connection().unwrap();
+    conn.execute("UPDATE runs SET status = 'failed' WHERE id = ?1", [run])
+        .unwrap();
+}
+
+/// A form often answers with another page. That one says nothing about what
+/// became of the form.
+#[tokio::test]
+async fn a_page_that_a_request_was_sent_on_to_confirms_nothing() {
+    let bench = Bench::new();
+    let (base, served) = serve(&[
+        ("303 See Other\r\nLocation: /login", ""),
+        ("200 OK", "<p>Sign in</p>"),
+    ]);
+    let body = json!({"type": "text", "text": "x"});
+    let http = json!({"method": "post", "url": format!("{base}/orders"), "body": body});
+    let wf = flow("send", vec![step("send", "http", json!({"http": http}))]);
+    let status = bench.run(&wf, "r1", "", json!({})).await;
+    assert_eq!(status, RunStatus::Succeeded);
+    assert!(served.join().unwrap()[1].starts_with("GET /login"));
+    let line = lines(&bench).remove(0);
+    assert_eq!(line.state, State::Uncertain);
+    broke_off(&bench, "r1", &["send"]);
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Failed);
+    let problem = bench.row("r2", "send").error.unwrap();
+    assert!(problem.contains("Sent and changed"), "{problem}");
+}
+
+/// What a service said when it could not do it is no result of the step.
+#[tokio::test]
+async fn the_answer_of_a_try_that_failed_is_no_result() {
+    let bench = Bench::new();
+    let (base, served) = serve(&[("503 Service Unavailable", "Maintenance")]);
+    let body = json!({"type": "text", "text": "x"});
+    let http = json!({"method": "post", "url": format!("{base}/orders"), "body": body});
+    let wf = flow(
+        "send",
+        vec![
+            step("send", "http", json!({"http": http})),
+            step(
+                "tell",
+                "message",
+                json!({"message": "Order {{node.send.output}}", "sendTo": "inbox"}),
+            ),
+        ],
+    );
+    assert_eq!(bench.run(&wf, "r1", "", json!({})).await, RunStatus::Failed);
+    served.join().unwrap();
+    let line = lines(&bench).remove(0);
+    assert_eq!(line.state, State::Uncertain);
+    bench.db.settle_outside_action(line.id, true).unwrap();
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Failed);
+    let problem = bench.row("r2", "send").error.unwrap();
+    assert!(problem.contains("its result is not known"), "{problem}");
+    let told = bench.db.list_notifications(10, false).unwrap();
+    assert!(told.iter().all(|one| !one.body.contains("Order")));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn values_that_read_alike_in_other_fields_are_another_action() {
+    let bench = Bench::new();
+    let app = notes_app(&bench);
+    let calls = || {
+        let all = std::fs::read_to_string(app.path().join("calls")).unwrap_or_default();
+        all.lines().count()
+    };
+    let note = |x: &str, y: &str| {
+        let config = json!({
+            "mcpServerId": "notes", "mcpTool": "create_note", "timeoutSecs": 20,
+            "mcpArgs": {"x": x, "y": y},
+        });
+        flow("note", vec![step("note", "mcp", config)])
+    };
+    let status = bench.run(&note("a\ny: b", "c"), "r1", "", json!({})).await;
+    assert_eq!((status, calls()), (RunStatus::Succeeded, 1));
+    broke_off(&bench, "r1", &["note"]);
+    bench.db.upsert_workflow(&note("a", "b\ny: c")).unwrap();
+    let engine = bench.engine();
+    engine.go_on("r1", "r2", true, None, "r2").unwrap();
+    let workflow = bench.db.get_run_workflow("r2").unwrap().unwrap();
+    engine.execute(workflow, "r2".into()).await;
+    let problem = bench.row("r2", "note").error.unwrap_or_default();
+    assert!(problem.contains("with other words"), "{problem}");
+    assert_eq!(calls(), 1);
 }

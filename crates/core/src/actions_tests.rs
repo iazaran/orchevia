@@ -559,10 +559,34 @@ fn other_words_after_a_lost_answer_need_a_second_yes() {
     assert!(text.contains("Pull request 42 of acme/shop"), "{text}");
     // Whoever approved them after reading that is not asked twice.
     let knows = Intent {
-        second: true,
+        second: vec![id],
         ..comment("At 10:05.")
     };
     started(begin(&db, doing("two"), &knows, NEVER).unwrap());
+}
+
+/// A yes names the action that the person saw, and no other one.
+#[test]
+fn a_yes_for_a_second_one_is_only_about_the_one_that_it_names() {
+    let db = store();
+    let first = started(begin(&db, doing("one"), &comment("First."), NEVER).unwrap());
+    db.close_action(first, &End::answered("7", "https://github.com/x#7"))
+        .unwrap();
+    // Two runs go on from the same one, and each has a yes for a second one.
+    go_on(&db, "one", "two");
+    go_on(&db, "one", "three");
+    let knows = |second: i64, content: &str| Intent {
+        second: vec![second],
+        ..comment(content)
+    };
+    let id = started(begin(&db, doing("two"), &knows(first, "Second."), NEVER).unwrap());
+    db.close_action(id, &End::answered("8", "https://github.com/x#8"))
+        .unwrap();
+    // Whoever said yes in the other run did not see that one.
+    let text = asked(begin(&db, doing("three"), &knows(first, "Third."), NEVER).unwrap());
+    assert!(text.contains("https://github.com/x#8"), "{text}");
+    assert!(!text.contains("https://github.com/x#7"), "{text}");
+    started(begin(&db, doing("three"), &knows(id, "Third."), NEVER).unwrap());
 }
 
 #[test]
@@ -665,4 +689,108 @@ fn a_file_that_the_person_saw_is_not_written_again() {
         let start = begin(&db, adding("two"), &row, |_| look.clone()).unwrap();
         assert_eq!(found(start), id);
     }
+}
+
+/// A backup is put back now.
+fn put_back(db: &SqliteDb) {
+    let moment = std::time::Duration::from_millis(5);
+    std::thread::sleep(moment);
+    db.set_setting(RESTORED, &Utc::now().to_rfc3339()).unwrap();
+    std::thread::sleep(moment);
+}
+
+#[test]
+fn a_family_stays_whole_without_a_run_in_the_middle() {
+    let db = store();
+    let failed = |run: &str| db.finish_run(run, crate::db::RunStatus::Failed).unwrap();
+    go_on(&db, "one", "two");
+    go_on(&db, "two", "three");
+    let id = started(begin(&db, doing("three"), &comment("Fine."), NEVER).unwrap());
+    db.close_action(id, &End::answered("7", "")).unwrap();
+    failed("three");
+    let mark = |run: &str| db.mark_for(doing(run), &[]).unwrap();
+    let before = mark("three");
+    assert!(db.delete_run("two").unwrap());
+    go_on(&db, "one", "four");
+    let start = begin(&db, doing("four"), &comment("Fine."), NEVER).unwrap();
+    assert_eq!(found(start), id);
+    assert_eq!((mark("three"), mark("four")), (before.clone(), before));
+    // Also when the first one goes, and then the next in the middle.
+    go_on(&db, "four", "five");
+    failed("five");
+    assert!(db.delete_run("one").unwrap());
+    assert!(db.delete_run("four").unwrap());
+    go_on(&db, "three", "six");
+    for run in ["five", "six"] {
+        let start = begin(&db, doing(run), &comment("Fine."), NEVER).unwrap();
+        assert_eq!(found(start), id, "{run}");
+    }
+}
+
+#[test]
+fn what_an_item_did_stays_with_the_family_when_its_run_is_deleted() {
+    let db = store();
+    go_on(&db, "one", "two");
+    // Only the recovery came as far as this item.
+    started_by(
+        &db,
+        "two",
+        row_of(&db, "two", "each", "running"),
+        "Janssens",
+        "two-a",
+    );
+    let id = started(begin(&db, doing("two-a"), &comment("Fine."), NEVER).unwrap());
+    db.close_action(id, &End::answered("7", "")).unwrap();
+    for run in ["two-a", "two"] {
+        db.finish_run(run, crate::db::RunStatus::Failed).unwrap();
+    }
+    assert!(db.delete_run("two").unwrap());
+    go_on(&db, "one", "three");
+    let row = row_of(&db, "three", "each", "running");
+    started_by(&db, "three", row, "Janssens", "three-a");
+    let start = begin(&db, doing("three-a"), &comment("Fine."), NEVER).unwrap();
+    assert_eq!(found(start), id);
+    // It is still about that item, and not about a step of the run above it.
+    started(begin(&db, doing("three"), &comment("Fine."), NEVER).unwrap());
+}
+
+#[test]
+fn another_backup_asks_again() {
+    let db = store();
+    let start = || {
+        let unknown = |_: &Action| Look::Unknown;
+        begin(&db, doing("one"), &comment("Fine."), unknown).unwrap()
+    };
+    let no = || {
+        let open = db.list_outside_actions(&Which {
+            uncertain: true,
+            ..Which::default()
+        });
+        db.settle_outside_action(open.unwrap()[0].id, false)
+            .unwrap();
+    };
+    put_back(&db);
+    asked(start());
+    no();
+    // The same backup once more, or a newer one: what the run did since is
+    // not in it.
+    put_back(&db);
+    asked(start());
+    no();
+    started(start());
+}
+
+#[test]
+fn a_word_about_other_words_is_none_about_the_backup() {
+    let db = store();
+    let id = started(begin(&db, doing("one"), &comment("First."), NEVER).unwrap());
+    db.close_action(id, &End::answered("7", "")).unwrap();
+    put_back(&db);
+    go_on(&db, "one", "two");
+    let text = asked(begin(&db, doing("two"), &comment("Second."), NEVER).unwrap());
+    assert!(text.contains("with other words"), "{text}");
+    go_on(&db, "two", "three");
+    let unknown = |_: &Action| Look::Unknown;
+    let text = asked(begin(&db, doing("three"), &comment("Second."), unknown).unwrap());
+    assert!(text.contains("nobody can tell"), "{text}");
 }

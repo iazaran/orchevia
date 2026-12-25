@@ -1,0 +1,269 @@
+//! What a push would send (v1.2.0).
+//!
+//! Git itself sees that a commit is there already, so the same push once more
+//! changes nothing. It is only the same while it names the same commits: the
+//! branch can have moved on since the try whose answer got lost. So a name for
+//! everything that decides what is sent and where stays with the line in the
+//! record, and only a push with the same name is done again.
+//!
+//! What is not known here for sure, such as an option of a newer Git, counts as
+//! another push. Then the person is asked.
+
+use crate::actions::digest;
+
+/// How long Git may take to say what is there.
+const PATIENCE_SECS: u64 = 10;
+
+/// Options that change nothing about what is sent, or that throw nothing away.
+const HARMLESS: &[&str] = &[
+    "--verbose",
+    "--quiet",
+    "--progress",
+    "--no-progress",
+    "--porcelain",
+    "--set-upstream",
+    "--verify",
+    "--no-verify",
+    "--thin",
+    "--no-thin",
+    "--atomic",
+    "--no-atomic",
+    "--ipv4",
+    "--ipv6",
+    "--no-force-with-lease",
+    "--no-follow-tags",
+    "--no-tags",
+];
+/// Options that send more than the commits that are named.
+const MORE: &[&str] = &["--all", "--branches", "--tags", "--follow-tags"];
+/// The same as letters, which can stand together.
+const LETTERS: &str = "vqun46";
+
+/// A push as it is written, when it can be done again at all.
+#[derive(Debug, PartialEq, Eq)]
+struct Push<'a> {
+    /// What stands before `push`, such as another folder.
+    general: Vec<&'a str>,
+    remote: Option<&'a str>,
+    /// What is sent, and where to: `main`, `HEAD:refs/heads/x`.
+    refs: Vec<&'a str>,
+    /// Every branch and every tag matters.
+    all: bool,
+}
+
+/// Read the arguments of Git. `None`: this is no push, it uses force or deletes
+/// something, or it says something that is not known here.
+fn read<'a>(args: &[&'a str]) -> Option<Push<'a>> {
+    let mut push = Push {
+        general: Vec::new(),
+        remote: None,
+        refs: Vec::new(),
+        all: false,
+    };
+    let mut rest = args.iter().copied();
+    loop {
+        match rest.next()? {
+            "push" => break,
+            one @ ("-C" | "-c") => push.general.extend([one, rest.next()?]),
+            one @ ("-P" | "--no-pager") => push.general.push(one),
+            _ => return None,
+        }
+    }
+    let mut places = Vec::new();
+    let mut only_places = false;
+    for arg in rest {
+        if only_places || !arg.starts_with('-') || arg == "-" {
+            places.push(arg);
+        } else if arg == "--" {
+            only_places = true;
+        } else if MORE.contains(&arg) {
+            push.all = true;
+        } else if arg.starts_with("--") {
+            HARMLESS.contains(&arg).then_some(())?;
+        } else {
+            let letters = arg.trim_start_matches('-');
+            letters
+                .chars()
+                .all(|one| LETTERS.contains(one))
+                .then_some(())?;
+        }
+    }
+    let mut places = places.into_iter();
+    push.remote = places.next();
+    push.refs = places.collect();
+    for one in &push.refs {
+        let (from, _) = one.split_once(':').unwrap_or((one, ""));
+        // By force, or nothing at all: that deletes.
+        if from.is_empty() || from.starts_with(['+', '^', '-']) || *one == "tag" {
+            return None;
+        }
+        push.all |= from.contains('*');
+    }
+    Some(push)
+}
+
+/// A name for what `git args` would send from this folder now. `None`: it is no
+/// push that can be done again, or nobody can tell what it sends.
+pub(super) fn name(folder: &str, args: &[String]) -> Option<String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let push = read(&args)?;
+    let git = |args: &[&str]| {
+        let args = [&push.general, args].concat();
+        crate::git::git(folder, &args, PATIENCE_SECS).ok()
+    };
+    let settings = git(&["config", "--null", "--list"])?;
+    let settings: Vec<(&str, &str)> = (settings.split('\0'))
+        .filter(|one| !one.is_empty())
+        .map(|one| one.split_once('\n').unwrap_or((one, "true")))
+        .collect();
+    let says = |name: &str| {
+        let last = settings.iter().rev().find(|(key, _)| *key == name);
+        last.map_or("", |(_, value)| *value)
+    };
+    let is_no = |value: &str| {
+        matches!(
+            value.to_ascii_lowercase().as_str(),
+            "" | "no" | "false" | "off" | "0" | "check"
+        )
+    };
+    let of_remote = |end: &str| {
+        let mut all = settings
+            .iter()
+            .filter(|(key, _)| key.starts_with("remote."));
+        all.any(|(key, value)| key.ends_with(end) && !is_no(value))
+    };
+    if of_remote(".push")
+        || of_remote(".mirror")
+        || says("push.default") == "matching"
+        || !is_no(says("push.recursesubmodules"))
+        || !is_no(says("submodule.recurse"))
+    {
+        return None;
+    }
+
+    // Where HEAD points to matters when the push does not name a branch.
+    let own_branch =
+        push.refs.is_empty() || push.refs.iter().any(|one| matches!(*one, "HEAD" | "@"));
+    let upstream = matches!(says("push.default"), "upstream" | "tracking");
+    let branch = if own_branch {
+        git(&["rev-parse", "--symbolic-full-name", "HEAD"])?
+    } else {
+        String::new()
+    };
+    let branch = branch.trim();
+    let about_branch = format!(
+        "branch.{}.",
+        branch.strip_prefix("refs/heads/").unwrap_or(branch)
+    );
+    let mut parts: Vec<String> = Vec::new();
+    for (key, value) in &settings {
+        let matters = ["remote.", "push.", "url."]
+            .iter()
+            .any(|start| key.starts_with(start))
+            || (upstream && key.starts_with("branch."))
+            || (own_branch && push.refs.is_empty() && key.starts_with(&about_branch));
+        if matters {
+            parts.extend([(*key).to_string(), (*value).to_string()]);
+        }
+    }
+    parts.push(branch.to_string());
+    let commit = |name: &str| {
+        let found = git(&["rev-parse", "--verify", "--quiet", name])?;
+        (!found.trim().is_empty()).then(|| found.trim().to_string())
+    };
+    if push.refs.is_empty() {
+        parts.push(commit("HEAD")?);
+    }
+    for one in &push.refs {
+        parts.push((*one).to_string());
+        let from = one.split(':').next().unwrap_or(one);
+        if !from.contains('*') {
+            parts.push(commit(from)?);
+        }
+    }
+    if push.all || !is_no(says("push.followtags")) {
+        let all = git(&["for-each-ref", "--format=%(objectname) %(refname)"])?;
+        // What was fetched is not sent, and a push changes it.
+        let own = (all.lines()).filter(|line| !line.contains(" refs/remotes/"));
+        parts.extend(own.map(str::to_string));
+        if push.refs.iter().any(|one| one.starts_with("refs/remotes/")) {
+            return None;
+        }
+    }
+    parts.push(push.remote.unwrap_or("").to_string());
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    Some(digest(&parts))
+}
+
+/// Whether Git says of every branch and tag that the other side did not take
+/// it. These words are the same in every language.
+pub(super) fn all_refused(output: &str) -> bool {
+    let mut lines = (output.lines())
+        .map(str::trim_start)
+        .filter(|line| line.contains(" -> "))
+        .peekable();
+    lines.peek().is_some()
+        && lines
+            .all(|line| line.starts_with("! [rejected]") || line.starts_with("! [remote rejected]"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_push_that_can_be_done_again_uses_no_force() {
+        let read = |text: &str| read(&text.split(' ').collect::<Vec<_>>()).is_some();
+        for fine in [
+            "push",
+            "push origin main",
+            "push -u origin HEAD",
+            "push -uv --no-verify origin main:refs/heads/x",
+            "-C shop -c a.b=c push --tags origin",
+            "--no-pager push -- origin main",
+        ] {
+            assert!(read(fine), "{fine}");
+        }
+        for other in [
+            "push -f origin main",
+            "push -uf origin main",
+            "push -fu origin main",
+            "push --force origin main",
+            "push --force-with-lease origin main",
+            "push --force-with-lease=main:abc origin main",
+            "push --force-if-includes origin main",
+            "push --forc origin main",
+            "push --mirror origin",
+            "push --prune origin",
+            "push -d origin main",
+            "push --delete origin main",
+            "push origin +main",
+            "push origin :main",
+            "push origin :",
+            "push origin main -f",
+            "push --recurse-submodules=on-demand origin main",
+            "push --something-new origin main",
+            "--git-dir=x push origin main",
+            "status",
+            "",
+        ] {
+            assert!(!read(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn only_a_clear_no_for_everything_counts() {
+        let no = "To there.git\n ! [rejected]        main -> main (fetch first)\n";
+        assert!(all_refused(no));
+        assert!(all_refused(
+            " ! [remote rejected] main -> main (hook declined)"
+        ));
+        let other = format!("{no}   1234567..89abcde  x -> x\n");
+        assert!(!all_refused(&other));
+        assert!(!all_refused(
+            " ! [remote failure] main -> main (failed to report)"
+        ));
+        assert!(!all_refused("fatal: the remote end hung up unexpectedly"));
+        assert!(!all_refused(""));
+    }
+}

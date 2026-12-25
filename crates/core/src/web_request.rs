@@ -500,6 +500,10 @@ pub struct Answer {
     /// Where it came from in the end. It can hold a key.
     #[serde(skip)]
     pub address: reqwest::Url,
+    /// The service only named another page, and this is that page. It says
+    /// nothing about what became of the request.
+    #[serde(skip)]
+    pub is_another_page: bool,
     pub tries: u32,
 }
 
@@ -890,16 +894,22 @@ impl reqwest::dns::Resolve for Finder {
 
 /// Follows a redirect, but never to plain `http`, never into the own network
 /// of the person, and never with a key to another host or port. `moved` tells
-/// that the first address was reached.
+/// that the first address was reached, and `reads` that from there on a page is
+/// only read, whatever the request was before.
 fn redirects(
     url: &reqwest::Url,
     signed: bool,
     moved: Arc<AtomicBool>,
+    reads: Arc<AtomicBool>,
     guard: Arc<Guard>,
 ) -> reqwest::redirect::Policy {
     let (origin, scheme) = (url.origin(), url.scheme().to_string());
     reqwest::redirect::Policy::custom(move |attempt| {
         moved.store(true, Ordering::SeqCst);
+        // Only 307 and 308 send the same request on.
+        if matches!(attempt.status().as_u16(), 301..=303) {
+            reads.store(true, Ordering::SeqCst);
+        }
         let next = attempt.url();
         let weaker = scheme == "https" && next.scheme() != "https";
         let elsewhere = signed && next.origin() != origin;
@@ -958,6 +968,7 @@ pub(crate) struct Fetched {
     address: reqwest::Url,
     pub arrived: Arrived,
     moved: bool,
+    is_another_page: bool,
 }
 
 impl Fetched {
@@ -985,11 +996,13 @@ async fn fetch(
         return Err(guard.problem(&host).into());
     }
     let moved = Arc::new(AtomicBool::new(false));
+    let reads = Arc::new(AtomicBool::new(false));
     let follow = if ready.follow {
         redirects(
             &ready.url,
             ready.signed,
             Arc::clone(&moved),
+            Arc::clone(&reads),
             Arc::clone(guard),
         )
     } else {
@@ -1051,8 +1064,9 @@ async fn fetch(
         }
     })?;
     let status = response.status();
+    let is_another_page = reads.load(Ordering::SeqCst) && method != Method::Get;
     // The service has it, and its answer says what became of it.
-    let arrived = if status.is_success() {
+    let arrived = if status.is_success() && !is_another_page {
         Arrived::Yes
     } else if status.is_client_error() && status.as_u16() != 408 && !handed_on() {
         Arrived::No
@@ -1083,6 +1097,7 @@ async fn fetch(
         address,
         arrived,
         moved: moved.load(Ordering::SeqCst),
+        is_another_page,
     })
 }
 
@@ -1104,6 +1119,7 @@ async fn once(
         address,
         arrived,
         moved,
+        is_another_page,
         ..
     } = fetched;
     if bytes.contains(&0) {
@@ -1127,6 +1143,7 @@ async fn once(
         cut,
         note: None,
         address: without_secrets(&address, &ready.secrets),
+        is_another_page,
         tries: 1,
     };
     if status.is_success() {

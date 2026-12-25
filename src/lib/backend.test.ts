@@ -2488,3 +2488,39 @@ it('reads listed files in the folder of the step, as the desktop does', async ()
   const rows = await backend.getRunResults(runId);
   expect(rows.find((row) => row.nodeId === 'f1')?.stdout).toContain('Dear Ana');
 });
+
+it('keeps a family of runs whole when one in its middle is deleted', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await backend.saveWorkflow({
+    schemaVersion: 6,
+    id: 'family',
+    name: 'Family',
+    nodes: [
+      { id: 'start', type: 'start', position: { x: 0, y: 0 }, config: {} },
+      { id: 'end', type: 'end', position: { x: 0, y: 100 }, config: {} },
+    ],
+    edges: [{ id: 'e', source: 'start', target: 'end' }],
+  });
+  const ids: string[] = [];
+  for (let at = 0; at < 4; at += 1) {
+    const { runId } = await backend.runWorkflow('family', {}, {});
+    await vi.waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+    );
+    ids.push(runId);
+  }
+  const { runs } = backend as unknown as { runs: StoredRun[] };
+  const before = (at: number): string | undefined =>
+    runs.find((run) => run.id === ids[at])?.execution?.recoveredFrom;
+  for (const at of [1, 2, 3]) {
+    const execution = runs.find((run) => run.id === ids[at])?.execution;
+    if (execution) execution.recoveredFrom = ids[at - 1] ?? '';
+  }
+  await backend.deleteRun(ids[1] ?? '');
+  expect([before(2), before(3)]).toEqual([ids[0], ids[2]]);
+  // The first one leaves its name to the others.
+  await backend.deleteRun(ids[0] ?? '');
+  await backend.deleteRun(ids[2] ?? '');
+  expect(before(3)).toBe(ids[0]);
+});

@@ -39,6 +39,44 @@ pub struct Field {
     pub value: String,
 }
 
+/// What a look says about an earlier try.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Found {
+    There,
+    NotThere,
+    NobodyKnows,
+    /// Once more changes nothing when it is there already.
+    Harmless,
+    /// Another run does it right now.
+    AtWork,
+}
+
+/// An earlier try of an action that got no answer. Mirrored by `EarlierTry` in
+/// `src/lib/exact.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Earlier {
+    /// Its line in the record.
+    pub line: i64,
+    pub found: Found,
+    /// Who it was for, when the action has several receivers.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub target: String,
+    /// Why nobody can tell, in words.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+}
+
+impl Earlier {
+    /// Whether the step would stop because of it.
+    pub(crate) fn holds(&self) -> bool {
+        matches!(self.found, Found::NobodyKnows | Found::AtWork)
+    }
+}
+
 /// One action as it will happen. Mirrored by `PlannedAction` in
 /// `src/lib/exact.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,9 +134,13 @@ pub struct Planned {
     /// An earlier try did it already, so it is not done again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
-    /// An earlier try did it with other words, so a yes means a second one.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub second: bool,
+    /// The lines in the record of earlier tries that did it with other words. A
+    /// yes means one more beside these, and says nothing about any other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub second: Vec<i64>,
+    /// What became of earlier tries that got no answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<Earlier>,
     /// The facts in these words, compared with the sources (`fact_check.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<TextCheck>,
@@ -129,7 +171,8 @@ impl Planned {
             limits: Vec::new(),
             only_if: None,
             done: false,
-            second: false,
+            second: Vec::new(),
+            earlier: Vec::new(),
             checks: Vec::new(),
         }
     }
@@ -153,7 +196,8 @@ impl Planned {
         parts.join("\n\n")
     }
 
-    /// The words as one text: the content, or every value with its name.
+    /// The words as one text: the content, or every value with its name. For
+    /// people: two actions with other values can read alike.
     pub(crate) fn words(&self) -> String {
         if self.fields.is_empty() {
             return self.content.clone();
@@ -167,7 +211,11 @@ impl Planned {
     /// A name for the words that the step itself made.
     pub(crate) fn made(&self) -> String {
         if self.was.is_empty() {
-            digest(&[self.title.as_deref().unwrap_or(""), &self.words()])
+            let mut parts = vec![self.title.as_deref().unwrap_or(""), &self.content];
+            for field in &self.fields {
+                parts.extend([field.name.as_str(), field.value.as_str()]);
+            }
+            digest(&parts)
         } else {
             self.was.clone()
         }
@@ -422,6 +470,19 @@ pub(crate) fn decide(
     }
     if let Some(blocked) = &exact.blocked {
         return Err(blocked.clone());
+    }
+    for Planned { step, earlier, .. } in &exact.actions {
+        // The step would only stop.
+        if earlier.iter().any(|one| one.found == Found::AtWork) {
+            return Err(format!(
+                "Another run is doing “{step}” right now. Wait until it is finished, then look again."
+            ));
+        }
+        if earlier.iter().any(Earlier::holds) {
+            return Err(format!(
+                "Nobody can tell yet whether an earlier try already did “{step}”. Say whether it is there, then look again."
+            ));
+        }
     }
     for edit in &reviewed.edits {
         let action = exact

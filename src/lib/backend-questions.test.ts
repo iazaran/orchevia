@@ -65,6 +65,23 @@ afterEach(() => {
 });
 
 describe('mock AI questions', () => {
+  it('keeps a doubt about a step that can act, and the answer starts it again', async () => {
+    const workflow = writingWorkflow(true);
+    const write = workflow.nodes.find((node) => node.id === 'write');
+    if (write !== undefined) write.config.publishes = true;
+    const runId = await start(workflow);
+    const states = async (): Promise<string[]> => {
+      const all = await backend.listOutsideActions({ runId });
+      return all.filter((one) => one.nodeId === 'write').map((one) => one.state);
+    };
+    const [pending] = pendingQuestions(await backend.getRunResults(runId));
+    expect(pending?.mayHaveActed).toBe(true);
+    expect(await states()).toEqual(['uncertain']);
+    await backend.answerQuestions(runId, pending?.resultId ?? 0, []);
+    await vi.runAllTimersAsync();
+    expect(await states()).toEqual(['confirmed', 'again']);
+  });
+
   it('pauses the run until the answers continue it', async () => {
     const runId = await start(writingWorkflow(true));
     const run = await backend.getRun(runId);

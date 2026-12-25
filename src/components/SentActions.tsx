@@ -12,9 +12,8 @@ import {
 import { getBackend, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { formatRelative, formatTime } from '../lib/time';
-import { useAppStore } from '../store';
-import { OutsideLink } from './ExactActions';
-import { Notice } from './Notice';
+import { OutsideLink } from './OutsideLink';
+import { SettleButtons } from './SettleButtons';
 import './SentActions.css';
 
 /** One thing that went out, with what became of it. */
@@ -28,20 +27,8 @@ export function SentLine({
   /** Shows the workflow, and leads to its run. */
   onOpenRun?: () => void;
 }): React.JSX.Element {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const offline = useAppStore((s) => s.pairedConnection?.online === false);
   const url = actionUrl(action);
   const proof = proofWords(action);
-  const settle = (happened: boolean): void => {
-    setBusy(true);
-    setProblem(null);
-    getBackend()
-      .settleOutsideAction(action.id, happened)
-      .then(onSettled)
-      .catch((err: unknown) => setProblem(errorMessage(err)))
-      .finally(() => setBusy(false));
-  };
   const text = action.content.trim();
   return (
     <li className={`sent-line${action.state === 'uncertain' ? ' is-uncertain' : ''}`}>
@@ -106,32 +93,8 @@ export function SentLine({
             The answer got lost, so Orchevia cannot tell whether this happened. Look
             there, then say what you see. It is not done again before that.
           </p>
-          {mayRun() && (
-            <div className="sent-buttons">
-              <button
-                type="button"
-                className="btn"
-                disabled={busy || offline}
-                onClick={() => settle(true)}
-              >
-                It is there
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy || offline}
-                onClick={() => settle(false)}
-              >
-                It is not there
-              </button>
-            </div>
-          )}
+          {mayRun() && <SettleButtons id={action.id} onSettled={onSettled} />}
         </div>
-      )}
-      {problem !== null && (
-        <Notice inline variant="error">
-          {problem}
-        </Notice>
       )}
     </li>
   );

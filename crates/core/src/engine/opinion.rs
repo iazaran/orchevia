@@ -949,7 +949,7 @@ impl Line {
             questions: None,
             judge: None,
             asks: Some((&to, &text)),
-            once: false,
+            again_is_same: None,
         })
         .await;
         match outcome {

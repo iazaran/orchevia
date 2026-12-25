@@ -619,11 +619,13 @@ pub fn create_pr(
             }),
         );
     }
+    let me = auth_status(runner).user.unwrap_or_default();
     let wanted = NewPr {
         head: &request.head,
         base: &request.base,
         title: &request.title,
         body: &request.body,
+        me: &me,
     };
     let (number, _) = find_new_pr(runner, cwd, &wanted, &began)?
         .ok_or("PR created but could not be read back.")?;
@@ -687,25 +689,38 @@ pub(crate) fn refused(error: &str) -> bool {
 /// between this computer and GitHub).
 const SKEW_SECS: i64 = 60;
 
-fn made_since(value: &serde_json::Value, since: &chrono::DateTime<chrono::Utc>) -> bool {
-    value["createdAt"]
-        .as_str()
-        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-        .is_some_and(|at| at >= *since - chrono::Duration::seconds(SKEW_SECS))
+/// Whether GitHub made it since then. `None`: it does not say when.
+fn made_since(value: &serde_json::Value, since: &chrono::DateTime<chrono::Utc>) -> Option<bool> {
+    let at = chrono::DateTime::parse_from_rfc3339(value["createdAt"].as_str()?).ok()?;
+    Some(at >= *since - chrono::Duration::seconds(SKEW_SECS))
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// The comment that a step was about to post.
+pub(crate) struct NewComment<'a> {
+    /// On an issue, and not on a pull request.
+    pub issue: bool,
+    pub number: u64,
+    pub body: &'a str,
+    /// It can have had other words, so any new comment of the person may be it.
+    pub any_words: bool,
+    /// The name of the person on GitHub. Empty when it is not known.
+    pub me: &'a str,
 }
 
 /// The person's own comment with exactly this text since a moment: its id and
-/// its address.
+/// its address. An error: there is one that may be it, or not.
 pub(crate) fn find_own_comment(
     runner: &GhRunner,
     cwd: &str,
-    issue: bool,
-    number: u64,
-    body: &str,
+    wanted: &NewComment<'_>,
     since: &chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<(String, String)>, String> {
-    let what = if issue { "issue" } else { "pr" };
-    let number = number.to_string();
+    let what = if wanted.issue { "issue" } else { "pr" };
+    let number = wanted.number.to_string();
     let out = runner.run(cwd, &[what, "view", &number, "--json", "comments"])?;
     let value: serde_json::Value =
         serde_json::from_str(out.trim()).map_err(|_| "Cannot parse the comments.".to_string())?;
@@ -713,21 +728,29 @@ pub(crate) fn find_own_comment(
         .as_array()
         .ok_or("GitHub returned no list of comments.")?;
     let plain = |text: &str| text.replace("\r\n", "\n").trim().to_string();
-    let wanted = plain(body);
-    let mut me = None;
+    let words = plain(wanted.body);
+    let cannot_tell = || {
+        "There is a comment with these words, and GitHub does not say who wrote it or when."
+            .to_string()
+    };
+    let mut other = None;
     for one in comments.iter().rev() {
-        if plain(one["body"].as_str().unwrap_or("")) != wanted || !made_since(one, since) {
+        let same = plain(one["body"].as_str().unwrap_or("")) == words;
+        if !(same || wanted.any_words) || made_since(one, since) == Some(false) {
             continue;
         }
-        let mine = match one["viewerDidAuthor"].as_bool() {
-            Some(mine) => mine,
+        let mine = match (one["viewerDidAuthor"].as_bool(), &one["author"]["login"]) {
+            (Some(mine), _) => mine,
             // Older programs do not say it.
-            None => {
-                let me = me.get_or_insert_with(|| auth_status(runner).user);
-                me.is_some() && one["author"]["login"].as_str() == me.as_deref()
+            (None, serde_json::Value::String(author)) if !wanted.me.is_empty() => {
+                same_name(author, wanted.me)
             }
+            _ => return Err(cannot_tell()),
         };
-        if mine {
+        if mine && !same {
+            other = one["url"].as_str().or(Some(""));
+        } else if mine {
+            made_since(one, since).ok_or_else(cannot_tell)?;
             let url = one["url"].as_str().unwrap_or("").to_string();
             let id = comment_id(&url).unwrap_or_else(|| {
                 let id = one["id"].as_str().unwrap_or("");
@@ -736,7 +759,12 @@ pub(crate) fn find_own_comment(
             return Ok(Some((id, url)));
         }
     }
-    Ok(None)
+    match other {
+        Some(url) => Err(format!(
+            "There is a newer comment of yours with other words, and nobody can tell whether it is the one of this step: {url}"
+        )),
+        None => Ok(None),
+    }
 }
 
 /// The number in the address of a comment: `…#issuecomment-12`.
@@ -753,6 +781,8 @@ pub(crate) struct NewPr<'a> {
     pub base: &'a str,
     pub title: &'a str,
     pub body: &'a str,
+    /// The name of the person on GitHub. Empty when it is not known.
+    pub me: &'a str,
 }
 
 /// How many pull requests of one branch are looked at.
@@ -782,9 +812,9 @@ pub(crate) fn find_new_pr(
     )?;
     let all: Vec<serde_json::Value> = serde_json::from_str(out.trim())
         .map_err(|_| "Cannot parse `gh pr list` output.".to_string())?;
-    let same_name = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+    let is_old = |one: &serde_json::Value| made_since(one, since) == Some(false);
     let new: Vec<&serde_json::Value> = (all.iter())
-        .filter(|one| made_since(one, since))
+        .filter(|one| !is_old(one))
         .filter(|one| {
             one["baseRefName"]
                 .as_str()
@@ -801,9 +831,7 @@ pub(crate) fn find_new_pr(
     };
     let one = match new.as_slice() {
         // The newest come first, so an old one says that no new one is missing.
-        [] if all.len() < MOST_PRS || all.iter().any(|one| !made_since(one, since)) => {
-            return Ok(None)
-        }
+        [] if all.len() < MOST_PRS || all.iter().any(is_old) => return Ok(None),
         [one] => one,
         _ => return Err(cannot_tell()),
     };
@@ -813,12 +841,13 @@ pub(crate) fn find_new_pr(
             .as_str()
             .is_some_and(|there| plain(there) == plain(text))
     };
-    let me = auth_status(runner).user.ok_or_else(cannot_tell)?;
-    let ours = says("baseRefName", wanted.base)
+    let ours = !wanted.me.is_empty()
+        && made_since(one, since).is_some()
+        && says("baseRefName", wanted.base)
         && says("title", wanted.title)
         && says("body", wanted.body)
         && one["headRepositoryOwner"]["login"].is_string()
-        && (one["author"]["login"].as_str()).is_some_and(|author| same_name(author, &me));
+        && (one["author"]["login"].as_str()).is_some_and(|author| same_name(author, wanted.me));
     if !ours {
         return Err(cannot_tell());
     }
@@ -1334,14 +1363,22 @@ fn branch_name(git_ref: &str) -> &str {
         .unwrap_or(git_ref)
 }
 
-/// Start a `workflow_dispatch` run. Returns the run id when gh prints it.
-pub fn dispatch_workflow(
+/// A run of a job on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Job {
+    pub id: u64,
+    pub url: String,
+}
+
+/// Start a `workflow_dispatch` run. Returns the run when gh prints it: from
+/// version 2.87 on, and where GitHub's own answer names it.
+pub(crate) fn dispatch_workflow(
     runner: &GhRunner,
     cwd: &str,
     workflow: &str,
     git_ref: &str,
     inputs: &std::collections::BTreeMap<String, String>,
-) -> Result<Option<u64>, String> {
+) -> Result<Option<Job>, String> {
     if !crate::workflow::workflow_name_ok(workflow) || workflow.trim().is_empty() {
         return Err(format!("Not a workflow name or file: {workflow}"));
     }
@@ -1362,22 +1399,75 @@ pub fn dispatch_workflow(
     }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = runner.run(cwd, &refs)?;
-    Ok(out.split_whitespace().find_map(run_id_from_url))
+    Ok(out.split_whitespace().find_map(|word| {
+        let id = run_id_from_url(word)?;
+        let url = if word.starts_with("https://") {
+            word.to_string()
+        } else {
+            String::new()
+        };
+        Some(Job { id, url })
+    }))
 }
 
 /// How far before the dispatch a listed run may start (clock skew between
 /// this machine and GitHub).
 const DISPATCH_SKEW_SECS: i64 = 60;
 
+/// How many runs are asked for, one try after the other. GitHub gives no more
+/// than a thousand of one search.
+const MOST_RUNS: [usize; 3] = [50, 200, 1_000];
+
 /// The `workflow_dispatch` runs of `workflow` that this person started at or
-/// after `since`, on `git_ref` when given. `me` is their name on GitHub.
-pub fn dispatched_runs(
+/// after `since`, on `git_ref` when given. `me` is their name on GitHub. An
+/// error: there can be others that GitHub did not tell.
+pub(crate) fn dispatched_runs(
+    runner: &GhRunner,
+    cwd: &str,
+    job: (&str, &str),
+    me: Option<&str>,
+    since: &chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<Job>, String> {
+    let earliest = *since - chrono::Duration::seconds(DISPATCH_SKEW_SECS);
+    for most in MOST_RUNS {
+        let all = newest_runs(runner, cwd, job, me, most)?;
+        let mut found = Vec::new();
+        // The newest come first, so an old one says that no new one is missing.
+        let mut is_end = false;
+        for run in &all {
+            let id = run["databaseId"].as_u64();
+            let at = run["createdAt"].as_str();
+            let at = at.and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok());
+            match (id, at) {
+                (_, Some(at)) if at < earliest => is_end = true,
+                (Some(id), Some(_)) => found.push(Job {
+                    id,
+                    url: run["url"].as_str().unwrap_or("").to_string(),
+                }),
+                _ if is_end => {}
+                _ => {
+                    return Err(
+                        "GitHub does not say of every run of this job which one it is and when it began."
+                            .into(),
+                    )
+                }
+            }
+        }
+        if is_end || all.len() < most {
+            return Ok(found);
+        }
+    }
+    Err("GitHub has too many runs of this job since then.".into())
+}
+
+fn newest_runs(
     runner: &GhRunner,
     cwd: &str,
     (workflow, git_ref): (&str, &str),
     me: Option<&str>,
-    since: &chrono::DateTime<chrono::Utc>,
-) -> Result<Vec<u64>, String> {
+    most: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    let most = most.to_string();
     let mut args: Vec<String> = [
         "run",
         "list",
@@ -1386,9 +1476,9 @@ pub fn dispatched_runs(
         "--event",
         "workflow_dispatch",
         "--limit",
-        "10",
+        &most,
         "--json",
-        "databaseId,createdAt",
+        "databaseId,createdAt,url",
     ]
     .iter()
     .map(|s| (*s).to_string())
@@ -1401,19 +1491,7 @@ pub fn dispatched_runs(
     }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = runner.run(cwd, &refs)?;
-    let runs: Vec<serde_json::Value> =
-        serde_json::from_str(out.trim()).map_err(|_| "Cannot parse `gh run list`.".to_string())?;
-    let earliest = *since - chrono::Duration::seconds(DISPATCH_SKEW_SECS);
-    Ok(runs
-        .iter()
-        .filter(|run| {
-            run.get("createdAt")
-                .and_then(|v| v.as_str())
-                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-                .is_some_and(|at| at.with_timezone(&chrono::Utc) >= earliest)
-        })
-        .filter_map(|run| run.get("databaseId").and_then(|v| v.as_u64()))
-        .collect())
+    serde_json::from_str(out.trim()).map_err(|_| "Cannot parse `gh run list`.".to_string())
 }
 
 /// An Actions run's state.

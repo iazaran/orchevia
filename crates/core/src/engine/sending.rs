@@ -118,8 +118,8 @@ pub(super) struct Sending {
     /// The approval said that this is done already, so nobody said yes to
     /// doing it now.
     done: bool,
-    /// The person knows that this is the second time.
-    second: bool,
+    /// What the person saw of earlier tries when they said yes to one more.
+    second: Vec<i64>,
 }
 
 impl Sending {
@@ -133,7 +133,7 @@ impl Sending {
             approval_id: approved.map(|one| one.row),
             revision: approved.map_or_else(String::new, |one| one.action.revision.clone()),
             done: approved.is_some_and(|one| one.action.done),
-            second: approved.is_some_and(|one| one.action.second),
+            second: approved.map_or_else(Vec::new, |one| one.action.second.clone()),
         }
     }
 
@@ -159,7 +159,7 @@ impl Sending {
             } else {
                 intent.revision
             },
-            second: self.second,
+            second: self.second.clone(),
             ..intent
         };
         let doing = self.doing(kind);
@@ -205,7 +205,7 @@ impl Sending {
     pub fn begin_row(&self, intent: Intent) -> Result<Start, String> {
         let intent = Intent {
             approval_id: self.approval_id,
-            second: self.second,
+            second: self.second.clone(),
             ..intent
         };
         actions::begin(&self.db, self.doing(Kind::File), &intent, |_| {
@@ -226,7 +226,9 @@ impl Sending {
     }
 
     /// What the step said when it did this very thing. `None`: that is not known
-    /// here. In a loop the same step says something else each time.
+    /// here. In a loop the same step says something else each time. What it said
+    /// when it failed is about the failure, also when the person knows that it
+    /// happened all the same.
     pub fn said_then(&self, action: &Action) -> Option<String> {
         let rows = self.db.list_node_results(&action.run_id).ok()?;
         let own = |row: &StoredNodeResult| {
@@ -236,7 +238,7 @@ impl Sending {
             row.node_id == action.node_id && (names(SENT) || names(DONE_BEFORE))
         };
         let row = rows.into_iter().rev().find(own)?;
-        (row.status == "succeeded" || !row.stdout.trim().is_empty()).then_some(row.stdout)
+        (row.status == "succeeded").then_some(row.stdout)
     }
 }
 
@@ -417,49 +419,86 @@ struct Trace<'a> {
     op: &'a GitHubOp,
     /// Where it goes, in the words of the record.
     target: &'a str,
+    /// The name of the person on GitHub now. Empty when it is not known.
+    me: &'a str,
     db: &'a SqliteDb,
 }
 
 impl Trace<'_> {
-    /// Its id and address, when it is there. An error: nobody can tell.
+    /// What GitHub shows of it. `any_words`: it can have had other ones.
     fn find(
         &self,
         (title, text): (&str, &str),
+        any_words: bool,
         since: &chrono::DateTime<chrono::Utc>,
-    ) -> Result<Option<(String, String)>, String> {
-        let (runner, root) = (self.runner, self.root);
-        match self.op {
-            GitHubOp::PostComment { number, .. } => {
-                crate::github::find_own_comment(runner, root, false, *number, text, since)
-            }
-            GitHubOp::CommentIssue { number, .. } => {
-                crate::github::find_own_comment(runner, root, true, *number, text, since)
-            }
+    ) -> Look {
+        let (runner, root, me) = (self.runner, self.root, self.me);
+        let comment = |issue, number: &u64| {
+            let wanted = crate::github::NewComment {
+                issue,
+                number: *number,
+                body: text,
+                any_words,
+                me,
+            };
+            crate::github::find_own_comment(runner, root, &wanted, since)
+        };
+        let found = match self.op {
+            GitHubOp::PostComment { number, .. } => comment(false, number),
+            GitHubOp::CommentIssue { number, .. } => comment(true, number),
             GitHubOp::CreatePr { head, base, .. } => {
                 let wanted = crate::github::NewPr {
                     head,
                     base,
                     title,
                     body: text,
+                    me,
                 };
                 crate::github::find_new_pr(runner, root, &wanted, since)
             }
             GitHubOp::RunWorkflow {
                 workflow, git_ref, ..
-            } => {
-                let me = crate::github::auth_status(runner).user;
-                let me = me.ok_or("GitHub does not say who you are there.")?;
-                let job = (workflow.as_str(), git_ref.as_str());
-                let mut runs = crate::github::dispatched_runs(runner, root, job, Some(&me), since)?;
-                let known = self.db.known_jobs().map_err(|error| error.to_string())?;
-                runs.retain(|id| !known.contains(&id.to_string()));
-                match runs.as_slice() {
-                    [] => Ok(None),
-                    [id] => Ok(Some((id.to_string(), String::new()))),
-                    _ => Err("This job was started more than once since then.".into()),
-                }
-            }
-            _ => Err("Nothing to look for.".into()),
+            } => return self.find_job((workflow, git_ref), since),
+            _ => return Look::Unknown,
+        };
+        match found {
+            Ok(Some((id, url))) => Look::There { id, url },
+            Ok(None) => Look::NotThere,
+            Err(problem) => cannot_say(&problem),
+        }
+    }
+
+    /// GitHub does not say what a run belongs to, and the person can have
+    /// started the same job by hand. So one that is there may be it, and is
+    /// never a proof.
+    fn find_job(&self, job: (&str, &str), since: &chrono::DateTime<chrono::Utc>) -> Look {
+        if self.me.is_empty() {
+            return Look::unsure("GitHub does not say who you are there.");
+        }
+        let runs =
+            crate::github::dispatched_runs(self.runner, self.root, job, Some(self.me), since);
+        let mut runs = match runs {
+            Ok(runs) => runs,
+            Err(problem) => return cannot_say(&problem),
+        };
+        let Ok(known) = self.db.known_ids(Kind::Job) else {
+            return Look::Unknown;
+        };
+        runs.retain(|run| !known.contains(&run.id.to_string()));
+        match runs.as_slice() {
+            [] => Look::NotThere,
+            [run] => Look::Unsure {
+                why: format!(
+                    "You have one run of this job on GitHub since then, and nobody can tell whether it is the one of this step: {}",
+                    run.url
+                ),
+                id: run.id.to_string(),
+                url: run.url.clone(),
+            },
+            all => Look::unsure(format!(
+                "You have {} runs of this job on GitHub since then, and nobody can tell which one is the one of this step.",
+                all.len()
+            )),
         }
     }
 
@@ -468,18 +507,74 @@ impl Trace<'_> {
         if action.target != self.target || !action.whole() {
             return Look::Unknown;
         }
-        match self.find((&action.title, &action.content), &action.created_at) {
-            Ok(Some((id, url))) => Look::There { id, url },
-            Ok(None) => Look::NotThere,
-            Err(_) => Look::Unknown,
+        if let Some(why) = not_as_then(action, self.me, "GitHub") {
+            return Look::unsure(why);
         }
+        self.find(
+            (&action.title, &action.content),
+            action.may_be_older(),
+            &action.created_at,
+        )
     }
+}
+
+/// Why GitHub cannot say it. Only whole sentences are for people.
+fn cannot_say(problem: &str) -> Look {
+    let problem = problem.trim();
+    if problem.ends_with('.') && !problem.contains('\n') {
+        Look::unsure(problem)
+    } else {
+        Look::unsure("GitHub did not answer.")
+    }
+}
+
+/// Why a look says nothing about an earlier try: it only finds what the account
+/// did that is there now.
+pub(super) fn not_as_then(action: &Action, now: &str, service: &str) -> Option<String> {
+    let (then, now) = (action.account.trim(), now.trim());
+    if then.is_empty() {
+        Some(format!(
+            "Nobody knows with which account of {service} that was."
+        ))
+    } else if now.is_empty() {
+        Some(format!(
+            "That was done as {then}, and {service} does not say who you are there now."
+        ))
+    } else if then.eq_ignore_ascii_case(now) {
+        None
+    } else {
+        Some(format!(
+            "That was done as {then} on {service}, and now you are {now} there."
+        ))
+    }
+}
+
+/// What GitHub says about earlier tries, for the approval in front of a step.
+pub(super) fn look_on_github(
+    db: &SqliteDb,
+    task: &TaskInput,
+    planned: &Planned,
+    lines: &[Action],
+) -> Result<HashMap<i64, Look>, String> {
+    let (id, name) = (&task.workflow_id, &task.workflow_name);
+    let vars = build_vars(db, id, name, &task.run_id, &task.inputs);
+    let vars = vars.map_err(|error| error.to_string())?;
+    let trace = Trace {
+        runner: &exact::runner(),
+        root: &resolve_repo_root(task)?,
+        op: &exact::github_op(task, &vars)?,
+        target: &planned.target,
+        me: &planned.account,
+        db,
+    };
+    let looks = lines.iter().map(|line| (line.id, trace.look(line)));
+    Ok(looks.collect())
 }
 
 /// How a try to do something on GitHub ended.
 pub(super) enum OnGitHub<T> {
-    /// It was done now.
-    Done(T),
+    /// It was done now, and this is its line in the record.
+    Done(T, i64),
     /// It is there, from this try or an earlier one.
     There(Box<Action>),
 }
@@ -495,21 +590,22 @@ pub(super) fn on_github<T>(
 ) -> Result<OnGitHub<T>, String> {
     let plan = describe(op, &crate::github::project_name(root))
         .ok_or("This GitHub step does not change anything.")?;
-    let (content, title) = (plan.words(), plan.title.unwrap_or_default());
+    let (content, title) = (plan.words(), plan.title.clone().unwrap_or_default());
+    let me = crate::github::auth_status(runner).user.unwrap_or_default();
     let trace = Trace {
         runner,
         root,
         op,
         target: &plan.target,
+        me: &me,
         db: &sending.db,
     };
+    let kind = plan.kind;
     let intent = Intent {
-        target: plan.target.clone(),
-        title: title.clone(),
-        content: content.clone(),
-        ..Intent::default()
+        account: me.clone(),
+        ..exact::in_words(&plan)
     };
-    let id = match sending.begin(plan.kind, intent, |one| trace.look(one))? {
+    let id = match sending.begin(kind, intent, |one| trace.look(one))? {
         Start::Done(action) => return Ok(OnGitHub::There(action)),
         Start::Ask(problem) => return Err(problem),
         Start::Go(id) => id,
@@ -518,7 +614,7 @@ pub(super) fn on_github<T>(
     let problem = match act() {
         Ok((said, made, url)) => {
             sending.end(id, &End::answered(made, url));
-            return Ok(OnGitHub::Done(said));
+            return Ok(OnGitHub::Done(said, id));
         }
         Err(problem) => problem,
     };
@@ -526,47 +622,39 @@ pub(super) fn on_github<T>(
         sending.end(id, &End::refused(&problem));
         return Err(problem);
     }
+    let problem = if problem.trim().is_empty() {
+        "GitHub did not answer in time.".to_string()
+    } else {
+        problem
+    };
     // No clear answer came: look whether it is there.
-    let mut seen = Err(String::new());
+    let mut seen = Look::Unknown;
     for wait in LOOKS {
         std::thread::sleep(wait);
-        seen = trace.find((&title, &content), &since);
-        if let Ok(Some((made, url))) = seen {
-            sending.end(
-                id,
-                &End::Confirmed {
-                    proof: Proof::Found,
-                    id: made,
-                    url,
-                },
-            );
+        seen = trace.find((&title, &content), false, &since);
+        if matches!(seen, Look::There { .. }) {
+            sending.end(id, &End::after(&problem, seen));
             let action = sending.db.outside_action(id).ok().flatten();
             return action
                 .map(|found| OnGitHub::There(Box::new(found)))
                 .ok_or_else(|| "The record of this action is gone.".into());
         }
     }
-    let problem = if problem.trim().is_empty() {
-        "GitHub did not answer in time.".to_string()
-    } else {
-        problem
-    };
-    if seen.is_ok() {
-        sending.end(
-            id,
-            &End::Failed {
-                proof: Proof::Found,
-                problem: problem.clone(),
-            },
-        );
-        return Err(format!(
-            "{problem} Orchevia looked on GitHub, and it is not there."
-        ));
+    // A job can take a while to come to the list, so the next look decides.
+    if kind == Kind::Job && seen == Look::NotThere {
+        seen = Look::Unknown;
     }
-    sending.end(id, &End::lost(&problem));
-    Err(format!(
-        "{problem} It may have arrived all the same. Before this step does it again, Orchevia looks for it."
-    ))
+    let said = match &seen {
+        Look::NotThere => format!("{problem} Orchevia looked on GitHub, and it is not there."),
+        Look::Unsure { why, .. } => format!(
+            "{problem} It may have arrived all the same. {why} Look there first. Then say under Sent and changed whether it is there, and go on with the run."
+        ),
+        _ => format!(
+            "{problem} It may have arrived all the same. Before this step does it again, Orchevia looks for it."
+        ),
+    };
+    sending.end(id, &End::after(&problem, seen));
+    Err(said)
 }
 
 /// Comment, open a pull request: what the step says, its data, and a note.
@@ -598,7 +686,7 @@ pub(super) fn github(
         Ok(((text, about), made, url))
     })?;
     match done {
-        OnGitHub::Done((text, about)) => Ok((text, about, String::new())),
+        OnGitHub::Done((text, about), _) => Ok((text, about, String::new())),
         OnGitHub::There(action) => {
             let note = already(&action);
             // A later step reads the pull request from here.
@@ -649,50 +737,72 @@ pub(super) enum Program {
     Free,
     Publishes {
         line: i64,
-        /// Once more changes nothing more.
-        repeatable: bool,
+        /// For a push that can be done again: a name for what it sends.
+        push: Option<String>,
+        /// The newest row of the run before this start.
+        after: i64,
     },
     /// The person saw what an earlier try did.
     Done(Box<Action>),
 }
 
 impl Program {
-    /// Whether it may not start again by itself after it was at work.
-    pub fn is_once(&self) -> bool {
-        matches!(
-            self,
-            Self::Publishes {
-                repeatable: false,
-                ..
-            }
-        )
-    }
-}
-
-/// Git itself sees that a commit is there already. By force it would also throw
-/// away what somebody else pushed meanwhile.
-fn is_push(task: &TaskInput, args: &[String]) -> bool {
-    let config = &task.node.config;
-    let program = config.executable.as_deref().unwrap_or("");
-    let mut rest = args.iter().map(String::as_str);
-    let mut command = None;
-    while let Some(arg) = rest.next() {
-        if matches!(arg, "-C" | "-c") {
-            rest.next();
-        } else if !arg.starts_with('-') {
-            command = Some(arg);
-            break;
+    /// Whether it can start again by itself although it was at work: a push
+    /// that sends the same as before.
+    pub fn is_same_again(&self, task: &TaskInput, args: &[String]) -> bool {
+        match self {
+            Self::Publishes { push, .. } => push.is_some() && *push == push_of(task, args),
+            _ => true,
         }
     }
-    let by_force = |arg: &str| matches!(arg, "--force" | "-f" | "--mirror") || arg.starts_with('+');
-    task.node.kind == NodeKind::Command
-        && config.script_file.is_none()
-        && crate::workflow::program_name(program) == "git"
-        && command == Some("push")
-        && !rest.any(by_force)
 }
 
-/// Write down a program or an AI that publishes.
+fn push_of(task: &TaskInput, args: &[String]) -> Option<String> {
+    let config = &task.node.config;
+    let program = config.executable.as_deref().unwrap_or("");
+    let is_git = task.node.kind == NodeKind::Command
+        && config.script_file.is_none()
+        && crate::workflow::program_name(program) == "git";
+    let folder = command_working_dir(task).filter(|_| is_git)?;
+    pushing::name(folder, args)
+}
+
+/// The same for a step that did not start yet.
+pub(super) fn push_now(db: &SqliteDb, task: &TaskInput) -> Option<String> {
+    let (id, name) = (&task.workflow_id, &task.workflow_name);
+    let mut vars = build_vars(db, id, name, &task.run_id, &task.inputs).ok()?;
+    task.origins.tame(&mut vars);
+    let (_, args) = command_invocation(task, &vars, true).ok()?;
+    push_of(task, &args)
+}
+
+/// Whether the AI asked the person something in this try, and they answered. The
+/// page said that their answer starts it again.
+fn was_answered(db: &SqliteDb, run_id: &str, line: &Action) -> bool {
+    let rows = match db.list_node_results(run_id) {
+        Ok(rows) if line.run_id == run_id => rows,
+        _ => return false,
+    };
+    let says = |row: &StoredNodeResult, name: &str| {
+        let about: serde_json::Value =
+            serde_json::from_str(&row.structured_json).unwrap_or_default();
+        about[name].as_i64()
+    };
+    let asked = rows.iter().find(|row| {
+        row.status == crate::questions::ASKING
+            && row.node_id == line.node_id
+            && says(row, SENT) == Some(line.id)
+    });
+    asked.is_some_and(|asked| {
+        rows.iter().any(|row| {
+            row.status == crate::questions::ANSWERED
+                && says(row, "questionsResultId") == Some(asked.id)
+        })
+    })
+}
+
+/// Write down a program or an AI that publishes. `does` says what it is asked
+/// for, with the values of this run.
 pub(super) fn program(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
@@ -703,6 +813,7 @@ pub(super) fn program(
         return Ok(Program::Free);
     }
     let folder = command_working_dir(task).unwrap_or("");
+    let push = push_of(task, args);
     let intent = Intent {
         target: if folder.is_empty() {
             "this computer".into()
@@ -711,18 +822,24 @@ pub(super) fn program(
         },
         content: does.into(),
         revision: crate::git::head_sha(folder).unwrap_or_default(),
+        kept: push.clone().unwrap_or_default(),
         ..Intent::default()
     };
-    let repeatable = is_push(task, args);
     let look = |one: &Action| {
-        if repeatable && one.says(Kind::Program, &intent) {
+        let is_same_push = push.as_ref().is_some_and(|push| *push == one.kept);
+        if is_same_push && one.says(Kind::Program, &intent) {
             Look::Harmless
+        } else if was_answered(db, &task.run_id, one) {
+            Look::Chosen
         } else {
             Look::Unknown
         }
     };
+    let rows = db.list_node_results(&task.run_id);
+    let rows = rows.map_err(|error| error.to_string())?;
+    let after = rows.last().map_or(0, |row| row.id);
     match Sending::of(db, task).begin(Kind::Program, intent.clone(), look)? {
-        Start::Go(line) => Ok(Program::Publishes { line, repeatable }),
+        Start::Go(line) => Ok(Program::Publishes { line, push, after }),
         Start::Ask(problem) => Err(problem),
         Start::Done(action) => Ok(Program::Done(action)),
     }
@@ -750,11 +867,13 @@ pub(super) fn program_ended(
     program: &Program,
     outcome: &TaskOutcome,
 ) {
-    let Program::Publishes { line, repeatable } = program else {
+    let Program::Publishes { line, push, after } = program else {
         return;
     };
-    let rows = db.list_node_results(&task.run_id).unwrap_or_default();
-    let last = rows.iter().rev().find(|row| row.node_id == task.node.id);
+    let mut rows = db.list_node_results(&task.run_id).unwrap_or_default();
+    // Its older rows are about another start.
+    rows.retain(|row| row.id > *after && row.node_id == task.node.id);
+    let last = rows.last();
     if let Some(row) = last {
         let _ = db.merge_result_metadata(row.id, SENT, &serde_json::json!(line));
     }
@@ -767,22 +886,37 @@ pub(super) fn program_ended(
         id: String::new(),
         url: String::new(),
     };
+    let problem = last.and_then(|row| row.error.clone()).unwrap_or_default();
+    // Every try by itself, as one before the last can have done something.
+    let idle = rows.iter().all(second_choice::did_nothing);
     let end = match outcome {
         TaskOutcome::Succeeded => confirmed(),
-        TaskOutcome::Asking => failed("The AI asked you something first."),
-        TaskOutcome::UsageExhausted => failed("The run reached one of its limits."),
-        _ if last.is_none_or(second_choice::did_nothing) => {
-            failed(&last.and_then(|row| row.error.clone()).unwrap_or_default())
-        }
-        TaskOutcome::Failed => {
-            let problem = last.and_then(|row| row.error.clone()).unwrap_or_default();
+        // Nothing starts any more once a limit is reached.
+        TaskOutcome::UsageExhausted if idle => failed("The run reached one of its limits."),
+        _ if idle && last.is_some() => match outcome {
+            TaskOutcome::Asking => failed("The AI asked you something first."),
+            _ => failed(&problem),
+        },
+        TaskOutcome::Asking => End::lost(
+            "The AI asked you something, and it may have done a part of its work before that.",
+        ),
+        TaskOutcome::Failed | TaskOutcome::UsageExhausted => {
             // A check only stopped the run. The program did its work before.
-            let done = last.is_some_and(|row| !checking::broken_in(row).is_empty());
-            match last.and_then(|row| row.exit_code) {
-                Some(_) if done => confirmed(),
-                Some(_) if *repeatable => failed(&problem),
+            let done = last
+                .is_some_and(|row| row.exit_code.is_some() && !checking::broken_in(row).is_empty());
+            let refused = |row: &StoredNodeResult| {
+                second_choice::did_nothing(row)
+                    || (row.exit_code.is_some()
+                        && row.stderr.chars().count() < MAX_STREAM_CHARS
+                        && pushing::all_refused(&row.stderr))
+            };
+            if done {
+                confirmed()
+            } else if push.is_some() && last.is_some() && rows.iter().all(refused) {
+                failed(&problem)
+            } else {
                 // It can say no at its end and have done a part before that.
-                _ => End::lost(problem),
+                End::lost(problem)
             }
         }
         _ => End::lost("It was stopped before it was done."),
