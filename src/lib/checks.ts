@@ -6,8 +6,8 @@
  */
 import { referencedVariables, renderPromptLenient } from './agents';
 import { checkClaims, NEVER, VERDICTS, type Never } from './claims';
-import { isMail } from './fact-check';
 import { isRecord, resultMetadata } from './run-controls';
+import { NO_STEPS, type Mails } from './theirs';
 import type { StoredNodeResult, WorkflowNode } from './workflow';
 
 export const MOST_CHECKS = 20;
@@ -54,15 +54,15 @@ export interface Given {
   vars: Readonly<Record<string, string>>;
   /** The names that the task of the step uses. */
   used: readonly string[];
-  /** The steps that give back the words of a mail (`mailSteps`). */
-  mails?: ReadonlySet<string>;
+  /** What comes from a mail (`mailsOf`). */
+  mails?: Mails;
 }
 
 /** What the task of a step reads. */
 export const givenTo = (
   node: WorkflowNode,
   vars: Readonly<Record<string, string>>,
-  mails?: ReadonlySet<string>,
+  mails?: Mails,
 ): Given => ({
   vars,
   ...(mails !== undefined && { mails }),
@@ -207,7 +207,7 @@ function wrong({ says, test }: Check, answer: string, given: Given): string | nu
             name: template,
             text: renderPromptLenient(template, given.vars),
             // Anybody can write a mail, so it confirms nothing.
-            ...(isMail(template, given.mails) && { theirs: true }),
+            ...((given.mails ?? NO_STEPS).has(template) && { theirs: true }),
           })),
           rules: [
             { says, never, ...(confirmedBy.length > 0 && { exceptConfirmed: true }) },

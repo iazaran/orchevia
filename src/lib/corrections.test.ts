@@ -105,6 +105,48 @@ describe('what was corrected in a run', () => {
     expect(correctionsIn(reply, [rows[0]!, sample])).toEqual([]);
   });
 
+  it('knows the step of a rejected action by the action itself', () => {
+    // The question names the summary of one AI, and the letter is of another one.
+    const letter = 'Dear Lina, the pool is free for you.';
+    const nodes = [
+      step('start', 'data'),
+      step('sum', 'agent', { prompt: 'Sum it up.' }),
+      step('write', 'agent', { prompt: 'Write.' }),
+      step('look', 'approval', { message: 'About {{node.sum.output}}. Send it?' }),
+      step('send', 'message', { message: '{{node.write.output}}' }),
+      step('tell', 'message', { message: '{{node.sum.output}}' }),
+    ];
+    const edges = nodes.slice(1).map(({ id }, at) => ({
+      id: `e${String(at)}`,
+      source: nodes[at]?.id ?? '',
+      target: id,
+    }));
+    const flow: Workflow = { ...reply, nodes, edges };
+    const rejected = (...actions: [string, string][]): ReturnType<typeof correctionsIn> =>
+      correctionsIn(flow, [
+        row('sum', 'succeeded', 'A question about the pool'),
+        row('write', 'succeeded', letter),
+        row('look', 'rejected', 'Nothing is free.', {
+          exact: {
+            actions: actions.map(([nodeId, content]) => ({
+              nodeId,
+              step: nodeId,
+              content,
+            })),
+          },
+        }),
+      ]);
+    const [one] = rejected(['send', letter]);
+    expect(one).toMatchObject({ nodeId: 'write', before: letter });
+    expect(one?.mayBe).toBeUndefined();
+    // Two actions with the words of two steps: only the person can tell.
+    const [two] = rejected(['send', letter], ['tell', 'A question about the pool']);
+    expect(two?.mayBe).toEqual([
+      { nodeId: 'write', before: letter, after: '' },
+      { nodeId: 'sum', before: 'A question about the pool', after: '' },
+    ]);
+  });
+
   it('finds feedback with what came after it, once it is finished', () => {
     const [first, second] = [
       row('write', 'succeeded', offer),
@@ -266,6 +308,7 @@ describe('what was corrected in a run', () => {
     };
     const entry = {
       id: 7,
+      nodeId: 'keep',
       step: 'keep',
       values: [
         { field: 'Total', type: 'amount', text: '120.00', clear: true },
@@ -280,6 +323,37 @@ describe('what was corrected in a run', () => {
     expect(found?.note).toContain('“Total” was “120.00”, and “135.00” is right.');
     expect(found?.note).toContain('“Due” was missing, and it was “2027-01-03”.');
     expect(correctedEntry(table, [], entry, { Total: '120.00' })).toBeNull();
+  });
+
+  it('knows which of two tables with one name an entry is for', () => {
+    const keep = (id: string): WorkflowNode => ({
+      ...step(id, 'file', { file: { action: 'record', path: `${id}.csv` } } as never),
+      label: 'Keep them',
+    });
+    const nodes = [
+      step('start', 'data'),
+      step('bills', 'agent', { prompt: 'Read the bills.' }),
+      keep('one'),
+      step('orders', 'agent', { prompt: 'Read the orders.' }),
+      keep('two'),
+    ];
+    const edges = nodes.slice(1).map(({ id }, at) => ({
+      id: `e${String(at)}`,
+      source: nodes[at]?.id ?? '',
+      target: id,
+    }));
+    const values = [{ field: 'Total', type: 'amount', text: '1', clear: true }] as never;
+    const writer = (nodeId: string): string | undefined =>
+      correctedEntry(
+        { ...reply, nodes, edges },
+        [],
+        { id: 1, nodeId, values },
+        {
+          Total: '2',
+        },
+      )?.nodeId;
+    expect(writer('one')).toBe('bills');
+    expect(writer('two')).toBe('orders');
   });
 });
 

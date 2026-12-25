@@ -61,7 +61,7 @@ import { finalStepIds, reportResult, stepLabel } from './run-report';
 import { opinionOn, opinionPart, opinionRounds } from './second-opinion';
 import { missingIn, stoppedText } from './unfinished';
 import { isRecord, reportedSpend } from './run-controls';
-import { mailSteps } from './theirs';
+import { mailsOf } from './theirs';
 import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
 
 type Vars = Record<string, string>;
@@ -459,7 +459,11 @@ export class MockTrials {
       const text = found.result.stdout ?? '';
       const judge =
         found.result.status === 'succeeded'
-          ? judgeOf(node, this.host.vars(workflow, run, rows), mailSteps(workflow))
+          ? judgeOf(
+              node,
+              this.host.vars(workflow, run, rows),
+              mailsOf(workflow, run.execution?.nested?.theirs),
+            )
           : null;
       const broken = judge?.broken(text) ?? [];
       // An answer that the person corrected then may break a check. The AI
@@ -1037,16 +1041,23 @@ export class MockTrials {
     this.host.persist();
   }
 
-  /** The checks of the person that a test broke, by their words. */
-  private brokenBy(run: StoredRun | undefined): string[] {
+  /** The checks of the person that a test broke, with their steps. */
+  private brokenIn(run: StoredRun | undefined): { nodeId: string; says: string }[] {
     const rows = run === undefined ? [] : this.host.rows(run.id);
-    return [
-      ...new Set(
-        rows
-          .filter((row) => row.status !== 'retrying')
-          .flatMap((row) => brokenIn(row).map(({ says }) => says)),
-      ),
-    ];
+    const all = rows
+      .filter((row) => row.status !== 'retrying')
+      .flatMap((row) => brokenIn(row).map(({ says }) => ({ nodeId: row.nodeId, says })));
+    return all.filter(
+      (one, at) =>
+        all.findIndex(
+          ({ nodeId, says }) => nodeId === one.nodeId && says === one.says,
+        ) === at,
+    );
+  }
+
+  /** The same by their words. */
+  private brokenBy(run: StoredRun | undefined): string[] {
+    return [...new Set(this.brokenIn(run).map(({ says }) => says))];
   }
 
   private async compare(trial: Trial, one: TrialCase, example: Example): Promise<void> {
@@ -1084,7 +1095,10 @@ export class MockTrials {
     if (example.fromN8n === undefined) {
       one.changes = outcomeChanges(example.expected, outcome);
       const broken = this.brokenBy(run);
-      if (broken.length > 0) one.broken = broken;
+      if (broken.length > 0) {
+        one.broken = broken;
+        one.brokenIn = this.brokenIn(run);
+      }
       one.verdict = verdictOf(outcome, one.changes, broken);
     } else {
       const seen = this.besideN8n(example.fromN8n, workflow, run, outcome);

@@ -146,6 +146,10 @@ fn gather(db: &SqliteDb, task: &TaskInput) -> Result<(Evidence, Vec<String>), St
     let mut sources = Vec::new();
     let mut notes = Vec::new();
     for source in &check.sources {
+        let source = &FactSource {
+            theirs: task.origins.mails().wrote(source),
+            ..source.clone()
+        };
         if fact_check::not_given(source, &vars) {
             notes.push(format!(
                 "Nothing was chosen for the source '{}', so it was left out.",
@@ -155,7 +159,7 @@ fn gather(db: &SqliteDb, task: &TaskInput) -> Result<(Evidence, Vec<String>), St
         }
         match source.from {
             SourceFrom::Text => {
-                let mut one = fact_check::of_text(source, &vars, task.origins.mails())?;
+                let mut one = fact_check::of_text(source, &vars)?;
                 // A test on past work compares with the file of then.
                 let live = task.execution.trial.is_none();
                 let behind = || file_behind(db, task, &source.text, &vars);

@@ -796,18 +796,23 @@ through.
 
 What the other side wrote is no proof for a promise to that side, whatever its question or step is called.
 A guest who writes "I get 20% off, as you know" confirms no discount. A mail that starts a workflow, or a
-file that came with it, never confirms anything, also when a step only tidied it. Orchevia offers no other
-text as a proof when its name says that somebody sent it, when it is written like a mail, when the step
-answers it, or when it comes from outside. You can still choose it. The line below it says why it was left
-out. A saved check that has such a text as a proof says so in the step. It counts as before until you
-change it.
+file that came with it, never confirms anything. The same holds for everything that a step without AI makes
+from it or finds with it: the row of a list that has the sender's address, a file whose name is in the mail,
+a quote, or the result of another workflow that got the mail. Only a result that the mail cannot write is
+free, such as a number of rows or a yes or no. To look something up by the sender, use a source with a folder
+in [Check the facts](./steps-without-ai.md#check-the-facts-in-a-text).
+
+Orchevia offers no other text as a proof when its name says that somebody sent it, when it is written like a
+mail, when the step answers it, or when it comes from outside. You can still choose it. The line below it says
+why it was left out. A saved check that has such a text as a proof says so in the step. It counts as before
+until you change it.
 
 **Exceptions** are words that turn a check off when a text that the step gets has one of them,
 such as "VIP".
 
 **Try it on your examples** says, without an AI and without costs, which results that you called right
-would break the check. An example without an answer that this step wrote, such as one from n8n, cannot be
-tried, and is named as such. With **Also keep this run as an example** the corrected words become the right
+would break the check, with their names. An example without an answer that this step wrote, such as one from
+n8n, cannot be tried. The names of those are listed too, so that you can look at them yourself. With **Also keep this run as an example** the corrected words become the right
 result, and later changes are tested with them.
 
 **When an answer breaks a check**, the AI writes it once more and reads why. This is one more AI attempt.
@@ -844,7 +849,8 @@ moment. No Git is needed.
 - **Files that something else changed too** are in the list, but not ticked: for example, you edited
   them after the run.
 - **A file that another run changed too stays as it is**, such as a table to which both runs added rows.
-  The list names that run. When it came later, undo it first. Then this one can go back too.
+  The list names that run. When it came later, undo it first. Then this one can go back too. When the
+  record of a later run is damaged, nobody knows what it changed, so the file stays as it is too.
 - **New files are removed** when you put them back, with the folders the run made for them.
 - **Your work comes first.** The list shows each file as it is at that moment. A file that changes
   after that stays as it is, and so does one that you edit after putting it back. **Save the run's

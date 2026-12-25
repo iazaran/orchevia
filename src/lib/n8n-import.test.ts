@@ -549,17 +549,26 @@ describe('what an expression reads', () => {
     // The same in a message, which has one line for each item.
     const tell = row(LIST, TELL('={{ $json.title }} of {{ $input.first().json.title }}'));
     expect(step(tell, 'Tell').config.unfinished).toContain('$input.first().json.title');
-    // With one item it is the same. Nobody knows how many a web address gives.
+    // With one item it is the same.
     const start = row(TELL('={{ $input.first().json.code }}'));
     expect(step(start, 'Tell').config.message).toBe('{{input.code}}');
     const page: Spec = ['Page', 'httpRequest', { url: 'https://a.example' }];
-    const asked = row(page, TELL('={{ $input.first().json.code }}'));
-    expect(step(asked, 'code for Tell').config.data).toEqual({
-      source: '{{node.page.output}}',
-      changes: [{ op: 'take', path: 'code' }],
-    });
-    const whole = row(page, TELL('={{ JSON.stringify($input.first().json) }}'));
-    expect(step(whole, 'Tell').config.unfinished).toContain('$input.first().json');
+    // Nobody knows how many items a web address gives, so the person decides.
+    for (const one of ['$input.first()', '$input.last()', "$('Page').last()"]) {
+      for (const what of [`${one}.json.code`, `JSON.stringify(${one}.json)`]) {
+        const made = row(page, TELL(`={{ ${what} }}`));
+        expect(step(made, 'Tell').config.unfinished, what).toContain(one);
+      }
+      // An AI never gets the whole answer in the place of one item.
+      const ai: Spec = [
+        'Judge',
+        '@n8n/n8n-nodes-langchain.agent',
+        { text: `={{ ${one}.json.data }}` },
+      ];
+      const { unfinished, prompt } = step(row(page, ai), 'Judge').config;
+      expect(unfinished, one).toContain(one);
+      expect(prompt, one).not.toContain('node.page');
+    }
   });
 
   it('gives an AI no more fields than its task had', () => {

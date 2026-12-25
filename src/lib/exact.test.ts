@@ -9,6 +9,7 @@ import {
 } from './exact';
 import { createDefaultProfile } from './agents';
 import { judgeOf } from './mock-checks';
+import { NO_STEPS } from './theirs';
 import { mockDecide, mockExact } from './mock-exact';
 import type { Workflow, WorkflowNode } from './workflow';
 
@@ -195,7 +196,7 @@ it('only an AI that can be held to reading writes a wrong answer again', () => {
     judgeOf(
       { ...node, config: { ...node.config, ...more } },
       {},
-      new Set(),
+      NO_STEPS,
       createDefaultProfile(adapter),
     )?.mayAskAgain;
   expect(again('claude')).toBe(true);

@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
@@ -308,6 +315,51 @@ describe('steps that need no AI', () => {
     expect(await screen.findByText('No reason to change')).toBeInTheDocument();
     expect(screen.getByText(/^No other AI did as well/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Use the rule' })).toBeNull();
+    cleanup();
+
+    // Another AI does as well. An answer of the rule that nobody judged does not
+    // hide that, and nobody is asked about it.
+    const cheap = trial('Small AI', false);
+    const open = trial('A step without AI', true);
+    vi.spyOn(getBackend(), 'listTrials').mockResolvedValue([
+      trial('Claude', false),
+      {
+        ...cheap,
+        contender: { group: 'g', name: 'Small AI', steps: ['think'], profileId: 'small' },
+        cases: cheap.cases.map((one) => ({
+          ...one,
+          work: { answers: 1, costUsd: 0.1, unknownCosts: 0, durationMs: 1_000 },
+        })),
+      },
+      {
+        ...open,
+        cases: open.cases.map((one) => ({
+          ...one,
+          verdict: 'different',
+          now: { text: 'Bo', actions: [] },
+          changes: [{ what: 'text', then: 'Ada', now: 'Bo' }] as never,
+        })),
+      },
+    ]);
+    const compare = (definition: Workflow): void => {
+      render(
+        <CompareAis
+          workflow={definition}
+          examples={['x', 'y', 'z']}
+          onUse={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+    };
+    compare(workflow);
+    expect(
+      await screen.findByRole('region', { name: 'Decide about an answer' }),
+    ).toBeInTheDocument();
+    cleanup();
+    compare(checked);
+    expect(await screen.findByText('Small AI would do')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Decide about an answer' })).toBeNull();
+    expect(screen.queryByRole('rowheader', { name: /^A step without AI/ })).toBeNull();
   });
 });
 

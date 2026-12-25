@@ -461,13 +461,27 @@ fn has(then: &Outcome, answer: &str) -> bool {
     !answer.is_empty() && texts.chain([&then.text]).any(|text| text.contains(answer))
 }
 
-/// The checks of the person that a test broke, by their words.
+/// The checks of the person that a test broke, with their steps.
+fn broken_in(rows: &[StoredNodeResult]) -> Vec<examples::BrokenCheck> {
+    let mut found: Vec<examples::BrokenCheck> = Vec::new();
+    for row in rows.iter().filter(|row| row.status != "retrying") {
+        for one in checking::broken_in(row) {
+            let one = examples::BrokenCheck {
+                node_id: row.node_id.clone(),
+                says: one.says,
+            };
+            if !found.contains(&one) {
+                found.push(one);
+            }
+        }
+    }
+    found
+}
+
+/// The same by their words.
 fn broken_by(rows: &[StoredNodeResult]) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
-    for one in (rows.iter())
-        .filter(|row| row.status != "retrying")
-        .flat_map(checking::broken_in)
-    {
+    for one in broken_in(rows) {
         if !found.contains(&one.says) {
             found.push(one.says);
         }
@@ -1265,6 +1279,7 @@ impl Engine {
         } else {
             case.changes = examples::changes(&example.expected, &outcome);
             case.broken = broken_by(&rows);
+            case.broken_in = broken_in(&rows);
             case.verdict = Some(examples::verdict(&outcome, &case.changes, &case.broken));
         }
         case.then = example.expected.clone();

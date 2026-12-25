@@ -173,6 +173,23 @@ fn is_empty_list(text: &str) -> bool {
     matches!(text.trim(), "[]" | "{}" | "null")
 }
 
+/// What a column says about a supplier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OfSupplier {
+    Name,
+    Vat,
+}
+
+/// Mirrored by `ofSupplier` in `src/lib/supplier-columns.ts`.
+pub(crate) fn of_supplier(column: &str) -> Option<OfSupplier> {
+    let name = super::names::english(crate::data::column_key(column));
+    let is_in = |names: &str| names.split(' ').any(|one| one == name);
+    if is_in(VAT_ID) {
+        return Some(OfSupplier::Vat);
+    }
+    is_in(SUPPLIER).then_some(OfSupplier::Name)
+}
+
 /// Whether two names or VAT numbers are of the same company. `None`: neither
 /// is on both sides.
 fn is_same_company(name: Option<&str>, vat: Option<&str>, seller: &Party) -> Option<bool> {
@@ -337,16 +354,16 @@ impl Order {
     /// A sum of the whole order, with its name. In the row of a line, a name such
     /// as `total` is about the line, and only `of_all` can be about the order.
     /// What the invoice says never decides which of two sums was expected.
-    fn sum(
-        &self,
+    fn sum<'a>(
+        &'a self,
         (names, of_all, what): (&str, &str, Sum),
         style: Style,
         currency: &str,
         found: &mut Differences,
     ) -> Option<(String, Decimal)> {
-        let mut stated = |is_of_line: bool, names: &str| {
+        let mut stated = |rows: &mut dyn Iterator<Item = &'a Row>, names: &str| {
             let mut all: Vec<(&Row, &Word, Decimal)> = Vec::new();
-            for row in self.rows.iter().filter(|row| is_line(row) == is_of_line) {
+            for row in rows {
                 let word = match row.get(names) {
                     Ok(Some(word)) => word,
                     Ok(None) => continue,
@@ -371,12 +388,25 @@ impl Order {
             }
             Some(all)
         };
-        let heads = stated(false, names)?;
-        let lines = stated(true, of_all)?;
-        let all = if heads.is_empty() { &lines } else { &heads };
-        let &(row, first, sum) = all.first()?;
+        let heads = stated(&mut self.rows.iter().filter(|row| !is_line(row)), names)?;
+        let mut lines = stated(&mut self.rows.iter().filter(|row| is_line(row)), of_all)?;
+        // A name that says so is about the order wherever it stands.
+        let is_of_order = |row: &Row| of_all == TOTAL_OF_ALL && row.has(TOTAL_OF_ALL);
+        if of_all == TOTAL_OF_ALL {
+            let mut inner = self.rows.iter().flat_map(|row| row.list(LINES));
+            lines.extend(stated(&mut inner, of_all)?);
+        }
+        let mut all = if heads.is_empty() {
+            lines.clone()
+        } else {
+            heads.clone()
+        };
+        if !heads.is_empty() {
+            all.extend(lines.iter().filter(|(row, ..)| is_of_order(row)));
+        }
+        let &(_, first, sum) = all.first()?;
         let name = first.name.clone();
-        let is_of_order = row.get(TOTAL_OF_ALL).ok().flatten() == Some(first);
+        let is_of_order = all.iter().any(|(row, ..)| is_of_order(row));
         if let Some((_, other, _)) = all.iter().find(|(.., own)| *own != sum) {
             if is_of_order || !heads.is_empty() {
                 found.look("", given::two_values(first, other));
@@ -451,12 +481,21 @@ impl Order {
         let Some((name, total)) = total else {
             return;
         };
+        if let Some((other, with_vat)) = &expected_gross {
+            // It repeats one of the two sums, or the order contradicts itself.
+            let without = expected_net.as_ref().map(|(_, sum)| *sum).or(net);
+            if total != *with_vat && Some(total) != without {
+                let (total, with_vat) = (total.as_money(), with_vat.as_money());
+                found.look("Total", given::two((&name, &total), (other, &with_vat)));
+            }
+            return;
+        }
         // Beside a sum without VAT, the total is the one with VAT.
-        if expected_net.is_some() && expected_gross.is_none() {
+        if expected_net.is_some() {
             sum("with VAT", &Some((name, total)), gross);
             return;
         }
-        if expected_gross.is_some() || Some(total) == gross {
+        if Some(total) == gross {
             return;
         }
         let (Some(net), Some(gross)) = (net, gross) else {
@@ -961,7 +1000,7 @@ impl Before {
                         own.accounts.join(" or ")
                     ),
                     // The first invoice of a supplier.
-                    None if same.is_empty() => continue,
+                    None if own.is_empty() && same.is_empty() => continue,
                     None => format!("The bank account is new. No earlier invoice from {called} has one that is known, and this one has {account}. {CALL}"),
                 },
             };

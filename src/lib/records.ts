@@ -14,6 +14,7 @@ import {
   tableName,
   type RecordTable,
 } from './record-table';
+import { ofSupplier } from './supplier-columns';
 import { columnKey, csvLine, noFormula } from './table-file';
 import {
   alike,
@@ -680,6 +681,54 @@ function styleOfColumn(type: FieldType, cells: readonly string[]): ValueStyle {
   return decimals !== undefined && signs.size === 1 ? { decimals } : {};
 }
 
+/** What tells one record from another. */
+interface Who {
+  /** All of it as one text. */
+  key: string;
+  /** The keys without the supplier. */
+  rest: string;
+  supplier: string;
+  vat: string;
+}
+/** A row of the table, or an entry before this one. */
+interface Found {
+  at: number;
+  who: Who;
+}
+interface Stands extends Found {
+  values: (Value | null)[];
+}
+
+/** A VAT number without its spaces and signs, or nothing. */
+function plainVat(text: string): string {
+  const vat = text.replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
+  return /[0-9]/.test(vat) ? vat : '';
+}
+
+/** `BE0777712346` is also written without its country. */
+function isSameVat(a: string, b: string): boolean {
+  if (a === '' || b === '' || a === b) return a !== '' && a === b;
+  const country = /^[A-Z]{2}/;
+  if (country.test(a) === country.test(b)) return false;
+  return a.replace(country, '') === b.replace(country, '');
+}
+const hasVatOf = (a: Who, b: Who): boolean => isSameVat(a.vat, b.vat);
+
+/** Two companies can have the same name and send the same number, so their VAT
+ * numbers decide when both are known. A row without one is found by the name. */
+const isSameSupplier = (a: Who, b: Who): boolean =>
+  a.vat === '' || b.vat === '' ? a.supplier === b.supplier : hasVatOf(a, b);
+
+/** Those that are the same record. One with the same VAT number goes before one that
+ * only has the name. */
+function among<T extends Found>(who: Who, all: readonly T[]): T[] {
+  const same = all.filter(
+    (one) => one.who.rest === who.rest && isSameSupplier(who, one.who),
+  );
+  const sure = same.filter((one) => hasVatOf(who, one.who));
+  return sure.length > 0 ? sure : same;
+}
+
 /** The table of a step at one moment, with the place of each field. */
 export interface Sheet {
   table: RecordTable;
@@ -703,19 +752,48 @@ export function openSheet(path: string, content: string | null, work: RecordWork
   );
   const kindAt = (at: number): ValueKind => kindOf(work.fields[at]?.type ?? 'text');
   const keys = work.fields.flatMap((field, at) => (field.key === true ? [at] : []));
-  const byKey = new Map<string, number[]>();
-  const unsure: number[] = [];
+  // The fields with the name of a supplier and its VAT number, when the name is one
+  // of the keys.
+  const column = (isKey: boolean, what: 'name' | 'vat'): number =>
+    work.fields.findIndex(
+      ({ key = false, type, name }) =>
+        key === isKey && type === 'text' && ofSupplier(name) === what,
+    );
+  const vatAt = column(false, 'vat');
+  const supplierAt = vatAt < 0 ? -1 : column(true, 'name');
+  /** What tells a record with these values from another. */
+  const whoIs = (valueOf: (at: number) => Value | null): Who => {
+    const part = (at: number): string => {
+      const value = valueOf(at);
+      return value === null ? '' : keyPart(value);
+    };
+    const own = supplierAt < 0 ? null : valueOf(vatAt);
+    const vat = own === null ? '' : plainVat(valueText(own));
+    return {
+      key: [...keys.map(part), ...(vat === '' ? [] : [vat])].join(BETWEEN),
+      rest: keys
+        .filter((at) => at !== supplierAt)
+        .map(part)
+        .join(BETWEEN),
+      supplier: supplierAt < 0 ? '' : part(supplierAt),
+      vat,
+    };
+  };
+  const sure: Found[] = [];
+  const unsure: Found[] = [];
   for (const row of rowNumbers) {
-    const found = keys.map((at) => readValue(kindAt(at), cell(row, at), styles[at]));
-    if (found.some((one) => 'unclear' in one)) {
-      unsure.push(row);
-      continue;
-    }
-    const key = found
-      .map((one) => ('value' in one && one.value !== null ? keyPart(one.value) : ''))
-      .join(BETWEEN);
-    byKey.set(key, [...(byKey.get(key) ?? []), row]);
+    const open: number[] = [];
+    const who = whoIs((at) => {
+      const found = readValue(kindAt(at), cell(row, at), styles[at]);
+      if ('value' in found) return found.value;
+      open.push(at);
+      return null;
+    });
+    (open.length > 0 ? unsure : sure).push({ at: row, who });
   }
+  const byRest = new Map<string, Found[]>();
+  for (const one of sure)
+    byRest.set(one.who.rest, [...(byRest.get(one.who.rest) ?? []), one]);
 
   /** A value as this table writes it. */
   const written = (at: number, value: Value): string =>
@@ -729,6 +807,8 @@ export function openSheet(path: string, content: string | null, work: RecordWork
     const text = cell(row, at);
     const own = written(at, value);
     if ([own, noFormula(own)].some((one) => alike(one) === alike(text))) return true;
+    if (at === vatAt && isSameVat(plainVat(text), plainVat(valueText(value))))
+      return true;
     const found = readValue(kindAt(at), text, styles[at]);
     if ('unclear' in found) return open && found.unclear.may.includes(valueText(value));
     return found.value !== null && sameValue(found.value, value);
@@ -757,6 +837,9 @@ export function openSheet(path: string, content: string | null, work: RecordWork
       const [was, value] = [old[at] ?? null, fresh[at] ?? null];
       if (field.type === 'source' || value === null) return [];
       if (was !== null && sameValue(was, value)) return [];
+      const plain = (one: Value | null): string =>
+        one === null ? '' : plainVat(valueText(one));
+      if (at === vatAt && isSameVat(plain(was), plain(value))) return [];
       return [
         {
           field: field.name.trim(),
@@ -770,24 +853,27 @@ export function openSheet(path: string, content: string | null, work: RecordWork
     { entry, typed = {}, accepted = false }: RecordCase,
     today: string,
     place: number,
-    known: Map<string, { at: number; values: (Value | null)[] }>,
+    known: Stands[],
   ): Judged => {
     const { values, problems } = readEntry(work, entry, typed, today);
     const parts = keys.map((at) => values[at] ?? null);
     const whole = parts.every((value) => value !== null);
-    const key = whole ? parts.map(keyPart).join(BETWEEN) : '';
+    const who = whoIs((at) => values[at] ?? null);
     const rows = whole
       ? [
-          ...(byKey.get(key) ?? []),
+          ...among(who, byRest.get(who.rest) ?? []),
           ...unsure.filter((row) =>
             keys.every((at) => {
+              if (at === supplierAt) return isSameSupplier(who, row.who);
               const value = values[at] ?? null;
-              return value !== null && says(row, at, value, true);
+              return value !== null && says(row.at, at, value, true);
             }),
           ),
-        ].sort((a, b) => a - b)
+        ]
+          .map(({ at }) => at)
+          .sort((a, b) => a - b)
       : [];
-    const twin = whole ? known.get(key) : undefined;
+    const twin = whole ? among(who, known).at(-1) : undefined;
     const all = rows.map((row) => differences(row, values));
     const found =
       twin === undefined
@@ -812,7 +898,13 @@ export function openSheet(path: string, content: string | null, work: RecordWork
         const old = readValue(kindAt(at), cell(last, at), styles[at]);
         return 'value' in old ? old.value : null;
       });
-      known.set(key, { at: place, values: stands });
+      if (twin !== undefined) known.splice(known.indexOf(twin), 1);
+      // It knows what the row knows.
+      known.push({
+        at: place,
+        values: stands,
+        who: whoIs((at) => stands[at] ?? null),
+      });
     }
     return {
       outcome,
@@ -821,15 +913,15 @@ export function openSheet(path: string, content: string | null, work: RecordWork
       rows,
       twin: twin?.at ?? null,
       differences: found,
-      key,
+      key: whole ? who.key : '',
     };
   };
 
   return {
     table,
-    has: (key) => byKey.has(key),
+    has: (key) => sure.some(({ who }) => who.key === key),
     judge: (cases, today) => {
-      const known = new Map<string, { at: number; values: (Value | null)[] }>();
+      const known: Stands[] = [];
       return cases.map((one, place) => judgeOne(one, today, place, known));
     },
     newLine: (values) => {

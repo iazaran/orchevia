@@ -7,6 +7,7 @@ import {
   countFiles,
   UNDO_DAYS,
   UNDO_SETTING,
+  UNREAD,
   whyItStays,
   type FileChange,
   type RunChanges,
@@ -304,11 +305,13 @@ function UndoDialog({
                         <span className="field-hint">
                           {file.state === 'noCopy'
                             ? `${file.kind}. There is no copy of it, mostly because of its size, so it cannot come back.`
-                            : file.other === undefined
-                              ? `${WHAT[file.kind]}.`
-                              : `${file.kind}. ${whyItStays(file.other)}`}
+                            : file.other !== undefined
+                              ? `${file.kind}. ${whyItStays(file.other)}`
+                              : file.unread === true
+                                ? `${file.kind}. ${UNREAD}`
+                                : `${WHAT[file.kind]}.`}
                           {file.state === 'later' &&
-                            file.other === undefined &&
+                            canGoBack(file) &&
                             ' Something else changed it too, and that would go as well.'}
                         </span>
                       </span>

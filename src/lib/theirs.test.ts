@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import shared from '../test/theirs.json';
-import { isMail, isTheirs } from './fact-check';
-import { doubtsOf, looksLikeMail, mailSteps, soundsSent } from './theirs';
-import type { Workflow, WorkflowInput, WorkflowNode } from './workflow';
+import type { DataOp } from './data-change';
+import type { FactSource } from './fact-check';
+import { FILE_ACTIONS } from './file-step';
+import { doubtsOf, looksLikeMail, mailsOf, soundsSent } from './theirs';
+import {
+  NODE_KINDS,
+  type Workflow,
+  type WorkflowInput,
+  type WorkflowNode,
+} from './workflow';
 
 const step = (
   id: string,
@@ -33,27 +40,75 @@ function doubted(
 }
 
 describe('what the other side wrote', () => {
+  const cases = shared as unknown as {
+    name: string;
+    nodes: WorkflowNode[];
+    given?: string[];
+    theirs: string[];
+    others: string[];
+    sources?: [FactSource, boolean][];
+  }[];
+
   it('knows the words of a mail like the core', () => {
-    for (const { name, nodes, theirs, others } of shared) {
-      const steps = mailSteps({ nodes: nodes as unknown as WorkflowNode[] });
-      const known = (all: string[]): [string, boolean][] =>
-        all.map((template) => [template, isMail(template, steps)]);
-      expect({ name, known: known(theirs) }).toEqual({
-        name,
-        known: theirs.map((template) => [template, true]),
-      });
-      expect({ name, known: known(others) }).toEqual({
-        name,
-        known: others.map((template) => [template, false]),
-      });
+    for (const { name, nodes, given, theirs, others, sources = [] } of cases) {
+      const mails = mailsOf({ nodes }, given);
+      const wrong = [
+        ...theirs.filter((template) => !mails.has(template)),
+        ...others.filter((template) => mails.has(template)),
+        ...sources.filter(([source, wrote]) => mails.wrote(source) !== wrote),
+      ];
+      expect({ name, wrong }).toEqual({ name, wrong: [] });
     }
   });
 
-  it('takes a file that came with a mail for one of the customer', () => {
-    const file = { name: 'Offer', from: 'file' as const };
-    expect(isTheirs({ ...file, text: '{{input.mailFiles}}' })).toBe(true);
-    expect(isTheirs({ ...file, text: '/bookings/{{input.mailFrom}}.txt' })).toBe(false);
-    expect(isTheirs({ ...file, text: '/rules.txt', theirs: true })).toBe(true);
+  // A new kind of step, of work with files or of changing data needs a case there.
+  it('has a decision about each kind of step', () => {
+    const ops: Record<DataOp['op'], true> = {
+      take: true,
+      keep: true,
+      fields: true,
+      sort: true,
+      first: true,
+      unique: true,
+      new: true,
+      total: true,
+      days: true,
+      calc: true,
+      match: true,
+      pick: true,
+      text: true,
+      check: true,
+    };
+    const of = (name: string): WorkflowNode[] =>
+      cases.find((one) => one.name === name)?.nodes ?? [];
+    const kinds = of('every kind of step that reads a mail');
+    expect(
+      NODE_KINDS.filter(
+        // An older name of `github`.
+        (kind) => kind !== 'gitHub' && !kinds.some(({ type }) => type === kind),
+      ),
+    ).toEqual([]);
+    const files = of('every work with files that reads a mail');
+    expect(
+      FILE_ACTIONS.filter(
+        (action) => !files.some(({ config }) => config.file?.action === action),
+      ),
+    ).toEqual([]);
+    const data = of('every change of data that reads a mail').flatMap(
+      ({ config }) => config.data?.changes ?? [],
+    );
+    expect(Object.keys(ops).filter((op) => !data.some((one) => one.op === op))).toEqual(
+      [],
+    );
+  });
+
+  it('knows from where the items of a list are', () => {
+    const { has } = mailsOf({ nodes: [] });
+    for (const item of ['{{item}}', '{{item.name}}']) {
+      expect(has(item, '{{input.mailFiles}}')).toBe(true);
+      expect(has(item, '{{input.bookings}}')).toBe(false);
+      expect(has(item)).toBe(false);
+    }
   });
 
   it('doubts a text whose name says that somebody sent it, in each language', () => {

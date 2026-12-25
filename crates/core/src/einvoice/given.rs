@@ -20,8 +20,9 @@ pub(super) struct Word {
     pub name: String,
     pub text: String,
     is_number: bool,
-    /// The currency that stands in a field of its own.
-    beside: Option<Beside>,
+    /// The currency that stands in a field of its own. The one that is closest to
+    /// the name of the amount goes first.
+    beside: Vec<Beside>,
 }
 
 /// `USD` in the field `priceCurrency`.
@@ -126,7 +127,7 @@ impl Row {
                         name,
                         text,
                         is_number,
-                        beside: None,
+                        beside: Vec::new(),
                     };
                     self.words.push((key, word));
                 }
@@ -158,10 +159,11 @@ impl Row {
             all.push((short.unwrap_or(of).to_string(), beside));
         }
         for (key, word) in &mut self.words {
-            let own = (all.iter())
+            let mut own: Vec<&(String, Beside)> = (all.iter())
                 .filter(|(of, beside)| key.starts_with(of) && *key != beside.key)
-                .max_by_key(|(of, _)| of.len());
-            word.beside = own.map(|(_, beside)| beside.clone());
+                .collect();
+            own.sort_by_key(|(of, _)| std::cmp::Reverse(of.len()));
+            word.beside = own.into_iter().map(|(_, beside)| beside.clone()).collect();
         }
     }
 
@@ -245,9 +247,7 @@ impl Row {
         };
         let is_beside = move |own: &str| {
             let mut all = self.words.iter();
-            all.any(|(key, word)| {
-                is_known(key) && word.beside.as_ref().is_some_and(|one| one.key == own)
-            })
+            all.any(|(key, word)| is_known(key) && word.beside.iter().any(|one| one.key == own))
         };
         (self.words.iter())
             .filter(move |(key, _)| !is_known(key) && !is_beside(key))
@@ -256,21 +256,16 @@ impl Row {
 }
 
 pub(super) fn two_values(a: &Word, b: &Word) -> String {
-    if values::alike(&a.name) == values::alike(&b.name) {
-        format!(
-            "“{}” is there twice: {} and {}.",
-            a.name,
-            quoted(&a.said()),
-            quoted(&b.said())
-        )
+    two((&a.name, &a.said()), (&b.name, &b.said()))
+}
+
+/// Two names with what they say.
+pub(super) fn two((a, says): (&str, &str), (b, other): (&str, &str)) -> String {
+    let (says, other) = (quoted(says), quoted(other));
+    if values::alike(a) == values::alike(b) {
+        format!("“{a}” is there twice: {says} and {other}.")
     } else {
-        format!(
-            "“{}” is {}, and “{}” is {}. Give only one of them.",
-            a.name,
-            quoted(&a.said()),
-            b.name,
-            quoted(&b.said())
-        )
+        format!("“{a}” is {says}, and “{b}” is {other}. Give only one of them.")
     }
 }
 
@@ -401,13 +396,55 @@ pub(super) fn style_of(rows: &[Row], amounts: &[&str], days: &[&str]) -> Style {
 impl Word {
     /// The same value, also in the same currency.
     pub fn is_same(&self, other: &Self) -> bool {
-        let currency = |word: &Self| word.beside.as_ref().map(|one| values::alike(&one.text));
-        values::alike(&self.text) == values::alike(&other.text) && currency(self) == currency(other)
+        let currency = |word: &Self| word.currency().map(|own| own.map(|(names, _)| names));
+        let is_same_text = values::alike(&self.text) == values::alike(&other.text);
+        let is_same_value = match (self.is_number, other.is_number) {
+            (false, false) => is_same_text,
+            (true, true) => {
+                is_same_text || Decimal::plain(&self.text) == Decimal::plain(&other.text)
+            }
+            // `"1.250"` can be 1250, and the number `1.250` cannot.
+            _ => is_same_text && self.plainly() == other.plainly(),
+        };
+        is_same_value && currency(self) == currency(other)
+    }
+
+    /// The number that this is, whoever wrote it.
+    fn plainly(&self) -> Option<Decimal> {
+        let money = self.figure(Style::default()).ok().flatten()?;
+        Some(money.amount)
+    }
+
+    /// What the fields beside it say about its currency. All of them count, because
+    /// nobody knows which one is right when they differ.
+    fn currency(&self) -> Result<Option<(Vec<&'static str>, &Beside)>, String> {
+        let mut found: Option<(Vec<&'static str>, &Beside)> = None;
+        for beside in &self.beside {
+            let own = values::currencies_in(&beside.text)
+                .map_err(|unclear| format!("“{}”: {}", beside.name, unclear.why))?;
+            if own.is_empty() {
+                continue;
+            }
+            found = match found {
+                None => Some((own, beside)),
+                Some((mut names, first)) => {
+                    names.retain(|one| own.contains(one));
+                    if names.is_empty() {
+                        return Err(two(
+                            (&first.name, &first.text),
+                            (&beside.name, &beside.text),
+                        ));
+                    }
+                    Some((names, first))
+                }
+            };
+        }
+        Ok(found)
     }
 
     /// The text with its currency, for a sentence.
     pub fn said(&self) -> String {
-        match &self.beside {
+        match self.beside.first() {
             Some(beside) if self.text.ends_with(|c: char| c.is_ascii_digit()) => {
                 format!("{} {}", self.text, beside.text)
             }
@@ -418,23 +455,18 @@ impl Word {
     /// An amount with its currency, also when that has a field of its own. The
     /// error is a whole sentence.
     pub fn money(&self, style: Style) -> Result<Option<Money>, String> {
-        let (Some(mut money), Some(beside)) = (self.figure(style)?, &self.beside) else {
-            return self.figure(style);
+        let Some(mut money) = self.figure(style)? else {
+            return Ok(None);
         };
-        let own = values::currencies_in(&beside.text)
-            .map_err(|unclear| format!("“{}”: {}", beside.name, unclear.why))?;
+        let Some((own, beside)) = self.currency()? else {
+            return Ok(Some(money));
+        };
         if money.currencies.is_empty() {
             money.currencies = own;
-        } else if !own.is_empty() {
+        } else {
             money.currencies.retain(|one| own.contains(one));
             if money.currencies.is_empty() {
-                return Err(format!(
-                    "“{}” is {}, and “{}” is {}. Give only one of them.",
-                    self.name,
-                    quoted(&self.text),
-                    beside.name,
-                    quoted(&beside.text)
-                ));
+                return Err(two((&self.name, &self.text), (&beside.name, &beside.text)));
             }
         }
         Ok(Some(money))
@@ -468,7 +500,7 @@ impl Word {
         };
         // What says so is the text of the amount, or the field beside it.
         let is_inside = (self.figure(style)?).is_some_and(|money| !money.is_in(own));
-        let (name, text) = match &self.beside {
+        let (name, text) = match self.beside.first() {
             Some(beside) if !is_inside => (&beside.name, &beside.text),
             _ => (&self.name, &self.text),
         };

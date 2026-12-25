@@ -815,6 +815,52 @@ fn a_damaged_record_moves_nothing_outside_its_folder() {
     assert_eq!(b.list("r").len(), 1);
 }
 
+/// Another run may have rows in the table, and what it did cannot be read.
+#[test]
+fn nothing_goes_back_when_nobody_knows_what_another_run_changed() {
+    let b = Bench::new();
+    b.write("table.csv", "old\n");
+    b.write("own.txt", "old");
+    for (run, table) in [("a", "old\na\n"), ("b", "old\na\nb\n")] {
+        b.run(run, RunOptions::default());
+        b.step(run, || {
+            b.write("table.csv", table);
+            if run == "a" {
+                b.write("own.txt", "a");
+            }
+        });
+    }
+    let table = || {
+        let files = changes(&b.db, "a").unwrap().files;
+        let table = files.into_iter().find(|file| file.rel_path == "table.csv");
+        table.unwrap()
+    };
+    assert_eq!(table().state, Later);
+    assert_eq!(table().other.unwrap().run_id, "b");
+    assert!(!table().unread);
+
+    let store = Store::of(&b.db).unwrap();
+    let place = store.run_path("b");
+    let whole = std::fs::read(&place).unwrap();
+    std::fs::write(&place, "{\"run\": ").unwrap();
+    assert!(table().unread && table().other.is_none());
+    let told = b.back("a", &["table.csv", "own.txt"], false).problems;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].rel_path, "table.csv");
+    assert!(told[0].problem.contains("cannot be read"), "{told:?}");
+    assert_eq!(b.read("table.csv").as_deref(), Some("old\na\nb\n"));
+    // A file that is as this run left it holds no work of another one.
+    assert_eq!(b.read("own.txt").as_deref(), Some("old"));
+
+    // Damaged long before this run, so it says nothing about later rows.
+    let file = std::fs::File::options().write(true).open(&place).unwrap();
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    file.set_modified(long_ago).unwrap();
+    assert!(!table().unread);
+    std::fs::write(&place, whole).unwrap();
+    assert_eq!(table().other.unwrap().run_id, "b");
+}
+
 #[test]
 fn a_damaged_step_at_work_keeps_every_copy() {
     let b = Bench::new();

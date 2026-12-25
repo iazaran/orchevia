@@ -63,7 +63,9 @@ line that you did not order or that is missing, another supplier, currency or ac
 - When you ordered the same thing at two prices, each price has its own quantity.
 - Sums count too when they stand in each row of a table with lines. When nothing says whether a sum that
   is the same in several rows is one total or one for each row, you are asked to look. A column with the name
-  `Order total` is always the total of the order.
+  `Order total` is always the total of the order. The invoice has to have the same total, with or without VAT.
+- When the order says two things about the same value, such as two totals or two currencies, you are asked to
+  look. Orchevia does not choose one.
 
 When it is not clear which order an invoice is for, the step asks and does not choose. It also does
 not say who is right.
@@ -76,7 +78,8 @@ with a number that you know already, not one from the invoice.
 
 The table needs a column for the supplier (`Supplier` or `Supplier VAT`) and one for the account
 (`Account`). The first invoice of a supplier has nothing to compare with. When you know the supplier and
-no earlier invoice has an account, the step says that the account is new. An account counts as known once
+no earlier invoice has an account, the step says that the account is new. It says so
+also when the invoice itself is the one that is in the table without an account. An account counts as known once
 another invoice with it is in your table. Until then each further invoice with it needs a look too, also in
 the same run.
 
@@ -87,7 +90,9 @@ The result is JSON with `summary` and `invoices`. Each entry has `file`, `result
 `toPay`, `account`, `reference`, `lines`, `problems` and `toCheck`.
 
 - **Keep records in a table** takes it as it is. What needs a look waits there, also when all the
-  fields are filled in.
+  fields are filled in. Two companies with the same name are two suppliers when their VAT numbers are
+  different. When a known company comes with its name written in another way, you see the difference and
+  decide, so no second row is added by itself. A row without a VAT number is found by the name.
 - `{{node.<step>.summary}}` is a sentence such as `2 files: 1 is good, 1 is wrong.`
   `{{node.<step>.details}}` says what to look at, and `{{node.<step>.problems}}` is how many
   sentences there are. Use `problems` in a condition: `0` means that everything fits.
@@ -167,6 +172,8 @@ else comes from the result of an earlier step, as JSON or as a table with one ro
 - When your data has two lists of lines that differ, nothing is saved, and the step names both.
 - An amount with another currency than the invoice, such as a price of `50 USD` in an invoice in euros, is
   not taken over. The step names it and saves nothing.
+- When two fields say different things about the same value, such as `price` and `priceAmount` or two
+  currencies, nothing is saved and you read both.
 - It says what is missing. It never makes up a number, a date or a rate.
 - The finished file goes through the same checks as an invoice from others. With a broken rule, no file
   is saved.

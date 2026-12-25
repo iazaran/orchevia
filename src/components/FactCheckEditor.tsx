@@ -12,7 +12,6 @@ import { errorMessage } from '../lib/errors';
 import {
   compareText,
   evidenceOf,
-  isTheirs,
   outgoingParts,
   type FactCheck,
   type FactSource,
@@ -20,7 +19,7 @@ import {
   type TextCheck,
 } from '../lib/fact-check';
 import { valuesBefore } from '../lib/step-values';
-import { doubtsOf, mailSteps } from '../lib/theirs';
+import { doubtsOf, mailsOf } from '../lib/theirs';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { DirPicker } from './DirPicker';
 import { FactsChecked, MarkedText } from './FactsChecked';
@@ -84,11 +83,12 @@ function SourceFields({
   const text = source.text ?? '';
   const set = (patch: Partial<FactSource>): void =>
     onChange(plainSource({ ...source, ...patch }));
-  const mails = mailSteps(workflow);
-  const isFromMail = isTheirs(plainSource({ ...source, theirs: false }), mails);
+  const mails = mailsOf(workflow);
+  const isFromMail =
+    from !== 'mail' && mails.wrote(plainSource({ ...source, theirs: false }));
   const isInDoubt =
     from === 'text' &&
-    !isTheirs(source, mails) &&
+    !mails.wrote(source) &&
     doubtsOf(workflow, node, vars)(text) !== null;
   const values = valuesBefore(workflow, node.id, text);
   const [typing, setTyping] = useState(false);
@@ -234,7 +234,7 @@ function SourceFields({
         <label className="check-row">
           <input
             type="checkbox"
-            checked={isTheirs(source, mails)}
+            checked={isFromMail || source.theirs === true}
             disabled={isFromMail}
             onChange={(event) => set({ theirs: event.target.checked })}
           />
@@ -242,7 +242,7 @@ function SourceFields({
             The customer wrote this
             <span className="field-hint">
               {isFromMail
-                ? 'Anybody can write a mail. It can cancel or change something, and it confirms nothing.'
+                ? 'It comes from a mail, or a mail chose it, and anybody can write one. It can cancel or change something, and it confirms nothing.'
                 : 'Then it can cancel or change something, and it confirms nothing.'}
             </span>
             {isInDoubt && (
@@ -406,7 +406,7 @@ function TryFacts({
         vars,
         // Files and mails are read only while the workflow runs.
         () => [],
-        mailSteps(workflow),
+        mailsOf(workflow),
       );
       if (own) evidence.sources = [{ name: 'Your pasted source', text: compared }];
       return {

@@ -917,14 +917,6 @@ pub(crate) fn shell_script_holds(
 
 /// The texts of a step in which `{{…}}` is filled in.
 pub(crate) fn templates_of(node: &Node) -> Vec<String> {
-    fn texts(value: serde_json::Value, into: &mut Vec<String>) {
-        match value {
-            serde_json::Value::String(text) => into.push(text),
-            serde_json::Value::Array(values) => values.into_iter().for_each(|v| texts(v, into)),
-            serde_json::Value::Object(values) => values.into_values().for_each(|v| texts(v, into)),
-            _ => {}
-        }
-    }
     let config = &node.config;
     let value = match node.kind {
         NodeKind::Command => serde_json::to_value(&config.args),
@@ -957,8 +949,21 @@ pub(crate) fn templates_of(node: &Node) -> Vec<String> {
         }
         _ => return Vec::new(),
     };
+    value.map(|value| texts_in(&value)).unwrap_or_default()
+}
+
+/// Every text in some settings.
+pub(crate) fn texts_in(settings: &impl Serialize) -> Vec<String> {
+    fn texts(value: serde_json::Value, into: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(text) => into.push(text),
+            serde_json::Value::Array(values) => values.into_iter().for_each(|v| texts(v, into)),
+            serde_json::Value::Object(values) => values.into_values().for_each(|v| texts(v, into)),
+            _ => {}
+        }
+    }
     let mut found = Vec::new();
-    if let Ok(value) = value {
+    if let Ok(value) = serde_json::to_value(settings) {
         texts(value, &mut found);
     }
     found

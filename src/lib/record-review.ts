@@ -44,6 +44,8 @@ export interface RecordEntry {
   runId: string;
   workflowId: string;
   workflowName: string;
+  /** The step that keeps the table. Two of them can have the same name. */
+  nodeId: string;
   step: string;
   createdAt: string;
   title: string;

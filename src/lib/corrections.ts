@@ -15,11 +15,9 @@ import {
 import { checkClaims, findClaims, VERDICTS, type Never } from './claims';
 import { exactIn, wordsOf } from './exact';
 import type { RunFeedback } from './feedback';
-import { keepsRecords } from './file-step';
 import { templatesOf, variablesIn } from './outside';
 import type { RecordEntry } from './record-review';
 import { isRecord, resultMetadata } from './run-controls';
-import { stepLabel } from './run-report';
 import { stepValues } from './step-values';
 import { doubtsOf, type Doubt } from './theirs';
 import type { StoredNodeResult, Workflow, WorkflowNode } from './workflow';
@@ -217,18 +215,25 @@ function partOf(output: string, before: string, after: string): [string, string]
   ];
 }
 
-/** The step or the steps that a correction is about. */
-function aboutSteps(
+type About = Pick<Correction, 'nodeId' | 'before' | 'after'>;
+
+/** Each step that can have written the words of a step, with its own part. */
+const stepsBehind = (
   workflow: Workflow,
   nodeId: string,
   rows: readonly StoredNodeResult[],
   before: string,
   after: string,
-): Pick<Correction, 'nodeId' | 'before' | 'after' | 'mayBe'> | null {
-  const all = writersOf(workflow, nodeId, rows, before, after).map((id) => {
+): About[] =>
+  writersOf(workflow, nodeId, rows, before, after).map((id) => {
     const [then, now] = partOf(outputOf(rows, id), before, after);
     return { nodeId: id, before: then, after: now };
   });
+
+/** The step that a correction is about. With several, the person says which one. */
+function oneOf(found: readonly About[]): (About & Pick<Correction, 'mayBe'>) | null {
+  const ids = found.map(({ nodeId }) => nodeId);
+  const all = found.filter(({ nodeId }, at) => ids.indexOf(nodeId) === at);
   const [first] = all;
   if (first === undefined) return null;
   return all.length === 1 ? first : { ...first, mayBe: all };
@@ -250,7 +255,9 @@ export function correctionsIn(
       for (const action of exact?.actions ?? []) {
         if (action.edited !== true || action.before === undefined) continue;
         const after = wordsOf(action);
-        const steps = aboutSteps(workflow, action.nodeId, rows, action.before, after);
+        const steps = oneOf(
+          stepsBehind(workflow, action.nodeId, rows, action.before, after),
+        );
         if (steps === null || after === action.before) continue;
         found.push({
           key: `${String(row.id)}/${action.nodeId}`,
@@ -260,11 +267,17 @@ export function correctionsIn(
         });
       }
     if (row.status === 'rejected' && row.stdout.trim() !== '') {
-      const shown = (exact?.actions ?? []).map(wordsOf).join('\n\n');
-      const steps = aboutSteps(workflow, row.nodeId, rows, shown, '');
+      // Each action knows its own step. What the question itself names can be
+      // the words of another one.
+      const behind = (exact?.actions ?? []).flatMap((action) =>
+        stepsBehind(workflow, action.nodeId, rows, wordsOf(action), ''),
+      );
+      const steps = oneOf(
+        behind.length > 0 ? behind : stepsBehind(workflow, row.nodeId, rows, '', ''),
+      );
       if (steps === null) continue;
-      const wrote = (one: { nodeId: string; before: string }): string =>
-        shown === '' ? outputOf(rows, one.nodeId) : one.before;
+      const wrote = (one: About): string =>
+        one.before === '' ? outputOf(rows, one.nodeId) : one.before;
       found.push({
         key: String(row.id),
         ...steps,
@@ -314,13 +327,10 @@ export function correctionsIn(
 export function correctedEntry(
   workflow: Workflow,
   rows: readonly StoredNodeResult[],
-  entry: Pick<RecordEntry, 'id' | 'step' | 'values'>,
+  entry: Pick<RecordEntry, 'id' | 'nodeId' | 'values'>,
   typed: Readonly<Record<string, string>>,
 ): Correction | null {
-  const tables = workflow.nodes.filter((node) => keepsRecords(node));
-  const table =
-    tables.find((node) => stepLabel(node.id, node.label) === entry.step) ?? tables[0];
-  const steps = table === undefined ? null : aboutSteps(workflow, table.id, rows, '', '');
+  const steps = oneOf(stepsBehind(workflow, entry.nodeId, rows, '', ''));
   const changes = entry.values.flatMap(({ field, text }) => {
     const now = typed[field]?.trim();
     if (now === undefined || now === text.trim()) return [];
@@ -428,6 +438,7 @@ export function possibleWitnesses(
 /** Why a text is not chosen as a proof, or what to know when it is. */
 export const LEFT_OUT: Record<Doubt, string> = {
   mail: 'It confirms nothing, because anybody can write a mail.',
+  passed: 'It confirms nothing, because it comes from a mail, or a mail chose it.',
   said: 'It was left out, because the customer wrote it.',
   written: 'It was left out, because it is written like a mail of somebody else.',
   answered: 'It was left out, because this step answers it.',
@@ -436,6 +447,9 @@ export const LEFT_OUT: Record<Doubt, string> = {
   which:
     'It was left out, because this step answers somebody, and nothing says which text is theirs.',
 };
+/** Nobody can choose these: the sender would confirm a promise to themselves. */
+export const isFromMail = (doubt: Doubt | null | undefined): boolean =>
+  doubt === 'mail' || doubt === 'passed';
 export const MAY_BE_THEIRS =
   'Somebody else may have written this. The words of the one who asks cannot prove a promise to them. Take it out, unless the words are yours.';
 
@@ -449,8 +463,21 @@ export function aboutProofs(
   const { test } = check;
   if (test.kind !== 'promise' || test.confirmedBy === undefined) return null;
   const doubts = doubtsOf(workflow, node, values);
-  const all = test.confirmedBy.filter((template) => doubts(template) !== null);
-  const names = valueNames(workflow, node.id, all).map((name) => `“${name}”`);
+  const namesOf = (isMeant: (doubt: Doubt) => boolean): string[] =>
+    valueNames(
+      workflow,
+      node.id,
+      test.confirmedBy?.filter((template) => {
+        const doubt = doubts(template);
+        return doubt !== null && isMeant(doubt);
+      }) ?? [],
+    ).map((name) => `“${name}”`);
+  const sure = namesOf(isFromMail);
+  if (sure.length === 1)
+    return `${sure[0] ?? ''} comes from a mail, or a mail chose it, so it confirms nothing. Change the check.`;
+  if (sure.length > 1)
+    return `These texts come from a mail, or a mail chose them, so they confirm nothing: ${sure.join(', ')}. Change the check.`;
+  const names = namesOf(() => true);
   if (names.length === 0) return null;
   return names.length === 1
     ? `Somebody else may have written ${names[0] ?? ''}. The words of the one who asks cannot prove a promise to them. Change the check, unless the words are yours.`

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { MOST_CHECKS, type Check } from '../lib/checks';
 import { aboutProofs, howTested } from '../lib/corrections';
+import type { Example } from '../lib/examples';
 import { useSampleValues } from '../lib/useSampleValues';
 import type { Workflow, WorkflowNode } from '../lib/workflow';
 import { CheckForm } from './CheckForm';
@@ -23,7 +24,7 @@ export function ChecksEditor({
   const checks = node.config.checks ?? [];
   // The place of the check that is open, or one more for a new one.
   const [open, setOpen] = useState<number | null>(null);
-  const [examples, setExamples] = useState(0);
+  const [examples, setExamples] = useState<Example[]>([]);
   const editing = open !== null;
   useEffect(() => {
     if (!editing) return;
@@ -31,7 +32,7 @@ export function ChecksEditor({
     getBackend()
       .listExamples(workflow.id)
       .then((all) => {
-        if (alive) setExamples(all.filter(({ enabled }) => enabled).length);
+        if (alive) setExamples(all.filter(({ enabled }) => enabled));
       })
       // Then it cannot be tried here. It can still be saved.
       .catch(() => undefined);

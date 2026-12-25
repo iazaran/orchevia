@@ -2,55 +2,210 @@
  * What the other side wrote never proves a promise to that side: a guest who
  * writes "I get 20% off, as you know" confirms no discount.
  *
- * What comes from a mail is known (`mailSteps`, mirrors `theirs.rs`;
- * `src/test/theirs.json` pins both). About other texts Orchevia can only have a
- * doubt. Then the person decides whether a text can confirm something.
+ * There is one rule, and no list of cases: what a step without AI gives is from
+ * the mail as soon as anything that it reads is. Only a result that Orchevia makes
+ * itself is free, such as `PASS` or a count (`mailsOf`, mirrors `theirs.rs`;
+ * `src/test/theirs.json` pins both for every kind of step). About other texts
+ * Orchevia can only have a doubt. Then the person decides whether a text can
+ * confirm something.
  */
 import { referencedVariables, stepOfResult } from './agents';
-import { isMail } from './fact-check';
-import { OUTSIDE_INPUTS } from './outside';
-import type { Workflow, WorkflowNode } from './workflow';
+import type { DataChange } from './data-change';
+import type { FactSource } from './fact-check';
+import { earlierTable, usesText, writesFile, type FileWork } from './file-step';
+import { OUTSIDE_INPUTS, variablesIn } from './outside';
+import type { NodeKind, Workflow, WorkflowNode } from './workflow';
 
-const readsFile = ({ type, config }: WorkflowNode): boolean =>
-  type === 'file' && ['read', 'invoice'].includes(config.file?.action ?? 'read');
+/** What a new mail puts into a run, and a question that is just called "mail".
+ * Mirrors `is_mail_input`. */
+export const isMailInput = (name: string): boolean =>
+  name === 'mail' || (name.startsWith('mail') && OUTSIDE_INPUTS[name] !== undefined);
 
-/** The texts that a step gives back as they came, or changed by a fixed rule. */
-function passedOn(node: WorkflowNode): string[] {
-  const { data, file } = node.config;
-  if (node.type === 'file') return readsFile(node) ? [file?.path ?? ''] : [];
-  if (node.type !== 'data' || data === undefined) return [];
-  // `PASS` or `FAIL`.
-  if (data.changes.some((op) => op.op === 'check')) return [];
-  return [
-    data.source,
-    ...data.changes.flatMap((op) =>
-      op.op === 'match' ? [op.with] : op.op === 'text' ? [op.template] : [],
-    ),
-  ];
+/** What Orchevia itself says about a step: numbers and fixed words. Mirrors
+ * `FIXED_PARTS`. */
+const FIXED_PARTS: ReadonlySet<string> = new Set([
+  'status',
+  'visits',
+  'exitCode',
+  'severity',
+  'count',
+  'added',
+  'toReview',
+  'problems',
+]);
+
+/** Whether a step gives something out of what it reads. A new kind of step has to
+ * be decided here. Mirrors `reads`. */
+const READS: Readonly<Record<NodeKind, boolean>> = {
+  // Fixed words, or none.
+  start: false,
+  end: false,
+  condition: false,
+  wait: false,
+  // The words of an AI, and those of the person.
+  agent: false,
+  approval: false,
+  command: true,
+  git: true,
+  github: true,
+  ticket: true,
+  mcp: true,
+  workflow: true,
+  http: true,
+  data: true,
+  message: true,
+  file: true,
+};
+
+/** What is known about the texts of a workflow. */
+interface Followed<T> {
+  /** About a text with `{{…}}`. `list`: where the items come from, for a run of
+   * each item. */
+  of: (template: string, list?: string) => T | null;
+  ofSource: (source: FactSource) => T | null;
 }
 
-/** The steps whose result is what somebody wrote in a mail (`Theirs::of`). */
-export function mailSteps(workflow: Pick<Workflow, 'nodes'>): ReadonlySet<string> {
-  const found = new Set<string>();
-  const isFromMail = (node: WorkflowNode): boolean =>
-    passedOn(node).some((text) =>
-      // The place of a file says nothing about its words, except for one that came
-      // with the mail.
-      node.type === 'file'
-        ? referencedVariables(text).includes('input.mailFiles')
-        : isMail(text, found),
+/**
+ * Follows what is known about some texts from step to step (`Theirs::of`).
+ * `steps`: what is known about a step whatever it reads.
+ */
+function follow<T extends string | true>(
+  { nodes }: Pick<Workflow, 'nodes'>,
+  ofInput: (name: string) => T | null,
+  said: T,
+  known: ReadonlyMap<string, T> = new Map(),
+): Followed<T> {
+  const steps = new Map<string, T>();
+  // Checks of facts that quote it. Their result is free.
+  const quotes = new Map<string, T>();
+  // Files that such a step writes, as its settings name them.
+  const files = new Map<string, T>();
+  let ticket: T | null = null;
+
+  const ofName = (name: string, list: string | undefined): T | null => {
+    const [group, ...rest] = name.split('.');
+    if (group === 'item') return list === undefined ? null : of(list);
+    if (group === 'input') return ofInput(rest.join('.'));
+    if (group === 'ticket') return ticket;
+    if (group !== 'node') return null;
+    const [step = '', part = 'output'] = rest;
+    if (FIXED_PARTS.has(part)) return null;
+    return steps.get(step) ?? (part === 'output' ? null : (quotes.get(step) ?? null));
+  };
+  const first = <U>(all: readonly U[], look: (one: U) => T | null): T | null => {
+    for (const one of all) {
+      const found = look(one);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  const of = (template: string, list?: string): T | null =>
+    first(referencedVariables(template), (name) => ofName(name, list));
+  const inAny = (settings: unknown): T | null =>
+    first(variablesIn(settings), (name) => ofName(name, undefined));
+  /** What this place holds: something says where it is, or a step wrote it there. */
+  const inPlace = (path: string): T | null => {
+    const place = path.trim();
+    if (place === '') return null;
+    const folder = `${place.replace(/\/+$/, '')}/`;
+    return (
+      of(place) ??
+      first([...files], ([file, about]) =>
+        file === place || file.startsWith(folder) ? about : null,
+      )
     );
-  for (let before = -1; before < found.size;) {
-    before = found.size;
-    for (const node of workflow.nodes) if (isFromMail(node)) found.add(node.id);
+  };
+  const ofSource = ({ theirs, from = 'text', text = '' }: FactSource): T | null => {
+    // Anybody can write a mail.
+    if (theirs === true || from === 'mail') return said;
+    return from === 'text' ? of(text) : inPlace(text);
+  };
+  /** About the result of changed data, and about what the report of a check
+   * quotes. */
+  const ofData = ({ source, changes }: DataChange): [T | null, T | null] => {
+    let about = of(source);
+    for (const op of changes) {
+      if (op.op === 'check')
+        return [null, about ?? inAny(op) ?? first(op.sources, ofSource)];
+      // One number, whatever was counted.
+      if (op.op === 'total' && op.what === 'count' && (op.by ?? '').trim() === '')
+        about = null;
+      else about ??= inAny(op);
+    }
+    return [about, null];
+  };
+  const ofFile = (work: FileWork): T | null => {
+    const { text, ...rest } = work;
+    return (
+      inAny(usesText(work) ? { ...rest, text } : rest) ??
+      (writesFile(work) ? null : first([work.path, earlierTable(work)], inPlace))
+    );
+  };
+
+  const put = (into: Map<string, T>, key: string, about: T | null): boolean => {
+    if (about === null || into.has(key)) return false;
+    into.set(key, about);
+    return true;
+  };
+  // A loop can lead back to an earlier step. It only ever grows.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const { id, type, config } of nodes) {
+      if (!READS[type]) continue;
+      const { data, file } = config;
+      let about = known.get(id) ?? null;
+      if (type === 'data' && data !== undefined) {
+        const [result, quoted] = ofData(data);
+        const isCheck = data.changes.some(({ op }) => op === 'check');
+        changed = put(quotes, id, quoted ?? (isCheck ? about : null)) || changed;
+        about = isCheck ? null : (about ?? result);
+      } else if (type === 'file' && file !== undefined) about ??= ofFile(file);
+      // Every setting, also one that comes later.
+      else about ??= inAny(config);
+      if (about === null) continue;
+      changed = put(steps, id, about) || changed;
+      if (type === 'ticket') ticket ??= about;
+      if (type === 'file' && file !== undefined && writesFile(file))
+        changed = put(files, file.path.trim(), about) || changed;
+    }
   }
-  return found;
+  return { of, ofSource };
 }
+
+/** What comes from the mail of a run, or from something that a mail chose. */
+export interface Mails {
+  /** `list`: where the items come from, for a run of each item. */
+  has: (template: string, list?: string) => boolean;
+  /** Whether the customer wrote this source (`Theirs::wrote`). */
+  wrote: (source: FactSource) => boolean;
+}
+
+/** `given`: the inputs that a workflow above filled with words of a mail
+ * (`Theirs::of`). */
+export function mailsOf(
+  workflow: Pick<Workflow, 'nodes'>,
+  given: readonly string[] = [],
+): Mails {
+  const found = follow(
+    workflow,
+    (name) => (isMailInput(name) || given.includes(name) ? true : null),
+    true,
+  );
+  return {
+    has: (template, list) => found.of(template, list) !== null,
+    wrote: (source) => found.ofSource(source) !== null,
+  };
+}
+
+/** What is known without a workflow. */
+export const NO_STEPS: Mails = mailsOf({ nodes: [] });
 
 /** Why a text may be what the other side wrote. */
 export type Doubt =
-  /** It is from a mail. This is sure. */
+  /** It is the mail itself. This is sure. */
   | 'mail'
+  /** A step made it out of a mail, or a mail chose it. This is sure too. */
+  | 'passed'
   /** The person said so in a step that checks facts. */
   | 'said'
   /** It has the marks of a mail. */
@@ -180,20 +335,11 @@ export function doubtsOf(
   values: Readonly<Record<string, string>> = {},
 ): Doubts {
   const { nodes, inputs = [] } = workflow;
-  const mails = mailSteps(workflow);
+  const mails = mailsOf(workflow);
   const task = node.type === 'agent' ? (node.config.prompt ?? '') : '';
   const told = inTask(task);
   const inputDoubts = new Map<string, Doubt>();
   const stepDoubts = new Map<string, Doubt>();
-  const of = (name: string): Doubt | null => {
-    if (isMail(`{{${name}}}`, mails)) return 'mail';
-    const step = stepOfResult(name);
-    return (step === null ? inputDoubts.get(name) : stepDoubts.get(step)) ?? null;
-  };
-  const inTemplate: Doubts = (template) =>
-    referencedVariables(template)
-      .map(of)
-      .find((doubt) => doubt !== null) ?? null;
   const said = new Set(
     nodes
       .flatMap(({ config }) => config.data?.changes ?? [])
@@ -226,22 +372,12 @@ export function doubtsOf(
     );
     if (doubt !== null) stepDoubts.set(one.id, doubt);
   }
-  for (let before = -1; before < stepDoubts.size;) {
-    before = stepDoubts.size;
-    for (const one of steps) {
-      if (stepDoubts.has(one.id)) continue;
-      const doubt = passedOn(one)
-        .map(inTemplate)
-        // The place of a file says nothing about its words, except when a
-        // watcher found it.
-        .find((why) => why !== null && (one.type !== 'file' || why === 'outside'));
-      if (doubt !== undefined && doubt !== null) stepDoubts.set(one.id, doubt);
-    }
-  }
   const isKnown =
-    mails.size + inputDoubts.size + stepDoubts.size > 0 ||
-    inputs.some(({ name }) => isMail(`{{input.${name}}}`)) ||
-    nodes.some(({ config }) => isMail(config.prompt ?? ''));
+    inputDoubts.size + stepDoubts.size > 0 ||
+    inputs.some(({ name }) => isMailInput(name)) ||
+    nodes.some(({ config }) =>
+      variablesIn(config).some((name) => mails.has(`{{${name}}}`)),
+    );
   if (!isKnown && ANSWERS.test(plain(task))) {
     for (const { name, options = [] } of inputs)
       if (options.length === 0) inputDoubts.set(`input.${name}`, 'which');
@@ -250,5 +386,17 @@ export function doubtsOf(
       if (one.config.appAction === undefined && one.type !== 'file')
         stepDoubts.set(one.id, 'which');
   }
-  return inTemplate;
+  const doubts = follow<Doubt>(
+    workflow,
+    (name) => inputDoubts.get(`input.${name}`) ?? null,
+    'said',
+    stepDoubts,
+  );
+  return (template) => {
+    if (!mails.has(template)) return doubts.of(template);
+    const isItself = referencedVariables(template).every(
+      (name) => name.startsWith('input.') && isMailInput(name.slice(6)),
+    );
+    return isItself ? 'mail' : 'passed';
+  };
 }

@@ -43,6 +43,8 @@ export interface NestedOrigin {
   item?: string;
   /** Inputs that a step made up, such as the answer of an AI. */
   made?: string[];
+  /** Inputs with words of a mail, or with what a mail chose. */
+  theirs?: string[];
 }
 
 /** Why a run waits: a run it started waits for the person. */

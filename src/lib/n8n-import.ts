@@ -706,9 +706,9 @@ class Import {
           : [node];
     if (only === undefined)
       return this.valueOf(draft, origins, path, how, depth, node === undefined);
-    // Of several items it is another one than the item that n8n is at.
-    const { count } = this.incomingFrom(origins);
-    if (count === 'many' || (count === 'unknown' && path === '')) return null;
+    // The first of several items is another one than the item that n8n is at, and
+    // a web address can give several.
+    if (this.incomingFrom(origins).count !== 'one') return null;
     const one = how === 'line' ? 'value' : how;
     return this.valueOf(draft, origins, path, one, depth, false);
   }

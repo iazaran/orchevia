@@ -130,6 +130,8 @@ export interface TrialCase {
   changes: Change[];
   /** The checks of the person that it broke, in words. */
   broken?: string[];
+  /** The same with the step of each check. Two steps can have the same words. */
+  brokenIn?: { nodeId: string; says: string }[];
   /** Steps that took their answer of then, and steps that were asked anew. */
   stored: string[];
   asked: string[];

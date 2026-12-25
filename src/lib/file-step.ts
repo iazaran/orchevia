@@ -90,7 +90,7 @@ export const usesText = (work: FileWork | undefined): boolean =>
   work?.action === 'invoice' || writesFile(work);
 
 /** The table with the invoices of before (`earlier`). */
-const earlierTable = (work: FileWork): string =>
+export const earlierTable = (work: FileWork): string =>
   work.action === 'invoice' ? (work.invoice?.earlier ?? '').trim() : '';
 
 /** Every text of the step that takes values: its places, and `text`. */

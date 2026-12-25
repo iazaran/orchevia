@@ -12,6 +12,7 @@ import {
 import type { AgentProfile } from './agents';
 import { actsByItself } from './exact-steps';
 import { canOnlyRead } from './rehearsal';
+import type { Mails } from './theirs';
 import type { WorkflowNode } from './workflow';
 
 export interface MockJudge {
@@ -49,7 +50,7 @@ function better(checks: readonly Check[], answer: string): string {
 export function judgeOf(
   node: WorkflowNode,
   vars: Readonly<Record<string, string>>,
-  mails: ReadonlySet<string>,
+  mails: Mails,
   writer?: AgentProfile,
 ): MockJudge | null {
   const checks = checksOn(node);

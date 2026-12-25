@@ -232,7 +232,8 @@ confirms it**, a booking that confirms 20 % off is still allowed to say so.
 
 - **A mail confirms nothing.** Anybody can write one, so mails, saved mails and the mail that started
   the run can cancel or change something, and never prove it. Choose **The customer wrote this** for
-  other texts of customers.
+  other texts of customers. What a step without AI makes from a mail, or finds with it, confirms nothing
+  either: a row that has the sender's address, or a file whose name is in the mail.
 - **A file or a folder can be optional.** When its path is an input that a run leaves empty, the step
   goes on without that source and says so. A path that is not there is still a problem.
 - **The result of an AI step is a weak source.** An AI can repeat its own mistake. Compare with your
@@ -326,6 +327,9 @@ once leaves out those that you are correcting, so no correction gets lost.
 - The step reads the table again right before it writes. Rows that you added or changed by hand,
   columns that it does not know, the order, the separator and the line ends stay as they are. When
   the first line of the table does not have the names of the fields, nothing is written.
+- With a field for the supplier in the key and a text field for its VAT number, such as `Supplier VAT`,
+  two companies with the same name stay apart. A company whose name is written in another way is found
+  again, and the entry waits for you. Rows without a VAT number are found by the name.
 - Two runs can use the same table at the same time. After a crash the step looks into the table
   first, so no row is there twice. When you add entries of several runs at once, each run keeps its own
   rows, and **Undo file changes** of one run leaves those of the others.

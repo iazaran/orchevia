@@ -246,6 +246,28 @@ describe('records in a table, in the preview', () => {
     expect(await back(first)).toEqual([]);
   });
 
+  it('takes none of the rows away that two runs added in turns', async () => {
+    const one = (number: string): string =>
+      `[{"source": "${number}.pdf", "supplier": "A", "number": "${number}", "currency": "EUR", "amount": "5", "date": "2026-12-10"}]`;
+    // The first run adds rows, then another one, and then the person adds an entry
+    // of the first run that waited.
+    const first = await run(SIX);
+    const second = await run(one('1'));
+    await backend.decideRecords([decision(await entry('harbor-7b.pdf'), 'replace')]);
+    for (const [id, other] of [
+      [first, second],
+      [second, first],
+    ] as const) {
+      const { files } = await backend.runChanges(id);
+      expect(files.map(({ state }) => state)).toEqual(['later']);
+      expect(files[0]?.other).toMatchObject({ runId: other, isLater: false });
+      const { problems } = await backend.putFilesBack(id, files, false);
+      expect(problems.map(({ problem }) => problem)).toEqual([
+        'Another run changed it at the same time, and that would be lost.',
+      ]);
+    }
+  });
+
   it('writes nothing in a rehearsal, and says what it would add', async () => {
     const id = await run(SIX, 'succeeded', { rehearsal: true });
     const row = (await backend.getRunResults(id)).find((one) => one.nodeId === 'keep');

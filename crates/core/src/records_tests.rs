@@ -67,6 +67,21 @@ fn look(work: &RecordWork, case: &Any, today: NaiveDate) -> Result<Seen, String>
 }
 
 #[test]
+fn the_columns_of_a_supplier_are_known_in_each_language_of_the_app() {
+    let shared = shared();
+    for (kind, expected) in [
+        ("name", Some(OfSupplier::Name)),
+        ("vat", Some(OfSupplier::Vat)),
+        ("others", None),
+    ] {
+        let all = shared["supplierColumns"][kind].as_array().expect("names");
+        for name in all.iter().filter_map(Any::as_str) {
+            assert_eq!(of_supplier(name), expected, "{name}");
+        }
+    }
+}
+
+#[test]
 fn a_limit_can_say_today_in_each_language_of_the_app() {
     let shared = shared();
     let today = serde_json::from_value(shared["today"].clone()).expect("a day");

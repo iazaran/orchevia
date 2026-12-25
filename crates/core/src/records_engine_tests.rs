@@ -245,6 +245,47 @@ async fn the_same_mails_again_add_nothing_and_ask_nothing_twice() {
     assert!(waiting(&desk.bench.db).unwrap().is_empty());
 }
 
+/// The table of "Check E-invoices from a Folder", as the workflow has it.
+#[tokio::test]
+async fn the_table_of_e_invoices_knows_two_companies_with_one_name_apart() {
+    let old = "Date,Kind,Supplier,Number,Amount,Currency,Due,Order,Supplier VAT,Account,File\n\
+        2026-11-02,Invoice,Harbor Foods,41,99.00,EUR,,,,,old.xml\n";
+    let mut desk = Desk::with("Invoices.csv", Some(old.as_bytes()));
+    let mut keep = crate::templates::builtin_templates()
+        .into_iter()
+        .find(|one| one.id == "invoice-check")
+        .and_then(|one| one.workflow.nodes.into_iter().find(|one| one.id == "keep"))
+        .unwrap();
+    let work = keep.config.file.as_mut().unwrap();
+    work.path = desk.place();
+    work.text = Some("{{input.list}}".into());
+    desk.wf = flow("table", vec![serde_json::to_value(&keep).unwrap()]);
+    let bill = |supplier: &str, vat: &str, number: &str, amount: &str| {
+        json!({"file": "a.xml", "date": "2026-11-02", "supplier": supplier, "supplierVat": vat,
+            "number": number, "amount": amount, "currency": "EUR"})
+    };
+    let list = json!([
+        bill("Blue Harbor", "BE0123456749", "7", "120.00"),
+        // Another company with the same name and the same number.
+        bill("Blue Harbor", "BE0654321022", "7", "80.00"),
+        // The first one, with its name written in another way.
+        bill("Blue Harbor BV", "BE 0123.456.749", "7", "120.00"),
+        // A row of before, which has no VAT number.
+        bill("Harbor Foods", "BE0999999922", "41", "99.00"),
+    ])
+    .to_string();
+    let first = desk.run("r1", &list).await;
+    // The other name and the new VAT number are for the person to see.
+    assert_eq!(first["summary"], "2 added, 2 need a look.");
+    let added = "2026-11-02,,Blue Harbor,7,120.00,EUR,,,BE0123456749,,a.xml\n\
+        2026-11-02,,Blue Harbor,7,80.00,EUR,,,BE0654321022,,a.xml\n";
+    assert_eq!(desk.text(), format!("{old}{added}"));
+    let again = desk.run("r2", &list).await;
+    assert_eq!(again["summary"], "2 were already there, 2 need a look.");
+    assert_eq!(desk.text(), format!("{old}{added}"));
+    assert_eq!(desk.review().entries.len(), 2);
+}
+
 #[tokio::test]
 async fn a_decision_about_a_text_is_none_about_a_number_with_the_same_digits() {
     let desk = Desk::new();

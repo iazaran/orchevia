@@ -41,6 +41,7 @@ import {
   type Match,
 } from './rows';
 import { decimalText, plainDecimal, unmistaken } from './values';
+import type { Mails } from './theirs';
 
 export type ReadAs = 'auto' | 'json' | 'csv' | 'lines' | 'text';
 export type WriteAs = 'auto' | 'csv' | 'table' | 'lines';
@@ -563,7 +564,7 @@ export function checkFacts(
   change: DataChange,
   vars: Record<string, string>,
   read?: ReadSource,
-  mails?: ReadonlySet<string>,
+  mails?: Mails,
 ): FactsChecked {
   const check = factCheckOf(change);
   if (check === undefined) throw new Error('This step has nothing to check.');

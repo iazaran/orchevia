@@ -32,6 +32,13 @@ import { useWaitingRecords } from './WaitingRecords';
 
 const PER_GROUP = 25;
 
+/** What a person corrected in the entries of one run. */
+interface Corrected {
+  run: StoredRun;
+  corrections: Correction[];
+  values: Values;
+}
+
 function Group({
   outcome,
   entries,
@@ -149,11 +156,8 @@ export function RecordsView(): React.JSX.Element {
   const [problem, setProblem] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[]>([]);
   const [said, setSaid] = useState('');
-  const [corrected, setCorrected] = useState<{
-    run: StoredRun;
-    corrections: Correction[];
-    values: Values;
-  } | null>(null);
+  // What the person corrected, by run. Nothing goes before it is answered.
+  const [corrected, setCorrected] = useState<readonly Corrected[]>([]);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const top = useRef<HTMLHeadingElement>(null);
@@ -260,10 +264,17 @@ export function RecordsView(): React.JSX.Element {
         if (run === null || workflow === null) return;
         const correction = correctedEntry(workflow, rows, entry, values);
         if (correction !== null)
-          setCorrected({
-            run,
-            corrections: [correction],
-            values: valuesOfRun(run.inputs, rows),
+          setCorrected((all) => {
+            const before = all.find((one) => one.run.id === run.id)?.corrections ?? [];
+            const others = before.filter(({ key }) => key !== correction.key);
+            const now = {
+              run,
+              corrections: [...others, correction],
+              values: valuesOfRun(run.inputs, rows),
+            };
+            return before.length === 0
+              ? [...all, now]
+              : all.map((one) => (one.run.id === run.id ? now : one));
           });
       })
       // The decision stands. Only the question is missing.
@@ -355,14 +366,14 @@ export function RecordsView(): React.JSX.Element {
             <p role="status" className="records-said" dir="auto">
               {said}
             </p>
-            {corrected !== null && (
+            {corrected.map((one) => (
               <CorrectionOffer
-                key={corrected.corrections[0]?.key}
-                run={corrected.run}
-                corrections={corrected.corrections}
-                values={corrected.values}
+                key={one.run.id}
+                run={one.run}
+                corrections={one.corrections}
+                values={one.values}
               />
-            )}
+            ))}
             {refused.length > 0 && (
               <Notice inline variant="error" onDismiss={() => setRefused([])}>
                 <ul className="record-problems">

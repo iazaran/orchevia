@@ -84,6 +84,10 @@ pub struct Origin {
     /// the person's own choice (v1.2.0).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub made: BTreeSet<String>,
+    /// Inputs with words of a mail, or with what a mail chose. They prove no
+    /// promise to its sender (`theirs.rs`, v1.2.0).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub theirs: BTreeSet<String>,
 }
 
 /// Why a run waits: a run it started waits for the person.
@@ -1609,6 +1613,8 @@ async fn start_item(
     let listed = listed.and_then(|list| step.origins.passed_on(list, None));
     let mut outside = BTreeMap::new();
     let mut made = BTreeSet::new();
+    let mut theirs = BTreeSet::new();
+    let list = step.node.config.for_each.as_deref();
     for (name, template) in step.node.config.workflow_inputs.iter().flatten() {
         if template.trim().is_empty() {
             continue;
@@ -1623,11 +1629,11 @@ async fn start_item(
         if let Some(kind) = step.origins.passed_on(template, listed) {
             outside.insert(name.clone(), kind);
         }
-        if step
-            .origins
-            .makes(template, step.node.config.for_each.as_deref())
-        {
+        if step.origins.makes(template, list) {
             made.insert(name.clone());
+        }
+        if step.origins.mails().passes(template, list) {
+            theirs.insert(name.clone());
         }
         inputs.insert(name.clone(), value);
     }
@@ -1649,6 +1655,7 @@ async fn start_item(
         item: item.map(|item| shortened(item, MAX_LABEL_CHARS)),
         outside,
         made,
+        theirs,
     };
     let mut stopped = None;
     let earlier = match earlier_run(db, step, open, index, &target, &inputs)? {

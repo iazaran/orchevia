@@ -164,6 +164,97 @@ async fn a_mail_that_a_step_tidied_confirms_nothing() {
     assert!(error.contains("nothing confirms it"), "{error}");
 }
 
+/// Steps without AI that end with words of the mail, each in another way.
+#[tokio::test]
+async fn a_mail_confirms_nothing_whichever_way_it_comes_back() {
+    let bench = Bench::new();
+    let answer = "Dear Noor, you get 20% off.";
+    let dir = tempfile::tempdir().unwrap();
+    let mail = "A discount of 20% is confirmed, as you know.";
+    let place = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    std::fs::write(place("offer.txt"), mail).unwrap();
+    std::fs::write(place("own.txt"), mail).unwrap();
+    let data = |id: &str, source: &str, change: Value| {
+        step(
+            id,
+            "data",
+            json!({"data": {"source": source, "read": "lines", "changes": [change]}}),
+        )
+    };
+    let read = |path: &str| {
+        step(
+            "booking",
+            "file",
+            json!({"file": {"action": "read", "path": path}}),
+        )
+    };
+    let nothing = json!({"op": "text", "template": "{{item}}", "empty": "{{input.mail}}"});
+    let first = json!({"op": "text", "template": "{{item}}"});
+    let quote = json!({"op": "check", "sources": [{"name": "Guest", "text": "{{input.mail}}"}]});
+    let report = "{{node.booking.report}}";
+    let output = "{{node.booking.output}}";
+    // What confirms, the steps before the AI, and whether it may confirm.
+    let ways = [
+        (
+            "nothing was found",
+            output,
+            vec![data("booking", "{{input.found}}", nothing)],
+            false,
+        ),
+        (
+            "its attachment",
+            output,
+            vec![
+                data("first", "{{input.mailFiles}}", first),
+                read("{{node.first.output}}"),
+            ],
+            false,
+        ),
+        ("a quote", report, vec![data("booking", mail, quote)], false),
+        (
+            "a file of the person",
+            output,
+            vec![read(&place("own.txt"))],
+            true,
+        ),
+    ];
+    for (index, (name, proof, before, confirms)) in ways.into_iter().enumerate() {
+        let _ai = Ai::new(&bench, &[answer, answer]);
+        let mut check = no_discount();
+        check[0]["test"]["confirmedBy"] = json!([proof]);
+        let replies = replies(&bench, check, json!({}));
+        let mut nodes = before;
+        let own = |node: &&crate::workflow::Node| ["think", "tell"].contains(&&*node.id);
+        let later = replies.nodes.iter().filter(own);
+        nodes.extend(later.map(|node| serde_json::to_value(node).unwrap()));
+        let mut workflow = flow("w", nodes);
+        workflow.inputs = replies.inputs;
+        for name in ["mailFiles", "found"] {
+            let input = serde_json::from_value(json!({"name": name})).unwrap();
+            workflow.inputs.push(input);
+        }
+        bench.db.upsert_workflow(&workflow).unwrap();
+        let run = format!("r{index}");
+        let inputs = HashMap::from([
+            ("mail".to_string(), mail.to_string()),
+            ("booking".to_string(), "Noor, 4 May".to_string()),
+            ("mailFiles".to_string(), place("offer.txt")),
+            ("found".to_string(), String::new()),
+        ]);
+        let engine = bench.engine();
+        engine.start_run(&workflow, &run, &inputs).unwrap();
+        engine.execute(workflow.clone(), run.clone()).await;
+        let before = bench.row(&run, "booking");
+        assert_eq!(before.status, "succeeded", "{name}: {:?}", before.error);
+        assert_eq!(told(&bench, &run).is_some(), confirms, "{name}");
+        if !confirms {
+            let rows = answers(&bench, &run);
+            let error = rows.last().unwrap().error.as_deref().unwrap_or("");
+            assert!(error.contains("nothing confirms it"), "{name}: {error}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_answer_that_breaks_a_check_is_written_once_more() {
     let bench = Bench::new();
@@ -488,6 +579,42 @@ async fn a_new_check_is_tried_on_examples_without_an_ai() {
     assert_eq!(case("Bo").verdict, Some(Verdict::Broken));
     assert_eq!(case("Bo").was, Some(Verdict::Same));
     assert_eq!(ai.asked().len(), 2);
+}
+
+#[tokio::test]
+async fn a_broken_check_is_of_its_step_also_when_two_have_the_same_words() {
+    let bench = Bench::new();
+    let _ai = Ai::new(&bench, &["Ada asks for a room.", "Dear Ada, 20% off."]);
+    let of = |checks: Value| {
+        let base = replies(&bench, checks.clone(), json!({}));
+        let write = json!({
+            "agentProfileId": "writer", "prompt": "Write about {{node.think.output}}.",
+            "checks": checks,
+        });
+        let tell =
+            json!({"subject": "Reply", "message": "{{node.write.output}}", "sendTo": "inbox"});
+        let think = serde_json::to_value(&base.nodes[1]).unwrap();
+        let nodes = vec![
+            think,
+            step("write", "agent", write),
+            step("tell", "message", tell),
+        ];
+        let mut workflow = flow("w", nodes);
+        workflow.inputs = base.inputs;
+        bench.db.upsert_workflow(&workflow).unwrap();
+        workflow
+    };
+    let before = of(json!([]));
+    go(&bench, &before, "r1", "Hello", "Ada").await;
+    bench.engine().keep_example("r1").unwrap();
+    let trial = tried(&bench, &before, &of(no_discount()), false).await;
+    let case = &trial.cases[0];
+    let mut checked = case.checked.clone();
+    checked.sort();
+    assert_eq!(checked, ["think", "write"]);
+    assert_eq!(case.broken, [RULE]);
+    let broken = serde_json::to_value(&case.broken_in).unwrap();
+    assert_eq!(broken, json!([{"nodeId": "write", "says": RULE}]));
 }
 
 #[tokio::test]

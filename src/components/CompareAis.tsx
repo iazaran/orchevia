@@ -373,14 +373,15 @@ export function CompareAis({
   const running = trials.some((one) => one.state === 'running');
   const scores = trials.map(scoreOf);
   const now = scores.find((one) => one.profileId === undefined && !one.rule);
-  const toJudge = !running && scores.some((one) => one.toJudge > 0);
   const compared = trials[0]?.contender?.steps ?? [];
   /** A check came after the comparison, and only an AI step can have one. */
   const hasCheck = workflow.nodes.some(
     (node) => compared.includes(node.id) && testedBy(node) !== null,
   );
-  // What the person can still choose.
-  const offered = scores.filter((one) => !(one.rule && hasCheck));
+  // What the person can still choose. Nobody judges an answer for the others.
+  const open = trials.filter(({ contender }) => !(contender?.rule === true && hasCheck));
+  const offered = scores.filter(({ trialId }) => open.some(({ id }) => id === trialId));
+  const toJudge = !running && offered.some((one) => one.toJudge > 0);
   const local = (score: Score): boolean =>
     score.rule ||
     (score.profileId === undefined
@@ -547,7 +548,7 @@ export function CompareAis({
             )}
             {toJudge && (
               <JudgeAnswers
-                trials={trials}
+                trials={open}
                 busy={busy}
                 onJudge={(from, exampleId, judged) =>
                   doing(async () => {
@@ -559,7 +560,13 @@ export function CompareAis({
             )}
             {!running && !toJudge && now !== undefined && (
               <>
-                <Scores scores={scores} now={now} local={local} />
+                <Scores
+                  scores={scores.filter(
+                    (one) => offered.includes(one) || one.toJudge === 0,
+                  )}
+                  now={now}
+                  local={local}
+                />
                 {advice !== null && (
                   <div className="trial-more" role="status">
                     <strong>

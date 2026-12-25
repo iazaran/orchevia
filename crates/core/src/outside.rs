@@ -104,7 +104,7 @@ pub(crate) struct Origins {
     places: BTreeSet<String>,
     /// Inputs that a step of the workflow above made up, not the person.
     made: BTreeSet<String>,
-    /// The steps that give back the words of a mail.
+    /// Where the words of a mail are.
     mails: crate::theirs::Theirs,
 }
 
@@ -119,6 +119,9 @@ impl Origins {
         nested: Option<&crate::nested::Origin>,
     ) -> Self {
         let mut origins = Self::new(workflow, &outside_inputs(inputs, nested));
+        if let Some(origin) = nested {
+            origins.mails = crate::theirs::Theirs::of(workflow, &origin.theirs);
+        }
         origins.made = nested.map(|origin| origin.made.clone()).unwrap_or_default();
         origins
     }
@@ -182,7 +185,7 @@ impl Origins {
                 .map(|node| node.id.clone())
                 .collect(),
             made: BTreeSet::new(),
-            mails: crate::theirs::Theirs::of(workflow),
+            mails: crate::theirs::Theirs::of(workflow, &BTreeSet::new()),
         };
         // They quote what was checked and what it was compared with.
         for node in workflow.nodes.iter().filter(|node| checks_facts(node)) {

@@ -87,7 +87,7 @@ pub struct Given {
     pub vars: HashMap<String, String>,
     /// The names that the task of the step uses.
     pub used: Vec<String>,
-    /// The steps that give back the words of a mail.
+    /// Where the words of a mail are.
     pub mails: crate::theirs::Theirs,
 }
 

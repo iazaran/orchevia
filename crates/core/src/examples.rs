@@ -287,6 +287,9 @@ pub struct Case {
     /// The checks of the person that it broke, in words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub broken: Vec<String>,
+    /// The same with the step of each check. Two steps can have the same words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken_in: Vec<BrokenCheck>,
     /// Steps that took their answer of then, and steps that were asked anew.
     #[serde(default)]
     pub stored: Vec<String>,
@@ -312,6 +315,14 @@ pub struct Case {
     pub n8n: Option<crate::from_n8n::Beside>,
 }
 
+/// A check that an answer broke, and the step that has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrokenCheck {
+    pub node_id: String,
+    pub says: String,
+}
+
 impl Case {
     pub(crate) fn of(example: &Example) -> Self {
         Self {
@@ -325,6 +336,7 @@ impl Case {
             verdict: None,
             changes: Vec::new(),
             broken: Vec::new(),
+            broken_in: Vec::new(),
             stored: Vec::new(),
             asked: Vec::new(),
             checked: Vec::new(),

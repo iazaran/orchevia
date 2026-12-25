@@ -20,6 +20,8 @@ export interface FileChange {
   seen: string;
   /** Putting it back would undo the work of this run too, so it stays. */
   other?: OtherRun;
+  /** What another run changed since cannot be read, so it stays too. */
+  unread?: boolean;
 }
 
 /** Another run that changed the same file, for example with rows of its own. */
@@ -33,8 +35,11 @@ export interface OtherRun {
 }
 
 /** Whether the person can choose to put it back. */
-export const canGoBack = ({ state, other }: FileChange): boolean =>
-  state !== 'noCopy' && other === undefined;
+export const canGoBack = ({ state, other, unread }: FileChange): boolean =>
+  state !== 'noCopy' && other === undefined && unread !== true;
+
+export const UNREAD =
+  'Something else changed it too. What another run changed cannot be read, so nobody knows whether its work would be lost. That is why it stays.';
 
 /** Why a file stays that another run changed too. */
 export function whyItStays({ name, at, isLater }: OtherRun): string {

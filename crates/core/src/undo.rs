@@ -1558,6 +1558,9 @@ pub struct FileChange {
     /// Putting it back would undo the work of this run too, so it stays.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub other: Option<OtherRun>,
+    /// What another run changed since cannot be read, so it stays too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 /// Another run that changed the same file, for example with rows of its own.
@@ -1723,6 +1726,7 @@ fn shown(store: &Store, record: &Record) -> RunChanges {
                     _ => ChangeKind::Changed,
                 },
                 other: None,
+                unread: false,
             })
         })
         .collect();
@@ -1740,15 +1744,36 @@ fn shown(store: &Store, record: &Record) -> RunChanges {
 struct Others<'a> {
     db: &'a SqliteDb,
     records: Vec<Record>,
+    /// When the last one was written that cannot be read.
+    unread: Option<DateTime<Utc>>,
 }
 
 impl<'a> Others<'a> {
     fn of(db: &'a SqliteDb, store: &Store, run: &str) -> Found<Self> {
-        let paths = store.list("runs").map_err(|error| error.to_string())?;
-        let read = |path: PathBuf| Store::read_record(&path).ok().flatten();
-        let mut records: Vec<Record> = paths.into_iter().filter_map(read).collect();
-        records.retain(|record| record.run != run);
-        Ok(Self { db, records })
+        let mut found = Self {
+            db,
+            records: Vec::new(),
+            unread: None,
+        };
+        for path in store.list("runs").map_err(|error| error.to_string())? {
+            match Store::read_record(&path) {
+                Ok(record) => found
+                    .records
+                    .extend(record.filter(|record| record.run != run)),
+                Err(_) => {
+                    let written = std::fs::metadata(&path).and_then(|meta| meta.modified());
+                    let at = written.map_or_else(|_| Utc::now(), DateTime::<Utc>::from);
+                    found.unread = found.unread.max(Some(at));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether a run may have changed files after this change, and nobody knows
+    /// which ones.
+    fn is_unread(&self, change: &Change) -> bool {
+        self.unread.is_some_and(|at| at > change.since)
     }
 
     /// The last run whose change of a file would be lost with this one. What
@@ -1781,6 +1806,7 @@ fn shown_beside(db: &SqliteDb, store: &Store, record: &Record) -> Found<RunChang
         for file in later {
             let change = record.changes.get(&file.path);
             file.other = change.and_then(|change| others.after(&file.path, change));
+            file.unread = file.other.is_none() && change.is_some_and(|it| others.is_unread(it));
         }
     }
     Ok(found)
@@ -2321,6 +2347,9 @@ pub fn put_back(
                 } else {
                     "Another run changed it at the same time, and that would be lost.".into()
                 });
+            }
+            if !again && is_later && others.is_unread(change) {
+                return Err("What another run changed cannot be read, so nobody knows whether something would be lost.".into());
             }
             let was = match now {
                 Some(now) if now.link.is_none() => {

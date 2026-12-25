@@ -228,9 +228,20 @@ it('tries a check on every example, and names those that it cannot try', async (
     screen.getByRole('textbox', { name: 'The words, one in each line' }),
     'Hello',
   );
-  odd = (at) => (at === 0 ? { broken: ['No hello.'] } : {});
+  // Another step has a check with the same words, and only that one was broken.
+  const breaks = (nodeId: string): object => ({
+    broken: ['No hello.'],
+    brokenIn: [{ nodeId, says: 'No hello.' }],
+  });
+  odd = (at) => (at < 2 ? breaks(at === 0 ? 'write' : 'sort') : {});
   await userEvent.click(await screen.findByRole('button', { name: /your 12 examples$/ }));
   expect(await screen.findByText(/^1 of 12 results/)).toBeVisible();
+  const ids = start.mock.calls[0]?.[2] ?? [];
+  const names = (): string[] =>
+    within(screen.getByRole('status'))
+      .getAllByRole('listitem')
+      .map(({ textContent }) => textContent);
+  expect(names()).toEqual([ids[0]]);
   expect(start.mock.calls[0]?.[2]).toHaveLength(12);
   // An example without an answer of this step says nothing about the check.
   // An answer of n8n was there, and no check looked at it.
@@ -242,6 +253,7 @@ it('tries a check on every example, and names those that it cannot try', async (
     ),
   ).toBeVisible();
   expect(screen.getByText(/^2 examples were not tried/)).toBeVisible();
+  expect(names()).toEqual(ids.slice(0, 2));
   odd = () => ({ checked: [] });
   await userEvent.click(button(/your 12 examples$/));
   expect(await screen.findByText(/^It was tried on no example/)).toBeVisible();

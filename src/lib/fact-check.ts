@@ -3,7 +3,7 @@
  * that go out. The TypeScript twin of `crates/core/src/fact_check.rs`.
  * `src/test/fact-check.json` and `src/test/data-change.json` pin both.
  */
-import { referencedVariables, renderPromptStrict, stepOfResult } from './agents';
+import { referencedVariables, renderPromptStrict } from './agents';
 import {
   checkClaims,
   claimProblems,
@@ -15,6 +15,7 @@ import {
   type ClaimVerdict,
   type Passage,
 } from './claims';
+import { NO_STEPS, type Mails } from './theirs';
 
 export const SOURCE_FROM = ['text', 'file', 'folder', 'mail'] as const;
 export type SourceFrom = (typeof SOURCE_FROM)[number];
@@ -194,28 +195,6 @@ function filled(template: string, vars: Record<string, string>): string {
   return result.rendered;
 }
 
-/**
- * Whether a text comes from a mail. Anybody can write one, so it confirms nothing.
- * `steps`: those that give back the words of a mail (`mailSteps`). Mirrors
- * `Theirs::has`.
- */
-export const isMail = (template: string, steps?: ReadonlySet<string>): boolean =>
-  referencedVariables(template).some(
-    (name) =>
-      name.startsWith('input.mail') || steps?.has(stepOfResult(name) ?? '') === true,
-  );
-
-/** Whether the customer wrote this source: the person said so, it is from a mail, or
- * the file came with one. Mirrors `Theirs::wrote`. */
-export function isTheirs(
-  { theirs, from = 'text', text = '' }: FactSource,
-  mails?: ReadonlySet<string>,
-): boolean {
-  if (theirs === true) return true;
-  if (from === 'text') return isMail(text, mails);
-  return from === 'file' && referencedVariables(text).includes('input.mailFiles');
-}
-
 /** Reads what only a run can read: a file, a folder, or mails. */
 export type ReadSource = (source: FactSource, about: string) => ClaimSource[];
 
@@ -240,11 +219,12 @@ export function evidenceOf(
   read: ReadSource = ({ name }) => {
     throw new Error(`The source '${name}' is only read while the workflow runs.`);
   },
-  mails?: ReadonlySet<string>,
+  mails: Mails = NO_STEPS,
 ): Evidence {
   const about = filled(check.about ?? '', vars);
-  const sources = check.sources.flatMap((source): ClaimSource[] => {
-    if (notGiven(source, vars)) return [];
+  const sources = check.sources.flatMap((own): ClaimSource[] => {
+    if (notGiven(own, vars)) return [];
+    const source = mails.wrote(own) ? { ...own, theirs: true } : own;
     if ((source.from ?? 'text') !== 'text') return read(source, about);
     const at = filled(source.at ?? '', vars).trim();
     return [
@@ -252,7 +232,7 @@ export function evidenceOf(
         name: source.name.trim(),
         text: filled(source.text ?? '', vars),
         ...(at !== '' && { at }),
-        ...(isTheirs(source, mails) && { theirs: true }),
+        ...(source.theirs === true && { theirs: true }),
       },
     ];
   });

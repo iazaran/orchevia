@@ -282,6 +282,66 @@ fn the_sums_in_a_table_with_lines_are_compared_too() {
 }
 
 #[test]
+fn an_order_that_contradicts_itself_is_a_question() {
+    let nothing = Vec::<String>::new();
+    let order = |sums: &str| against(&format!(r#"{{"order": "PO-2026-88", {sums}}}"#));
+    let twice = |name: &str, sum: &str, other: &str, second: &str| {
+        [format!(
+            "Total: “{name}” is “{sum}”, and “{other}” is “{second}”. Give only one of them."
+        )]
+    };
+    // The gross amount fits the invoice, and the total of the order does not.
+    for sums in [
+        r#""gross": 984.86, "orderTotal": 900"#,
+        r#""orderTotal": 900, "gross": 984.86"#,
+        r#""net": 836.25, "gross": 984.86, "orderTotal": 900"#,
+    ] {
+        let expected = twice("orderTotal", "900.00", "gross", "984.86");
+        assert_eq!(order(sums), expected, "{sums}");
+    }
+    // It can repeat the sum with VAT or the one without it.
+    for sums in [
+        r#""gross": 984.86, "orderTotal": 984.86"#,
+        r#""gross": 984.86, "orderTotal": 836.25"#,
+        r#""net": 836.25, "gross": 984.86, "orderTotal": 836.25"#,
+    ] {
+        assert_eq!(order(sums), nothing, "{sums}");
+    }
+    // The rows of the lines say another total than the order itself.
+    let table = |head: &str, line: &str| {
+        against(&format!(
+            "Order,Name,Quantity,Price,Total,Order total\n\
+            PO-2026-88,,,,{head},\n\
+            PO-2026-88,Flyers A5,1000,0.45,,{line}\n\
+            PO-2026-88,Posters A2,20,12.50,,{line}\n\
+            PO-2026-88,Printed handbooks,10,18.00,,\n"
+        ))
+    };
+    assert_eq!(
+        table("984.86", "900"),
+        ["“Total” is “984.86”, and “Order total” is “900”. Give only one of them."]
+    );
+    assert_eq!(table("984.86", "984.86"), nothing);
+    let lines = |head: &str, first: &str, second: &str| {
+        order(&format!(
+            r#"{head}"lines": [
+                {{"name": "Flyers A5", "quantity": 1000, "price": 0.45, "orderTotal": {first}}},
+                {{"name": "Posters A2", "quantity": 20, "price": 12.5, "orderTotal": {second}}},
+                {{"name": "Printed handbooks", "quantity": 10, "price": 18}}]"#
+        ))
+    };
+    assert_eq!(lines("", "984.86", "984.86"), nothing);
+    assert_eq!(
+        lines("", "984.86", "900"),
+        ["“orderTotal” is there twice: “984.86” and “900”."]
+    );
+    assert_eq!(
+        lines(r#""total": 984.86, "#, "900", "900"),
+        ["“total” is “984.86”, and “orderTotal” is “900”. Give only one of them."]
+    );
+}
+
+#[test]
 fn a_total_that_rows_repeat_is_never_the_one_that_fits_the_invoice() {
     // The order is a table with two rows, and the invoice says 836.25 without
     // VAT and 984.86 with it.
@@ -630,6 +690,9 @@ fn an_account_is_known_only_from_another_invoice_without_a_question_about_it() {
             format!("The bank account is new. No earlier invoice from “Molenbos Print BV” has one that is known, and this one has {other}. Call the supplier under a number that you already know before you pay.")
         );
     }
+    // Not even when it is the same invoice again.
+    let says = of_all(&[&with("1", other), &with("2", other)], "", table);
+    assert!(says.iter().all(|one| one.contains("is new")), "{says:?}");
     // The order says another account, so nothing is known from this invoice.
     let expected = format!(
         r#"[{{"order": "PO-2026-88", "account": "{own}"}}, {{"order": "PO-2026-89", "net": 836.25}}]"#
@@ -1081,6 +1144,47 @@ fn an_amount_in_another_currency_is_never_taken_as_it_is() {
     let made = make(Form::Peppol, &changed(NEW, &named), &own(), Names::English).unwrap();
     assert_eq!(value(&made.invoice.totals.gross), "1008.84");
     assert_eq!(made.notes, Vec::<String>::new());
+}
+
+/// Two fields that say something else, in both orders.
+#[test]
+fn fields_that_contradict_each_other_make_no_invoice() {
+    let price = r#""price": 64.999"#;
+    let both = |one: &str, two: &str, says: &str| {
+        for (a, b) in [(one, two), (two, one)] {
+            let new = format!("{a}, {b}");
+            let problem = changed(NEW, &[(price, &new)]);
+            let problem = make(Form::Peppol, &problem, &own()).unwrap_err();
+            for part in [says, "Give only one of them."] {
+                assert!(problem.contains(part), "{new}: {problem}");
+            }
+        }
+    };
+    let usd = r#""currency": "USD""#;
+    let eur = r#""currencyCode": "EUR""#;
+    both(&format!("{price}, {usd}"), eur, "“currency” is “USD”");
+    both(
+        &format!(r#"{price}, "priceCurrency": "EUR""#),
+        usd,
+        "“priceCurrency” is “EUR”, and “currency” is “USD”",
+    );
+    // Another field says that commas are for the decimals.
+    let comma = r#""net": "146,25""#;
+    both(
+        &format!(r#"{comma}, "price": "1.250""#),
+        r#""priceAmount": 1.250"#,
+        "“1.250”",
+    );
+    // The same currency in another writing is no contradiction, and no number is.
+    for same in [
+        format!(r#"{price}, "currency": "EUR", "currencyCode": "€""#),
+        format!(r#"{price}, "priceAmount": 64.9990"#),
+        format!(r#"{price}, "priceCurrency": "eur", "currency": "EUR""#),
+    ] {
+        let made = make(Form::Peppol, &changed(NEW, &[(price, &same)]), &own());
+        let made = made.map(|made| value(&made.invoice.totals.gross));
+        assert_eq!(made.as_deref(), Ok("1008.84"), "{same}");
+    }
 }
 
 #[test]

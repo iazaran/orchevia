@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultProfile } from '../lib/agents';
 import * as backendModule from '../lib/backend';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { useAppStore } from '../store';
@@ -154,6 +155,53 @@ describe('the entries of a table that wait', () => {
     expect(table()).toContain('harbor-8.pdf,Blue Harbor,INV-8,120.00\n');
     // The others are as they were.
     expect(screen.getAllByRole('article')).toHaveLength(3);
+  });
+
+  it('keeps the question about each corrected entry until it is answered', async () => {
+    const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
+    const flow = invoices('Read invoices', '/work/Read.csv');
+    const [start, keeps, end] = flow.nodes;
+    if (!start || !keeps || !end) throw new Error('It has three steps.');
+    const agent = {
+      id: 'read',
+      type: 'agent' as const,
+      label: 'Read the mails',
+      position: { x: 0, y: 0 },
+      config: { agentProfileId: profile.id, prompt: 'Read them.' },
+    };
+    flow.nodes = [start, agent, keeps, end];
+    flow.edges = flow.nodes.slice(1).map((node, at) => ({
+      id: `e${String(at)}`,
+      source: flow.nodes[at]?.id ?? '',
+      target: node.id,
+    }));
+    const saved = await backend.saveWorkflow(flow);
+    useAppStore.setState({ workflows: [saved], recordsPlace: '/work/Read.csv' });
+    await keep(backend, saved.id, [
+      bill('Blue Harbor', 'INV-8', ''),
+      bill('Pine Studio', 'INV-9', ''),
+    ]);
+    show();
+    const user = userEvent.setup();
+    for (const [name, amount] of [
+      [/INV-8/, '80'],
+      [/INV-9/, '90'],
+    ] as const) {
+      const entry = within(await card(name));
+      await user.click(entry.getByRole('button', { name: 'Correct a value' }));
+      await user.type(entry.getByLabelText(/^Amount/), amount);
+      await user.click(await entry.findByRole('button', { name: 'Add this row' }));
+      await waitFor(() => expect(screen.queryByRole('article', { name })).toBeNull());
+    }
+    const offer = await screen.findByRole('region', { name: 'Your correction' });
+    await waitFor(() =>
+      expect(offer).toHaveTextContent('One more correction comes after this one.'),
+    );
+    expect(offer).toHaveTextContent('“Amount” was missing, and it was “80”.');
+    await user.click(within(offer).getByRole('button', { name: 'Just this time' }));
+    expect(screen.getByRole('region', { name: 'Your correction' })).toHaveTextContent(
+      '“Amount” was missing, and it was “90”.',
+    );
   });
 
   it('says when a correction changes another entry', async () => {

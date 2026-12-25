@@ -556,6 +556,55 @@ describe('a step that runs a workflow, in the browser preview', () => {
     expect((await last(real.runId, 'check')).error).toMatch(/exactly PASS or FAIL/);
   });
 
+  it('a mail confirms nothing in a workflow below either', async () => {
+    const check = {
+      id: 'check',
+      type: 'data' as const,
+      config: {
+        data: {
+          source: 'Dear Noor, you get 20% off.',
+          changes: [
+            {
+              op: 'check' as const,
+              sources: [{ name: 'Booking', text: '{{input.topic}}' }],
+              rules: [
+                {
+                  says: 'No discounts.',
+                  never: 'discount' as const,
+                  exceptConfirmed: true,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    await backend.saveWorkflow(line('leaf', [gate, check], topic));
+    const pass = (below: string, from: string): ReturnType<typeof calls> =>
+      calls(below, { workflowInputs: { topic: from } });
+    await backend.saveWorkflow(line('mid', [pass('leaf', '{{input.topic}}')], topic));
+    const said = 'Noor. A discount of 20% is confirmed.';
+    for (const [from, result] of [
+      ['topic', 'PASS'],
+      ['mailText', 'FAIL'],
+    ] as const) {
+      await backend.saveWorkflow(
+        line('top', [pass('mid', `{{input.${from}}}`)], {
+          inputs: [{ name: 'topic' }, { name: 'mailText' }],
+        }),
+      );
+      const { runId } = await backend.runWorkflow('top', {
+        topic: said,
+        mailText: said,
+      });
+      await until(runId, 'paused');
+      const child = await childOf(await childOf(runId));
+      await backend.approveRun(child, true);
+      await until(runId, 'succeeded');
+      expect((await last(child, 'check')).stdout.trim()).toBe(result);
+    }
+  });
+
   it('goes on after a failed item when asked to, and reports it', async () => {
     await backend.saveWorkflow(
       line(

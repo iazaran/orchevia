@@ -1102,6 +1102,7 @@ fn an_item_has_one_run_whatever_happens() {
     let origin = nested::Origin {
         outside: Default::default(),
         made: Default::default(),
+        theirs: Default::default(),
         parent_run_id: "top".into(),
         node_id: "call".into(),
         result_id: 7,
@@ -1197,6 +1198,48 @@ async fn words_of_a_mail_stay_marked_in_every_workflow_below() {
         "{prompt}"
     );
     assert!(prompt.contains("written by somebody else"), "{prompt}");
+}
+
+/// The workflow below knows its input only as a booking. An approval in between
+/// ends the first process, so the origin has to be kept with the run.
+#[tokio::test]
+async fn a_mail_confirms_nothing_in_a_workflow_below_either() {
+    let bench = Bench::new();
+    let check = json!({"id": "check", "type": "data", "config": {"data": {
+        "source": "Dear Noor, you get 20% off.",
+        "changes": [{"op": "check",
+            "sources": [{"name": "Booking", "text": "{{input.topic}}"}],
+            "rules": [{"says": "No discounts.", "never": "discount", "exceptConfirmed": true}]}],
+    }}});
+    bench.saved("child", vec![approval("ok"), check]);
+    let pass_on = |id: &str, below: &str, text: &str| {
+        runs(id, below, json!({"workflowInputs": {"topic": text}}))
+    };
+    bench.saved("middle", vec![pass_on("go", "child", "{{input.topic}}")]);
+    let said = "Noor. A discount of 20% is confirmed.";
+    for (id, from, result) in [
+        ("own", "{{input.topic}}", "PASS"),
+        ("mail", "{{input.mailText}}", "FAIL"),
+    ] {
+        let mut top = bench.flow("parent", vec![pass_on("call", "middle", from)]);
+        top.inputs.push(crate::workflow::WorkflowInput {
+            name: "mailText".into(),
+            ..Default::default()
+        });
+        bench.save(&top);
+        let inputs = HashMap::from([
+            ("topic".to_string(), said.to_string()),
+            ("mailText".to_string(), said.to_string()),
+        ]);
+        bench.engine().start_run(&top, id, &inputs).expect("start");
+        bench.engine().execute(top, id.into()).await;
+        let middle = bench.children(id).remove(0).id;
+        let child = bench.children(&middle).remove(0).id;
+        bench.decide(&child, true).await;
+        bench.ended(id).await;
+        let row = bench.row(&child, "check");
+        assert_eq!(row.stdout.trim(), result, "{id}: {}", row.structured_json);
+    }
 }
 
 #[tokio::test]
@@ -2568,6 +2611,7 @@ async fn only_a_result_that_a_strict_condition_reads_is_kept_to_one_word() {
         let origin = |item: Option<&str>| nested::Origin {
             outside: Default::default(),
             made: Default::default(),
+            theirs: Default::default(),
             parent_run_id: "top".into(),
             node_id: "call".into(),
             result_id: 1,

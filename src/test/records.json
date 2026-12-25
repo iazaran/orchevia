@@ -309,6 +309,46 @@
       "file": null,
       "text": "[{\"Supplier\":\"A\"}, 5]",
       "error": "Item 2 of the list is not an entry with names and values."
+    },
+    {
+      "about": "the VAT number tells two suppliers with one name apart",
+      "work": {
+        "fields": [
+          { "name": "Date", "type": "date", "required": true },
+          { "name": "Supplier", "type": "text", "required": true, "key": true },
+          { "name": "Number", "type": "text", "required": true, "key": true },
+          { "name": "Amount", "type": "amount", "required": true },
+          { "name": "Currency", "type": "currency", "required": true },
+          { "name": "Supplier VAT", "type": "text" }
+        ]
+      },
+      "file": "Date,Supplier,Number,Amount,Currency,Supplier VAT\n2026-12-01,Blue Harbor,7,120.00,EUR,BE0777712346\n",
+      "text": "[{\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0123456749\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE 0777.712.346\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor Print\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0777712346\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"90.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0123456749\"}]",
+      "outcomes": ["ready", "duplicate", "revised", "revised"],
+      "differences": [
+        [2, "Supplier", "Blue Harbor", "Blue Harbor Print"],
+        [3, "Amount", "120.00", "90.00"]
+      ],
+      "after": "Date,Supplier,Number,Amount,Currency,Supplier VAT\n2026-12-01,Blue Harbor,7,120.00,EUR,BE0777712346\n2026-12-01,Blue Harbor,7,120.00,EUR,BE0123456749\n"
+    },
+    {
+      "about": "a row without a VAT number is found by the name of its supplier",
+      "work": {
+        "fields": [
+          { "name": "Date", "type": "date", "required": true },
+          { "name": "Supplier", "type": "text", "required": true, "key": true },
+          { "name": "Number", "type": "text", "required": true, "key": true },
+          { "name": "Amount", "type": "amount", "required": true },
+          { "name": "Currency", "type": "currency", "required": true },
+          { "name": "Supplier VAT", "type": "text" }
+        ]
+      },
+      "file": "Date,Supplier,Number,Amount,Currency,Supplier VAT\n2026-12-01,Blue Harbor,7,120.00,EUR,\n2026-12-01,Pine Studio,7,80.00,EUR,0123456749\n",
+      "text": "[{\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0777712346\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Blue Harbor\", \"Number\": \"7\", \"Amount\": \"120.00\", \"Currency\": \"EUR\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Pine Studio\", \"Number\": \"7\", \"Amount\": \"80.00\", \"Currency\": \"EUR\", \"Supplier VAT\": \"BE0123456749\"}, {\"Date\": \"2026-12-01\", \"Supplier\": \"Pine Studio\", \"Number\": \"7\", \"Amount\": \"80.00\", \"Currency\": \"EUR\"}]",
+      "outcomes": ["revised", "duplicate", "duplicate", "duplicate"],
+      "differences": [[0, "Supplier VAT", "", "BE0777712346"]],
+      "changed": [[0, "2026-12-01,Blue Harbor,7,120.00,EUR,BE0777712346"]],
+      "after": null
     }
   ],
   "sentences": [
@@ -324,5 +364,31 @@
       { "added": 0, "alreadyThere": 0, "toReview": 0, "decidedBefore": 0 },
       "There were no entries, so nothing was added."
     ]
-  ]
+  ],
+  "supplierColumns": {
+    "name": [
+      "Supplier",
+      "supplier_name",
+      "Vendor",
+      "Company",
+      "Fournisseur",
+      "Leverancier",
+      "Naam leverancier",
+      "Lieferanten-Name",
+      "Empresa",
+      "Société"
+    ],
+    "vat": [
+      "Supplier VAT",
+      "VAT number",
+      "VAT ID",
+      "Numéro de TVA",
+      "Btw-nummer",
+      "USt-IdNr.",
+      "Lieferanten-USt-IdNr.",
+      "TVA fournisseur",
+      "IVA del proveedor"
+    ],
+    "others": ["Customer", "Klant btw-nummer", "VAT", "TVA", "Number", "Name", ""]
+  }
 }

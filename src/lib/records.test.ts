@@ -9,6 +9,7 @@ import {
   type Typed,
 } from './records';
 import { tableWith } from './record-table';
+import { ofSupplier } from './supplier-columns';
 
 interface Case {
   about: string;
@@ -82,6 +83,13 @@ it('knows today in each language of the app', () => {
 it('names what is wrong with the settings as the core does', () => {
   for (const [work, problems] of shared.problems)
     expect(recordProblems(work as RecordWork)).toEqual(problems);
+});
+
+it('knows the columns of a supplier as the core does', () => {
+  const { name, vat, others } = shared.supplierColumns;
+  expect(name.map(ofSupplier)).toEqual(name.map(() => 'name'));
+  expect(vat.map(ofSupplier)).toEqual(vat.map(() => 'vat'));
+  expect(others.map(ofSupplier)).toEqual(others.map(() => null));
 });
 
 it('says what came out in one sentence', () => {

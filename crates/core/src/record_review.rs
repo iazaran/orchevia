@@ -421,6 +421,8 @@ pub struct Entered {
     pub run_id: String,
     pub workflow_id: String,
     pub workflow_name: String,
+    /// The step that keeps the table. Two of them can have the same name.
+    pub node_id: String,
     pub step: String,
     pub created_at: String,
     /// The values that tell it from others.
@@ -626,6 +628,7 @@ fn entered(
         run_id: one.run_id.clone(),
         workflow_id: one.workflow_id.clone(),
         workflow_name: one.workflow_name.clone(),
+        node_id: one.node_id.clone(),
         step: one.step.clone(),
         created_at: one.created_at.clone(),
         title,
@@ -777,6 +780,7 @@ fn unread(work: &RecordWork, one: &Stored) -> Entered {
         run_id: one.run_id.clone(),
         workflow_id: one.workflow_id.clone(),
         workflow_name: one.workflow_name.clone(),
+        node_id: one.node_id.clone(),
         step: one.step.clone(),
         created_at: one.created_at.clone(),
         title: records::title_of(work, &said.values),

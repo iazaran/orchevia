@@ -9,6 +9,7 @@ import {
   type Values,
 } from '../lib/corrections';
 import { errorMessage } from '../lib/errors';
+import type { Example } from '../lib/examples';
 import type { RunFeedback } from '../lib/feedback';
 import { changeStep } from '../lib/save-step';
 import { stepName } from '../lib/run-report';
@@ -66,7 +67,7 @@ export function CorrectionOffer({
   const [done, setDone] = useState(answered);
   const [open, setOpen] = useState(false);
   const [keep, setKeep] = useState(true);
-  const [examples, setExamples] = useState(0);
+  const [examples, setExamples] = useState<Example[]>([]);
   // The step that the person named, when nothing else says which one it was.
   const [named, setNamed] = useState<string | null>(null);
   const group = useId();
@@ -100,7 +101,7 @@ export function CorrectionOffer({
     getBackend()
       .listExamples(run.workflowId)
       .then((all) => {
-        if (alive) setExamples(all.filter(({ enabled }) => enabled).length);
+        if (alive) setExamples(all.filter(({ enabled }) => enabled));
       })
       // Then it cannot be tried here. It can still be saved.
       .catch(() => undefined);

@@ -257,6 +257,7 @@ const about = (
   | 'runId'
   | 'workflowId'
   | 'workflowName'
+  | 'nodeId'
   | 'step'
   | 'createdAt'
   | 'came'
@@ -266,6 +267,7 @@ const about = (
   runId: one.runId,
   workflowId: one.workflowId,
   workflowName: one.workflowName,
+  nodeId: one.nodeId,
   step: one.step,
   createdAt: one.createdAt,
   came: one.entry,

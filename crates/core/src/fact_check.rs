@@ -159,7 +159,6 @@ pub fn templates(check: &FactCheck) -> Vec<&str> {
 pub(crate) fn of_text(
     source: &FactSource,
     vars: &HashMap<String, String>,
-    theirs: &Theirs,
 ) -> Result<Source, String> {
     let filled = |template: &str| crate::prompt::render_prompt_strict(template, vars);
     let at = filled(&source.at)?;
@@ -167,7 +166,7 @@ pub(crate) fn of_text(
         name: source.name.trim().to_string(),
         text: filled(&source.text)?,
         at: Some(at.trim().to_string()).filter(|at| !at.is_empty()),
-        theirs: theirs.wrote(source),
+        theirs: source.theirs,
         ..Source::default()
     })
 }
@@ -182,7 +181,10 @@ pub fn of_texts(check: &FactCheck, vars: &HashMap<String, String>) -> Result<Evi
                 source.name
             ));
         }
-        sources.push(of_text(source, vars, &Theirs::default())?);
+        sources.push(Source {
+            theirs: Theirs::default().wrote(source),
+            ..of_text(source, vars)?
+        });
     }
     Ok(Evidence {
         about: crate::prompt::render_prompt_strict(&check.about, vars)?,
@@ -468,7 +470,7 @@ pub(crate) fn of_file(
         at: changed.ok().map(|at| local(at.into())),
         saved: true,
         by: None,
-        theirs: Theirs::default().wrote(source),
+        theirs: source.theirs,
     })
 }
 

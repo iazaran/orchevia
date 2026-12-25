@@ -10,6 +10,7 @@ import {
 } from '../lib/checks';
 import {
   howTested,
+  isFromMail,
   LEFT_OUT,
   MAY_BE_THEIRS,
   NEVER_WORDS,
@@ -20,7 +21,7 @@ import {
   type Values,
 } from '../lib/corrections';
 import { errorMessage } from '../lib/errors';
-import { MAX_CASES } from '../lib/examples';
+import { MAX_CASES, type Example } from '../lib/examples';
 import { doubtsOf } from '../lib/theirs';
 import { useSampleValues } from '../lib/useSampleValues';
 import { useTrial } from '../lib/useTrial';
@@ -218,6 +219,7 @@ function CheckFields({
                   <input
                     type="checkbox"
                     checked={all.includes(value)}
+                    disabled={isFromMail(doubt) && !all.includes(value)}
                     onChange={(event) => {
                       const { confirmedBy: _old, ...rest } = test;
                       const next = event.target.checked
@@ -230,7 +232,7 @@ function CheckFields({
                     <span dir="auto">{label}</span>
                     {doubt !== undefined && (
                       <span className="field-hint">
-                        {doubt === 'mail' || !all.includes(value)
+                        {isFromMail(doubt) || !all.includes(value)
                           ? LEFT_OUT[doubt]
                           : MAY_BE_THEIRS}
                       </span>
@@ -271,18 +273,21 @@ function CheckFields({
   );
 }
 
+type NamedExample = Pick<Example, 'id' | 'name'>;
+
 /** What the examples say about a check, without an AI and without costs. */
 function OnExamples({
   workflow,
   node,
   check,
-  count,
+  examples,
 }: {
   workflow: Workflow;
   node: WorkflowNode;
   check: Check;
-  count: number;
+  examples: readonly NamedExample[];
 }): React.JSX.Element {
+  const count = examples.length;
   const { trial, follow } = useTrial();
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -297,14 +302,14 @@ function OnExamples({
     const others = (node.config.checks ?? []).filter(({ says }) => says !== check.says);
     void (async () => {
       const backend = getBackend();
-      const examples = (await backend.listExamples(workflow.id)).filter(
+      const now = (await backend.listExamples(workflow.id)).filter(
         ({ enabled }) => enabled,
       );
       follow(
         await backend.startTrial(
           withChecks(workflow, node.id, [...others, check]),
           null,
-          examples.slice(-MAX_CASES).map(({ id }) => id),
+          now.slice(-MAX_CASES).map(({ id }) => id),
           { ask: false, read: false },
         ),
       );
@@ -316,9 +321,17 @@ function OnExamples({
   const tried = (shown?.cases ?? []).filter(({ checked = [] }) =>
     checked.includes(node.id),
   );
-  const broke = tried.filter(({ broken = [] }) => broken.includes(check.says.trim()));
+  const broke = tried.filter(({ brokenIn = [] }) =>
+    brokenIn.some(({ nodeId, says }) => nodeId === node.id && says === check.says.trim()),
+  );
   const total = tried.length;
-  const left = Math.max(count, shown?.cases.length ?? 0) - total;
+  // Those that the test left out, and those that it could not say anything about.
+  const all = new Map([
+    ...examples.map(({ id, name }) => [id, name] as const),
+    ...(shown?.cases ?? []).map(({ exampleId, name }) => [exampleId, name] as const),
+  ]);
+  for (const { exampleId } of tried) all.delete(exampleId);
+  const left = all.size;
   return (
     <div className="check-tried">
       <button type="button" className="btn" disabled={running} onClick={start}>
@@ -355,11 +368,20 @@ function OnExamples({
               </ul>
             )}
             {total > 0 && left > 0 && (
-              <p className="field-hint">
-                {left === 1
-                  ? '1 example was not tried, so look at it yourself.'
-                  : `${String(left)} examples were not tried, so look at them yourself.`}
-              </p>
+              <>
+                <p className="field-hint">
+                  {left === 1
+                    ? '1 example was not tried, so look at it yourself.'
+                    : `${String(left)} examples were not tried, so look at them yourself.`}
+                </p>
+                <ul>
+                  {[...all].map(([id, name]) => (
+                    <li key={id} dir="auto">
+                      {name}
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </>
         )}
@@ -387,8 +409,8 @@ export function CheckForm({
   /** What to begin with, the likeliest first. */
   proposals: readonly Check[];
   title: string;
-  /** How many examples it can be tried on. */
-  examples: number;
+  /** The examples that it can be tried on. */
+  examples: readonly NamedExample[];
   /** What the AI wrote, and what the person made of it. */
   before?: string;
   after?: string;
@@ -504,8 +526,8 @@ export function CheckForm({
             Your own words break this rule too, unless something confirms them. {own.why}
           </Notice>
         )}
-        {check.test.kind !== 'told' && examples > 0 && wrong === undefined && (
-          <OnExamples workflow={workflow} node={node} check={check} count={examples} />
+        {check.test.kind !== 'told' && examples.length > 0 && wrong === undefined && (
+          <OnExamples workflow={workflow} node={node} check={check} examples={examples} />
         )}
         {asks}
         {problem !== null && (

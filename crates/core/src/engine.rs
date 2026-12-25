@@ -683,9 +683,11 @@ impl Recovery {
         let node = self.workflow.nodes.iter().find(|node| node.id == node_id)?;
         let run = &self.source;
         let names = (&*run.workflow_id, &*self.workflow.name, &*run.id);
-        let told = told_in(db, run, &self.workflow);
-        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, told);
-        checking::Judge::of(node, vars, &crate::theirs::Theirs::of(&self.workflow))
+        let language = told_in(db, run, &self.workflow);
+        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, language);
+        let origins =
+            crate::outside::Origins::of_start(&self.workflow, &run.inputs, &run.execution);
+        checking::Judge::of(node, vars, origins.mails())
     }
 
     /// Like [`Self::change_to`], when anything is not as it was.

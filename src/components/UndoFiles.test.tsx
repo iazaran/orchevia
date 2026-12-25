@@ -94,6 +94,7 @@ it('never offers a file that has the rows of another run too', async () => {
       ...file('log.csv', 'new', 'later'),
       other: { ...other, name: '', isLater: false },
     },
+    { ...file('list.csv', 'changed', 'later'), unread: true },
   ];
   vi.spyOn(backend, 'runChanges').mockResolvedValue({ ...NO_CHANGES, files });
   const put = vi.spyOn(backend, 'putFilesBack').mockResolvedValue(NO_CHANGES);
@@ -106,6 +107,9 @@ it('never offers a file that has the rows of another run too', async () => {
   expect(later).not.toBeChecked();
   const beside = box(/log\.csv.*new\. Another run changed it at the same time/);
   expect(beside).toBeDisabled();
+  const unread = box(/list\.csv.*What another run changed cannot be read/);
+  expect(unread).toBeDisabled();
+  expect(unread).not.toBeChecked();
   // Also not with one press for all of them.
   await user.click(screen.getByRole('button', { name: 'Put 1 file back' }));
   expect(put).toHaveBeenCalledWith('r', [chosen('a.txt')], false);

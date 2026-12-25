@@ -7,6 +7,7 @@
 //! `src/test/records.json` pins both.
 
 use crate::data::{column_key, no_formula, Value as Json};
+use crate::einvoice::{of_supplier, OfSupplier};
 use crate::record_table::Table;
 use crate::values::{self, DayOrder, Decimal, Decimals, Kind, Style, Unclear, Value};
 use chrono::NaiveDate;
@@ -945,9 +946,84 @@ pub(crate) struct Sheet<'a> {
     columns: Vec<usize>,
     /// How each of these columns writes its values.
     styles: Vec<Style>,
-    by_key: HashMap<String, Vec<usize>>,
+    /// The fields with the name of a supplier and its VAT number, when the name
+    /// is one of the keys.
+    supplier: Option<(usize, usize)>,
+    /// By what tells them apart besides the supplier.
+    by_rest: HashMap<String, Vec<(usize, Who)>>,
     /// Rows with a key that can mean several things.
-    unsure: Vec<usize>,
+    unsure: Vec<(usize, Who)>,
+}
+
+/// A VAT number without its spaces and signs, or nothing.
+fn plain_vat(text: &str) -> String {
+    let vat = crate::einvoice::model::plain_account(text);
+    if vat.contains(|c: char| c.is_ascii_digit()) {
+        vat
+    } else {
+        String::new()
+    }
+}
+
+/// `BE0777712346` is also written without its country.
+fn is_same_vat(a: &str, b: &str) -> bool {
+    let short = |vat: &str| {
+        let (country, number) = vat.split_at_checked(2)?;
+        (country.bytes().all(|one| one.is_ascii_uppercase())).then(|| number.to_string())
+    };
+    let is_same = match (short(a), short(b)) {
+        (Some(a), None) => a == b,
+        (None, Some(b)) => a == b,
+        _ => a == b,
+    };
+    is_same && !a.is_empty()
+}
+
+/// What tells one record from another.
+#[derive(Debug, Clone, Default)]
+struct Who {
+    /// All of it as one text.
+    key: String,
+    /// The keys without the supplier.
+    rest: String,
+    supplier: String,
+    vat: String,
+}
+
+/// Where a new record stands, its values, and what tells it from others.
+type Written = (usize, Vec<Option<Value>>, Who);
+
+impl Who {
+    /// Two companies can have the same name and send the same number, so their VAT
+    /// numbers decide when both are known. A row without one is found by the name.
+    fn is_same(&self, other: &Self) -> bool {
+        self.rest == other.rest && self.is_same_supplier(other)
+    }
+
+    fn is_same_supplier(&self, other: &Self) -> bool {
+        if self.vat.is_empty() || other.vat.is_empty() {
+            self.supplier == other.supplier
+        } else {
+            self.has_vat_of(other)
+        }
+    }
+
+    fn has_vat_of(&self, other: &Self) -> bool {
+        is_same_vat(&self.vat, &other.vat)
+    }
+
+    /// Those that are the same record. One with the same VAT number goes before one
+    /// that only has the name.
+    fn among<'w, T>(&self, all: impl Iterator<Item = (T, &'w Self)>) -> Vec<T> {
+        let same: Vec<(T, bool)> = (all.filter(|(_, who)| self.is_same(who)))
+            .map(|(one, who)| (one, self.has_vat_of(who)))
+            .collect();
+        let is_sure = same.iter().any(|(_, has_vat)| *has_vat);
+        (same.into_iter())
+            .filter(|(_, has_vat)| *has_vat || !is_sure)
+            .map(|(one, _)| one)
+            .collect()
+    }
 }
 
 const BETWEEN: &str = "\u{1f}";
@@ -1000,32 +1076,65 @@ impl<'a> Sheet<'a> {
                 style_of(field.kind, cells)
             })
             .collect();
+        let column = |is_key: bool, what: OfSupplier| {
+            work.fields.iter().position(|field| {
+                field.key == is_key
+                    && field.kind == FieldType::Text
+                    && of_supplier(&field.name) == Some(what)
+            })
+        };
+        let supplier = column(true, OfSupplier::Name).zip(column(false, OfSupplier::Vat));
         let mut sheet = Self {
             table,
             work,
             columns,
             styles,
-            by_key: HashMap::new(),
+            supplier,
+            by_rest: HashMap::new(),
             unsure: Vec::new(),
         };
         for row in 0..sheet.table.len() {
-            let mut key = Vec::new();
             let mut unsure = false;
-            for at in sheet.keys() {
+            let who = sheet.who(|at| {
                 let kind = work.fields[at].kind.kind();
-                match values::read(kind, sheet.cell(row, at), sheet.styles[at]) {
-                    Ok(value) => key.push(value.as_ref().map_or_else(String::new, key_part)),
-                    Err(_) => unsure = true,
-                }
-            }
+                values::read(kind, sheet.cell(row, at), sheet.styles[at]).unwrap_or_else(|_| {
+                    unsure = true;
+                    None
+                })
+            });
             if unsure {
-                sheet.unsure.push(row);
+                sheet.unsure.push((row, who));
             } else {
-                let rows = sheet.by_key.entry(key.join(BETWEEN)).or_default();
-                rows.push(row);
+                let rows = sheet.by_rest.entry(who.rest.clone()).or_default();
+                rows.push((row, who));
             }
         }
         Ok(sheet)
+    }
+
+    /// What tells a record with these values from another.
+    fn who(&self, mut value: impl FnMut(usize) -> Option<Value>) -> Who {
+        let mut who = Who::default();
+        let mut key = Vec::new();
+        let mut rest = Vec::new();
+        for at in self.keys() {
+            let part = value(at).as_ref().map_or_else(String::new, key_part);
+            if self.supplier.is_some_and(|(name, _)| name == at) {
+                who.supplier.clone_from(&part);
+            } else {
+                rest.push(part.clone());
+            }
+            key.push(part);
+        }
+        if let Some((_, vat)) = self.supplier {
+            who.vat = value(vat).map_or_else(String::new, |vat| plain_vat(&vat.to_string()));
+            if !who.vat.is_empty() {
+                key.push(who.vat.clone());
+            }
+        }
+        who.key = key.join(BETWEEN);
+        who.rest = rest.join(BETWEEN);
+        who
     }
 
     fn keys(&self) -> Vec<usize> {
@@ -1057,6 +1166,9 @@ impl<'a> Sheet<'a> {
         if same == values::alike(&written) || same == values::alike(&no_formula(written)) {
             return true;
         }
+        if self.is_vat(field) && is_same_vat(&plain_vat(cell), &plain_vat(&value.to_string())) {
+            return true;
+        }
         match values::read(
             self.work.fields[field].kind.kind(),
             cell,
@@ -1067,6 +1179,29 @@ impl<'a> Sheet<'a> {
         }
     }
 
+    fn is_vat(&self, field: usize) -> bool {
+        self.supplier.is_some_and(|(_, vat)| vat == field)
+    }
+
+    /// What is different between an entry and one before it.
+    fn beside(&self, old: &[Option<Value>], new: &[Option<Value>]) -> Vec<Difference> {
+        let plain = |value: &Value| plain_vat(&value.to_string());
+        (self.work.fields.iter().zip(old.iter().zip(new)).enumerate())
+            .filter(|(_, (field, _))| field.kind != FieldType::Source)
+            .filter_map(|(at, (field, (old, new)))| {
+                let new = new.as_ref()?;
+                let same = old.as_ref().is_some_and(|old| {
+                    old.same(new) || (self.is_vat(at) && is_same_vat(&plain(old), &plain(new)))
+                });
+                (!same).then(|| Difference {
+                    field: field.name.trim().to_string(),
+                    old: old.as_ref().map_or_else(String::new, ToString::to_string),
+                    new: new.to_string(),
+                })
+            })
+            .collect()
+    }
+
     /// What people call this record.
     pub fn title(&self, values: &[Option<Value>]) -> String {
         title_of(self.work, values)
@@ -1074,18 +1209,24 @@ impl<'a> Sheet<'a> {
 
     /// Whether the table has the record with this key.
     pub fn has(&self, key: &str) -> bool {
-        self.by_key.contains_key(key)
+        let mut all = self.by_rest.values().flatten();
+        all.any(|(_, who)| who.key == key)
     }
 
     /// The rows with these values in the fields that tell records apart.
-    fn rows_of(&self, key: &str, values: &[Option<Value>]) -> Vec<usize> {
-        let mut rows = self.by_key.get(key).cloned().unwrap_or_default();
-        rows.extend(self.unsure.iter().copied().filter(|row| {
+    fn rows_of(&self, who: &Who, values: &[Option<Value>]) -> Vec<usize> {
+        let rows = self.by_rest.get(&who.rest).into_iter().flatten();
+        let mut rows = who.among(rows.map(|(row, other)| (*row, other)));
+        let unsure = self.unsure.iter().filter(|(row, other)| {
             self.keys().iter().all(|at| {
+                if self.supplier.is_some_and(|(name, _)| name == *at) {
+                    return who.is_same_supplier(other);
+                }
                 let value = values[*at].as_ref();
                 value.is_some_and(|value| self.says(*row, *at, value, true))
             })
-        }));
+        });
+        rows.extend(unsure.map(|(row, _)| *row));
         rows.sort_unstable();
         rows
     }
@@ -1110,30 +1251,28 @@ impl<'a> Sheet<'a> {
     /// those after it.
     pub fn judge(&self, cases: &[Case<'_>], today: NaiveDate) -> Vec<Judged> {
         // Where each new record stands, and its values.
-        let mut written: HashMap<String, (usize, Vec<Option<Value>>)> = HashMap::new();
+        let mut written: HashMap<String, Vec<Written>> = HashMap::new();
         let mut all: Vec<Judged> = Vec::with_capacity(cases.len());
         for case in cases {
             let Said { values, problems } = read_entry(self.work, case.entry, case.typed, today);
             let keys = self.keys();
             let whole = keys.iter().all(|at| values[*at].is_some());
-            let key = if whole {
-                let parts: Vec<String> = keys
-                    .iter()
-                    .filter_map(|at| values[*at].as_ref().map(key_part))
-                    .collect();
-                parts.join(BETWEEN)
+            let who = if whole {
+                self.who(|at| values[at].clone())
             } else {
-                String::new()
+                Who::default()
             };
             let rows = if whole {
-                self.rows_of(&key, &values)
+                self.rows_of(&who, &values)
             } else {
                 Vec::new()
             };
-            let twin = written.get(&key).filter(|_| whole);
+            let before = written.get(&who.rest).filter(|_| whole);
+            let before = before.into_iter().flatten();
+            let twin = who.among(before.map(|one| (one, &one.2))).pop();
             let mut differences = Vec::new();
-            if let Some((_, old)) = twin {
-                differences = beside(self.work, old, &values);
+            if let Some((_, old, _)) = twin {
+                differences = self.beside(old, &values);
             } else if !rows.is_empty() {
                 let mut found = rows.iter().map(|row| self.differences(*row, &values));
                 let last = found.next_back().unwrap_or_default();
@@ -1154,7 +1293,7 @@ impl<'a> Sheet<'a> {
             } else {
                 Outcome::Ready
             };
-            let twin = twin.map(|(at, _)| *at);
+            let twin = twin.map(|(at, ..)| *at);
             let counts = outcome == Outcome::Ready
                 || (case.accepted && matches!(outcome, Outcome::Unusual | Outcome::Revised));
             if counts {
@@ -1167,7 +1306,11 @@ impl<'a> Sheet<'a> {
                         *value = cell.unwrap_or_default();
                     }
                 }
-                written.insert(key.clone(), (all.len(), stands));
+                // It knows what the row knows.
+                let now = self.who(|at| stands[at].clone());
+                let same = written.entry(now.rest.clone()).or_default();
+                same.retain(|(at, ..)| Some(*at) != twin);
+                same.push((all.len(), stands, now));
             }
             all.push(Judged {
                 outcome,
@@ -1176,7 +1319,7 @@ impl<'a> Sheet<'a> {
                 rows,
                 twin,
                 differences,
-                key,
+                key: who.key,
             });
         }
         all
@@ -1232,22 +1375,6 @@ fn style_of<'c>(kind: FieldType, cells: impl Iterator<Item = &'c str>) -> Style 
         return Style::default();
     }
     style
-}
-
-/// The differences between an entry and one before it.
-fn beside(work: &RecordWork, old: &[Option<Value>], new: &[Option<Value>]) -> Vec<Difference> {
-    (work.fields.iter().zip(old.iter().zip(new)))
-        .filter(|(field, _)| field.kind != FieldType::Source)
-        .filter_map(|(field, (old, new))| {
-            let new = new.as_ref()?;
-            let same = old.as_ref().is_some_and(|old| old.same(new));
-            (!same).then(|| Difference {
-                field: field.name.trim().to_string(),
-                old: old.as_ref().map_or_else(String::new, ToString::to_string),
-                new: new.to_string(),
-            })
-        })
-        .collect()
 }
 
 // -- What came out -----------------------------------------------------------------
