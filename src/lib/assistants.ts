@@ -75,6 +75,10 @@ export function assistantsFor(work: readonly string[]): AssistantKind[] | null {
     : fittingAssistants(work);
 }
 
+/** Whether it is made for a kind of work that says more than a business of one's own. */
+export const madeFor = (kind: AssistantKind, work: readonly string[]): boolean =>
+  kind.work.some((id) => work.includes(id) && !OWN_BUSINESS.includes(id));
+
 /** What all assistants know about the business. */
 export interface Business {
   about: string;

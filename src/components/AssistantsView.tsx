@@ -4,6 +4,7 @@ import {
   ASSISTANTS,
   assistantKind,
   assistantsFor,
+  madeFor,
   type AssistantKind,
   type Assistants,
   type AssistantView,
@@ -134,13 +135,16 @@ export function AssistantsView(): React.JSX.Element {
     return () => clearInterval(timer);
   }, [load]);
 
-  // Those that are there come first, then those for the work of the person.
+  // Those that are there come first, then those for the work of the person: for a hotel
+  // of one's own the front desk, and then all others.
   const isThere = (kind: AssistantKind): boolean =>
     all?.list.some(({ id }) => id === kind.id) === true;
   const fitting = assistantsFor(work ?? []);
+  const place = (kind: AssistantKind): number =>
+    isThere(kind) ? 0 : madeFor(kind, work ?? []) ? 1 : 2;
   const own = ASSISTANTS.filter(
     (kind) => isThere(kind) || fitting === null || fitting.includes(kind),
-  ).sort((a, b) => Number(isThere(b)) - Number(isThere(a)));
+  ).sort((a, b) => place(a) - place(b));
   const rest = ASSISTANTS.filter((kind) => !own.includes(kind));
   const view = all?.list.find((one) => one.id === openId);
   const kind = view === undefined ? undefined : assistantKind(view.id);

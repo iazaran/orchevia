@@ -409,6 +409,22 @@ it('shows the assistant for the work of the person first', async () => {
   await expectNoAxeViolations(container);
 });
 
+it('begins with the one for the work, also for somebody with a business of their own', async () => {
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    JSON.stringify({ roles: ['founder', 'hospitality'], tasks: [] }),
+  );
+  render(<AssistantsView />);
+  await screen.findByRole('heading', { name: 'Front desk' });
+  await waitFor(() => {
+    const names = screen
+      .getAllByRole('heading')
+      .map((one) => one.textContent)
+      .filter((name) => name === 'Front desk' || name === 'Bookkeeping');
+    expect(names).toEqual(['Front desk', 'Bookkeeping']);
+  });
+});
+
 it('says honestly when none fits, and offers to describe the work', async () => {
   await backend.setSetting(
     PERSONAL_SETTING,
