@@ -274,12 +274,11 @@ fn below(db: &SqliteDb, run_id: &str) -> std::collections::BTreeMap<String, Work
     kept.unwrap_or_default().into_iter().collect()
 }
 
-/// Their AIs as a name.
-fn asked(
+/// Their AIs, with those that check an answer or can stand in for another one.
+fn ais_of(
     db: &SqliteDb,
     below: &std::collections::BTreeMap<String, Workflow>,
-    who: Who<'_>,
-) -> String {
+) -> std::collections::BTreeSet<String> {
     let steps = below.values().flat_map(|one| &one.nodes);
     let mut ais: std::collections::BTreeSet<String> = steps
         .filter(|step| step.kind == NodeKind::Agent)
@@ -290,12 +289,23 @@ fn asked(
             own.into_iter().chain(checks.unwrap_or_default())
         })
         .collect();
-    // Any of them can have stood in for another one.
-    let second = |id: &String| db.get_agent_profile(id).ok().flatten()?.second_choice;
-    let seconds: Vec<_> = ais.iter().filter_map(second).collect();
+    let seconds: Vec<_> = ais.iter().filter_map(|id| second_of(db, id)).collect();
     ais.extend(seconds);
-    let ais: Vec<_> = (ais.iter())
-        .map(|id| serde_json::json!([id, second(id), who.ai(db, id, |_| None)]))
+    ais
+}
+
+fn second_of(db: &SqliteDb, id: &str) -> Option<String> {
+    db.get_agent_profile(id).ok().flatten()?.second_choice
+}
+
+/// Their AIs as a name.
+fn asked(
+    db: &SqliteDb,
+    below: &std::collections::BTreeMap<String, Workflow>,
+    who: Who<'_>,
+) -> String {
+    let ais: Vec<_> = (ais_of(db, below).iter())
+        .map(|id| serde_json::json!([id, second_of(db, id), who.ai(db, id, |_| None)]))
         .collect();
     name_of(&serde_json::json!(ais))
 }
@@ -306,42 +316,28 @@ pub(crate) fn asked_below(db: &SqliteDb, run_id: &str) -> String {
     asked(db, &below(db, run_id), Who::Now)
 }
 
-/// The same when a step ends, unless somebody changed one of the AIs since it
-/// `began`, or something below it was taken over from an earlier run, which can
-/// have asked another workflow or another AI.
+/// The same when a step ends, unless somebody saved one of the AIs since it `began`
+/// with this name, also when it is as before again, or something below it was taken
+/// over from an earlier run, which can have asked another workflow or another AI.
 pub(crate) fn answered_below(
     db: &SqliteDb,
     run_id: &str,
-    began: &str,
+    (began, name): (chrono::DateTime<Utc>, &str),
     items: &[crate::nested::ItemResult],
 ) -> Option<String> {
-    let now = asked_below(db, run_id);
-    let mut items = items.iter();
-    let same = items.all(|item| {
-        let run = item.run_id.as_deref();
-        !item.reused && run.is_none_or(|run| is_of_now(db, run, &now).unwrap_or(false))
-    });
-    (now == began && same).then_some(now)
-}
-
-/// Whether a run asked its AIs itself, and each of them as it is set now: a
-/// change that was taken back leaves its mark beside the answer.
-fn is_of_now(db: &SqliteDb, run_id: &str, below: &str) -> Option<bool> {
-    let workflow = db.get_run_workflow(run_id).ok()??;
-    let ais = db.list_effective_agent_profiles().ok()?;
-    let marks: std::collections::BTreeSet<_> = ais.iter().map(mark_of).collect();
-    let rows = db.list_node_results(run_id).ok()?;
-    Some(rows.iter().all(|row| {
-        let about = about(row);
-        let started = |node: &Node| node.id == row.node_id && crate::nested::target(node).is_some();
-        let is_set = |mark: &serde_json::Value| match mark.as_str() {
-            Some(mark) if workflow.nodes.iter().any(started) => mark == below,
-            Some(mark) => marks.contains(mark),
-            None => true,
-        };
-        let checks = &about[crate::second_opinion::KEY];
-        about["reusedFrom"].is_null() && is_set(&about[AI]) && is_set(&checks[AI])
-    }))
+    let below = below(db, run_id);
+    let is_old = |id: &String| {
+        let changed = db.agent_changed_at(id).ok().flatten();
+        changed.is_some_and(|changed| changed < began)
+    };
+    let is_own = |run: &str| {
+        let rows = db.list_node_results(run).unwrap_or_default();
+        !rows.is_empty() && rows.iter().all(|row| about(row)["reusedFrom"].is_null())
+    };
+    let same = ais_of(db, &below).iter().all(is_old)
+        && (items.iter()).all(|item| !item.reused && item.run_id.as_deref().is_none_or(is_own));
+    let now = asked(db, &below, Who::Now);
+    (same && now == name).then_some(now)
 }
 
 /// How long an answer took when the AI was asked, in milliseconds.

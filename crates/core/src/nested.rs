@@ -1933,8 +1933,8 @@ fn close(
     let began: serde_json::Value =
         serde_json::from_str(&open.row.structured_json).unwrap_or_default();
     let ais = began[AI].as_str().and_then(|began| {
-        let items = &open.progress.results;
-        answered_below(db, step.run_id, began, items)
+        let began = (open.row.started_at, began);
+        answered_below(db, step.run_id, began, &open.progress.results)
     });
     let ais = ais.unwrap_or_else(|| format!("mixed {}", open.row.id));
     metadata[AI] = serde_json::json!(ais);
