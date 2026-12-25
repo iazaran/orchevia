@@ -27,6 +27,10 @@ export function InboxView(): React.JSX.Element {
   // Synchronous guard: duplicate clicks in the same tick must not both fire.
   const busyRef = useRef(new Set<number>());
   const runs = useAppStore((s) => s.runs);
+  /** The list can be from before: the computer did not answer, or is off. */
+  const late = useAppStore(
+    (s) => s.notificationsLate || s.pairedConnection?.online === false,
+  );
   const activeRuns = useAppStore((s) => s.activeRuns);
   // Those stand above with their question.
   const asking = new Set(
@@ -138,7 +142,9 @@ export function InboxView(): React.JSX.Element {
         <span className="topbar-sub">
           {waiting === 0
             ? unread === 0
-              ? 'Nothing new.'
+              ? late
+                ? 'The computer has not answered yet.'
+                : 'Nothing new.'
               : `${String(unread)} new.`
             : waiting === 1
               ? '1 waits for you.'
@@ -185,12 +191,18 @@ export function InboxView(): React.JSX.Element {
         <UnsureActions onOpenRun={openWaiting} />
         {visible.length === 0 && asking.size === 0 && !someWait && (
           <div className="empty-state">
-            <h2>All caught up</h2>
+            <h2>{late ? 'Nothing is known yet' : 'All caught up'}</h2>
             <p>
-              Orchevia tells you here when a run waits for your answer, fails or finds a
-              serious problem.
+              {late
+                ? 'The computer has not answered. This page asks again by itself, and then shows here what waits for you.'
+                : 'Orchevia tells you here when a run waits for your answer, fails or finds a serious problem.'}
             </p>
           </div>
+        )}
+        {late && visible.length > 0 && (
+          <p className="field-hint" role="status">
+            The computer has not answered yet, so something new can be missing here.
+          </p>
         )}
         <div className="inbox-list">
           {visible.slice(0, 100).map((n) => {

@@ -157,6 +157,8 @@ interface AppState {
   setPairedConnection: (online: boolean, lastSeen: number) => void;
   runsCurrent: boolean;
   automationsCurrent: boolean;
+  /** Whether the last look for messages got no answer from the computer. */
+  notificationsLate: boolean;
   confirmedRunId: string | null;
   runs: StoredRun[];
   /**
@@ -463,6 +465,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   pairedLastSeen: 0,
   runsCurrent: true,
   automationsCurrent: true,
+  notificationsLate: false,
   confirmedRunId: null,
   setPairedConnection: (online, lastSeen) => {
     if (get().pairedConnection?.online === online) {
@@ -989,6 +992,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       for (const notification of notifications) seen.add(notification.id);
       set({
         notifications,
+        notificationsLate: false,
         seenNotificationIds: [...seen],
         notificationSnapshotLoaded: true,
       });
@@ -1020,7 +1024,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
         }
       }
     } catch {
-      // Mock backend: stay empty.
+      if (request === notificationRefreshSequence && pairedBrowser() !== null)
+        set({ notificationsLate: true });
     }
   },
 

@@ -65,7 +65,12 @@ export function useRunSearch(
     if (!needed) return;
     let stale = false;
     const answer = (runs: StoredRun[] | null): void => {
-      if (!stale) setFound({ key, limit, runs });
+      if (stale) return;
+      // What was found before for the same search is more than the recent runs.
+      setFound((before) => {
+        const known = before?.key === key ? before.runs : null;
+        return { key, limit, runs: runs ?? known };
+      });
     };
     const timer = setTimeout(() => {
       getBackend()

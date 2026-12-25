@@ -1,0 +1,172 @@
+// What the pages of a paired browser do when the computer is slow to answer (v1.2.0).
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { FirstResult } from './components/FirstResult';
+import { HomeView } from './components/HomeView';
+import { InboxView } from './components/InboxView';
+import { RunsView } from './components/RunsView';
+import {
+  __setMockBackendForTests,
+  usePairedComputer,
+  type PairedBrowser,
+} from './lib/backend';
+import { builtinTemplates } from './lib/templates';
+import {
+  createEmptyWorkflow,
+  type StoredNodeResult,
+  type StoredRun,
+} from './lib/workflow';
+import { useAppStore } from './store';
+
+let delay = 0;
+const late = (): Promise<never> => Promise.reject(new Error('The computer is slow.'));
+const pristine = useAppStore.getState();
+let backend: ReturnType<typeof __setMockBackendForTests>;
+const run = (id: string, status: StoredRun['status']): StoredRun => ({
+  id,
+  workflowId: 'wf',
+  status,
+  startedAt: new Date().toISOString(),
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  delay = 0;
+  usePairedComputer({
+    level: 'full',
+    refreshDelayMs: () => delay,
+    invoke: late,
+    devices: () => undefined,
+    recover: () => Promise.resolve(),
+    dismiss: () => Promise.resolve(),
+    status: () => '',
+    subscribe: () => () => undefined,
+    email: '',
+    device: 'phone',
+    scope: 'test',
+  });
+  backend = __setMockBackendForTests();
+  useAppStore.setState(
+    { ...pristine, pairedConnection: { online: true }, runs: [], activeRuns: [] },
+    true,
+  );
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  usePairedComputer(null as unknown as PairedBrowser);
+  useAppStore.setState(pristine, true);
+});
+
+it('does not say in the Inbox that all is done when nobody answered', async () => {
+  const list = vi.spyOn(backend, 'listNotifications').mockImplementation(late);
+  useAppStore.setState({ view: 'inbox', notifications: [] });
+  const look = (): Promise<void> => useAppStore.getState().refreshNotifications();
+  render(<InboxView />);
+  await act(look);
+  expect(screen.getByRole('heading', { name: 'Nothing is known yet' })).toBeVisible();
+  expect(screen.queryByText(/Nothing new/)).toBeNull();
+  const entry = {
+    id: 1,
+    kind: 'failure',
+    title: 'Run failed',
+    body: 'Details',
+    read: false,
+    createdAt: new Date().toISOString(),
+  };
+  list.mockResolvedValue([entry]);
+  await act(look);
+  expect(screen.queryByText(/has not answered/)).toBeNull();
+  list.mockImplementation(late);
+  await act(look);
+  expect(screen.getByText('Run failed')).toBeVisible();
+  expect(screen.getByText(/something new can be missing here/)).toBeVisible();
+  list.mockResolvedValue([]);
+  await act(look);
+  expect(screen.getByRole('heading', { name: 'All caught up' })).toBeVisible();
+});
+
+it('keeps the progress of a run on Home when an answer is late', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const workflow = createEmptyWorkflow('Weekly report');
+  workflow.nodes.push(
+    { id: 'draft', type: 'agent', label: 'Draft', position: { x: 0, y: 0 }, config: {} },
+    { id: 'edit', type: 'agent', label: 'Edit', position: { x: 0, y: 0 }, config: {} },
+  );
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(workflow);
+  const row = (nodeId: string, status: string): StoredNodeResult =>
+    ({ id: nodeId, nodeId, status, startedAt: '' }) as unknown as StoredNodeResult;
+  const results = vi
+    .spyOn(backend, 'getRunResults')
+    .mockResolvedValue([row('draft', 'succeeded'), row('edit', 'running')]);
+  useAppStore.setState({ runs: [run('live', 'running')], runsCurrent: true });
+  render(<HomeView />);
+  const live = screen.getByRole('region', { name: /Running now/ });
+  expect(await within(live).findByText('1 of 2 steps done · Edit')).toBeVisible();
+  results.mockImplementation(late);
+  const before = results.mock.calls.length;
+  await act(() => vi.advanceTimersByTimeAsync(7_000));
+  expect(results.mock.calls.length).toBeGreaterThan(before);
+  expect(within(live).getByText('1 of 2 steps done · Edit')).toBeVisible();
+  // As rarely as the connection wants it, also for what starts by itself.
+  delay = 300_000;
+  const schedules = vi.spyOn(backend, 'listSchedules');
+  results.mockClear();
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(schedules).not.toHaveBeenCalled();
+  expect(results).not.toHaveBeenCalled();
+});
+
+it('looks at the first task again as soon as the connection is quick', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  useAppStore.setState({
+    tools: [],
+    toolsChecked: true,
+    builtinTemplates: builtinTemplates(),
+    firstResultOpen: true,
+    view: 'home',
+  });
+  const answer = vi.spyOn(backend, 'getRun');
+  render(<FirstResult />);
+  await user.click(await screen.findByRole('button', { name: 'Something else' }));
+  await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Look at a folder or this computer' }),
+  );
+  answer.mockImplementation(late);
+  delay = 300_000;
+  await user.click(screen.getByRole('button', { name: 'Check this computer' }));
+  expect(await screen.findByText('The computer is slow.')).toBeVisible();
+  const asked = answer.mock.calls.length;
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
+  expect(answer).toHaveBeenCalledTimes(asked);
+  answer.mockRestore();
+  delay = 0;
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  await waitFor(() => expect(screen.queryByText('The computer is slow.')).toBeNull());
+});
+
+it('keeps the older runs that a search found', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const recent = run('recent', 'failed');
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([recent]);
+  const search = vi
+    .spyOn(backend, 'searchRuns')
+    .mockResolvedValue([recent, run('older', 'failed')]);
+  useAppStore.setState({ runs: [recent], view: 'runs', activeRunId: null });
+  render(<RunsView />);
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'failed');
+  const history = screen.getByRole('region', { name: 'Run history' });
+  const rows = (): number => history.querySelectorAll('.run-row').length;
+  await waitFor(() => expect(rows()).toBe(2));
+  search.mockImplementation(late);
+  const before = search.mock.calls.length;
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(search.mock.calls.length).toBeGreaterThan(before));
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(rows()).toBe(2);
+  expect(screen.queryByText(/Only recent runs were searched/)).toBeNull();
+});

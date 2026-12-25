@@ -134,9 +134,15 @@ function useLiveProgress(runIds: string[]): Record<string, RunProgress> {
       );
       busy = false;
       if (!alive) return;
-      const next: Record<string, RunProgress> = {};
-      for (const entry of entries) if (entry !== null) next[entry[0]] = entry[1];
-      setProgress(next);
+      // A computer that does not answer in time says nothing about the progress.
+      setProgress((before) => {
+        const next: Record<string, RunProgress> = {};
+        ids.forEach((id, at) => {
+          const progress = entries[at]?.[1] ?? before[id];
+          if (progress !== undefined) next[id] = progress;
+        });
+        return next;
+      });
     };
     void load();
     const timer = setInterval(() => {
@@ -668,8 +674,10 @@ export function HomeView(): React.JSX.Element {
   // Schedules move their next slot once it runs: read them again while Home
   // is in view, so Up next never shows a spent slot for long.
   useEffect(() => {
+    let last = Date.now();
     const timer = setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden' || !mayRefresh(last)) return;
+      last = Date.now();
       void useAppStore
         .getState()
         .refreshAutomations()
@@ -1252,7 +1260,10 @@ export function HomeView(): React.JSX.Element {
                   </button>
                   <span className="field-hint home-shortcut">
                     A task with several steps? Draft a workflow{' '}
-                    <kbd>{windowSystem() === 'macos' ? '⌘ + Enter' : 'Ctrl + Enter'}</kbd>{' '}
+                    <kbd>
+                      {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
+                      {shown('Enter')}
+                    </kbd>{' '}
                     and check it before it runs.
                   </span>
                 </div>

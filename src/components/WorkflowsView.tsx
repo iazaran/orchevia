@@ -3456,7 +3456,7 @@ export function WorkflowsView(): React.JSX.Element {
                     gap: 8,
                   }}
                 >
-                  <strong>{sample.name}</strong>
+                  <strong>{shown(sample.name)}</strong>
                   <button
                     className="btn btn-primary"
                     onClick={() => {

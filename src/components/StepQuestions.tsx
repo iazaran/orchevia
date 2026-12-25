@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { shown } from '../lib/language';
 import { isMarkdown } from '../lib/markdown';
 import {
   isSkippedAnswer,
@@ -344,11 +345,11 @@ export function QuestionsPanel({
                       –<kbd>{String((question.options ?? []).length)}</kbd>
                     </>
                   )}{' '}
-                  pick · <kbd>Enter</kbd> next
+                  pick · <kbd>{shown('Enter')}</kbd> next
                 </>
               ) : (
                 <>
-                  <kbd>Ctrl</kbd>+<kbd>Enter</kbd> next
+                  <kbd>{shown('Ctrl')}</kbd>+<kbd>{shown('Enter')}</kbd> next
                 </>
               )}
             </span>

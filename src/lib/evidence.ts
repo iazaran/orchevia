@@ -547,6 +547,9 @@ export function countsOfTests({
   return said.join(' ');
 }
 
+/** What Orchevia itself says about a check, and no program. */
+const BY_THE_APP: ReadonlySet<Check['kind']> = new Set(['facts', 'records', 'invoices']);
+
 function checkLine(one: Check): ProofLine {
   const notes: ProofNote[] = [];
   // A person knows a decision by its step, and a command by its words.
@@ -558,7 +561,7 @@ function checkLine(one: Check): ProofLine {
   if (one.detail !== undefined)
     notes.push({
       words: one.outcome === 'failed' ? 'It says:' : 'In short:',
-      quote: one.detail,
+      quote: BY_THE_APP.has(one.kind) ? shown(one.detail) : one.detail,
     });
   if (one.repairedAt !== undefined)
     notes.push({ words: `A later try passed, on ${formatTime(one.repairedAt)}.` });

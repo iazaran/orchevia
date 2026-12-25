@@ -1,6 +1,7 @@
 // A length of time with its unit, kept in seconds (v1.2.0).
 import { useId, useState } from 'react';
 import { durationText, unitOf, UNITS } from '../lib/duration';
+import { shown } from '../lib/language';
 
 export function DurationField({
   label,
@@ -28,7 +29,7 @@ export function DurationField({
   const [unit, setUnit] = useState(() => unitOf(secs ?? usual ?? 60));
   // What is typed, as long as it does not mean a time that is stored.
   const [typed, setTyped] = useState<string | null>(null);
-  const shown =
+  const written =
     typed ??
     (secs === undefined || secs === 0
       ? ''
@@ -63,7 +64,7 @@ export function DurationField({
               ? undefined
               : String(Number((usual / unit.seconds).toFixed(2)))
           }
-          value={shown}
+          value={written}
           aria-invalid={wrong}
           aria-describedby={`${id}-hint`}
           onChange={(e) => take(e.target.value, unit.seconds)}
@@ -79,12 +80,12 @@ export function DurationField({
             const next = UNITS.find((one) => one.value === e.target.value) ?? unit;
             setUnit(next);
             // “5 minutes” becomes “5 hours”: the number stays, its meaning changes.
-            if (shown !== '') take(shown, next.seconds);
+            if (written !== '') take(written, next.seconds);
           }}
         >
           {UNITS.filter((one) => one.seconds <= max || one === unit).map((one) => (
             <option key={one.value} value={one.value}>
-              {one.value}
+              {shown(one.value)}
             </option>
           ))}
         </select>

@@ -362,6 +362,8 @@ export const namesIn = (file) => NAMES[file] ?? [];
  * follow. The words of each must stand in the file.
  */
 export const ALSO = {
+  // The names of the services stay as they are.
+  'src/lib/ai-services.json': ['An agent that speaks A2A'],
   // The kinds of private texts inside a sentence.
   'src/lib/private-words.json': [
     'your own words',

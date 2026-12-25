@@ -36,7 +36,7 @@ import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, viewAllowed, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
-import { useLanguage } from './lib/language';
+import { shown, useLanguage } from './lib/language';
 import { syncLanguage } from './lib/language-choice';
 import { isNestedRun } from './lib/nested';
 import { errorMessage } from './lib/errors';
@@ -397,7 +397,7 @@ export function App(): React.JSX.Element {
             </span>
             <span className="nav-btn-label">Search</span>
             <kbd className="nav-kbd" aria-hidden="true">
-              {/mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+              {/mac/i.test(navigator.platform) ? '⌘K' : `${shown('Ctrl')} K`}
             </kbd>
           </button>
           {NAV.filter((item) => viewAllowed(item.id)).map((item) => {

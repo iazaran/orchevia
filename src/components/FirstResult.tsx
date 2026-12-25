@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { agentSignIn } from '../lib/agents';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { getBackend, mayRefresh } from '../lib/backend';
 import { formatSpan } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
 import {
@@ -531,8 +531,13 @@ function SampleRun({
   useEffect(() => {
     if (finished) return;
     let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let busy = false;
+    let last = 0;
     const read = async (): Promise<void> => {
+      setNow(Date.now());
+      // The connection can be quick again long before the next look was due.
+      if (busy || (last !== 0 && !mayRefresh(last))) return;
+      busy = true;
       try {
         const backend = getBackend();
         // The run first: a finished run's results are then complete.
@@ -545,19 +550,16 @@ function SampleRun({
       } catch (err) {
         if (alive) setError(errorMessage(err));
       }
-      if (!alive) return;
-      setNow(Date.now());
-      timer = setTimeout(
-        () => {
-          void read();
-        },
-        Math.max(1000, pairedBrowser()?.refreshDelayMs?.() ?? 0),
-      );
+      busy = false;
+      last = Date.now();
     };
     void read();
+    const timer = setInterval(() => {
+      void read();
+    }, 1000);
     return () => {
       alive = false;
-      clearTimeout(timer);
+      clearInterval(timer);
     };
   }, [runId, finished]);
   // Home and Runs show the finished run as soon as this closes.
