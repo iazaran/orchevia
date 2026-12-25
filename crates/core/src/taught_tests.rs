@@ -56,7 +56,7 @@ async fn every_lesson_comes_out_as_the_person_showed_it() {
         let trial = engine
             .new_trial(None, &workflow, &[], Allowed::default(), None)
             .unwrap();
-        let trial = engine.run_trial(&trial.id).await.unwrap();
+        let trial = engine.run_trial(&trial).await.unwrap();
         for case in &trial.cases {
             assert_eq!(case.verdict, Some(Verdict::Same), "{case:#?}");
         }

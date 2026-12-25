@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import file from '../test/routine.orchevia.json?raw';
 import { __setMockBackendForTests, type Backend } from './backend';
 import {
@@ -8,6 +8,7 @@ import {
   differenceSentence,
   isRoutine,
   stepWords,
+  type Routine,
   type RoutineCount,
 } from './routine';
 import type { WorkflowNode } from './workflow';
@@ -181,6 +182,79 @@ describe('a file of the first version', () => {
     const wish = { examples: [], description: '', author: '', license: '' };
     const made = await backend.makeRoutine(added.id, { ...wish, decisions: [] });
     expect(made.finds.filter(({ kind }) => kind === 'folder')).toEqual([]);
+  });
+
+  it('takes the named values of an app along, and not whose they were', async () => {
+    const position = { x: 0, y: 0 };
+    const node = (
+      id: string,
+      type: WorkflowNode['type'],
+      config: WorkflowNode['config'] = {},
+    ): WorkflowNode => ({ id, type, position, config });
+    await backend.saveAppConnection({
+      app: 'pennylane',
+      name: 'Shop of Lena',
+      settings: {},
+      key: 'made-up-key',
+    });
+    await backend.saveWorkflow({
+      schemaVersion: 6,
+      id: 'find',
+      name: 'Find a customer',
+      nodes: [
+        node('start', 'start'),
+        node('find', 'http', {
+          appAction: {
+            app: 'pennylane',
+            action: 'find-customer',
+            account: 'Shop of Lena',
+            fields: { name: 'Boulangerie' },
+          },
+        }),
+        node('note', 'http', {
+          http: {
+            method: 'post',
+            url: 'https://a.example/notes',
+            body: { type: 'json', text: '{"found": "{{node.find.count}}"}' },
+            headers: [{ name: 'X-Place', value: 'Desk 4' }],
+          },
+        }),
+        node('tell', 'message', {
+          message: 'Found {{node.find.count}}',
+          sendTo: 'inbox',
+        }),
+        node('end', 'end'),
+      ],
+      edges: [
+        { id: 'a', source: 'start', target: 'find' },
+        { id: 'b', source: 'find', target: 'note' },
+        { id: 'c', source: 'note', target: 'tell' },
+        { id: 'd', source: 'tell', target: 'end' },
+      ],
+    });
+    const { runId } = await backend.runWorkflow('find', {});
+    await vi.waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+    );
+    const kept = await backend.keepExample(runId);
+    expect(kept.expected.actions.some(({ to }) => (to ?? '') !== '')).toBe(true);
+    const { id } = await backend.makeUpExample(kept.id, 'A made-up customer', []);
+    const wish = { examples: [id], description: '', author: '', license: '' };
+    const first = await backend.makeRoutine('find', { ...wish, decisions: [] });
+    const { file: made } = await backend.makeRoutine('find', {
+      ...wish,
+      decisions: first.finds.map(({ value }) => ({ value, keep: true })),
+    });
+    if (made === null) throw new Error('no file');
+    const { routine } = JSON.parse(made) as { routine: Routine };
+    const [example] = routine.examples;
+    const found = example?.answers?.find(({ step }) => step === 'find')?.more?.app;
+    expect(found).toMatchObject({ app: 'pennylane', values: { count: 2 } });
+    expect(JSON.stringify(found)).not.toContain('Lena');
+    expect(example?.expected.actions.map((act) => 'to' in act)).toEqual([false, false]);
+    // So the steps after it have the same values on every computer.
+    const proof = await backend.tryRoutine(made);
+    expect(proof.count).toMatchObject({ examples: 1, same: 1 });
   });
 
   it('is refused when it is of a newer version', async () => {

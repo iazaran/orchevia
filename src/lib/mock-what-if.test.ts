@@ -9,6 +9,7 @@ const rows = new Map(past.results);
 const definitions = new Map(past.runWorkflows);
 const host: WhatIfHost = {
   workflow: (id) => (id === 'small' ? undefined : pastWorkflows[id]),
+  ais: [],
   runs: past.runs,
   rows: (id) => rows.get(id) ?? [],
   definition: (id) => definitions.get(id),

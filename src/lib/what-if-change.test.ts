@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import cases from '../test/what-if-changes.json';
 import { applyChange, outsideSteps, type Change } from './what-if-change';
+import type { AgentProfile } from './agents';
 import type { Workflow, WorkflowNode } from './workflow';
 
 const workflows = cases.workflows as unknown as Record<string, Workflow>;
+const ais = cases.ais as AgentProfile[];
 
 /** What Rust fills in when it reads a step. */
 const filled = (node: unknown): unknown => {
@@ -20,10 +22,10 @@ describe('the changes of "What if"', () => {
     const before = JSON.stringify(workflow);
     const change = one.change as Change;
     if ('error' in one) {
-      expect(() => applyChange(workflow, change)).toThrow(one.error);
+      expect(() => applyChange(workflow, change, ais)).toThrow(one.error);
       return;
     }
-    const next = applyChange(workflow, change);
+    const next = applyChange(workflow, change, ais);
     expect(next.nodes.map((node) => node.id)).toEqual(one.ids);
     expect(
       next.edges.map((edge) =>
@@ -41,7 +43,7 @@ describe('the changes of "What if"', () => {
     expect(outsideSteps(line, none)).toEqual([
       { workflowId: 'line', stepId: 'send', looked: true },
     ]);
-    const open = applyChange(line, { kind: 'removeApproval', stepId: 'ok' });
+    const open = applyChange(line, { kind: 'removeApproval', stepId: 'ok' }, ais);
     expect(outsideSteps(open, none)[0]?.looked).toBe(false);
   });
 });

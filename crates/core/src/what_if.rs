@@ -331,8 +331,9 @@ pub struct Side {
     pub cost_usd: Option<Range>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub month_usd: Option<Range>,
-    /// Some AI steps do not say what they cost, so it is at least this.
-    pub cost_at_least: bool,
+    /// Some AI steps do not say what they cost, or not each time. The others can
+    /// be the dear ones, so this can be too much as well as too little.
+    pub costs_partly: bool,
     pub uses_ai: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_week: Option<Range>,
@@ -1105,7 +1106,7 @@ fn side(known: &Known, built: &Built, out: &Outcome, version: &Version) -> Side 
         person_hours: of(&hours).filter(|_| typed),
         cost_usd: of(&|world| Some(world.cost)).filter(|_| any_cost),
         month_usd: of(&month).filter(|_| any_cost),
-        cost_at_least: missing.iter().any(|one| one.what == What::Cost),
+        costs_partly: missing.iter().any(|one| one.what == What::Cost),
         uses_ai: built.uses_ai,
         per_week: of(&|world| world.per_week),
         fails: of(&|world| Some(world.fails)).unwrap_or(nothing),
@@ -1163,20 +1164,10 @@ fn shift(before: &[World], after: &[World], of: impl Fn(&World) -> Option<f64>) 
 fn compared(before: &Side, after: &Side, was: &[World], is: &[World]) -> Difference {
     let both = |one: bool, other: bool, found: Option<Shift>| found.filter(|_| one && other);
     let times = (before.typical_ms.is_some(), after.typical_ms.is_some());
-    // Without a price of a step, the costs of that side are only the least. So
-    // what is known holds in one direction: a side that is known costs less
-    // than the least of the other one, or nobody can say.
+    // Without every price of both sides, nobody can say which one costs less.
     let any = before.cost_usd.is_some() || after.cost_usd.is_some();
-    let cost = |found: Option<Shift>| {
-        found
-            .filter(|_| any)
-            .filter(|found| match (before.cost_at_least, after.cost_at_least) {
-                (false, false) => true,
-                (true, false) => found.verdict == Verdict::Less,
-                (false, true) => found.verdict == Verdict::More,
-                (true, true) => false,
-            })
-    };
+    let priced = any && !before.costs_partly && !after.costs_partly;
+    let cost = |found: Option<Shift>| found.filter(|_| priced);
     let people = before.person_hours.is_some() && after.person_hours.is_some();
     let month = |world: &World| Some(world.cost * world.per_week? * 365.0 / 12.0 / 7.0);
     Difference {
@@ -1273,13 +1264,13 @@ pub fn look(db: &Arc<SqliteDb>, request: &Request, now: DateTime<Utc>) -> Result
         return Err("This workflow is not here any more.".into());
     };
     let below = nested::below(db, &before);
+    let profiles = db.list_agent_profiles().map_err(failed)?;
     let mut after = request.edited.clone().unwrap_or_else(|| before.clone());
     after.id.clone_from(&before.id);
     for change in &request.changes {
-        change.apply(&mut after)?;
+        change.apply(&mut after, &profiles)?;
     }
     let below_after = nested::below(db, &after);
-    let profiles = db.list_agent_profiles().map_err(failed)?;
     let mut histories = HashMap::new();
     let mut all_saved = HashMap::from([(before.id.clone(), before.clone())]);
     for (id, workflow) in below.iter().chain(&below_after) {

@@ -1091,5 +1091,101 @@
       ],
       "way": true
     }
+  ],
+  "branches": [
+    {
+      "name": "a worktree without a branch takes the one of the workflow",
+      "branch": "letters",
+      "gitOp": { "op": "worktreeAdd", "path": "../copy" },
+      "what": "Create the worktree ../copy with the branch letters"
+    },
+    {
+      "name": "a worktree with a branch keeps it",
+      "branch": "letters",
+      "gitOp": { "op": "worktreeAdd", "path": "../copy", "branch": "own" },
+      "what": "Create the worktree ../copy with the branch own"
+    },
+    {
+      "name": "nobody has a branch for the worktree",
+      "gitOp": { "op": "worktreeAdd", "path": "../copy" },
+      "what": "Create the worktree ../copy"
+    },
+    {
+      "name": "a new branch takes the name of the workflow",
+      "branch": "letters",
+      "gitOp": { "op": "branchCreate", "name": "" },
+      "what": "Create the branch letters"
+    },
+    {
+      "name": "a new branch with a name keeps it",
+      "branch": "letters",
+      "gitOp": { "op": "branchCreate", "name": "own" },
+      "what": "Create the branch own"
+    },
+    {
+      "name": "a switch takes the branch of the workflow",
+      "branch": "letters",
+      "gitOp": { "op": "checkout", "name": " " },
+      "what": "Switch to the branch letters"
+    }
+  ],
+  "names": [
+    {
+      "type": "file",
+      "config": { "file": { "action": "record", "path": "a.csv" } },
+      "names": ["node.step.summary", "node.step.added", "node.step.toReview"]
+    },
+    {
+      "type": "file",
+      "config": { "file": { "action": "invoice", "path": "a.xml" } },
+      "names": ["node.step.summary", "node.step.problems", "node.step.details"]
+    },
+    {
+      "type": "file",
+      "config": { "file": { "action": "makeInvoice", "path": "a.xml" } },
+      "names": ["node.step.summary", "node.step.problems", "node.step.details"]
+    },
+    {
+      "type": "file",
+      "config": { "file": { "action": "save", "path": "a.txt" } },
+      "names": []
+    },
+    {
+      "type": "data",
+      "config": {
+        "data": { "source": "x", "changes": [{ "op": "check", "sources": [] }] }
+      },
+      "names": ["node.step.report", "node.step.claims"]
+    },
+    {
+      "type": "data",
+      "config": { "data": { "source": "x", "changes": [] } },
+      "names": []
+    },
+    {
+      "type": "ticket",
+      "config": {},
+      "names": [
+        "ticket.key",
+        "ticket.title",
+        "ticket.description",
+        "ticket.acceptanceCriteria",
+        "ticket.status",
+        "ticket.url"
+      ]
+    },
+    {
+      "type": "github",
+      "config": { "githubOp": { "op": "issueDetails", "number": 4 } },
+      "names": [
+        "ticket.key",
+        "ticket.title",
+        "ticket.description",
+        "ticket.acceptanceCriteria",
+        "ticket.status",
+        "ticket.url"
+      ]
+    },
+    { "type": "message", "config": { "message": "Hi" }, "names": [] }
   ]
 }

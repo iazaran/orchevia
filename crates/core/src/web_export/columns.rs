@@ -1,7 +1,7 @@
 //! The columns of a list: their names, what kind of values they hold, and
 //! whether the list on the page is still the one that was shown.
 
-use super::{shown, ListKind, Stop, WebsiteColumn, WebsiteExport, Why};
+use super::{shown, ListKind, Stop, WebsiteColumn, WebsiteExport, Why, MAX_LABEL};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -441,6 +441,94 @@ pub(super) fn new_columns(export: &WebsiteExport, table: &Table) -> Vec<String> 
         .collect()
 }
 
+/// The name of a list as it is stored: its caption or the heading above it.
+pub(super) fn heading(list: &RawList) -> String {
+    tidy(&list.name).chars().take(MAX_LABEL).collect()
+}
+
+/// What a date in a heading can be made of, next to its numbers. In English,
+/// German, French, Spanish, Dutch, Italian and Portuguese.
+const DATE_WORDS: &str = "january february march april may june july august september october
+november december jan feb mar apr jun jul aug sep sept oct nov dec
+januar jänner februar märz mai juni juli oktober dezember mär okt dez
+janvier février mars avril juin juillet août septembre octobre novembre décembre janv févr avr
+juil déc
+enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre ene abr
+ago dic
+januari februari maart mei augustus mrt
+gennaio febbraio aprile maggio giugno luglio settembre ottobre dicembre giu lug ott
+janeiro fevereiro março maio junho julho setembro outubro novembro dezembro
+monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun
+montag dienstag mittwoch donnerstag freitag samstag sonntag
+lundi mardi mercredi jeudi vendredi samedi dimanche
+lunes martes miércoles jueves viernes sábado domingo
+maandag dinsdag woensdag donderdag vrijdag zaterdag zondag
+lunedì martedì mercoledì giovedì venerdì sabato domenica";
+
+/// `12`, `1.204`, `24/12/2026` and `14:30`, and also `24th`, `1er` and `9h30`.
+fn is_count(word: &str) -> bool {
+    let letters: String = word.chars().filter(|c| c.is_alphabetic()).collect();
+    let around = ["", "st", "nd", "rd", "th", "er", "e", "h", "am", "pm"];
+    word.starts_with(|c: char| c.is_ascii_digit())
+        && around.contains(&letters.to_lowercase().as_str())
+}
+
+/// A heading without what changes by itself: `Orders (12)`, `Orders 1–10 of
+/// 23` and `Orders of 24 December 2026` are the same one tomorrow.
+fn lasting(heading: &str) -> Vec<&str> {
+    let words: Vec<&str> = heading
+        .split(|c: char| c.is_whitespace() || "()[]–—|·".contains(c))
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .collect();
+    // `Orders you may cancel` has no date.
+    let dated = words.iter().any(|word| is_count(word));
+    let of_a_date = |word: &str| {
+        let word = word.to_lowercase();
+        dated && DATE_WORDS.split_whitespace().any(|one| one == word)
+    };
+    let mut words = words;
+    words.retain(|word| !is_count(word) && !of_a_date(word));
+    words
+}
+
+/// `Invoices 2026 (12)` without the number in brackets, which only counts.
+fn uncounted(heading: &str) -> String {
+    let mut left = String::new();
+    let mut rest = heading;
+    while let Some((before, after)) = rest.split_once('(') {
+        left.push_str(before);
+        rest = match after.split_once(')') {
+            Some((inside, after)) if inside.split_whitespace().all(is_count) => after,
+            _ => {
+                left.push('(');
+                after
+            }
+        };
+    }
+    left.push_str(rest);
+    tidy(&left)
+}
+
+/// Whether both headings are the same one. `exact`: another list of the page
+/// differed only in its numbers, so they say which one it is: `Invoices 2025`.
+fn same_heading(shown: &str, now: &str, exact: bool) -> bool {
+    let other = if exact {
+        uncounted(shown) != uncounted(now)
+    } else {
+        lasting(shown) != lasting(now)
+    };
+    !shown.is_empty() && !now.is_empty() && (shown == now || !other)
+}
+
+/// Whether another list of the page has this heading with other numbers.
+pub(super) fn only_numbers_differ(shown: &str, lists: &[RawList]) -> bool {
+    lists
+        .iter()
+        .map(heading)
+        .any(|other| same_heading(shown, &other, false) && !same_heading(shown, &other, true))
+}
+
 fn all_lists(export: &WebsiteExport, lists: &[RawList]) -> Vec<(usize, Table)> {
     let same_kind =
         |list: &RawList| list.kind == export.list.kind && list.shape == export.list.shape;
@@ -457,28 +545,37 @@ pub(super) fn alike(export: &WebsiteExport, lists: &[RawList]) -> usize {
     fits.count()
 }
 
-/// Which list of the page is the one that was shown. When another one has its
-/// columns too, now or on the day it was shown, only its name can tell, and
-/// without a name only exactly the same columns.
+/// Which list of the page is the one that was shown. One with a heading is only
+/// ever the one with this heading. Without one, exactly the same columns tell
+/// when another list has them too, now or on the day it was shown.
 pub(super) fn which_list(export: &WebsiteExport, lists: &[RawList]) -> Result<usize, Stop> {
     let what = match export.list.kind {
         ListKind::Table => "table",
         ListKind::Cards => "list",
     };
     let name = &export.list.name;
-    let has_name = |at: usize| super::same_name(&tidy(&lists[at].name), name);
+    let has_name = |at: usize| same_heading(name, &heading(&lists[at]), export.list.exact_name);
     let tables = all_lists(export, lists);
     let fits: Vec<&(usize, Table)> = tables
         .iter()
         .filter(|(_, table)| missing(export, &table.sources).is_empty())
         .collect();
     let mut left = fits.clone();
-    if fits.len() > 1 || export.list.has_double {
+    if !name.is_empty() {
         left.retain(|(at, _)| has_name(*at));
-        if left.len() > 1 || name.is_empty() {
-            let columns = || export.columns.iter().map(|column| &column.source);
-            left.retain(|(_, table)| table.sources.iter().eq(columns()));
+        // The very same heading before one that only counts differently.
+        if left.iter().any(|(at, _)| heading(&lists[*at]) == *name) {
+            left.retain(|(at, _)| heading(&lists[*at]) == *name);
         }
+    }
+    let bare = name.is_empty() && (left.len() > 1 || export.list.has_double);
+    if bare {
+        // It had no heading, so one with a heading is another one.
+        left.retain(|(at, _)| heading(&lists[*at]).is_empty());
+    }
+    if left.len() > 1 || bare {
+        let columns = || export.columns.iter().map(|column| &column.source);
+        left.retain(|(_, table)| table.sources.iter().eq(columns()));
     }
     // The one with the name can still be there, with other columns.
     if !name.is_empty() && !fits.iter().any(|(at, _)| has_name(*at)) {
@@ -513,11 +610,11 @@ pub(super) fn which_list(export: &WebsiteExport, lists: &[RawList]) -> Result<us
         (_, 0) => {
             let nearest = tables.iter().max_by_key(|(at, table)| {
                 let known = export.columns.iter().filter(|c| table.sources.contains(&c.source));
-                (known.count(), lists[*at].name == export.list.name)
+                (known.count(), has_name(*at))
             });
             let near = nearest.filter(|(at, table)| {
                 tables.len() == 1
-                    || lists[*at].name == export.list.name
+                    || has_name(*at)
                     || export.columns.iter().any(|c| table.sources.contains(&c.source))
             });
             Err(near
@@ -765,8 +862,68 @@ mod tests {
         let stop = which_list(&shown, &lists).unwrap_err();
         assert_eq!(stop.why, Why::Changed);
         assert!(stop.message.contains("Client"), "{}", stop.message);
-        // Only its heading changed, and nothing else looks like it.
-        assert_eq!(which_list(&shown, &lists[..1]), Ok(0));
+        // Only another one has these columns now. It is never read in its place.
+        for left in [&lists[..1], &[named("", HEAD)]] {
+            let stop = which_list(&shown, left).unwrap_err();
+            assert_eq!(stop.why, Why::Changed);
+            let says = "“Open orders” is not on the page";
+            assert!(stop.message.contains(says), "{}", stop.message);
+        }
+    }
+
+    #[test]
+    fn a_heading_is_the_same_with_another_count_or_date() {
+        let named = |name: &str| RawList {
+            name: name.into(),
+            ..raw(HEAD, ROWS)
+        };
+        let found = |shown: &str, now: &str| which_list(&export(&named(shown)), &[named(now)]);
+        for (shown, now) in [
+            ("Orders (12)", "Orders (7)"),
+            ("Orders (12)", "Orders"),
+            ("12 orders", "1.204 orders"),
+            ("Orders 1–10 of 23", "Orders 11–20 of 24"),
+            ("Orders of 2026-12-24", "Orders of 2027-01-02"),
+            ("Orders on 24/12/2026, 14:30", "Orders on 2/1/2027, 9:05"),
+            ("Orders of 24 December 2026", "Orders of 2 January 2027"),
+            (
+                "Orders of December 24th, 2026",
+                "Orders of January 2nd, 2027",
+            ),
+            (
+                "Bestellungen vom 24. Dezember 2026",
+                "Bestellungen vom 1. März 2027",
+            ),
+            ("December 2026", "January 2027"),
+            ("Thursday 24 December: orders", "Friday 25 December: orders"),
+        ] {
+            assert_eq!(found(shown, now), Ok(0), "{shown} and {now}");
+        }
+        for (shown, now) in [
+            ("Orders (12)", "Closed orders (12)"),
+            ("Open orders", "Orders"),
+            ("Orders", "Orders to pay"),
+            ("Orders of December 2026", "Invoices of December 2026"),
+            ("Orders", "12"),
+            ("Orders", ""),
+            // These only begin like the name of a month.
+            ("Settled orders (12)", "Orders (12)"),
+            ("Orders you may cancel", "Orders you cancel"),
+        ] {
+            let stop = found(shown, now).unwrap_err();
+            assert_eq!(stop.why, Why::Changed, "{shown} and {now}");
+        }
+        // A very long one is stored in a shorter form.
+        let long = "Orders and what else there is ".repeat(20);
+        let mut shown = export(&named(&long));
+        shown.list.name = tidy(&long).chars().take(200).collect();
+        assert_eq!(which_list(&shown, &[named(&long)]), Ok(0));
+        // The very same heading comes before one with another number.
+        let shown = export(&named("Invoices 2026"));
+        let years = [named("Invoices 2025"), named("Invoices 2026")];
+        assert_eq!(which_list(&shown, &years), Ok(1));
+        let later = [named("Invoices 2027"), named("Invoices 2028")];
+        assert_eq!(which_list(&shown, &later).unwrap_err().why, Why::Unclear);
     }
 
     #[test]

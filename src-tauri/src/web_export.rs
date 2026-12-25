@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use orchevia_core::db::SqliteDb;
 use orchevia_core::web_export::{
     self, id_ok, repeat, Answer, Draft, ExportInfo, LastRead, Pace, Reader, Reading, Showing,
     ShowingView, Stop, WebsiteExport, Why, USUAL_TIME,
@@ -96,15 +97,14 @@ async fn read(app: &AppHandle, export: WebsiteExport) -> std::result::Result<Rea
                 "Another website is open in Orchevia. Close its window and try again.",
             )
         })?;
-    if app.state::<AppState>().db.old_website_sign_ins() != Ok(false) {
-        return Err(Stop::new(Why::Failed, OLD_SIGN_INS));
-    }
+    let clean = Clean::now(&app.state::<AppState>().db)
+        .map_err(|problem| Stop::new(Why::Failed, problem))?;
     let steps = export.steps.last();
     let gate = Gate::Repeat {
         pages: export.pages.clone(),
         list: steps.map_or_else(|| export.lands.clone(), |step| step.to.clone()),
     };
-    let mut page = Page::new(app, &export.id, &title(&export.start), gate, true);
+    let mut page = Page::new(app, &export.id, &title(&export.start), gate, true, clean);
     page.wanted = Some(export.list.clone());
     page.bar = (
         "Orchevia reads this list now. The window closes by itself.".into(),
@@ -114,6 +114,39 @@ async fn read(app: &AppHandle, export: WebsiteExport) -> std::result::Result<Rea
 }
 
 const OLD_SIGN_INS: &str = "You restored a backup, and the sign-ins from before could not be removed yet. Close Orchevia, open it again and sign in to the website once more.";
+
+/// No website finds a sign-in from before a backup that came back: it can be of
+/// another account. A window with a website opens only with this.
+#[derive(Debug)]
+pub(super) struct Clean(());
+
+impl Clean {
+    /// For an export that was saved: its folder can hold an old sign-in.
+    fn now(db: &SqliteDb) -> Result<Self> {
+        match db.old_website_sign_ins() {
+            Ok(false) => Ok(Self(())),
+            _ => Err(OLD_SIGN_INS.into()),
+        }
+    }
+
+    /// For an export that never was: its folder is made now.
+    fn new_folder() -> Self {
+        Self(())
+    }
+
+    /// For the window that opens no website and only empties the folder.
+    fn to_forget() -> Self {
+        Self(())
+    }
+
+    fn for_showing(db: &SqliteDb, saved: bool) -> Result<Self> {
+        if saved {
+            Self::now(db)
+        } else {
+            Ok(Self::new_folder())
+        }
+    }
+}
 
 /// Workflows read websites from now on. Also removes sign-ins whose export is
 /// gone, and all of them after a backup came back: an export in it can have
@@ -201,14 +234,27 @@ async fn remove_folders(folder: &Path, kept: &[String]) -> bool {
         Ok(entries) => entries,
         Err(problem) => return problem.kind() == std::io::ErrorKind::NotFound,
     };
-    let names = entries
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok());
-    let mut gone = true;
-    for id in unused(names, kept) {
+    let names = entries.map(|entry| entry.map(|entry| entry.file_name()));
+    let (names, mut gone) = names_of(names);
+    for id in unused(names.into_iter(), kept) {
         gone &= remove_folder(folder, &id).await;
     }
     gone
+}
+
+/// The names that can belong to an export, and whether these are all of them.
+fn names_of(
+    entries: impl Iterator<Item = std::io::Result<std::ffi::OsString>>,
+) -> (Vec<String>, bool) {
+    let mut all = true;
+    let mut names = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(name) => names.extend(name.into_string().ok()),
+            Err(_) => all = false,
+        }
+    }
+    (names, all)
 }
 
 /// A closed window can hold its files for a moment, above all on Windows. What
@@ -219,12 +265,19 @@ async fn remove_folder(folder: &Path, id: &str) -> bool {
     }
     let own = folder.join(id);
     for _ in 0..10 {
-        if !own.exists() || std::fs::remove_dir_all(&own).is_ok() {
-            return true;
+        // A folder that cannot be looked at is not gone.
+        match std::fs::remove_dir_all(&own) {
+            Ok(()) => return true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && is_gone(&own) => return true,
+            Err(_) => {}
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
     false
+}
+
+fn is_gone(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Remove everything that a website stored for this export.
@@ -243,7 +296,8 @@ async fn forget(app: &AppHandle, id: &str) {
     };
     // The files alone are not enough: what the website stored stays in the
     // memory of the app until it quits.
-    let mut page = Page::new(app, id, "Orchevia", Gate::Nothing, true);
+    let clean = Clean::to_forget();
+    let mut page = Page::new(app, id, "Orchevia", Gate::Nothing, true, clean);
     if web_export::Site::open(&mut page, "about:blank")
         .await
         .is_ok()
@@ -423,8 +477,10 @@ pub async fn start_website_showing(
     if websites.turn.try_lock().is_err() {
         return Err(BUSY.into());
     }
+    // Also to sign in again: the page would open with the old account.
+    let clean = Clean::for_showing(&state.db, export.is_some())?;
     let gate = Gate::Showing(Arc::clone(&showing));
-    let page = Page::new(&app, &id, &title(&address), gate, false);
+    let page = Page::new(&app, &id, &title(&address), gate, false, clean);
     let mut session = Session::new(&app, page, Arc::clone(&showing), received, only_sign_in);
     let task = tauri::async_runtime::spawn({
         let (app, id, ended) = (app.clone(), id.clone(), Arc::clone(&ended));
@@ -579,6 +635,40 @@ mod tests {
         }
         assert_eq!(remove(&[id(1)]), (true, true, false));
         assert_eq!(remove(&[]), (true, false, false));
+        // What cannot be removed or read is not gone.
+        std::fs::write(folder.join(id(1)), "no folder").unwrap();
+        assert_eq!(remove(&[]), (false, true, false));
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "no folder").unwrap();
+        assert!(!remove(&[]).0);
+        std::fs::remove_file(&folder).unwrap();
+        let broken = || Err(std::io::Error::other("the disk does not answer"));
+        let one = || Ok(std::ffi::OsString::from(id(1)));
+        assert_eq!(names_of([one()].into_iter()), (vec![id(1)], true));
+        let some = [one(), broken()].into_iter();
+        assert_eq!(names_of(some), (vec![id(1)], false));
+    }
+
+    #[test]
+    fn no_saved_website_opens_while_old_sign_ins_are_there() {
+        let folder = std::env::temp_dir().join(format!("orchevia-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let db = SqliteDb::open(&folder.join("orchevia.db")).unwrap();
+        for saved in [true, false] {
+            assert!(Clean::for_showing(&db, saved).is_ok());
+        }
+        assert!(Clean::now(&db).is_ok());
+        // As a restored backup sets it.
+        db.set_setting("websites.oldSignIns", "1").unwrap();
+        // Reading, showing again and signing in again.
+        for refused in [Clean::now(&db), Clean::for_showing(&db, true)] {
+            assert_eq!(refused.unwrap_err(), OLD_SIGN_INS);
+        }
+        // The folder of a new one never held anything.
+        assert!(Clean::for_showing(&db, false).is_ok());
+        db.forgot_old_website_sign_ins().unwrap();
+        assert!(Clean::now(&db).is_ok());
+        drop(db);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

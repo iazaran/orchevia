@@ -36,7 +36,8 @@
             "y": 200
           },
           "config": {
-            "executable": "tidy"
+            "executable": "tidy",
+            "onlyReads": true
           }
         },
         {
@@ -48,7 +49,8 @@
           },
           "config": {
             "executable": "use",
-            "args": ["{{node.read.output}}"]
+            "args": ["{{node.read.output}}"],
+            "onlyReads": true
           },
           "label": "Use it"
         },
@@ -625,6 +627,381 @@
           "target": "end"
         }
       ]
+    },
+    "acts": {
+      "schemaVersion": 6,
+      "id": "acts",
+      "name": "Orders",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "check",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 100
+          },
+          "config": {
+            "executable": "check"
+          },
+          "label": "Check it"
+        },
+        {
+          "id": "tool",
+          "type": "mcp",
+          "position": {
+            "x": 0,
+            "y": 200
+          },
+          "config": {
+            "mcpServer": "jira",
+            "mcpTool": "jira_update_issue"
+          },
+          "label": "Change the ticket"
+        },
+        {
+          "id": "lookup",
+          "type": "mcp",
+          "position": {
+            "x": 100,
+            "y": 200
+          },
+          "config": {
+            "mcpServer": "crm",
+            "mcpTool": "find",
+            "onlyReads": true
+          },
+          "label": "Look up the customer"
+        },
+        {
+          "id": "ticket",
+          "type": "ticket",
+          "position": {
+            "x": 200,
+            "y": 200
+          },
+          "config": {
+            "mcpServer": "jira",
+            "mcpTool": "jira_transition_issue"
+          },
+          "label": "Close the ticket"
+        },
+        {
+          "id": "other",
+          "type": "workflow",
+          "position": {
+            "x": 300,
+            "y": 200
+          },
+          "config": {
+            "workflowId": "book",
+            "publishes": false
+          },
+          "label": "Book it"
+        },
+        {
+          "id": "save",
+          "type": "file",
+          "position": {
+            "x": 400,
+            "y": 200
+          },
+          "config": {
+            "file": {
+              "action": "save",
+              "path": "/tmp/list.csv",
+              "text": "a"
+            }
+          },
+          "label": "Save the list"
+        },
+        {
+          "id": "open",
+          "type": "file",
+          "position": {
+            "x": 500,
+            "y": 200
+          },
+          "config": {
+            "file": {
+              "action": "read",
+              "path": "/tmp/list.csv"
+            }
+          },
+          "label": "Open the list"
+        },
+        {
+          "id": "program",
+          "type": "command",
+          "position": {
+            "x": 600,
+            "y": 200
+          },
+          "config": {
+            "executable": "tidy"
+          },
+          "label": "Tidy up"
+        },
+        {
+          "id": "status",
+          "type": "command",
+          "position": {
+            "x": 700,
+            "y": 200
+          },
+          "config": {
+            "executable": "git",
+            "args": ["status"]
+          },
+          "label": "Look at the project"
+        },
+        {
+          "id": "commit",
+          "type": "git",
+          "position": {
+            "x": 800,
+            "y": 200
+          },
+          "config": {
+            "gitOp": {
+              "op": "commit",
+              "message": "Done"
+            }
+          },
+          "label": "Save the work"
+        },
+        {
+          "id": "note",
+          "type": "message",
+          "position": {
+            "x": 900,
+            "y": 200
+          },
+          "config": {
+            "message": "Done",
+            "sendTo": "team",
+            "publishes": false
+          },
+          "label": "Tell the team"
+        },
+        {
+          "id": "think",
+          "type": "agent",
+          "position": {
+            "x": 1000,
+            "y": 200
+          },
+          "config": {
+            "agentProfileId": "big",
+            "prompt": "Check"
+          },
+          "label": "Check the text"
+        },
+        {
+          "id": "post",
+          "type": "agent",
+          "position": {
+            "x": 1100,
+            "y": 200
+          },
+          "config": {
+            "agentProfileId": "big",
+            "prompt": "Post",
+            "publishes": true
+          },
+          "label": "Post the text"
+        },
+        {
+          "id": "gone",
+          "type": "agent",
+          "position": {
+            "x": 1200,
+            "y": 200
+          },
+          "config": {
+            "agentProfileId": "gone",
+            "prompt": "Check"
+          },
+          "label": "Ask the old AI"
+        },
+        {
+          "id": "own",
+          "type": "agent",
+          "position": {
+            "x": 1300,
+            "y": 200
+          },
+          "config": {
+            "agentProfileId": "own",
+            "prompt": "Check"
+          },
+          "label": "Ask the helper"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 300
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-check",
+          "source": "start",
+          "target": "check"
+        },
+        {
+          "id": "check-tool",
+          "source": "check",
+          "target": "tool"
+        },
+        {
+          "id": "check-lookup",
+          "source": "check",
+          "target": "lookup"
+        },
+        {
+          "id": "check-ticket",
+          "source": "check",
+          "target": "ticket"
+        },
+        {
+          "id": "check-other",
+          "source": "check",
+          "target": "other"
+        },
+        {
+          "id": "check-save",
+          "source": "check",
+          "target": "save"
+        },
+        {
+          "id": "check-open",
+          "source": "check",
+          "target": "open"
+        },
+        {
+          "id": "check-program",
+          "source": "check",
+          "target": "program"
+        },
+        {
+          "id": "check-status",
+          "source": "check",
+          "target": "status"
+        },
+        {
+          "id": "check-commit",
+          "source": "check",
+          "target": "commit"
+        },
+        {
+          "id": "check-note",
+          "source": "check",
+          "target": "note"
+        },
+        {
+          "id": "check-think",
+          "source": "check",
+          "target": "think"
+        },
+        {
+          "id": "check-post",
+          "source": "check",
+          "target": "post"
+        },
+        {
+          "id": "check-gone",
+          "source": "check",
+          "target": "gone"
+        },
+        {
+          "id": "check-own",
+          "source": "check",
+          "target": "own"
+        },
+        {
+          "id": "tool-end",
+          "source": "tool",
+          "target": "end"
+        },
+        {
+          "id": "lookup-end",
+          "source": "lookup",
+          "target": "end"
+        },
+        {
+          "id": "ticket-end",
+          "source": "ticket",
+          "target": "end"
+        },
+        {
+          "id": "other-end",
+          "source": "other",
+          "target": "end"
+        },
+        {
+          "id": "save-end",
+          "source": "save",
+          "target": "end"
+        },
+        {
+          "id": "open-end",
+          "source": "open",
+          "target": "end"
+        },
+        {
+          "id": "program-end",
+          "source": "program",
+          "target": "end"
+        },
+        {
+          "id": "status-end",
+          "source": "status",
+          "target": "end"
+        },
+        {
+          "id": "commit-end",
+          "source": "commit",
+          "target": "end"
+        },
+        {
+          "id": "note-end",
+          "source": "note",
+          "target": "end"
+        },
+        {
+          "id": "think-end",
+          "source": "think",
+          "target": "end"
+        },
+        {
+          "id": "post-end",
+          "source": "post",
+          "target": "end"
+        },
+        {
+          "id": "gone-end",
+          "source": "gone",
+          "target": "end"
+        },
+        {
+          "id": "own-end",
+          "source": "own",
+          "target": "end"
+        }
+      ]
     }
   },
   "cases": [
@@ -891,7 +1268,8 @@
               "maxAttempts": 3,
               "delayMs": 1000,
               "backoff": false
-            }
+            },
+            "onlyReads": true
           }
         }
       }
@@ -1012,7 +1390,7 @@
         "first": "check",
         "second": "send"
       },
-      "error": "\"Send the confirmation\" can send or change something outside, so it waits until \"Check it\" went well."
+      "error": "\"Send the confirmation\" can send or change something, so it waits until \"Check it\" went well."
     },
     {
       "name": "a first step with a way for its failure",
@@ -1023,6 +1401,359 @@
         "second": "two"
       },
       "error": "\"Check one\" has its own way for a failure, so these steps stay in this order."
+    },
+    {
+      "name": "a tool of an app that nobody marked can change something",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "tool"
+      },
+      "error": "\"Change the ticket\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "a tool of an app that only reads",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "lookup"
+      },
+      "ids": [
+        "start",
+        "check",
+        "tool",
+        "lookup",
+        "ticket",
+        "other",
+        "save",
+        "open",
+        "program",
+        "status",
+        "commit",
+        "note",
+        "think",
+        "post",
+        "gone",
+        "own",
+        "end"
+      ],
+      "edges": [
+        "start-check start check",
+        "check-tool check tool",
+        "check-ticket check ticket",
+        "check-other check other",
+        "check-save check save",
+        "check-open check open",
+        "check-program check program",
+        "check-status check status",
+        "check-commit check commit",
+        "check-note check note",
+        "check-think check think",
+        "check-post check post",
+        "check-gone check gone",
+        "check-own check own",
+        "tool-end tool end",
+        "lookup-end lookup end",
+        "ticket-end ticket end",
+        "other-end other end",
+        "save-end save end",
+        "open-end open end",
+        "program-end program end",
+        "status-end status end",
+        "commit-end commit end",
+        "note-end note end",
+        "think-end think end",
+        "post-end post end",
+        "gone-end gone end",
+        "own-end own end",
+        "start-check-lookup start lookup",
+        "lookup-end-check check end"
+      ]
+    },
+    {
+      "name": "a tool that changes a ticket",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "ticket"
+      },
+      "error": "\"Close the ticket\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "another workflow, whatever its step says",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "other"
+      },
+      "error": "\"Book it\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "a step that saves a file",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "save"
+      },
+      "error": "\"Save the list\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "a step that opens a file",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "open"
+      },
+      "ids": [
+        "start",
+        "check",
+        "tool",
+        "lookup",
+        "ticket",
+        "other",
+        "save",
+        "open",
+        "program",
+        "status",
+        "commit",
+        "note",
+        "think",
+        "post",
+        "gone",
+        "own",
+        "end"
+      ],
+      "edges": [
+        "start-check start check",
+        "check-tool check tool",
+        "check-lookup check lookup",
+        "check-ticket check ticket",
+        "check-other check other",
+        "check-save check save",
+        "check-program check program",
+        "check-status check status",
+        "check-commit check commit",
+        "check-note check note",
+        "check-think check think",
+        "check-post check post",
+        "check-gone check gone",
+        "check-own check own",
+        "tool-end tool end",
+        "lookup-end lookup end",
+        "ticket-end ticket end",
+        "other-end other end",
+        "save-end save end",
+        "open-end open end",
+        "program-end program end",
+        "status-end status end",
+        "commit-end commit end",
+        "note-end note end",
+        "think-end think end",
+        "post-end post end",
+        "gone-end gone end",
+        "own-end own end",
+        "start-check-open start open",
+        "open-end-check check end"
+      ]
+    },
+    {
+      "name": "a program that nobody knows",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "program"
+      },
+      "error": "\"Tidy up\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "a program that is known to read",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "status"
+      },
+      "ids": [
+        "start",
+        "check",
+        "tool",
+        "lookup",
+        "ticket",
+        "other",
+        "save",
+        "open",
+        "program",
+        "status",
+        "commit",
+        "note",
+        "think",
+        "post",
+        "gone",
+        "own",
+        "end"
+      ],
+      "edges": [
+        "start-check start check",
+        "check-tool check tool",
+        "check-lookup check lookup",
+        "check-ticket check ticket",
+        "check-other check other",
+        "check-save check save",
+        "check-open check open",
+        "check-program check program",
+        "check-commit check commit",
+        "check-note check note",
+        "check-think check think",
+        "check-post check post",
+        "check-gone check gone",
+        "check-own check own",
+        "tool-end tool end",
+        "lookup-end lookup end",
+        "ticket-end ticket end",
+        "other-end other end",
+        "save-end save end",
+        "open-end open end",
+        "program-end program end",
+        "status-end status end",
+        "commit-end commit end",
+        "note-end note end",
+        "think-end think end",
+        "post-end post end",
+        "gone-end gone end",
+        "own-end own end",
+        "start-check-status start status",
+        "status-end-check check end"
+      ]
+    },
+    {
+      "name": "a commit",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "commit"
+      },
+      "error": "\"Save the work\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "a message, whatever its step says",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "note"
+      },
+      "error": "\"Tell the team\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "an AI that works at the same time",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "think"
+      },
+      "ids": [
+        "start",
+        "check",
+        "tool",
+        "lookup",
+        "ticket",
+        "other",
+        "save",
+        "open",
+        "program",
+        "status",
+        "commit",
+        "note",
+        "think",
+        "post",
+        "gone",
+        "own",
+        "end"
+      ],
+      "edges": [
+        "start-check start check",
+        "check-tool check tool",
+        "check-lookup check lookup",
+        "check-ticket check ticket",
+        "check-other check other",
+        "check-save check save",
+        "check-open check open",
+        "check-program check program",
+        "check-status check status",
+        "check-commit check commit",
+        "check-note check note",
+        "check-post check post",
+        "check-gone check gone",
+        "check-own check own",
+        "tool-end tool end",
+        "lookup-end lookup end",
+        "ticket-end ticket end",
+        "other-end other end",
+        "save-end save end",
+        "open-end open end",
+        "program-end program end",
+        "status-end status end",
+        "commit-end commit end",
+        "note-end note end",
+        "think-end think end",
+        "post-end post end",
+        "gone-end gone end",
+        "own-end own end",
+        "start-check-think start think",
+        "think-end-check check end"
+      ]
+    },
+    {
+      "name": "an AI that publishes",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "post"
+      },
+      "error": "\"Post the text\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "an AI that is not there any more",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "gone"
+      },
+      "error": "\"Ask the old AI\" can send or change something, so it waits until \"Check it\" went well."
+    },
+    {
+      "name": "a program of the person as the AI",
+      "workflow": "acts",
+      "change": {
+        "kind": "atOnce",
+        "first": "check",
+        "second": "own"
+      },
+      "error": "\"Ask the helper\" can send or change something, so it waits until \"Check it\" went well."
+    }
+  ],
+  "ais": [
+    {
+      "id": "big",
+      "name": "Big",
+      "adapter": "claude"
+    },
+    {
+      "id": "own",
+      "name": "Own program",
+      "adapter": "custom",
+      "executable": "/opt/helper/run"
     }
   ]
 }

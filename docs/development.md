@@ -305,12 +305,15 @@ and macOS reported every downloaded copy as damaged. `scripts/verify-macos-app.s
 runs before staging and refuses an app whose signature does not bind
 `Info.plist`, seal the resources and carry the bundle identifier, checks that the
 DMG holds the same signature, and launches the DMG's copy until it opens its
-database (the Intel build under Rosetta). Pull requests that change packaging
+window and its database and `orchevia list` names the sample workflow (the Intel
+build under Rosetta). Pull requests that change packaging
 inputs run the same build and checks for Apple Silicon in CI
 (`Desktop macOS`). On Linux, `scripts/verify-linux-app.sh` starts the app from
 the unpacked `.deb` (the program its desktop entry names) and the AppImage on an
-Xvfb display, each with an empty home folder, and requires it to open its database
-and keep running. A log that says that the database could not be opened fails both checks. The Linux packaging runner is pinned to Ubuntu 24.04 because
+Xvfb display, each with an empty home folder, and requires it to open its window and
+its database, to keep running, and to name its workflows. A database alone is not
+enough, because an app that hangs right after it leaves one too. A log that says that
+the database could not be opened fails both checks. The Linux packaging runner is pinned to Ubuntu 24.04 because
 bundled libraries inherit the runner's glibc requirements. Release installer
 artifacts are kept for one
 day (publication follows within minutes); packaging failure logs and the generated

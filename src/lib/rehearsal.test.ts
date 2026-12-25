@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import cases from '../test/rehearsal.json';
 import { createDefaultProfile, type AdapterKind } from './agents';
 import type { AiConnection } from './ai-services';
@@ -9,6 +9,7 @@ import {
   commandOnlyReads,
   heldBack,
   keepMark,
+  namesOf,
   rehearsalPlan,
   rehearsed,
   shownReason,
@@ -26,6 +27,7 @@ import {
   type StoredNodeResult,
   type StoredWorkflow,
   type Workflow,
+  type WorkflowNode,
 } from './workflow';
 
 type Step = [id: string, type: NodeKind, config: NodeConfig];
@@ -50,6 +52,33 @@ function chain(name: string, steps: Step[]): Workflow {
 }
 
 describe('what a rehearsal only shows', () => {
+  it.each(cases.names.map((one) => [JSON.stringify(one.config), one] as const))(
+    'knows the names that %s gives',
+    (_name, { type, config, names }) => {
+      const node = { id: 'step', type, config, position: { x: 0, y: 0 } };
+      expect(namesOf(node as WorkflowNode)).toEqual(names);
+    },
+  );
+
+  it.each(cases.branches.map((one) => [one.name, one] as const))(
+    '%s',
+    async (_name, { branch, gitOp, what }) => {
+      const backend = __setMockBackendForTests();
+      const workflow = chain('Branches', [['git', 'git', { gitOp } as NodeConfig]]);
+      workflow.defaults = {
+        repoDir: '/work',
+        ...(branch !== undefined && { branch }),
+      };
+      await backend.saveWorkflow(workflow);
+      const { runId } = await backend.runWorkflow(workflow.id, {}, { rehearsal: true });
+      await vi.waitFor(async () => {
+        const rows = await backend.getRunResults(runId);
+        const row = rows.find(({ nodeId }) => nodeId === 'git');
+        expect(row && rehearsed(row)?.what).toBe(what);
+      });
+    },
+  );
+
   it.each(cases.steps.map((step) => [JSON.stringify(step), step] as const))(
     'matches the engine for %s',
     (_name, step) => {

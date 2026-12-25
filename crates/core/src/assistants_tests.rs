@@ -639,7 +639,7 @@ async fn examples_say_the_same_with_every_way_to_write_dates() {
             let workflow = bench.db.get_workflow(&job.workflow_id).unwrap().unwrap();
             let free = crate::examples::Allowed::default();
             let trial = engine.new_trial(None, &workflow.definition, &[], free, None);
-            let trial = engine.run_trial(&trial.unwrap().id).await.unwrap();
+            let trial = engine.run_trial(&trial.unwrap()).await.unwrap();
             assert!(trial.cases.len() >= 2, "{}", job.name);
             for case in &trial.cases {
                 let same = Some(crate::examples::Verdict::Same);
@@ -693,7 +693,7 @@ async fn in_a_dutch_app_the_jobs_are_dutch_and_their_examples_still_pass() {
             }
             let free = crate::examples::Allowed::default();
             let trial = engine.new_trial(None, &workflow, &[], free, None);
-            let trial = engine.run_trial(&trial.unwrap().id).await.unwrap();
+            let trial = engine.run_trial(&trial.unwrap()).await.unwrap();
             for case in &trial.cases {
                 let same = Some(crate::examples::Verdict::Same);
                 assert_eq!(case.verdict, same, "{}: {case:#?}", job.name);

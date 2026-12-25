@@ -162,14 +162,14 @@ function apart({ low, high, verdict }: Shift): { low: number; high: number } {
 
 type Format = (ends: { low: number; high: number }) => string;
 
-/** What changed in one row. `isLeast`: a part of one side is not known. */
-export function shiftText(shift: Shift, format: Format, isLeast = false): string {
+/** What changed in one row. */
+export function shiftText(shift: Shift, format: Format): string {
   const amount = format(apart(shift));
   switch (shift.verdict) {
     case 'less':
-      return isLeast ? `Less by at least ${amount}` : `Less by ${amount}`;
+      return `Less by ${amount}`;
     case 'more':
-      return isLeast ? `More by at least ${amount}` : `More by ${amount}`;
+      return `More by ${amount}`;
     case 'same':
       return 'No real difference';
     case 'unclear':
@@ -209,7 +209,7 @@ export function noteText(kind: NoteKind, label: string): string {
     case 'nobodyLooks':
       return `“${label}” would send or change something outside, and nobody looks at it before.`;
     case 'sameFiles':
-      return `“${label}” must not need a file that the other step makes. Orchevia only sees whether it reads its result.`;
+      return `“${label}” must not need anything that the other step does, such as a file that it makes. Orchevia only sees whether it reads its result.`;
     case 'changed':
       return `“${label}” has other settings than in the runs so far. The numbers are from before.`;
   }

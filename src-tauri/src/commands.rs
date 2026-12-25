@@ -923,10 +923,17 @@ pub fn delete_example(state: State<AppState>, id: String) -> Result<bool, String
     state.db.delete_example(&id).map_err(|e| e.to_string())
 }
 
-fn go_on_with_trial(state: &AppState, trial_id: String) {
+/// The settings of each AI as a name, for a yes to ask it in a test.
+#[tauri::command]
+pub fn ai_marks(state: State<AppState>) -> Result<orchevia_core::examples::Marks, String> {
+    state.engine.ai_marks().map_err(plainly)
+}
+
+/// `trial` as it was given out: each worker has a round of its own.
+fn go_on_with_trial(state: &AppState, trial: orchevia_core::examples::Trial) {
     let (db, cancel) = (Arc::clone(&state.db), state.cancel.clone());
     tokio::spawn(async move {
-        if let Err(error) = Engine::new(db, cancel).run_trial(&trial_id).await {
+        if let Err(error) = Engine::new(db, cancel).run_trial(&trial).await {
             eprintln!("[orchevia] a test on examples stopped: {error}");
         }
     });
@@ -946,7 +953,7 @@ pub async fn start_trial(
         .engine
         .new_trial(before.as_ref(), &workflow, &examples, allowed, contender)
         .map_err(plainly)?;
-    go_on_with_trial(&state, trial.id.clone());
+    go_on_with_trial(&state, trial.clone());
     Ok(trial)
 }
 
@@ -961,7 +968,7 @@ pub async fn allow_trial(
         .engine
         .allow_trial(&trial_id, allowed)
         .map_err(plainly)?;
-    go_on_with_trial(&state, trial_id);
+    go_on_with_trial(&state, trial.clone());
     Ok(trial)
 }
 

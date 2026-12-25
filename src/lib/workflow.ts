@@ -1696,7 +1696,7 @@ function nodeLabel(node: WorkflowNode): string {
   return label.trim() === '' ? `${KIND_NAMES[node.type]} (${node.id})` : label;
 }
 
-const TICKET_FIELDS = [
+export const TICKET_FIELDS: readonly string[] = [
   'key',
   'title',
   'description',
@@ -1706,7 +1706,7 @@ const TICKET_FIELDS = [
 ];
 const NODE_FIELDS = ['output', 'status', 'exitCode', 'severity', 'visits'];
 /** What a step that checks facts gives besides PASS or FAIL. */
-const CHECK_FIELDS = ['report', 'claims'];
+export const CHECK_FIELDS: readonly string[] = ['report', 'claims'];
 
 /** Whether a step compares a text with its sources. */
 export const checksFacts = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>

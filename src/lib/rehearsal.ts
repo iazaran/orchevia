@@ -1,5 +1,5 @@
 import { appActionChanges, appActionSaves } from './business-apps';
-import { writesFile } from './file-step';
+import { RECORD_VALUES, valuesOf, writesFile } from './file-step';
 import type { AgentProfile } from './agents';
 import { mayAct } from './ai-services';
 import { referencedVariables } from './agents';
@@ -8,10 +8,13 @@ import rules from './rehearsal-rules.json';
 import { isRecord, resultMetadata } from './run-controls';
 import { stepLabel } from './run-report';
 import {
+  CHECK_FIELDS,
+  checksFacts,
   classifyEdgeLabel,
   findLoopEdges,
   isMotif,
   programName,
+  TICKET_FIELDS,
   type NodeConfig,
   type StoredNodeResult,
   type StoredRun,
@@ -383,6 +386,8 @@ export interface Rehearsed {
   text: string;
   /** Nobody knows its answer before a real run. */
   unknown: boolean;
+  /** What steps after it use of that answer, besides its text. */
+  names?: string[];
 }
 
 export function rehearsed(row: StoredNodeResult): Rehearsed | null {
@@ -413,6 +418,22 @@ export const heldBelow = (row: StoredNodeResult): number =>
     0,
   );
 
+/** The names that a step gives to the steps after it, besides its result. An app
+ * gives its own ones (`names_of`). */
+export const namesOf = (node: WorkflowNode): string[] => [
+  ...[...valuesOf(node), ...(checksFacts(node) ? CHECK_FIELDS : [])].map(
+    (name) => `node.${node.id}.${name}`,
+  ),
+  ...(readsTicket(node) ? TICKET_FIELDS.map((name) => `${TICKET}${name}`) : []),
+];
+
+/** The names of `namesOf` whose values nobody knows, in the result of a step. */
+export function unknownNames(row: StoredNodeResult): string[] {
+  const { rehearsed: about } = resultMetadata(row);
+  if (!isRecord(about) || !Array.isArray(about.names)) return [];
+  return about.names.filter((name) => typeof name === 'string');
+}
+
 /** The steps that were only shown and whose answer nobody knows. */
 export function unknownAnswers(
   workflow: Workflow,
@@ -424,8 +445,15 @@ export function unknownAnswers(
   );
   if (workflow.nodes.some((node) => readsTicket(node) && unknown.has(node.id)))
     unknown.add(TICKET);
+  for (const [id, row] of latest)
+    // Its table was looked into.
+    if (unknown.has(id) && isRecord(resultMetadata(row).recordsKept))
+      for (const name of RECORD_VALUES) unknown.add(known(`node.${id}.${name}`));
   return unknown;
 }
+
+/** Stands among the unknown answers for a value that is known all the same. */
+export const known = (name: string): string => `known ${name}`;
 
 /** Whether a step uses the answer of one of `unknown`. */
 export function dependsOnUnknown(
@@ -442,7 +470,11 @@ export function dependsOnUnknown(
     if (!name.startsWith('node.')) return false;
     // A step that was only shown counts as done, so its status is known.
     const [, id = '', field = 'output'] = name.split('.');
-    return !['status', 'exitCode', 'visits'].includes(field) && unknown.has(id);
+    return (
+      !['status', 'exitCode', 'visits'].includes(field) &&
+      !unknown.has(known(name)) &&
+      unknown.has(id)
+    );
   });
 }
 

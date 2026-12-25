@@ -82,6 +82,7 @@
   "stop_alongside": "live",
   "discard_alongside": "live",
   "hand_over_alongside": "live",
+  "ai_marks": "read",
   "list_examples": "read",
   "keep_example": "live",
   "save_example": "list_examples",

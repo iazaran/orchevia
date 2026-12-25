@@ -163,7 +163,15 @@ fn answer_in(text: &str) -> Result<Option<Value>, Stop> {
 }
 
 impl Page {
-    pub(super) fn new(app: &AppHandle, id: &str, title: &str, gate: Gate, hidden: bool) -> Self {
+    /// `_clean`: nobody opens a website without having asked for old sign-ins.
+    pub(super) fn new(
+        app: &AppHandle,
+        id: &str,
+        title: &str,
+        gate: Gate,
+        hidden: bool,
+        _clean: super::Clean,
+    ) -> Self {
         Self {
             app: app.clone(),
             id: id.to_string(),

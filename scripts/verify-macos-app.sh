@@ -10,8 +10,9 @@
 # inside the DMG and the one in the update archive (<app>.tar.gz, when there is
 # one) must carry the same signature over the whole bundle.
 # --launch also starts the DMG's copy with an empty home folder and requires it
-# to open its database there, under Rosetta for an Intel build on Apple Silicon,
-# unless this Mac cannot run that architecture. --use launches it too, and then
+# to open its window and its database there and to know the workflows in it, under
+# Rosetta for an Intel build on Apple Silicon, unless this Mac cannot run that
+# architecture. --use launches it too, and then
 # clicks through it like a person (scripts/app-walk), again with an empty home
 # folder. Run it on a CI runner: an Orchevia already running here would take the
 # launch instead, and the terminal needs access to Accessibility.
@@ -32,6 +33,7 @@ fi
 walk=$(cd "$(dirname "$0")" && pwd)/app-walk
 settle=${VERIFY_SETTLE_SECONDS:-5}
 startup=${VERIFY_STARTUP_SECONDS:-60}
+listing=${VERIFY_LIST_SECONDS:-30}
 app=$(find "$bundle/macos" -maxdepth 1 -type d -name '*.app' -print -quit 2>/dev/null || true)
 dmg=$(find "$bundle/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit 2>/dev/null || true)
 if [ -z "$app" ] || [ -z "$dmg" ]; then
@@ -189,28 +191,46 @@ mkdir "$work/Applications" "$work/home"
 copy="$work/Applications/$(basename "$app")"
 ditto "$shipped" "$copy"
 database="$work/home/Library/Application Support/$(plist "$copy" CFBundleIdentifier)/orchevia.db"
-HOME="$work/home" "$copy/Contents/MacOS/$executable" >"$work/launch.log" 2>&1 &
+program="$copy/Contents/MacOS/$executable"
+swiftc -swift-version 5 -o "$work/window" "$walk/window.swift"
+HOME="$work/home" "$program" >"$work/launch.log" 2>&1 &
 pid=$!
+ready=
 for _ in $(seq "$startup"); do
-  if [ -s "$database" ] || ! kill -0 "$pid" 2>/dev/null; then break; fi
+  if [ -s "$database" ] && "$work/window" "$pid"; then ready=yes; fi
+  if [ -n "$ready" ] || ! kill -0 "$pid" 2>/dev/null; then break; fi
+  # Then only the window that offers a copy is there, and the app runs on.
+  if grep -q 'Failed to open database' "$work/launch.log"; then break; fi
   sleep 1
 done
 # A crash while opening the window comes after the database exists.
-[ -s "$database" ] && sleep "$settle"
-if [ ! -s "$database" ] || ! kill -0 "$pid" 2>/dev/null; then
-  cat "$work/launch.log" >&2
-  echo "The app from the DMG did not keep running with its database open." >&2
-  exit 1
-fi
-# Then only the window that offers a copy is there, and the app runs on.
+[ -z "$ready" ] || sleep "$settle"
 if grep -q 'Failed to open database' "$work/launch.log"; then
   cat "$work/launch.log" >&2
   echo "The app from the DMG could not open its database." >&2
   exit 1
 fi
+if [ -z "$ready" ] || ! kill -0 "$pid" 2>/dev/null || ! "$work/window" "$pid"; then
+  cat "$work/launch.log" >&2
+  echo "The app from the DMG did not keep running with its window and its database open." >&2
+  exit 1
+fi
+# The first start makes a sample workflow. macOS has no timeout command.
+HOME="$work/home" "$program" list >"$work/list" 2>>"$work/launch.log" &
+lists=$!
+for _ in $(seq "$listing"); do
+  kill -0 "$lists" 2>/dev/null || break
+  sleep 1
+done
+kill -9 "$lists" 2>/dev/null || true
+if ! wait "$lists" || ! grep -q '^  id: ' "$work/list"; then
+  cat "$work/launch.log" "$work/list" >&2
+  echo "The app from the DMG does not know its workflows." >&2
+  exit 1
+fi
 stop
 pid=
-echo "Launched from the DMG and opened its database."
+echo "Launched from the DMG: it opened its window and its database and knows its workflows."
 
 [ "$mode" = --use ] || exit 0
 swiftc -swift-version 5 -o "$work/mac" "$walk/mac.swift"

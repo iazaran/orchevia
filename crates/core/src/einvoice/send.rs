@@ -41,6 +41,37 @@ impl Letter {
         let values = self.values.iter().map(String::as_str);
         SEND_VALUES.iter().copied().zip(values)
     }
+
+    /// The letter for an example of past work, which outlives the file.
+    pub(crate) fn kept(&self) -> serde_json::Value {
+        let values: serde_json::Map<_, _> = self
+            .values()
+            // These two come from the text again.
+            .filter(|(name, _)| !matches!(*name, "base64" | "fingerprint"))
+            .map(|(name, value)| (name.to_string(), value.into()))
+            .collect();
+        serde_json::json!({ "title": self.title, "values": values })
+    }
+
+    /// What [`Self::kept`] gave.
+    pub(crate) fn of_kept(kept: &serde_json::Value) -> Option<Self> {
+        let xml = kept["values"]["xml"].as_str()?;
+        let fingerprint = crate::actions::digest_bytes(xml.as_bytes());
+        let mut values: [String; SEND_VALUES.len()] = std::array::from_fn(|_| String::new());
+        for (value, name) in values.iter_mut().zip(SEND_VALUES) {
+            *value = match *name {
+                "base64" => crate::web_request::base64(xml.as_bytes()),
+                "fingerprint" => fingerprint.clone(),
+                name => kept["values"][name].as_str()?.to_string(),
+            };
+        }
+        Some(Self {
+            title: kept["title"].as_str()?.to_string(),
+            notes: Vec::new(),
+            fingerprint,
+            values,
+        })
+    }
 }
 
 /// The text as UTF-8 says what it is. Everything else stays as it was written.

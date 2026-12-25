@@ -298,7 +298,7 @@ async fn on_the_second_computer() {
     let trial = engine
         .new_trial(None, now, &[], Allowed::default(), None)
         .unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     for case in &trial.cases {
         assert_eq!(case.verdict, Some(Verdict::Same), "{case:#?}");
     }
@@ -317,7 +317,7 @@ async fn on_the_second_computer() {
         let trial = engine
             .new_trial(None, &chosen, &[], Allowed::default(), None)
             .unwrap();
-        let trial = engine.run_trial(&trial.id).await.unwrap();
+        let trial = engine.run_trial(&trial).await.unwrap();
         assert_eq!(trial.cases[0].verdict, Some(Verdict::Untested));
         // The examples of the file itself still work.
         let again = bench.db.routine_file(&stored.id).unwrap().unwrap();

@@ -5,7 +5,8 @@
 //! works here works then.
 
 use super::address::{looks_like_sign_in, without};
-use super::columns::{alike, is_date, tidy, which_list};
+use super::columns::{alike, heading, is_date, only_numbers_differ, tidy, which_list};
+use super::follow::{says, Says};
 use super::{
     check, clean_start, page_of, pick, refusal, same_site, shown, site_name, site_of, table_of,
     typed_address, Act, Effect, ListKind, Look, RawList, Settled, Start, Stop, Target, Thing, Way,
@@ -474,6 +475,8 @@ impl Showing {
             to: page_of(&after.look.address).unwrap_or_default(),
             new_page: after.new_page,
             effect: after.effect.unwrap_or_default(),
+            forgets: after.forgets,
+            stays: false,
         };
         self.pending = (after.effect != Some(Effect::Page)).then(|| Pending {
             step: step.clone(),
@@ -515,6 +518,8 @@ impl Showing {
             }
             pending.step.effect = Effect::Page;
             pending.step.new_page = new_page;
+            // Nobody looked at the field after that. The page of the list says it.
+            pending.step.forgets = true;
             pending.step.to = page_of(&look.address).unwrap_or_default();
             self.opened(&look.address);
             self.steps.push(pending.step);
@@ -553,10 +558,12 @@ impl Showing {
         let columns = table.columns();
         let mut list = WebsiteList {
             kind: raw.kind,
-            name: tidy(&raw.name).chars().take(MAX_LABEL).collect(),
+            name: heading(raw),
             shape: raw.shape.clone(),
             has_double: false,
+            exact_name: false,
         };
+        list.exact_name = only_numbers_differ(&list.name, lists);
         let as_shown = WebsiteExport {
             list: list.clone(),
             columns: columns.clone(),
@@ -570,6 +577,9 @@ impl Showing {
             );
         }
         list.has_double = alike(&as_shown, lists) > 1;
+        for step in &mut self.steps {
+            step.stays = says(&step.target, &step.act, things) == Says::It;
+        }
         self.next = self.guess_next(things);
         self.list = list;
         self.view.preview = Some(Preview {
@@ -726,6 +736,7 @@ mod tests {
             },
             new_page: true,
             effect: Some(Effect::Page),
+            forgets: false,
         }
     }
 

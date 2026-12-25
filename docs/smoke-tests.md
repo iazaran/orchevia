@@ -297,7 +297,7 @@ cargo test -p orchevia-core --lib -- process::tests:: mcp::tests:: \
   tools::tests::noisy_login_shell tools::tests::hung_login_shell \
   engine::integration_tests::cancel engine::integration_tests::timeout_
 
-# Linux launch check (needs Xvfb; uses an empty home folder and its own display)
+# Linux launch check (needs Xvfb and xwininfo; uses an empty home folder and its own display)
 pnpm tauri build --bundles deb,appimage
 bash scripts/verify-linux-app.sh target/release/bundle
 

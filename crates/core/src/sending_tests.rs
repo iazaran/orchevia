@@ -53,13 +53,13 @@ pub(crate) async fn go_on(bench: &Bench, from: &str, to: &str) -> RunStatus {
 }
 
 /// Two services that this test plays. Each keeps what it got.
-struct Services {
+pub(crate) struct Services {
     got: Arc<Mutex<Vec<(String, String)>>>,
-    ids: Vec<String>,
+    pub(crate) ids: Vec<String>,
 }
 
 impl Services {
-    fn new(bench: &Bench, name: &str, answers: &[Received]) -> Self {
+    pub(crate) fn new(bench: &Bench, name: &str, answers: &[Received]) -> Self {
         let got = Arc::new(Mutex::new(Vec::new()));
         let ids: Vec<String> = (0..answers.len()).map(|i| format!("{name}-{i}")).collect();
         let list: Vec<Value> = ids

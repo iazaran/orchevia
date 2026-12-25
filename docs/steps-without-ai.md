@@ -99,9 +99,12 @@ pages that you showed and further pages of the list.
 
 - a column is gone, has another name, or holds something else, such as dates in place of amounts;
 - something to press is gone, or two things or two lists look the same;
-- the page had another list with the same columns when you showed yours, and none has the name of
-  yours now, or more than one has it;
-- a choice, a date or a filter does not stay as you showed it, or does nothing;
+- your list had a heading and no list has it now, or more than one has it. Orchevia never takes
+  another list in its place, also when only one is left. A number or a date in the heading may
+  change, such as **Orders (12)**;
+- your list has no heading, and Orchevia cannot tell it from another list with the same columns;
+- a choice, a date or a filter does not stay as you showed it, or does nothing. Orchevia looks again
+  after every step and on every page. One that closes after your choice is no problem;
 - a page does not answer in time. Orchevia does not take that for the last page;
 - the next page shows the same rows again;
 - the website leads somewhere else or wants a new sign-in. Press **Sign in again** in **Settings →
@@ -113,6 +116,7 @@ A new column does not stop it. You only read about it.
 goes when you delete the list. Orchevia never sees or writes down your password. Workflows,
 exports and backups hold only the way to the list. A restore of a backup removes the sign-ins that
 are on this computer, so a list never opens with the account of another one. Sign in again after it.
+While one of them cannot be removed, no saved list opens, and Orchevia says so.
 
 Good to know:
 

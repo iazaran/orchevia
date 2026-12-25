@@ -33,6 +33,7 @@ import type {
   RoutineStepTest,
   RoutineWish,
 } from './routine';
+import { isRecord } from './run-controls';
 import { stepLabel } from './run-report';
 import type { FoundKind } from './share-copy';
 import templateSamples from './template-samples.json';
@@ -422,6 +423,8 @@ export class MockRoutines {
         false,
       );
       const { untested: _untested, ...expected } = structuredClone(example.expected);
+      // The project, the folder and the key are those of one computer.
+      for (const act of expected.actions) delete act.to;
       for (const act of expected.actions)
         for (const [from, to] of names)
           if (act.what.endsWith(from)) act.what = act.what.slice(0, -from.length) + to;
@@ -434,7 +437,10 @@ export class MockRoutines {
           step: nodeId,
           text: result.stdout ?? '',
           ...(result.status === 'failed' && { failed: true }),
+          ...(typeof result.exitCode === 'number' && { exitCode: result.exitCode }),
           ...(fresh === true && { fresh }),
+          ...(isRecord(result.structured) &&
+            Object.keys(result.structured).length > 0 && { more: result.structured }),
         })),
         expected,
       });
@@ -732,6 +738,8 @@ export class MockRoutines {
       invented: true,
       apart: false,
     };
+    // The project, the folder and the key are those of one computer.
+    for (const act of next.expected.actions) delete act.to;
     const { answers } = await this.host.free(workflow, next, true);
     return this.host.keep({ ...next, id: '', answers });
   }

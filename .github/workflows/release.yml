@@ -194,12 +194,14 @@ jobs:
         run: bash scripts/verify-macos-app.sh "target/$RELEASE_TARGET/release/bundle" --launch
       # The Linux counterpart: start the app from the .deb (unpacked) and the
       # AppImage on a virtual display, each with an empty home folder, and
-      # require it to open its database and keep running before anything ships.
+      # require it to open its window and its database, to keep running and to
+      # know its workflows before anything ships.
       - name: Verify the Linux packages launch
         if: runner.os == 'Linux'
         timeout-minutes: 10
         run: |
           command -v Xvfb >/dev/null || sudo apt-get install -y --no-install-recommends xvfb
+          command -v xwininfo >/dev/null || sudo apt-get install -y --no-install-recommends x11-utils
           command -v dbus-run-session >/dev/null || sudo apt-get install -y --no-install-recommends dbus
           bash scripts/verify-linux-app.sh target/release/bundle
       # New containers of the systems that the README names, with the package of

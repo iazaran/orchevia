@@ -546,7 +546,7 @@ async fn tried(bench: &Bench, before: &Workflow, now: &Workflow, ask: bool) -> T
     let trial = engine
         .new_trial(Some(before), now, &[], allowed, None)
         .unwrap();
-    engine.run_trial(&trial.id).await.unwrap()
+    engine.run_trial(&trial).await.unwrap()
 }
 
 #[tokio::test]

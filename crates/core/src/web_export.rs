@@ -96,6 +96,14 @@ pub struct WebsiteStep {
     pub new_page: bool,
     #[serde(default, skip_serializing_if = "Effect::is_page")]
     pub effect: Effect,
+    /// While showing, the field itself said something else right after it, such
+    /// as a list of choices that only leads to another page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forgets: bool,
+    /// While showing, the field still said it on the page of the list. So it has
+    /// to say it there each time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stays: bool,
 }
 
 /// What a step did while showing, and has to do again.
@@ -136,10 +144,14 @@ pub struct WebsiteList {
     /// What one block looks like. Empty for a table.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub shape: String,
-    /// Another list on the page had these columns too. Then only one with the
-    /// same name is this one.
+    /// Another list on the page had these columns too. Without a name, only
+    /// exactly the same columns are this one then.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub has_double: bool,
+    /// Another list on the page had this name with other numbers, such as
+    /// `Invoices 2025` and `Invoices 2026`. Then the numbers count.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub exact_name: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

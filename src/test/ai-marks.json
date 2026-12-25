@@ -1,0 +1,141 @@
+{
+  "profile": {
+    "id": "writer",
+    "name": "Writer",
+    "adapter": "claude",
+    "model": "opus",
+    "effort": "high",
+    "extraArgs": ["--verbose"],
+    "workingDirMode": "node",
+    "defaultTimeoutSecs": 600,
+    "role": "writer",
+    "permissionLevel": "allowedTools",
+    "allowedTools": ["Bash(git log *)"]
+  },
+  "cases": [
+    {
+      "name": "another name is the same AI",
+      "change": {
+        "name": "Ada",
+        "bestFor": "Letters",
+        "role": "reviewer"
+      },
+      "same": true
+    },
+    {
+      "name": "another id is the same AI",
+      "change": {
+        "id": "other"
+      },
+      "same": true
+    },
+    {
+      "name": "how long it may take says nothing about who it is",
+      "change": {
+        "defaultTimeoutSecs": 60
+      },
+      "same": true
+    },
+    {
+      "name": "who comes after it says nothing about who it is",
+      "change": {
+        "secondChoice": "other"
+      },
+      "same": true
+    },
+    {
+      "name": "another program",
+      "change": {
+        "adapter": "codex"
+      },
+      "same": false
+    },
+    {
+      "name": "another file of the program",
+      "change": {
+        "executable": "/opt/claude"
+      },
+      "same": false
+    },
+    {
+      "name": "another model",
+      "change": {
+        "model": "haiku"
+      },
+      "same": false
+    },
+    {
+      "name": "another effort",
+      "change": {
+        "effort": "low"
+      },
+      "same": false
+    },
+    {
+      "name": "another speed",
+      "change": {
+        "speed": "fast"
+      },
+      "same": false
+    },
+    {
+      "name": "other arguments",
+      "change": {
+        "extraArgs": ["--verbose", "--chrome"]
+      },
+      "same": false
+    },
+    {
+      "name": "other skills",
+      "change": {
+        "skills": ["letters"]
+      },
+      "same": false
+    },
+    {
+      "name": "another kind of folder",
+      "change": {
+        "workingDirMode": "inherit"
+      },
+      "same": false
+    },
+    {
+      "name": "another folder",
+      "change": {
+        "workingDir": "/work"
+      },
+      "same": false
+    },
+    {
+      "name": "another permission",
+      "change": {
+        "permissionLevel": "fullAccess"
+      },
+      "same": false
+    },
+    {
+      "name": "other tools",
+      "change": {
+        "allowedTools": []
+      },
+      "same": false
+    },
+    {
+      "name": "with the browser",
+      "change": {
+        "browser": true
+      },
+      "same": false
+    },
+    {
+      "name": "another service",
+      "change": {
+        "connection": {
+          "service": "mistral",
+          "key": "MISTRAL_KEY"
+        }
+      },
+      "same": false
+    }
+  ]
+}

@@ -32,6 +32,12 @@ marked as an assumption, and it is gone when you close Orchevia.
 | Try a step again when it fails | How often the second try helped so far                                      |
 | Two steps at the same time     | Only offered when neither needs the result of the other                     |
 
+Two steps go on at the same time only when the second one just reads or works something out. One that can
+send or change something waits until the first one went well, and so does one of which nobody knows
+what it does: a program, a tool of an app, or another workflow. For a program or a tool, you can say in the
+step that it only reads. An AI step counts as one that publishes nothing, unless you turned on **This step
+publishes**.
+
 You can put several changes together, and take each one back. The model follows the same rules as a
 real run: conditions with the shares that were seen, loops with their limits, steps that wait for
 two others, tries, lists, and workflows inside workflows. When the workflow in the editor has
@@ -46,8 +52,9 @@ Each number is a range. In 8 of 10 cases that fit what was seen, the real one li
 give a wide range, and with fewer than 5 finished runs a warning stands above the numbers. **Can go
 either way** means that the change can make it better or worse, as far as your runs tell.
 
-When an AI did not report what a step costs, the costs say **At least**, and a saving stands there only
-when it is sure. For an AI whose price nobody knows, type what you expect. 0 is a price too.
+When an AI did not report what a step costs, or not every time, the costs come only **from the prices
+that are known**. The missing ones can be higher or lower, so no saving stands there. For an AI whose
+price nobody knows, type what you expect. 0 is a price too.
 
 It does not know:
 

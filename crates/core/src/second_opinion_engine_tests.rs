@@ -896,11 +896,12 @@ async fn a_test_on_past_work_counts_every_question_and_asks_no_person() {
         ask: true,
         read: false,
         steps: None,
+        ais: None,
     };
     let trial = engine
         .new_trial(Some(&before), &now, &[], allowed.clone(), None)
         .unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     let case = &trial.cases[0];
     assert_eq!(case.verdict, Some(Verdict::Same), "{case:#?}");
     assert_eq!((writer.asked().len(), second.asked().len()), (2, 1));
@@ -912,10 +913,46 @@ async fn a_test_on_past_work_counts_every_question_and_asks_no_person() {
     let trial = engine
         .new_trial(Some(&now), &other, &[], allowed, None)
         .unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     let case = &trial.cases[0];
     assert_eq!(case.verdict, Some(Verdict::Untested), "{case:#?}");
     assert_eq!((writer.asked().len(), second.asked().len()), (4, 3));
+}
+
+/// The writer needs a while, and the AI that checks is another one by then.
+#[tokio::test]
+async fn a_yes_for_a_test_ends_when_the_ai_that_checks_changes() {
+    let bench = Bench::new();
+    let slow = format!("{HOLDS}{WRONG}");
+    let writer = Ai::new(&bench.db, "writer", &[RIGHT, &slow, RIGHT]);
+    let second = Ai::new(&bench.db, "second", &[&fine()]);
+    let mut before = answers(&bench.db, by(&["second"]), json!({}));
+    before.nodes[1].config.second_opinion = None;
+    go(&bench, &before, "r1").await;
+    bench.engine().keep_example("r1").unwrap();
+    let mut now = answers(&bench.db, by(&["second"]), json!({}));
+    now.nodes[1].config.prompt = Some("Now answer {{input.mail}} with {{input.prices}}.".into());
+    let allowed = Allowed {
+        ask: true,
+        ..Allowed::default()
+    };
+    let engine = bench.engine();
+    let trial = engine.new_trial(None, &now, &[], allowed, None).unwrap();
+    let change = async {
+        while writer.asked().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let mut profile = bench.db.get_agent_profile("second").unwrap().unwrap();
+        profile.model = Some("of-somebody-else".into());
+        bench.db.upsert_agent_profile(&profile).unwrap();
+        writer.go();
+    };
+    let (trial, ()) = tokio::join!(engine.run_trial(&trial), change);
+    let case = &trial.unwrap().cases[0];
+    assert_eq!(second.asked().len(), 0, "{case:#?}");
+    assert_eq!(case.verdict, Some(Verdict::Untested), "{case:#?}");
+    let why = &case.now.as_ref().unwrap().untested[0].why;
+    assert!(why.contains("changed after your yes"), "{why}");
 }
 
 #[tokio::test]

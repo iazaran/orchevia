@@ -811,7 +811,7 @@ fn another_ai_brings_the_times_and_costs_it_had_here() {
     // One that never did this step: nobody knows, unless the person types it.
     let found = change(None, "new");
     let after = found.after.unwrap();
-    assert!(after.cost_at_least && after.cost_usd.is_none());
+    assert!(after.costs_partly && after.cost_usd.is_none());
     assert_eq!(after.missing.len(), 2);
     // So nobody can say that it saves money.
     let difference = found.difference.unwrap();
@@ -837,19 +837,18 @@ fn another_ai_brings_the_times_and_costs_it_had_here() {
         let found = priced(typed);
         let after = found.after.unwrap();
         exactly(after.cost_usd, typed);
-        assert!(!after.cost_at_least);
+        assert!(!after.costs_partly);
         let difference = found.difference.unwrap();
         assert_eq!(difference.cost_usd.unwrap().verdict, verdict);
     }
-    // A run of now that did not report its cost makes "now" too low, never
-    // too high: only what is less all the same is said.
+    // Only some runs of now said what they cost. Those can be the dear ones, so
+    // nobody knows whether anything is cheaper.
     invoices_without_a_price(&db, &wf);
-    for (typed, verdict) in [(0.0, Some(Verdict::Less)), (3.0, None)] {
+    for typed in [0.0, 3.0] {
         let found = priced(typed);
-        assert!(found.before.cost_at_least && found.before.cost_usd.is_some());
+        assert!(found.before.costs_partly && found.before.cost_usd.is_some());
         let difference = found.difference.unwrap();
-        assert_eq!(difference.cost_usd.map(|cost| cost.verdict), verdict);
-        assert_eq!(difference.month_usd.map(|cost| cost.verdict), verdict);
+        assert_eq!((difference.cost_usd, difference.month_usd), (None, None));
     }
     let after = change(
         Some(Between {
@@ -1046,13 +1045,15 @@ fn numbers_that_make_no_sense_are_refused() {
 fn a_change_gives_the_workflow_that_the_interface_gives() {
     let cases: Value =
         serde_json::from_str(include_str!("../../../../src/test/what-if-changes.json")).unwrap();
+    let ais: Vec<crate::agents::AgentProfile> =
+        serde_json::from_value(cases["ais"].clone()).unwrap();
     for case in cases["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let mut wf: Workflow =
             serde_json::from_value(cases["workflows"][case["workflow"].as_str().unwrap()].clone())
                 .unwrap();
         let change: Change = serde_json::from_value(case["change"].clone()).unwrap();
-        match change.apply(&mut wf) {
+        match change.apply(&mut wf, &ais) {
             Ok(()) => {
                 assert_eq!(case["error"], Value::Null, "{name}");
                 let edges: Vec<String> = (wf.edges.iter())

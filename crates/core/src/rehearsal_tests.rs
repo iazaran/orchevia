@@ -177,6 +177,22 @@ async fn it_reads_and_thinks_but_sends_and_changes_nothing() {
 }
 
 #[tokio::test]
+async fn a_git_step_takes_the_branch_of_the_workflow_when_it_has_none() {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../src/test/rehearsal.json")).unwrap();
+    for case in cases["branches"].as_array().unwrap() {
+        let bench = Bench::new();
+        let step = json!({"id": "git", "type": "git", "config": {"gitOp": case["gitOp"]}});
+        let mut workflow = bench.workflow("w", vec![step]);
+        let defaults = json!({"repoDir": bench.folder(), "branch": case["branch"]});
+        workflow.defaults = serde_json::from_value(defaults).unwrap();
+        bench.db.upsert_workflow(&workflow).unwrap();
+        bench.rehearse(&workflow).await;
+        assert_eq!(bench.would("git")["what"], case["what"], "{}", case["name"]);
+    }
+}
+
+#[tokio::test]
 async fn an_ai_program_that_cannot_only_read_is_not_started() {
     let bench = Bench::new();
     bench.ai("gemini");

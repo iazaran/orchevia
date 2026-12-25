@@ -9,6 +9,7 @@ import {
   renderPromptLenient,
   type AgentProfile,
 } from './agents';
+import { aiMark } from './ai-mark';
 import { stoppedByCheck } from './checks';
 import { actsByItself } from './exact-steps';
 import type { MockJudge } from './mock-checks';
@@ -145,6 +146,8 @@ export interface OpinionHost {
   ais: PretendAis;
   nameOf: (text: string) => string;
   push: (status: string, stdout: string) => StoredNodeResult;
+  /** Why this AI may not get the texts of a test on past work. */
+  changed: (ai: AgentProfile) => string | null;
   /** A new row for a question. Null when the run has no attempt left. */
   ask: (ai: AgentProfile, text: string) => StoredNodeResult | null;
   /** The time that an AI takes. False when the run was stopped meanwhile. */
@@ -549,6 +552,13 @@ class Check {
         continue;
       }
       if (limit) continue;
+      // In a test, the yes is about the AI as it was then.
+      const why = this.host.changed(ai);
+      if (why !== null) {
+        this.host.untested?.(why);
+        this.stop = 'done';
+        return null;
+      }
       const row = this.host.ask(ai, questionText(part, asked));
       if (row === null) {
         limit = true;
@@ -556,7 +566,7 @@ class Check {
       }
       row.structuredJson = JSON.stringify({
         ...resultMetadata(row),
-        secondOpinion: { part, by: id, name: ai.name, round, key },
+        secondOpinion: { part, by: id, name: ai.name, ...aiMark(ai), round, key },
       });
       calls.push({ at, row, say: () => speak(ai, asked, at) });
     }

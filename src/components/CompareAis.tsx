@@ -227,6 +227,7 @@ export function CompareAis({
   onClose: () => void;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
+  const aiMarks = useAppStore((s) => s.aiMarks);
   const steps = workflow.nodes.filter((node) => node.type === 'agent');
   const [step, setStep] = useState(steps.length === 1 ? (steps[0]?.id ?? ALL) : ALL);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -291,7 +292,11 @@ export function CompareAis({
   const profileOf = (id: string): AgentProfile | undefined =>
     profiles.find((one) => one.id === id);
   const mayGet = (id: string): boolean => !stay || isLocalAi(profileOf(id));
-  const ask = (now: Workflow): Allowed => mayAsk(now, examples, mayGet);
+  // With the settings that the window shows.
+  const ask = (now: Workflow): Allowed => ({
+    ...mayAsk(now, examples, mayGet),
+    ais: aiMarks,
+  });
   const rest = steps.filter(({ id }) => !which.includes(id));
   // Another answer is another question for the AIs after it.
   const more = alsoAsked(workflow, which);

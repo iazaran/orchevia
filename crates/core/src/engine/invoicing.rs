@@ -112,21 +112,138 @@ fn place_of(
     steps::in_copy(db, task, &work, place)
 }
 
+/// The file with the invoice that a web request sends.
+fn sent_by(node: &Node) -> Option<&str> {
+    let request = node.config.http.as_ref();
+    let path = request.and_then(|request| request.invoice.as_deref());
+    path.map(str::trim).filter(|path| !path.is_empty())
+}
+
+fn letter_now(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+    path: &str,
+) -> Result<Letter, String> {
+    let place = place_of(db, task, vars, path)?;
+    let bytes = file_step::bytes(&place, einvoice::MAX_FILE as u64, "No invoice needs that.")?;
+    einvoice::to_send(&bytes)
+}
+
+/// The same file for every run, as a name. It opens nothing.
+fn name_of(task: &TaskInput, vars: &HashMap<String, String>, path: &str) -> Option<String> {
+    let vars = rehearse::in_any_run(vars);
+    let project = task.workflow_defaults.as_ref();
+    let project = project.and_then(|defaults| defaults.repo_dir.as_deref());
+    let path = crate::prompt::render_prompt_strict(path, &vars).ok()?;
+    Some(serde_json::json!([task.node.config.working_dir, project, path]).to_string())
+}
+
+/// Beside an answer of past work: the invoice that its step sent.
+const SENT_THEN: &str = "invoiceSent";
+/// All invoices that one example keeps, in bytes. One can hold big files.
+pub(super) const ROOM: usize = 1_000_000;
+
+/// The invoice that this step of a real run sent, for an example. The file can
+/// be another one by now, or gone, and then only its name is kept.
+pub(super) fn keep(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+    about: &mut serde_json::Value,
+    room: &mut usize,
+) {
+    let path = sent_by(&task.node).filter(|_| !task.execution.options.practice());
+    let Some((path, name)) = path.and_then(|path| Some((path, name_of(task, vars, path)?))) else {
+        return;
+    };
+    let letter = sent_then(db, about).and_then(|sent| {
+        let letter = letter_now(db, task, vars, path).ok()?;
+        (letter.fingerprint == sent.revision).then(|| letter.kept())
+    });
+    let size = letter.as_ref().map_or(0, |letter| letter.to_string().len());
+    let letter = letter.filter(|_| size <= *room);
+    if letter.is_some() {
+        *room -= size;
+    }
+    about[SENT_THEN] = serde_json::json!({ "file": name, "letter": letter });
+}
+
+/// What Orchevia wrote down when it sent an invoice.
+fn sent_then(db: &SqliteDb, about: &serde_json::Value) -> Option<crate::actions::Action> {
+    let line = about[sending::SENT].as_i64()?;
+    let sent = db.outside_action(line).ok().flatten()?;
+    (!sent.revision.is_empty()).then_some(sent)
+}
+
+/// The words of an invoice that went out in a real run, when its file is another
+/// one now: what it is and the text of the request.
+pub(super) fn would_then(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+    about: &serde_json::Value,
+) -> Option<(String, String)> {
+    let path = sent_by(&task.node).filter(|_| !task.execution.options.practice())?;
+    let sent = sent_then(db, about)?;
+    let now = letter_now(db, task, vars, path).ok();
+    if now.is_some_and(|now| now.fingerprint == sent.revision) {
+        return None;
+    }
+    let method = task.node.config.http.as_ref()?.method.name();
+    let what = format!(
+        "Send the e-invoice {} with {method} {}",
+        sent.title, sent.target
+    );
+    Some((what, sent.content))
+}
+
+/// The invoice of then for a test, when the example is sure which one it was.
+fn letter_then(db: &SqliteDb, trial: &crate::examples::TrialRun, name: &str) -> Option<Letter> {
+    let example = db.example(&trial.example_id).ok().flatten()?;
+    let mut kept = (example.answers.iter())
+        .map(|answer| &answer.result.structured[SENT_THEN])
+        .filter(|kept| kept["file"] == name);
+    let first = kept.next()?;
+    // Two visits of a step can have sent two invoices with one name.
+    if kept.any(|other| other != first) {
+        return None;
+    }
+    Letter::of_kept(&first["letter"])
+}
+
+/// Whether a test has to open the file of an invoice that nobody allowed it to.
+pub(super) fn is_closed(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> bool {
+    let trial = task.execution.trial.as_ref();
+    let Some((trial, path)) = trial.zip(sent_by(&task.node)) else {
+        return false;
+    };
+    let may_open = !trial.portable && trial.allowed.may_read(&trial.example_id, &task.node.id);
+    let then = || name_of(task, vars, path).and_then(|name| letter_then(db, trial, &name));
+    !may_open && then().is_none()
+}
+
 /// The invoice that a web request sends, read and checked right now. Its values
-/// go to the others, as `{{invoice.xml}}`. `None`: the request sends none.
+/// go to the others, as `{{invoice.xml}}`. `None`: the request sends none. A
+/// test on past work takes the one of then, and opens the file only when the
+/// person allowed that.
 pub(super) fn letter(
     db: &SqliteDb,
     task: &TaskInput,
     vars: &mut HashMap<String, String>,
 ) -> Result<Option<Letter>, String> {
-    let request = task.node.config.http.as_ref();
-    let path = request.and_then(|request| request.invoice.as_deref());
-    let Some(path) = path.map(str::trim).filter(|path| !path.is_empty()) else {
+    let Some(path) = sent_by(&task.node) else {
         return Ok(None);
     };
-    let place = place_of(db, task, vars, path)?;
-    let bytes = file_step::bytes(&place, einvoice::MAX_FILE as u64, "No invoice needs that.")?;
-    let letter = einvoice::to_send(&bytes)?;
+    if is_closed(db, task, vars) {
+        return Err("This test does not open the file of the e-invoice.".into());
+    }
+    let trial = task.execution.trial.as_ref();
+    let then = trial.and_then(|trial| letter_then(db, trial, &name_of(task, vars, path)?));
+    let letter = match then {
+        Some(letter) => letter,
+        None => letter_now(db, task, vars, path)?,
+    };
     for (name, value) in letter.values() {
         vars.insert(format!("invoice.{name}"), value.to_string());
     }

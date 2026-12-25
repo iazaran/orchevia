@@ -21,16 +21,28 @@ pub fn shared_text(text: &str, note: Option<&str>) -> String {
 /// Mirrors reportResult in src/lib/run-report.ts. Only the final selected
 /// result is eligible. Error streams and tool events are never attached.
 pub fn report<'a>(w: &Workflow, rows: &'a [StoredNodeResult]) -> Option<&'a str> {
-    let finals = crate::nested::final_steps(w);
-    rows.iter()
-        .rev()
-        .find(|r| {
-            r.status == "succeeded"
-                && !r.stdout.trim().is_empty()
-                && !crate::rehearsal::has_no_answer(r)
-                && finals.contains(r.node_id.as_str())
-        })
+    ends(w, rows)
+        .find(|r| !crate::rehearsal::has_no_answer(r))
         .map(|r| r.stdout.as_str())
+}
+
+/// The row that the run ended with, also when a rehearsal does not know its
+/// answer.
+pub(crate) fn end<'a>(w: &Workflow, rows: &'a [StoredNodeResult]) -> Option<&'a StoredNodeResult> {
+    ends(w, rows).next()
+}
+
+/// The results with words of the steps that lead to the end, the last one first.
+fn ends<'a>(
+    w: &Workflow,
+    rows: &'a [StoredNodeResult],
+) -> impl Iterator<Item = &'a StoredNodeResult> {
+    let finals: std::collections::HashSet<String> = (crate::nested::final_steps(w).into_iter())
+        .map(str::to_string)
+        .collect();
+    rows.iter().rev().filter(move |r| {
+        r.status == "succeeded" && !r.stdout.trim().is_empty() && finals.contains(&r.node_id)
+    })
 }
 
 #[cfg(test)]
@@ -58,6 +70,32 @@ mod tests {
             format!("{DRY_RUN_NOTE}\n\nDone.")
         );
         assert_eq!(shared_text(" \n", options.note()), " \n");
+    }
+
+    #[test]
+    fn the_end_is_the_same_one_as_in_the_app() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/test/final-result.json")).unwrap();
+        let workflow: Workflow = serde_json::from_value(fixture["workflow"].clone()).unwrap();
+        for (number, case) in fixture["ends"].as_array().unwrap().iter().enumerate() {
+            let db = SqliteDb::open_in_memory().unwrap();
+            db.upsert_workflow(&workflow).unwrap();
+            db.create_run_with_workflow("r", &workflow, &HashMap::new())
+                .unwrap();
+            for row in case["rows"].as_array().unwrap() {
+                let text = |name: &str| row[name].as_str().unwrap();
+                db.record_node_result(NewNodeResult {
+                    stdout: text("stdout"),
+                    ..NewNodeResult::simple("r", text("nodeId"), text("status"), Some(0), None)
+                })
+                .unwrap();
+            }
+            let rows = db.list_node_results("r").unwrap();
+            let end = end(&workflow, &rows).map(|end| end.id);
+            let at = rows.iter().position(|row| Some(row.id) == end);
+            let wanted = case["end"].as_u64().map(|at| at as usize);
+            assert_eq!(at, wanted, "{number}: {}", case["name"]);
+        }
     }
 
     #[test]

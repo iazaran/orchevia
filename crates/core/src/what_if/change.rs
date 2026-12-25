@@ -2,7 +2,9 @@
 //! person takes the changed workflow into the editor or leaves it. Mirrored in
 //! `src/lib/what-if-change.ts`; `src/test/what-if-changes.json` pins both.
 
+use crate::agents::AgentProfile;
 use crate::nested;
+use crate::rehearsal::{shown, Reason};
 use crate::workflow::{
     classify_edge_label, Edge, EdgeKind, Node, NodeConfig, NodeKind, Position, RetryPolicy,
     Workflow,
@@ -241,7 +243,25 @@ fn remove_approval(workflow: &mut Workflow, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn at_once(workflow: &mut Workflow, first: &str, second: &str) -> Result<(), String> {
+/// Whether a step can send or change something, as a rehearsal sees it
+/// (`rehearsal::shown`). Where nobody knows, it can.
+fn can_change(node: &Node, ais: &[AgentProfile]) -> bool {
+    // Another workflow can do anything, whatever this step says of itself.
+    if node.kind == NodeKind::Workflow || goes_out(node) {
+        return true;
+    }
+    let id = node.config.agent_profile_id.as_deref();
+    let ai = ais.iter().find(|ai| Some(ai.id.as_str()) == id);
+    (node.kind == NodeKind::Agent && ai.is_none())
+        || shown(node, ai).is_some_and(|reason| reason != Reason::Waits)
+}
+
+fn at_once(
+    workflow: &mut Workflow,
+    first: &str,
+    second: &str,
+    ais: &[AgentProfile],
+) -> Result<(), String> {
     let (one, two) = (
         find(workflow, first)?.clone(),
         find(workflow, second)?.clone(),
@@ -300,10 +320,9 @@ fn at_once(workflow: &mut Workflow, first: &str, second: &str) -> Result<(), Str
             name(node)
         ));
     }
-    // Another workflow can send anything.
-    if goes_out(&two) || crate::workflow::publishes(&two) {
+    if can_change(&two, ais) {
         return Err(format!(
-            "\"{}\" can send or change something outside, so it waits until \"{}\" went well.",
+            "\"{}\" can send or change something, so it waits until \"{}\" went well.",
             name(&two),
             name(&one)
         ));
@@ -344,7 +363,8 @@ pub(crate) fn can_retry(kind: NodeKind) -> bool {
 impl Change {
     /// Puts it into the workflow. Some changes are not about the workflow, and
     /// a rule in the place of an AI needs the window for that: both leave it.
-    pub fn apply(&self, workflow: &mut Workflow) -> Result<(), String> {
+    /// `ais`: all AIs of this computer, to know what a step can do.
+    pub fn apply(&self, workflow: &mut Workflow, ais: &[AgentProfile]) -> Result<(), String> {
         match self {
             Self::Volume { .. } => Ok(()),
             Self::Answer { step_id, .. } => match step_id {
@@ -391,7 +411,7 @@ impl Change {
                 }
                 Ok(())
             }
-            Self::AtOnce { first, second } => at_once(workflow, first, second),
+            Self::AtOnce { first, second } => at_once(workflow, first, second, ais),
         }
     }
 

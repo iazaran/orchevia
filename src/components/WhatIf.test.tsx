@@ -100,6 +100,21 @@ describe('"What if"', () => {
     expect(next?.nodes[1]?.config.agentProfileId).toBe('big');
   });
 
+  it('says nothing about a saving when not every price is known', async () => {
+    await open('main');
+    const costs = (): HTMLElement | null =>
+      screen.getByText('What the AIs report for each piece').closest('li');
+    expect(costs()).toHaveTextContent('from the prices that are known');
+    choose('What do you want to try?', 'Another AI for a step');
+    press('Try it');
+    await screen.findByText('“Read the invoice” works with “Quick AI”.');
+    expect(costs()).toHaveTextContent(
+      'Not every price is known, so nobody can say which one costs less',
+    );
+    expect(costs()).not.toHaveTextContent(/Less by|At least/);
+    press('Take back: “Read the invoice” works with “Quick AI”.');
+  });
+
   it('says what it does not know, and marks what the person typed', async () => {
     await open('new');
     expect(screen.getByText(/Nobody knows yet how long/)).toBeInTheDocument();

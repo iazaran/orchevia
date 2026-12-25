@@ -489,5 +489,54 @@
       "text": "```md\nexample\n```\n\n## Result\n**Done.**",
       "result": "**Done.**"
     }
+  ],
+  "ends": [
+    {
+      "name": "the last one that leads to the end counts",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "notify", "status": "succeeded", "stdout": "Second" }
+      ],
+      "end": 1
+    },
+    {
+      "name": "what a step before the last one says is no end",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "research", "status": "succeeded", "stdout": "Later" }
+      ],
+      "end": 0
+    },
+    {
+      "name": "an end without words is none",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "notify", "status": "succeeded", "stdout": " \n" }
+      ],
+      "end": 0
+    },
+    {
+      "name": "a step that did not work is no end",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "notify", "status": "failed", "stdout": "Oh" },
+        { "nodeId": "brief", "status": "skipped", "stdout": "" }
+      ],
+      "end": 0
+    },
+    {
+      "name": "a step that came again counts the last time",
+      "rows": [
+        { "nodeId": "draft", "status": "succeeded", "stdout": "First" },
+        { "nodeId": "notify", "status": "succeeded", "stdout": "Second" },
+        { "nodeId": "draft", "status": "succeeded", "stdout": "Third" }
+      ],
+      "end": 2
+    },
+    {
+      "name": "without one there is no end",
+      "rows": [{ "nodeId": "research", "status": "succeeded", "stdout": "First" }],
+      "end": null
+    }
   ]
 }

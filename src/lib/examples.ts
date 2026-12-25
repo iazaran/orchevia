@@ -159,6 +159,10 @@ export interface Allowed {
    * One that comes up only later can give the texts to somebody else, so it
    * needs a yes of its own. A new test without this is about every step. */
   steps?: Record<string, string[]>;
+  /** The AIs with the settings that the person saw (`aiMarks`), by the id of the
+   * AI. One that is set to another model or service gives the texts to somebody
+   * else. Those that are not named here count as they are when the yes comes in. */
+  ais?: Record<string, string>;
 }
 
 export const mayDo = (
@@ -209,6 +213,8 @@ const MAX_NAME = 200;
 
 /** The words of a step that was left out, for what the person can allow. */
 export const ASK_AGAIN = 'The AI is asked something else now.';
+export const AI_CHANGED =
+  'The settings of its AI changed after your yes, so the AI was not asked.';
 export const READ_AGAIN = 'It reads something else now.';
 export const USES_UNTESTED = 'It uses the result of a step that this test could not try.';
 
@@ -370,11 +376,17 @@ export function openSteps(
   );
 }
 
+/** Whether an AI has other settings than the window showed for the last yes. */
+export const askedAnother = (trial: Trial): boolean =>
+  trial.cases.some((one) =>
+    (one.now?.untested ?? []).some(({ why }) => why === AI_CHANGED),
+  );
+
 /** What the person could allow, so that nothing stays untested. */
 export function stillOpen(trial: Trial): { ask: number; read: number } {
-  const count = (why: string): number =>
+  const count = (...why: string[]): number =>
     trial.cases.filter((one) =>
-      (one.now?.untested ?? []).some((step) => step.why === why),
+      (one.now?.untested ?? []).some((step) => why.includes(step.why)),
     ).length;
-  return { ask: count(ASK_AGAIN), read: count(READ_AGAIN) };
+  return { ask: count(ASK_AGAIN, AI_CHANGED), read: count(READ_AGAIN) };
 }

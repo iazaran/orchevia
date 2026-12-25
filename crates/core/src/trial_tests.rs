@@ -6,7 +6,9 @@ use crate::business_engine_tests::{act, draft, pennylane};
 use crate::db::RunStatus;
 use crate::examples::tests::{inputs, saved, tell, think, tried, Ai, ASK, FREE};
 use crate::examples::{Allowed, Case, Example, Steps, Trial, TrialState, Verdict};
+use crate::notify::Received;
 use crate::plain_steps_tests::{flow, serve, step, Bench};
+use crate::sending_tests::Services;
 use crate::workflow::Workflow;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -15,6 +17,7 @@ const READ: Allowed = Allowed {
     ask: false,
     read: true,
     steps: None,
+    ais: None,
 };
 
 fn whys(case: &Case) -> Vec<(&str, &str)> {
@@ -26,8 +29,8 @@ fn whys(case: &Case) -> Vec<(&str, &str)> {
 
 async fn allowed(bench: &Bench, trial: &Trial, allowed: Allowed) -> Trial {
     let engine = bench.engine();
-    engine.allow_trial(&trial.id, allowed).unwrap();
-    engine.run_trial(&trial.id).await.unwrap()
+    let trial = engine.allow_trial(&trial.id, allowed).unwrap();
+    engine.run_trial(&trial).await.unwrap()
 }
 
 // -- Outside -------------------------------------------------------------------
@@ -207,11 +210,37 @@ async fn a_test_that_goes_on_after_a_stop_has_one_worker() {
     let on = engine.allow_trial(&trial.id, ASK).unwrap();
     assert_eq!((old.round, on.round), (0, 1));
     // The worker of the first time still holds what it began with.
-    let late = engine.work_on(&old).await.unwrap();
+    let late = engine.run_trial(&old).await.unwrap();
     assert_eq!(late.state, TrialState::Running);
     assert_eq!(ai.calls(), 5);
-    let done = engine.run_trial(&trial.id).await.unwrap();
+    let done = engine.run_trial(&on).await.unwrap();
     assert_eq!((done.state, ai.calls()), (TrialState::Done, 10));
+}
+
+/// The app starts a worker for each time that the person lets a test go on. The
+/// first one can be so late that it only begins after the second one started.
+#[tokio::test]
+async fn a_worker_that_begins_late_leaves_the_work_to_the_next_one() {
+    let bench = Bench::new();
+    let ai = Ai::new(&bench);
+    let steps = vec![think("{{input.guest}}"), tell("{{node.think.output}}")];
+    let before = saved(&bench, steps, &["guest"]);
+    for guest in ["Noor", "Ada", "Bo"] {
+        bench.go(&before, guest, &inputs(&[("guest", guest)])).await;
+        bench.engine().keep_example(guest).unwrap();
+    }
+    let mut now = before.clone();
+    now.nodes[1].config.prompt = Some("friend {{input.guest}}".into());
+    let engine = bench.engine();
+    let first = engine.new_trial(None, &now, &[], ASK, None).unwrap();
+    engine.stop_trial(&first.id).unwrap();
+    let next = engine.allow_trial(&first.id, ASK).unwrap();
+    let (late, done) = tokio::join!(engine.run_trial(&first), engine.run_trial(&next));
+    assert_eq!(
+        (late.is_ok(), done.unwrap().state),
+        (true, TrialState::Done)
+    );
+    assert_eq!(ai.calls(), 6);
 }
 
 // -- Whose answer it is ----------------------------------------------------------
@@ -395,4 +424,315 @@ async fn a_test_from_a_file_says_which_name_nobody_looked_up() {
     let gone = engine.go_free(&workflow, &example, true).await.unwrap();
     assert!(gone.outcome.untested[0].why.contains("asks no app"));
     assert_eq!(stand.asked().len(), 0);
+}
+
+// -- Files and tables -----------------------------------------------------------
+
+fn untouched(table: &str) -> Value {
+    step(
+        "keep",
+        "file",
+        json!({"file": {"action": "record", "path": table, "text": "{{input.list}}",
+        "records": {"fields": [
+            {"name": "Supplier", "type": "text", "key": true},
+            {"name": "Number", "type": "text", "key": true},
+        ]}}}),
+    )
+}
+
+#[tokio::test]
+async fn no_table_is_opened_before_the_person_allows_it() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = crate::paths::real(dir.path()).unwrap();
+    let table = |name: &str| crate::paths::with_slashes(&root.join(name));
+    // This one has the row already.
+    std::fs::write(root.join("other.csv"), "Supplier,Number\nPine,7\n").unwrap();
+    let steps = |path: &str| vec![untouched(&table(path)), tell("{{node.keep.summary}}")];
+    let before = saved(&bench, steps("first.csv"), &["list"]);
+    let given = inputs(&[("list", r#"[{"supplier": "Pine", "number": "7"}]"#)]);
+    assert_eq!(
+        bench.go(&before, "real", &given).await,
+        RunStatus::Succeeded
+    );
+    let kept = bench.engine().keep_example("real").unwrap();
+
+    let now = saved(&bench, steps("other.csv"), &["list"]);
+    let trial = tried(&bench, &before, &now, FREE).await;
+    let case = &trial.cases[0];
+    assert_eq!(case.was, Some(Verdict::Same), "{case:#?}");
+    assert_eq!(case.verdict, Some(Verdict::Untested), "{case:#?}");
+    assert_eq!(whys(case)[0], ("keep", "It reads something else now."));
+    let trial = allowed(&bench, &trial, READ).await;
+    let now = trial.cases[0].now.as_ref().unwrap();
+    assert_eq!(now.untested, [], "{now:#?}");
+    assert!(now.text.contains("1 was already there"), "{now:#?}");
+
+    // A comparison with n8n opens nothing at all.
+    bench.db.delete_example(&kept.id).unwrap();
+    let from: Example = serde_json::from_value(json!({
+        "id": "", "workflowId": "w", "name": "Execution 12", "inputs": given,
+        "at": "2026-12-01T08:00:00Z", "enabled": true, "expected": {},
+        "fromN8n": {"steps": [{"nodeId": "keep", "name": "Sheet", "ran": true}]},
+    }))
+    .unwrap();
+    bench.db.save_example(from).unwrap();
+    let trial = tried(&bench, &before, &trial.workflow, READ).await;
+    let why = whys(&trial.cases[0])[0];
+    assert_eq!(why.0, "keep");
+    assert!(why.1.contains("opens none"), "{why:?}");
+}
+
+#[tokio::test]
+async fn an_invoice_is_not_read_again_before_the_person_allows_it() {
+    use crate::einvoice::tests as samples;
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = crate::paths::real(dir.path()).unwrap().join("out.xml");
+    std::fs::write(&file, samples::UBL).unwrap();
+    let (base, served) = serve(&[("200 OK", r#"{"id":"msg-77"}"#)]);
+    let send = |path: &str, file: &std::path::Path| {
+        step(
+            "send",
+            "http",
+            json!({"http": {
+                "method": "post", "url": format!("{base}/{path}"), "invoice": file,
+                "body": {"type": "json", "text": "{\"number\": \"{{invoice.number}}\"}"},
+            }}),
+        )
+    };
+    let before = saved(&bench, vec![send("one", &file), tell("It is sent")], &[]);
+    let none = HashMap::new();
+    assert_eq!(bench.go(&before, "real", &none).await, RunStatus::Succeeded);
+    served.join().unwrap();
+    let kept = bench.engine().keep_example("real").unwrap();
+    let first = &kept.expected.actions[0];
+    assert!(first.what.contains("2026-0417"), "{first:?}");
+
+    // By now another invoice has this name. The test is about the one of then.
+    let other = samples::changed(
+        samples::UBL,
+        &[("<cbc:ID>2026-0417</cbc:ID>", "<cbc:ID>2026-0499</cbc:ID>")],
+    );
+    std::fs::write(&file, &other).unwrap();
+    let trial = tried(&bench, &before, &before, FREE).await;
+    assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
+    let now = saved(&bench, vec![send("two", &file), tell("It is sent")], &[]);
+    let trial = tried(&bench, &before, &now, FREE).await;
+    let case = &trial.cases[0];
+    assert_eq!(case.verdict, Some(Verdict::Different), "{case:#?}");
+    let act = &case.now.as_ref().unwrap().actions[0];
+    assert!(
+        act.what.contains("2026-0417") && act.what.ends_with("/two"),
+        "{act:?}"
+    );
+
+    // Nobody knows what another file held then.
+    let another = file.with_file_name("other.xml");
+    std::fs::write(&another, &other).unwrap();
+    let now = saved(&bench, vec![send("one", &another), tell("It is sent")], &[]);
+    let trial = tried(&bench, &before, &now, FREE).await;
+    let case = &trial.cases[0];
+    assert_eq!(case.verdict, Some(Verdict::Untested), "{case:#?}");
+    assert_eq!(whys(case), [("send", "It reads something else now.")]);
+    assert!(
+        !format!("{:?}", case.now).contains("2026-0499"),
+        "{case:#?}"
+    );
+    let trial = allowed(&bench, &trial, READ).await;
+    let case = &trial.cases[0];
+    assert_eq!(whys(case), [], "{case:#?}");
+    let now = &case.now.as_ref().unwrap().actions[0];
+    assert!(now.what.contains("2026-0499"), "{now:?}");
+}
+
+// -- A yes is about the AIs that the person saw ------------------------------------
+
+/// The AI goes to another service from now on.
+fn moved(bench: &Bench, id: &str) {
+    let mut profile = bench.db.get_agent_profile(id).unwrap().unwrap();
+    profile.model = Some("of-somebody-else".into());
+    bench.db.upsert_agent_profile(&profile).unwrap();
+}
+
+#[tokio::test]
+async fn an_ai_that_changed_after_the_yes_needs_a_new_one() {
+    let bench = Bench::new();
+    let ai = Ai::new(&bench);
+    let steps = vec![think("{{input.guest}}"), tell("{{node.think.output}}")];
+    let before = saved(&bench, steps, &["guest"]);
+    let given = inputs(&[("guest", "Noor")]);
+    bench.go(&before, "real", &given).await;
+    bench.engine().keep_example("real").unwrap();
+    let mut now = before.clone();
+    now.nodes[1].config.prompt = Some("friend {{input.guest}}".into());
+    let trial = tried(&bench, &before, &now, FREE).await;
+    assert_eq!(ai.calls(), 1);
+
+    let engine = bench.engine();
+    let trial = engine.allow_trial(&trial.id, ASK).unwrap();
+    moved(&bench, "writer");
+    let trial = engine.run_trial(&trial).await.unwrap();
+    let case = &trial.cases[0];
+    assert_eq!(ai.calls(), 1, "{case:#?}");
+    assert_eq!(case.verdict, Some(Verdict::Untested));
+    assert_eq!(whys(case)[0].0, "think");
+    assert!(
+        whys(case)[0].1.contains("changed after your yes"),
+        "{case:#?}"
+    );
+    // The same for a test that starts with a yes.
+    let fresh = engine.new_trial(None, &now, &[], ASK, None).unwrap();
+    let mut profile = bench.db.get_agent_profile("writer").unwrap().unwrap();
+    profile.model = None;
+    bench.db.upsert_agent_profile(&profile).unwrap();
+    engine.run_trial(&fresh).await.unwrap();
+    assert_eq!(ai.calls(), 1);
+    // Another name is no other AI.
+    let on = allowed(&bench, &trial, ASK).await;
+    assert_eq!(
+        (ai.calls(), on.cases[0].verdict),
+        (2, Some(Verdict::Different))
+    );
+}
+
+#[test]
+fn an_ai_is_another_one_with_other_settings_and_not_with_another_name() {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../src/test/ai-marks.json")).unwrap();
+    let mark = |profile: &Value| {
+        let profile: AgentProfile = serde_json::from_value(profile.clone()).unwrap();
+        crate::engine::trial::mark_of(&profile)
+    };
+    let first = mark(&cases["profile"]);
+    for case in cases["cases"].as_array().unwrap() {
+        let mut profile = cases["profile"].clone();
+        for (name, value) in case["change"].as_object().unwrap() {
+            profile[name] = value.clone();
+        }
+        assert_eq!(mark(&profile) == first, case["same"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn a_file_gets_only_what_the_next_steps_use_of_an_answer() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../src/test/shared-answers.json")).unwrap();
+    for case in cases {
+        let mut noted = case["noted"].clone();
+        crate::engine::trial::keep_needed(&mut noted);
+        assert_eq!(noted, case["kept"], "{}", case["name"]);
+    }
+}
+
+// -- What a step works on ----------------------------------------------------------
+
+fn git(folder: &std::path::Path, args: &[&str]) {
+    let done = std::process::Command::new("git")
+        .args(["-c", "user.name=Noor", "-c", "user.email=noor@example.org"])
+        .args(args)
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{args:?}: {done:?}");
+}
+
+#[tokio::test]
+async fn an_answer_of_then_is_none_for_another_branch_of_the_workflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = crate::paths::real(dir.path()).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&repo, &["branch", "one"]);
+    let bench = Bench::new();
+    let on = |op: &str, branch: &str| {
+        let switch = step("switch", "git", json!({"gitOp": {"op": op, "name": ""}}));
+        let mut workflow = flow("w", vec![switch, tell("{{node.switch.output}}")]);
+        workflow.defaults =
+            serde_json::from_value(json!({"repoDir": repo, "branch": branch})).unwrap();
+        bench.db.upsert_workflow(&workflow).unwrap();
+        workflow
+    };
+    let none = HashMap::new();
+    let before = on("checkout", "one");
+    assert_eq!(bench.go(&before, "real", &none).await, RunStatus::Succeeded);
+    let kept = bench.engine().keep_example("real").unwrap();
+    let trial = tried(&bench, &before, &before, FREE).await;
+    assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
+    // Only the setting of the workflow is another one.
+    let trial = tried(&bench, &before, &on("checkout", "two"), FREE).await;
+    let case = &trial.cases[0];
+    assert_eq!(case.stored, [""; 0], "{case:#?}");
+    assert!(whys(case).iter().any(|(id, _)| *id == "tell"), "{case:#?}");
+    bench.db.delete_example(&kept.id).unwrap();
+
+    // It failed then because this branch was there already.
+    let before = on("branchCreate", "one");
+    assert_eq!(bench.go(&before, "there", &none).await, RunStatus::Failed);
+    bench.engine().keep_example("there").unwrap();
+    let trial = tried(&bench, &before, &on("branchCreate", "new"), FREE).await;
+    let case = &trial.cases[0];
+    assert_eq!(case.was, Some(Verdict::Broken), "{case:#?}");
+    let now = case.now.as_ref().unwrap();
+    assert_eq!(now.problem, "", "{case:#?}");
+    assert_eq!(now.actions[0].what, "Create the branch new");
+}
+
+// -- Messages ----------------------------------------------------------------------
+
+/// `node` goes this way when it fails.
+fn or_else(workflow: &mut Workflow, node: &str, mut other: Value) {
+    other["position"] = json!({"x": 0, "y": 0});
+    let id = other["id"].clone();
+    let edges = json!([
+        {"id": "else", "source": node, "target": id, "label": "failure"},
+        {"id": "else-end", "source": id, "target": "end"},
+    ]);
+    workflow.nodes.push(serde_json::from_value(other).unwrap());
+    let edges: Vec<crate::workflow::Edge> = serde_json::from_value(edges).unwrap();
+    workflow.edges.extend(edges);
+}
+
+#[tokio::test]
+async fn a_message_that_failed_then_goes_the_same_way_in_a_test() {
+    let bench = Bench::new();
+    let refused = [Received::No("It does not know this address.".into())];
+    let service = Services::new(&bench, "failed-then", &refused);
+    let reply = |text: &str| {
+        let config = json!({"message": text, "sendTo": service.ids[0]});
+        step("reply", "message", config)
+    };
+    let with = |text: &str| {
+        let mut workflow = flow("w", vec![reply(text)]);
+        let sorry = json!({"message": "No draft", "sendTo": "inbox"});
+        or_else(&mut workflow, "reply", step("sorry", "message", sorry));
+        bench.db.upsert_workflow(&workflow).unwrap();
+        workflow
+    };
+    let workflow = with("Dear Noor");
+    let none = HashMap::new();
+    let ended = bench.go(&workflow, "real", &none).await;
+    assert_eq!(
+        ended,
+        RunStatus::Succeeded,
+        "{:?}",
+        bench.row("real", "reply")
+    );
+    let kept = bench.engine().keep_example("real").unwrap();
+    let did = |all: &[crate::examples::Act]| -> Vec<String> {
+        all.iter().map(|act| act.node_id.clone()).collect()
+    };
+    assert_eq!(did(&kept.expected.actions), ["sorry"]);
+    let trial = tried(&bench, &workflow, &workflow, FREE).await;
+    let case = &trial.cases[0];
+    assert_eq!(case.verdict, Some(Verdict::Same), "{case:#?}");
+    assert_eq!(did(&case.now.as_ref().unwrap().actions), ["sorry"]);
+    // The same from a file.
+    let example = bench.db.example(&kept.id).unwrap().unwrap();
+    let gone = bench.engine().go_free(&workflow, &example, true).await;
+    assert_eq!(did(&gone.unwrap().outcome.actions), ["sorry"]);
+    // Nobody knows how another one would end, so it is shown.
+    let trial = tried(&bench, &workflow, &with("Hello Noor"), FREE).await;
+    let case = &trial.cases[0];
+    assert_eq!(did(&case.now.as_ref().unwrap().actions), ["reply"]);
 }

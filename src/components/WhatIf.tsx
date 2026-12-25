@@ -113,12 +113,14 @@ function Numbers({ found }: { found: Found }): React.JSX.Element {
   const rows = ROWS.filter(
     ({ key }) => usesAi || (key !== 'costUsd' && key !== 'monthUsd'),
   );
-  const isLeast = (side: Side | undefined, { key }: Row): boolean =>
-    side?.costAtLeast === true && (key === 'costUsd' || key === 'monthUsd');
+  const isPartly = (side: Side | undefined, { key }: Row): boolean =>
+    side?.costsPartly === true && (key === 'costUsd' || key === 'monthUsd');
   const value = (side: Side, row: Row): string => {
     const range = side[row.key];
     if (range === undefined) return row.unknown;
-    return isLeast(side, row) ? `At least ${row.format(range)}` : row.format(range);
+    return isPartly(side, row)
+      ? `${row.format(range)}, from the prices that are known`
+      : row.format(range);
   };
   return (
     <ul className="what-if-numbers">
@@ -141,13 +143,14 @@ function Numbers({ found }: { found: Found }): React.JSX.Element {
                 <span>{value(after, row)}</span>
               </span>
             )}
+            {after !== undefined && (isPartly(before, row) || isPartly(after, row)) && (
+              <span className="what-if-shift">
+                Not every price is known, so nobody can say which one costs less
+              </span>
+            )}
             {shift !== undefined && (
               <span className="what-if-shift" data-verdict={shift.verdict}>
-                {shiftText(
-                  shift,
-                  row.format,
-                  isLeast(before, row) || isLeast(after, row),
-                )}
+                {shiftText(shift, row.format)}
               </span>
             )}
           </li>

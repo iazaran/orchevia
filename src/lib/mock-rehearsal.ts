@@ -9,7 +9,7 @@ import { mockReply } from './mock-outlook';
 import type { OutlookAccount } from './outlook';
 import { MAX_MESSAGE_TITLE, type ExactField } from './exact';
 import { messageTarget, waitText } from './plain-steps';
-import { noAnswer, wayOn, type Rehearsed, type ShownReason } from './rehearsal';
+import { namesOf, noAnswer, wayOn, type Rehearsed, type ShownReason } from './rehearsal';
 import { stepLabel } from './run-report';
 import { webRequestAddress, webRequestJson } from './web-request';
 import type { GitHubOp, GitOp, NodeConfig, Workflow, WorkflowNode } from './workflow';
@@ -91,7 +91,8 @@ function git(op: GitOp, vars: Vars, branch: string): Would {
     case 'commit':
       return say('Create a commit', strict(op.message, vars));
     case 'worktreeAdd': {
-      const [path, own] = [strict(op.path, vars), strict(op.branch, vars).trim()];
+      const path = strict(op.path, vars);
+      const own = strict(op.branch ?? branch, vars).trim();
       return say(
         own === ''
           ? `Create the worktree ${path}`
@@ -361,6 +362,23 @@ export function jobPlace(
   };
 }
 
+/** The names of an answer that nobody knows (`note_names`). */
+export const unknownParts = (node: WorkflowNode): { names?: string[] } => {
+  const names = namesOf(node);
+  return names.length > 0 ? { names } : {};
+};
+
+/** The same for the values of an app. */
+export const unknownApp = (
+  node: WorkflowNode,
+): { app?: ReturnType<typeof appAbout>['app'] } => {
+  const { appAction } = node.config;
+  const answer = noAnswer(stepLabel(node.id, node.label));
+  return appAction === undefined
+    ? {}
+    : appAbout(appAction, unknownAppValues(appAction, answer));
+};
+
 /** What the preview records for a step that a rehearsal only shows. */
 export function mockShownStep(
   workflow: Workflow,
@@ -386,18 +404,17 @@ export function mockShownStep(
         ? text
         : '',
     about: {
-      rehearsed: { reason, what, text, unknown },
+      rehearsed: {
+        reason,
+        what,
+        text,
+        unknown,
+        ...(unknown && counts === undefined && unknownParts(node)),
+      },
       notDispatched: true,
       // The table is known, so later steps read what a real run would tell.
       ...(counts !== undefined && { recordsKept: keptAbout(counts, '') }),
-      ...(node.config.appAction !== undefined &&
-        appAbout(
-          node.config.appAction,
-          unknownAppValues(
-            node.config.appAction,
-            noAnswer(stepLabel(node.id, node.label)),
-          ),
-        )),
+      ...unknownApp(node),
     },
   };
 }

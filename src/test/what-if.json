@@ -11,12 +11,12 @@
       },
       "result": {
         "before": {
-          "costAtLeast": true,
           "costUsd": {
             "high": 0.13209515353990237,
             "low": 0.10182155149929599,
             "mid": 0.1174280394659604
           },
+          "costsPartly": true,
           "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
           "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
           "failsAt": [
@@ -317,12 +317,12 @@
       },
       "result": {
         "after": {
-          "costAtLeast": false,
           "costUsd": {
             "high": 0.02429723036860227,
             "low": 0.01459134308674807,
             "mid": 0.018317360533765842
           },
+          "costsPartly": false,
           "decisions": { "high": 2.244, "low": 1.76, "mid": 2.04 },
           "fails": { "high": 0.26, "low": 0.05800000000000001, "mid": 0.12 },
           "failsAt": [
@@ -463,12 +463,12 @@
           }
         },
         "before": {
-          "costAtLeast": true,
           "costUsd": {
             "high": 0.13209515353990237,
             "low": 0.10182155149929599,
             "mid": 0.1174280394659604
           },
+          "costsPartly": true,
           "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
           "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
           "failsAt": [
@@ -599,12 +599,6 @@
           }
         },
         "difference": {
-          "costUsd": {
-            "high": -0.08623272809395023,
-            "low": -0.11365244835028097,
-            "mid": -0.09772464700842334,
-            "verdict": "less"
-          },
           "decisions": {
             "high": 1.0000000000000002,
             "low": 0.8779999999999999,
@@ -616,12 +610,6 @@
             "low": 0.0,
             "mid": 0.0,
             "verdict": "unclear"
-          },
-          "monthUsd": {
-            "high": -1.6135397830768363,
-            "low": -2.569849843243831,
-            "mid": -2.0069402576073023,
-            "verdict": "less"
           },
           "slowMs": {
             "high": 89421.19942000005,
@@ -802,12 +790,12 @@
       },
       "result": {
         "after": {
-          "costAtLeast": false,
           "costUsd": {
             "high": 0.011944896814427461,
             "low": 0.00853082033206977,
             "mid": 0.009837512123564662
           },
+          "costsPartly": false,
           "decisions": { "high": 0.3460000000000001, "low": 0.138, "mid": 0.18 },
           "fails": {
             "high": 0.20400000000000007,
@@ -914,12 +902,12 @@
           }
         },
         "before": {
-          "costAtLeast": true,
           "costUsd": {
             "high": 0.13209515353990237,
             "low": 0.10182155149929599,
             "mid": 0.1174280394659604
           },
+          "costsPartly": true,
           "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
           "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
           "failsAt": [
@@ -1050,12 +1038,6 @@
           }
         },
         "difference": {
-          "costUsd": {
-            "high": -0.09279126239736252,
-            "low": -0.12106944494014615,
-            "mid": -0.10746440109128194,
-            "verdict": "less"
-          },
           "decisions": {
             "high": -0.74,
             "low": -0.94,
@@ -1063,12 +1045,6 @@
             "verdict": "less"
           },
           "fails": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
-          "monthUsd": {
-            "high": -1.7323582310749155,
-            "low": -2.745403738866479,
-            "mid": -2.1977126501455277,
-            "verdict": "less"
-          },
           "slowMs": {
             "high": -2557409.1915700017,
             "low": -7055289.166170001,
@@ -1248,12 +1224,12 @@
       },
       "result": {
         "after": {
-          "costAtLeast": true,
           "costUsd": {
             "high": 0.13209515353990237,
             "low": 0.10182155149929599,
             "mid": 0.1174280394659604
           },
+          "costsPartly": true,
           "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
           "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
           "failsAt": [
@@ -1398,12 +1374,12 @@
           }
         },
         "before": {
-          "costAtLeast": true,
           "costUsd": {
             "high": 0.13209515353990237,
             "low": 0.10182155149929599,
             "mid": 0.1174280394659604
           },
+          "costsPartly": true,
           "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
           "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
           "failsAt": [
@@ -1834,12 +1810,12 @@
       },
       "result": {
         "after": {
-          "costAtLeast": true,
           "costUsd": {
             "high": 0.13209515353990237,
             "low": 0.10182155149929599,
             "mid": 0.1174280394659604
           },
+          "costsPartly": true,
           "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
           "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
           "failsAt": [
@@ -1970,12 +1946,12 @@
           }
         },
         "before": {
-          "costAtLeast": true,
           "costUsd": {
             "high": 0.13209515353990237,
             "low": 0.10182155149929599,
             "mid": 0.1174280394659604
           },
+          "costsPartly": true,
           "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
           "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
           "failsAt": [
@@ -2296,7 +2272,7 @@
       },
       "result": {
         "after": {
-          "costAtLeast": false,
+          "costsPartly": false,
           "decisions": { "high": 0.98, "low": 0.86, "mid": 0.94 },
           "fails": { "high": 0.14, "low": 0.02, "mid": 0.06 },
           "failsAt": [
@@ -2381,7 +2357,7 @@
           }
         },
         "before": {
-          "costAtLeast": false,
+          "costsPartly": false,
           "decisions": { "high": 0.98, "low": 0.86, "mid": 0.94 },
           "fails": { "high": 0.14, "low": 0.02, "mid": 0.06 },
           "failsAt": [
@@ -2544,7 +2520,7 @@
       "request": { "assumed": [], "changes": [], "workflowId": "new" },
       "result": {
         "before": {
-          "costAtLeast": false,
+          "costsPartly": false,
           "decisions": { "high": 1.0, "low": 1.0, "mid": 1.0 },
           "fails": { "high": 0.0, "low": 0.0, "mid": 0.0 },
           "failsAt": [],
@@ -2627,12 +2603,12 @@
       "request": { "assumed": [], "changes": [], "workflowId": "checked" },
       "result": {
         "before": {
-          "costAtLeast": true,
           "costUsd": {
             "high": 0.06709562531928977,
             "low": 0.047147576109323124,
             "mid": 0.05665583839082147
           },
+          "costsPartly": true,
           "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0 },
           "fails": { "high": 0.26, "low": 0.02, "mid": 0.11 },
           "failsAt": [
@@ -2783,7 +2759,7 @@
       },
       "result": {
         "before": {
-          "costAtLeast": false,
+          "costsPartly": false,
           "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0 },
           "fails": { "high": 1.0, "low": 1.0, "mid": 1.0 },
           "failsAt": [
@@ -2908,12 +2884,12 @@
       },
       "result": {
         "before": {
-          "costAtLeast": false,
           "costUsd": {
             "high": 0.004482539633091659,
             "low": 0.00388880847432538,
             "mid": 0.004234351829012781
           },
+          "costsPartly": false,
           "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
           "fails": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
           "failsAt": [
@@ -3001,7 +2977,7 @@
       },
       "result": {
         "after": {
-          "costAtLeast": true,
+          "costsPartly": true,
           "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
           "fails": { "high": 0.0, "low": 0.0, "mid": 0.0 },
           "failsAt": [],
@@ -3047,12 +3023,12 @@
           "workMs": { "high": 0.0, "low": 0.0, "mid": 0.0 }
         },
         "before": {
-          "costAtLeast": false,
           "costUsd": {
             "high": 0.004482539633091659,
             "low": 0.00388880847432538,
             "mid": 0.004234351829012781
           },
+          "costsPartly": false,
           "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
           "fails": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
           "failsAt": [
@@ -3178,8 +3154,8 @@
       },
       "result": {
         "after": {
-          "costAtLeast": false,
           "costUsd": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "costsPartly": false,
           "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
           "fails": { "high": 0.0, "low": 0.0, "mid": 0.0 },
           "failsAt": [],
@@ -3224,12 +3200,12 @@
           }
         },
         "before": {
-          "costAtLeast": false,
           "costUsd": {
             "high": 0.004482539633091659,
             "low": 0.00388880847432538,
             "mid": 0.004234351829012781
           },
+          "costsPartly": false,
           "decisions": { "high": 0.18, "low": 0.038000000000000006, "mid": 0.09 },
           "fails": { "high": 0.08200000000000003, "low": 0.0, "mid": 0.02 },
           "failsAt": [
@@ -6449,7 +6425,7 @@
           "type": "command"
         },
         {
-          "config": { "executable": "b" },
+          "config": { "executable": "b", "onlyReads": true },
           "id": "b",
           "position": { "x": 0, "y": 0 },
           "type": "command"

@@ -380,6 +380,8 @@ pub enum TrialState {
 
 /// The steps of examples, by the id of the example.
 pub type Steps = BTreeMap<String, BTreeSet<String>>;
+/// AIs with a name for their settings, by the id of the AI (`Engine::ai_marks`).
+pub type Marks = BTreeMap<String, String>;
 
 /// What a trial may do beside taking the answers of then.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -394,9 +396,49 @@ pub struct Allowed {
     /// A new trial without this is about every step of its workflow.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<Steps>,
+    /// The AIs with the settings that the person saw. One that is set to another
+    /// model, service or folder gives the texts to somebody else. Those that are
+    /// not named here count as they are when the yes comes in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ais: Option<Marks>,
+}
+
+/// The AIs that a step asks: the one that writes, and those that check.
+pub(crate) fn asked_by(node: &Node) -> impl Iterator<Item = &str> {
+    let writer = (node.kind == NodeKind::Agent)
+        .then_some(node.config.agent_profile_id.as_deref())
+        .flatten();
+    let checks = crate::second_opinion::on(node);
+    let checks = checks.into_iter().flat_map(|setting| &setting.by);
+    writer.into_iter().chain(checks.map(String::as_str))
 }
 
 impl Allowed {
+    /// With the settings of now for the AIs that the person did not name.
+    pub(crate) fn knowing(mut self, now: Marks) -> Self {
+        if self.ask {
+            let all = self.ais.get_or_insert_default();
+            for (id, mark) in now {
+                all.entry(id).or_insert(mark);
+            }
+        }
+        self
+    }
+
+    /// Whether this AI is still set as it was when the person said yes.
+    pub(crate) fn is_still(&self, id: &str, mark: &str) -> bool {
+        let then = self.ais.as_ref().and_then(|all| all.get(id));
+        then.is_some_and(|then| then == mark)
+    }
+
+    /// The same without the AIs that this workflow does not ask.
+    fn only_of(mut self, workflow: &Workflow) -> Self {
+        let asked: BTreeSet<&str> = workflow.nodes.iter().flat_map(asked_by).collect();
+        if let Some(all) = &mut self.ais {
+            all.retain(|id, _| asked.contains(id.as_str()));
+        }
+        self
+    }
     fn covers(&self, example_id: &str, node_id: &str) -> bool {
         let own = self.steps.as_ref().and_then(|all| all.get(example_id));
         own.is_some_and(|own| own.contains(node_id))
@@ -417,6 +459,7 @@ impl Allowed {
             ask: self.ask,
             read: self.read,
             steps: own.map(|own| Steps::from([(example_id.to_string(), own.clone())])),
+            ais: self.ais.clone(),
         }
     }
 
@@ -447,11 +490,29 @@ impl Allowed {
             let all = examples.iter().map(|one| (one.id.clone(), steps.clone()));
             self.steps = Some(all.collect());
         }
-        self
+        self.only_of(workflow)
     }
 
     /// Both together, for a person who allows more than before.
-    fn with(mut self, more: Allowed) -> Self {
+    fn with(mut self, more: Allowed, workflow: &Workflow) -> Self {
+        let more = more.only_of(workflow);
+        // The yes of before was about an AI as it was then. Only the steps that
+        // the new one names may ask it as it is now.
+        let known = self.ais.get_or_insert_default();
+        let mut others = BTreeSet::new();
+        for (id, mark) in more.ais.into_iter().flatten() {
+            let before = known.insert(id.clone(), mark.clone());
+            if before.is_some_and(|before| before != mark) {
+                others.insert(id);
+            }
+        }
+        let asks_another = |id: &String| {
+            let node = workflow.nodes.iter().find(|node| node.id == *id);
+            node.is_some_and(|node| asked_by(node).any(|ai| others.contains(ai)))
+        };
+        for steps in self.steps.iter_mut().flat_map(Steps::values_mut) {
+            steps.retain(|id| !asks_another(id));
+        }
         for (example, steps) in more.steps.into_iter().flatten() {
             let all = self.steps.get_or_insert_with(Steps::new);
             all.entry(example).or_default().extend(steps);
@@ -1026,7 +1087,7 @@ impl SqliteDb {
                 steps: Some(steps),
                 ..allowed
             };
-            trial.allowed = std::mem::take(&mut trial.allowed).with(allowed);
+            trial.allowed = std::mem::take(&mut trial.allowed).with(allowed, &trial.workflow);
             trial.state = TrialState::Running;
             trial.round += 1;
             trial.finished_at = None;

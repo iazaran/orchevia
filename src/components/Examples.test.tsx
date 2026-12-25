@@ -57,7 +57,7 @@ beforeEach(async () => {
   __setMockBackendForTests();
   const backend = getBackend();
   profile = (await backend.saveAgentProfile(createDefaultProfile('claude'))).id;
-  useAppStore.setState({ profiles: await backend.listAgentProfiles() });
+  await useAppStore.getState().refreshProfiles();
   await saved(flow(profile));
   runId = (await backend.runWorkflow('greet', { guest: 'Noor' })).runId;
   await vi.waitFor(
@@ -151,9 +151,33 @@ describe('examples', () => {
         ask: true,
         read: false,
         steps: { [example.id]: ['think'] },
+        // With its settings, as the window shows it.
+        ais: { [profile]: expect.any(String) as string },
       }),
     );
     expect(await screen.findByText(/Done anew: /)).toBeInTheDocument();
+  });
+
+  it('needs a new yes when the settings of the AI changed after it was shown', async () => {
+    const backend = getBackend();
+    await backend.keepExample(runId);
+    const next = flow(profile);
+    const think = next.nodes[1];
+    if (think !== undefined) think.config.prompt = 'Greet {{input.guest}} warmly';
+    panel(await saved(next));
+    fireEvent.click(await screen.findByRole('button', { name: 'Test on 1 example' }));
+    const ask = await screen.findByRole('button', { name: 'Ask the AI for it' });
+    // Another window lets it use another service meanwhile.
+    await backend.saveAgentProfile({ ...createDefaultProfile('codex'), id: profile });
+    fireEvent.click(ask);
+    expect(
+      await screen.findByText(/The settings of the AI changed after your yes/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Done anew: /)).not.toBeInTheDocument();
+    // The window shows who gets the texts now, before the next yes.
+    expect(await screen.findByText(/Codex/, { selector: 'strong' })).toBeInTheDocument();
+    click('Ask the AI for it');
+    expect(await screen.findByText(/Done anew: “Think”/)).toBeInTheDocument();
   });
 
   it('says which other AIs can get the texts of a comparison', async () => {
@@ -161,7 +185,7 @@ describe('examples', () => {
     const more = async (name: string): Promise<string> =>
       (await backend.saveAgentProfile({ ...createDefaultProfile('codex'), name })).id;
     const [second] = [await more('Second AI'), await more('Third AI')];
-    useAppStore.setState({ profiles: await backend.listAgentProfiles() });
+    await useAppStore.getState().refreshProfiles();
     const example = await backend.keepExample(runId);
     const mine = flow(profile);
     mine.nodes.push({
@@ -197,6 +221,7 @@ describe('examples', () => {
         ask: true,
         read: false,
         steps: { [example.id]: ['think', 'check'] },
+        ais: await backend.aiMarks(),
       });
     }
   });

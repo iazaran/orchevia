@@ -935,7 +935,7 @@ async fn a_test_on_past_work_leaves_the_table_and_what_waits_alone() {
 
     let free = crate::examples::Allowed::default();
     let trial = engine.new_trial(None, &desk.wf, &[], free, None).unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     let case = &trial.cases[0];
     assert_eq!(
         case.verdict,

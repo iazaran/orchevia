@@ -87,6 +87,21 @@ export function lastWords(
   );
 }
 
+/** The row that a run ended with, also when a rehearsal does not know its answer
+ * (`run_report::end`; `src/test/final-result.json` pins both). */
+export function endOf(
+  workflow: Workflow,
+  rows: readonly StoredNodeResult[],
+): StoredNodeResult | undefined {
+  const finals = finalStepIds(workflow);
+  return [...rows]
+    .reverse()
+    .find(
+      ({ nodeId, status, stdout }) =>
+        status === 'succeeded' && stdout.trim() !== '' && finals.has(nodeId),
+    );
+}
+
 /**
  * What a workflow's last AI step is asked to end with (v0.6.0), as the engine
  * appends it (`FINAL_RESULT_SECTION` in `prompt.rs`; the shared fixture

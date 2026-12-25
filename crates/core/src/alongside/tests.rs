@@ -1074,7 +1074,7 @@ async fn their_version_becomes_an_example_that_a_test_understands() {
     let trial = engine
         .new_trial(None, &workflow, &ids, Allowed::default(), None)
         .unwrap();
-    let done = engine.run_trial(&trial.id).await.unwrap();
+    let done = engine.run_trial(&trial).await.unwrap();
     assert_eq!(desk.calls(), 2);
     let case = |id: &str| {
         done.cases

@@ -44,6 +44,8 @@ struct Shop {
     status: String,
     /// The website sets the list of choices back.
     forgetful: bool,
+    /// Pressing the thing with this name does that.
+    undoes: String,
     /// On this page, so many questions for things get no answer.
     silent: (String, u32),
 }
@@ -113,6 +115,8 @@ pub(super) fn export() -> WebsiteExport {
                 to: at("/orders"),
                 new_page: true,
                 effect: Effect::Page,
+                forgets: false,
+                stays: false,
             },
             WebsiteStep {
                 act: Act::Choose {
@@ -122,6 +126,8 @@ pub(super) fn export() -> WebsiteExport {
                 to: at("/orders"),
                 new_page: false,
                 effect: Effect::Page,
+                forgets: false,
+                stays: false,
             },
         ],
         list: WebsiteList {
@@ -190,6 +196,7 @@ fn shop() -> Shop {
         hides: HashMap::new(),
         status: "All".into(),
         forgetful: false,
+        undoes: String::new(),
         silent: (String::new(), 0),
     }
 }
@@ -269,7 +276,7 @@ impl Site for Shop {
             return Ok(None);
         }
         let mut things = self.here().things;
-        things.retain(|thing| thing.target.tag == like.tag);
+        things.retain(|thing| like.tag.is_empty() || thing.target.tag == like.tag);
         for thing in &mut things {
             if thing.target.tag == "select" {
                 thing.holds = Some(self.status.clone());
@@ -306,7 +313,7 @@ impl Site for Shop {
             };
             self.go(&format!("{}{filter}", thing.href), true);
         }
-        if self.forgetful {
+        if self.forgetful || self.undoes == *name {
             self.status = "All".into();
         }
         Ok(true)
@@ -750,6 +757,7 @@ async fn showing_of(shop: &mut Shop, steps: &[(Thing, Act)]) -> (Showing, Vec<Ef
         look,
         new_page: true,
         effect: Some(Effect::Page),
+        forgets: false,
     });
     for (thing, act) in steps {
         show_step(&mut showing, shop, thing, act.clone()).await;
@@ -757,7 +765,10 @@ async fn showing_of(shop: &mut Shop, steps: &[(Thing, Act)]) -> (Showing, Vec<Ef
     showing.point_at_list();
     let mut lists = shop.lists(10).await.unwrap().unwrap();
     lists[0].this = true;
-    showing.choose(&lists, &[]).unwrap();
+    let mut things = shop.things(&Target::default()).await.unwrap().unwrap();
+    // The person says that nothing leads to a next page.
+    things.retain(|thing| thing.target.name != "Next");
+    showing.choose(&lists, &things).unwrap();
     let export = showing
         .finish(&Draft {
             name: "Open orders".into(),
@@ -810,6 +821,68 @@ async fn a_choice_that_waits_for_a_button_is_kept_and_done_again() {
     assert_eq!(why, Why::Changed);
     assert!(message.contains("“Status” went back"), "{message}");
     assert_eq!(shop.pressed, ["Status"]);
+}
+
+#[tokio::test]
+async fn a_choice_that_the_website_took_back_gives_no_result() {
+    const BACK: &str = "“Status” went back";
+    // Another page comes, or only the rows change. Both can come without it.
+    let mut other_page = shop();
+    other_page.forgetful = true;
+    let mut hidden = shop();
+    hidden.goes.clear();
+    hidden.hides.insert("Status".into(), "/orders?open".into());
+    hidden.export.steps[1].effect = Effect::View;
+    assert_eq!(hidden.read().await.unwrap().rows.len(), 23);
+    hidden.forgetful = true;
+    for mut shop in [other_page, hidden] {
+        let (why, message) = shop.stops().await;
+        assert_eq!(why, Why::Changed);
+        assert!(message.contains(BACK), "{message}");
+    }
+    // Without the list of choices on the page there is nothing to compare.
+    let mut gone = shop();
+    gone.forgetful = true;
+    for path in ["/orders?open", "/orders?open&page=2", "/orders?open&page=3"] {
+        let things = &mut gone.page(path).things;
+        things.retain(|thing| thing.target.tag != "select");
+    }
+    assert_eq!(gone.read().await.unwrap().rows.len(), 23);
+}
+
+#[tokio::test]
+async fn a_later_step_or_the_next_page_cannot_undo_a_choice_unseen() {
+    let more = Thing {
+        target: Target {
+            tag: "a".into(),
+            name: "All columns".into(),
+            ..Target::default()
+        },
+        ..Thing::default()
+    };
+    let mut shop = shop();
+    shop.goes
+        .insert("All columns".into(), "/orders?open".into());
+    shop.page("/orders?open").things.push(more.clone());
+    showing_of(&mut shop, &[choose_open(), (more, Act::Press)]).await;
+    shop.export.next = export().next;
+    assert_eq!(shop.read().await.unwrap().rows.len(), 23);
+    for press in ["All columns", "Next"] {
+        shop.status = "All".into();
+        shop.undoes = press.into();
+        let (why, message) = shop.stops().await;
+        assert_eq!(why, Why::Changed, "{press}");
+        assert!(message.contains("“Status” went back"), "{message}");
+    }
+}
+
+/// Some lists of choices only lead to another page and never keep the choice.
+#[tokio::test]
+async fn a_choice_that_never_stayed_is_no_problem() {
+    let mut shop = shop();
+    shop.forgetful = true;
+    showing_of(&mut shop, &[choose_open()]).await;
+    assert_eq!(shop.read().await.unwrap().rows.len(), 10);
 }
 
 #[tokio::test]

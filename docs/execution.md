@@ -679,8 +679,9 @@ starts no other workflow.
 An example keeps what each step answered then. A test uses that answer for as long as the step asks the
 same question, so it is free and does not depend on today's web page. `{{run.date}}` is the day of the
 example. An answer of an AI belongs to the AI that really wrote it, with the settings that it had then. It
-does not count for another model, also when the second choice of an AI stood in. What failed then fails in
-the test too.
+does not count for another model, also when the second choice of an AI stood in. The same goes for the
+[AIs that check it](#let-another-ai-check-the-answer-v120). What failed then fails in the test too, also a
+message that could not go out.
 
 When the change makes a step ask something else, the answer of then does not count any more. Then the
 example is **Not tested** until you decide:
@@ -688,11 +689,14 @@ example is **Not tested** until you decide:
 - **Ask the AI** names who gets the texts of the examples and gives the number of AI attempts, with the
   cost range that earlier attempts suggest. The AI can only read. Its new answer is kept in the example,
   so the same question is never paid for twice.
-- **Read them now** opens the changed pages, files and apps of the named steps anew. An app step that
-  first looks up a name, for example a customer, waits for this yes too.
+- **Read them now** opens the changed pages, files and apps of the named steps anew. This yes is also
+  needed for an app step that first looks up a name, for example a customer, for a table that records go
+  into, and for an e-invoice that a web request sends.
 
 A yes is only about the steps that you see there. When the new answer leads to another step that asks an
-AI or reads something, the test stops there and asks you again.
+AI or reads something, the test stops there and asks you again. It is also only about the AI with the
+settings that it had when you said yes. When somebody gives it another model, service or right meanwhile,
+Orchevia asks you again before it gets any text.
 
 | Result     | Meaning                                                                          |
 | ---------- | -------------------------------------------------------------------------------- |
@@ -702,7 +706,8 @@ AI or reads something, the test stops there and asks you again.
 | Not tested | A step could not be tried. It never counts as passed, and it says which and why. |
 
 A workflow that you [brought from n8n](./integrations.md#compare-with-n8n) can have a run of n8n as an
-example. Then the test shows each step beside what n8n did, and what both ended with.
+example. Then the test shows each step beside what n8n did, and what both ended with. Such a test opens no
+table and no e-invoice.
 
 Each result also says when an example was different before your change already. A step that runs another
 workflow is not tested here: give that workflow examples of its own. The same goes for an AI program that

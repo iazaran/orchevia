@@ -359,16 +359,35 @@ async fn follow_step<S: Site>(
         after: Some((&before, step)),
     };
     arrive(site, pace, to).await?;
-    if step.effect == Effect::Field && !keeps(site, pace, &step.target, &step.act).await? {
-        return Err(Stop::new(
-            Why::Changed,
-            format!(
+    // Another page or other rows can come although the choice did not count.
+    if step.forgets {
+        return Ok(());
+    }
+    insist(site, pace, step).await
+}
+
+/// Stop unless the field says what the step chose in it. One that is not on
+/// the page any more says nothing about it.
+async fn insist<S: Site>(site: &mut S, pace: Pace, step: &WebsiteStep) -> Result<(), Stop> {
+    if step.act == Act::Press {
+        return Ok(());
+    }
+    let began = Instant::now();
+    loop {
+        let things = answered(site, pace, &step.target).await?;
+        if says(&step.target, &step.act, &things) != Says::Other {
+            return Ok(());
+        }
+        if began.elapsed() >= pace.gone {
+            let back = format!(
                 "{} went back to something else after Orchevia changed it as you showed.",
                 shown(&step.target.name)
-            ),
-        ));
+            );
+            let twice = the_one(&step.target, &things).err();
+            return Err(twice.unwrap_or_else(|| Stop::new(Why::Changed, back)));
+        }
+        tokio::time::sleep(pace.look).await;
     }
-    Ok(())
 }
 
 /// What is on the page, for a question that must not be answered with nothing.
@@ -385,18 +404,25 @@ async fn answered<S: Site>(site: &mut S, pace: Pace, like: &Target) -> Result<Ve
     }
 }
 
-/// Whether a field still says what a step chose in it.
-async fn keeps<S: Site>(
-    site: &mut S,
-    pace: Pace,
-    target: &Target,
-    act: &Act,
-) -> Result<bool, Stop> {
+/// What a field says about the choice of a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Says {
+    It,
+    /// Something else, or there are two of them now.
+    Other,
+    /// It is not on the page, or the step only pressed something.
+    Nothing,
+}
+
+pub(super) fn says(target: &Target, act: &Act, things: &[Thing]) -> Says {
     if *act == Act::Press {
-        return Ok(false);
+        return Says::Nothing;
     }
-    let things = answered(site, pace, target).await?;
-    Ok(the_one(target, &things).is_ok_and(|at| things[at].keeps(act)))
+    match pick(target, things) {
+        Way::Missing => Says::Nothing,
+        Way::One(at) if things[at].keeps(act) => Says::It,
+        _ => Says::Other,
+    }
 }
 
 fn mark(rows: &[Vec<String>]) -> u64 {
@@ -468,6 +494,11 @@ pub async fn repeat<S: Site>(
     loop {
         let to_read = ToRead { export, before };
         let (table, places) = wait_for(site, pace, &mut notes, &to_read).await?;
+        // A later step or the next page can take a choice back. Then these are
+        // the rows of another question.
+        for step in export.steps.iter().filter(|step| step.stays) {
+            insist(site, pace, step).await?;
+        }
         total = total.max(table.total);
         if reading.pages == 0 {
             let new = new_columns(export, &table);
@@ -594,6 +625,8 @@ pub struct Settled {
     pub new_page: bool,
     /// `None`: nothing at all.
     pub effect: Option<Effect>,
+    /// The field itself says something else than what was chosen in it.
+    pub forgets: bool,
 }
 
 /// Wait until the page has settled after something was pressed.
@@ -622,6 +655,7 @@ pub async fn settle<S: Site>(site: &mut S, pace: Pace, before: &Look) -> Result<
                 look,
                 new_page,
                 effect,
+                forgets: false,
             });
         }
     }
@@ -637,8 +671,18 @@ pub async fn after_step<S: Site>(
     act: &Act,
 ) -> Result<Settled, Stop> {
     let mut after = settle(site, pace, before).await?;
-    if after.effect.is_none() && keeps(site, pace, target, act).await? {
+    if *act == Act::Press {
+        return Ok(after);
+    }
+    let said = match answered(site, pace, target).await {
+        Ok(things) => says(target, act, &things),
+        // Something came, and nobody knows what the field says.
+        Err(_) if after.effect.is_some() => Says::Other,
+        Err(stop) => return Err(stop),
+    };
+    if after.effect.is_none() && said == Says::It {
         after.effect = Some(Effect::Field);
     }
+    after.forgets = said == Says::Other;
     Ok(after)
 }

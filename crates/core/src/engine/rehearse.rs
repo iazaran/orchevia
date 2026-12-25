@@ -13,12 +13,35 @@ struct Would {
     text: String,
 }
 
-/// Whether a step that is only shown may ask its app what a name means.
+/// Whether a step that is only shown may look into its app, its table or its
+/// file for it.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Look {
     Now,
-    /// Then nobody knows whether the name is known there, and this says why.
+    /// It may not, and this says why. Without its table or its file a step is
+    /// not shown at all. Of a name in an app nobody knows whether it is there.
     Not(&'static str),
+}
+
+/// What a step would have to open to say what it would do. `then`: what it told
+/// when it was done, for a test on past work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Opens {
+    Table,
+    Invoice,
+}
+
+pub(super) fn opens(
+    db: &SqliteDb,
+    task: &TaskInput,
+    then: Option<&run_controls::FixtureResult>,
+) -> Option<Opens> {
+    let known = then.is_some_and(|then| recording::noted(&then.structured).is_some());
+    if crate::file_step::keeps_records(&task.node) {
+        return (!known).then_some(Opens::Table);
+    }
+    let vars = vars_of(db, task).unwrap_or_default();
+    invoicing::is_closed(db, task, &vars).then_some(Opens::Invoice)
 }
 
 fn reason_now(db: &SqliteDb, node: &Node, unknown: &HashSet<String>) -> Option<Reason> {
@@ -155,6 +178,11 @@ pub(super) fn show_with(
     if task.node.kind == NodeKind::Condition {
         return decide(db, task);
     }
+    if let Look::Not(why) = look {
+        if opens(db, task, then.map(|(then, _)| then)).is_some() {
+            return untested(db, task, why);
+        }
+    }
     // The table is known, so later steps read what a real run would tell. A test
     // on past work takes what the step told then: the table has changed since.
     let mut kept = then.and_then(|(result, _)| recording::noted(&result.structured));
@@ -239,8 +267,8 @@ pub(super) fn show_approval(db: &SqliteDb, run_id: &str, node: &Node, question: 
 
 /// A step that a test on past work could not try, and why.
 pub(super) fn untested(db: &SqliteDb, task: &TaskInput, why: &str) -> TaskOutcome {
-    let label = sending::step_name(&task.node);
-    let about = serde_json::json!({
+    let answer = crate::rehearsal::no_answer(&sending::step_name(&task.node));
+    let mut about = serde_json::json!({
         "rehearsed": {
             "reason": Reason::Untested,
             "what": "Not tested",
@@ -250,8 +278,9 @@ pub(super) fn untested(db: &SqliteDb, task: &TaskInput, why: &str) -> TaskOutcom
         },
         "notDispatched": true,
     });
+    note_names(&task.node, &answer, &mut about);
     let recorded = db.record_node_result(NewNodeResult {
-        stdout: &crate::rehearsal::no_answer(&label),
+        stdout: &answer,
         structured_json: &about.to_string(),
         ..NewNodeResult::simple(&task.run_id, &task.node.id, "succeeded", Some(0), None)
     });
@@ -269,6 +298,7 @@ pub(super) fn act(
     task: &TaskInput,
     vars: &HashMap<String, String>,
     before: &[StoredNodeResult],
+    row: &StoredNodeResult,
 ) -> Option<crate::examples::Act> {
     let node = &task.node;
     if matches!(
@@ -294,7 +324,11 @@ pub(super) fn act(
     if !acts {
         return None;
     }
-    let mut would = would(db, task, &vars).ok()?;
+    let about = serde_json::from_str(&row.structured_json).unwrap_or_default();
+    let mut would = match invoicing::would_then(db, task, &vars, &about) {
+        Some((what, text)) => Would { what, text },
+        None => would(db, task, &vars).ok()?,
+    };
     let to = goes_to(task, &vars);
     if let crate::exact::Standing::Approved(approved) = crate::exact::standing(before, &node.id) {
         if approved.action.edited {
@@ -323,7 +357,7 @@ struct Noted<'a> {
 }
 
 /// The values without the number of the run, which is another one each time.
-fn in_any_run(vars: &HashMap<String, String>) -> HashMap<String, String> {
+pub(super) fn in_any_run(vars: &HashMap<String, String>) -> HashMap<String, String> {
     let mut vars = vars.clone();
     vars.insert("run.id".into(), "run".into());
     vars
@@ -445,8 +479,8 @@ fn record(
         // No AI was asked, so it uses up none of the allowed attempts.
         "notDispatched": true,
     });
-    if unknown {
-        business_step::note_unknown(node, &answer, &mut about);
+    if unknown && kept.is_none() {
+        note_names(node, &answer, &mut about);
     }
     if let Some(why) = open {
         about["rehearsed"]["open"] = serde_json::json!(why);
@@ -474,6 +508,16 @@ fn record(
     } else {
         TaskOutcome::Failed
     }
+}
+
+/// The steps after it can use more than its result. Without these names they
+/// would fail, although a real run gives them.
+fn note_names(node: &Node, answer: &str, about: &mut serde_json::Value) {
+    let names = crate::rehearsal::names_of(node);
+    if !names.is_empty() {
+        about["rehearsed"]["names"] = serde_json::json!(names);
+    }
+    business_step::note_unknown(node, answer, about);
 }
 
 fn shorten(text: &str, most: usize) -> String {

@@ -128,7 +128,8 @@ export interface Side {
   personHours?: Range;
   costUsd?: Range;
   monthUsd?: Range;
-  costAtLeast: boolean;
+  /** Not every price is known, so the costs can be too high or too low. */
+  costsPartly: boolean;
   usesAi: boolean;
   perWeek?: Range;
   fails: Range;

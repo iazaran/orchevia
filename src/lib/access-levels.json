@@ -36,6 +36,7 @@
     "list_assistants",
     "list_alongside",
     "get_alongside",
+    "ai_marks",
     "list_examples",
     "get_trial",
     "list_trials",

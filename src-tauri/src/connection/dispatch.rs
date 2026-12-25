@@ -305,6 +305,7 @@ pub(super) async fn dispatch(
             alongside::hand_over_alongside(state, arg!("id"), arg!("watcherId"), arg!("work"))
                 .await?,
         ),
+        "ai_marks" => encode(commands::ai_marks(state)?),
         "list_examples" => encode(commands::list_examples(state, arg!("workflowId"))?),
         "keep_example" => encode(commands::keep_example(state, arg!("runId"))?),
         "save_example" => encode(commands::save_example(state, arg!("example"))?),

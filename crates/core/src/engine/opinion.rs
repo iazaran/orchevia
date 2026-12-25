@@ -218,6 +218,8 @@ enum Stop {
     /// A limit is reached. The run waits, and goes on here.
     Limit,
     Cancelled,
+    /// A test may not ask this AI, and this says why.
+    Untested(&'static str),
     Failed(String),
 }
 
@@ -246,6 +248,7 @@ async fn check(db: &Arc<SqliteDb>, task: &TaskInput, flag: &Arc<AtomicBool>) -> 
             });
             TaskOutcome::Cancelled
         }
+        Err(Stop::Untested(why)) => rehearse::untested(db, task, why),
         Err(Stop::Failed(problem)) => agent_failure(db, task, &task.node.id, &problem),
     }
 }
@@ -732,6 +735,10 @@ impl<'a> Look<'a> {
                 });
                 continue;
             }
+            let own = trial::mark_of(&ai);
+            if let Some(why) = trial::another_ai(self.task, &ai.id, &own) {
+                return Err(Stop::Untested(why));
+            }
             // The run can have waited for days, and an AI can be another one now,
             // also the one that wrote the answer.
             if let Some(conflict) =
@@ -760,7 +767,7 @@ impl<'a> Look<'a> {
                 "part": part,
                 "by": ai.id,
                 "name": ai.name,
-                trial::AI: trial::mark_of(&ai),
+                trial::AI: own,
                 "round": question.round,
                 "key": key,
             });

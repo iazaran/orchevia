@@ -460,7 +460,8 @@ import {
 } from './mock-invoices';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { MAX_SHORTCUTS_BYTES, parseShortcuts, SHORTCUTS_SETTING } from './home-shortcuts';
-import { aiMark, MockTrials, named, untested } from './mock-trials';
+import { aiMark, named } from './ai-mark';
+import { MockTrials, untested } from './mock-trials';
 import { MockRoutines } from './mock-routines';
 import type {
   MadeRoutine,
@@ -591,6 +592,7 @@ import {
   shownReason,
   shownSteps,
   unknownAnswers,
+  unknownNames,
   type ShownReason,
 } from './rehearsal';
 import { noTry, webRequestAddress, type WebAnswer, type WebRequest } from './web-request';
@@ -910,6 +912,8 @@ export interface Backend {
   /** The past work that changes of a workflow are tested on, without the
    * answers of its steps. */
   listExamples(workflowId: string): Promise<Example[]>;
+  /** The settings of each AI as a name, for a yes to ask it in a test. */
+  aiMarks(): Promise<Record<string, string>>;
   /** Keep a run that is over as an example. */
   keepExample(runId: string): Promise<Example>;
   saveExample(example: Example): Promise<Example>;
@@ -1844,6 +1848,10 @@ class TauriBackend implements Backend {
   }
   listExamples(workflowId: string): Promise<Example[]> {
     return this.invoke('list_examples', { workflowId });
+  }
+
+  aiMarks(): Promise<Record<string, string>> {
+    return this.invoke('ai_marks');
   }
   keepExample(runId: string): Promise<Example> {
     return this.invoke('keep_example', { runId });
@@ -5287,7 +5295,7 @@ class MockBackend implements Backend {
           }
           live.structuredJson = JSON.stringify({
             ...resultMetadata(live),
-            ...aiMark(profile),
+            ...aiMark(this.effective(profileId) ?? profile),
           });
           this.recordMockFiles(runId, workflow, node, live, profile.name);
           // The answer of the person was the yes to start it again.
@@ -5441,10 +5449,11 @@ class MockBackend implements Backend {
       rows,
       before: this.rowsBefore(run),
       files: (this.runFiles.get(run.id) ?? []).some((file) => file.nodeId === node.id),
-      profiles: [...this.profiles.values()],
+      profiles: this.effectiveProfiles(),
       ais: this.opinions,
       nameOf: named,
       push,
+      changed: (ai) => this.trials.changed(run, ai),
       ask: (ai, text) => {
         const used =
           countAgentAttempts(workflow, rows()) + this.usedBelow(run.id).attempts;
@@ -8156,6 +8165,7 @@ class MockBackend implements Backend {
     return lookAt(
       {
         workflow: (id) => this.workflows.get(id)?.definition,
+        ais: [...this.profiles.values()],
         runs: this.runs,
         rows: (runId) => this.results.get(runId) ?? [],
         definition: (runId) => this.runWorkflows.get(runId),
@@ -8733,6 +8743,11 @@ class MockBackend implements Backend {
     return [...this.profiles.values()].map((p) =>
       resolveForRun(p, appDefault, abilities),
     );
+  }
+
+  /** An AI with the settings that a run would use. */
+  private effective(id: string): AgentProfile | undefined {
+    return this.effectiveProfiles().find((one) => one.id === id);
   }
 
   async deleteAgentProfile(id: string): Promise<boolean> {
@@ -9915,7 +9930,7 @@ class MockBackend implements Backend {
     run: (id) => this.runs.find((run) => run.id === id),
     workflow: (runId) => this.runWorkflows.get(runId),
     rows: (runId) => this.results.get(runId) ?? [],
-    profile: (id) => this.profiles.get(id),
+    profile: (id) => this.effective(id),
     vars: (workflow, run, rows) => mockVariables(workflow, run, rows, run.inputs ?? {}),
     reason: (workflow, run, node, rows) => this.shownIn(workflow, run, node, rows),
     shown: (workflow, run, node, rows, why, past) => {
@@ -10168,6 +10183,12 @@ class MockBackend implements Backend {
     this.imports.set(workflowId, structuredClone(report));
     this.persist();
   }
+  async aiMarks(): Promise<Record<string, string>> {
+    return Object.fromEntries(
+      this.effectiveProfiles().map((one) => [one.id, aiMark(one).askedAi]),
+    );
+  }
+
   async listExamples(workflowId: string): Promise<Example[]> {
     return this.trials.list(workflowId);
   }
@@ -11701,6 +11722,7 @@ function mockVariables(
     } catch {
       /* Malformed metadata supplies no structured aliases. */
     }
+    for (const name of unknownNames(r)) vars[name] = r.stdout;
   }
   for (const [id, count] of visits) vars[`node.${id}.visits`] = String(count);
   // Only of the last visit: an earlier one can have had other fields.

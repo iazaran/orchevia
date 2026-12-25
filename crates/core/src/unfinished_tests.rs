@@ -235,12 +235,13 @@ async fn compared(bench: &Bench, workflow: &Workflow, example: Example) -> crate
         ask: true,
         read: true,
         steps: None,
+        ais: None,
     };
     let engine = bench.engine();
     let trial = engine
         .new_trial(None, workflow, &[], everything, None)
         .unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     trial.cases.into_iter().next().unwrap()
 }
 
@@ -482,4 +483,41 @@ async fn an_execution_of_n8n_is_compared_without_asking_anybody() {
     );
     assert_eq!(seen.end.result, Compared::Same);
     assert_eq!(lines(&bench).len(), 0);
+}
+
+/// Two ways end well at the same time. The run report takes the last one, and so
+/// does the comparison, whichever of them is like the one of n8n.
+#[tokio::test]
+async fn the_end_that_is_compared_is_the_one_of_the_run_report() {
+    let mut results = Vec::new();
+    for ended in ["A", "B"] {
+        let bench = Bench::new();
+        let gives = |id: &str, text: &str| {
+            let change = json!([{"op": "text", "template": text}]);
+            step(
+                id,
+                "data",
+                json!({"data": {"source": "x", "read": "lines", "changes": change}}),
+            )
+        };
+        let mut workflow = flow("w", vec![gives("a", "A"), gives("b", "B")]);
+        let edges = json!([
+            {"id": "1", "source": "start", "target": "a"},
+            {"id": "2", "source": "start", "target": "b"},
+            {"id": "3", "source": "a", "target": "end"},
+            {"id": "4", "source": "b", "target": "end"},
+        ]);
+        workflow.edges = serde_json::from_value(edges).unwrap();
+        workflow.inputs.clear();
+        let mut one = example(json!([
+            {"nodeId": "a", "name": "A", "ran": true, "gave": "A"},
+            {"nodeId": "b", "name": "B", "ran": true, "gave": "B"},
+        ]));
+        one.from_n8n.as_mut().unwrap().end = Some(ended.into());
+        let case = compared(&bench, &workflow, one).await;
+        let end = case.n8n.clone().unwrap().end;
+        assert_eq!(end.now, Some(case.now.unwrap().text), "{end:#?}");
+        results.push(end.result);
+    }
+    assert!(results.contains(&Compared::Different), "{results:?}");
 }

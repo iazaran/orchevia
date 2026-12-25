@@ -1,6 +1,8 @@
 /** What the person tries out, and the workflow with it (`what_if/change.rs`).
  * `src/test/what-if-changes.json` pins both to the same answers. */
+import type { AgentProfile } from './agents';
 import { MAX_NESTED_DEPTH, type WorkflowLookup } from './nested';
+import { shownReason } from './rehearsal';
 import { stepLabel } from './run-report';
 import {
   classifyEdgeLabel,
@@ -151,7 +153,23 @@ function removeApproval(workflow: Workflow, id: string): Workflow {
 
 const FIXED: ReadonlySet<NodeKind> = new Set(['start', 'end', 'approval', 'condition']);
 
-function atOnce(workflow: Workflow, first: string, second: string): Workflow {
+/** Whether a step can send or change something, as a rehearsal sees it
+ * (`shownReason`). Where nobody knows, it can. */
+function canChange(node: WorkflowNode, ais: readonly AgentProfile[]): boolean {
+  // Another workflow can do anything, whatever this step says of itself.
+  if (node.type === 'workflow' || goesOut(node)) return true;
+  const ai = ais.find(({ id }) => id === node.config.agentProfileId);
+  if (node.type === 'agent' && ai === undefined) return true;
+  const reason = shownReason(node, ai);
+  return reason !== null && reason !== 'waits';
+}
+
+function atOnce(
+  workflow: Workflow,
+  first: string,
+  second: string,
+  ais: readonly AgentProfile[],
+): Workflow {
   const [one, two] = [find(workflow, first), find(workflow, second)];
   if (FIXED.has(one.type) || FIXED.has(two.type))
     throw new Error('Only two steps that do some work can go on at the same time.');
@@ -183,10 +201,9 @@ function atOnce(workflow: Workflow, first: string, second: string): Workflow {
     throw new Error(
       `"${nameOf(caught)}" has its own way for a failure, so these steps stay in this order.`,
     );
-  // Another workflow can send anything.
-  if (goesOut(two) || isPublicationStep(two))
+  if (canChange(two, ais))
     throw new Error(
-      `"${nameOf(two)}" can send or change something outside, so it waits until "${nameOf(one)}" went well.`,
+      `"${nameOf(two)}" can send or change something, so it waits until "${nameOf(one)}" went well.`,
     );
   const taken = edgeIds(workflow);
   const added: WorkflowEdge[] = [];
@@ -230,8 +247,13 @@ const withConfig = (
   ),
 });
 
-/** Puts a change into the workflow. Throws the reason when that cannot be. */
-export function applyChange(workflow: Workflow, change: Change): Workflow {
+/** Puts a change into the workflow. Throws the reason when that cannot be.
+ * `ais`: all AIs of this computer, to know what a step can do. */
+export function applyChange(
+  workflow: Workflow,
+  change: Change,
+  ais: readonly AgentProfile[],
+): Workflow {
   switch (change.kind) {
     case 'volume':
       return workflow;
@@ -272,7 +294,7 @@ export function applyChange(workflow: Workflow, change: Change): Workflow {
       );
     }
     case 'atOnce':
-      return atOnce(workflow, change.first, change.second);
+      return atOnce(workflow, change.first, change.second, ais);
   }
 }
 

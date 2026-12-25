@@ -49,24 +49,52 @@ exec "$@"`,
 [ "$1" = -x ] && cp -R "$(cat "$2")/." "$3/"`,
   );
 
+  // The names of the open windows: one file for each app, with its process id.
+  tool(
+    join(bin, 'xwininfo'),
+    `[ "$DISPLAY $*" = ':99 -root -tree' ] || exit 1
+for one in ${reports}/*.window; do
+  [ -f "$one" ] && read -r pid title < "$one" && kill -0 "$pid" 2>/dev/null &&
+    printf '     0x200003 "%s": ("orchevia" "Orchevia")  1200x800+0+0\\n' "$title"
+done; exit 0`,
+  );
+
   // Each fake app records its environment and process ids, and leaves a
   // helper running in its process group, as WebKit's processes would.
-  const report = (name) =>
-    `env > ${reports}/${name}.env; echo $$ >> ${reports}/${name}.pids
+  // Started with `list`, it names its workflows.
+  const app =
+    (body, list = `printf 'First steps\\n  id:     first\\n'`) =>
+    (name) => `if [ "$1" = list ]; then
+echo "$HOME" >> ${reports}/${name}.lists; echo $$ >> ${reports}/${name}.pids
+${list}
+exit; fi
+env > ${reports}/${name}.env; echo $$ >> ${reports}/${name}.pids
 sleep 30 & echo $! >> ${reports}/${name}.pids
-data="$HOME/.local/share/dev.orchevia.app"`;
+data="$HOME/.local/share/dev.orchevia.app"
+opens() { echo "$$ $1" > ${reports}/${name}.window; }
+creates() { mkdir -p "$data" && echo db > "$data/orchevia.db"; }
+${body}`;
   const behaviours = {
-    stays: (name) =>
-      `${report(name)}; mkdir -p "$data" && echo db > "$data/orchevia.db" && exec sleep 30`,
-    hangs: (name) => `${report(name)}; exec sleep 30`,
-    crashes: (name) =>
-      `${report(name)}; echo "orchevia: error while loading shared libraries: libwebkit2gtk-4.1.so.0" >&2; exit 127`,
-    crashesAfterDatabase: (name) =>
-      `${report(name)}; mkdir -p "$data" && echo db > "$data/orchevia.db" && exit 1`,
+    stays: app('creates; opens Orchevia; exec sleep 30'),
+    hangs: app('exec sleep 30'),
+    // The database is there, and nothing follows.
+    hangsAfterDatabase: app('creates; exec sleep 30'),
+    hangsWithEmptyWindow: app('creates; opens orchevia; exec sleep 30'),
+    // Its window stands there, and nobody can read a workflow.
+    knowsNoWorkflow: app('creates; opens Orchevia; exec sleep 30', 'true'),
+    cannotList: app(
+      'creates; opens Orchevia; exec sleep 30',
+      'echo "Could not open the data" >&2; exit 4',
+    ),
+    neverLists: app('creates; opens Orchevia; exec sleep 30', 'exec sleep 30'),
+    closesItsWindow: app(`creates; opens Orchevia; sleep 0.5; opens ''; exec sleep 30`),
+    crashes: app(
+      'echo "orchevia: error while loading shared libraries: libwebkit2gtk-4.1.so.0" >&2; exit 127',
+    ),
+    crashesAfterDatabase: app('creates && exit 1'),
     // The window that offers a copy opens, and the app keeps running with it.
-    cannotOpenData: (name) =>
-      `${report(name)}; mkdir -p "$data" && echo db > "$data/orchevia.db"
-echo "Failed to open database at $data/orchevia.db: file is not a database" >&2; exec sleep 30`,
+    cannotOpenData: app(`creates; opens 'Orchevia could not open your data'
+echo "Failed to open database at $data/orchevia.db: file is not a database" >&2; exec sleep 30`),
   };
 
   const bundle = join(dir, 'bundle');
@@ -112,6 +140,7 @@ echo "Failed to open database at $data/orchevia.db: file is not a database" >&2;
         FAKE_LOG: join(dir, 'commands'),
         VERIFY_SETTLE_SECONDS: '1',
         VERIFY_STARTUP_SECONDS: '2',
+        VERIFY_LIST_SECONDS: '1',
         ...env,
       },
     });
@@ -159,11 +188,9 @@ test('launches the .deb and the AppImage in isolation and stops them', linux, ()
     ship();
     const result = run();
     assert.equal(result.status, 0, result.stderr);
-    assert.match(
-      result.stdout,
-      /Launched the app from the \.deb; it opened its database/,
-    );
-    assert.match(result.stdout, /Launched the AppImage; it opened its database/);
+    const says = 'opened its window and its database and knows its workflows';
+    assert.match(result.stdout, RegExp(`Launched the app from the \\.deb; it ${says}`));
+    assert.match(result.stdout, RegExp(`Launched the AppImage; it ${says}`));
     assert.match(commands(), /^Xvfb -displayfd 3 .*-nolisten tcp/m);
     assert.match(commands(), /^dpkg-deb -x .*Orchevia_0\.1\.24_amd64\.deb /m);
     for (const name of ['deb', 'appimage']) {
@@ -175,6 +202,8 @@ test('launches the .deb and the AppImage in isolation and stops them', linux, ()
       const appHome = /^HOME=(.*)$/m.exec(env)?.[1] ?? '';
       assert.notEqual(appHome, home);
       assert.ok(appHome.startsWith(join(dir, 'tmp')), appHome);
+      // The list is the one of the app that was started.
+      assert.equal(read(`${name}.lists`).trim(), appHome);
       assert.ok(stopped(name), `${name} and its helper are stopped afterwards`);
     }
     assert.match(read('appimage.env'), /^APPIMAGE_EXTRACT_AND_RUN=1$/m);
@@ -198,6 +227,20 @@ test('refuses a package whose app crashes, hangs or dies after opening', linux, 
       assert.ok(stopped('deb'), `${deb}: stopped after a failed check`);
       assert.equal(launched('appimage'), false, 'the AppImage waits for a working .deb');
     }
+    for (const deb of ['hangsAfterDatabase', 'hangsWithEmptyWindow', 'closesItsWindow']) {
+      ship({ deb });
+      const result = run();
+      assert.equal(result.status, 1, deb);
+      assert.match(result.stderr, /The app from the \.deb did not keep running/);
+      assert.ok(stopped('deb'), deb);
+    }
+    for (const deb of ['knowsNoWorkflow', 'cannotList', 'neverLists']) {
+      ship({ deb });
+      const result = run();
+      assert.equal(result.status, 1, deb);
+      assert.match(result.stderr, /The app from the \.deb does not know its workflows/);
+      assert.ok(stopped('deb'), deb);
+    }
     ship({ deb: 'crashes' });
     assert.match(run().stderr, /error while loading shared libraries: libwebkit2gtk/);
     ship({ deb: 'cannotOpenData' });
@@ -205,7 +248,7 @@ test('refuses a package whose app crashes, hangs or dies after opening', linux, 
     assert.equal(unopened.status, 1);
     assert.match(unopened.stderr, /The app from the \.deb could not open its database/);
     assert.ok(stopped('deb'));
-    for (const appimage of ['crashes', 'hangs']) {
+    for (const appimage of ['crashes', 'hangs', 'hangsAfterDatabase']) {
       ship({ appimage });
       const result = run();
       assert.equal(result.status, 1, appimage);

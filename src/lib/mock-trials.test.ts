@@ -1,0 +1,417 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultProfile } from './agents';
+import { __setMockBackendForTests, type Backend } from './backend';
+import {
+  askedAnother,
+  stillOpen,
+  type Allowed,
+  type Example,
+  type Trial,
+  type TrialCase,
+} from './examples';
+import answers from '../test/shared-answers.json';
+import { neededOf } from './mock-trials';
+import type { PretendAis } from './mock-opinions';
+import type { Workflow, WorkflowDefaults, WorkflowNode } from './workflow';
+
+// The same cases as `crates/core/src/trial_tests.rs`. All data is invented.
+const FREE = { ask: false, read: false };
+const ASK = { ask: true, read: false };
+const READ = { ask: false, read: true };
+
+let backend: Backend & { opinions: PretendAis };
+
+const step = (
+  id: string,
+  type: WorkflowNode['type'],
+  config: WorkflowNode['config'] = {},
+): WorkflowNode => ({ id, type, position: { x: 0, y: 0 }, config });
+const tell = (message: string): WorkflowNode =>
+  step('tell', 'message', { message, sendTo: 'inbox' });
+
+/** The steps one after the other, between Start and End. */
+function chain(
+  steps: WorkflowNode[],
+  asks: string[] = [],
+  defaults?: WorkflowDefaults,
+): Workflow {
+  const nodes = [step('start', 'start'), ...steps, step('end', 'end')];
+  return {
+    schemaVersion: 6,
+    id: 'w',
+    name: 'W',
+    inputs: asks.map((name) => ({ name, required: true })),
+    ...(defaults && { defaults }),
+    nodes,
+    edges: nodes.slice(1).map((node, at) => ({
+      id: `e${String(at)}`,
+      source: nodes[at]?.id ?? '',
+      target: node.id,
+    })),
+  };
+}
+
+async function ran(
+  workflow: Workflow,
+  inputs: Record<string, string> = {},
+): Promise<string> {
+  await backend.saveWorkflow(workflow);
+  const { runId } = await backend.runWorkflow('w', inputs);
+  await vi.waitFor(
+    async () => expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+    { timeout: 10_000 },
+  );
+  return runId;
+}
+
+const over = async (id: string): Promise<Trial> =>
+  vi.waitFor(
+    async () => {
+      const trial = await backend.getTrial(id);
+      if (trial === null || trial.state === 'running') throw new Error('running');
+      return trial;
+    },
+    { timeout: 10_000 },
+  );
+const tried = async (now: Workflow, allowed: Allowed = FREE): Promise<Trial> =>
+  over((await backend.startTrial(now, null, [], allowed)).id);
+const allowed = async (trial: Trial, more: Allowed): Promise<Trial> => {
+  await backend.allowTrial(trial.id, more);
+  return over(trial.id);
+};
+const only = (trial: Trial): TrialCase => {
+  const [one] = trial.cases;
+  if (one === undefined) throw new Error('no case');
+  return one;
+};
+const whys = (trial: Trial): [string, string][] =>
+  (only(trial).now?.untested ?? []).map(({ nodeId, why }) => [nodeId, why]);
+
+beforeEach(() => {
+  localStorage.clear();
+  backend = __setMockBackendForTests();
+});
+
+describe('files that a test would have to open', () => {
+  const keep = (path: string): WorkflowNode =>
+    step('keep', 'file', {
+      file: {
+        action: 'record',
+        path,
+        text: '{{input.list}}',
+        records: { fields: [{ name: 'Supplier', type: 'text', key: true }] },
+      },
+    });
+  const steps = (path: string): WorkflowNode[] => [
+    keep(path),
+    tell('{{node.keep.summary}}'),
+  ];
+  const given = { list: '[{"supplier": "Pine"}]' };
+
+  it('opens no table before the person allows it', async () => {
+    const before = chain(steps('/work/first.csv'), ['list']);
+    await backend.keepExample(await ran(before, given));
+    expect(only(await tried(before)).verdict).toBe('same');
+    const open = await tried(chain(steps('/work/other.csv'), ['list']));
+    expect(only(open).verdict).toBe('untested');
+    expect(whys(open)[0]).toEqual(['keep', 'It reads something else now.']);
+    expect(stillOpen(open)).toEqual({ ask: 0, read: 1 });
+    // What it would add is a thing that the table says.
+    expect(only(open).now?.actions).toEqual([]);
+    const now = await allowed(open, READ);
+    expect(whys(now)).toEqual([]);
+    expect(only(now).now?.text).toContain('1 added');
+  });
+
+  it('opens none at all for a comparison with n8n', async () => {
+    const workflow = chain(steps('/work/first.csv'), ['list']);
+    await backend.saveWorkflow(workflow);
+    await backend.saveExample({
+      ...example(given),
+      fromN8n: { steps: [{ nodeId: 'keep', name: 'Sheet', ran: true }] },
+    });
+    expect(whys(await tried(workflow, READ))[0]).toEqual([
+      'keep',
+      'It first looks into a table, and this test opens none.',
+    ]);
+  });
+
+  it('does not read an invoice again before the person allows it', async () => {
+    const send = (path: string): Workflow =>
+      chain([
+        step('send', 'http', {
+          http: {
+            method: 'post',
+            url: `https://a.example/${path}`,
+            invoice: '/work/out.xml',
+            body: { type: 'json', text: '{"number": "{{invoice.number}}"}' },
+          },
+        }),
+        tell('It is sent'),
+      ]);
+    const before = send('one');
+    await backend.keepExample(await ran(before));
+    // The test is about the invoice of then.
+    expect(only(await tried(before)).verdict).toBe('same');
+    const elsewhere = send('one');
+    const http = elsewhere.nodes[1]?.config.http;
+    if (http !== undefined) http.invoice = '/work/other.xml';
+    const open = await tried(elsewhere);
+    expect(whys(open)).toEqual([['send', 'It reads something else now.']]);
+    expect(whys(await allowed(open, READ))).toEqual([]);
+  });
+});
+
+describe('a yes is about the AIs that the person saw', () => {
+  const ai = async (id: string, model?: string): Promise<void> => {
+    await backend.saveAgentProfile({
+      ...createDefaultProfile('claude'),
+      id,
+      name: id,
+      ...(model !== undefined && { model }),
+    });
+  };
+  const think = (prompt: string, more: WorkflowNode['config'] = {}): WorkflowNode =>
+    step('think', 'agent', { agentProfileId: 'writer', prompt, ...more });
+  const NOOR = { guest: 'Noor comes at nine.' };
+  beforeEach(async () => {
+    // The one that checks finds everything right.
+    backend.opinions = {
+      checks: () => [
+        {
+          says: 'agrees',
+          words: 'Hello from Orchevia',
+          why: 'The guest is there.',
+          quote: NOOR.guest,
+        },
+      ],
+      replies: () => null,
+    };
+    await ai('writer');
+    await ai('second');
+  });
+
+  it('asks again when the AI that writes changed since then', async () => {
+    const flow = (prompt: string): Workflow =>
+      chain([think(prompt), tell('{{node.think.output}}')], ['guest']);
+    await backend.keepExample(await ran(flow('Greet {{input.guest}}'), NOOR));
+    const open = await tried(flow('Greet {{input.guest}} warmly'));
+    const ais = await backend.aiMarks();
+    await ai('writer', 'of-somebody-else');
+    const other = await allowed(open, { ...ASK, ais });
+    expect(only(other).asked).toEqual([]);
+    expect(only(other).verdict).toBe('untested');
+    expect(whys(other)[0]?.[1]).toContain('changed after your yes');
+    expect(askedAnother(other)).toBe(true);
+    expect(stillOpen(other)).toEqual({ ask: 1, read: 0 });
+    const now = await allowed(other, { ...ASK, ais: await backend.aiMarks() });
+    expect(only(now).asked).toEqual(['think']);
+    expect(askedAnother(now)).toBe(false);
+  });
+
+  it('asks again when the AI that checks changed since then', async () => {
+    const flow = (prompt: string): Workflow =>
+      chain([think(prompt, { secondOpinion: { by: ['second'] } })], ['guest']);
+    await backend.keepExample(await ran(flow('Greet {{input.guest}}'), NOOR));
+    const ais = await backend.aiMarks();
+    await ai('second', 'of-somebody-else');
+    const other = await tried(flow('Greet {{input.guest}} warmly'), { ...ASK, ais });
+    expect(only(other).asked).toEqual([]);
+    expect(whys(other)[0]?.[1]).toContain('changed after your yes');
+  });
+
+  it('takes a new yes only for the steps that it names', async () => {
+    const flow = (more: string): Workflow =>
+      chain(
+        [
+          think(`Greet {{input.guest}}${more}`),
+          step('check', 'agent', {
+            agentProfileId: 'second',
+            prompt: 'Check {{node.think.output}}',
+          }),
+        ],
+        ['guest'],
+      );
+    await backend.keepExample(await ran(flow(''), NOOR));
+    const open = await tried(flow(' warmly'));
+    const id = only(open).exampleId;
+    const ais = await backend.aiMarks();
+    await ai('writer', 'of-somebody-else');
+    const first = await allowed(open, { ...ASK, steps: { [id]: ['think'] }, ais });
+    expect(only(first).asked).toEqual([]);
+    const second = await allowed(first, {
+      ...ASK,
+      steps: { [id]: ['check'] },
+      ais: await backend.aiMarks(),
+    });
+    expect(only(second).asked).toEqual([]);
+    expect(whys(second)[0]?.[0]).toBe('think');
+  });
+
+  it('knows an answer of then by all that the AI got and was', async () => {
+    const more = { workingDir: '/work' };
+    const before = chain(
+      [
+        think('Greet {{input.guest}}', more),
+        step('sum', 'agent', {
+          agentProfileId: 'writer',
+          prompt: 'Sum up',
+          contextRefs: ['think'],
+        }),
+      ],
+      ['guest'],
+    );
+    await backend.keepExample(
+      await ran(before, {
+        guest: 'Noor '.repeat(100),
+      }),
+    );
+    expect(only(await tried(before))).toMatchObject({ verdict: 'same', asked: [] });
+    // Less of the first answer goes to the second one.
+    const short = structuredClone(before);
+    const sum = short.nodes[2];
+    if (sum !== undefined) sum.config.contextMaxChars = 256;
+    expect(whys(await tried(short)).map(([id]) => id)).toEqual(['sum']);
+    const [writer] = (await backend.listAgentProfiles()).filter(
+      ({ id }) => id === 'writer',
+    );
+    if (writer === undefined) throw new Error('no AI');
+    for (const other of [
+      { extraArgs: ['--verbose'] },
+      { skills: ['letters'] },
+      { workingDirMode: 'inherit' as const },
+      { effort: 'low' },
+    ]) {
+      await backend.saveAgentProfile({ ...writer, ...other });
+      expect(only(await tried(before)).verdict, JSON.stringify(other)).toBe('untested');
+    }
+    await backend.saveAgentProfile({ ...writer, name: 'Ada', defaultTimeoutSecs: 5 });
+    expect(only(await tried(before)).verdict).toBe('same');
+  });
+
+  it('knows an answer by the AI that checked it then', async () => {
+    const before = chain(
+      [think('Greet {{input.guest}}', { secondOpinion: { by: ['second'] } })],
+      ['guest'],
+    );
+    const runId = await ran(before, NOOR);
+    // Its settings changed before the run became an example.
+    await ai('second', 'of-somebody-else');
+    await backend.keepExample(runId);
+    expect(only(await tried(before)).verdict).toBe('untested');
+    await ai('second');
+    expect(only(await tried(before)).verdict).toBe('same');
+  });
+});
+
+describe('what a file gets of an answer', () => {
+  it.each(answers.map((one) => [one.name, one] as const))('%s', (_name, one) => {
+    expect(neededOf(one.noted)).toEqual(one.kept);
+  });
+});
+
+describe('what a step works on', () => {
+  it('takes no answer of then for another branch of the workflow', async () => {
+    const on = (branch: string): Workflow =>
+      chain(
+        [
+          step('switch', 'git', { gitOp: { op: 'checkout', name: '' } }),
+          tell('{{node.switch.output}}'),
+        ],
+        [],
+        { repoDir: '/work', branch },
+      );
+    const before = on('one');
+    await backend.keepExample(await ran(before));
+    expect(only(await tried(before))).toMatchObject({
+      verdict: 'same',
+      stored: ['switch'],
+    });
+    const other = only(await tried(on('two')));
+    expect(other.stored).toEqual([]);
+    expect(other.now?.actions[0]?.what).toBe('Switch to the branch two');
+    expect(other.verdict).not.toBe('same');
+  });
+});
+
+describe('a message that failed then', () => {
+  it('goes the same way in a test', async () => {
+    const flow = (text: string): Workflow => {
+      const workflow = chain([{ ...tell(text), id: 'reply' }]);
+      workflow.nodes.push({ ...tell('No draft'), id: 'sorry' });
+      workflow.edges.push(
+        { id: 'else', source: 'reply', target: 'sorry', label: 'failure' },
+        { id: 'over', source: 'sorry', target: 'end' },
+      );
+      return workflow;
+    };
+    const before = flow('Dear Noor');
+    const runId = await ran(before);
+    // The browser copy sends nothing, so nothing goes wrong by itself.
+    for (let at = 0; at < localStorage.length; at++) {
+      const key = localStorage.key(at) ?? '';
+      const text = localStorage.getItem(key) ?? '';
+      const change = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(change);
+        if (typeof value !== 'object' || value === null) return value;
+        const all = Object.entries(value).map(([name, one]) => [name, change(one)]);
+        const made = Object.fromEntries(all) as Record<string, unknown>;
+        return made.nodeId === 'reply' && made.status === 'succeeded'
+          ? { ...made, status: 'failed', error: 'There is no such mailbox.' }
+          : made;
+      };
+      if (text.includes(runId))
+        localStorage.setItem(key, JSON.stringify(change(JSON.parse(text))));
+    }
+    backend = __setMockBackendForTests();
+    await backend.keepExample(runId);
+    const did = (trial: Trial): string[] =>
+      (only(trial).now?.actions ?? []).map(({ nodeId }) => nodeId);
+    expect(did(await tried(before))).toEqual(['sorry']);
+    // Nobody knows how another one would end, so it is shown.
+    expect(did(await tried(flow('Hello Noor')))).toEqual(['reply']);
+  });
+});
+
+describe('beside n8n', () => {
+  it.each(['First', 'Second'])(
+    'compares the end that the run report shows, when n8n ended with “%s”',
+    async (end) => {
+      const gives = (id: string, template: string): WorkflowNode =>
+        step(id, 'data', {
+          data: { source: 'x', read: 'lines', changes: [{ op: 'text', template }] },
+        });
+      const workflow = chain([gives('a', 'First'), gives('b', 'Second')]);
+      workflow.edges = [
+        { id: '1', source: 'start', target: 'a' },
+        { id: '2', source: 'start', target: 'b' },
+        { id: '3', source: 'a', target: 'end' },
+        { id: '4', source: 'b', target: 'end' },
+      ];
+      await backend.saveWorkflow(workflow);
+      await backend.saveExample({
+        ...example(),
+        fromN8n: {
+          steps: [
+            { nodeId: 'a', name: 'A', ran: true, gave: 'First' },
+            { nodeId: 'b', name: 'B', ran: true, gave: 'Second' },
+          ],
+          end,
+        },
+      });
+      const one = only(await tried(workflow));
+      expect(one.n8n?.end.now).toBe(one.now?.text);
+      expect(one.n8n?.end.result).toBe(one.now?.text === end ? 'same' : 'different');
+    },
+  );
+});
+
+const example = (inputs: Record<string, string> = {}): Example => ({
+  id: '',
+  workflowId: 'w',
+  name: 'Execution 12',
+  inputs,
+  at: '2026-12-01T08:00:00.000Z',
+  expected: { text: '', actions: [] },
+  enabled: true,
+});

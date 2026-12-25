@@ -1117,7 +1117,7 @@ async fn a_job_that_a_list_leaves_out_is_not_started_again() {
 async fn tried(engine: &Engine, now: &Workflow) -> crate::examples::Case {
     let free = crate::examples::Allowed::default();
     let trial = engine.new_trial(None, now, &[], free, None).unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     trial.cases.into_iter().next().unwrap()
 }
 

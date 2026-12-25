@@ -4,6 +4,7 @@ import { isOnce } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import {
   exampleName,
+  askedAnother,
   openSteps,
   sameWork,
   stillOpen,
@@ -214,8 +215,10 @@ function AskAnew({
         {many(count, 'example')} {count === 1 ? 'needs' : 'need'} a new answer of an AI
       </strong>
       <p>
-        The change asks the AI something else, so its answer of then does not count. The
-        texts of {count === 1 ? 'this example go' : 'these examples go'} to{' '}
+        {askedAnother(trial)
+          ? 'The settings of the AI changed after your yes, so it needs a new one.'
+          : 'The change asks the AI something else, so its answer of then does not count.'}{' '}
+        The texts of {count === 1 ? 'this example go' : 'these examples go'} to{' '}
         <strong dir="auto">
           {who.length > 0 ? who.join(', ') : 'the AI of the step'}
         </strong>
@@ -246,6 +249,8 @@ export function TrialView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
+  const aiMarks = useAppStore((s) => s.aiMarks);
+  const refreshProfiles = useAppStore((s) => s.refreshProfiles);
   const running = trial.state === 'running';
   const done = trial.cases.filter((one) => one.verdict !== undefined).length;
   const open = stillOpen(trial);
@@ -257,16 +262,23 @@ export function TrialView({
       .finally(() => setBusy(false));
   };
   // The yes is about the steps that the person sees here. One that comes up only
-  // after them is asked about on its own.
+  // after them is asked about on its own. It is also about the AIs with the
+  // settings that are shown.
   const allow = (more: typeof ASK): void =>
     doing(async () =>
       follow(
         await getBackend().allowTrial(trial.id, {
           ...more,
           steps: openSteps(trial, more),
+          ...(more.ask && { ais: aiMarks }),
         }),
       ),
     );
+  const isAnother = askedAnother(trial);
+  useEffect(() => {
+    // Now the window shows the AI as it is.
+    if (isAnother) void refreshProfiles();
+  }, [isAnother, refreshProfiles]);
   const readAnew = new Set(Object.values(openSteps(trial, READ)).flat());
   const toRead = trial.workflow.nodes
     .filter(({ id }) => readAnew.has(id))

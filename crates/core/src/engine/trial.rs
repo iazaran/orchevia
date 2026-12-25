@@ -93,7 +93,7 @@ pub(super) fn first_question(
 pub(super) const AI: &str = "askedAi";
 
 /// An AI as a name, without what only says how it is called.
-pub(super) fn mark_of(profile: &AgentProfile) -> String {
+pub(crate) fn mark_of(profile: &AgentProfile) -> String {
     let mut ai = serde_json::to_value(profile).unwrap_or_default();
     if let Some(all) = ai.as_object_mut() {
         for name in [
@@ -247,6 +247,10 @@ fn parts_of(
             parts["shown"] = serde_json::json!(privacy.shown);
         }
     }
+    if matches!(node.kind, NodeKind::Git | NodeKind::GitHub) {
+        // What the step leaves empty comes from the workflow, such as the branch.
+        parts["target"] = serde_json::json!(rehearse::target(db, task, &vars));
+    }
     if let Some(id) = crate::nested::target(node) {
         let kept = db
             .first_run(&task.run_id)
@@ -345,7 +349,9 @@ fn uses(node: &Node, unknown: &HashSet<String>) -> bool {
     }
     let prompt = node.config.prompt.as_deref().unwrap_or("");
     let named = crate::prompt::referenced_variables(prompt);
-    let named = named.iter().filter_map(|name| name.strip_prefix("node."));
+    let named = (named.iter())
+        .filter(|name| !unknown.contains(&crate::rehearsal::known(name)))
+        .filter_map(|name| name.strip_prefix("node."));
     named
         .map(|name| name.split('.').next().unwrap_or(name))
         .chain(node.config.context_refs.iter().map(String::as_str))
@@ -366,11 +372,15 @@ pub(super) fn answer(
     if node.kind == NodeKind::Condition {
         return reason.map(|reason| rehearse::show(db, task, reason));
     }
-    if !is_kept(node.kind) {
-        return Some(rehearse::show(db, task, reason.unwrap_or(Reason::Sends)));
-    }
     let rows = db.list_node_results(&task.run_id).unwrap_or_default();
     let example = db.example(&trial.example_id).ok().flatten();
+    if !is_kept(node.kind) {
+        let answers = example.map(|example| example.answers).unwrap_or_default();
+        if let Some(failed) = failed_then(db, task, trial, &answers, &rows) {
+            return Some(stored(db, task, failed, None, &[]));
+        }
+        return Some(rehearse::show(db, task, reason.unwrap_or(Reason::Sends)));
+    }
     if trial.portable {
         let answers = example.map(|example| example.answers).unwrap_or_default();
         return answer_from_file(db, task, &answers, &rows, reason);
@@ -445,13 +455,52 @@ pub(super) fn answer(
                 "It runs another workflow. Test that one with its own examples."
             }
             (NodeKind::Agent, Some(_)) => "This AI cannot be kept from changing things.",
-            (NodeKind::Agent, None) if trial.allowed.may_ask(example_id, id) => return None,
-            (NodeKind::Agent, None) => ASK_AGAIN,
+            (NodeKind::Agent, None) if !trial.allowed.may_ask(example_id, id) => ASK_AGAIN,
+            (NodeKind::Agent, None)
+                if !examples::asked_by(node).all(|ai| is_still(db, trial, ai)) =>
+            {
+                AI_CHANGED
+            }
+            (NodeKind::Agent, None) => return None,
             _ if trial.allowed.may_read(example_id, id) => return None,
             _ => READ_AGAIN,
         }
     };
     Some(rehearse::untested(db, task, why))
+}
+
+/// A message that could not go out then, when this is the same one. The run went
+/// the other way after it, and so does the test.
+fn failed_then<'a>(
+    db: &SqliteDb,
+    task: &TaskInput,
+    trial: &TrialRun,
+    answers: &'a [Answer],
+    rows: &[StoredNodeResult],
+) -> Option<&'a Answer> {
+    let id = &task.node.id;
+    let before = rows.iter().filter(|row| row.node_id == *id);
+    let visit = before.filter(|row| is_answer(row)).count();
+    let mut own = answers.iter().filter(|one| one.node_id == *id);
+    let found = own.nth(visit).filter(|one| one.result.status == "failed")?;
+    let vars = rehearse::vars_of(db, task).unwrap_or_default();
+    // A file names folders of another computer, so there the step counts.
+    let same = trial.portable || found.asked == question(db, task, &vars, rows, Who::Now);
+    same.then_some(found)
+}
+
+/// Whether an AI is set as it was when the person allowed to ask it.
+fn is_still(db: &SqliteDb, trial: &TrialRun, id: &str) -> bool {
+    let profile = db.get_effective_agent_profile(id).ok().flatten();
+    // One that is gone gets nothing, and its step says so.
+    profile.is_none_or(|profile| trial.allowed.is_still(id, &mark_of(&profile)))
+}
+
+/// The same right before the AI gets the texts. `None`: this is no test, or it
+/// may go on.
+pub(super) fn another_ai(task: &TaskInput, id: &str, mark: &str) -> Option<&'static str> {
+    let trial = task.execution.trial.as_ref()?;
+    (!trial.allowed.is_still(id, mark)).then_some(AI_CHANGED)
 }
 
 /// Whether an answer is part of what the person accepted then.
@@ -584,7 +633,11 @@ fn answer_of_n8n(
                 structured: serde_json::Value::Null,
             });
             let then = result.as_ref().map(|result| (result, "n8n"));
-            let look = rehearse::Look::Not(LOOKUP_ELSEWHERE);
+            let look = rehearse::Look::Not(match rehearse::opens(db, task, result.as_ref()) {
+                Some(rehearse::Opens::Table) => NO_TABLE,
+                Some(rehearse::Opens::Invoice) => NO_INVOICE,
+                None => LOOKUP_ELSEWHERE,
+            });
             rehearse::show_with(db, task, reason, then, look)
         }
         (Some(text), _) => went_on_with(db, task, text),
@@ -671,20 +724,9 @@ fn beside_n8n(
             Did::Gave(row.stdout.clone())
         }
     };
-    let finals = crate::nested::final_steps(workflow);
-    let mut ends = (rows.iter().rev())
-        .filter(|row| row.status == "succeeded" && finals.contains(row.node_id.as_str()))
-        .filter(|_| !stopped)
-        .peekable();
-    // Of several ways that end, the one that n8n ended with counts.
-    let last = ends.peek().copied();
-    let last = ends
-        .find(|row| {
-            from.end
-                .as_ref()
-                .is_some_and(|end| from_n8n::same(end, &row.stdout))
-        })
-        .or(last);
+    // Of several ways that end, the one that every run report shows counts,
+    // whatever n8n ended with.
+    let last = crate::run_report::end(workflow, rows).filter(|_| !stopped);
     let seen = from_n8n::beside(from, did, last.map(|row| row.node_id.as_str()));
     let more = from_n8n::untested(&seen, outcome);
     outcome.untested.extend(more);
@@ -693,10 +735,14 @@ fn beside_n8n(
 
 /// Why a step was left out, when the person can allow it.
 pub(crate) const ASK_AGAIN: &str = "The AI is asked something else now.";
+pub(crate) const AI_CHANGED: &str =
+    "The settings of its AI changed after your yes, so the AI was not asked.";
 const TABLE_ELSEWHERE: &str = "It first looks into a table, and the file has no answer for that.";
 const INVOICE_ELSEWHERE: &str = "It sends an e-invoice, and that file is not here.";
 /// Nobody can allow it in such a test.
 const LOOKUP_ELSEWHERE: &str = "It first looks up a name in its app, and this test asks no app.";
+const NO_TABLE: &str = "It first looks into a table, and this test opens none.";
+const NO_INVOICE: &str = "It sends an e-invoice, and this test does not open that file.";
 const NO_AI_ANSWER: &str = "The file has no saved answer of the AI for it.";
 const NO_OTHER_ANSWER: &str = "It reads something else, and the file has no saved answer for it.";
 pub(super) const USES_UNTESTED: &str = "It uses the result of a step that this test could not try.";
@@ -779,6 +825,12 @@ pub(super) fn look(
         .flat_map(|one| one.correction_result_ids)
         .collect();
     let last = crate::workflow::result_step_ids(&workflow);
+    // What a message says is worked out anew each time. That it could not go out
+    // is not, and then each visit of its step counts.
+    let failed: HashSet<&str> = (rows.iter())
+        .filter(|row| row.status == "failed")
+        .map(|row| row.node_id.as_str())
+        .collect();
     let mut seen = Seen {
         inputs: workflow.inputs.iter().map(|one| one.name.clone()).collect(),
         answers: Vec::new(),
@@ -786,6 +838,7 @@ pub(super) fn look(
         beside: Vec::new(),
     };
     let mut acts: Vec<(usize, Act)> = Vec::new();
+    let mut room = invoicing::ROOM;
     for (at, row) in rows.iter().enumerate() {
         let Some(node) = workflow.nodes.iter().find(|node| node.id == row.node_id) else {
             continue;
@@ -831,7 +884,9 @@ pub(super) fn look(
         let names = (&*workflow.id, &*workflow.name, &*run.id);
         let (day, told) = (Some(day_of(run)), task.language_of_results(db));
         let vars = vars_of_rows(names, day, &run.inputs, &rows[..at], told);
-        let kept = is_kept(node.kind) && !again && held["unknown"] != true;
+        let kept = is_kept(node.kind)
+            || (node.kind == NodeKind::Message && failed.contains(node.id.as_str()));
+        let kept = kept && !again && held["unknown"] != true;
         if kept && !corrections.contains(&row.id) {
             let mut structured = about(row);
             if let Some(all) = structured.as_object_mut() {
@@ -859,6 +914,9 @@ pub(super) fn look(
                     }
                 }
                 structured[TOOK] = serde_json::json!(took);
+            }
+            if row.status == "succeeded" {
+                invoicing::keep(db, &task, &vars, &mut structured, &mut room);
             }
             let who = Who::Then(Then {
                 row,
@@ -890,7 +948,7 @@ pub(super) fn look(
         if over || row.status != "succeeded" || crate::unfinished::missing(node).is_some() {
             continue;
         }
-        if let Some(act) = rehearse::act(db, &task, &vars, &rows[..at]) {
+        if let Some(act) = rehearse::act(db, &task, &vars, &rows[..at], row) {
             let act = Act {
                 node_id: node.id.clone(),
                 step,
@@ -1049,6 +1107,18 @@ impl Engine {
         Ok(self.db.save_example(example)?)
     }
 
+    /// The settings of every AI as a name, for a yes to ask it (`Allowed`). Two
+    /// that are the same have the same one.
+    pub fn ai_marks(&self) -> Result<examples::Marks, EngineError> {
+        let mut marks = examples::Marks::new();
+        for profile in self.db.list_agent_profiles()? {
+            if let Some(profile) = self.db.get_effective_agent_profile(&profile.id)? {
+                marks.insert(profile.id.clone(), mark_of(&profile));
+            }
+        }
+        Ok(marks)
+    }
+
     /// Prepare the test of a changed workflow. `before` is what it was, to say
     /// what the change itself does. No `ids`: all examples that are on.
     pub fn new_trial(
@@ -1089,7 +1159,7 @@ impl Engine {
             workflow_id: now.id.clone(),
             workflow: now.clone(),
             before: before.cloned(),
-            allowed: allowed.named(now, &chosen),
+            allowed: allowed.knowing(self.ai_marks()?).named(now, &chosen),
             contender,
             state: TrialState::Running,
             round: 0,
@@ -1105,6 +1175,7 @@ impl Engine {
     /// allows more.
     pub fn allow_trial(&self, trial_id: &str, allowed: Allowed) -> Result<Trial, EngineError> {
         let gone = || EngineError::Validation("This test is gone.".into());
+        let allowed = allowed.knowing(self.ai_marks()?);
         let (trial, over) = (self.db.go_on_with_trial(trial_id, allowed)?).ok_or_else(gone)?;
         for run in over {
             // The test is on its way, and a run too many does no harm.
@@ -1113,15 +1184,10 @@ impl Engine {
         Ok(trial)
     }
 
-    /// Go through the examples of a trial that have no verdict yet.
-    pub async fn run_trial(&self, trial_id: &str) -> Result<Trial, EngineError> {
-        let gone = || EngineError::Validation("This test is gone.".into());
-        let trial = self.db.get_trial(trial_id)?.ok_or_else(gone)?;
-        self.work_on(&trial).await
-    }
-
-    /// The same for a trial as it was when this worker began.
-    pub(crate) async fn work_on(&self, trial: &Trial) -> Result<Trial, EngineError> {
+    /// Go through the examples of a trial that have no verdict yet. `trial` is
+    /// what [`Self::new_trial`] or [`Self::allow_trial`] gave: a worker does the
+    /// round that it was started for, and none that began after it.
+    pub async fn run_trial(&self, trial: &Trial) -> Result<Trial, EngineError> {
         let gone = || EngineError::Validation("This test is gone.".into());
         let open: std::collections::VecDeque<Case> = trial
             .cases
@@ -1379,10 +1445,7 @@ impl Engine {
                     && one.node_id == answer.node_id
                     && one.result.stdout == answer.result.stdout
             });
-            if let Some(all) = answer.result.structured.as_object_mut() {
-                all.retain(|name, _| NEEDED.contains(&name.as_str()));
-                super::business_step::forget_whose(all);
-            }
+            keep_needed(&mut answer.result.structured);
         }
         let project = (workflow.defaults.as_ref())
             .and_then(|defaults| defaults.repo_dir.as_deref())
@@ -1410,6 +1473,15 @@ const NEEDED: &[&str] = &[
     // The named values of an app, such as its number of a customer.
     super::business_step::ABOUT,
 ];
+
+/// Without all the rest (`neededOf` in `mock-trials.ts`;
+/// `src/test/shared-answers.json` pins both).
+pub(crate) fn keep_needed(structured: &mut serde_json::Value) {
+    if let Some(all) = structured.as_object_mut() {
+        all.retain(|name, _| NEEDED.contains(&name.as_str()));
+        super::business_step::forget_whose(all);
+    }
+}
 
 /// A run with an example and its saved answers, that is gone again.
 pub(crate) struct Gone {

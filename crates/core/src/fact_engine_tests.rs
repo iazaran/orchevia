@@ -652,7 +652,7 @@ async fn a_test_on_past_work_checks_with_the_sources_of_then() {
     let trial = engine
         .new_trial(None, &desk.workflow, &[], Allowed::default(), None)
         .unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
 }
 

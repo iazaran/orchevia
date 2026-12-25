@@ -5670,6 +5670,9 @@ async fn execute_agent_turn(
     };
     // Before anything narrows it, so that a test knows whose answer this is.
     let asked_ai = trial::mark_of(&profile);
+    if let Some(why) = trial::another_ai(task, profile_id, &asked_ai) {
+        return rehearse::untested(db, task, why);
+    }
     if task.motif {
         profile = match crate::motif::restricted(profile) {
             Ok(safe) => safe,
@@ -9215,6 +9218,9 @@ pub(crate) fn insert_row_vars(
         vars.insert(format!("node.{}.{part}", row.node_id), text);
     }
     business_step::insert_vars(vars, &row.node_id, &row.structured_json);
+    for name in crate::rehearsal::unknown_names(&row.structured_json) {
+        vars.insert(name, row.stdout.clone());
+    }
 }
 
 /// What a person reads before they decide: the approval's text with the run's

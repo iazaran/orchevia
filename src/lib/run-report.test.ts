@@ -3,6 +3,7 @@ import fixture from '../test/final-result.json';
 import {
   answersSentText,
   DRY_RUN_NOTE,
+  endOf,
   REHEARSAL_NOTE,
   FINAL_RESULT_SECTION,
   outcomePlace,
@@ -492,6 +493,12 @@ describe('short results (v0.6.0)', () => {
     expect(REHEARSAL_NOTE).toBe(fixture.rehearsalNote);
     const ids = [...resultStepIds(fixture.workflow as Workflow)].sort();
     expect(ids).toEqual(fixture.resultSteps);
+  });
+
+  it.each(fixture.ends.map((one) => [one.name, one] as const))('%s', (_name, one) => {
+    const rows = one.rows as StoredNodeResult[];
+    const end = endOf(fixture.workflow as Workflow, rows);
+    expect(end === undefined ? null : rows.indexOf(end)).toBe(one.end);
   });
 
   it('finds the text under the last Result heading', () => {

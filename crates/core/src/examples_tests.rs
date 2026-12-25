@@ -110,18 +110,20 @@ pub(crate) async fn tried(
     let trial = engine
         .new_trial(Some(before), now, &[], allowed, None)
         .unwrap();
-    engine.run_trial(&trial.id).await.unwrap()
+    engine.run_trial(&trial).await.unwrap()
 }
 
 pub(crate) const FREE: Allowed = Allowed {
     ask: false,
     read: false,
     steps: None,
+    ais: None,
 };
 pub(crate) const ASK: Allowed = Allowed {
     ask: true,
     read: false,
     steps: None,
+    ais: None,
 };
 
 #[tokio::test]
@@ -240,8 +242,8 @@ async fn another_ai_does_the_same_work_and_each_keeps_what_it_took() {
             Some(as_one("Second", Some("second"))),
         )
         .unwrap();
-    let today = engine.run_trial(&today.id).await.unwrap();
-    let new = engine.run_trial(&new.id).await.unwrap();
+    let today = engine.run_trial(&today).await.unwrap();
+    let new = engine.run_trial(&new).await.unwrap();
     assert_eq!(ai.calls(), 2);
     // The answer of then costs nothing now, and still shows what it took.
     let (old, now) = (&today.cases[0], &new.cases[0]);
@@ -307,7 +309,7 @@ async fn a_rule_is_compared_with_the_ai_on_the_same_example() {
     };
     let engine = bench.engine();
     let trial = engine.new_trial(None, &now, &[], FREE, Some(rule)).unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     let case = &trial.cases[0];
     assert_eq!(case.verdict, Some(Verdict::Same), "{case:#?}");
     assert_eq!((case.asked.len(), ai.calls()), (0, 1));
@@ -343,8 +345,8 @@ async fn another_question_is_untested_until_the_person_allows_it() {
     assert_eq!(ai.calls(), 1);
 
     let engine = bench.engine();
-    engine.allow_trial(&trial.id, ASK).unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.allow_trial(&trial.id, ASK).unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     let case = &trial.cases[0];
     assert_eq!(case.verdict, Some(Verdict::Different), "{case:#?}");
     assert_eq!(case.asked, ["think"]);

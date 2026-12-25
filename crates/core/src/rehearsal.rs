@@ -522,6 +522,39 @@ fn reads_a_ticket(node: &Node) -> bool {
         || matches!(node.config.github_op, Some(GitHubOp::IssueDetails { .. }))
 }
 
+const TICKET_FIELDS: [&str; 6] = [
+    "key",
+    "title",
+    "description",
+    "acceptanceCriteria",
+    "status",
+    "url",
+];
+
+/// The names that a step gives to the steps after it, besides its result. An
+/// app gives its own ones (`business_step::note_unknown`).
+pub(crate) fn names_of(node: &Node) -> Vec<String> {
+    let data = node.config.data.as_ref();
+    let checked: &[&str] = match data.and_then(|data| data.check()) {
+        Some(_) if node.kind == NodeKind::Data => &["report", "claims"],
+        _ => &[],
+    };
+    let own = crate::file_step::values_of(node).iter().chain(checked);
+    let own = own.map(|name| format!("node.{}.{name}", node.id));
+    let ticket = TICKET_FIELDS.iter().filter(|_| reads_a_ticket(node));
+    own.chain(ticket.map(|name| format!("{TICKET}{name}")))
+        .collect()
+}
+
+/// The names of [`names_of`] whose values nobody knows, in the result of a step.
+pub(crate) fn unknown_names(structured_json: &str) -> Vec<String> {
+    if !structured_json.contains("\"names\"") {
+        return Vec::new();
+    }
+    let about: serde_json::Value = serde_json::from_str(structured_json).unwrap_or_default();
+    serde_json::from_value(about["rehearsed"]["names"].clone()).unwrap_or_default()
+}
+
 /// The steps that were only shown and whose answer nobody knows.
 pub fn unknown_answers(workflow: &Workflow, rows: &[StoredNodeResult]) -> HashSet<String> {
     let mut latest: HashMap<&str, &StoredNodeResult> = HashMap::new();
@@ -529,7 +562,7 @@ pub fn unknown_answers(workflow: &Workflow, rows: &[StoredNodeResult]) -> HashSe
         latest.insert(&row.node_id, row);
     }
     let mut unknown: HashSet<String> = latest
-        .into_iter()
+        .iter()
         .filter(|(_, row)| has_no_answer(row))
         .map(|(id, _)| id.to_string())
         .collect();
@@ -537,7 +570,19 @@ pub fn unknown_answers(workflow: &Workflow, rows: &[StoredNodeResult]) -> HashSe
     if workflow.nodes.iter().any(ticket) {
         unknown.insert(TICKET.into());
     }
+    for (id, row) in &latest {
+        // Its table was looked into.
+        if unknown.contains(*id) && about(row)["recordsKept"].is_object() {
+            let names = crate::file_step::RECORD_VALUES.iter();
+            unknown.extend(names.map(|name| known(&format!("node.{id}.{name}"))));
+        }
+    }
     unknown
+}
+
+/// Stands among the unknown answers for a value that is known all the same.
+pub(crate) fn known(name: &str) -> String {
+    format!("known {name}")
 }
 
 /// Whether a step uses the answer of one of `unknown`. An AI step can work
@@ -548,10 +593,11 @@ pub fn depends(node: &Node, unknown: &HashSet<String>) -> bool {
     }
     let uses = |name: &str| match name.strip_prefix("node.") {
         // A step that was only shown counts as done, so its status is known.
-        Some(name) => {
-            let (id, field) = name.split_once('.').unwrap_or((name, "output"));
-            let known = matches!(field, "status" | "exitCode" | "visits");
-            !known && unknown.contains(id)
+        Some(own) => {
+            let (id, field) = own.split_once('.').unwrap_or((own, "output"));
+            let is_known =
+                matches!(field, "status" | "exitCode" | "visits") || unknown.contains(&known(name));
+            !is_known && unknown.contains(id)
         }
         None => name.starts_with(TICKET) && unknown.contains(TICKET),
     };
@@ -671,6 +717,18 @@ mod tests {
             "nodes": case["nodes"], "edges": case["edges"],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn the_app_and_the_engine_agree_on_the_names_that_a_step_gives() {
+        for case in cases()["names"].as_array().unwrap() {
+            let node: Node = serde_json::from_value(serde_json::json!({
+                "id": "step", "type": case["type"], "config": case["config"],
+            }))
+            .unwrap();
+            let names = serde_json::json!(names_of(&node));
+            assert_eq!(names, case["names"], "{case}");
+        }
     }
 
     #[test]

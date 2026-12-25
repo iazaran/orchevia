@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import type { AgentProfile } from '../lib/agents';
 import { roughTime, usdRange } from '../lib/roughly';
 import { stepName } from '../lib/run-report';
 import type { ProcessView } from '../lib/what-if';
@@ -165,9 +166,13 @@ function Choice({
   );
 }
 
-const fits = (workflow: Workflow, change: Change): boolean => {
+const fits = (
+  workflow: Workflow,
+  change: Change,
+  ais: readonly AgentProfile[],
+): boolean => {
   try {
-    applyChange(workflow, change);
+    applyChange(workflow, change, ais);
     return true;
   } catch {
     return false;
@@ -189,6 +194,7 @@ const isKind = (value: string): value is Change['kind'] => value in KINDS;
 /** Everything that can be tried on this workflow, as it is after the changes. */
 function choicesOf(
   workflow: Workflow,
+  ais: readonly AgentProfile[],
 ): Record<Change['kind'], { value: string; label: string }[]> {
   const name = (id: string): string =>
     stepName(
@@ -212,10 +218,10 @@ function choicesOf(
     ai: ofType('agent'),
     noAi: ofType('agent'),
     addApproval: steps.filter(({ value }) =>
-      fits(workflow, { kind: 'addApproval', before: value }),
+      fits(workflow, { kind: 'addApproval', before: value }, ais),
     ),
     removeApproval: steps.filter(({ value }) =>
-      fits(workflow, { kind: 'removeApproval', stepId: value }),
+      fits(workflow, { kind: 'removeApproval', stepId: value }, ais),
     ),
     answer:
       people.length > 1
@@ -224,7 +230,7 @@ function choicesOf(
     retries: steps.filter(({ type }) => canRetry(type)),
     atOnce: workflow.edges
       .filter(({ source, target }) =>
-        fits(workflow, { kind: 'atOnce', first: source, second: target }),
+        fits(workflow, { kind: 'atOnce', first: source, second: target }, ais),
       )
       .map(({ source, target }) => ({
         value: JSON.stringify([source, target]),
@@ -300,7 +306,7 @@ export function ChangeForm({
   const [first, setFirst] = useState<Between>();
   const [second, setSecond] = useState<Between>();
   const [tries, setTries] = useState('3');
-  const choices = choicesOf(workflow);
+  const choices = choicesOf(workflow, profiles);
   const options = kind === '' ? [] : choices[kind];
   const step = options.some(({ value }) => value === chosen)
     ? chosen

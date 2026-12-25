@@ -738,18 +738,18 @@ async fn a_comparison_of_ais_hides_and_refuses_like_a_run() {
             ask: true,
             read: false,
             steps: None,
+            ais: None,
         };
-        let trial = bench
+        bench
             .engine()
             .new_trial(None, &other, &[], ask, Some(contender))
-            .unwrap();
-        trial.id
+            .unwrap()
     };
     let mut profile = bench.db.get_agent_profile("second").unwrap().unwrap();
     profile.model = Some("other:cloud".into());
     bench.db.upsert_agent_profile(&profile).unwrap();
-    let id = compare(&workflow, "second");
-    let trial = bench.engine().run_trial(&id).await.unwrap();
+    let trial = compare(&workflow, "second");
+    let trial = bench.engine().run_trial(&trial).await.unwrap();
     assert_eq!(trial.cases[0].asked, ["first"], "{trial:#?}");
     cloud.got_nothing_private(2);
     assert_eq!(cloud.got().len(), 2);
@@ -757,11 +757,11 @@ async fn a_comparison_of_ais_hides_and_refuses_like_a_run() {
     // With the strict choice an AI outside is not asked, and one here is.
     let strict = with(workflow.clone(), json!({"mayLeave": "local"}));
     bench.db.upsert_workflow(&strict).unwrap();
-    let id = compare(&strict, "second");
-    let trial = bench.engine().run_trial(&id).await.unwrap();
+    let trial = compare(&strict, "second");
+    let trial = bench.engine().run_trial(&trial).await.unwrap();
     assert_eq!(cloud.got().len(), 2, "{trial:#?}");
-    let id = compare(&strict, "own");
-    bench.engine().run_trial(&id).await.unwrap();
+    let trial = compare(&strict, "own");
+    bench.engine().run_trial(&trial).await.unwrap();
     assert_eq!(cloud.got().len(), 3);
 }
 

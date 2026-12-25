@@ -558,9 +558,10 @@ async fn tested(bench: &Bench, workflow: &Workflow) -> Vec<(Example, Outcome)> {
         ask: false,
         read: false,
         steps: None,
+        ais: None,
     };
     let trial = engine.new_trial(None, workflow, &[], free, None).unwrap();
-    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let trial = engine.run_trial(&trial).await.unwrap();
     let mut found = Vec::new();
     for case in trial.cases {
         assert_eq!(case.verdict, Some(Verdict::Same), "{case:#?}");

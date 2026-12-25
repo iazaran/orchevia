@@ -1,5 +1,6 @@
 /** "What if" in the browser copy (twin of `what_if.rs` and
  * `what_if/history.rs`). It reads the simulated runs and saves nothing. */
+import type { AgentProfile } from './agents';
 import { nestedBelow, nestedSteps } from './nested';
 import { noAnswerOf, standsInOf } from './no-answer';
 import { isPractice, isRecord, resultMetadata } from './run-controls';
@@ -60,6 +61,8 @@ const MOST_MS = 31_536_000_000;
 /** What the calculation reads from the browser copy. */
 export interface WhatIfHost {
   workflow(id: string): Workflow | undefined;
+  /** All AIs of this computer. */
+  ais: readonly AgentProfile[];
   runs: readonly StoredRun[];
   rows(runId: string): readonly StoredNodeResult[];
   /** The run's own copy of its workflow. */
@@ -763,7 +766,7 @@ function sideOf(
     personHours: isWorking ? of(hours) : undefined,
     costUsd: anyCost ? of((world) => world.cost) : undefined,
     monthUsd: anyCost ? of(month) : undefined,
-    costAtLeast: missing.some(({ what }) => what === 'cost'),
+    costsPartly: missing.some(({ what }) => what === 'cost'),
     usesAi: built.usesAi,
     perWeek: of((world) => world.perWeek),
     fails: of((world) => world.fails) ?? NOTHING,
@@ -812,24 +815,18 @@ function compared(before: Side, after: Side, was: World[], is: World[]): Differe
   const both = (isShown: boolean, of: Value): Shift | undefined =>
     isShown ? shift(was, is, of) : undefined;
   const times = before.typicalMs !== undefined && after.typicalMs !== undefined;
-  // Without a price of a step, the costs of that side are only the least. So
-  // what is known holds in one direction: a side that is known costs less than
-  // the least of the other one, or nobody can say.
-  const isPriced = before.costUsd !== undefined || after.costUsd !== undefined;
-  const cost = (of: Value): Shift | undefined => {
-    const found = both(isPriced, of);
-    if (!before.costAtLeast && !after.costAtLeast) return found;
-    if (before.costAtLeast && after.costAtLeast) return undefined;
-    const certain = before.costAtLeast ? 'less' : 'more';
-    return found?.verdict === certain ? found : undefined;
-  };
+  // Without every price of both sides, nobody can say which one costs less.
+  const isPriced =
+    (before.costUsd !== undefined || after.costUsd !== undefined) &&
+    !before.costsPartly &&
+    !after.costsPartly;
   const people = before.personHours !== undefined && after.personHours !== undefined;
   return present<Difference>({
     typicalMs: both(times, (world) => world.typical),
     slowMs: both(times, (world) => world.slow),
     waitMs: both(times, waited),
-    costUsd: cost((world) => world.cost),
-    monthUsd: cost(month),
+    costUsd: both(isPriced, (world) => world.cost),
+    monthUsd: both(isPriced, month),
     fails: both(true, (world) => world.fails),
     decisions: both(true, (world) => world.decisions),
     personHours: both(people, hours),
@@ -980,10 +977,10 @@ export function lookAt(host: WhatIfHost, request: WhatIfRequest, now: Date): Wha
   const saved = host.workflow(request.workflowId);
   const before = saved ?? request.edited;
   if (before === undefined) throw new Error('This workflow is not here any more.');
-  const after = request.changes.reduce(applyChange, {
-    ...(request.edited ?? before),
-    id: before.id,
-  });
+  const after = request.changes.reduce(
+    (workflow, change) => applyChange(workflow, change, host.ais),
+    { ...(request.edited ?? before), id: before.id },
+  );
   const lookup = (id: string): Workflow | undefined => host.workflow(id);
   const [below, belowAfter] = [nestedBelow(before, lookup), nestedBelow(after, lookup)];
   const all = new Map([[before.id, before], ...belowAfter, ...below]);

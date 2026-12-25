@@ -493,6 +493,7 @@ fn open_app() {
             alongside::discard_alongside,
             alongside::hand_over_alongside,
             commands::list_examples,
+            commands::ai_marks,
             commands::keep_example,
             commands::save_example,
             commands::delete_example,
