@@ -496,6 +496,37 @@ body:has(.app-shell.sidebar-collapsed) {
   font-size: 12.5px;
 }
 
+/* The question mark beside the title of a page. It touches the title, so that
+   it belongs to it. */
+.help-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.help-mark:hover {
+  background: var(--bg-2);
+  color: var(--text-0);
+}
+/* In a browser, where the button of the app would be. */
+.only-at-computer {
+  color: var(--text-1);
+  font-size: 13px;
+}
+.settings-section-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .topbar-actions {
   margin-inline-start: auto;
   display: flex;

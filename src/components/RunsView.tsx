@@ -1,3 +1,4 @@
+import { HelpMark } from './HelpMark';
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { NestedRuns, StartedBy } from './NestedRuns';
 import { RunTimeline } from './RunTimeline';
@@ -1492,6 +1493,7 @@ export function RunsView(): React.JSX.Element {
         )}
       <div className="topbar">
         <h1>Runs</h1>
+        <HelpMark />
         <span className="topbar-sub">
           Everything your workflows did, and what is running now.
         </span>

@@ -20,6 +20,8 @@ export interface PageHelp {
   ways: readonly HelpWay[];
   /** Good to know, before somebody has to ask. */
   note?: string;
+  /** Said first in a browser, where the page cannot do this. */
+  inBrowser?: string;
   /** The guide in `docs`. */
   guide: string;
 }
@@ -91,6 +93,10 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         want: 'Set one up',
         how: 'Choose Set it up on a card. You pick its jobs, say what it has to know, and choose an AI for the jobs that need one.',
         point: 'assistant-cards',
+      },
+      {
+        want: 'Find the one for your work',
+        how: 'Those for the work that you chose in the setup come first. Show all assistants lists the others too.',
       },
       {
         want: 'Try it before you trust it',
@@ -329,10 +335,12 @@ export const PAGE_HELP: Record<View, PageHelp> = {
   keys: {
     title: 'Keys',
     what: 'Keys of online services. They are in the safe place of your computer and never go to a browser or a shared file.',
+    inBrowser:
+      'You add and change keys in Orchevia on your computer. Your workflows can use them when you start them here.',
     ways: [
       {
         want: 'Add a key',
-        how: 'Name the website it belongs to. Orchevia sends it only there.',
+        how: 'Name the website it belongs to. Orchevia sends it only there. After that, choose it by name in a step, and every run uses it by itself.',
       },
       {
         want: 'Take a key away',
@@ -344,6 +352,8 @@ export const PAGE_HELP: Record<View, PageHelp> = {
   websites: {
     title: 'Websites',
     what: 'Lists on websites that you showed once, such as orders or bookings. Orchevia reads them again for you.',
+    inBrowser:
+      'You show a website, and sign in to it, in Orchevia on your computer. Your workflows can use the lists when you start them here.',
     ways: [
       {
         want: 'Show a list',

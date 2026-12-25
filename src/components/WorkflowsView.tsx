@@ -6,6 +6,7 @@ import {
 import { allNames, doneAgain, doneAgainAsBefore, goOn, showStarted } from '../lib/go-on';
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { isElsewhere } from '../lib/ai-services';
+import { HelpMark } from './HelpMark';
 import { AlongsideCard } from './Alongside';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
@@ -2218,6 +2219,7 @@ export function WorkflowsView(): React.JSX.Element {
     <>
       <div className="topbar workflow-topbar">
         <h1 className={compact ? 'sr-only' : undefined}>Workflows</h1>
+        {!compact && <HelpMark />}
         {compact && (
           <button
             className="workflow-choice"

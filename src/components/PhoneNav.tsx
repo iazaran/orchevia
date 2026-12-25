@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PAGE_HELP } from '../lib/page-help';
 import { useAppStore, viewAllowed, type View } from '../store';
 import { Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
@@ -163,7 +164,7 @@ export function PhoneNav({
               <Icon name="help" size={20} />
               <span>
                 <strong>Help</strong>
-                <span>What this page is for, and how it works</span>
+                <span>For {PAGE_HELP[view].title}: what it is for, and how it works</span>
               </span>
             </button>
             {/* It opens a page itself, and the sheet closes with it. */}
