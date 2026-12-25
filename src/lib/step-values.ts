@@ -48,6 +48,7 @@ export function stepValues(
       label: `Input: ${labelOf(input)}`,
     })),
     { value: '{{run.date}}', label: 'Date of the run' },
+    { value: '{{workflow.name}}', label: 'Name of the workflow' },
     ...workflow.nodes
       .filter((n) => n.id !== nodeId && !['start', 'end', 'condition'].includes(n.type))
       .flatMap((n) => {

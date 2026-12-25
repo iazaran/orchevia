@@ -5828,7 +5828,7 @@
 "Name of the table": {"in":["src/components/FileStepEditor.tsx","src/lib/business-apps.json"],"as":["label"]},
 "Name of the town or a postcode": {"in":["src/components/PlaceFinder.tsx"],"as":["placeholder"]},
 "Name of the variable": {"in":["src/components/AppKeys.tsx"],"as":["aria-label"]},
-"Name of the workflow": {"in":["crates/core/src/reach.rs","src/lib/plain-condition.ts"],"as":["return","value_name"]},
+"Name of the workflow": {"in":["crates/core/src/reach.rs","src/lib/plain-condition.ts","src/lib/step-values.ts"],"as":["label","return","value_name"]},
 "Name of this connection": {"in":["src/components/AppConnect.tsx"],"as":["label"]},
 "Name of this source": {"in":["src/components/FactCheckEditor.tsx"],"as":["label"]},
 "Name of value {0}": {"in":["src/components/PickEditor.tsx"],"as":["aria-label"],"with":["index + 1"]},

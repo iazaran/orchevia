@@ -712,12 +712,12 @@ async fn a_run_reads_all_the_files_that_the_person_picked() {
     };
     let gone = refused(format!("{}\n{}", whole("c.txt"), whole("gone.txt")));
     let words = format!(
-        "'list' names a file that is not there: {}",
+        "“list” names a file that is not there: {}",
         whole("gone.txt")
     );
     assert!(gone.contains(&words), "{gone}");
     let at = refused(whole(""));
-    assert!(at.contains("'list' asks for files, but"), "{at}");
+    assert!(at.contains("“list” asks for files, but"), "{at}");
     let many: Vec<_> = (0..=crate::workflow::MAX_INPUT_FILES)
         .map(|n| whole(&format!("{n}.txt")))
         .collect();
