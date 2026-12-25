@@ -54,6 +54,7 @@ export function FilesField({
   label,
   value,
   onChange,
+  refuse,
   disabled = false,
   describedBy,
 }: {
@@ -62,6 +63,7 @@ export function FilesField({
   /** A list, or one path in each line (`inputFiles`). */
   value: string;
   onChange: (value: string) => void;
+  refuse?: ((path: string) => string | null) | undefined;
   disabled?: boolean;
   describedBy?: string | undefined;
 }): React.JSX.Element {
@@ -123,6 +125,7 @@ export function FilesField({
               text={files.length === 0 ? 'Choose files…' : 'Add files…'}
               onPicked={(path) => keep([...files, path])}
               onPickedAll={(paths) => keep([...files, ...paths])}
+              {...(refuse === undefined ? {} : { refuse })}
             />
           )}
           <button

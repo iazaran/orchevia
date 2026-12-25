@@ -2,6 +2,7 @@
  * Adding a step where it belongs: it is connected by itself, and what followed
  * now follows the new step (v1.2.0).
  */
+import { stepName } from './run-report';
 import { markExact, showsExactly } from './exact-steps';
 import { givesPlace } from './file-step';
 import {
@@ -9,7 +10,6 @@ import {
   classifyEdgeLabel,
   findLoopEdges,
   newId,
-  stepMeta,
   type NodeConfig,
   type NodeKind,
   type Position,
@@ -41,8 +41,7 @@ export interface NewStep {
 }
 
 /** The name of a step as people read it. */
-export const nameOf = (node: WorkflowNode): string =>
-  node.label?.trim() || stepMeta(node).label;
+const nameOf = (node: WorkflowNode): string => stepName(node.id, node);
 
 /** Kinds that go on or stop, but do not fail by themselves. A no to an approval
  * ends the run, so nothing can follow it. */

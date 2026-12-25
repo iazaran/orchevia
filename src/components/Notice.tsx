@@ -124,11 +124,14 @@ function NoticeBody({
   className,
   onAnimationEnd,
   onHold,
+  onSeen,
   seek = false,
   children,
 }: NoticeProps & {
   /** Whether the pointer or the keyboard is on it. */
   onHold?: (held: boolean) => void;
+  /** Whether enough of it to read is in sight, and not below the others. */
+  onSeen?: (seen: boolean) => void;
   /** Come into view: the button that was pressed can be far from it. */
   seek?: boolean;
 }): React.JSX.Element {
@@ -136,6 +139,20 @@ function NoticeBody({
   const [on, setOn] = useState({ pointer: false, keyboard: false });
   const held = on.pointer || on.keyboard;
   useEffect(() => onHold?.(held), [held, onHold]);
+  useEffect(() => {
+    if (onSeen === undefined || own.current === null || !canWatch()) return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        const last = entries.at(-1);
+        // A long one in a small window is never there as a whole.
+        if (last !== undefined)
+          onSeen(last.intersectionRatio >= 0.5 || last.intersectionRect.height >= 80);
+      },
+      { threshold: [0, 0.25, 0.5, 0.75, 1] },
+    );
+    watch.observe(own.current);
+    return () => watch.disconnect();
+  }, [onSeen]);
   useEffect(() => {
     // Not there in every engine.
     if (seek)
@@ -167,6 +184,9 @@ function NoticeBody({
   );
 }
 
+/** Not every engine can tell. There a message counts as seen. */
+const canWatch = (): boolean => typeof IntersectionObserver !== 'undefined';
+
 /** How long a message stays: long enough to read it, and longer for one that
  * tells of a problem or has a button. */
 function lifetime({ variant, offers, text = '' }: UiNotice): number {
@@ -183,6 +203,7 @@ function lifetime({ variant, offers, text = '' }: UiNotice): number {
 
 function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
   const [held, setHeld] = useState(false);
+  const [seen, setSeen] = useState(() => !canWatch());
   const hidden = useHidden();
   const remove = useAppStore((s) => s.removeUiNotice);
   const revision = notice.revision ?? 0;
@@ -202,10 +223,11 @@ function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
     dismissed.current = false;
   }, [revision]);
   useEffect(() => {
-    if (held || hidden) return;
+    // Its time begins when it can be read.
+    if (held || hidden || !seen) return;
     const timer = setTimeout(setExiting, lifetime(notice));
     return () => clearTimeout(timer);
-  }, [held, hidden, notice, setExiting]);
+  }, [held, hidden, seen, notice, setExiting]);
   useEffect(() => {
     if (!exiting) return;
     // Fallback for reduced motion or a missing animation event.
@@ -220,6 +242,7 @@ function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
         ? {}
         : { dismissLabel: notice.dismissLabel })}
       onHold={setHeld}
+      onSeen={setSeen}
       onAnimationEnd={(event) => {
         if (
           exiting &&

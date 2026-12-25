@@ -38,6 +38,35 @@ it('shows the name of an answer in the simple view, and keeps its code', async (
   expect(kept).toBe('Write about {{input.topic}} now');
 });
 
+it('keeps a name that somebody pastes as the text that it is', async () => {
+  setUiMode('simple');
+  let kept = '';
+  render(<Field onText={(text) => (kept = text)} />);
+  const user = userEvent.setup();
+  const field = screen.getByLabelText('Task');
+  await user.clear(field);
+  // Another person wrote it: it was no value here.
+  await user.paste('Use the box “[Input: Topic] ”');
+  expect(kept).toBe('Use the box “[Input: Topic] ”');
+  expect(field).toHaveValue('Use the box “[Input: Topic] ”');
+});
+
+it('moves a value with cut and paste', async () => {
+  setUiMode('simple');
+  let kept = '';
+  render(<Field onText={(text) => (kept = text)} />);
+  const user = userEvent.setup();
+  const field = screen.getByLabelText<HTMLTextAreaElement>('Task');
+  await user.click(field);
+  field.setSelectionRange(12, 26);
+  await user.cut();
+  expect(kept).toBe('Write about ');
+  field.setSelectionRange(0, 0);
+  await user.paste();
+  expect(kept).toBe('{{input.topic}}Write about ');
+  expect(field).toHaveValue('[Input: Topic]Write about ');
+});
+
 it('shows the code to people who want to see everything', () => {
   setUiMode('advanced');
   render(<Field onText={() => undefined} />);

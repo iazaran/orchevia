@@ -122,7 +122,10 @@ export function Lookout({ target }: { target: LookoutTarget }): React.JSX.Elemen
           key={looked.place}
           titleRef={title}
           looked={looked}
-          onLooked={setLooked}
+          onRepeat={(repeat) => {
+            // To what is there now: the person may have gone on meanwhile.
+            setLooked((now) => (now?.place === looked.place ? { ...now, repeat } : now));
+          }}
           busy={busy}
           error={error}
           onLook={() => {
@@ -304,7 +307,7 @@ function Choose({
 function Result({
   titleRef,
   looked,
-  onLooked,
+  onRepeat,
   busy,
   error,
   onLook,
@@ -312,7 +315,7 @@ function Result({
 }: {
   titleRef: TitleRef;
   looked: Looked;
-  onLooked: (looked: Looked) => void;
+  onRepeat: (repeat: Repeat) => void;
   busy: boolean;
   error: string | null;
   onLook: () => void;
@@ -329,6 +332,8 @@ function Result({
   const say = (text: string): void => {
     setNote({ at: looked.at, text, news });
   };
+  // A look that ends while this is saved would show how it was before.
+  const [saving, setSaving] = useState(false);
   const everything = (
     <SeenList
       label={kind === 'folder' ? 'All files' : 'All headlines'}
@@ -340,8 +345,8 @@ function Result({
   const hasNews = looked.freshCount > 0;
   return (
     <>
-      <h2 className="modal-title" ref={titleRef} tabIndex={-1} dir="auto">
-        {looked.name}
+      <h2 className="modal-title" ref={titleRef} tabIndex={-1}>
+        <bdi dir="auto">{looked.name}</bdi>
       </h2>
       <div className="modal-body lookout">
         <p className="lookout-place" dir="ltr">
@@ -413,8 +418,9 @@ function Result({
           looked={looked}
           said={said?.text ?? null}
           disabled={busy}
+          onSaving={setSaving}
           onChange={(next, text) => {
-            onLooked({ ...looked, repeat: next });
+            onRepeat(next);
             say(text);
           }}
         />
@@ -439,7 +445,7 @@ function Result({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={busy}
+          disabled={busy || saving}
           onClick={onLook}
         >
           Look again
@@ -460,12 +466,14 @@ function RepeatPanel({
   looked,
   said,
   disabled,
+  onSaving,
   onChange,
 }: {
   looked: Looked;
   /** What came of the last press here. */
   said: string | null;
   disabled: boolean;
+  onSaving: (saving: boolean) => void;
   onChange: (repeat: Repeat, said: string) => void;
 }): React.JSX.Element {
   const { kind, place, name, repeat } = looked;
@@ -539,7 +547,9 @@ function RepeatPanel({
       );
     });
   };
-  const busy = disabled || saving || resuming !== null;
+  const working = saving || resuming !== null;
+  useEffect(() => onSaving(working), [working, onSaving]);
+  const busy = disabled || working;
   const away = (go: () => void): void => {
     close(null);
     go();
@@ -568,7 +578,7 @@ function RepeatPanel({
                 title={repeat.enabled ? 'Pause' : 'Resume'}
                 onText="On"
                 offText="Paused"
-                busy={saving || resuming !== null}
+                busy={working}
                 disabled={disabled}
                 onChange={(on) => {
                   setProblem(null);

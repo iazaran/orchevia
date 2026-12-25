@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
+import { setLanguage, setWordsForTests } from '../lib/language';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
 import type {
@@ -2748,4 +2749,56 @@ it('returns from a run to the list, which a phone shows one at a time', async ()
   await waitFor(() => {
     expect(screen.getByRole('region', { name: 'Run history' })).toHaveFocus();
   });
+});
+
+it('keeps the name that a person gave a step in every language', async () => {
+  const backend = __setMockBackendForTests();
+  const run: StoredRun = {
+    id: 'german-run',
+    workflowId: 'german',
+    status: 'succeeded',
+    startedAt: '2026-12-24T10:00:00.000Z',
+    finishedAt: '2026-12-24T10:01:00.000Z',
+  };
+  const position = { x: 0, y: 0 };
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue(
+    ['own', 'unnamed'].map((nodeId, id) => ({
+      id,
+      runId: run.id,
+      nodeId,
+      status: 'succeeded',
+      stdout: '',
+      stderr: '',
+      startedAt: run.startedAt,
+    })),
+  );
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue({
+    ...createEmptyWorkflow('Letters'),
+    id: 'german',
+    nodes: [
+      { id: 'own', type: 'agent', label: 'Saved', position, config: {} },
+      { id: 'unnamed', type: 'agent', position, config: {} },
+    ],
+    edges: [{ id: 'e', source: 'own', target: 'unnamed' }],
+  });
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: run.id,
+    runResults: {},
+    workflows: [],
+    profiles: [],
+  });
+  await setLanguage('de');
+  setWordsForTests('de', { Saved: 'Gespeichert', 'AI step': 'KI-Schritt' });
+  try {
+    render(<RunsView />);
+    const names = (): (string | null)[] =>
+      [...document.querySelectorAll('.run-step-title')].map((one) => one.textContent);
+    await waitFor(() => expect(names()).toEqual(['Saved', 'KI-Schritt']));
+  } finally {
+    setWordsForTests('de', null);
+    await setLanguage('en');
+  }
 });

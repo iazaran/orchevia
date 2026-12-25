@@ -37,6 +37,7 @@ export function AutomationInputs({
         </p>
       )}
       <WorkflowInputFields
+        workflow={workflow}
         historyFor={isMotif(workflow) ? workflow.id : undefined}
         fields={workflow.inputs}
         inputs={form.inputs ?? {}}

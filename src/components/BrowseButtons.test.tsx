@@ -144,6 +144,23 @@ it('adds files and folders of the project to a step that marks them', async () =
       paths: ['README.md', 'src/a.ts', 'docs', ':(literal):(literal)notes.txt'],
     }),
   );
+  // Each has a line of its own, which has no space around it.
+  const before = config().gitOp;
+  for (const name of [' notes.txt', 'notes.txt ', 'notes.txt\nplan.txt']) {
+    pick.mockResolvedValueOnce([`/home/me/shop/${name}`]);
+    fireEvent.click(button('Add files…'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Rename it');
+    expect(config().gitOp).toEqual(before);
+  }
+  // Brackets are no problem here: Git takes this file and no other.
+  pick.mockResolvedValueOnce(['/home/me/shop/app/[id].tsx']);
+  fireEvent.click(button('Add files…'));
+  await waitFor(() =>
+    expect(config().gitOp).toMatchObject({
+      paths: expect.arrayContaining([':(literal)app/[id].tsx']) as string[],
+    }),
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('keeps the name of a new copy when its place is chosen', async () => {
@@ -180,6 +197,13 @@ it('takes files with a task on Home, and keeps them for the next time', async ()
   pick.mockResolvedValueOnce(['/home/me/a, b.pdf', '/home/me/c.pdf']);
   fireEvent.click(await screen.findByRole('button', { name: 'Add files for the task' }));
   const list = await screen.findByRole('list', { name: 'Files for the task' });
+  expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+  // This AI could not be allowed to read this one alone.
+  pick.mockResolvedValueOnce(['/home/me/photo [1].jpg']);
+  fireEvent.click(button('Add files for the task'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The name “photo [1].jpg” has “[” in it',
+  );
   expect(within(list).getAllByRole('listitem')).toHaveLength(2);
   fireEvent.click(button('Do it now'));
   await waitFor(() => expect(useAppStore.getState().homeFiles).toEqual([]));

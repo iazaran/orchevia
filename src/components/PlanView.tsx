@@ -1,12 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { stepPlaces } from '../lib/add-step';
-import { t } from '../lib/language';
 import { KIND_ICONS } from '../lib/node-icons';
 import {
   copyInPlan,
-  deletedWith,
-  deleteFromPlan,
-  goesBackNoMore,
   moveInPlan,
   moveProblem,
   placeInGap,
@@ -17,17 +13,17 @@ import {
   type PlanWay,
   type PlanWhen,
 } from '../lib/plan';
+import { stepName } from '../lib/run-report';
 import { statusWords } from '../lib/run-status';
 import { stepDetail } from '../lib/step-detail';
 import {
-  removeFromWorkflow,
   stepMeta,
   type ValidationIssue,
   type Workflow,
   type WorkflowNode,
 } from '../lib/workflow';
 import { useAppStore } from '../store';
-import { confirmDialog } from './ConfirmDialog';
+import { askToDelete } from './delete-steps';
 import { Icon } from './Icon';
 import { MenuButton, type MenuItem } from './Menu';
 import type { StepPickerStart } from './StepPicker';
@@ -49,7 +45,7 @@ const STAYS: Record<MoveProblem, [up: string, down: string]> = {
   uses: ['It needs the result of the step before', 'The next step needs its result'],
 };
 
-const nameOf = (node: WorkflowNode): string => node.label?.trim() || stepMeta(node).label;
+const nameOf = (node: WorkflowNode): string => stepName(node.id, node);
 
 /** The lines come together again after these ways. */
 const allGoOn = (ways: readonly PlanWay[]): boolean =>
@@ -121,42 +117,11 @@ export function PlanView({
   };
 
   const remove = async (node: WorkflowNode): Promise<void> => {
-    const gone = deletedWith(workflow, node.id);
-    const others = [...gone].flatMap((id) => {
-      const other = nodes.get(id);
-      return id === node.id || other === undefined ? [] : [nameOf(other)];
-    });
-    const back = nodes.get(goesBackNoMore(workflow, node.id) ?? '');
-    const why: string[] = [];
-    if (back !== undefined)
-      why.push(
-        t(
-          'It sends the run back to “{0}”. Without it, the run does not go back any more.',
-          [nameOf(back)],
-        ),
-      );
-    if (others.length > 0)
-      why.push(
-        others.length === 1
-          ? t('The step under it goes too, because nothing else leads to it.', [])
-          : t('The {0} steps under it go too, because nothing else leads to them.', [
-              String(others.length),
-            ]),
-      );
-    if (
-      why.length > 0 &&
-      !(await confirmDialog({
-        title: `Delete “${nameOf(node)}”?`,
-        message: why.join(' '),
-        names: others,
-        confirmLabel: 'Delete',
-        danger: true,
-      }))
-    )
-      return;
+    const deletion = await askToDelete(workflow, [node.id]);
+    if (deletion === null) return;
     onChange(
-      deleteFromPlan(workflow, node.id, removeFromWorkflow),
-      selectedId !== null && gone.has(selectedId) ? null : selectedId,
+      deletion.workflow,
+      selectedId !== null && deletion.gone.has(selectedId) ? null : selectedId,
     );
   };
 

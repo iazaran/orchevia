@@ -116,7 +116,49 @@ it('gives time to press the button of an offer, and lets it be closed', async ()
   expect(screen.queryByRole('button', { name: 'Test it' })).toBeNull();
 });
 
-it('stacks persistent warnings and errors with independent user dismissal', async () => {
+it('begins to count when a message below the others comes into sight', async () => {
+  const watched = new Map<Element, (ratio: number, height: number) => void>();
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(
+        private readonly tell: (
+          entries: { intersectionRatio: number; intersectionRect: { height: number } }[],
+        ) => void,
+      ) {}
+      observe(element: Element): void {
+        watched.set(element, (intersectionRatio, height) =>
+          act(() => this.tell([{ intersectionRatio, intersectionRect: { height } }])),
+        );
+      }
+      disconnect(): void {}
+    },
+  );
+  render(<Notice variant="warn">The folder is not there</Notice>);
+  push({ content: 'The mail could not be sent', variant: 'error' });
+  const see = (text: string, ratio: number, height = 40): void =>
+    watched.get(screen.getByText(text).closest('.notice')!)?.(ratio, height);
+  see('The folder is not there', 1);
+  see('The mail could not be sent', 0.1, 4);
+  await pass(10_200);
+  expect(screen.queryByText('The folder is not there')).toBeNull();
+  // Nobody could read the other one yet.
+  await pass(60_000);
+  expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
+  see('The mail could not be sent', 1);
+  await pass(14_800);
+  expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
+  await pass(400);
+  expect(screen.queryByText('The mail could not be sent')).toBeNull();
+  // A long one in a small window counts when a good part of it is there.
+  push({ content: 'It is done' });
+  see('It is done', 0.3, 90);
+  await pass(5_200);
+  expect(screen.queryByText('It is done')).toBeNull();
+  vi.unstubAllGlobals();
+});
+
+it('stacks warnings and errors, each with its own time and its own button', async () => {
   const source = render(
     <>
       <Notice variant="warn">Needs setup</Notice>
@@ -124,10 +166,12 @@ it('stacks persistent warnings and errors with independent user dismissal', asyn
     </>,
   );
   source.unmount();
-  await act(() => vi.advanceTimersByTime(10000));
+  await pass(9_500);
   const stack = screen.getByRole('region', { name: 'Messages' });
-  expect(within(stack).getByText('Needs setup')).toBeInTheDocument();
-  expect(within(stack).getByText('Failed to save')).toBeInTheDocument();
+  for (const text of ['Needs setup', 'Failed to save'])
+    expect(within(stack).getByText(text).closest('.notice')).not.toHaveClass(
+      'notice-exiting',
+    );
   fireEvent.click(
     within(screen.getByText('Needs setup').closest('.notice') as HTMLElement).getByRole(
       'button',
@@ -136,7 +180,13 @@ it('stacks persistent warnings and errors with independent user dismissal', asyn
   );
   await act(() => vi.advanceTimersByTime(200));
   expect(screen.queryByText('Needs setup')).toBeNull();
-  expect(screen.getByText('Failed to save')).toBeInTheDocument();
+  // Closing one neither takes the other nor gives it more time.
+  await pass(5_100);
+  expect(screen.getByText('Failed to save').closest('.notice')).not.toHaveClass(
+    'notice-exiting',
+  );
+  await pass(500);
+  expect(screen.queryByText('Failed to save')).toBeNull();
 });
 
 it('does not replay or restart a notification on unrelated rerenders', async () => {

@@ -336,8 +336,8 @@ export function ShareRoutine({
       onClose={onClose}
       closeDisabled={busy}
     >
-      <h3 className="modal-title" dir="auto">
-        Share “{workflow.name}”
+      <h3 className="modal-title">
+        <bdi dir="auto">Share “{workflow.name}”</bdi>
       </h3>
       <div className="modal-body">
         <p>

@@ -3,8 +3,10 @@ import {
   inputInWords,
   inputPathKind,
   normalizePathInput,
+  type Workflow,
   type WorkflowInput,
 } from '../lib/workflow';
+import { chosenFileProblem } from '../lib/picked-names';
 import { isOwnId } from '../lib/watch-use';
 import { useAppStore } from '../store';
 import { BrowseButton } from './DirPicker';
@@ -14,6 +16,7 @@ import { FilesField } from './FilesField';
  * Automations pass sparse overrides and reset by removing the key. */
 export function WorkflowInputFields({
   fields,
+  workflow,
   historyFor,
   inputs,
   setInput,
@@ -24,6 +27,8 @@ export function WorkflowInputFields({
   trigger = {},
 }: {
   fields: WorkflowInput[];
+  /** What reads the files that are chosen here. */
+  workflow: Pick<Workflow, 'nodes' | 'defaults'>;
   historyFor?: string | undefined;
   inputs: Record<string, string>;
   setInput: (name: string, value: string) => void;
@@ -36,6 +41,10 @@ export function WorkflowInputFields({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const prefix = useId();
   const workflows = useAppStore((s) => s.workflows);
+  const profiles = useAppStore((s) => s.profiles);
+  const appDefault = useAppStore((s) => s.agentPermissionDefault);
+  const refuse = (path: string): string | null =>
+    chosenFileProblem(path, workflow, profiles, appDefault);
   return (
     <>
       {fields.map((input) => {
@@ -149,6 +158,7 @@ export function WorkflowInputFields({
                 value={value}
                 disabled={busy}
                 describedBy={described['aria-describedby']}
+                refuse={refuse}
                 onChange={(next) => setInput(input.name, next)}
               />
             ) : pathKind !== null ? (
@@ -182,6 +192,7 @@ export function WorkflowInputFields({
                   value={value}
                   disabled={busy}
                   label={`Browse for ${ownName}`}
+                  refuse={refuse}
                   onPicked={(path) => {
                     setPicked((current) => ({ ...current, [input.name]: path }));
                     setInput(input.name, path);

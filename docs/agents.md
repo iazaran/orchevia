@@ -313,6 +313,11 @@ This opens nothing around a chosen file, and does not let the AI change it. File
 as `.env` and `.ssh`, stay closed. A path from a mail, a website or another AI is never a choice of
 yours, so it opens nothing. A file that a watched folder brings may be read.
 
+Some names cannot be used as they are. A line break in a name, or a space at its beginning or end,
+would get lost on the way to the AI. With `*` or brackets in a name, a rule of Claude Code would
+allow other files too. Orchevia refuses such a file when you choose it and again before the run, and
+says which one it is. Rename the file, then choose it again.
+
 Claude and Codex receive the prompt on **stdin**, so prompt text can never become
 flags, is not limited by the operating system's argument size (128 KiB per argument
 on Linux), and does not appear in process listings. Previews show

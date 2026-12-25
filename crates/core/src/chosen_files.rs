@@ -62,37 +62,67 @@ pub(crate) fn problem(
     inputs: &HashMap<String, String>,
 ) -> Option<ValidationIssue> {
     let places = of_run(workflow, inputs, &Origins::of_run(workflow, inputs, None));
-    let message = rules_of(&places).err()?;
-    let node = workflow.nodes.iter().find(|node| {
+    if places.is_empty() {
+        return None;
+    }
+    let usual = workflow.defaults.as_ref();
+    let usual = usual.and_then(|defaults| defaults.repo_dir.as_deref());
+    workflow.nodes.iter().find_map(|node| {
         let id = node.config.agent_profile_id.as_deref();
-        let profile = id.and_then(|id| db.get_effective_agent_profile(id).ok().flatten());
-        profile.is_some_and(|one| one.adapter == AdapterKind::Claude && asks_first(&one))
-    })?;
-    Some(ValidationIssue {
-        code: "chosen-files-too-long".into(),
-        message,
-        severity: ValidationSeverity::Error,
-        node_id: Some(node.id.clone()),
-        edge_id: None,
+        let profile = id.and_then(|id| db.get_effective_agent_profile(id).ok().flatten())?;
+        if profile.adapter != AdapterKind::Claude || !asks_first(&profile) {
+            return None;
+        }
+        let own = node.config.working_dir.as_deref();
+        let folder = own.filter(|own| !own.trim().is_empty()).or(usual);
+        let message = rules_of(&places, folder).err()?;
+        let code = if message == TOO_LONG {
+            "chosen-files-too-long"
+        } else {
+            "chosen-file-name"
+        };
+        Some(ValidationIssue {
+            code: code.into(),
+            message,
+            severity: ValidationSeverity::Error,
+            node_id: Some(node.id.clone()),
+            edge_id: None,
+        })
     })
 }
 
 /// The rules for all of them. Never only for some: the AI would work with a
-/// part of the files, and nobody would know.
-fn rules_of(places: &[String]) -> Result<Vec<String>, String> {
+/// part of the files, and nobody would know. What is in the folder where it
+/// works can be read without a rule.
+fn rules_of(places: &[String], folder: Option<&str>) -> Result<Vec<String>, String> {
     let mut rules: Vec<String> = Vec::new();
     let mut length = 0;
-    for rule in places.iter().flat_map(|place| rules_for(Path::new(place))) {
-        if rules.contains(&rule) {
-            continue;
+    for place in places.iter().map(Path::new) {
+        let own = match rules_for(place) {
+            Err(_) if folder.is_some_and(|folder| is_in(place, folder)) => continue,
+            own => own?,
+        };
+        for rule in own {
+            if rules.contains(&rule) {
+                continue;
+            }
+            length += rule.len() + 1;
+            if length > MAX_RULES {
+                return Err(TOO_LONG.into());
+            }
+            rules.push(rule);
         }
-        length += rule.len() + 1;
-        if length > MAX_RULES {
-            return Err(TOO_LONG.into());
-        }
-        rules.push(rule);
     }
     Ok(rules)
+}
+
+/// Whether this place is in the folder, wherever links lead.
+fn is_in(place: &Path, folder: &str) -> bool {
+    let folder = crate::paths::real(Path::new(&crate::workspace::clean_path_input(folder)));
+    match (crate::paths::real(place), folder) {
+        (Ok(place), Ok(folder)) => folder.is_absolute() && place.starts_with(folder),
+        _ => false,
+    }
 }
 
 /// Let the AI of this command read the chosen places.
@@ -104,7 +134,7 @@ pub(crate) fn allow(spec: &mut CommandSpec, places: &[String]) -> Result<(), Str
         crate::direct::let_read(&mut spec.args, places);
         return Ok(());
     }
-    let rules = rules_of(places)?;
+    let rules = rules_of(places, spec.working_dir.as_deref())?;
     if rules.is_empty() {
         return Ok(());
     }
@@ -125,54 +155,74 @@ pub(crate) fn allow(spec: &mut CommandSpec, places: &[String]) -> Result<(), Str
 }
 
 /// `Read(//full/path)`. A link needs a rule for where it leads, too.
-fn rules_for(place: &Path) -> Vec<String> {
+fn rules_for(place: &Path) -> Result<Vec<String>, String> {
     if !place.is_absolute() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let real = crate::paths::real(place).unwrap_or_else(|_| place.to_path_buf());
     let both = [place, real.as_path()];
     if both.iter().any(|path| crate::direct::is_private(path)) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let all = if real.is_dir() { "/**" } else { "" };
-    let rules: Option<Vec<String>> = both
-        .iter()
-        .map(|path| Some(format!("Read(/{}{all})", rooted(path)?)))
-        .collect();
-    let mut rules = rules.unwrap_or_default();
+    let mut rules = Vec::new();
+    for path in both {
+        // The top of the disk is not a choice.
+        let Some(path) = rooted(path)? else {
+            return Ok(Vec::new());
+        };
+        rules.push(format!("Read(/{path}{all})"));
+    }
     rules.dedup();
-    rules
+    Ok(rules)
 }
 
 /// The path from the top with `/`, as Claude Code writes it: `/home/me/a.txt`,
-/// and `/c/Users/me/a.txt` for Windows. None for a name that would open more
-/// than itself, or that ends the rule.
-fn rooted(path: &Path) -> Option<String> {
-    let text = path.to_str()?;
+/// and `/c/Users/me/a.txt` for Windows. None for the top of the disk, and a
+/// sentence for a name that would open more than itself, or that ends the rule.
+fn rooted(path: &Path) -> Result<Option<String>, String> {
+    let text = path.to_string_lossy();
     let text = if cfg!(windows) {
-        let text = text.strip_prefix(r"\\?\").unwrap_or(text);
-        let (drive, rest) = text.split_once(':')?;
+        let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+        let Some((drive, rest)) = text.split_once(':') else {
+            return Ok(None);
+        };
         format!("/{}{}", drive.to_ascii_lowercase(), rest.replace('\\', "/"))
     } else {
-        text.to_string()
+        text.into_owned()
     };
     let text = text.trim_end_matches('/');
-    // The top of the disk is not a choice.
     if text.matches('/').count() < 2 {
-        return None;
+        return Ok(None);
     }
-    let mut open = 0i32;
-    for c in text.chars() {
-        match c {
-            '*' | '?' | '[' | ']' | '{' | '}' | '\\' => return None,
-            c if c.is_control() => return None,
-            '(' => open += 1,
-            ')' if open == 0 => return None,
-            ')' => open -= 1,
-            _ => {}
+    if let Some(problem) = crate::workspace::path_name_problem(text) {
+        return Err(problem);
+    }
+    if let Some((name, sign)) = rule_sign(text) {
+        return Err(format!(
+            "The name “{name}” has “{sign}” in it, so this AI cannot be allowed to read it and nothing else. Rename it, then choose it again."
+        ));
+    }
+    Ok(Some(text.to_string()))
+}
+
+/// The part of a path that no rule can name, and the sign that is why
+/// (`ruleSign` in `picked-names.ts`).
+fn rule_sign(path: &str) -> Option<(&str, char)> {
+    let mut open: Vec<&str> = Vec::new();
+    for name in path.split('/') {
+        for sign in name.chars() {
+            match sign {
+                '*' | '?' | '[' | ']' | '{' | '}' | '\\' | char::REPLACEMENT_CHARACTER => {
+                    return Some((name, sign))
+                }
+                '(' => open.push(name),
+                ')' if open.pop().is_none() => return Some((name, sign)),
+                _ => {}
+            }
         }
     }
-    (open == 0).then(|| text.to_string())
+    Some((open.pop()?, '('))
 }
 
 #[cfg(all(test, unix))]
@@ -222,7 +272,7 @@ mod tests {
         std::fs::write(&file, "a").unwrap();
         std::os::unix::fs::symlink(&file, &link).unwrap();
         assert_eq!(
-            rules_for(&link),
+            rules_for(&link).unwrap(),
             [
                 format!("Read(/{})", link.to_string_lossy()),
                 format!("Read(/{})", file.to_string_lossy())
@@ -233,7 +283,7 @@ mod tests {
         std::fs::write(&key, "a").unwrap();
         let innocent = root.join("notes.txt");
         std::os::unix::fs::symlink(&key, &innocent).unwrap();
-        assert!(rules_for(&innocent).is_empty());
+        assert!(rules_for(&innocent).unwrap().is_empty());
     }
 
     #[test]
@@ -242,21 +292,106 @@ mod tests {
             "relative.txt",
             "/",
             "/home",
-            "/home/me/*.txt",
-            "/home/me/a?.txt",
-            "/home/me/[a].txt",
-            "/home/me/{a,b}.txt",
-            "/home/me/smile :).txt",
-            "/home/me/open (.txt",
-            "/home/me/two\nlines.txt",
             "/home/me/.env",
             "/home/me/.ssh/config",
         ] {
-            assert!(rules_for(Path::new(name)).is_empty(), "{name}");
+            assert_eq!(rules_for(Path::new(name)), Ok(Vec::new()), "{name}");
         }
         let mut none = spec(&["-p"]);
         allow(&mut none, &["relative.txt".into()]).unwrap();
         assert_eq!(none.args, ["-p"]);
+    }
+
+    #[test]
+    fn a_name_that_no_rule_can_hold_is_said_and_never_left_out() {
+        let shared: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/test/picked-names.json")).unwrap();
+        for case in shared["rules"].as_array().unwrap() {
+            let path = case["path"].as_str().unwrap();
+            let sign = case["sign"].as_str().and_then(|sign| sign.chars().next());
+            let expected = sign.map(|sign| (case["at"].as_str().unwrap(), sign));
+            assert_eq!(rule_sign(path), expected, "{path}");
+            let rules = rules_for(Path::new(path));
+            match expected {
+                None => assert_eq!(rules, Ok(vec![format!("Read(/{path})")])),
+                Some((at, sign)) => {
+                    let error = rules.unwrap_err();
+                    let named = format!("The name “{at}” has “{sign}” in it");
+                    assert!(error.contains(&named), "{error}");
+                }
+            }
+        }
+        for case in shared["keeps"].as_array().unwrap() {
+            let path = case["path"].as_str().unwrap();
+            let problem = crate::workspace::path_name_problem(path);
+            assert_eq!(problem.as_deref(), case["says"].as_str(), "{path}");
+            assert_eq!(problem.is_none(), case["ok"].as_bool().unwrap(), "{path}");
+        }
+        // Not one file less than the person chose.
+        let mut some = spec(&["-p"]);
+        let chosen = ["/home/me/a.txt".to_string(), "/home/me/[b].txt".to_string()];
+        assert!(allow(&mut some, &chosen).unwrap_err().contains("[b].txt"));
+        assert_eq!(some.args, ["-p"]);
+    }
+
+    #[test]
+    fn a_link_to_a_name_that_no_rule_can_hold_is_said_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        std::fs::write(root.join("a*.txt"), "a").unwrap();
+        std::os::unix::fs::symlink(root.join("a*.txt"), root.join("plain.txt")).unwrap();
+        let error = rules_for(&root.join("plain.txt")).unwrap_err();
+        assert!(error.contains("The name “a*.txt” has “*” in it"), "{error}");
+    }
+
+    #[test]
+    fn a_run_does_not_start_with_a_name_that_no_rule_can_hold() {
+        let bench = Bench::new();
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        let mut files = Vec::new();
+        for name in ["plain.txt", "page [id].txt"] {
+            std::fs::write(root.join(name), "a").unwrap();
+            files.push(root.join(name).display().to_string());
+        }
+        let elsewhere = tempfile::tempdir().unwrap();
+        let elsewhere = elsewhere.path().display().to_string();
+        let own = root.display().to_string();
+        let inputs = HashMap::from([("files".to_string(), files.join("\n"))]);
+        for (id, level, folder, starts) in [
+            ("no-folder", "cliSettings", None, false),
+            ("elsewhere", "cliSettings", Some(elsewhere), false),
+            // In the folder where the AI works it needs no rule.
+            ("own-folder", "cliSettings", Some(own), true),
+            ("full-access", "fullAccess", None, true),
+        ] {
+            let profile = json!({
+                "id": "writer", "name": "Writer", "adapter": "claude",
+                "executable": std::env::current_exe().unwrap(), "permissionLevel": level,
+            });
+            let profile: AgentProfile = serde_json::from_value(profile).unwrap();
+            bench.db.upsert_agent_profile(&profile).unwrap();
+            let mut workflow = asks_for_files();
+            workflow.id = id.into();
+            for node in &mut workflow.nodes {
+                if node.id == "think" {
+                    node.config.working_dir.clone_from(&folder);
+                }
+            }
+            bench.db.upsert_workflow(&workflow).unwrap();
+            let engine = bench.engine();
+            let started =
+                engine.start_run_with_options(&workflow, id, &inputs, &Default::default());
+            match started {
+                Ok(_) => assert!(starts, "{id}"),
+                Err(error) => {
+                    assert!(!starts, "{id}: {error}");
+                    let error = error.to_string();
+                    let said = "The name “page [id].txt” has “[” in it, so this AI cannot be allowed to read it and nothing else. Rename it, then choose it again.";
+                    assert!(error.contains(said), "{error}");
+                }
+            }
+        }
     }
 
     #[test]

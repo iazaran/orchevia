@@ -9,8 +9,9 @@ import {
   classifyEdgeLabel,
   findLoopEdges,
   newId,
-  stepMeta,
   reachableFrom,
+  removeFromWorkflow,
+  stepMeta,
   type Workflow,
   type WorkflowEdge,
   type WorkflowNode,
@@ -81,7 +82,9 @@ function meetings(
   // meets nothing.
   const back = new Set<string>();
   for (const { id } of workflow.nodes) {
-    const stack: [string, number][] = seen.has(id) ? [] : [[id, 0]];
+    // Another step led to it already, and what is open now is on the way.
+    if (seen.has(id)) continue;
+    const stack: [string, number][] = [[id, 0]];
     seen.add(id);
     open.add(id);
     for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
@@ -394,25 +397,6 @@ export function placeInGap(
   };
 }
 
-/** What goes when a step is deleted from the plan: the step, and those that
- * only belong to it, such as the steps under a question. */
-export function deletedWith(workflow: Workflow, id: string): Set<string> {
-  const healed = heal(workflow, id);
-  const start = workflow.nodes.find((node) => node.type === 'start');
-  if (start === undefined) return new Set([id]);
-  const before = reachableFrom(workflow, start.id);
-  const after = reachableFrom(healed, start.id);
-  return new Set(
-    workflow.nodes
-      .filter(
-        (node) =>
-          node.id === id ||
-          (before.has(node.id) && !after.has(node.id) && node.type !== 'end'),
-      )
-      .map((node) => node.id),
-  );
-}
-
 /** The step that takes the place of another one, or the end. */
 function followerOf(
   workflow: Workflow,
@@ -430,7 +414,7 @@ function followerOf(
     if (only !== undefined && more.length === 0) return only.target;
   }
   // Ways that never meet are over after it.
-  const end = workflow.nodes.find((node) => node.type === 'end')?.id;
+  const end = workflow.nodes.find((node) => node.type === 'end' && node.id !== id)?.id;
   const forward = workflow.edges.filter(
     (edge) => !isFailure(edge) && !loops.has(edge.id),
   );
@@ -453,7 +437,7 @@ function followerOf(
 /** What led to the step leads to the one that follows it. */
 function heal(workflow: Workflow, id: string): Workflow {
   const next = followerOf(workflow, id, findLoopEdges(workflow));
-  const end = workflow.nodes.find((node) => node.type === 'end')?.id;
+  const end = workflow.nodes.find((node) => node.type === 'end' && node.id !== id)?.id;
   const edges: WorkflowEdge[] = [];
   for (const edge of workflow.edges) {
     if (edge.source === id) continue;
@@ -475,35 +459,99 @@ function heal(workflow: Workflow, id: string): Workflow {
   return { ...workflow, edges };
 }
 
-/** The step to which a run goes back only because of this one, or `null`. A
- * question that goes takes its ways with it, and a person sees them. */
-export function goesBackNoMore(workflow: Workflow, id: string): string | null {
-  if (workflow.nodes.some((node) => node.id === id && node.type === 'condition'))
-    return null;
+/** A way back of a run: the step it starts from, and the one it leads to. */
+type WayBack = readonly [from: string, to: string];
+
+/** The ways back that a run does not have any more when this step goes. What a
+ * step does when it fails goes with the step. */
+function waysBackLost(workflow: Workflow, id: string, after: Workflow): WayBack[] {
   const loops = findLoopEdges(workflow);
   const next = followerOf(workflow, id, loops);
-  const lost = workflow.edges.find(
-    (edge) =>
-      edge.source === id &&
-      loops.has(edge.id) &&
-      !isFailure(edge) &&
-      (edge.target !== next ||
-        workflow.edges.some((into) => into.target === id && into.source === next)),
-  );
-  return lost?.target ?? null;
+  const left = findLoopEdges(after);
+  // A question takes its ways with it, up to the step where they meet.
+  const under = new Set([id]);
+  for (const at of under)
+    for (const edge of workflow.edges)
+      if (
+        edge.source === at &&
+        edge.target !== next &&
+        !loops.has(edge.id) &&
+        !isFailure(edge)
+      )
+        under.add(edge.target);
+  return workflow.edges.flatMap((edge): WayBack[] => {
+    if (!loops.has(edge.id) || isFailure(edge)) return [];
+    const lost =
+      edge.target === id
+        ? !left.has(edge.id)
+        : under.has(edge.source) &&
+          (edge.target !== next ||
+            workflow.edges.some((into) => into.target === id && into.source === next));
+    return lost ? [[edge.source, edge.target]] : [];
+  });
 }
 
-/** The workflow without the step and without those that only belong to it. */
-export function deleteFromPlan(
+/** A step without the steps that only belong to it, such as those under a
+ * question. */
+function deleteOne(workflow: Workflow, id: string): { after: Workflow; gone: string[] } {
+  // Only one start can lead on. What a second one leads to stays.
+  const isStart = workflow.nodes.some((node) => node.id === id && node.type === 'start');
+  const start = workflow.nodes.find((node) => node.type === 'start');
+  const healed = isStart ? workflow : heal(workflow, id);
+  const before = reachableFrom(workflow, start?.id ?? id);
+  const still = reachableFrom(healed, start?.id ?? id);
+  const gone = workflow.nodes
+    .filter(
+      (node) =>
+        node.id === id ||
+        (!isStart && before.has(node.id) && !still.has(node.id) && node.type !== 'end'),
+    )
+    .map((node) => node.id);
+  return { after: removeFromWorkflow(healed, new Set(gone), new Set()), gone };
+}
+
+/** What happens when steps are deleted. */
+export interface Deletion {
+  /** The workflow without them. What led to them leads on. */
+  workflow: Workflow;
+  /** All steps that go: the chosen ones, and those that only belong to them. */
+  gone: ReadonlySet<string>;
+  /** Steps to which a run does not go back from there any more. */
+  back: string[];
+}
+
+/** Deletes steps, in the plan and on the map. `edges` are connections that a
+ * person chose together with them. */
+export function deleteSteps(
   workflow: Workflow,
-  id: string,
-  remove: (
-    workflow: Workflow,
-    nodes: ReadonlySet<string>,
-    edges: ReadonlySet<string>,
-  ) => Workflow,
-): Workflow {
-  return remove(heal(workflow, id), deletedWith(workflow, id), new Set());
+  ids: Iterable<string>,
+  edges: ReadonlySet<string> = new Set(),
+): Deletion {
+  let left = workflow;
+  const gone = new Set<string>();
+  const back: WayBack[] = [];
+  const chosen = new Set(ids);
+  const isQuestion = (id: string): boolean =>
+    workflow.nodes.some((node) => node.id === id && node.type === 'condition');
+  // Questions first: without the step to which one goes back, it would look as
+  // if the run were over after that answer.
+  for (const id of [...chosen].sort((a, b) => +isQuestion(b) - +isQuestion(a))) {
+    if (!left.nodes.some((node) => node.id === id)) continue;
+    const one = deleteOne(left, id);
+    back.push(...waysBackLost(left, id, one.after));
+    for (const step of one.gone) gone.add(step);
+    left = one.after;
+  }
+  return {
+    workflow: removeFromWorkflow(left, new Set(), edges),
+    gone,
+    // Nobody misses a way between steps that all go.
+    back: [
+      ...new Set(
+        back.flatMap(([from, to]) => (gone.has(from) && gone.has(to) ? [] : [to])),
+      ),
+    ],
+  };
 }
 
 export type MoveProblem = 'edge' | 'way' | 'uses';

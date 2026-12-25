@@ -7,6 +7,7 @@ import type {
   StoredWorkflow,
   ValidationIssue,
 } from './lib/workflow';
+import { openWindow } from './lib/windows';
 import { sameNodeResults, saveOpenEdits, useAppStore } from './store';
 afterEach(() => vi.restoreAllMocks());
 
@@ -1233,7 +1234,109 @@ it('lets an approval show what goes out from the moment that a step sends it', a
       : {};
   expect(edit(() => ({}))).toBeUndefined();
   expect(edit(sends)).toBe(true);
-  // Switched off by hand it stays off, whatever is changed later.
+  // Switched off by hand it stays off, whatever is changed later: also when the
+  // step that sends is taken away and connected again.
   expect(edit((node) => (node.id === 'ok' ? { exact: false } : {}))).toBe(false);
-  expect(edit(sends)).toBe(false);
+  const connect = (edges: Workflow['edges']): unknown => {
+    const now = useAppStore.getState().workflows[0]!.definition;
+    useAppStore.getState().updateActiveWorkflow({ ...now, edges });
+    return useAppStore.getState().workflows[0]!.definition.nodes[0]?.config.exact;
+  };
+  expect(connect([])).toBe(false);
+  expect(connect(wf.edges)).toBe(false);
+});
+
+const approvalBefore = (config: object): Workflow => ({
+  ...createEmptyWorkflow('Tickets'),
+  nodes: [
+    { id: 'ok', type: 'approval', position: { x: 0, y: 0 }, config: {} },
+    { id: 'jira', type: 'mcp', position: { x: 0, y: 0 }, config },
+  ],
+  edges: [{ id: 'e', source: 'ok', target: 'jira' }],
+});
+
+it('lets an approval show it when a step that read starts to change something', async () => {
+  const backend = __setMockBackendForTests();
+  const reads = { mcpServerId: 'jira', mcpTool: 'jira_get_issue' };
+  const stored = await backend.saveWorkflow(approvalBefore(reads));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    overlayRunId: null,
+    validation: [],
+  });
+  const now = (): Workflow => useAppStore.getState().workflows[0]!.definition;
+  const use = (mcpTool: string): void =>
+    useAppStore.getState().updateActiveWorkflow({
+      ...now(),
+      nodes: now().nodes.map((node) =>
+        node.id === 'jira' ? { ...node, config: { ...reads, mcpTool } } : node,
+      ),
+    });
+  use('jira_search');
+  expect(now().nodes[0]?.config.exact).toBeUndefined();
+  use('jira_create_issue');
+  expect(now().nodes[0]?.config.exact).toBe(true);
+});
+
+it('says how the last save went, and never that an older draft is saved', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Letters'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    overlayRunId: null,
+    validation: [],
+    uiNotices: [],
+    workflowSaveStates: {},
+  });
+  const said = (): unknown[] =>
+    useAppStore.getState().uiNotices.map(({ content }) => content);
+  const save = (name: string): Promise<unknown> => {
+    const now = useAppStore.getState().workflows[0]!.definition;
+    return useAppStore.getState().saveActiveWorkflow({ ...now, name });
+  };
+  // Both happen while a window is open, where “Saved” waits.
+  const close = openWindow(document.createElement('div'));
+  await save('Two');
+  expect(said()).toEqual(['Saved']);
+  const fail = vi.spyOn(backend, 'saveWorkflow').mockRejectedValue(new Error('no room'));
+  const failing = save('Three');
+  // The draft is another one from now on.
+  expect(said()).toEqual([]);
+  await expect(failing).rejects.toThrow('no room');
+  expect(said()).toEqual(['Save failed: no room']);
+  fail.mockRestore();
+  await save('Four');
+  expect(said()).toEqual(['Saved']);
+  close();
+  vi.spyOn(backend, 'saveWorkflow').mockRejectedValue(new Error('no room'));
+  await expect(save('Five')).rejects.toThrow('no room');
+  expect(said()).toEqual(['Save failed: no room']);
+  vi.restoreAllMocks();
+});
+
+it('brings an earlier version back as it was, and Undo takes it back', async () => {
+  const backend = __setMockBackendForTests();
+  // Saved before approvals could show what goes out.
+  const old = approvalBefore({ mcpServerId: 'jira', mcpTool: 'jira_create_issue' });
+  const later = { ...old, nodes: old.nodes.slice(0, 1), edges: [] };
+  const stored = await backend.saveWorkflow(later);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    overlayRunId: null,
+    validation: [],
+    undoSteps: {},
+  });
+  const now = (): Workflow => useAppStore.getState().workflows[0]!.definition;
+  await useAppStore.getState().saveActiveWorkflow(old, stored.updatedAt, 'restore');
+  expect(now().nodes).toEqual(old.nodes);
+  expect((await backend.getWorkflow(old.id))?.definition.nodes).toEqual(old.nodes);
+  // The next change is one of the person, and switches nothing on either.
+  useAppStore.getState().updateActiveWorkflow({ ...now(), name: 'Other tickets' });
+  expect(now().nodes[0]?.config.exact).toBeUndefined();
+  useAppStore.getState().undoWorkflow();
+  useAppStore.getState().undoWorkflow();
+  expect(now().nodes).toEqual(later.nodes);
 });

@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanPathInputs, type WorkflowInput } from '../lib/workflow';
+import { createDefaultProfile } from '../lib/agents';
+import { cleanPathInputs, type NodeConfig, type WorkflowInput } from '../lib/workflow';
+import { useAppStore } from '../store';
 import { WorkflowInputFields } from './WorkflowInputFields';
 
 const pick = vi.hoisted(() => vi.fn());
@@ -16,11 +18,20 @@ const FIELD: WorkflowInput = {
 };
 
 let sent = '';
-function Form({ usual }: { usual?: string }): React.JSX.Element {
+function Form({
+  usual,
+  config = {},
+}: {
+  usual?: string;
+  config?: NodeConfig;
+}): React.JSX.Element {
   const [values, setValues] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<Record<string, string>>({});
   return (
     <WorkflowInputFields
+      workflow={{
+        nodes: [{ id: 'think', type: 'agent', position: { x: 0, y: 0 }, config }],
+      }}
       fields={[usual === undefined ? FIELD : { ...FIELD, default: usual }]}
       inputs={values}
       setInput={(name, value) => {
@@ -97,24 +108,60 @@ it('goes from the list to the paths and back', async () => {
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
 
-it('keeps the exact name of a file that was picked', async () => {
+it('refuses a picked name that would become the name of another file', async () => {
   Object.assign(window, { __TAURI_INTERNALS__: {} });
-  // Both are there: only the space at the end tells them apart.
-  pick.mockResolvedValueOnce(['/home/me/report.txt ']);
+  pick.mockResolvedValueOnce([
+    '/home/me/report.txt ',
+    '/home/me/plan.txt',
+    '/home/me/two\nlines.txt',
+  ]);
   render(<Form />);
   fireEvent.click(screen.getByRole('button', { name: 'Choose files for Letters' }));
-  await screen.findByText('report.txt');
-  const clean = (): string | undefined =>
-    cleanPathInputs({ inputs: [FIELD] }, { letters: sent })['letters'];
-  expect(clean()).toBe('["/home/me/report.txt "]');
-  // Also when another one is written below it.
-  fireEvent.click(screen.getByRole('button', { name: 'Write the paths' }));
+  const why = await screen.findByRole('alert');
+  expect(why).toHaveTextContent(
+    'The name “report.txt ” begins or ends with a space. Rename it, then choose it again.',
+  );
+  expect(why).toHaveTextContent('The name “two lines.txt” has a hidden character in it');
+  // The other one is taken as it is.
+  expect(sent).toBe('["/home/me/plan.txt"]');
+  // The next choice starts anew.
+  pick.mockResolvedValueOnce(['/home/me/last.txt']);
+  fireEvent.click(screen.getByRole('button', { name: 'Add files for Letters' }));
+  await screen.findByText('last.txt');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('refuses a picked name that its AI could not be allowed to read alone', async () => {
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  const claude = createDefaultProfile('claude');
+  useAppStore.setState({ profiles: [claude], agentPermissionDefault: null });
+  const think = { agentProfileId: claude.id };
+  render(<Form config={think} />);
+  pick.mockResolvedValueOnce(['/home/me/shop/[id].tsx']);
+  fireEvent.click(screen.getByRole('button', { name: 'Choose files for Letters' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The name “[id].tsx” has “[” in it, so this AI cannot be allowed to read it',
+  );
+  expect(sent).toBe('');
+  act(() => useAppStore.setState({ agentPermissionDefault: 'fullAccess' }));
+  pick.mockResolvedValueOnce(['/home/me/shop/[id].tsx']);
+  fireEvent.click(screen.getByRole('button', { name: 'Choose files for Letters' }));
+  await screen.findByText('[id].tsx');
+  expect(sent).toBe('["/home/me/shop/[id].tsx"]');
+  useAppStore.setState({ profiles: [], agentPermissionDefault: null });
+});
+
+it('changes no name in an older list when another one is written below it', () => {
+  // The run says that the first one cannot be used, and never takes its sibling.
+  render(<Form usual={'["/home/me/report.txt "]'} />);
   const box = screen.getByLabelText('Letters (required)');
   fireEvent.change(box, {
     target: { value: '/home/me/report.txt \n "/home/me/b.txt" ' },
   });
   fireEvent.blur(box);
-  expect(clean()).toBe('["/home/me/report.txt ","/home/me/b.txt"]');
+  expect(cleanPathInputs({ inputs: [FIELD] }, { letters: sent })['letters']).toBe(
+    '["/home/me/report.txt ","/home/me/b.txt"]',
+  );
 });
 
 it('changes nothing when the usual files are only looked at', () => {

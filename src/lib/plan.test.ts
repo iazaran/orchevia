@@ -3,9 +3,7 @@ import templates from './builtin-templates.json';
 import { insertStep, placeOnEdge, stepPlaces, type NewStep } from './add-step';
 import {
   copyInPlan,
-  deletedWith,
-  deleteFromPlan,
-  goesBackNoMore,
+  deleteSteps,
   moveInPlan,
   moveProblem,
   placeInGap,
@@ -14,12 +12,7 @@ import {
   type PlanGap,
   type PlanLine,
 } from './plan';
-import {
-  removeFromWorkflow,
-  validateWorkflowLocal,
-  type NodeKind,
-  type Workflow,
-} from './workflow';
+import { validateWorkflowLocal, type NodeKind, type Workflow } from './workflow';
 
 /** `a>b:yes` is a connection; a name that ends with `?` is a question. */
 function flow(...lines: string[]): Workflow {
@@ -221,7 +214,7 @@ describe('the plan of a workflow', () => {
     const plan = planOf(workflow);
     expect(read(plan)).toEqual(['done']);
     expect([...plan.loose].sort()).toEqual(['a', 'b', 'x']);
-    expect([...deletedWith(workflow, 'x')]).toEqual(['x']);
+    expect([...deleteSteps(workflow, ['x']).gone]).toEqual(['x']);
   });
 
   it('shows every step of every ready-made workflow once', () => {
@@ -275,25 +268,19 @@ describe('changing the plan', () => {
 
   it('deletes a step and closes the gap', () => {
     const line = flow('start>a', 'a>b', 'b>end');
-    expect([...deletedWith(line, 'a')]).toEqual(['a']);
-    expect(ways(deleteFromPlan(line, 'a', removeFromWorkflow))).toEqual([
-      'b>end',
-      'start>b',
-    ]);
+    expect([...deleteSteps(line, ['a']).gone]).toEqual(['a']);
+    expect(ways(deleteSteps(line, ['a']).workflow)).toEqual(['b>end', 'start>b']);
   });
 
   it('deletes a question with the steps under it, and goes on after them', () => {
-    expect([...deletedWith(meet, 'q?')].sort()).toEqual(['a', 'b', 'q?']);
-    expect(ways(deleteFromPlan(meet, 'q?', removeFromWorkflow))).toEqual([
-      'c>end',
-      'start>c',
-    ]);
+    expect([...deleteSteps(meet, ['q?']).gone].sort()).toEqual(['a', 'b', 'q?']);
+    expect(ways(deleteSteps(meet, ['q?']).workflow)).toEqual(['c>end', 'start>c']);
   });
 
   it('keeps the steps that follow when a step with a way for failure goes', () => {
     const workflow = flow('start>a', 'a>b', 'a>f:failure', 'f>c', 'b>c', 'c>end');
-    expect([...deletedWith(workflow, 'a')].sort()).toEqual(['a', 'f']);
-    expect(ways(deleteFromPlan(workflow, 'a', removeFromWorkflow))).toEqual([
+    expect([...deleteSteps(workflow, ['a']).gone].sort()).toEqual(['a', 'f']);
+    expect(ways(deleteSteps(workflow, ['a']).workflow)).toEqual([
       'b>c',
       'c>end',
       'start>b',
@@ -311,8 +298,8 @@ describe('changing the plan', () => {
   );
 
   it('still goes back when the step before it goes', () => {
-    expect(goesBackNoMore(again, 'fix')).toBeNull();
-    const less = deleteFromPlan(again, 'fix', removeFromWorkflow);
+    expect(deleteSteps(again, ['fix']).back).toEqual([]);
+    const less = deleteSteps(again, ['fix']).workflow;
     expect(ways(less)).toEqual(
       ['good?>send:true', 'good?>write:false', 'review>good?', 'send>end'].concat([
         'start>write',
@@ -331,18 +318,16 @@ describe('changing the plan', () => {
       'send>end',
     );
     // Without it the question would only ask itself again.
-    expect(goesBackNoMore(round, 'fix')).toBe('good?');
-    expect(ways(deleteFromPlan(round, 'fix', removeFromWorkflow))).toContain(
-      'good?>end:false',
-    );
+    expect(deleteSteps(round, ['fix']).back).toEqual(['good?']);
+    expect(ways(deleteSteps(round, ['fix']).workflow)).toContain('good?>end:false');
     const both = flow('start>a', 'a>b', 'b>a', 'b>c', 'c>end');
-    expect(goesBackNoMore(both, 'b')).toBe('a');
-    expect(goesBackNoMore(both, 'c')).toBeNull();
+    expect(deleteSteps(both, ['b']).back).toEqual(['a']);
+    expect(deleteSteps(both, ['c']).back).toEqual([]);
   });
 
   it('keeps what follows when a question goes that led back', () => {
-    expect([...deletedWith(again, 'good?')].sort()).toEqual(['fix', 'good?']);
-    expect(ways(deleteFromPlan(again, 'good?', removeFromWorkflow))).toEqual([
+    expect([...deleteSteps(again, ['good?']).gone].sort()).toEqual(['fix', 'good?']);
+    expect(ways(deleteSteps(again, ['good?']).workflow)).toEqual([
       'review>send',
       'send>end',
       'start>write',
@@ -390,21 +375,182 @@ describe('changing the plan', () => {
     expect(copyInPlan(meet, 'q?')).toBeNull();
   });
 
+  it('keeps the shared step, in whatever order the steps are stored', () => {
+    for (const order of [
+      ['a', 'c', 'b', 'q?', 'start', 'end'],
+      ['c', 'b', 'a', 'end', 'q?', 'start'],
+      ['b', 'end', 'c', 'start', 'a', 'q?'],
+    ]) {
+      const nodes = order.flatMap((id) => meet.nodes.filter((node) => node.id === id));
+      const { workflow, gone } = deleteSteps({ ...meet, nodes }, ['q?']);
+      expect([...gone].sort(), order.join()).toEqual(['a', 'b', 'q?']);
+      expect(ways(workflow), order.join()).toEqual(['c>end', 'start>c']);
+      expect(read(planOf({ ...meet, nodes })), order.join()).toEqual(read(planOf(meet)));
+    }
+  });
+
+  it('says which way back goes with a question, and with the step it leads to', () => {
+    const retry = flow(
+      'start>write',
+      'write>good?',
+      'good?>send:true',
+      'good?>write:false',
+      'send>end',
+    );
+    const question = deleteSteps(retry, ['good?']);
+    expect([...question.gone]).toEqual(['good?']);
+    expect(question.back).toEqual(['write']);
+    expect(ways(question.workflow)).toEqual(['send>end', 'start>write', 'write>send']);
+    // The question would only ask itself again.
+    expect(deleteSteps(retry, ['write']).back).toEqual(['write']);
+    // Another question that leads back does not hide the one that goes.
+    const two = flow(
+      'start>write',
+      'write>good?',
+      'good?>short?:true',
+      'good?>fix:false',
+      'short?>send:true',
+      'short?>fix:false',
+      'fix>write',
+      'send>end',
+    );
+    expect(deleteSteps(two, ['short?']).back).toEqual(['write']);
+    expect([...deleteSteps(two, ['short?']).gone]).toEqual(['short?']);
+    // Nobody misses a way between steps that all go.
+    const all = deleteSteps(retry, ['write', 'good?']);
+    expect(all.back).toEqual([]);
+    expect(ways(all.workflow)).toEqual(['send>end', 'start>send']);
+  });
+
+  it('deletes several steps at once, and an end or a start that is too many', () => {
+    const line = flow('start>a', 'a>b', 'b>c', 'c>end');
+    for (const ids of [
+      ['a', 'c'],
+      ['c', 'a'],
+    ])
+      expect(ways(deleteSteps(line, ids).workflow)).toEqual(['b>end', 'start>b']);
+    // A connection that was chosen with them goes, too.
+    expect(ways(deleteSteps(line, ['a'], new Set(['e2'])).workflow)).toEqual([
+      'c>end',
+      'start>b',
+    ]);
+    const ends = flow('start>q?', 'q?>end:true', 'q?>end2:false');
+    for (const [id, other] of [
+      ['end', 'end2'],
+      ['end2', 'end'],
+    ] as const) {
+      const less = deleteSteps(ends, [id]);
+      expect([...less.gone]).toEqual([id]);
+      expect(ways(less.workflow)).toEqual([
+        `q?>${other}:false`,
+        `q?>${other}:true`,
+        'start>q?',
+      ]);
+    }
+    const second = { ...line.nodes[0], id: 'start2' } as (typeof line.nodes)[number];
+    const starts = {
+      ...line,
+      nodes: [second, ...line.nodes],
+      edges: [...line.edges, { id: 'x', source: 'start2', target: 'b' }],
+    };
+    for (const id of ['start', 'start2'])
+      expect([...deleteSteps(starts, [id]).gone], id).toEqual([id]);
+  });
+
+  /** What goes with one step in the ready-made workflows, and to which step the
+   * run does not go back any more. With every other step nothing else goes. */
+  const WITH: Record<string, [others: string, back?: string]> = {
+    'Review Pull Request: diff': ['revA revB'],
+    'Review Pull Request: gate': ['approve note clean'],
+    'Run Multi-Agent Review: diff': ['revA revB'],
+    'Run Multi-Agent Review: gate': ['triage clean'],
+    'Address Review Feedback: gate': ['fix', 'tests'],
+    'Ticket to Draft PR: tests': ['rev_fast rev_deep'],
+    'Ticket to Draft PR: gate': ['fix', 'tests'],
+    'Blog Post from a Brief: gate': ['revise', 'review'],
+    'Product Launch Kit: position': ['landing email posts ads'],
+    'Research Report with Sources: gate': ['revise', 'check'],
+    'Write Anything After a Few Questions: gate': ['revise', 'review'],
+    'Motif · AI briefing: changed': ['brief'],
+    'Morning News Brief: any': ['brief tell'],
+    'A Draft Reply for Every Mail: needs': [
+      'urgent ring draft check clear look outlook into ready tell',
+    ],
+    'A Draft Reply for Every Mail: urgent': ['ring'],
+    'A Draft Reply for Every Mail: clear': ['look outlook into ready tell'],
+    'A Draft Reply for Every Mail: outlook': ['into ready tell'],
+    'Invoices from Mail into a Table: found': ['add line tell'],
+    'Tell Me When a Page Shows It: matters': ['tell'],
+    'A Welcome Letter for Every Booking: booking': ['ask save'],
+    'Is My Website Up?: look': ['today first tell'],
+    'Is My Website Up?: first': ['tell'],
+    'Answers to Reviews: clear': ['look tell'],
+    'New Requests into a Table: found': ['add draft check clear look tell'],
+    'New Requests into a Table: clear': ['look tell'],
+    'Customer Requests Sorted into a Table: found': ['add line tell'],
+    'Questions Your Documents Do Not Answer: any': ['draft tell'],
+    'Delivery Notes into a Table: found': ['add line tell'],
+    'Tell a Customer about a Delay: clear': ['look tell'],
+    'Applications into a Table: found': ['add line tell'],
+    'Answers to People Who Applied: clear': ['look tell'],
+    'A Job Ad from a Few Facts: clear': ['look tell'],
+  };
+
   it('leaves every ready-made workflow whole when any one step goes', () => {
+    const met = new Set<string>();
     for (const { workflow, name } of templates as unknown as {
       name: string;
       workflow: Workflow;
     }[])
       for (const node of workflow.nodes) {
         if (node.type === 'start' || node.type === 'end') continue;
-        const less = deleteFromPlan(workflow, node.id, removeFromWorkflow);
-        expect(planOf(less).loose, `${name}: ${node.id}`).toEqual([]);
+        const at = `${name}: ${node.id}`;
+        met.add(at);
+        const { workflow: less, gone, back } = deleteSteps(workflow, [node.id]);
+        // These steps go, and no other one.
+        const [others = '', lost] = WITH[at] ?? [];
+        const all = new Set([node.id, ...others.split(' ').filter((id) => id !== '')]);
+        expect([...gone].sort(), at).toEqual([...all].sort());
+        expect(back, at).toEqual(lost === undefined ? [] : [lost]);
+        expect(
+          less.nodes.map(({ id }) => id),
+          at,
+        ).toEqual(workflow.nodes.map(({ id }) => id).filter((id) => !all.has(id)));
+        // A connection between two steps that stay is the same as before, one
+        // that led to the step leads on, all to one place, and none is new.
+        const stays = workflow.edges.filter(
+          ({ source, target }) => !all.has(source) && !all.has(target),
+        );
+        expect(
+          less.edges.filter(({ id }) => stays.some((edge) => edge.id === id)),
+          at,
+        ).toEqual(stays);
+        const moved = less.edges.filter(
+          ({ id }) => !stays.some((edge) => edge.id === id),
+        );
+        for (const edge of moved) {
+          const was = workflow.edges.find(({ id }) => id === edge.id);
+          expect({ ...edge, target: node.id }, at).toEqual(was);
+        }
+        expect(new Set(moved.map(({ target }) => target)).size, at).toBe(1);
+        expect(planOf(less).loose, at).toEqual([]);
         const broken = validateWorkflowLocal(less).filter(({ code }) =>
           ['unreachable-node', 'edge-self', 'condition-edges', 'no-path-to-end'].includes(
             code,
           ),
         );
-        expect(broken, `${name}: ${node.id}`).toEqual([]);
+        expect(broken, at).toEqual([]);
+        // The order in which the steps are stored changes nothing.
+        for (let first = 1; first < workflow.nodes.length; first += 1) {
+          const nodes = [
+            ...workflow.nodes.slice(first),
+            ...workflow.nodes.slice(0, first),
+          ].reverse();
+          const again = deleteSteps({ ...workflow, nodes }, [node.id]);
+          expect([...again.gone].sort(), at).toEqual([...all].sort());
+          expect(again.workflow.edges, at).toEqual(less.edges);
+        }
       }
+    expect(Object.keys(WITH).filter((at) => !met.has(at))).toEqual([]);
   });
 });

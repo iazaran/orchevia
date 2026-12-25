@@ -22,11 +22,12 @@ import {
   type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { insertStep, nameOf, type NewStep, type StepPlace } from '../lib/add-step';
+import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
 import { edgeRoutes, runsSideways } from '../lib/edge-path';
 import { getBackend } from '../lib/backend';
 import { orList, shown, t, useLanguage, type Language } from '../lib/language';
 import { withDraftInputs } from '../lib/outlook';
+import { stepName } from '../lib/run-report';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
   stepMeta,
@@ -47,6 +48,7 @@ import { stepInYourWords } from '../lib/your-words';
 import { usualProfile } from '../lib/step-choices';
 import type { WorkflowLook } from '../lib/ui-mode';
 import { useAppStore } from '../store';
+import { askToDelete } from './delete-steps';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
 import { PlanView } from './PlanView';
@@ -62,30 +64,35 @@ const edgeTypes = { default: RoutedEdge };
 const nodeDetail = (workflow: Workflow, node: WorkflowNode): string =>
   stepDetail(workflow, node, useAppStore.getState().workflows);
 
+/** How the map hears and keeps a step. It follows every change of the workflow. */
+function asFlowNode(
+  wf: Workflow,
+  n: WorkflowNode,
+): Pick<Node, 'ariaLabel' | 'domAttributes' | 'deletable'> {
+  const alone = (kind: NodeKind): boolean =>
+    n.type === kind && wf.nodes.filter(({ type }) => type === kind).length === 1;
+  return {
+    ariaLabel: stepName(n.id, n),
+    domAttributes: { 'aria-roledescription': shown('step') },
+    // The toolbar cannot add Start or End, so the only one stays.
+    deletable: !alone('start') && !alone('end'),
+  };
+}
+
 function toFlowNodes(
   wf: Workflow,
   selectedId: string | null,
   overlay: Record<string, string>,
   issues: Record<string, 'error' | 'warning'>,
 ): Node<CanvasNodeData>[] {
-  const count = (kind: NodeKind): number =>
-    wf.nodes.filter((n) => n.type === kind).length;
-  const starts = count('start');
-  const ends = count('end');
   return wf.nodes.map((n: WorkflowNode) => ({
+    ...asFlowNode(wf, n),
     id: n.id,
     type: 'orchevia',
     selected: n.id === selectedId,
-    ariaLabel: nameOf(n),
-    domAttributes: { 'aria-roledescription': shown('step') },
     position: n.position,
-    // The toolbar cannot add Start or End, so the only one stays.
-    deletable: !(
-      (n.type === 'start' && starts === 1) ||
-      (n.type === 'end' && ends === 1)
-    ),
     data: {
-      label: n.label ?? stepMeta(n).label,
+      label: stepName(n.id, n),
       kind: n.type,
       kindLabel: stepMeta(n).label,
       detail: nodeDetail(wf, n),
@@ -142,7 +149,7 @@ export function toFlowEdges(
     if (name !== undefined) names.set(key(e), [...(names.get(key(e)) ?? []), name]);
   }
   const upper = new Map(wf.edges.map((e) => [key(e), e.id]));
-  const steps = new Map(wf.nodes.map((node) => [node.id, nameOf(node)]));
+  const steps = new Map(wf.nodes.map((node) => [node.id, stepName(node.id, node)]));
   return wf.edges.map((e: WorkflowEdge) => ({
     id: e.id,
     source: e.source,
@@ -487,13 +494,14 @@ export function WorkflowCanvas({
           : def.id === selectedNodeId;
         return {
           ...existing,
+          ...asFlowNode(workflow, def),
           selected,
           id: def.id,
           type: 'orchevia',
           position: moved ? def.position : (existing?.position ?? def.position),
           data: {
             direction: appliedDirection,
-            label: def.label ?? stepMeta(def).label,
+            label: stepName(def.id, def),
             kind: def.type,
             kindLabel: stepMeta(def).label,
             detail: nodeDetail(workflow, def),
@@ -517,6 +525,7 @@ export function WorkflowCanvas({
     appliedDirection,
     connectedEdgeIds,
     readOnly,
+    language,
   ]);
 
   const revalidate = useCallback(
@@ -973,43 +982,56 @@ export function WorkflowCanvas({
             onPaneClick={() => {
               selectNode(null);
             }}
-            // Selecting every End (or Start) at once keeps one, with its edges
-            // unless they were selected too.
-            onBeforeDelete={({ nodes: doomed, edges: doomedEdges }) => {
+            // Steps go as in the steps view: what led to them leads on, and
+            // more than the chosen ones goes only after a question.
+            onBeforeDelete={async ({ nodes: chosen, edges: doomedEdges }) => {
               // React Flow listens on the document, including inside our dialogs.
-              if (readOnly || document.querySelector('[aria-modal="true"]'))
-                return Promise.resolve(false);
-              const spared = sparedAnchors(workflow, new Set(doomed.map((n) => n.id)));
-              if (spared.size === 0) return Promise.resolve(true);
-              return Promise.resolve({
-                nodes: doomed.filter((n) => !spared.has(n.id)),
-                edges: doomedEdges.filter(
-                  (e) =>
-                    e.selected === true ||
-                    (!spared.has(e.source) && !spared.has(e.target)),
-                ),
-              });
-            }}
-            // One handler for steps and edges deleted together, so neither
-            // update overwrites the other.
-            onDelete={({ nodes: deletedNodes, edges: deletedEdges }) => {
-              if (readOnly) return;
-              const ids = new Set(deletedNodes.map((d) => d.id));
-              const updated = removeFromWorkflow(
+              if (readOnly || document.querySelector('[aria-modal="true"]')) return false;
+              // Selecting every End (or Start) at once keeps one, with its edges
+              // unless they were selected too.
+              const doomed = new Set(chosen.map((n) => n.id));
+              const spared = sparedAnchors(workflow, doomed);
+              const ids = [...doomed].filter((id) => !spared.has(id));
+              if (ids.length === 0)
+                return {
+                  nodes: [],
+                  edges: doomedEdges.filter(
+                    (e) =>
+                      e.selected === true ||
+                      (!spared.has(e.source) && !spared.has(e.target)),
+                  ),
+                };
+              const deletion = await askToDelete(
                 workflow,
                 ids,
-                new Set(deletedEdges.map((d) => d.id)),
+                new Set(
+                  doomedEdges
+                    .filter((e) => !doomed.has(e.source) && !doomed.has(e.target))
+                    .map((e) => e.id),
+                ),
+              );
+              if (deletion === null) return false;
+              const { workflow: updated, gone } = deletion;
+              updateActiveWorkflow(updated);
+              revalidate(updated);
+              if (selectedNodeId !== null && gone.has(selectedNodeId)) selectNode(null);
+              // Never leave a highlight pointing at a deleted node.
+              const still = (id: string | null): string | null =>
+                id !== null && gone.has(id) ? null : id;
+              setHoveredNodeId(still);
+              setFocusedNodeId(still);
+              return false;
+            }}
+            // Only connections come here.
+            onDelete={({ edges: deleted }) => {
+              if (readOnly) return;
+              const updated = removeFromWorkflow(
+                workflow,
+                new Set(),
+                new Set(deleted.map((e) => e.id)),
               );
               updateActiveWorkflow(updated);
               revalidate(updated);
-              if (selectedNodeId !== null && ids.has(selectedNodeId)) selectNode(null);
-              // Never leave a highlight pointing at a deleted node.
-              setHoveredNodeId((current) =>
-                current !== null && ids.has(current) ? null : current,
-              );
-              setFocusedNodeId((current) =>
-                current !== null && ids.has(current) ? null : current,
-              );
             }}
             onNodeDragStop={(_, node, movedNodes) => {
               if (!canMove) return;

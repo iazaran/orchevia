@@ -1,5 +1,6 @@
 import type { AgentProfile } from '../lib/agents';
 import { opensFiles } from '../lib/do-once';
+import { asksFirst, ruleProblem } from '../lib/picked-names';
 import { MAX_INPUT_FILES } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { BrowseButton, canBrowse } from './DirPicker';
@@ -14,6 +15,7 @@ export function TaskFiles({
   agent: AgentProfile | undefined;
 }): React.JSX.Element | null {
   const files = useAppStore((s) => s.homeFiles);
+  const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const keep = (next: readonly string[]): void =>
     useAppStore.setState({ homeFiles: [...new Set(next)] });
   if (!canBrowse()) return null;
@@ -30,6 +32,9 @@ export function TaskFiles({
         label="Add files for the task"
         text={files.length === 0 ? 'Add files…' : 'Add more files…'}
         className="btn btn-inline"
+        refuse={(path) =>
+          agent !== undefined && asksFirst(agent, appDefault) ? ruleProblem(path) : null
+        }
         onPicked={(path) => keep([...files, path])}
         onPickedAll={(paths) => keep([...files, ...paths])}
       />

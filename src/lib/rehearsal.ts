@@ -120,7 +120,7 @@ export function addressActs(address: string): boolean {
 }
 
 /** Whether the name of a tool says that it only reads: `jira_get_issue`. */
-function readingTool(name: string): boolean {
+export function readingTool(name: string): boolean {
   const words: string[] = [];
   for (let rest = name.trim(); rest !== '';) {
     const word = firstWord(rest);

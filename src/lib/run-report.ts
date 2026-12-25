@@ -1,3 +1,4 @@
+import { shown } from './language';
 import { nestedProgress, readableOutput } from './nested';
 import { isRecord, resultMetadata, type RunOptions } from './run-controls';
 import { parseTestCounts } from './step-summary';
@@ -256,7 +257,7 @@ export function stepOutcomeReport(
   if (latest.size === 0) return null;
   const rows = [...latest].map(([id, row]) => {
     const node = nodes.get(id);
-    const label = stepLabel(id, node?.label)
+    const label = stepName(id, node)
       .replace(/\s+/g, ' ')
       .replaceAll('`', '’')
       .replaceAll('|', '\\|');
@@ -370,7 +371,7 @@ export function runReport(
   else if (run.note !== null && output !== undefined)
     parts.push({ text: run.note, own: true });
   if (output !== undefined) {
-    const label = stepLabel(output.nodeId, node?.label);
+    const label = stepName(output.nodeId, node);
     if (output.stdout.trim() !== '')
       parts.push({
         ...(table === null ? {} : { heading: label }),
@@ -448,22 +449,20 @@ export function isBookkeeping(row: StoredNodeResult): boolean {
  * The number of the step of each row, by the id of the row. It is the number
  * that the plan of the workflow shows, so a step that asked, waited or worked
  * again keeps its own. What the plan does not know comes after it, in the order
- * of the run. The start and the end have none.
+ * of the run. The start, the end and what the engine writes itself have none.
  */
 export function stepNumbers(
   results: readonly StoredNodeResult[],
   workflow: Pick<Workflow, 'nodes'> | null,
   planned: ReadonlyMap<string, number> = new Map(),
 ): ReadonlyMap<number, number> {
-  const outside = new Set(
-    workflow?.nodes
-      .filter(({ type }) => type === 'start' || type === 'end')
-      .map(({ id }) => id),
-  );
+  const types = new Map(workflow?.nodes.map(({ id, type }) => [id, type]));
   const numbers = new Map(planned);
   const rows = new Map<number, number>();
   for (const { id, nodeId } of results) {
-    if (outside.has(nodeId)) continue;
+    const type = types.get(nodeId);
+    if (type === 'start' || type === 'end') continue;
+    if (type === undefined && Object.hasOwn(ENGINE_ROWS, nodeId)) continue;
     const number = numbers.get(nodeId) ?? Math.max(0, ...numbers.values()) + 1;
     numbers.set(nodeId, number);
     rows.set(id, number);
@@ -504,7 +503,7 @@ export function stepCounts(
 }
 
 /** Readable names for the rows the engine records for its own guards. */
-const GUARD_LABELS: Record<string, string> = {
+const ENGINE_ROWS: Record<string, string> = {
   __spend_guard: 'Spend guard',
   __usage_guard: 'Usage guard',
   __feedback: 'Feedback round',
@@ -514,15 +513,18 @@ const GUARD_LABELS: Record<string, string> = {
 
 /** A step's display name: its label, a guard's name, or the node id. */
 export function stepLabel(nodeId: string, label: string | undefined): string {
-  return label ?? GUARD_LABELS[nodeId] ?? nodeId;
+  return label ?? ENGINE_ROWS[nodeId] ?? nodeId;
 }
 
 /** The name of a step on the page: its own, else what it does. An id only when
- * the workflow does not have the step any more. */
-export const stepName = (nodeId: string, step: WorkflowNode | undefined): string =>
-  step === undefined
-    ? stepLabel(nodeId, undefined)
-    : step.label?.trim() || stepMeta(step).label;
+ * the workflow does not have the step any more. What the person wrote stays as
+ * it is, so only the words of the app are translated here. */
+export function stepName(nodeId: string, step: WorkflowNode | undefined): string {
+  if (step !== undefined) return step.label?.trim() || shown(stepMeta(step).label);
+  return Object.hasOwn(ENGINE_ROWS, nodeId)
+    ? shown(stepLabel(nodeId, undefined))
+    : nodeId;
+}
 
 /** Whether a round of corrections only looks again at something that changed. */
 export const looksAgain = (row: StoredNodeResult): boolean => {
@@ -534,7 +536,8 @@ export const looksAgain = (row: StoredNodeResult): boolean => {
 export const rowLabel = (
   row: StoredNodeResult,
   step: WorkflowNode | undefined,
-): string => (looksAgain(row) ? 'Check of the new version' : stepName(row.nodeId, step));
+): string =>
+  looksAgain(row) ? shown('Check of the new version') : stepName(row.nodeId, step);
 
 /** A step status in words; the engine's own names read as they are. */
 export function stepStatusText(status: string): string {
@@ -635,7 +638,7 @@ export function runProgress(
   const work = new Map(
     workflow.nodes
       .filter((node) => node.type !== 'start' && node.type !== 'end')
-      .map((node) => [node.id, node.label ?? node.id]),
+      .map((node) => [node.id, stepName(node.id, node)]),
   );
   const latest = new Map<string, string>();
   const running: string[] = [];

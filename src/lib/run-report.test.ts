@@ -84,8 +84,8 @@ describe('step outcomes', () => {
         '',
         '| Step | Outcome |',
         '| --- | --- |',
-        '| `review` | succeeded |',
-        '| `summary` | succeeded · 12 passed, 1 failed, 2 skipped |',
+        '| `AI step` | succeeded |',
+        '| `Command` | succeeded · 12 passed, 1 failed, 2 skipped |',
       ].join('\n'),
     );
     const dry = stepOutcomeReport(workflow, rows, DRY_RUN_NOTE);
@@ -106,13 +106,13 @@ describe('step outcomes', () => {
     const log = 'FAIL a.test.js\nTests: 1 failed, 2 passed, 3 total';
     const jest = { ...row(3, 'summary', '> jest', 'succeeded'), stderr: log };
     expect(markdown([review, jest])).toMatch(
-      /^\*\*How each .*2 passed, 1 failed.*\n\n## summary\n\n> jest\n\n## summary · stderr\n\nFAIL a\.test/s,
+      /^\*\*How each .*2 passed, 1 failed.*\n\n## Command\n\n> jest\n\n## Command · stderr\n\nFAIL a\.test/s,
     );
     // Also when nothing went to stdout, and when the tests failed the run.
     const silent = { ...jest, stdout: '', status: 'failed' };
     expect(runReport(workflow, [review, silent], real)?.row?.id).toBe(3);
     expect(markdown([review, silent], { ...real, succeeded: false })).toBe(
-      `## summary · stderr\n\n${log}`,
+      `## Command · stderr\n\n${log}`,
     );
     // Other messages of a command are not a report.
     const warned = { ...quiet, stderr: 'warning: old option' };
@@ -148,7 +148,7 @@ describe('step outcomes', () => {
     const report = (statuses: string[], items?: string[], stdout = '[]'): string | null =>
       stepOutcomeReport(nested, [listRow(statuses, items, stdout)], null);
     expect(report(['succeeded', 'failed'], ['a', 'b', 'c'])).toContain(
-      '| `each` | succeeded · 1 of 3 items succeeded, 1 failed, 1 not run |',
+      '| `Run a workflow` | succeeded · 1 of 3 items succeeded, 1 failed, 1 not run |',
     );
     expect(report(['succeeded'], ['a'])).toContain('· 1 of 1 item succeeded |');
     // One run without a list says what its result says.
@@ -195,10 +195,10 @@ it('a step waits with the run below it, or between two items with its own run', 
   });
   expect(runProgress(workflow, [between], true)).toMatchObject({
     running: [],
-    waiting: ['each'],
+    waiting: ['Run a workflow'],
   });
   expect(runProgress(workflow, [between])).toMatchObject({
-    running: ['each'],
+    running: ['Run a workflow'],
     waiting: [],
   });
 });
@@ -343,6 +343,16 @@ it('gives every row the number of its step in the plan', () => {
   ]);
   // Without its workflow a run still has an order.
   expect([...stepNumbers(results, null).values()]).toEqual([1, 2, 2, 3, 4, 2]);
+  // What the engine writes itself is no step of the plan.
+  const own = ['__usage_guard', '__spend_guard', '__feedback', '__feedback_guard', 'run'];
+  const more = own.map((nodeId, at) => row(10 + at, nodeId, ''));
+  for (const known of [wf, null])
+    expect([
+      ...stepNumbers([...more, ...results, ...more], known, planned).keys(),
+    ]).toEqual(known === null ? [1, 2, 3, 4, 5, 6] : [2, 3, 4, 5, 6]);
+  // A step of the person can have such an id.
+  wf.nodes.push({ id: 'run', type: 'agent', position: place, config: {} });
+  expect(stepNumbers([row(1, 'run', '')], wf, new Map([['run', 3]])).get(1)).toBe(3);
 });
 
 describe('step names and timeline colours', () => {
@@ -402,7 +412,7 @@ describe('feedback rows and run progress', () => {
       rejected: 0,
       cancelled: 0,
       skipped: 0,
-      running: ['coderabbit', 'summary'],
+      running: ['AI step', 'Command'],
       waiting: ['Approve'],
       toGo: 0,
     });
@@ -462,7 +472,7 @@ describe('feedback rows and run progress', () => {
       marker,
       row(5, 'review', 'x', 'running'),
     ]);
-    expect(progress).toMatchObject({ done: 0, running: ['review'], toGo: 2 });
+    expect(progress).toMatchObject({ done: 0, running: ['AI step'], toGo: 2 });
   });
 });
 

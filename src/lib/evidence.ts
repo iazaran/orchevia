@@ -1008,18 +1008,36 @@ const languageLine = (one: AskedFor, index: number): ProofLine => ({
   notes: [],
 });
 
+/** The open things that are a check, with its words (`of_checks` in `people.rs`). */
+const OF_A_CHECK: ReadonlySet<OpenThing['kind']> = new Set([
+  'checkFailed',
+  'checkSkipped',
+  'changed',
+]);
+
 /** The question of a condition in the words of its editor. The core knows it only
  * with the ids of the steps. */
 export function inPlainWords(evidence: Evidence, workflow: Workflow | null): Evidence {
   if (workflow === null) return evidence;
+  // What is still open says the question of its check once more.
+  const said = new Map<string, string>();
+  const place = (step: string | undefined, what: string): string =>
+    JSON.stringify([step ?? '', what]);
   const checks = evidence.checks.map((check): Check => {
     if (check.kind !== 'condition' || check.what === '') return check;
     const asked = workflow.nodes.find(({ id }) => id === check.nodeId)?.config.condition;
-    return asked === undefined
-      ? check
-      : { ...check, what: conditionText(workflow, asked) };
+    if (asked === undefined) return check;
+    const what = conditionText(workflow, asked);
+    said.set(place(check.step, check.what), what);
+    return { ...check, what };
   });
-  return { ...evidence, checks };
+  const open = evidence.open.map((one): OpenThing => {
+    const words = OF_A_CHECK.has(one.kind)
+      ? said.get(place(one.step, one.words ?? ''))
+      : undefined;
+    return words === undefined ? one : { ...one, words };
+  });
+  return { ...evidence, checks, open };
 }
 
 /** What the page shows, without empty groups. The open things come first. */

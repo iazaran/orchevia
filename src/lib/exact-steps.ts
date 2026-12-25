@@ -1,25 +1,43 @@
 import type { OutsideKind } from './actions';
-import { shownReason } from './rehearsal';
+import { appActionChanges, appActionSaves } from './business-apps';
+import { readingTool, shownReason } from './rehearsal';
 import { isPublicationStep, type Workflow, type WorkflowNode } from './workflow';
 
-/** What such a step does outside, or null (`sending.rs` `kind_of`). */
+/** What such a step does outside, or null (`sending.rs` `kind_of`, shared cases
+ * in `src/test/outside-kinds.json`). What a program or an AI does is not here. */
 export function outsideKind(node: WorkflowNode): OutsideKind | null {
-  if (shownReason(node, undefined) === null) return null;
+  const { config } = node;
+  // What an action of an app does is known, whatever the step says.
+  if (node.type === 'http' && config.appAction !== undefined)
+    return appActionChanges(config.appAction)
+      ? 'web'
+      : appActionSaves(config.appAction)
+        ? 'file'
+        : null;
+  if (config.onlyReads === true) return null;
   switch (node.type) {
     case 'message':
-      return node.config.draft === undefined ? 'message' : 'draft';
+      return config.draft === undefined ? 'message' : 'draft';
     case 'file':
-      return 'file';
+      return shownReason(node, undefined) === null ? null : 'file';
     case 'http':
-      return 'web';
+      return shownReason(node, undefined) === null ? null : 'web';
     case 'mcp':
-      return 'app';
+      return config.publishes === true || !readingTool(config.mcpTool ?? '')
+        ? 'app'
+        : null;
     case 'github':
-      return node.config.githubOp?.op === 'createPr'
-        ? 'pullRequest'
-        : node.config.githubOp?.op === 'runWorkflow'
-          ? 'job'
-          : 'comment';
+      switch (config.githubOp?.op) {
+        case 'postComment':
+        case 'commentIssue':
+          return 'comment';
+        case 'createPr':
+          return 'pullRequest';
+        case 'runWorkflow':
+          return 'job';
+        default:
+          return null;
+      }
     default:
       return null;
   }

@@ -595,13 +595,15 @@ the next step needs its result.
 
 **Delete** or **Backspace** deletes the selected step too, in **Steps** and on the **Map**. The
 steps around it are connected again, and every way of a decision stays. Orchevia asks first when
-other steps would go too, or when the step alone led back to an earlier one, because the work
-would no longer repeat. **Undo** brings a step back.
+other steps would go too, or a way back to an earlier step, because the work would no longer
+repeat from there. **Undo** brings a step back. To delete only a connection, choose it on the
+**Map**.
 
 **Insert a result or an answer** under a text puts in what an earlier step gave, or what was asked
 at the start. In the simple view you see its name in brackets, such as `[Result: Write the
 draft]`. With **Advanced** on you see its code, such as `{{node.a1.output}}`. Both mean the same,
-and the list only offers what is there by the time the step runs.
+and the list only offers what is there by the time the step runs. Always choose it in the list, or
+copy it from another text here: a name in brackets that you write yourself stays a text.
 
 ## Undo changes and go back to an earlier version
 

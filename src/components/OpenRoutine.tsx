@@ -294,8 +294,12 @@ export function OpenRoutine({
       onClose={onClose}
       closeDisabled={adding}
     >
-      <h3 className="modal-title" dir="auto">
-        {opened === null ? 'A workflow from a file' : opened.workflow.name}
+      <h3 className="modal-title">
+        {opened === null ? (
+          'A workflow from a file'
+        ) : (
+          <bdi dir="auto">{opened.workflow.name}</bdi>
+        )}
       </h3>
       <div className="modal-body">
         {error !== null && (

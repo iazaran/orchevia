@@ -340,6 +340,7 @@ export function StartRunDialog({
         <p className="field-hint start-run-intro">What this run needs from you</p>
       )}
       <WorkflowInputFields
+        workflow={workflow}
         historyFor={motif ? workflow.id : undefined}
         fields={workflow.inputs ?? []}
         inputs={inputs}

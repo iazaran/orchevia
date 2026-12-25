@@ -505,7 +505,7 @@ pub fn status(root: &str) -> Result<GitStatus, String> {
         if line.len() >= 4 {
             changed_files.push(ChangedFile {
                 status: line[..2].to_string(),
-                path: line[3..].trim().to_string(),
+                path: line[3..].to_string(),
             });
         }
     }
@@ -664,19 +664,19 @@ pub fn remotes(root: &str) -> Result<Vec<RemoteInfo>, String> {
 /// is capped to `max_lines` lines / 40k chars so the UI never loads a whole
 /// repo into memory. Never executes file content.
 pub fn file_diff(root: &str, path: &str, max_lines: usize) -> Result<String, String> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
+    if path.trim().is_empty() {
         return Err("File path must not be empty.".to_string());
     }
-    if trimmed.len() > 500 {
+    if path.len() > 500 {
         return Err("File path is too long.".to_string());
     }
-    let p = std::path::Path::new(trimmed);
-    if !crate::paths::is_relative(p) || trimmed.contains("..") || trimmed.starts_with('~') {
+    let p = std::path::Path::new(path);
+    if !crate::paths::is_relative(p) || path.contains("..") || path.starts_with('~') {
         return Err("File path must be repo-relative without '..'.".to_string());
     }
-    // `app/[id].tsx` is this file, not a pattern for others.
-    let only = format!(":(literal){trimmed}");
+    // `app/[id].tsx` is this file, not a pattern for others, and a space at the
+    // end of a name belongs to it.
+    let only = format!(":(literal){path}");
     let out = git(root, &["diff", "HEAD", "--", &only], 15)?;
     let cap_lines = max_lines.clamp(1, 500);
     let mut lines: Vec<&str> = out.lines().take(cap_lines + 1).collect();
@@ -716,7 +716,7 @@ pub fn worktree_list(root: &str) -> Result<Vec<WorktreeInfo>, String> {
     for line in out.lines() {
         if let Some(p) = line.strip_prefix("worktree ") {
             flush(&mut path, &mut branch, &mut bare);
-            path = p.trim().to_string();
+            path = p.to_string();
         } else if let Some(b) = line.strip_prefix("branch ") {
             branch = b.trim().trim_start_matches("refs/heads/").to_string();
         } else if line.trim() == "bare" {
@@ -1024,6 +1024,12 @@ mod tests {
             diff.contains("b/[id].txt") && !diff.contains("b/i.txt"),
             "{diff}"
         );
+        // Not the file with almost the same name.
+        std::fs::write(dir.path().join("i.txt "), "two\n").expect("write");
+        let staged = "Staged 1 path(s).";
+        assert_eq!(stage(&root, &["i.txt ".to_string()]).as_deref(), Ok(staged));
+        let diff = file_diff(&root, "i.txt ", 200).expect("diff");
+        assert!(diff.contains("+two") && !diff.contains("+one"), "{diff}");
     }
 
     #[test]

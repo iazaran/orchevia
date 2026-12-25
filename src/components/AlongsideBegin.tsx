@@ -467,6 +467,7 @@ function Choose({
           <section className="automation-inputs" aria-label="Workflow inputs">
             <h3 className="section-title">What the workflow asks for</h3>
             <WorkflowInputFields
+              workflow={workflow}
               fields={asked}
               inputs={draft.inputs}
               picked={picked}

@@ -6655,6 +6655,7 @@ body:has(.phone-nav) > .notice-stack {
 /* A file or folder input with its Browse button (v0.5.2). */
 .path-input-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .path-input-row .input {
@@ -7073,11 +7074,20 @@ body:has(.phone-nav) > .notice-stack {
 /* A field for a path with its Browse button. */
 .with-browse {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .with-browse > :first-child {
   flex: 1;
   min-width: 0;
+}
+/* Why a chosen file was not taken: on a line of its own, below the button. */
+.picked-refused {
+  display: grid;
+  flex-basis: 100%;
+  gap: 4px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 .home-files {
   display: grid;

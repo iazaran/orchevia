@@ -77,6 +77,7 @@ import { CloseButton } from './CloseButton';
 import { confirmDialog } from './ConfirmDialog';
 import { workspaceFolder } from '../lib/outputs';
 import { joinPath } from '../lib/paths';
+import { pickedNameProblem } from '../lib/picked-names';
 import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 import { withDraftInputs } from '../lib/outlook';
@@ -204,6 +205,9 @@ export function GitEditor({
     patchNode(config, node.label);
   };
   const folder = commandWorkingFolder(node.config, workflow.defaults);
+  // One line for each: a space in front of a name would be lost there.
+  const refusePath = (path: string): string | null =>
+    pickedNameProblem(gitPathFromPicked(path, folder));
   const addPaths = (picked: string[]): void => {
     if (op.op !== 'stage') return;
     const paths = (op.paths ?? []).filter((path) => path.trim() !== '');
@@ -293,6 +297,7 @@ export function GitEditor({
               pick="files"
               className="btn btn-inline"
               text="Add files…"
+              refuse={refusePath}
               onPicked={(path) => addPaths([path])}
               onPickedAll={addPaths}
             />
@@ -300,6 +305,7 @@ export function GitEditor({
               pick="folder"
               className="btn btn-inline"
               text="Add a folder…"
+              refuse={refusePath}
               onPicked={(path) => addPaths([path])}
             />
           </div>

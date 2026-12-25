@@ -1571,11 +1571,30 @@ impl Engine {
         }
         // A file or folder input is stored as a clean path: no quotes, no
         // `file://`, and `~/` spelled out, so every step reads the same path.
+        let mut unusable: HashMap<String, String> = HashMap::new();
         for input in declared.clone() {
             if input.path_kind().is_none() {
                 continue;
             }
             if let Some(value) = merged.get_mut(&input.name) {
+                // A list names its files exactly, and so does a full path that
+                // is there or that somebody gave for this run: without the
+                // space at its end it would be another file.
+                let is_list = crate::file_step::listed(value).is_some();
+                let given = inputs.contains_key(&input.name);
+                let is_exact = |path: &str| {
+                    let full = std::path::Path::new(path);
+                    is_list || full.is_absolute() && (given || full.exists())
+                };
+                if !dry_run {
+                    let problem = (input.paths_in(value).iter())
+                        .filter(|path| is_exact(path))
+                        .find_map(|path| crate::workspace::path_name_problem(path));
+                    if let Some(problem) = problem {
+                        unusable.insert(input.name.clone(), problem);
+                        continue;
+                    }
+                }
                 // Dry runs never look at the disk.
                 let clean = |path: &str| {
                     if dry_run {
@@ -1607,7 +1626,9 @@ impl Engine {
             {
                 let paths = input.paths_in(value);
                 let count = paths.len();
-                let problem = if count > crate::workflow::MAX_INPUT_FILES {
+                let problem = if let Some(problem) = unusable.remove(&input.name) {
+                    Some(problem)
+                } else if count > crate::workflow::MAX_INPUT_FILES {
                     Some(format!(
                         "Workflow input '{}' names {count} files, and {} is the most. Use an input that asks for a folder instead.",
                         input.name,
@@ -10979,12 +11000,77 @@ mod tests {
             crate::paths::with_slashes(&home.join("orchevia-input.txt"))
         );
         assert_eq!(run.inputs["out"], crate::paths::with_slashes(&home));
-        // A picked file whose name ends in a space is that file, not its sibling.
-        let spaced = dir.path().join("notes.txt ");
-        std::fs::write(&spaced, "x").unwrap();
-        start("path-exact", &spaced.to_string_lossy(), "").expect("the file is there");
-        let run = db.get_run("path-exact").unwrap().unwrap();
-        assert_eq!(run.inputs["doc"], crate::paths::with_slashes(&spaced));
+    }
+
+    #[test]
+    fn a_file_with_a_name_that_text_would_change_is_never_taken_for_another() {
+        let (db, engine) = harness();
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        let mut wf = agent_workflow("missing-profile");
+        wf.nodes.retain(|n| n.kind != NodeKind::Agent);
+        wf.edges = vec![edge("e0", "start", "end", None)];
+        for (name, kind) in [("doc", "file"), ("docs", "files"), ("out", "folder")] {
+            wf.inputs.push(WorkflowInput {
+                name: name.into(),
+                kind: Some(kind.into()),
+                ..Default::default()
+            });
+        }
+        db.upsert_workflow(&wf).unwrap();
+        let start = |wf: &Workflow, id: &str, name: &str, value: String| {
+            let inputs = HashMap::from([(name.to_string(), value)]);
+            let started = engine.start_run(wf, id, &inputs);
+            started.map(|_| ()).map_err(|e| e.to_string())
+        };
+        let at = |name: &str| crate::paths::with_slashes(&root.join(name));
+        std::fs::write(root.join("notes.txt"), "the other file").unwrap();
+        let spaced =
+            "The name “notes.txt ” begins or ends with a space. Rename it, then choose it again.";
+        // Gone or there, it is not its sibling. Windows has no such names.
+        for there in [false, cfg!(unix)] {
+            if there {
+                std::fs::write(root.join("notes.txt "), "x").unwrap();
+            }
+            for (name, value) in [
+                ("doc", at("notes.txt ")),
+                (
+                    "docs",
+                    crate::workflow::file_list(&[at("notes.txt"), at("notes.txt ")]),
+                ),
+                ("docs", format!("{}\n{}", at("notes.txt"), at("notes.txt "))),
+            ] {
+                let err = start(&wf, "spaced", name, value).unwrap_err();
+                assert!(err.contains(spaced), "{err}");
+            }
+        }
+        let broken = crate::workflow::file_list(&[at("notes.txt\nplan.txt")]);
+        let err = start(&wf, "broken", "docs", broken).unwrap_err();
+        assert!(
+            err.contains("The name “notes.txt plan.txt” has a hidden character in it"),
+            "{err}"
+        );
+        let err = start(&wf, "folder", "out", at("Letters ")).unwrap_err();
+        assert!(err.contains("The name “Letters ” begins or ends"), "{err}");
+        assert!(db.get_run("spaced").unwrap().is_none());
+        // Spaces around what somebody pasted are no part of a name.
+        let pasted = format!("  '{}' ", at("notes.txt"));
+        start(&wf, "pasted", "doc", pasted).expect("the file is there");
+        assert_eq!(
+            db.get_run("pasted").unwrap().unwrap().inputs["doc"],
+            at("notes.txt")
+        );
+        // The usual answer of an older workflow may end in a space.
+        let mut old = wf.clone();
+        old.id = "old".into();
+        std::fs::write(root.join("plan.txt"), "x").unwrap();
+        old.inputs[wf.inputs.len() - 3].default = Some(format!("{} ", at("plan.txt")));
+        db.upsert_workflow(&old).unwrap();
+        start(&old, "old", "docs", String::new()).expect("the file is there");
+        assert_eq!(
+            db.get_run("old").unwrap().unwrap().inputs["doc"],
+            at("plan.txt")
+        );
     }
 
     #[tokio::test]

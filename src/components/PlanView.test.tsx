@@ -172,7 +172,10 @@ it('asks before the steps under a question go with it', async () => {
     return screen.findByRole('alertdialog', { name: 'Delete “Is it urgent?”?' });
   };
   let asked = await remove();
-  expect(asked).toHaveTextContent('The 2 steps under it go too');
+  expect(asked).toHaveTextContent(
+    '2 more steps go too, because nothing else leads to them.',
+  );
+  expect(asked).toHaveTextContent(/File|Answer/);
   await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
   expect(calls.onChange).not.toHaveBeenCalled();
   asked = await remove();
@@ -240,7 +243,9 @@ it('asks before a step goes that alone led back', async () => {
   await user.click(screen.getByRole('button', { name: 'Change “Fix”' }));
   await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
   const asked = await screen.findByRole('alertdialog', { name: 'Delete “Fix”?' });
-  expect(asked).toHaveTextContent('It sends the run back to “Good?”.');
+  expect(asked).toHaveTextContent(
+    'The way back to “Good?” goes too. The run does not go back from here any more.',
+  );
   expect(calls.onChange).not.toHaveBeenCalled();
 });
 

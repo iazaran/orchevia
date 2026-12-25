@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ConfirmHost } from './ConfirmDialog';
 import { toFlowEdges, WorkflowCanvas } from './WorkflowCanvas';
 import { createEmptyWorkflow, type WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -265,7 +266,7 @@ it('marks steps with problems while editing, not in a read-only version', () => 
   useAppStore.setState({ validation: [] });
 });
 
-it('closes the gap when Delete takes a step out of the steps view', async () => {
+it('closes the gap when Delete takes a step out of the steps view or the map', async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -309,10 +310,84 @@ it('closes the gap when Delete takes a step out of the steps view', async () => 
     `${start?.id ?? ''} > B`,
     `B > ${end?.id ?? ''}`,
   ]);
+  // On the map the same key does the same.
+  update.mockClear();
+  rerender(<WorkflowCanvas workflow={wf} wide={{ ...wide, look: 'map' }} />);
+  for (const key of ['Delete', 'Backspace']) {
+    act(() => useAppStore.setState({ selectedNodeId: 'A' }));
+    await userEvent.setup().keyboard(`{${key}}`);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0]?.[0]).toEqual(after);
+    expect(useAppStore.getState().selectedNodeId).toBeNull();
+    update.mockClear();
+  }
   // An older version or a run is not judged by the steps of today.
   rerender(<WorkflowCanvas workflow={wf} wide={wide} readOnly />);
   expect(within(plan()).queryByText('Broken')).toBeNull();
   useAppStore.setState({ validation: [], selectedNodeId: null });
+});
+
+it('asks on the map as in the steps view before more than the chosen step goes', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const wf = createEmptyWorkflow('Letter');
+  const [start, end] = wf.nodes;
+  const at = { x: 100, y: 200 };
+  wf.nodes.push(
+    { id: 'Write', type: 'agent', label: 'Write', position: at, config: {} },
+    { id: 'Good?', type: 'condition', label: 'Good?', position: at, config: {} },
+    { id: 'Send', type: 'command', label: 'Send', position: at, config: {} },
+    { id: 'Note', type: 'command', label: 'Note', position: at, config: {} },
+  );
+  wf.edges = [
+    { id: '1', source: start?.id ?? '', target: 'Write' },
+    { id: '2', source: 'Write', target: 'Good?' },
+    { id: '3', source: 'Good?', target: 'Send', label: 'true' },
+    { id: '4', source: 'Good?', target: 'Note', label: 'false' },
+    { id: '5', source: 'Note', target: 'Write' },
+    { id: '6', source: 'Send', target: end?.id ?? '' },
+  ];
+  const update = vi.fn();
+  useAppStore.setState({
+    selectedNodeId: 'Good?',
+    selectedEdgeId: null,
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+    updateActiveWorkflow: update,
+  });
+  render(
+    <>
+      <WorkflowCanvas workflow={wf} wide={{ look: 'map', show: vi.fn() }} />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.keyboard('{Delete}');
+  let asked = await screen.findByRole('alertdialog', { name: 'Delete “Good?”?' });
+  expect(asked).toHaveTextContent('The way back to “Write” goes too.');
+  expect(asked).toHaveTextContent('One more step goes too');
+  expect(asked).toHaveTextContent('Note');
+  await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
+  expect(update).not.toHaveBeenCalled();
+  await user.keyboard('{Delete}');
+  asked = await screen.findByRole('alertdialog', { name: 'Delete “Good?”?' });
+  await user.click(within(asked).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+  const after = update.mock.calls[0]?.[0] as typeof wf;
+  expect(after.nodes.map(({ id }) => id)).toEqual([start?.id, end?.id, 'Write', 'Send']);
+  expect(after.edges.map(({ source, target }) => `${source} > ${target}`)).toEqual([
+    `${start?.id ?? ''} > Write`,
+    'Write > Send',
+    `Send > ${end?.id ?? ''}`,
+  ]);
+  useAppStore.setState({ selectedNodeId: null });
 });
 
 it('adds a step that runs a workflow, and names the chosen one on the step', async () => {
@@ -393,10 +468,26 @@ it('names steps and connections for people who hear the map', () => {
       disconnect(): void {}
     },
   );
-  render(<WorkflowCanvas workflow={wf} readOnly />);
+  const { rerender } = render(<WorkflowCanvas workflow={wf} readOnly />);
   const step = document.querySelector('[data-id="ask"]');
   expect(step).toHaveAttribute('aria-label', 'Is it urgent?');
   expect(step).toHaveAttribute('aria-roledescription', 'step');
   expect(screen.getByText('Press Enter to open this step.')).toBeInTheDocument();
   expect(screen.queryByText(/Delete removes it/)).toBeNull();
+  // A new name is heard, and so is a new step.
+  const renamed = {
+    ...wf,
+    nodes: [
+      ...wf.nodes.map((node) =>
+        node.id === 'ask' ? { ...node, label: 'Can it wait?' } : node,
+      ),
+      { ...end, id: 'new', type: 'agent' as const, label: ' Answer ' },
+    ],
+  };
+  rerender(<WorkflowCanvas workflow={renamed} readOnly />);
+  const heard = (id: string): Element | null =>
+    document.querySelector(`[data-id="${id}"]`);
+  expect(heard('ask')).toHaveAttribute('aria-label', 'Can it wait?');
+  expect(heard('new')).toHaveAttribute('aria-label', 'Answer');
+  expect(heard('new')).toHaveAttribute('aria-roledescription', 'step');
 });

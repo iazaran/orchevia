@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { decimals } from '../lib/language';
+import { decimals, shown, t } from '../lib/language';
 import {
   NODE_KIND_META,
   type StoredNodeResult,
@@ -84,7 +84,7 @@ export function RunTimeline({
     const row = results[index];
     const node = nodes.get(entry.nodeId);
     const meta = node && NODE_KIND_META[node.type];
-    const label = row ? rowLabel(row, node) : stepName(entry.nodeId, node);
+    const stepLabel = row ? rowLabel(row, node) : stepName(entry.nodeId, node);
     const status =
       entry.status === 'paused' &&
       (latest.get(entry.nodeId) !== entry.id ||
@@ -112,18 +112,21 @@ export function RunTimeline({
         <a
           href={'#run-result-' + String(entry.id)}
           title={
-            label +
-            (meta && meta.label !== label ? ' · ' + meta.label : '') +
-            (row
-              ? ' · ' + row.startedAt + (row.finishedAt ? ' → ' + row.finishedAt : '')
-              : '')
+            // Ready, so that a name is not taken for a word of the app.
+            t('{0}{1}{2}', [
+              stepLabel,
+              meta && shown(meta.label) !== stepLabel ? ' · ' + shown(meta.label) : '',
+              row
+                ? ' · ' + row.startedAt + (row.finishedAt ? ' → ' + row.finishedAt : '')
+                : '',
+            ])
           }
         >
           <span className="timeline-step" aria-hidden="true" title={meta?.label}>
             {number ?? '·'}
           </span>
           {number !== undefined && <span className="sr-only">Step {number}:</span>}{' '}
-          {label}
+          {stepLabel}
           {entry.attempt > 1 && ' · attempt ' + String(entry.attempt)}
         </a>
         <div className="timeline-track" aria-hidden="true">

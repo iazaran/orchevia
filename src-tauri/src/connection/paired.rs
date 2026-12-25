@@ -404,14 +404,20 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
     })
 }
 /// Examples are listed for one workflow. A change names only the example, so the
-/// list to compare with is the one of its workflow.
+/// list to compare with is the one of its workflow. An example never moves to
+/// another one, so a change that says so was made for something else.
 fn about_its_workflow(db: &orchevia_core::db::SqliteDb, cmd: &str, args: &mut Value) -> Result<()> {
+    let own = |id: &str| db.workflow_of_example(id).map_err(|_| CONFLICT);
     let workflow = if cmd == "delete_example" {
-        let id = args["id"].as_str().ok_or(INVALID)?;
-        (db.workflow_of_example(id).map_err(|_| CONFLICT)?).ok_or(CONFLICT)?
+        own(args["id"].as_str().ok_or(INVALID)?)?.ok_or(CONFLICT)?
     } else {
-        let given = args["example"]["workflowId"].as_str();
-        given.ok_or(INVALID)?.to_owned()
+        let example = &args["example"];
+        let given = example["workflowId"].as_str().ok_or(INVALID)?;
+        let known = example["id"].as_str().map(own).transpose()?.flatten();
+        if known.is_some_and(|own| own != given) {
+            return Err(CONFLICT.into());
+        }
+        given.to_owned()
     };
     args["workflowId"] = json!(workflow);
     Ok(())
@@ -1988,6 +1994,60 @@ mod tests {
             about_its_workflow(&db, "delete_example", &mut gone),
             Err(CONFLICT.into())
         );
+    }
+    #[test]
+    fn an_example_changes_only_as_the_browser_saw_it_and_in_its_workflow() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        for id in ["a", "b"] {
+            let workflow = json!({"schemaVersion":6,"id":id,"name":id,"nodes":[],"edges":[]});
+            db.upsert_workflow(&serde_json::from_value(workflow).unwrap())
+                .unwrap();
+        }
+        let listed = |workflow: &Value| {
+            let id = workflow.as_str().unwrap();
+            json!(db.list_examples(id).unwrap())
+        };
+        // What `perform` does for these two, without the window.
+        let change = |cmd: &str, mut args: Value, base: &Value| -> Result<()> {
+            about_its_workflow(&db, cmd, &mut args)?;
+            let current = listed(&args["workflowId"]);
+            if !matches_base("list_examples", &current, &args, Some(base))? {
+                return Err(CONFLICT.into());
+            }
+            if cmd == "delete_example" {
+                assert!(db.delete_example(args["id"].as_str().unwrap()).unwrap());
+            } else {
+                let example = serde_json::from_value(args["example"].clone()).unwrap();
+                db.save_example(example).unwrap();
+            }
+            Ok(())
+        };
+        let seen = |id: &str| revision("list_examples", &listed(&json!(id))).unwrap();
+        let example = |id: &str, workflow: &str, name: &str| json!({"id":id,"workflowId":workflow,"name":name,"at":"2026-12-24T10:00:00Z","expected":{}});
+        let names = |id: &str| -> Vec<String> {
+            let all = db.list_examples(id).unwrap();
+            all.into_iter().map(|one| one.name).collect()
+        };
+        let save =
+            |example: Value, base: &Value| change("save_example", json!({"example":example}), base);
+        // A new one, with and without an id of the browser.
+        save(example("e", "a", "First"), &seen("a")).unwrap();
+        save(example("", "b", "Other"), &seen("b")).unwrap();
+        let before = seen("a");
+        save(example("e", "a", "On the computer"), &before).unwrap();
+        // The browser still has the first one, and says that it is of `b`, where
+        // nothing changed.
+        let conflict: Result<()> = Err(CONFLICT.into());
+        assert_eq!(save(example("e", "a", "Late"), &before), conflict);
+        assert_eq!(save(example("e", "b", "Late"), &seen("b")), conflict);
+        assert_eq!(names("a"), ["On the computer"]);
+        assert_eq!(names("b"), ["Other"]);
+        let gone = json!({"id":"e","workflowId":"b"});
+        assert_eq!(change("delete_example", gone.clone(), &before), conflict);
+        assert_eq!(names("a"), ["On the computer"]);
+        change("delete_example", gone.clone(), &seen("a")).unwrap();
+        assert!(names("a").is_empty());
+        assert_eq!(change("delete_example", gone, &seen("a")), conflict);
     }
     #[test]
     fn repeated_requests_are_not_dispatched_after_a_lost_receipt() {

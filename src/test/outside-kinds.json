@@ -1,0 +1,159 @@
+{
+  "note": "What a step does outside, and nothing when it only reads. Read by `kind_of` (sending.rs) and `outsideKind` (exact-steps.ts): an approval shows the exact words of such a step.",
+  "cases": [
+    {
+      "type": "mcp",
+      "config": { "mcpServerId": "jira", "mcpTool": "jira_get_issue" },
+      "kind": null
+    },
+    {
+      "type": "mcp",
+      "config": { "mcpServerId": "jira", "mcpTool": "jira_create_issue" },
+      "kind": "app"
+    },
+    {
+      "type": "mcp",
+      "config": { "mcpServerId": "jira", "mcpTool": "searchIssues" },
+      "kind": null
+    },
+    {
+      "type": "mcp",
+      "config": { "mcpServerId": "jira", "mcpTool": "get_and_delete" },
+      "kind": "app"
+    },
+    {
+      "type": "mcp",
+      "config": { "mcpServerId": "jira", "mcpTool": "jira_get_issue", "publishes": true },
+      "kind": "app"
+    },
+    {
+      "type": "mcp",
+      "config": { "mcpServerId": "jira", "mcpTool": "run", "onlyReads": true },
+      "kind": null
+    },
+    { "type": "mcp", "config": { "mcpServerId": "jira" }, "kind": "app" },
+    {
+      "type": "http",
+      "config": { "http": { "url": "https://example.com/news" } },
+      "kind": null
+    },
+    {
+      "type": "http",
+      "config": { "http": { "url": "https://example.com/news" }, "publishes": true },
+      "kind": "web"
+    },
+    {
+      "type": "http",
+      "config": { "http": { "url": "https://example.com/new", "method": "post" } },
+      "kind": "web"
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": { "url": "https://example.com/new", "method": "post" },
+        "onlyReads": true
+      },
+      "kind": null
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "odoo",
+          "action": "find-customer",
+          "account": "Shop",
+          "fields": {}
+        },
+        "publishes": true
+      },
+      "kind": null
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "odoo",
+          "action": "add-customer",
+          "account": "Shop",
+          "fields": {}
+        },
+        "onlyReads": true
+      },
+      "kind": "web"
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "billit",
+          "action": "get-invoice-file",
+          "account": "Shop",
+          "fields": {}
+        }
+      },
+      "kind": "file"
+    },
+    {
+      "type": "message",
+      "config": { "message": "Hello", "sendTo": "inbox" },
+      "kind": "message"
+    },
+    {
+      "type": "message",
+      "config": { "message": "Hello", "sendTo": "inbox", "onlyReads": true },
+      "kind": null
+    },
+    {
+      "type": "file",
+      "config": { "file": { "action": "read", "path": "a.txt" } },
+      "kind": null
+    },
+    {
+      "type": "file",
+      "config": { "file": { "action": "save", "path": "a.txt", "text": "Hello" } },
+      "kind": "file"
+    },
+    { "type": "github", "config": { "githubOp": { "op": "listPrs" } }, "kind": null },
+    {
+      "type": "github",
+      "config": { "githubOp": { "op": "postComment", "number": 1, "body": "Done" } },
+      "kind": "comment"
+    },
+    {
+      "type": "github",
+      "config": {
+        "githubOp": {
+          "op": "createPr",
+          "title": "New",
+          "body": "Done",
+          "base": "main",
+          "head": "new"
+        }
+      },
+      "kind": "pullRequest"
+    },
+    {
+      "type": "github",
+      "config": {
+        "githubOp": {
+          "op": "createPr",
+          "title": "New",
+          "body": "Done",
+          "base": "main",
+          "head": "new"
+        },
+        "onlyReads": true
+      },
+      "kind": null
+    },
+    { "type": "github", "config": {}, "kind": null },
+    {
+      "type": "git",
+      "config": { "gitOp": { "op": "commit", "message": "Done" } },
+      "kind": null
+    },
+    { "type": "condition", "config": {}, "kind": null },
+    { "type": "file", "config": {}, "kind": null },
+    { "type": "http", "config": {}, "kind": null }
+  ]
+}

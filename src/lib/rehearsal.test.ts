@@ -250,7 +250,7 @@ describe('a rehearsal in the preview', () => {
     ]);
     const report = runReport(workflow, rows, { succeeded: true, note: REHEARSAL_NOTE });
     expect(report?.row).toBeUndefined();
-    expect(report?.parts[0]?.text).toContain('| `post` | only shown |');
+    expect(report?.parts[0]?.text).toContain('| `Web page or service` | only shown |');
     expect(report?.parts[0]?.text).toContain(REHEARSAL_NOTE);
   });
 

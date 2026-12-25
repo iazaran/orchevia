@@ -39,6 +39,7 @@ import { beginUiMode } from './lib/ui-mode';
 import { recordStep, takeStep, validSteps, type UndoSteps } from './lib/undo';
 import type { ReplaceReason } from './lib/workflow-history';
 import { lacksInstaller, type UpdateCheck } from './lib/updates';
+import { isWindowOpen } from './lib/windows';
 import type { DemoId } from './lib/catch-demos';
 import type { TemplateDomain } from './lib/template-domains';
 import type { AlongsideTarget, Glance } from './lib/alongside';
@@ -1197,17 +1198,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (before === undefined) return;
     // From the moment that a step after an approval sends something, the approval
     // shows it. One that a person switched off by hand stays off.
-    const workflow = markExact(
-      edited,
-      (approval) => !showsExactly(before.definition, approval.id),
+    changeDraft(
+      markExact(edited, (approval) => !showsExactly(before.definition, approval.id)),
     );
-    const earlier = get().undoSteps[workflow.id];
-    const continues = continuesTyping(workflow.id);
-    const steps = recordStep(earlier, before.definition, workflow, continues);
-    // A first key that changed nothing made no step for the next to continue.
-    if (!continues && steps === earlier) typing = null;
-    set({ undoSteps: { ...get().undoSteps, [workflow.id]: steps } });
-    replaceDraft(workflow);
   },
 
   undoWorkflow: () => {
@@ -1249,7 +1242,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       }
       // A replacement is one step of its own, also from a focused text field.
       typing = null;
-      get().updateActiveWorkflow(definition);
+      // An earlier version comes back as it was.
+      if (reason === 'restore') changeDraft(definition);
+      else get().updateActiveWorkflow(definition);
       typing = null;
     }
     return persistWorkflow(activeWorkflowId);
@@ -1502,10 +1497,33 @@ function refuseNewer(definition: Workflow, base: string | undefined): void {
 }
 
 /** Show a changed draft and save it shortly after the last change. */
+/** A change that Undo takes back. */
+function changeDraft(workflow: Workflow): void {
+  const before = editableWorkflow(workflow.id);
+  if (before === undefined) return;
+  const { undoSteps } = useAppStore.getState();
+  const earlier = undoSteps[workflow.id];
+  const continues = continuesTyping(workflow.id);
+  const steps = recordStep(earlier, before.definition, workflow, continues);
+  // A first key that changed nothing made no step for the next to continue.
+  if (!continues && steps === earlier) typing = null;
+  useAppStore.setState({ undoSteps: { ...undoSteps, [workflow.id]: steps } });
+  replaceDraft(workflow);
+}
+
+/** What the last save of a workflow says. The next one takes its place. */
+const saveMessages = (id: string): string => `workflow-save:${id}`;
+
 function replaceDraft(workflow: Workflow): void {
   const { id, name } = workflow;
-  const { workflows, workflowSaveStates } = useAppStore.getState();
+  const { workflows, workflowSaveStates, uiNotices } = useAppStore.getState();
   useAppStore.setState({
+    // “Saved” that still waits behind a window is about an older draft now.
+    ...(isWindowOpen() && {
+      uiNotices: uiNotices.filter(
+        (one) => one.waits !== true || one.group !== saveMessages(id),
+      ),
+    }),
     workflows: workflows.map((w) =>
       w.id === id ? { ...w, name, definition: workflow } : w,
     ),
@@ -1643,8 +1661,8 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
       status({ status: 'saved', error: null });
       current.pushUiNotice(
         pairedBrowser() !== null && leftOut(workflow, stored.definition)
-          ? { content: LEFT_OUT, variant: 'warn', group: `workflow-save:${id}` }
-          : { content: 'Saved', group: `workflow-save:${id}`, waits: true },
+          ? { content: LEFT_OUT, variant: 'warn', group: saveMessages(id) }
+          : { content: 'Saved', group: saveMessages(id), waits: true },
       );
     }
     if (before && stored.definition.defaults?.repoDir?.trim()) {
@@ -1682,6 +1700,7 @@ async function persistWorkflow(id: string): Promise<StoredWorkflow | undefined> 
       useAppStore.getState().pushUiNotice({
         content: conflict ? CONFLICT_NOTICE : 'Save failed: ' + errorMessage(err),
         variant: 'error',
+        group: saveMessages(id),
       });
     }
     throw err;

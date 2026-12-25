@@ -1086,3 +1086,19 @@ async fn values_that_read_alike_in_other_fields_are_another_action() {
     assert!(problem.contains("with other words"), "{problem}");
     assert_eq!(calls(), 1);
 }
+
+#[test]
+fn what_a_step_does_outside_is_the_same_in_the_editor() {
+    let shared: Value =
+        serde_json::from_str(include_str!("../../../src/test/outside-kinds.json")).unwrap();
+    for case in shared["cases"].as_array().unwrap() {
+        let node = step(
+            "one",
+            case["type"].as_str().unwrap(),
+            case["config"].clone(),
+        );
+        let node = serde_json::from_value(node).unwrap();
+        let kind = crate::engine::kind_of(&node);
+        assert_eq!(json!(kind), case["kind"], "{case}");
+    }
+}

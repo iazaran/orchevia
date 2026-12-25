@@ -70,7 +70,12 @@ it('A1: shows new names in an empty folder without AI or account', async () => {
   expect(screen.queryByText(/now knows these files/)).toBeNull();
   expect(screen.getByText(/let Orchevia tell you when something comes/)).toBeVisible();
   // The button that was used is gone: the focus stays in the window.
-  expect(screen.getByRole('heading', { name: 'Downloads' })).toHaveFocus();
+  const title = screen.getByRole('heading', { name: 'Downloads' });
+  expect(title).toHaveFocus();
+  // The space beside the title is on the side of the button that closes the
+  // window, also when the name is written in the other direction.
+  expect(title).not.toHaveAttribute('dir');
+  expect(title.querySelector('bdi')).toHaveAttribute('dir', 'auto');
 
   backend.lookouts.add('folder', FOLDER, 'menu.txt');
   backend.lookouts.add('folder', FOLDER, 'Gäste.csv');
@@ -174,6 +179,55 @@ it('keeps the new files on the page when somebody wants to be told', async () =>
   expect(screen.queryByRole('button', { name: /^Tell me when/ })).toBeNull();
   expect(names('New files')).toEqual(['plan.txt']);
   expect(news()).toBe(said);
+});
+
+it('never replaces a newer look with what a setting knew when it was saved', async () => {
+  backend.lookouts.add('folder', FOLDER, 'menu.txt');
+  await openAt();
+  const real = backend.repeatLookout.bind(backend);
+  let store = (): void => undefined;
+  vi.spyOn(backend, 'repeatLookout').mockImplementation(async (kind, place) => {
+    await new Promise<void>((resolve) => (store = resolve));
+    return real(kind, place);
+  });
+  await userEvent.click(button('Tell me when something new comes'));
+  // Looking now could end with the setting of before.
+  expect(button('Look again')).toBeDisabled();
+  // Another place can be opened, and it stays open.
+  await userEvent.click(button('Choose another folder'));
+  await userEvent.clear(screen.getByLabelText('Folder'));
+  await userEvent.type(screen.getByLabelText('Folder'), '/home/ana/Letters{Enter}');
+  expect(await screen.findByRole('heading', { name: 'Letters' })).toBeVisible();
+  await act(async () => {
+    store();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+  expect(screen.getByRole('heading', { name: 'Letters' })).toBeVisible();
+  expect(button('Tell me when something new comes')).toBeEnabled();
+  expect(button('Look again')).toBeEnabled();
+});
+
+it('adds a saved setting to the newest look at the same place', async () => {
+  backend.lookouts.add('folder', FOLDER, 'menu.txt');
+  await openAt();
+  const real = backend.repeatLookout.bind(backend);
+  let store = (): void => undefined;
+  vi.spyOn(backend, 'repeatLookout').mockImplementation(async (kind, place) => {
+    await new Promise<void>((resolve) => (store = resolve));
+    return real(kind, place);
+  });
+  await userEvent.click(button('Tell me when something new comes'));
+  await userEvent.click(button('Choose another folder'));
+  backend.lookouts.add('folder', FOLDER, 'plan.txt');
+  await userEvent.type(screen.getByLabelText('Folder'), `${FOLDER}{Enter}`);
+  expect(await screen.findByText(/^1 new file since /)).toBeVisible();
+  await act(async () => {
+    store();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+  expect(await screen.findByRole('switch', { name: /in Downloads$/ })).toBeChecked();
+  expect(news()).toMatch(/^1 new file since /);
+  expect(names('New files')).toEqual(['plan.txt']);
 });
 
 it('tells who watches an empty folder what happens next', async () => {

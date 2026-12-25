@@ -27,6 +27,9 @@ export function openWindow(place: HTMLElement): () => void {
 
 const top = (): HTMLElement | null => places.at(-1) ?? null;
 
+/** Whether a window is open over the page. */
+export const isWindowOpen = (): boolean => top() !== null;
+
 /** The place for messages in the window on top, or `null` without a window. */
 export const useTopWindow = (): HTMLElement | null =>
   useSyncExternalStore(subscribe, top);

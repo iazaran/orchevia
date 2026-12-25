@@ -53,7 +53,7 @@ const TECHNICAL = new Set(['code', 'pre', 'kbd', 'samp', 'style', 'script']);
  * They are shown as they are, also when they equal a word of the app.
  */
 const GIVEN =
-  /^(?:(?:own|user|file|folder|repo|branch|node|step|workflow|channel|model|tool|server|profile|agent|service|key|project|host)?Names?|name|paths?|\w*Path|folder|dir|\w*Dir|file|url|\w*Url|address|host|email|query|goal|task|branch|subject|from|to|version|id|\w*Id|nameOf|\w*NameOf|workflowName|runWorkflowName|stepLabel|labelOf|titleOf|stepName|profileName|code|command|output|input|value|answer|draft|excerpt|cron)$/;
+  /^(?:(?:own|user|file|folder|repo|branch|node|step|workflow|channel|model|tool|server|profile|agent|service|key|project|host)?Names?|name|paths?|\w*Path|folder|dir|\w*Dir|file|url|\w*Url|address|host|email|query|goal|task|branch|subject|from|to|version|id|\w*Id|nameOf|\w*NameOf|workflowName|runWorkflowName|stepLabel|rowLabel|labelOf|titleOf|stepName|profileName|code|command|output|input|value|answer|draft|excerpt|cron)$/;
 /** Lists of such names, shown with `join`. */
 const GIVEN_LISTS =
   /^(?:\w*[nN]ames|users|hosts|columns|running|waiting|nodes|steps|contacts|who|where|workflows|affected|skills|plugins|instructions|files|folders|published|mayPublish|publishes|to|sources|args|options)$/;
@@ -190,7 +190,7 @@ function settled(node) {
     return (
       READY.test(name) ||
       (GIVEN.test(name) &&
-        /(?:name|label|title)of$|(?:workflow|step)(?:name|label)$/i.test(name))
+        /(?:name|label|title)of$|(?:workflow|step|row)(?:name|label)$/i.test(name))
     );
   // The name of a step, not the label of a setting.
   if (name === 'label' && ts.isPropertyAccessExpression(at))

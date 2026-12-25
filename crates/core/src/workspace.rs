@@ -51,6 +51,34 @@ pub fn clean_path_input(value: &str) -> String {
     plain_path_input(value)
 }
 
+/// Why a file or folder with this name cannot be used: as text its path would
+/// become the path of another one (`pickedNameProblem` in `picked-names.ts`,
+/// shared cases in `src/test/picked-names.json`).
+pub fn path_name_problem(path: &str) -> Option<String> {
+    let mut parts = path.split(['/', '\\']);
+    if let Some(name) = parts.clone().find(|part| part.contains(char::is_control)) {
+        let words: Vec<&str> = (name.split(char::is_control))
+            .filter(|word| !word.is_empty())
+            .collect();
+        return Some(format!(
+            "The name “{}” has a hidden character in it, such as a line break. Rename it, then choose it again.",
+            words.join(" ")
+        ));
+    }
+    if path.trim() == path {
+        return None;
+    }
+    let name = if path.trim_start() == path {
+        parts.next_back()
+    } else {
+        parts.next()
+    };
+    let name = name.unwrap_or(path);
+    Some(format!(
+        "The name “{name}” begins or ends with a space. Rename it, then choose it again."
+    ))
+}
+
 /// The same without a look at the disk: no quotes, no `file://`, and `~/`
 /// spelled out.
 pub fn plain_path_input(value: &str) -> String {

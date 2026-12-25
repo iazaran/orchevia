@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { setLanguage, setWordsForTests } from '../lib/language';
 import { RunTimeline } from './RunTimeline';
 import type { StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
 import { NODE_KIND_META } from '../lib/workflow';
@@ -213,4 +214,50 @@ it('says that a question is old once its steps are checked again', () => {
   expect(screen.getByText('waited')).toBeInTheDocument();
   expect(screen.getByText('Check of the new version')).toBeInTheDocument();
   expect(screen.getByText('started')).toBeInTheDocument();
+});
+
+it('translates what the app calls a step, and never a name that a person gave', async () => {
+  await setLanguage('de');
+  setWordsForTests('de', {
+    Saved: 'Gespeichert',
+    'AI step': 'KI-Schritt',
+    'Usage guard': 'Nutzungswächter',
+  });
+  try {
+    const position = { x: 0, y: 0 };
+    const startedAt = '2026-12-24T10:00:00Z';
+    render(
+      <RunTimeline
+        run={{ id: 'r', workflowId: 'w', status: 'running', startedAt }}
+        workflow={{
+          schemaVersion: 6,
+          id: 'w',
+          name: 'W',
+          edges: [{ id: 'e', source: 'a', target: 'b' }],
+          nodes: [
+            { id: 'a', type: 'agent', label: 'Saved', position, config: {} },
+            { id: 'b', type: 'agent', position, config: {} },
+          ],
+        }}
+        results={['a', '__usage_guard', 'b'].map((nodeId, id) => ({
+          id,
+          runId: 'r',
+          nodeId,
+          status: 'succeeded',
+          stdout: '',
+          stderr: '',
+          startedAt,
+        }))}
+      />,
+    );
+    const [own, guard, unnamed] = screen.getAllByRole('link');
+    expect(own).toHaveTextContent(/Saved$/);
+    expect(own?.title).toMatch(/^Saved · KI-Schritt · /);
+    // The engine wrote it: a name, and no number of the plan.
+    expect(guard).toHaveTextContent('· Nutzungswächter');
+    expect(unnamed).toHaveTextContent(/^2.*KI-Schritt$/);
+  } finally {
+    setWordsForTests('de', null);
+    await setLanguage('en');
+  }
 });

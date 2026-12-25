@@ -3,6 +3,7 @@ import { pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { t } from '../lib/language';
 import { isFullPath } from '../lib/paths';
+import { pickedNameProblem } from '../lib/picked-names';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { useDraftText } from './DraftText';
@@ -24,7 +25,8 @@ export function canBrowse(): boolean {
 /**
  * Browse… for a folder or a file with the system picker (Tauri dialog
  * plugin). Files are never filtered by type: agents read far more than text.
- * Renders nothing in the browser preview, where no native dialog exists.
+ * Renders nothing in the browser preview, where no native dialog exists. What
+ * has a name that cannot be used is not taken, and the person reads why.
  */
 export function BrowseButton({
   id,
@@ -32,6 +34,7 @@ export function BrowseButton({
   value,
   onPicked,
   onPickedAll,
+  refuse,
   disabled = false,
   label,
   text = 'Browse…',
@@ -44,6 +47,8 @@ export function BrowseButton({
   value?: string;
   onPicked: (path: string) => void;
   onPickedAll?: (paths: string[]) => void;
+  /** Why a file cannot be used for this, when its name alone would do. */
+  refuse?: (path: string) => string | null;
   disabled?: boolean;
   /** Accessible name, e.g. "Browse for Document to translate". */
   label?: string;
@@ -61,6 +66,7 @@ export function BrowseButton({
   } | null>(null);
   const [error, setError] = useState('');
   const [marked, setMarked] = useState<string[]>([]);
+  const [refused, setRefused] = useState<string[]>([]);
   const title =
     pick === 'files'
       ? 'Choose files'
@@ -73,6 +79,16 @@ export function BrowseButton({
     setMarked([]);
   };
   if (!isDesktop() && !browser) return null;
+  const take = (paths: readonly string[]): void => {
+    const why = (path: string): string | null =>
+      pickedNameProblem(path) ?? refuse?.(path) ?? null;
+    setRefused([...new Set(paths.flatMap((path) => why(path) ?? []))]);
+    const good = paths.filter((path) => why(path) === null);
+    const [only] = good;
+    if (only === undefined) return;
+    if (pick === 'files' && onPickedAll !== undefined) onPickedAll(good);
+    else onPicked(only);
+  };
   const list = (path: string): void => {
     if (!browser) return;
     setBusy(true);
@@ -84,6 +100,7 @@ export function BrowseButton({
       .finally(() => setBusy(false));
   };
   const browse = (): void => {
+    setRefused([]);
     if (browser) {
       list('');
       return;
@@ -98,8 +115,8 @@ export function BrowseButton({
           multiple: pick === 'files',
           ...(isFullPath(current) ? { defaultPath: current } : {}),
         });
-        if (Array.isArray(selected)) onPickedAll?.(selected);
-        else if (typeof selected === 'string' && selected !== '') onPicked(selected);
+        const paths = Array.isArray(selected) ? selected : [selected ?? ''];
+        take(paths.filter((path) => path !== ''));
       } catch {
         // No dialog available: the path can still be typed.
       } finally {
@@ -121,6 +138,13 @@ export function BrowseButton({
       >
         {busy ? '…' : text}
       </button>
+      {refused.length > 0 && (
+        <span className="field-hint picked-refused" role="alert">
+          {refused.map((words) => (
+            <span key={words}>{words}</span>
+          ))}
+        </span>
+      )}
       {browser && (folders || error) && (
         <Modal label={title} onClose={close} closeDisabled={busy}>
           <h2 className="modal-title">
@@ -172,7 +196,7 @@ export function BrowseButton({
                           onClick={() => {
                             if (item.folder) list(item.path);
                             else {
-                              onPicked(item.path);
+                              take([item.path]);
                               setFolders(null);
                             }
                           }}
@@ -200,7 +224,7 @@ export function BrowseButton({
                 disabled={busy || marked.length === 0}
                 className="btn btn-primary"
                 onClick={() => {
-                  onPickedAll?.(marked);
+                  take(marked);
                   close();
                 }}
               >
@@ -215,7 +239,7 @@ export function BrowseButton({
                 disabled={busy}
                 className="btn btn-primary"
                 onClick={() => {
-                  onPicked(folders.path);
+                  take([folders.path]);
                   setFolders(null);
                 }}
               >

@@ -298,8 +298,20 @@ it('asks the question of a condition in the words of its editor', () => {
       },
     ].map((node) => ({ ...node, position: { x: 0, y: 0 } })),
   };
-  const plain = inPlainWords(evidence, workflow);
+  const known = evidence.checks.find(({ nodeId }) => nodeId === 'both');
+  const again = { kind: 'checkFailed' as const, step: known!.step, words: known!.what };
+  const other = { ...again, kind: 'fact' as const };
+  const plain = inPlainWords(
+    { ...evidence, open: [again, other, { ...again, step: 'Another step' }] },
+    workflow,
+  );
   const asked = plain.checks.find(({ nodeId }) => nodeId === 'both')?.what ?? '';
+  // Also where it is still open. What is no question of a condition stays.
+  expect(plain.open).toEqual([
+    { ...again, words: asked },
+    other,
+    { ...again, step: 'Another step' },
+  ]);
   expect(asked).toContain('First look');
   expect(asked).not.toContain('node.');
   expect(evidenceMarkdown(plain)).toContain(asked);
