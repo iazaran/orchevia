@@ -833,7 +833,9 @@ async fn a_failure_at_a_table_stands_only_after_the_same_steps() {
     assert_eq!(run, RunStatus::Failed);
     bench.engine().keep_example("real").unwrap();
     let trial = tried(&bench, &before, &before, READ).await;
-    assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
+    let now = trial.cases[0].now.as_ref().unwrap();
+    assert!(now.problem.contains("It failed then too."), "{trial:#?}");
+    assert_eq!(now.untested, [], "{trial:#?}");
     let trial = tried(&bench, &before, &steps("Supplier,Number\n"), READ).await;
     assert_eq!(whys(&trial.cases[0])[0], ("keep", SHARED), "{trial:#?}");
 }

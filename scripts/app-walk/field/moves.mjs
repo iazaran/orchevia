@@ -14,22 +14,28 @@ import {
   menuOf,
 } from './words.mjs';
 
-/** The run that the page shows: its state, its number and what the page says about it. */
-function shownRun(text) {
+/**
+ * The run that the page shows: its state, its number and what the page says about it. The
+ * simple view leaves the number out, and there it is the newest one.
+ */
+function shownRun(text, newest) {
   const heads =
-    /(succeeded|failed|cancelled|waiting|running|queued)(?: live)? started (?:(?!started ).)*?run id (run-\w+)/gis;
+    /(succeeded|failed|cancelled|waiting|running|queued)(?: live)? started (?:(?:(?!started ).)*?run id (run-\w+))?/gis;
   const last = [...text.matchAll(heads)].at(-1);
   if (!last) return null;
   return {
     state: last[1].toLowerCase(),
-    id: last[2],
+    id: last[2] ?? newest,
     says: text.slice(last.index),
   };
 }
 
 export function moves(me) {
   const known = new Set();
-  const run = async () => shownRun(await me.text());
+  const run = async () => {
+    const [newest] = await me.ask('list_runs', { limit: 1 });
+    return shownRun(await me.text(), newest?.id);
+  };
   const wait = async (what, seconds, check) =>
     until(what, seconds, async () => {
       const now = await run();
