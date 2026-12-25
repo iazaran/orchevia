@@ -9,7 +9,7 @@ use crate::examples::{Allowed, Case, Example, Steps, Trial, TrialState, Verdict}
 use crate::notify::Received;
 use crate::plain_steps_tests::{flow, serve, step, Bench};
 use crate::sending_tests::Services;
-use crate::workflow::Workflow;
+use crate::workflow::{Workflow, WorkflowInput};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 
