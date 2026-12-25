@@ -36,11 +36,22 @@ fn permitted(cmd: &str) -> bool {
     class(cmd) == Ok("read") && passive_commands().iter().any(|name| name == cmd)
 }
 
+/// A page can be newer than this app and ask for something that the app does not
+/// know yet. That is no damaged message, so the answer says what to do about it.
+fn known(cmd: &str) -> Result<()> {
+    class(cmd)?;
+    if permitted(cmd) {
+        Ok(())
+    } else {
+        Err("Update Orchevia on the selected computer to use this action.".into())
+    }
+}
+
 async fn refresh(app: &tauri::AppHandle, access: &Access, request: Request) -> Result<Value> {
     let now = Utc::now().timestamp_millis();
+    known(&request.cmd)?;
     if !access.multi
         || !access.full
-        || !permitted(&request.cmd)
         || authorize(access, &request, now)? != "read"
         || request.expires > now + 120_000
         || request.base.as_ref().is_some_and(|v| !v.is_string())
@@ -349,6 +360,14 @@ mod tests {
             "unknown",
         ] {
             assert!(!permitted(cmd), "{cmd}");
+            // The page shows from these words that the app is older than the page.
+            let answer = known(cmd).expect_err(cmd);
+            assert!(
+                answer == "This action requires the desktop app."
+                    || answer.starts_with("Update Orchevia on the selected computer"),
+                "{cmd}: {answer}"
+            );
         }
+        assert_eq!(known("list_runs"), Ok(()));
     }
 }

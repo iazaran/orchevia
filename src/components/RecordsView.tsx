@@ -7,7 +7,7 @@ import {
   type Correction,
   type Values,
 } from '../lib/corrections';
-import { errorMessage } from '../lib/errors';
+import { computerMessage } from '../lib/lookout';
 import { OUTCOME_NAMES } from '../lib/record-presets';
 import type { RecordDo, RecordEntry, RecordReview } from '../lib/record-review';
 import {
@@ -23,6 +23,7 @@ import type { RecordOutcome, Typed } from '../lib/records';
 import { formatRelative, formatTime } from '../lib/time';
 import type { StoredRun } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { HelpMark } from './HelpMark';
 import { CorrectionOffer } from './CorrectionOffer';
 import { Notice } from './Notice';
 import { forgetCorrection, hasCorrection, RecordCard, type Decide } from './RecordCard';
@@ -175,7 +176,7 @@ export function RecordsView(): React.JSX.Element {
       setLoaded(found);
       setLooks((now) => now + 1);
     } catch (err) {
-      if (request.current === mine) setProblem(errorMessage(err));
+      if (request.current === mine) setProblem(computerMessage(err));
     }
   }, []);
   useEffect(() => {
@@ -236,7 +237,7 @@ export function RecordsView(): React.JSX.Element {
             `${String(entries.length - wrong.length)} of ${String(entries.length)} are done.`,
           );
       })
-      .catch((err: unknown) => setRefused([errorMessage(err)]))
+      .catch((err: unknown) => setRefused([computerMessage(err)]))
       // Also after a failure: somebody else may have decided.
       .then(() => load(chosen))
       .then(() => {
@@ -282,7 +283,7 @@ export function RecordsView(): React.JSX.Element {
   };
 
   const openRun = (runId: string): void => {
-    openRunInRuns(runId).catch((err: unknown) => setRefused([errorMessage(err)]));
+    openRunInRuns(runId).catch((err: unknown) => setRefused([computerMessage(err)]));
   };
   const may = mayRun();
   const nothing = tables !== null && chosen === null;
@@ -290,6 +291,7 @@ export function RecordsView(): React.JSX.Element {
     <>
       <div className="topbar">
         <h1>Entries for your tables</h1>
+        <HelpMark />
         <span className="topbar-sub">
           What a workflow did not add by itself, because it is changed, unusual, not clear
           or not complete.

@@ -343,3 +343,15 @@ it("keeps an owner's message when the same message comes back after a remount", 
   const stack = screen.getByRole('region', { name: 'Messages' });
   expect(within(stack).getAllByText('Boom')).toHaveLength(1);
 });
+
+it('stays calm when the computer only has an older version', async () => {
+  const { computerMessage } = await import('../lib/lookout');
+  render(
+    <Notice inline variant="error">
+      {computerMessage(new Error('This action requires the desktop app.'))}
+    </Notice>,
+  );
+  const said = screen.getByRole('status');
+  expect(said).toHaveTextContent('The computer has an older version of Orchevia.');
+  expect(said).not.toHaveClass('error');
+});
