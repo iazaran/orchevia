@@ -5294,7 +5294,8 @@ body:has(.phone-nav) > .notice-stack {
 .inbox-actions {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: 110px 110px;
+  /* Longer words of other languages need more room. */
+  grid-template-columns: repeat(2, minmax(110px, max-content));
   gap: 8px;
   align-items: center;
   margin-inline-start: auto;
@@ -10256,6 +10257,9 @@ textarea.textarea,
   gap: 8px;
   padding-inline-end: 28px;
   font-size: 16px;
+}
+.device-alerts :is(h2, h3) > svg {
+  flex: none;
 }
 /* A code for a phone camera, with what to do next to it. */
 .pair-qr {

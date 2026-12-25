@@ -14189,7 +14189,7 @@
   "{0} disagree with this answer.": "{0} ne sont pas d’accord avec cette réponse.",
   "{0} disagree with this answer. What counts?": "{0} ne sont pas d’accord avec cette réponse. Qu’est-ce qui compte ?",
   "{0} disagree, but without evidence.": "{0} ne sont pas d’accord, mais sans preuve.",
-  "{0} disagreed at first and took it back.": "{0} n’étaient pas d’accord au début, puis ont retiré leur objection.",
+  "{0} disagreed at first and took it back.": "Objection au début, retirée ensuite : {0}.",
   "{0} disagrees with this answer.": "{0} n’est pas d’accord avec cette réponse.",
   "{0} disagrees with this answer. What counts?": "{0} n’est pas d’accord avec cette réponse. Qu’est-ce qui compte ?",
   "{0} disagrees, but without evidence.": "{0} n’est pas d’accord, mais sans preuve.",
