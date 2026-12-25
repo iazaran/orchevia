@@ -1098,7 +1098,7 @@ function NotificationPrefsEditor({
           ['onFeedbackNeedsAction', 'Someone answered on GitHub, and it needs you'],
         ] as const
       ).map(([key, label]) => (
-        <label key={key} className="check-row" style={{ display: 'flex' }}>
+        <label key={key} className="check-row">
           <input
             type="checkbox"
             checked={form[key]}

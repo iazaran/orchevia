@@ -2014,6 +2014,10 @@ details[open] > .gen-summary::after {
 .check-row > input {
   margin-block: 0;
 }
+.tool-card > .check-row {
+  display: flex;
+  padding-block: 4px;
+}
 .check-row:has(.field-hint) {
   align-items: flex-start;
 }

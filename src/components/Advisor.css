@@ -54,8 +54,8 @@
   align-items: center;
   gap: 8px;
 }
-.advisor-sources {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+.choice-grid.advisor-sources {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
 }
 .advisor-place > .check-row {
   justify-self: start;
