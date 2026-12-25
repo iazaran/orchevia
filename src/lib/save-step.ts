@@ -1,11 +1,26 @@
 import { useAppStore } from '../store';
-import { getBackend } from './backend';
-import type { NodeConfig } from './workflow';
+import { getBackend, pairedBrowser } from './backend';
+import { LEFT_OUT, leftOut } from './older-computer';
+import type { NodeConfig, StoredWorkflow, Workflow } from './workflow';
+
+/** Whether an older computer kept less than it was given. */
+const keptLess = (sent: Workflow, stored: StoredWorkflow): boolean =>
+  pairedBrowser() !== null && leftOut(sent, stored.definition);
+
+/** Say it when an older computer kept less of a new workflow than it was given. */
+export function tellLeftOut(sent: Workflow, stored: StoredWorkflow): void {
+  if (!keptLess(sent, stored)) return;
+  useAppStore.getState().pushUiNotice({
+    content: LEFT_OUT,
+    variant: 'warn',
+    group: `workflow-save:${stored.id}`,
+  });
+}
 
 /**
  * The saved workflow with one step changed, and its new version. Edits still
  * waiting go first. With `seen`, only the version that the person sees is
- * changed.
+ * changed. It fails when an older computer left the change out.
  */
 export async function changeStep(
   workflowId: string,
@@ -23,15 +38,14 @@ export async function changeStep(
     throw new Error('This step is not in the workflow any more.');
   if (seen !== undefined && saved.updatedAt !== seen)
     throw new Error('The workflow changed in the meantime. Look at it, then try again.');
-  const { updatedAt } = await backend.saveWorkflow(
-    {
-      ...saved.definition,
-      nodes: saved.definition.nodes.map((n) =>
-        n.id === nodeId ? { ...n, config: change(n.config) } : n,
-      ),
-    },
-    saved.updatedAt,
-  );
+  const next: Workflow = {
+    ...saved.definition,
+    nodes: saved.definition.nodes.map((n) =>
+      n.id === nodeId ? { ...n, config: change(n.config) } : n,
+    ),
+  };
+  const stored = await backend.saveWorkflow(next, saved.updatedAt);
   await store.refreshWorkflows();
-  return updatedAt;
+  if (keptLess(next, stored)) throw new Error(LEFT_OUT);
+  return stored.updatedAt;
 }

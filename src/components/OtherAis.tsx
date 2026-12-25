@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
@@ -40,17 +40,21 @@ function useOtherAis(): Shown {
   const [all, setAll] = useState<OtherAis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  // An answer that was asked for before a later look or change is old.
+  const turn = useRef(0);
   useEffect(() => {
     let alive = true;
     const look = (): void => {
+      const own = ++turn.current;
+      const isLast = (): boolean => alive && own === turn.current;
       getBackend()
         .otherAis()
         .then(
           (found) => {
-            if (alive) setAll(found);
+            if (isLast()) setAll(found);
           },
           (problem: unknown) => {
-            if (alive) setError(errorMessage(problem));
+            if (isLast()) setError(errorMessage(problem));
           },
         );
     };
@@ -67,7 +71,10 @@ function useOtherAis(): Shown {
       setSaving(what);
       setError(null);
       try {
-        setAll(await work());
+        turn.current++;
+        const next = await work();
+        turn.current++;
+        setAll(next);
         return true;
       } catch (problem) {
         setError(errorMessage(problem));

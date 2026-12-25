@@ -5,7 +5,9 @@ import {
   usePairedComputer as pairWith,
   type PairedBrowser,
 } from './backend';
+import type { Check } from './checks';
 import { LEFT_OUT, leftOut } from './older-computer';
+import { changeStep, tellLeftOut } from './save-step';
 import { createEmptyWorkflow, type NodeConfig, type Workflow } from './workflow';
 
 function asks(config: NodeConfig, name = 'Asks'): Workflow {
@@ -75,3 +77,29 @@ it.each([false, true])(
     expect(told).toEqual([pair ? LEFT_OUT : 'Saved']);
   },
 );
+
+it('does not call a check saved that an older computer left out', async () => {
+  pairWith({ device: 'Office PC', scope: 'a' } as PairedBrowser);
+  const backend = __setMockBackendForTests();
+  const workflow = asks({ prompt: 'Go' });
+  await backend.saveWorkflow(workflow);
+  const save = backend.saveWorkflow.bind(backend);
+  const check: Check = { says: 'Never name a price', test: { kind: 'told' } };
+  const add = (): Promise<string> =>
+    changeStep(workflow.id, 'ask', (config) => ({ ...config, checks: [check] }));
+  const spy = vi
+    .spyOn(backend, 'saveWorkflow')
+    .mockImplementation((sent, ...rest) => save(older(sent), ...rest));
+  await expect(add()).rejects.toThrow(LEFT_OUT);
+  spy.mockRestore();
+  await expect(add()).resolves.toBeTruthy();
+  // The same for a workflow that is new there.
+  const full = asks({ prompt: 'Go', language: 'fr' }, 'New');
+  tellLeftOut(full, await backend.saveWorkflow(full));
+  expect(useAppStore.getState().uiNotices).toEqual([]);
+  const less = asks({ prompt: 'Go', language: 'fr' }, 'Less');
+  tellLeftOut(less, await backend.saveWorkflow(older(less)));
+  expect(useAppStore.getState().uiNotices.map(({ content }) => content)).toEqual([
+    LEFT_OUT,
+  ]);
+});

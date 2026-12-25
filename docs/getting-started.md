@@ -132,7 +132,7 @@ You do not need a workflow to begin:
    words and press **Ask me for the words I select**. Orchevia then asks for it at every start.
 4. Choose when it starts: every day, every week, when something happens (a new mail, file or page), or
    only when you start it. The next page has the details filled in. When the task had files, the first
-   choice is **When new files come into the folder**: it then reads the new files each time, not the
+   choice is **When a file in the folder is new or changed**: it then reads only those files, not the
    ones from before.
 
 A task that you do not keep stays out of your workflows. It is only in **Runs**, until you delete it

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as backendModule from '../lib/backend';
@@ -82,6 +82,33 @@ describe('the settings for other AIs', () => {
     await waitFor(() => {
       expect(report).toBeChecked();
     });
+  });
+
+  it('never shows an answer that is older than the last change', async () => {
+    const { id } = await save('Weekly report');
+    render(<OtherAisSection />);
+    const report = await screen.findByRole('switch', { name: /Weekly report/ });
+    // This look was asked first and answers last.
+    const old = await backend.otherAis();
+    let answer = (): void => undefined;
+    const look = vi.spyOn(backend, 'otherAis').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve(old);
+        }),
+    );
+    window.dispatchEvent(new Event('orchevia-refresh-view'));
+    await waitFor(() => expect(look).toHaveBeenCalled());
+    await user.click(report);
+    await waitFor(() => expect(report).toBeChecked());
+    await act(async () => {
+      answer();
+      await Promise.resolve();
+    });
+    expect(report).toBeChecked();
+    expect((await backend.otherAis()).tools.find((t) => t.workflowId === id)?.on).toBe(
+      true,
+    );
   });
 
   it('says when an AI can send something without a question', async () => {

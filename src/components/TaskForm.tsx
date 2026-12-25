@@ -130,8 +130,8 @@ export function TaskForm({
       : [
           {
             value: 'files' as const,
-            label: `When new files come into the folder “${folder.name}”`,
-            hint: 'Each time it reads the new files, not the ones above.',
+            label: `When a file in the folder “${folder.name}” is new or changed`,
+            hint: 'It then reads only the new or changed ones, not all of the files above.',
           },
         ]),
     ...(task.rhythm !== null

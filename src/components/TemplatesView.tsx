@@ -35,6 +35,7 @@ import { errorMessage } from '../lib/errors';
 import { messageTarget } from '../lib/plain-steps';
 import { lastRepository } from '../lib/repositories';
 import { stepName } from '../lib/run-report';
+import { tellLeftOut } from '../lib/save-step';
 import {
   issueLine,
   inputPathKind,
@@ -497,6 +498,7 @@ export function TemplatesView(): React.JSX.Element {
           .map((issue) => issueLine(workflow, issue));
         const setupItems = [...new Set(remaining)];
         const stored = await backend.saveWorkflow(workflow);
+        tellLeftOut(workflow, stored);
         // The workflow is there, also when its examples cannot be added.
         const samples =
           builtin && (template.samples ?? []).length > 0

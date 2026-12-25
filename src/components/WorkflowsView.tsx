@@ -79,6 +79,7 @@ import {
   type ProjectMemoryContext,
 } from '../lib/generation';
 import { stepName } from '../lib/run-report';
+import { tellLeftOut } from '../lib/save-step';
 import {
   issueLine,
   createAgentDemoWorkflow,
@@ -921,6 +922,7 @@ export function WorkflowsView(): React.JSX.Element {
     from?: FromN8nFile,
   ): Promise<void> => {
     const stored = await getBackend().saveWorkflow(wf);
+    tellLeftOut(wf, stored);
     if (from !== undefined) {
       const { report, pinned } = from;
       const problems: string[] = [];
@@ -1009,6 +1011,7 @@ export function WorkflowsView(): React.JSX.Element {
     void getBackend()
       .saveWorkflow(wf)
       .then((stored) => {
+        tellLeftOut(wf, stored);
         void refreshWorkflows().then(() => {
           selectWorkflow(stored.id);
         });
@@ -1602,6 +1605,7 @@ export function WorkflowsView(): React.JSX.Element {
             : await saveActiveWorkflow(workflow, undefined, 'refine');
         if (!stored) throw new Error('This workflow cannot be changed any more.');
         committed = true;
+        if (assistanceBase === null) tellLeftOut(workflow, stored);
         if (created.length > 0) await refreshProfiles();
         await backend
           .markGenerationStatus(preview.generationId, 'accepted')

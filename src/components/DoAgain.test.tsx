@@ -78,13 +78,13 @@ it('waits for new files in the folder of a task that read files', async () => {
   await user.click(button('Let it repeat'));
   expect(
     screen.getByRole('radio', {
-      name: /^When new files come into the folder “Invoices”.*not the ones above/,
+      name: /^When a file in the folder “Invoices” is new or changed.*only the new or/,
     }),
   ).toBeChecked();
   expect(screen.getByText('It read these files last time.')).toBeVisible();
   await user.click(screen.getByRole('radio', { name: /^Every day at/ }));
   expect(screen.getByText(/^It reads these files each time/)).toBeVisible();
-  await user.click(screen.getByRole('radio', { name: /^When new files/ }));
+  await user.click(screen.getByRole('radio', { name: /^When a file in the folder/ }));
   await user.click(button('Create and set the start'));
   await waitFor(() => expect(useAppStore.getState().view).toBe('automations'));
   expect(useAppStore.getState().pendingAutomation).toEqual({
