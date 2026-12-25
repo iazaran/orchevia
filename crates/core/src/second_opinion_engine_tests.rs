@@ -1047,7 +1047,8 @@ async fn verdict(bench: &Bench, workflow: &Workflow, run: &str) -> Verdict {
 
 /// The workflow below goes on after its AI step, and keeps that answer.
 #[tokio::test]
-async fn an_answer_below_that_was_kept_belongs_to_the_ai_of_then() {
+async fn an_answer_below_that_was_kept_is_not_one_of_now() {
+    // Nobody looks whether it is still the same AI.
     for changed in [false, true] {
         let bench = Bench::new();
         let dir = tempfile::tempdir().unwrap();
@@ -1070,12 +1071,44 @@ async fn an_answer_below_that_was_kept_belongs_to_the_ai_of_then() {
         std::fs::write(dir.path().join("go"), "").unwrap();
         goes_on(&bench, "starts").await;
         assert_eq!(writer.asked().len(), 1);
-        let expected = match changed {
-            true => Verdict::Untested,
-            false => Verdict::Same,
-        };
-        assert_eq!(verdict(&bench, &above, "r2").await, expected);
+        assert_eq!(verdict(&bench, &above, "r2").await, Verdict::Untested);
     }
+}
+
+/// Another model for a while, and at the end the first one again.
+#[tokio::test]
+async fn an_answer_below_from_a_change_that_was_taken_back_is_not_one_of_now() {
+    let bench = Bench::new();
+    let slow = format!("{HOLDS}{RIGHT}");
+    let writer = Ai::new(&bench.db, "writer", &[&slow]);
+    let second = Ai::new(&bench.db, "second", &[&slow]);
+    let ask = |id: &str| json!({"agentProfileId": id, "prompt": "Greet Noor"});
+    let steps = vec![
+        step("one", "agent", ask("writer")),
+        step("two", "agent", ask("second")),
+    ];
+    bench.db.upsert_workflow(&flow("below", steps)).unwrap();
+    let starts = json!({"workflowId": "below"});
+    let above = flow("above", vec![step("starts", "workflow", starts)]);
+    bench.db.upsert_workflow(&above).unwrap();
+    let none = HashMap::new();
+    let whole = bench.go(&above, "r1", &none);
+    let model = |name: Option<&str>| {
+        let mut ai = bench.db.get_agent_profile("second").unwrap().unwrap();
+        ai.model = name.map(Into::into);
+        bench.db.upsert_agent_profile(&ai).unwrap();
+    };
+    let person = async {
+        until("the first step", || writer.asked().len() == 1).await;
+        model(Some("another"));
+        writer.go();
+        until("the second step", || second.asked().len() == 1).await;
+        model(None);
+        second.go();
+    };
+    let (run, ()) = tokio::join!(whole, person);
+    assert_eq!(run, RunStatus::Succeeded);
+    assert_eq!(verdict(&bench, &above, "r1").await, Verdict::Untested);
 }
 
 /// Runs of before 1.2.0 do not say how their AI was set.

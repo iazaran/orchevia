@@ -554,10 +554,10 @@ fn unmasked(heading: &str) -> String {
         let run = rest.iter().take_while(|c| **c == sign || c.is_whitespace());
         let run = run.count();
         let last = rest[..run].iter().rposition(|c| *c == sign).unwrap_or(0);
-        let dots = match sign {
-            '…' => 1,
-            '.' => rest.iter().take_while(|c| **c == '.').count(),
-            _ => 0,
+        let dots = if ['…', '.'].contains(&sign) {
+            last + 1
+        } else {
+            0
         };
         // `…1234`, and also `1234 … 5678`.
         let gap = |c: &&char| c.is_whitespace();
@@ -1290,6 +1290,10 @@ mod tests {
             ("Transactions (1234…5678)", "Transactions (1234…9012)"),
             ("Transactions 1234 … 5678", "Transactions 1234 … 9012"),
             ("Transactions 1234 ... 5678", "Transactions 1234 ... 9012"),
+            (
+                "Transactions 1234 . . . 5678",
+                "Transactions 1234 . . . 9012",
+            ),
             (
                 "Transfers 1234…5678 to 9876…5432",
                 "Transfers 1234…6789 to 9876…5432",

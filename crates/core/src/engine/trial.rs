@@ -307,7 +307,8 @@ pub(crate) fn asked_below(db: &SqliteDb, run_id: &str) -> String {
 }
 
 /// The same when a step ends, unless somebody changed one of the AIs since it
-/// `began` or an answer below it came from other settings.
+/// `began`, or something below it was taken over from an earlier run, which can
+/// have asked another workflow or another AI.
 pub(crate) fn answered_below(
     db: &SqliteDb,
     run_id: &str,
@@ -315,44 +316,31 @@ pub(crate) fn answered_below(
     items: &[crate::nested::ItemResult],
 ) -> Option<String> {
     let now = asked_below(db, run_id);
-    let runs = items.iter().filter_map(|item| item.run_id.as_deref());
-    let mut runs = runs.map(|run| is_of_now(db, run, &now).unwrap_or(false));
-    (now == began && runs.all(|same| same)).then_some(now)
+    let mut items = items.iter();
+    let same = items.all(|item| {
+        let run = item.run_id.as_deref();
+        !item.reused && run.is_none_or(|run| is_of_now(db, run, &now).unwrap_or(false))
+    });
+    (now == began && same).then_some(now)
 }
 
-/// Whether every AI answer of a run came from an AI as it is set now. Each answer
-/// says how its AI was set, also one that was taken over from an earlier run.
+/// Whether a run asked its AIs itself, and each of them as it is set now: a
+/// change that was taken back leaves its mark beside the answer.
 fn is_of_now(db: &SqliteDb, run_id: &str, below: &str) -> Option<bool> {
     let workflow = db.get_run_workflow(run_id).ok()??;
-    let profile = |id: &str| db.get_effective_agent_profile(id).ok().flatten();
-    let is_set = |id: &str, mark: &serde_json::Value| {
-        profile(id).is_some_and(|now| mark.as_str() == Some(&*mark_of(&now)))
-    };
+    let ais = db.list_effective_agent_profiles().ok()?;
+    let marks: std::collections::BTreeSet<_> = ais.iter().map(mark_of).collect();
     let rows = db.list_node_results(run_id).ok()?;
     Some(rows.iter().all(|row| {
-        let Some(node) = workflow.nodes.iter().find(|node| node.id == row.node_id) else {
-            return true;
-        };
         let about = about(row);
-        match node.kind {
-            NodeKind::Agent => {
-                let own = node.config.agent_profile_id.as_deref().unwrap_or("");
-                let checks = &about[crate::second_opinion::KEY];
-                if checks[AI].is_string() {
-                    return is_set(checks["by"].as_str().unwrap_or(""), &checks[AI]);
-                }
-                let Some(other) = crate::no_answer::stood_in(&about) else {
-                    let silent = about[AI].is_null() && !is_answer(row);
-                    return silent || is_set(own, &about[AI]);
-                };
-                let still = profile(own).and_then(|first| first.second_choice);
-                still.as_ref() == Some(&other.by.id) && is_set(&other.by.id, &about[AI])
-            }
-            _ if crate::nested::target(node).is_some() => {
-                !is_answer(row) || about[AI].as_str() == Some(below)
-            }
-            _ => true,
-        }
+        let started = |node: &Node| node.id == row.node_id && crate::nested::target(node).is_some();
+        let is_set = |mark: &serde_json::Value| match mark.as_str() {
+            Some(mark) if workflow.nodes.iter().any(started) => mark == below,
+            Some(mark) => marks.contains(mark),
+            None => true,
+        };
+        let checks = &about[crate::second_opinion::KEY];
+        about["reusedFrom"].is_null() && is_set(&about[AI]) && is_set(&checks[AI])
     }))
 }
 
