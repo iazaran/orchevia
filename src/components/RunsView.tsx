@@ -820,6 +820,7 @@ export function RunsView(): React.JSX.Element {
   const offline = connection?.online === false;
   const runsCurrent = useAppStore((s) => s.runsCurrent);
   const confirmedRunId = useAppStore((s) => s.confirmedRunId);
+  const broughtRun = useAppStore((s) => s.broughtRun);
   const stale = (run: StoredRun): boolean => !runsCurrent && unfinished(run);
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -909,6 +910,11 @@ export function RunsView(): React.JSX.Element {
   const waitingForSteps =
     connection !== null && activeRun !== null && resultStatus !== activeRun.status;
   const holdActions = unconfirmed || waitingForSteps;
+  // Steps of this connection stay in view while newer ones are late.
+  const late =
+    unconfirmed &&
+    broughtRun?.id === activeRun.id &&
+    broughtRun.connection === connection;
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');
   // AI steps waiting for the person's answers (v0.5.3).
   const waitingQuestions =
@@ -1704,8 +1710,11 @@ export function RunsView(): React.JSX.Element {
               </div>
             )}
             {activeRun !== null && unconfirmed && (offline || detailsReady) && (
-              <div className="run-details-empty" role="status">
-                <h2>{workflowName}</h2>
+              <div
+                className={late ? 'run-details-late' : 'run-details-empty'}
+                role="status"
+              >
+                {!late && <h2>{workflowName}</h2>}
                 <span className="status-pill">Last known · {activeRun.status}</span>
                 <p className="field-hint">
                   {offline
@@ -1735,7 +1744,11 @@ export function RunsView(): React.JSX.Element {
                 <WorkspaceLoader>Loading run details…</WorkspaceLoader>
               ))}
             {activeRun !== null && detailsReady && (
-              <section className="run-detail" hidden={unconfirmed} inert={holdActions}>
+              <section
+                className="run-detail"
+                hidden={unconfirmed && !late}
+                inert={holdActions}
+              >
                 <header className="run-header">
                   <div className="run-header-title">
                     <h2>{workflowName}</h2>

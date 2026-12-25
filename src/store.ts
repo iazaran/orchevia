@@ -162,6 +162,8 @@ interface AppState {
   /** `activeRuns` is from an earlier look: the last one got no answer. */
   activeRunsLate: boolean;
   confirmedRunId: string | null;
+  /** The run whose steps this connection brought, also when the next ones are late. */
+  broughtRun: { id: string; connection: object | null } | null;
   runs: StoredRun[];
   /**
    * Runs still pending, running or waiting, however old. `runs` is the newest
@@ -471,6 +473,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   notificationsLate: false,
   activeRunsLate: false,
   confirmedRunId: null,
+  broughtRun: null,
   setPairedConnection: (online, lastSeen) => {
     if (get().pairedConnection?.online === online) {
       // Locked computers can still send heartbeats. A new timestamp should
@@ -1194,6 +1197,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       templateQuery: '',
       activeRunId: runId,
       confirmedRunId: runId,
+      broughtRun: { id: runId, connection },
       runs: [run, ...get().runs.filter((existing) => existing.id !== runId)],
       runResults:
         cached !== undefined && sameNodeResults(cached, results)
@@ -1420,6 +1424,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const cached = runResults[id];
     set({
       confirmedRunId: id,
+      broughtRun: { id, connection },
       runResults:
         cached !== undefined && sameNodeResults(cached, results)
           ? runResults

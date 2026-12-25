@@ -4535,6 +4535,20 @@ body:has(.phone-nav) > .notice-stack {
   border-radius: var(--radius-l);
   text-align: center;
 }
+.run-details-late {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-l);
+}
+.run-details-late p {
+  flex: 1 1 220px;
+  margin: 0;
+}
 .run-details-empty h2 {
   margin: 4px 0 0;
   font-size: 17px;

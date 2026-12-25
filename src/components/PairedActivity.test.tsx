@@ -230,6 +230,40 @@ it('hides cached live details and approvals through reconnect until fresh result
   expect(await screen.findByRole('button', { name: 'Approve & continue' })).toBeEnabled();
 });
 
+it('keeps the steps in view while newer ones are late, and allows nothing', async () => {
+  const mock = seed();
+  const step: StoredNodeResult = {
+    id: 1,
+    runId: paused.id,
+    nodeId: 'gate',
+    status: 'paused',
+    stdout: '',
+    stderr: '',
+    startedAt: paused.startedAt,
+  };
+  vi.spyOn(mock, 'getRunWorkflow').mockResolvedValue(null);
+  const results = vi.spyOn(mock, 'getRunResults').mockResolvedValue([step]);
+  const decide = vi.spyOn(mock, 'approveRun');
+  state().setPairedConnection(true, seen);
+  await state().refreshRuns();
+  await state().selectRun(paused.id);
+  render(<RunsView />);
+  const approve = await screen.findByRole('button', { name: 'Approve & continue' });
+  results.mockRejectedValueOnce(new Error('late'));
+  await act(async () => {
+    await expect(state().selectRun(paused.id)).rejects.toThrow('late');
+  });
+  expect(approve).toBeVisible();
+  expect(approve.closest('[inert]')).not.toBeNull();
+  fireEvent.click(approve);
+  expect(decide).not.toHaveBeenCalled();
+  expect(screen.getByText(/Last known · paused/i)).toBeVisible();
+  expect(screen.getByText('Waiting for updated steps from the computer.')).toBeVisible();
+  await act(async () => state().selectRun(paused.id));
+  expect(screen.queryByText(/Last known/)).toBeNull();
+  expect(approve.closest('[inert]')).toBeNull();
+});
+
 it('keeps a loaded final report visible offline without persisting new step data', async () => {
   const mock = seed();
   vi.spyOn(mock, 'getRunWorkflow').mockResolvedValue(null);
