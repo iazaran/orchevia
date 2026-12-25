@@ -140,7 +140,7 @@ describe('what a workflow can touch', () => {
       ],
     });
     expect(touchLine(label)).toBe(
-      'Sends something out only after your yes · changes something on this computer · Claude Code reads along',
+      'Sends something out only after your yes · changes something on this computer · Claude Code reads the texts',
     );
     expect(touchSentence(touchesAfter([{ workflow, after: 'ask' }], names()))).toBe(
       'sends data to api.shop.test; sends messages to a service that you choose.',

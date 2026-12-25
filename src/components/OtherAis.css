@@ -43,6 +43,20 @@
 .other-ai-choice .input {
   width: auto;
 }
+.other-ai-part {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.other-ai-setup > summary {
+  padding: 6px 0;
+  cursor: pointer;
+}
+.other-ai-setup > summary > .other-ai-part {
+  display: inline;
+}
+.other-ai-setup > summary > .field-hint {
+  display: block;
+}
 .other-ai-setup p {
   overflow-wrap: anywhere;
 }
@@ -65,6 +79,7 @@
 @media (max-width: 640px) {
   .other-ai .touch-details summary,
   .other-ai .other-ai-head .switch,
+  .other-ai-setup > summary,
   .other-ai-setup .other-ai-text-box .btn,
   .other-ai-limit .input,
   .other-ai-choice .input {

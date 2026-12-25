@@ -506,7 +506,7 @@ step that you changed. A backup does not restore it. A paired browser needs **Fu
   a web address.
 - **Changes on this computer**: folders, files and programs, and which file a step replaces.
 - **Only reads**: websites, files, GitHub, and the mailbox that a check of facts reads.
-- **AI that reads along**: which AI gets the texts, and whether it runs on this computer.
+- **AI that reads the texts**: which AI gets the texts, and whether it runs on this computer.
 - **Keys it signs in with.**
 
 **only after your yes** marks what no way through the workflow reaches without an approval. Workflows

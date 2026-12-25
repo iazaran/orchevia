@@ -72,6 +72,26 @@ describe('the settings for other AIs', () => {
     });
   });
 
+  it('opens the second part when there is something to use', async () => {
+    await save('Weekly report');
+    render(<OtherAisSection />);
+    const report = await screen.findByRole('switch', { name: /Weekly report/ });
+    // Before that, it only says that it comes next.
+    expect(screen.getByLabelText('App')).not.toBeVisible();
+    expect(
+      screen.getByText('When a workflow is on, this is the next step.'),
+    ).toBeVisible();
+    await user.click(report);
+    await waitFor(() => expect(screen.getByLabelText('App')).toBeVisible());
+    // Who closes it finds it closed after the next change too.
+    await user.click(screen.getByText('2. Add Orchevia to another app'));
+    await user.click(report);
+    await waitFor(() => expect(report).not.toBeChecked());
+    await user.click(report);
+    await waitFor(() => expect(report).toBeChecked());
+    expect(screen.getByLabelText('App')).not.toBeVisible();
+  });
+
   it('shows what another device changed', async () => {
     const { id } = await save('Weekly report');
     render(<OtherAisSection />);
@@ -243,11 +263,13 @@ describe('the settings for other AIs', () => {
       .spyOn(backend, 'otherAis')
       .mockResolvedValue({ ...real, program: { ...real.program, moves } });
     const { unmount } = render(<OtherAisSection />);
-    expect(await screen.findByText(moves)).toBeVisible();
+    await user.click(await screen.findByText('2. Add Orchevia to another app'));
+    expect(screen.getByText(moves)).toBeVisible();
     unmount();
     answer.mockResolvedValue({ ...real, program: { system: 'linux' } });
     render(<OtherAisSection />);
-    expect(await screen.findByText(/cannot tell where it is installed/)).toBeVisible();
+    await user.click(await screen.findByText('2. Add Orchevia to another app'));
+    expect(screen.getByText(/cannot tell where it is installed/)).toBeVisible();
     expect(screen.queryByLabelText('App')).toBeNull();
   });
 });
