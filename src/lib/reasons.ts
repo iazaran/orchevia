@@ -97,13 +97,13 @@ export function formsOfReason(wanted: string, language: Language | undefined): s
     return [wanted];
   const start = text.replace(/[:\s]+$/, '');
   const both: Language[] = ['en', language];
-  for (const one of both) {
+  const all = [...both, ...LANGUAGES.map(({ id }) => id)];
+  for (const one of all) {
     const reason = REASONS.find((reason) => beginning(told(reason, one)) === start);
     if (reason !== undefined)
       return [wanted, ...both.flatMap((one) => beginning(told(reason, one)) ?? [])];
   }
-  const others = text.endsWith('.') ? LANGUAGES.map(({ id }) => id) : [];
-  for (const one of [...both, ...others]) {
+  for (const one of text.endsWith('.') ? all : both) {
     const english = inEnglish(text, one);
     if (english !== null) return [wanted, shownIn(language, english), english];
   }

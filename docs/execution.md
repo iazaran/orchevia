@@ -411,7 +411,7 @@ When an answer gets lost, because the line, the program or the power was gone, t
 - When Orchevia can look there itself, as for a comment, a pull request, a reply draft in Outlook or a
   file, it does. What it finds is not done again. A new file whose name was taken has a number, such as
   `report (2).txt`, and is found also when `report.txt` is gone since. A step that saves over the file
-  before it is only done when that file itself has the new text.
+  before it is only done when that file itself has the new text, exactly as the step writes it.
 - Otherwise the step stops and you say **It is there** or **It is not there**. It is never sent
   again on a guess.
 - What an earlier try confirmed is not repeated, also after a restart, a second tap or a press on
@@ -427,7 +427,7 @@ A look only counts when it is certain. Orchevia asks you, and says why, when
   same people, title and text, and when it was made after the try began.
 - a comment of yours on GitHub is newer than that try and has other words. You can have corrected it
   there. A comment that another step or run of Orchevia posted does not count. One with the same words
-  from just before the try is no proof then either.
+  from just before the try, or from the same second, is no proof then either.
 - a job on GitHub was started and the answer got lost. A run of the same person on the same branch is
   shown to you, and it is no proof.
 

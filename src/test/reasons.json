@@ -88,6 +88,28 @@
       "is": true
     },
     {
+      "name": "the beginning in the language of before",
+      "text": "Only a part fits: “INV-1” (customer).",
+      "condition": "contains \"Slechts een deel past\"",
+      "language": "en",
+      "is": true
+    },
+    {
+      "name": "the beginning in a third language",
+      "text": "Slechts een deel past: “INV-1” (customer).",
+      "condition": "contains \"Seule une partie correspond :\"",
+      "language": "nl",
+      "rustOnly": true,
+      "is": true
+    },
+    {
+      "name": "the beginning of another reason in the language of before",
+      "text": "Only a part fits: “INV-1” (customer).",
+      "condition": "contains \"Meer dan een past\"",
+      "language": "en",
+      "is": false
+    },
+    {
       "name": "what is wrong with a value",
       "text": "‘amount’ ontbreekt.",
       "condition": "== \"“amount” is missing.\"",

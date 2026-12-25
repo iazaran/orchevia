@@ -835,7 +835,10 @@ async fn a_comment_from_before_the_try_is_no_proof_beside_a_changed_one() {
     for (name, is_doubt) in [
         ("before, and a newer one with other words", true),
         ("the same, seen by the step itself", true),
+        // GitHub only tells whole seconds, so nobody knows which came first.
+        ("before, in the second of the try, and a newer one", true),
         ("only the one from before", false),
+        ("only the one from before, in the second of the try", false),
         (
             "the one of the step, and a newer one with other words",
             false,
@@ -866,6 +869,24 @@ async fn a_comment_from_before_the_try_is_no_proof_beside_a_changed_one() {
             let text = std::fs::read_to_string(bench.file("comments")).unwrap();
             let mut all: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
             all.push(comment(2, "Thank you.", 0));
+            bench.say("comments", &listed(&all));
+        }
+        let tried = bench.db.list_outside_actions(&Which::default()).unwrap()[0].created_at;
+        let at = |seconds: i64| {
+            let at = tried + chrono::Duration::seconds(seconds);
+            at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        };
+        let made = match name {
+            _ if name.contains("in the second") => Some([at(0), at(1)]),
+            _ if name.starts_with("the one") => Some([at(1), at(2)]),
+            _ => None,
+        };
+        if let Some(made) = made {
+            let text = std::fs::read_to_string(bench.file("comments")).unwrap();
+            let mut all: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+            for (one, at) in all.iter_mut().zip(made) {
+                one["createdAt"] = at.into();
+            }
             bench.say("comments", &listed(&all));
         }
         let before = bench.comments();

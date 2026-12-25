@@ -49,6 +49,8 @@ pub(crate) struct Places {
     saved: HashMap<String, String>,
     /// Where a path starts that is not a full one.
     base: String,
+    /// The folders that it can start in, when the steps work in several.
+    folders: Vec<String>,
     /// The run's own copy of the project, and the project.
     copy: Option<(String, String)>,
     /// Without them a value stands for itself, as in the editor.
@@ -97,6 +99,16 @@ fn plain(path: &str) -> String {
     icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
         .normalize(&path)
         .to_lowercase()
+}
+
+/// A path that starts in this folder, unless it is a full one.
+fn whole(base: &str, path: &str) -> String {
+    let path = with_slashes(&normalize_path_input(path));
+    if is_whole(&path) {
+        path
+    } else {
+        format!("{base}/{path}")
+    }
 }
 
 /// Where the links of a full path lead. A new file is where its folder is.
@@ -211,18 +223,24 @@ impl Places {
             })
             .map(|folder| with_slashes(&normalize_path_input(folder)))
             .collect();
-        let folder = folders.first().map_or("", String::as_str);
-        let base = match folder {
+        let mut folders: Vec<String> = (folders.iter())
+            .map(|folder| match folder.as_str() {
+                whole if is_whole(whole) => whole.to_string(),
+                inside => format!("{HERE}/{inside}"),
+            })
+            .collect();
+        let base = match folders.len() {
+            0 => format!("{HERE}/"),
+            1 => folders.remove(0),
             // Steps that work in several folders mean several files with one path.
-            _ if folders.len() > 1 => ANY.to_string(),
-            whole if is_whole(whole) => whole.to_string(),
-            inside => format!("{HERE}/{inside}"),
+            _ => ANY.to_string(),
         };
         let copy = run.and_then(|run| run.copy);
         let copy = copy.filter(|copy| !copy.path.is_empty());
         Self {
             saved,
             base,
+            folders,
             copy: copy.map(|copy| (plain(&copy.path), plain(&copy.repo))),
             values: run.map(|run| Values::of(workflow, run)),
         }
@@ -264,23 +282,17 @@ impl Places {
         let mut found = BTreeSet::new();
         for path in paths {
             found.insert(self.spelled(&path));
-            let whole = self.whole(&path);
-            found.extend(led_to(&whole).map(|real| self.spelled(&real)));
+            // A link leads somewhere from a folder that is known.
+            for base in std::iter::once(&self.base).chain(&self.folders) {
+                let real = led_to(&whole(base, &path));
+                found.extend(real.map(|real| self.spelled(&real)));
+            }
         }
         found
     }
 
-    fn whole(&self, path: &str) -> String {
-        let path = with_slashes(&normalize_path_input(path));
-        if is_whole(&path) {
-            path
-        } else {
-            format!("{}/{path}", self.base)
-        }
-    }
-
     fn spelled(&self, path: &str) -> String {
-        let place = plain(&self.whole(path));
+        let place = plain(&whole(&self.base, path));
         let in_copy = self.copy.as_ref().and_then(|(copy, project)| {
             let rest = place.strip_prefix(copy.as_str())?;
             let is_there = rest.is_empty() || rest.starts_with('/');

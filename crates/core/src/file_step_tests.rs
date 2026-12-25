@@ -68,20 +68,23 @@ fn a_file_is_found_under_every_number_that_it_can_have() {
     std::fs::write(&third, "Of today\n").unwrap();
     let digest = crate::actions::digest_bytes(b"Of today\n");
     let new = Way::New(None);
-    assert_eq!(is_there(&path, new, "Of today"), Some(Some(third.clone())));
+    assert_eq!(
+        is_there(&path, new, "Of today", false),
+        Some(Some(third.clone()))
+    );
     assert_eq!(has_bytes(&path, None, &digest), Some(Some(third.clone())));
-    assert_eq!(is_there(&path, new, "Other"), Some(None));
+    assert_eq!(is_there(&path, new, "Other", false), Some(None));
     // What goes over the file before can only be there.
-    assert_eq!(is_there(&path, Way::Over, "Of today"), Some(None));
+    assert_eq!(is_there(&path, Way::Over, "Of today", false), Some(None));
     // The place that the record names comes first, also with the same words
     // in another file.
     std::fs::write(&path, "Of today\n").unwrap();
     assert_eq!(
-        is_there(&path, Way::New(Some(&third)), "Of today"),
+        is_there(&path, Way::New(Some(&third)), "Of today", false),
         Some(Some(third.clone()))
     );
     assert_eq!(
-        is_there(&path, Way::Over, "Of today"),
+        is_there(&path, Way::Over, "Of today", false),
         Some(Some(path.clone()))
     );
     assert_eq!(
@@ -108,8 +111,8 @@ fn a_file_that_cannot_be_read_is_a_doubt() {
         return;
     }
     let digest = crate::actions::digest_bytes(b"Of today\n");
-    assert_eq!(is_there(&path, Way::New(None), "Of today"), None);
-    assert_eq!(is_there(&path, Way::Over, "Of today"), None);
+    assert_eq!(is_there(&path, Way::New(None), "Of today", false), None);
+    assert_eq!(is_there(&path, Way::Over, "Of today", false), None);
     assert_eq!(has_bytes(&path, None, &digest), None);
 }
 

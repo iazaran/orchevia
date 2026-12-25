@@ -751,11 +751,12 @@ pub(super) fn file_change(
 }
 
 /// Write down what is about to be written in a file, unless it is there from an
-/// earlier try. `replaces`: over the file that is there.
+/// earlier try. `how`: whether it goes over the file that is there, and whether
+/// nothing in it may become a formula.
 fn file_line(
     sending: &sending::Sending,
     write: &crate::file_step::Text<'_>,
-    replaces: bool,
+    how: (bool, bool),
     line: &std::cell::Cell<Option<i64>>,
 ) -> Result<crate::file_step::Go, String> {
     use crate::file_step::Go;
@@ -768,7 +769,7 @@ fn file_line(
     let found = std::cell::RefCell::new(None);
     let look = |one: &Action| {
         let text = one.says(Kind::File, &intent).then_some(write.text);
-        let (look, path) = earlier::in_file(one, replaces, text);
+        let (look, path) = earlier::in_file(one, how, text);
         *found.borrow_mut() = path;
         look
     };
@@ -846,7 +847,8 @@ pub(super) async fn file(
         let db = Arc::clone(db);
         move || {
             let line = std::cell::Cell::new(None);
-            let ask = |write: file_step::Text<'_>| file_line(&sending, &write, work.replace, &line);
+            let how = (work.replace, guard);
+            let ask = |write: file_step::Text<'_>| file_line(&sending, &write, how, &line);
             // The person can put the file back later (`undo.rs`).
             let follow = |file: &Path| crate::undo::begin_file(&db, &run, &node, file);
             let keeps = work.action == FileAction::Record;
@@ -879,7 +881,7 @@ pub(super) async fn file(
                         let wrote = done.wrote.as_deref().map(crate::paths::with_slashes);
                         End::answered("", wrote.unwrap_or_default())
                     }
-                    Err(problem) => wrote_after_all(&sending.db, id, work.replace, problem),
+                    Err(problem) => wrote_after_all(&sending.db, id, how, problem),
                 };
                 sending.end(id, &end);
             }
@@ -948,7 +950,7 @@ async fn check_invoices(db: &Arc<SqliteDb>, task: &TaskInput, live: Live<'_>) ->
 }
 
 /// What became of a file whose writing broke off.
-fn wrote_after_all(db: &SqliteDb, id: i64, replaces: bool, problem: &str) -> End {
+fn wrote_after_all(db: &SqliteDb, id: i64, (replaces, guard): (bool, bool), problem: &str) -> End {
     let Some(line) = db.outside_action(id).ok().flatten() else {
         return End::lost(problem);
     };
@@ -956,7 +958,7 @@ fn wrote_after_all(db: &SqliteDb, id: i64, replaces: bool, problem: &str) -> End
         return End::lost(problem);
     }
     let way = earlier::way(&line, replaces);
-    match crate::file_step::is_there(Path::new(&line.target), way, &line.content) {
+    match crate::file_step::is_there(Path::new(&line.target), way, &line.content, guard) {
         Some(Some(path)) => End::answered("", crate::paths::with_slashes(&path)),
         Some(None) => End::refused(problem),
         None => End::lost(problem),

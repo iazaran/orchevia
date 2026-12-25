@@ -337,7 +337,9 @@ once leaves out those that you are correcting, so no correction gets lost.
   the first line of the table does not have the names of the fields, nothing is written.
 - With a field for the supplier in the key and a text field for its VAT number, such as `Supplier VAT`,
   two companies with the same name stay apart. A company whose name is written in another way is found
-  again, and the entry waits for you. Rows without a VAT number are found by the name.
+  again, and the entry waits for you. Rows without a VAT number are found by the name. The VAT number can
+  also be in the key itself. `BE 0777.712.346` and `BE0777712346` are the same one, and the table keeps
+  it as it was written. In every other key each sign counts: `A-1` and `A1` are two invoices.
 - Two runs can use the same table at the same time. After a crash the step looks into the table
   first, so no row is there twice. When you add entries of several runs at once, each run keeps its own
   rows, and **Undo file changes** of one run leaves those of the others.

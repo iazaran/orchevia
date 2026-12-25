@@ -79,6 +79,13 @@ pub struct RecordField {
     pub max: Option<String>,
 }
 
+impl RecordField {
+    /// Whether this column has the name or the VAT number of a supplier.
+    pub(crate) fn says(&self, what: OfSupplier) -> bool {
+        self.kind == FieldType::Text && of_supplier(&self.name) == Some(what)
+    }
+}
+
 /// What a File step keeps in its table. Mirrored by `RecordWork` in
 /// `src/lib/records.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -947,9 +954,10 @@ pub(crate) struct Sheet<'a> {
     /// How each of these columns writes its values.
     styles: Vec<Style>,
     /// The field with the VAT number of a supplier. Its spaces, signs and country
-    /// letters make no difference, whatever the key is.
+    /// letters make no difference, also when it is a key.
     vat: Option<usize>,
-    /// The key with the name of a supplier, when its VAT number is there, too.
+    /// The key that says who the supplier is: its VAT number, or its name when the
+    /// VAT number stands beside it.
     supplier: Option<usize>,
     /// By what tells them apart besides the supplier.
     by_rest: HashMap<String, Vec<(usize, Who)>>,
@@ -958,7 +966,7 @@ pub(crate) struct Sheet<'a> {
 }
 
 /// A VAT number without its spaces and signs, or nothing.
-fn plain_vat(text: &str) -> String {
+pub(crate) fn plain_vat(text: &str) -> String {
     let vat = crate::einvoice::model::plain_account(text);
     if vat.contains(|c: char| c.is_ascii_digit()) {
         vat
@@ -988,6 +996,7 @@ struct Who {
     key: String,
     /// The keys without the supplier.
     rest: String,
+    /// The key that says who the supplier is.
     supplier: String,
     vat: String,
 }
@@ -1082,14 +1091,12 @@ impl<'a> Sheet<'a> {
             })
             .collect();
         let column = |is_key: bool, what: OfSupplier| {
-            work.fields.iter().position(|field| {
-                field.key == is_key
-                    && field.kind == FieldType::Text
-                    && of_supplier(&field.name) == Some(what)
-            })
+            (work.fields.iter()).position(|field| field.key == is_key && field.says(what))
         };
-        let vat = column(false, OfSupplier::Vat);
-        let supplier = column(true, OfSupplier::Name).filter(|_| vat.is_some());
+        let vat_key = column(true, OfSupplier::Vat);
+        let vat = vat_key.or_else(|| column(false, OfSupplier::Vat));
+        let name = || column(true, OfSupplier::Name).filter(|_| vat.is_some());
+        let supplier = vat_key.or_else(name);
         let mut sheet = Self {
             table,
             work,
@@ -1124,8 +1131,15 @@ impl<'a> Sheet<'a> {
         let mut who = Who::default();
         let mut key = Vec::new();
         let mut rest = Vec::new();
+        if let Some(vat) = self.vat.filter(|_| self.supplier.is_some()) {
+            who.vat = value(vat).map_or_else(String::new, |vat| plain_vat(&vat.to_string()));
+        }
         for at in self.keys() {
-            let part = value(at).as_ref().map_or_else(String::new, key_part);
+            let part = if self.vat == Some(at) && !who.vat.is_empty() {
+                who.vat.clone()
+            } else {
+                value(at).as_ref().map_or_else(String::new, key_part)
+            };
             if self.supplier == Some(at) {
                 who.supplier.clone_from(&part);
             } else {
@@ -1133,11 +1147,8 @@ impl<'a> Sheet<'a> {
             }
             key.push(part);
         }
-        if let Some(vat) = self.vat.filter(|_| self.supplier.is_some()) {
-            who.vat = value(vat).map_or_else(String::new, |vat| plain_vat(&vat.to_string()));
-            if !who.vat.is_empty() {
-                key.push(who.vat.clone());
-            }
+        if self.vat != self.supplier && !who.vat.is_empty() {
+            key.push(who.vat.clone());
         }
         who.key = key.join(BETWEEN);
         who.rest = rest.join(BETWEEN);

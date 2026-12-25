@@ -332,6 +332,32 @@
       "after": "Date,Supplier,Number,Amount,Currency,Supplier VAT\n2026-12-01,Blue Harbor,7,120.00,EUR,BE0777712346\n2026-12-01,Blue Harbor,7,120.00,EUR,BE0123456749\n"
     },
     {
+      "about": "a VAT number in the key is the same however it is written",
+      "work": {
+        "fields": [
+          { "name": "Supplier VAT", "type": "text", "key": true },
+          { "name": "Number", "type": "text", "key": true },
+          { "name": "Amount", "type": "amount", "required": true }
+        ]
+      },
+      "file": "Supplier VAT,Number,Amount\nBE0777712346,7,120.00\nBE 0123.456.749,A-1,80.00\nunknown,3,10.00\n",
+      "text": "[{\"Supplier VAT\": \"BE 0777.712.346\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"be 0777 712 346\", \"Number\": \"7\", \"Amount\": \"90.00\"}, {\"Supplier VAT\": \"0777712346\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"BE0123456749\", \"Number\": \"A-1\", \"Amount\": \"80.00\"}, {\"Supplier VAT\": \"BE0123456749\", \"Number\": \"A1\", \"Amount\": \"80.00\"}, {\"Supplier VAT\": \"BE 0654.321.022\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"BE0654321022\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"FR0777712346\", \"Number\": \"7\", \"Amount\": \"120.00\"}, {\"Supplier VAT\": \"Unknown\", \"Number\": \"3\", \"Amount\": \"10.00\"}, {\"Supplier VAT\": \"none\", \"Number\": \"3\", \"Amount\": \"10.00\"}]",
+      "outcomes": [
+        "duplicate",
+        "revised",
+        "duplicate",
+        "duplicate",
+        "ready",
+        "ready",
+        "duplicate",
+        "ready",
+        "duplicate",
+        "ready"
+      ],
+      "differences": [[1, "Amount", "120.00", "90.00"]],
+      "after": "Supplier VAT,Number,Amount\nBE0777712346,7,120.00\nBE 0123.456.749,A-1,80.00\nunknown,3,10.00\nBE0123456749,A1,80.00\nBE 0654.321.022,7,120.00\nFR0777712346,7,120.00\nnone,3,10.00\n"
+    },
+    {
       "about": "a row without a VAT number is found by the name of its supplier",
       "work": {
         "fields": [

@@ -116,9 +116,10 @@ pub fn forms(wanted: &str, language: Option<Language>) -> Vec<String> {
     let is_start = |reason: &&String, one: Language| {
         beginning(&told(reason, one)).is_some_and(|known| known == start)
     };
-    for one in [Language::English, language] {
+    let languages = || [Language::English, language].into_iter();
+    for one in languages().chain(ALL) {
         if let Some(reason) = reasons().iter().find(|reason| is_start(reason, one)) {
-            for one in [Language::English, language] {
+            for one in languages() {
                 all.extend(beginning(&told(reason, one)).map(String::from));
             }
             return all;
@@ -126,8 +127,10 @@ pub fn forms(wanted: &str, language: Option<Language>) -> Vec<String> {
     }
     // The words of the other languages are only read for a whole sentence.
     let others = ALL.into_iter().filter(|_| text.ends_with('.'));
-    let mut languages = [Language::English, language].into_iter().chain(others);
-    if let Some(english) = languages.find_map(|one| in_english(text, one, 0)) {
+    if let Some(english) = languages()
+        .chain(others)
+        .find_map(|one| in_english(text, one, 0))
+    {
         all.push(language.say(&english));
         all.push(english);
     }

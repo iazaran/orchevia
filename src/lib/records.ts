@@ -687,6 +687,7 @@ interface Who {
   key: string;
   /** The keys without the supplier. */
   rest: string;
+  /** The key that says who the supplier is. */
   supplier: string;
   vat: string;
 }
@@ -700,7 +701,7 @@ interface Stands extends Found {
 }
 
 /** A VAT number without its spaces and signs, or nothing. */
-function plainVat(text: string): string {
+export function plainVat(text: string): string {
   const vat = text.replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
   return /[0-9]/.test(vat) ? vat : '';
 }
@@ -752,25 +753,28 @@ export function openSheet(path: string, content: string | null, work: RecordWork
   );
   const kindAt = (at: number): ValueKind => kindOf(work.fields[at]?.type ?? 'text');
   const keys = work.fields.flatMap((field, at) => (field.key === true ? [at] : []));
-  // The fields with the name of a supplier and its VAT number, when the name is one
-  // of the keys.
+  // The field with the VAT number of a supplier, and the key that says who it is: this
+  // one, or the name beside it.
   const column = (isKey: boolean, what: 'name' | 'vat'): number =>
     work.fields.findIndex(
       ({ key = false, type, name }) =>
         key === isKey && type === 'text' && ofSupplier(name) === what,
     );
-  const vatAt = column(false, 'vat');
-  const supplierAt = vatAt < 0 ? -1 : column(true, 'name');
+  const vatKey = column(true, 'vat');
+  const vatAt = vatKey < 0 ? column(false, 'vat') : vatKey;
+  const supplierAt = vatKey < 0 && vatAt >= 0 ? column(true, 'name') : vatKey;
   /** What tells a record with these values from another. */
   const whoIs = (valueOf: (at: number) => Value | null): Who => {
+    const own = supplierAt < 0 ? null : valueOf(vatAt);
+    const vat = own === null ? '' : plainVat(valueText(own));
     const part = (at: number): string => {
+      if (at === vatAt && vat !== '') return vat;
       const value = valueOf(at);
       return value === null ? '' : keyPart(value);
     };
-    const own = supplierAt < 0 ? null : valueOf(vatAt);
-    const vat = own === null ? '' : plainVat(valueText(own));
+    const beside = vat === '' || vatAt === vatKey ? [] : [vat];
     return {
-      key: [...keys.map(part), ...(vat === '' ? [] : [vat])].join(BETWEEN),
+      key: [...keys.map(part), ...beside].join(BETWEEN),
       rest: keys
         .filter((at) => at !== supplierAt)
         .map(part)

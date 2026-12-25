@@ -22,6 +22,7 @@ import {
   fieldNames,
   losesCurrency,
   openSheet,
+  plainVat,
   readEntry,
   titleOf,
   whyItWaits,
@@ -43,6 +44,7 @@ import type {
   RecordState,
   RecordsWaiting,
 } from './record-review';
+import { ofSupplier } from './supplier-columns';
 import { columnKey } from './table-file';
 import { textHash } from './text-hash';
 import { alike, decimalText, readAmount, unmistaken, valueText } from './values';
@@ -107,12 +109,14 @@ const today = (): string => localDay(Date.now());
 function digestOf(work: RecordWork, entry: Entry): string {
   const parts = work.fields.flatMap((field) => {
     const key = columnKey(field.name);
+    const isVat = field.type === 'text' && ofSupplier(field.name) === 'vat';
     return entry
       .filter((part) => columnKey(part.name) === key && part.text.trim() !== '')
       .map((part) => {
         // `1.250` is another question as a number than as a text.
         const isOpen = part.number === true && 'unclear' in readAmount(part.text);
-        return [key, alike(part.text), ...(isOpen ? ['number'] : [])];
+        const vat = isVat ? plainVat(part.text) : '';
+        return [key, vat === '' ? alike(part.text) : vat, ...(isOpen ? ['number'] : [])];
       });
   });
   return textHash(

@@ -9,6 +9,7 @@
 use crate::actions::{self, Doing, End, Intent, Kind, Look, Start};
 use crate::db::{DbError, DbResult, SqliteDb};
 use crate::decided_from::{self, What};
+use crate::einvoice::OfSupplier;
 use crate::record_table::{is_open_elsewhere, name_of};
 use crate::records::{
     self, Case, Difference, Entry, FieldType, Judged, Outcome, Problem, RecordField, RecordWork,
@@ -170,7 +171,9 @@ pub(crate) fn digest_of(work: &RecordWork, entry: &Entry) -> String {
         for part in entry {
             if crate::data::column_key(&part.name) == key && !part.text.trim().is_empty() {
                 parts.push(key.clone());
-                parts.push(crate::values::alike(&part.text));
+                let vat = Some(crate::records::plain_vat(&part.text))
+                    .filter(|vat| field.says(OfSupplier::Vat) && !vat.is_empty());
+                parts.push(vat.unwrap_or_else(|| crate::values::alike(&part.text)));
                 // `1.250` is another question as a number than as a text.
                 let amount = crate::values::amount(&part.text, crate::values::Style::default());
                 if part.number && amount.is_err() {

@@ -132,13 +132,14 @@ fn look_at(
             each(&|line| harmless(repeats && says(line)))
         }
         (NodeKind::File, ..) => {
-            let replaces = config.file.as_ref().is_some_and(|work| work.replace);
+            let work = config.file.clone().unwrap_or_default();
+            let guard = crate::file_step::needs_care(&work, &task.origins);
             each(&|line| {
                 if line.lost_its_place() {
                     return Look::Unknown;
                 }
                 let text = says(line).then_some(planned.content.as_str());
-                in_file(line, replaces, text).0
+                in_file(line, (work.replace, guard), text).0
             })
         }
         (NodeKind::Command, ..) => {
@@ -177,10 +178,11 @@ pub(super) fn way(line: &Action, replaces: bool) -> Way<'_> {
 }
 
 /// What a file says about an earlier try to write it, and which file has it.
-/// `text` is what the step writes now, when that try was about the same.
+/// `text` is what the step writes now, when that try was about the same, and
+/// `guard` whether nothing in it may become a formula.
 pub(super) fn in_file(
     line: &Action,
-    replaces: bool,
+    (replaces, guard): (bool, bool),
     text: Option<&str>,
 ) -> (Look, Option<std::path::PathBuf>) {
     let text = match text {
@@ -192,7 +194,8 @@ pub(super) fn in_file(
             return (Look::unsure(why), None);
         }
     };
-    match crate::file_step::is_there(Path::new(&line.target), way(line, replaces), text) {
+    let place = Path::new(&line.target);
+    match crate::file_step::is_there(place, way(line, replaces), text, guard) {
         Some(Some(path)) => {
             let url = crate::paths::with_slashes(&path);
             let id = String::new();

@@ -974,22 +974,26 @@ pub(crate) enum Way<'a> {
     AtEnd(u64),
 }
 
-/// Where the text of a step that was to be written is now. `None`: nobody can
-/// tell.
-pub(crate) fn is_there(path: &Path, way: Way<'_>, text: &str) -> Option<Option<PathBuf>> {
-    // With and without the care for formulas.
-    let forms = || [false, true].map(|guard| whole(path, text, guard).ok());
-    let is_it = |forms: &[Option<String>], found: &[u8]| {
-        (forms.iter().flatten()).any(|text| found == text.as_bytes())
+/// Where the text of a step that was to be written is now, as the step writes it
+/// (`guard`). `None`: nobody can tell.
+pub(crate) fn is_there(
+    path: &Path,
+    way: Way<'_>,
+    text: &str,
+    guard: bool,
+) -> Option<Option<PathBuf>> {
+    let content = || whole(path, text, guard).ok();
+    let is_it = |content: &Option<String>, found: &[u8]| {
+        (content.as_ref()).is_some_and(|content| found == content.as_bytes())
     };
     let before = match way {
         Way::New(kept) => {
-            let forms = forms();
-            return that_fits(path, kept, |found| is_it(&forms, found));
+            let content = content();
+            return that_fits(path, kept, |found| is_it(&content, found));
         }
         Way::Over => {
             return match std::fs::read(path) {
-                Ok(found) => Some(is_it(&forms(), &found).then(|| path.to_path_buf())),
+                Ok(found) => Some(is_it(&content(), &found).then(|| path.to_path_buf())),
                 Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
                 Err(_) => None,
             }
@@ -1022,7 +1026,7 @@ pub(crate) fn is_there(path: &Path, way: Way<'_>, text: &str) -> Option<Option<P
     file.take(MAX_ADDED).read_to_end(&mut rest).ok()?;
     let head = String::from_utf8_lossy(&head);
     let mut half = false;
-    for (is_new, guard) in [(true, false), (true, true), (false, false), (false, true)] {
+    for is_new in [true, false] {
         if is_new && before > 0 {
             continue;
         }

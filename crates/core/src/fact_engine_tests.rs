@@ -346,16 +346,19 @@ async fn a_rule_stops_a_discount_unless_the_booking_confirms_it() {
 #[tokio::test]
 async fn a_saved_mail_proves_nothing_however_its_path_is_written() {
     const PROOF: &str = "Confirmed, Sam, 14 May, 20 % discount confirmed";
-    let run = |saved: String, read: String| async move {
+    let run = |folder: &'static str, saved: String, read: String| async move {
         let source = json!({"name": "Bookings", "from": "file", "text": "PLACE"});
         let mut check = no_discounts();
         check["sources"] = json!([source]);
         let mut desk = Desk::new(check);
         let dir = desk.dir.path().to_string_lossy().into_owned();
         desk.say("proof.txt", PROOF);
+        std::fs::create_dir_all(desk.file("mail/in")).unwrap();
         std::fs::create_dir(desk.file("in")).unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(desk.file("in"), desk.file("link")).unwrap();
+        for (to, link) in [("in", "link"), ("mail/in", "mail/link")] {
+            std::os::unix::fs::symlink(desk.file(to), desk.file(link)).unwrap();
+        }
         let whole = |path: &str| path.replace("DIR", &dir.replace('\\', "/"));
         let mut workflow = serde_json::to_value(&desk.workflow).unwrap();
         workflow["defaults"] = json!({"repoDir": dir});
@@ -365,6 +368,7 @@ async fn a_saved_mail_proves_nothing_however_its_path_is_written() {
         let nodes = workflow["nodes"].as_array_mut().unwrap();
         nodes[1]["config"]["file"] =
             json!({"action": "save", "path": whole(&saved), "text": "{{input.mail}}"});
+        nodes[1]["config"]["workingDir"] = whole(folder).into();
         nodes[3]["config"]["data"]["changes"][0]["sources"][0]["text"] = whole(&read).into();
         desk.workflow = serde_json::from_value(workflow).unwrap();
         let offer = "Dear Sam, you get 20 % off your stay.";
@@ -383,18 +387,29 @@ async fn a_saved_mail_proves_nothing_however_its_path_is_written() {
         same.push(("in/a.txt", "DIR/link/a.txt"));
         same.push(("DIR/link/a.txt", "DIR/in/a.txt"));
     }
-    for (saved, read) in same {
-        let ended = run(saved.into(), read.into()).await;
+    let mut same: Vec<_> = (same.into_iter())
+        .map(|(saved, read)| ("", saved, read))
+        .collect();
+    // The step that saves it works in a folder of its own.
+    same.push(("DIR/mail", "in/a.txt", "mail/in/a.txt"));
+    if cfg!(unix) {
+        same.push(("DIR/mail", "in/a.txt", "mail/link/a.txt"));
+        same.push(("DIR/mail", "link/a.txt", "mail/in/a.txt"));
+    }
+    for (folder, saved, read) in same {
+        let ended = run(folder, saved.into(), read.into()).await;
         assert_eq!(
             ended,
             (RunStatus::Succeeded, "FAIL".into()),
-            "{saved} {read}"
+            "{folder} {saved} {read}"
         );
     }
     // The person's own file still does.
-    for read in ["proof.txt", "DIR/proof.txt", "in/../proof.txt"] {
-        let ended = run("in/a.txt".into(), read.into()).await;
-        assert_eq!(ended, (RunStatus::Paused, "PASS".into()), "{read}");
+    for folder in ["", "DIR/mail"] {
+        for read in ["proof.txt", "DIR/proof.txt", "in/../proof.txt"] {
+            let ended = run(folder, "in/a.txt".into(), read.into()).await;
+            assert_eq!(ended, (RunStatus::Paused, "PASS".into()), "{folder} {read}");
+        }
     }
 }
 

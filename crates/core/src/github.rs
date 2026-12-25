@@ -778,7 +778,8 @@ pub(crate) fn find_own_comment(
             others.push((id, url.to_string()));
         } else if mine {
             let found = OwnComment::Here(id, url.to_string());
-            if made_at(one).ok_or_else(cannot_tell)? >= since.timestamp() {
+            // One of the same second can be older than the try.
+            if made_at(one).ok_or_else(cannot_tell)? > since.timestamp() {
                 return Ok(found);
             }
             before.get_or_insert(found);

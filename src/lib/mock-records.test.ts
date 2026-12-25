@@ -162,6 +162,39 @@ describe('records in a table, in the preview', () => {
     expect((await backend.reviewRecords(PLACE)).entries).toHaveLength(2);
   });
 
+  // As in the core (`a_vat_number_is_one_decision_however_it_is_written`).
+  it('knows a VAT number that is a key however it is written', async () => {
+    const workflow = records();
+    const file = workflow.nodes.find(({ id }) => id === 'keep')?.config.file;
+    if (file?.records === undefined) throw new Error('It keeps records.');
+    file.records.fields = [
+      { name: 'Supplier VAT', type: 'text', key: true },
+      { name: 'Number', type: 'text', key: true },
+      { name: 'Amount', type: 'amount', required: true },
+    ];
+    saved = await backend.saveWorkflow(workflow);
+    const list = (vat: string, number: string, amount: string): string =>
+      JSON.stringify([{ 'Supplier VAT': vat, Number: number, Amount: amount }]);
+    const summary = async (text: string): Promise<unknown> =>
+      (JSON.parse(await out(await run(text))) as Record<string, unknown>).summary;
+    const first = await run(list('BE0777712346', '7', '120.00'));
+    expect(await summary(list('BE 0777.712.346', '7', '120.00'))).toBe(
+      '1 was already there.',
+    );
+    expect(await table(first)).toBe(
+      'Supplier VAT,Number,Amount\nBE0777712346,7,120.00\n',
+    );
+    // The decision of the person is about the same entry, too.
+    expect(await summary(list('BE0777712346', '8', ''))).toBe('1 needs a look.');
+    const { entries } = await backend.reviewRecords(PLACE);
+    await backend.decideRecords([decision(entries[0]!, 'skip')]);
+    expect(await summary(list('be 0777-712-346', '8', ''))).toBe(
+      '1 left out as you decided before.',
+    );
+    expect(await summary(list('BE0777712346', 'A-1', ''))).toBe('1 needs a look.');
+    expect(await summary(list('BE0777712346', 'A1', ''))).toBe('1 needs a look.');
+  });
+
   it('shows what a correction does before it is saved, and one of two devices wins', async () => {
     const id = await run(SIX);
     const missing = await entry('harbor-8.pdf');

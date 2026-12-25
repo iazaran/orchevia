@@ -25,6 +25,16 @@ describe('a reason of a list step in a later step', () => {
     expect(evalCondition(condition, vars, one.language)).toBe(one.is);
   });
 
+  it('knows the beginning in every language that is here', async () => {
+    const condition = parseCondition(
+      'node.list.output contains "Seule une partie correspond"',
+    );
+    const vars = { 'node.list.output': 'Slechts een deel past: “INV-1” (customer).' };
+    expect(evalCondition(condition, vars, 'nl')).toBe(false);
+    await loadWordsOf('fr');
+    expect(evalCondition(condition, vars, 'nl')).toBe(true);
+  });
+
   // Somebody who writes another text in a list step changes it here too.
   it.each(listed.reasons)('knows a text that the app has: %s', (reason) => {
     expect(Object.hasOwn(messages, reason)).toBe(true);

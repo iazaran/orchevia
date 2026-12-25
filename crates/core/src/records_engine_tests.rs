@@ -286,6 +286,42 @@ async fn the_table_of_e_invoices_knows_two_companies_with_one_name_apart() {
     assert_eq!(desk.review().entries.len(), 2);
 }
 
+/// As in `mock-records.test.ts`.
+#[tokio::test]
+async fn a_vat_number_is_one_decision_however_it_is_written() {
+    let mut desk = Desk::with("Bills.csv", None);
+    let keep = json!({"file": {"action": "record", "path": desk.place(), "text": "{{input.list}}",
+    "records": {"fields": [
+        {"name": "Supplier VAT", "type": "text", "key": true},
+        {"name": "Number", "type": "text", "key": true},
+        {"name": "Amount", "type": "amount", "required": true},
+    ]}}});
+    desk.wf = flow("table", vec![step("keep", "file", keep)]);
+    let list = |vat: &str, number: &str, amount: &str| {
+        json!([{"Supplier VAT": vat, "Number": number, "Amount": amount}]).to_string()
+    };
+    let first = desk.run("r1", &list("BE0777712346", "7", "120.00")).await;
+    assert_eq!(first["summary"], "1 added.");
+    let before = desk.text();
+    assert!(before.ends_with("\nBE0777712346,7,120.00\n"), "{before}");
+    let again = desk
+        .run("r2", &list("BE 0777.712.346", "7", "120.00"))
+        .await;
+    assert_eq!(again["summary"], "1 was already there.");
+    assert_eq!(desk.text(), before);
+
+    // The decision of the person is about the same entry, too.
+    let open = desk.run("r3", &list("BE0777712346", "8", "")).await;
+    assert_eq!(open["summary"], "1 needs a look.");
+    assert_eq!(desk.act(&desk.review().entries[0], Do::Skip, &[]), None);
+    let same = desk.run("r4", &list("be 0777-712-346", "8", "")).await;
+    assert_eq!(same["summary"], "1 left out as you decided before.");
+    for (run, number) in [("r5", "A-1"), ("r6", "A1")] {
+        let other = desk.run(run, &list("BE0777712346", number, "")).await;
+        assert_eq!(other["summary"], "1 needs a look.");
+    }
+}
+
 #[tokio::test]
 async fn a_decision_about_a_text_is_none_about_a_number_with_the_same_digits() {
     let desk = Desk::new();

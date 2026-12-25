@@ -1233,6 +1233,64 @@ async fn a_file_that_is_replaced_is_only_found_in_its_own_place() {
     }
 }
 
+/// A table of before that has a text where the step writes a formula, or the
+/// other way round, is not the table that the step writes.
+#[tokio::test]
+async fn a_table_that_is_replaced_is_compared_as_the_step_writes_it() {
+    for asks in [false, true] {
+        for (text, wanted, of_before) in [
+            ("Sum\n=1+2", "Sum\n=1+2\n", "Sum\n'=1+2\n"),
+            // From another step, so it must not become a formula.
+            ("{{node.read.output}}", "Sum\n'=1+2\n", "Sum\n=1+2\n"),
+        ] {
+            let bench = Bench::new();
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("sums.tsv");
+            let save = json!({"workingDir": dir.path(), "file": {
+                "action": "save", "path": "sums.tsv", "text": text, "replace": true}});
+            std::fs::write(dir.path().join("given.txt"), "Sum\n=1+2").unwrap();
+            let read = json!({"workingDir": dir.path(), "file": {
+                "action": "read", "path": "given.txt"}});
+            let mut steps = vec![step("read", "file", read), step("save", "file", save)];
+            if asks {
+                steps.insert(1, gate());
+            }
+            let wf = flow("sums", steps);
+            bench.run(&wf, "r1", "", json!({})).await;
+            if asks {
+                approve(&bench, &wf, "r1", Vec::new()).await;
+            }
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), wanted);
+            // The computer went off before the file was written.
+            let open = "UPDATE outside_actions SET state = 'pending', proof = '', url = ''";
+            bench.db.connection().unwrap().execute_batch(open).unwrap();
+            broke_off(&bench, "r1", &["save"]);
+            std::fs::write(&file, of_before).unwrap();
+            go_on(&bench, "r1", "r2").await;
+            if asks {
+                assert_eq!(found(&asked(&bench, "r2").1), [Found::NotThere]);
+                approve(&bench, &wf, "r2", Vec::new()).await;
+            }
+            assert_eq!(bench.row("r2", "save").status, "succeeded");
+            assert_eq!(
+                std::fs::read_to_string(&file).unwrap(),
+                wanted,
+                "asks: {asks}"
+            );
+
+            // What is there as the step writes it is not written again.
+            broke_off(&bench, "r2", &["save"]);
+            bench.db.connection().unwrap().execute_batch(open).unwrap();
+            go_on(&bench, "r2", "r3").await;
+            if asks {
+                assert_eq!(found(&asked(&bench, "r3").1), [Found::There]);
+                approve(&bench, &wf, "r3", Vec::new()).await;
+            }
+            assert!(lines(&bench).iter().all(|one| one.run_id != "r3"));
+        }
+    }
+}
+
 /// The same when the file cannot be written at all: the step did nothing.
 #[cfg(unix)]
 #[tokio::test]

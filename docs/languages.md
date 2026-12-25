@@ -51,7 +51,8 @@ What it does not change:
   stays as it is, such as `1.234` or `03/04/2026`.
 - **Names that other steps and programs read**: files, columns, fields, and words such as
   `PASS` or `NOTHING`. The reasons that a list step gives, such as “Nothing fits.”, are in the
-  language of the results, and a later step can compare them in any of the five languages.
+  language of the results, and a later step can compare them in any of the five languages, also with
+  only the beginning up to the colon, such as `Only a part fits`.
 - A text from outside, such as a mail, cannot change the language by asking for it.
 
 ### Tables with columns in your language
