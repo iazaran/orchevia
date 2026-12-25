@@ -140,11 +140,11 @@ function BrowserStatus({
   browser,
   home = false,
   settings = false,
+  onOpen,
 }: {
   browser: PairedBrowser;
-  home?: boolean;
   settings?: boolean;
-}): React.JSX.Element {
+} & ShortcutProps): React.JSX.Element {
   const [status, setStatus] = useState(browser.status);
   const connection = useAppStore((s) => s.pairedConnection);
   const offline = connection?.online === false;
@@ -230,7 +230,10 @@ function BrowserStatus({
       aria-label={name}
       aria-haspopup="dialog"
       title={name}
-      onClick={browser.devices}
+      onClick={() => {
+        onOpen?.();
+        browser.devices();
+      }}
     >
       <span className="nav-icon">
         <Icon name="users" />
@@ -244,19 +247,27 @@ function BrowserStatus({
     </button>
   );
 }
+interface ShortcutProps {
+  home?: boolean;
+  /** Closes what the button stands in. The button calls it itself: closed any earlier, such as on
+   * the way of a tap to the button, the button is gone before the tap reaches it. */
+  onOpen?: (() => void) | undefined;
+}
 export function WorkspaceShortcut({
   home = false,
-}: {
-  home?: boolean;
-}): React.JSX.Element | null {
+  onOpen,
+}: ShortcutProps): React.JSX.Element | null {
   const browser = pairedBrowser();
   return browser ? (
-    <BrowserStatus browser={browser} home={home} />
+    <BrowserStatus browser={browser} home={home} onOpen={onOpen} />
   ) : (
-    <LocalShortcut home={home} />
+    <LocalShortcut home={home} onOpen={onOpen} />
   );
 }
-function LocalShortcut({ home = false }: { home?: boolean }): React.JSX.Element | null {
+function LocalShortcut({
+  home = false,
+  onOpen,
+}: ShortcutProps): React.JSX.Element | null {
   const summary = useAppStore((s) => s.workspaceSummary);
   const [upgrade, setUpgrade] = useState<{ id: string; options: Automatic }>();
   const [saving, setSaving] = useState(false);
@@ -321,6 +332,7 @@ function LocalShortcut({ home = false }: { home?: boolean }): React.JSX.Element 
         ? 'A browser asks for access'
         : `${String(waiting)} browsers ask for access`;
   const manage = (): void => {
+    onOpen?.();
     const store = useAppStore.getState();
     store.setPendingSettingsSection('settings-connected');
     store.setView('settings');

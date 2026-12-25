@@ -167,9 +167,8 @@ export function PhoneNav({
                 <span>For {PAGE_HELP[view].title}: what it is for, and how it works</span>
               </span>
             </button>
-            {/* It opens a page itself, and the sheet closes with it. */}
-            <div className="phone-workspace" onClickCapture={close}>
-              <WorkspaceShortcut />
+            <div className="phone-workspace">
+              <WorkspaceShortcut onOpen={close} />
             </div>
             <ModeSwitch />
           </div>

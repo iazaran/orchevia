@@ -30,6 +30,8 @@ A small release that makes 1.2.0 easier to understand. All of it comes from peop
 - In the browser, a page that is newer than the app on the computer said "Could not verify the paired
   message." It now says that the computer has an older version, and what to do.
 - The sidebar wrote the state of the connection and the account as one word.
+- On a phone, the last line under **More** did nothing when you pressed it. It opens **Account & sync**
+  again.
 - The page that shows a draft named the result of a step `{{node.write.output}}`. It now says
   "Result of “Write one page”", as the workflow itself does.
 

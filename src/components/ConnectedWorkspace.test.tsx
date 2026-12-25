@@ -537,6 +537,38 @@ it('keeps the account apart from the state of the connection', async () => {
   expect(account).toHaveClass('nav-device');
   expect(account.previousElementSibling).toHaveTextContent(/^\S.*\S$/);
 });
+it('closes the sheet of a phone itself, and then opens the account', async () => {
+  const backend = await pairedWorkspace();
+  const act = backend.workspaceAction.bind(backend);
+  vi.spyOn(backend, 'workspaceAction').mockImplementation(async (request) => ({
+    ...(await act(request)),
+    endpoint: 'https://workspace.example.test',
+  }));
+  useAppStore.setState({ view: 'home' });
+  const order: string[] = [];
+  const user = userEvent.setup();
+  const local = render(
+    <WorkspaceShortcut onOpen={() => order.push(useAppStore.getState().view)} />,
+  );
+  await user.click(await screen.findByRole('button'));
+  expect(order).toEqual(['home']);
+  expect(useAppStore.getState().view).toBe('settings');
+  local.unmount();
+  vi.spyOn(backends, 'pairedBrowser').mockReturnValue({
+    status: () => 'Connected',
+    subscribe: () => () => undefined,
+    email: 'owner@example.test',
+    device: 'Home',
+    scope: 'test',
+    devices: () => order.push('devices'),
+    invoke: vi.fn(),
+    recover: vi.fn(),
+    dismiss: vi.fn(),
+  });
+  render(<WorkspaceShortcut onOpen={() => order.push('closed')} />);
+  await user.click(screen.getByRole('button'));
+  expect(order).toEqual(['home', 'closed', 'devices']);
+});
 it('replaces a followed override when the workflow returns to automatic sync', async () => {
   const backend = await pairedWorkspace();
   await backend.workspaceAction({
