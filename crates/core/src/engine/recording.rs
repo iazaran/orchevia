@@ -6,6 +6,7 @@
 use super::*;
 use crate::actions::{Action, End, Intent, Kind, Start, State as LineState};
 use crate::data::Value as Json;
+use crate::examples::Answer;
 use crate::file_step::{Done, FileWork, Place};
 use crate::record_review::{self, Before, Keeper, State};
 use crate::record_table::Table;
@@ -143,37 +144,123 @@ impl Since {
     }
 }
 
+/// The table of a step in a test on past work, to see who else writes in it.
+struct Shared<'a> {
+    db: &'a SqliteDb,
+    task: &'a TaskInput,
+    workflow: Workflow,
+    vars: HashMap<String, String>,
+    here: &'a str,
+    /// What the run of then called it, maybe on another computer.
+    then: &'a str,
+    /// A workflow that a step of the run started wrote there too.
+    inside: bool,
+}
+
+impl<'a> Shared<'a> {
+    fn of(db: &'a SqliteDb, task: &'a TaskInput, here: &'a str, then: &'a str) -> Option<Self> {
+        Some(Self {
+            workflow: db.get_run_workflow(&task.run_id).ok().flatten()?,
+            vars: rehearse::vars_of(db, task).unwrap_or_default(),
+            db,
+            task,
+            here,
+            then,
+            inside: false,
+        })
+    }
+
+    /// Whether the step with this result put rows into it.
+    fn has(&self, id: &str, about: &serde_json::Value) -> bool {
+        if about["nested"].is_object() {
+            return self.inside;
+        }
+        let kept = noted(about);
+        let of_kept = |name: &str| {
+            kept.as_ref()
+                .map_or(&serde_json::Value::Null, |kept| &kept[name])
+        };
+        if *of_kept("added") == 0 {
+            return false;
+        }
+        let known = [of_kept("place"), &about["file"]["wrote"]];
+        let mut known = known.into_iter().filter_map(|place| place.as_str());
+        if let Some(known) = known.find(|place| !place.is_empty()) {
+            return known == self.here || known == self.then;
+        }
+        let Some(node) = self.workflow.nodes.iter().find(|node| node.id == id) else {
+            return kept.is_some();
+        };
+        let writes = node.config.file.as_ref().is_some_and(FileWork::writes);
+        let place = || steps::file_place(self.db, &self.task.for_node(node), &self.vars);
+        node.kind == NodeKind::File
+            && writes
+            && place()
+                .and_then(|(place, _)| crate::file_step::table_of(&place))
+                .map_or(true, |path| crate::paths::with_slashes(&path) == self.here)
+    }
+}
+
 /// Whether a step before this one in a test on past work writes in the table.
 /// The test only says so, and the table does not have those rows.
 fn is_written_before(db: &SqliteDb, task: &TaskInput, place: &str) -> bool {
     let rows = db.list_node_results(&task.run_id);
-    let workflow = db.get_run_workflow(&task.run_id).ok().flatten();
-    let (Ok(rows), Some(workflow)) = (rows, workflow) else {
+    let (Ok(rows), Some(table)) = (rows, Shared::of(db, task, place, "")) else {
         return true;
     };
+    let mut rows = rows.iter().filter(|row| row.status == "succeeded");
+    rows.any(|row| table.has(&row.node_id, &about_of(row)))
+}
+
+fn about_of(row: &StoredNodeResult) -> serde_json::Value {
+    serde_json::from_str(&row.structured_json).unwrap_or_default()
+}
+
+/// Why the saved answer of a step says nothing about its table now: it stands
+/// only after the same steps that write there, with the same entries and in
+/// the same order.
+pub(super) fn is_after_others(
+    db: &SqliteDb,
+    task: &TaskInput,
+    answers: &[Answer],
+    found: &Answer,
+) -> Option<&'static str> {
+    let kept = noted(&found.result.structured)?;
+    let then = kept["place"].as_str().unwrap_or("");
     let vars = rehearse::vars_of(db, task).unwrap_or_default();
-    let is_here = |row: &StoredNodeResult| {
-        let node = workflow.nodes.iter().find(|node| node.id == row.node_id);
-        let writes = |node: &&Node| {
-            let work = node.config.file.as_ref();
-            node.kind == NodeKind::File && work.is_some_and(FileWork::writes)
-        };
-        let Some(node) = node.filter(writes) else {
-            return false;
-        };
-        let about = serde_json::from_str(&row.structured_json).unwrap_or_default();
-        let kept = noted(&about).unwrap_or_default();
-        if kept["added"] == 0 {
-            return false;
-        }
-        match kept["place"].as_str() {
-            Some(known) if !known.is_empty() => known == place,
-            _ => steps::file_place(db, &task.for_node(node), &vars)
-                .and_then(|(place, _)| crate::file_step::table_of(&place))
-                .map_or(true, |path| crate::paths::with_slashes(&path) == place),
-        }
+    let here = steps::file_place(db, task, &vars)
+        .and_then(|(place, _)| crate::file_step::table_of(&place))
+        .map(|path| crate::paths::with_slashes(&path))
+        .unwrap_or_default();
+    let rows = db.list_node_results(&task.run_id);
+    let (Ok(rows), Some(mut table)) = (rows, Shared::of(db, task, &here, then)) else {
+        return Some(TABLE_SHARED);
     };
-    (rows.iter().filter(|row| row.status == "succeeded")).any(is_here)
+    let trial = task.execution.trial.as_ref()?;
+    let run = trial.from_run.as_deref();
+    let lines = db.lines_since(&here, run, trial.at).unwrap_or_default();
+    table.inside = is_written_inside(db, &lines, run);
+    // The questions of a file belong to another computer.
+    let portable = trial.portable;
+    let now: Vec<String> = (rows.iter().filter(|row| row.status == "succeeded"))
+        .map(|row| (row, about_of(row)))
+        .filter(|(row, about)| table.has(&row.node_id, about))
+        .map(|(row, about)| match portable {
+            true => row.node_id.clone(),
+            false => about["asked"].as_str().unwrap_or("").to_string(),
+        })
+        .collect();
+    let before = (answers.iter())
+        .take_while(|one| !std::ptr::eq(*one, found))
+        .filter(|one| one.result.status == "succeeded")
+        .map(|one| (one, if portable { &one.node_id } else { &one.asked }));
+    let before = before.filter(|(one, name)| {
+        let about = &one.result.structured;
+        let nothing = noted(about).is_some_and(|kept| kept["added"] == 0);
+        table.has(&one.node_id, about) || (!nothing && now.contains(name))
+    });
+    let same = before.map(|(_, name)| name).eq(now.iter());
+    (!same).then_some(TABLE_SHARED)
 }
 
 /// The same for a workflow that a step of the run started then.

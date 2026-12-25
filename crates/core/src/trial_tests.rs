@@ -686,9 +686,95 @@ async fn a_limit_of_today_is_the_day_of_the_example() {
     }
 }
 
+const SHARED: &str = "Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.";
+
+#[tokio::test]
+async fn a_saved_answer_about_a_table_stands_only_after_the_same_steps() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../src/test/shared-tables.json")).unwrap();
+    for case in cases {
+        let bench = Bench::new();
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::real(dir.path()).unwrap();
+        let flow = |steps: &Value| {
+            let steps = steps.as_array().unwrap().iter().map(|one| {
+                let [id, table, amount] = [0, 1, 2].map(|at| one[at].as_str().unwrap());
+                let table = root.join(format!("{table}.csv"));
+                let mut keep = untouched(&crate::paths::with_slashes(&table));
+                keep["id"] = json!(id);
+                let work = &mut keep["config"]["file"];
+                work["text"] =
+                    json!(json!([{"supplier": "Pine", "number": "7", "paid": amount}]).to_string());
+                let fields = work["records"]["fields"].as_array_mut().unwrap();
+                fields.push(json!({"name": "Paid", "type": "text"}));
+                keep
+            });
+            saved(&bench, steps.chain([tell("Done")]).collect(), &[])
+        };
+        let before = flow(&case["before"]);
+        let run = bench.go(&before, "real", &HashMap::new()).await;
+        assert_eq!(run, RunStatus::Succeeded);
+        bench.engine().keep_example("real").unwrap();
+        let trial = tried(&bench, &before, &flow(&case["now"]), READ).await;
+        let found = &trial.cases[0];
+        let now = found.now.as_ref().unwrap();
+        let untested: Vec<_> = (now.untested.iter())
+            .map(|one| (one.node_id.as_str(), one.why.as_str()))
+            .collect();
+        let wanted = case["untested"].as_array().unwrap().iter();
+        let wanted: Vec<_> = wanted.map(|id| (id.as_str().unwrap(), SHARED)).collect();
+        assert_eq!(untested, wanted, "{}: {found:#?}", case["name"]);
+        let verdict = serde_json::to_value(found.verdict).unwrap();
+        assert_eq!(verdict, case["verdict"], "{}: {found:#?}", case["name"]);
+    }
+}
+
+#[tokio::test]
+async fn a_workflow_that_a_step_starts_can_write_in_the_table_too() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = crate::paths::real(dir.path()).unwrap().join("kept.csv");
+    let table = crate::paths::with_slashes(&file);
+    let keep = |paid: &str, ask: bool| {
+        let mut keep = untouched(&table);
+        let work = &mut keep["config"]["file"];
+        work["text"] =
+            json!(json!([{"supplier": "Pine", "number": "7", "paid": paid}]).to_string());
+        work["records"]["ask"] = json!(ask);
+        let fields = work["records"]["fields"].as_array_mut().unwrap();
+        fields.push(json!({"name": "Paid", "type": "text"}));
+        keep
+    };
+    let below = flow("below", vec![keep("100", false)]);
+    bench.db.upsert_workflow(&below).unwrap();
+    let starts = || step("starts", "workflow", json!({"workflowId": "below"}));
+    let steps = |steps: Vec<Value>| saved(&bench, [steps, vec![tell("Done")]].concat(), &[]);
+    let before = steps(vec![starts(), keep("200", false)]);
+    let run = bench.go(&before, "real", &HashMap::new()).await;
+    assert_eq!(run, RunStatus::Succeeded);
+    let kept = bench.engine().keep_example("real").unwrap();
+    let did = kept
+        .expected
+        .actions
+        .iter()
+        .find(|act| act.node_id == "keep");
+    let did = did.unwrap().stored.clone().unwrap();
+    assert!(did.starts_with("1 needs a look."), "{did}");
+
+    let trial = tried(&bench, &before, &before, READ).await;
+    assert_eq!(trial.cases[0].verdict, Some(Verdict::Same), "{trial:#?}");
+    for now in [
+        vec![keep("200", false), starts()],
+        vec![starts(), keep("200", true)],
+        vec![keep("200", false)],
+    ] {
+        let trial = tried(&bench, &before, &steps(now), READ).await;
+        assert_eq!(whys(&trial.cases[0]), [("keep", SHARED)], "{trial:#?}");
+    }
+}
+
 #[tokio::test]
 async fn rows_of_an_earlier_step_are_not_forgotten() {
-    const SHARED: &str = "Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.";
     let bench = Bench::new();
     let dir = tempfile::tempdir().unwrap();
     let root = crate::paths::real(dir.path()).unwrap();

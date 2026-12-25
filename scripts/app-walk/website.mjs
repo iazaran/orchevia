@@ -141,8 +141,22 @@ async function mouse(x, y) {
   button(false);
   await pause(350);
 }
+/** The page that a press opened is there. A person sees that, and a press on the
+ * page before it would get lost. */
+const settled = () =>
+  until('a page that stays', 20, async () => {
+    const page = () =>
+      web.run(() => {
+        window.walkSaw ??= Math.random();
+        return document.readyState === 'complete' ? window.walkSaw : null;
+      });
+    const seen = await page().catch(() => null);
+    await pause(800);
+    return seen !== null && (await page().catch(() => null)) === seen;
+  });
 /** Press something in the website with the real mouse. `find` runs in the page. */
 async function click(find, ...args) {
+  await settled();
   const place = await until(`${String(find)} ${args.join()}`, 15, () =>
     web.run(
       (code, given) => {

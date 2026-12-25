@@ -10,6 +10,7 @@ import {
   type TrialCase,
 } from './examples';
 import answers from '../test/shared-answers.json';
+import tables from '../test/shared-tables.json';
 import { mockAppWould } from './mock-business';
 import { MockRecords } from './mock-records';
 import { neededOf } from './mock-trials';
@@ -242,6 +243,62 @@ describe('files that a test would have to open', () => {
     const other = await allowed(await tried(both('/work/other.csv', true)), READ);
     expect(whys(other)).toEqual([]);
     expect(only(other).now?.text).toContain('1 needs a look');
+  });
+
+  it.each(tables)('uses a saved answer after the same steps only: $name', async (one) => {
+    const flow = (steps: string[][]): Workflow =>
+      chain([
+        ...steps.map(([id = '', table = '', paid = '']) => {
+          const node = keep(`/work/${table}.csv`);
+          const work = node.config.file;
+          if (work?.records === undefined) throw new Error('no records');
+          work.text = JSON.stringify([{ supplier: 'Pine', paid }]);
+          work.records.fields.push({ name: 'Paid', type: 'text' });
+          return { ...node, id };
+        }),
+        tell('Done'),
+      ]);
+    await backend.keepExample(await ran(flow(one.before)));
+    const now = only(await allowed(await tried(flow(one.now)), READ));
+    expect((now.now?.untested ?? []).map(({ nodeId, why }) => [nodeId, why])).toEqual(
+      one.untested.map((id) => [
+        id,
+        'Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.',
+      ]),
+    );
+    expect(now.verdict).toBe(one.verdict);
+  });
+
+  it('knows that a workflow that a step starts can write there too', async () => {
+    const own = (paid: string, ask = false): WorkflowNode => {
+      const node = keep('/work/first.csv');
+      const work = node.config.file;
+      if (work?.records === undefined) throw new Error('no records');
+      work.text = JSON.stringify([{ supplier: 'Pine', paid }]);
+      work.records.fields.push({ name: 'Paid', type: 'text' });
+      if (ask) work.records.ask = true;
+      return node;
+    };
+    await backend.saveWorkflow({ ...chain([own('100')]), id: 'below', name: 'Below' });
+    const starts = step('starts', 'workflow', { workflowId: 'below' });
+    const before = chain([starts, own('200'), tell('Done')]);
+    const kept = await backend.keepExample(await ran(before));
+    const did = kept.expected.actions.find(({ nodeId }) => nodeId === 'keep');
+    expect(did?.stored).toContain('1 needs a look.');
+    expect(only(await tried(before, READ)).verdict).toBe('same');
+    for (const steps of [
+      [own('200'), starts],
+      [starts, own('200', true)],
+      [own('200')],
+    ]) {
+      const now = await tried(chain([...steps, tell('Done')]), READ);
+      expect(whys(now)).toEqual([
+        [
+          'keep',
+          'Another step of the workflow writes in the same table, so nobody can tell what this one would have done then.',
+        ],
+      ]);
+    }
   });
 
   it('takes the saved answer without a look at the table', async () => {

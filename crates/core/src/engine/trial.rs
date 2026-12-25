@@ -422,6 +422,10 @@ pub(super) fn answer(
             })
         };
         let found = found.or_else(stand_in);
+        let shared = found.and_then(|one| recording::is_after_others(db, task, &answers, one));
+        if let Some(why) = shared {
+            return Some(rehearse::untested(db, task, why));
+        }
         let found = found.map(|one| (&one.result, asked.as_str()));
         let look = match trial.allowed.may_read(&trial.example_id, &node.id) {
             true => rehearse::Look::Now,
@@ -571,6 +575,10 @@ fn answer_from_file(
         }
         if let Some(failed) = found.filter(|one| one.result.status == "failed") {
             return Some(stored(db, task, failed, None, &[]));
+        }
+        let shared = found.and_then(|one| recording::is_after_others(db, task, answers, one));
+        if let Some(why) = shared {
+            return Some(rehearse::untested(db, task, why));
         }
         let found = found.map(|one| (&one.result, one.asked.as_str()));
         let reason = reason.unwrap_or(Reason::Changes);

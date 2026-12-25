@@ -115,6 +115,16 @@ export interface TrialHost {
     node: WorkflowNode,
     rows: StoredNodeResult[],
   ): 'changed' | 'shared' | null;
+  /** Whether a saved answer says nothing about its table now: it stands only after the
+   * same steps that write there, in the same order (`is_after_others`). */
+  isAfterOthers(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+    answers: StoredAnswer[],
+    found: StoredAnswer,
+  ): boolean;
   /** The words that a person approved for a step. */
   approved(runId: string, nodeId: string): { content: string } | null;
   start(
@@ -586,6 +596,11 @@ export class MockTrials {
         return untested(node, INVOICE_ELSEWHERE);
       if (opens !== null)
         return untested(node, trial.portable === true ? TABLE_ELSEWHERE : READ_AGAIN);
+      if (
+        found !== undefined &&
+        this.host.isAfterOthers(workflow, run, node, rows, answers, found)
+      )
+        return untested(node, UNKNOWN_TABLE.shared);
       const told = isRecord(found?.result.structured?.recordsKept);
       const unknown =
         keepsRecords(node) && !told

@@ -711,8 +711,10 @@ change. After your yes, the test works it out on the table as it was then: witho
 added since. It compares the values that the table would get, so a day that is read as another day is a
 difference. A limit such as `today` means the day of that run, not the day of the test. When nobody can
 tell any more what the table held, for example because one of these rows was corrected, the run is
-deleted or an earlier step of the workflow writes in the same table, the example stays **Not tested**. A
-step on GitHub that got another folder shows this folder, and the test does not look into it.
+deleted or an earlier step of the workflow writes in the same table, the example stays **Not tested**.
+When several steps write in one table, the answer of an unchanged step counts only while the steps before
+it that write there are the same, with the same entries and in the same order. A step on GitHub that got
+another folder shows this folder, and the test does not look into it.
 
 A yes is only about the steps that you see there. When the new answer leads to another step that asks an
 AI or reads something, the test stops there and asks you again. It is also only about the AI with the
