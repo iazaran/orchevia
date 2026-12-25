@@ -1037,7 +1037,7 @@ pub(crate) async fn start_from(
     next.prepare_save(Some(&before));
     next.start_with_newest = false;
     let scheduler = Scheduler::new(Arc::clone(db));
-    scheduler.save_watch_state(&before, state)?;
+    scheduler.start_from(&before, state)?;
     scheduler.save_looked_at(&before, at)?;
     next.last_checked_at = Some(at);
     let saved = db.record_watcher_check(&before, &next);
@@ -1136,7 +1136,7 @@ async fn start_from_now(
             .unwrap_or_default();
         state.remember(&site, now);
         state.waiting.clear();
-        scheduler.save_watch_state(watcher, &state)?;
+        scheduler.start_from(watcher, &state)?;
         return Ok(true);
     }
     let Ok(files) = scan_matching(watcher).await else {
@@ -1152,7 +1152,7 @@ async fn start_from_now(
         arrivals: state.arrivals,
         ..FolderState::default()
     };
-    scheduler.save_watch_state(watcher, &state)?;
+    scheduler.start_from(watcher, &state)?;
     scheduler.save_looked_at(watcher, now)?;
     Ok(true)
 }

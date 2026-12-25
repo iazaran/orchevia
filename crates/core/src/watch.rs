@@ -348,16 +348,19 @@ impl CheckState {
     }
 
     /// The check after a pause recorded what fails now. What waited before the
-    /// pause and still fails waits again.
+    /// pause and still fails waits again, also when it waited for the other
+    /// checks of its commit.
     pub(crate) fn put_back(&mut self, kept: Self) {
-        for (key, sha) in kept.waiting {
-            if let Some(known) = self
-                .handled
-                .get_mut(&key)
-                .filter(|known| known.contains(&sha))
-            {
-                known.retain(|one| *one != sha);
-                self.waiting.insert(key, sha);
+        for (waited, here) in [
+            (kept.waiting, &mut self.waiting),
+            (kept.early, &mut self.early),
+        ] {
+            for (key, sha) in waited {
+                let known = self.handled.get_mut(&key);
+                if let Some(known) = known.filter(|known| known.contains(&sha)) {
+                    known.retain(|one| *one != sha);
+                    here.insert(key, sha);
+                }
             }
         }
     }

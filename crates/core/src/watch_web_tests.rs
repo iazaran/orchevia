@@ -410,11 +410,36 @@ async fn an_entry_that_waited_before_a_pause_still_starts_a_run() {
     bench.check().await;
     bench.refuse(false);
     bench.save(|watcher| watcher.enabled = false);
-    site.show(feed(&["Three", "Two", "One"]));
+    // The site takes the one that waits away, and brings it back later.
+    site.show(feed(&["Three", "One"]));
     bench.save(|watcher| watcher.enabled = true);
-    for _ in 0..3 {
-        bench.check().await;
-    }
+    bench.check().await;
+    bench.check().await;
+    assert_eq!(bench.values("entryTitle"), ["Two"]);
+    bench.finished_long_ago("run-1");
+    site.show(feed(&["Two", "Three", "One"]));
+    bench.check().await;
+    assert_eq!(bench.values("entryTitle"), ["Two"]);
+}
+
+#[tokio::test]
+async fn the_newest_one_starts_once_when_a_pause_comes_after_a_refusal() {
+    let site = Site::new(feed(&["Two", "One"]));
+    let bench = Bench::new(WatcherKind::NewEntry, "entryTitle", |watcher| {
+        on(&site)(watcher);
+        watcher.start_with_newest = true;
+    });
+    bench.refuse(true);
+    bench.check().await;
+    bench.refuse(false);
+    bench.save(|watcher| watcher.enabled = false);
+    bench.save(|watcher| watcher.enabled = true);
+    bench.check().await;
+    bench.check().await;
+    assert_eq!(bench.started().len(), 1);
+    bench.finished_long_ago("run-1");
+    bench.check().await;
+    bench.check().await;
     assert_eq!(bench.values("entryTitle"), ["Two"]);
 }
 

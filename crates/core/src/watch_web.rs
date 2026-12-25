@@ -77,6 +77,19 @@ impl EntryState {
             .collect()
     }
 
+    /// What waited before a pause waits again, and what was known then stays
+    /// known: a site can take an entry away and bring it back.
+    pub(crate) fn put_back(&mut self, kept: Self) {
+        let now = std::mem::replace(&mut self.known, kept.known);
+        remember(&mut self.known, now.into_iter(), MAX_KNOWN);
+        let now = std::mem::replace(&mut self.waiting, kept.waiting);
+        for one in now {
+            if !self.waiting.contains(&one) {
+                self.waiting.push(one);
+            }
+        }
+    }
+
     /// From now on all of this is known.
     pub(crate) fn remember(&mut self, site: &Site, now: DateTime<Utc>) {
         remember(

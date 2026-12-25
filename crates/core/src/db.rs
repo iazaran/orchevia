@@ -302,6 +302,8 @@ pub const MAX_SEEN_ITEMS: usize = 20_000;
 /// What stands at a run that its process left in the middle.
 const APP_ENDED: &str = "Orchevia closed while this run was in progress.";
 const COMMAND_ENDED: &str = "The terminal command that did this run stopped before it finished.";
+const FEEDBACK_AFTER_RESTART: &str =
+    "Orchevia restarted before this feedback was handled. Go on with the run to handle it there.";
 
 /// An item can be long and private, so only its hash is kept.
 pub fn seen_key(item: &str) -> String {
@@ -3234,14 +3236,8 @@ impl SqliteDb {
             }
             // The runs that wait for it go first: once this one has failed,
             // another process could go on with them.
-            match self.close_waiting_parents(&run_id) {
-                Ok(above) => {
-                    for id in &above {
-                        self.note_cut_short(id);
-                    }
-                    closed.extend(above);
-                }
-                Err(e) => eprintln!("[orchevia] could not close the runs above {run_id}: {e}"),
+            if let Err(e) = self.close_waiting_parents(&run_id, &mut closed) {
+                eprintln!("[orchevia] could not close the runs above {run_id}: {e}");
             }
             match self.close_stopped_run(&run_id, owner.as_deref()) {
                 Ok(true) => closed.push(run_id),
@@ -3281,19 +3277,32 @@ impl SqliteDb {
         Ok(())
     }
 
-    fn note_cut_short(&self, run_id: &str) {
-        let run = self.get_run(run_id).ok().flatten();
-        let Some(told) = run.and_then(|run| crate::ownership::cut_short(self, &run)) else {
-            return;
-        };
-        let noted = self.connection().and_then(|mut conn| {
-            let tx = conn.transaction()?;
-            Self::cut_short_in(&tx, run_id, &told)?;
-            Ok(tx.commit()?)
-        });
-        if let Err(e) = noted {
-            eprintln!("[orchevia] could not tell about the stopped run {run_id}: {e}");
+    /// End a run that waits for the person: all of it or nothing, with the
+    /// message about it when `tells`. `false` when it no longer waits.
+    pub(crate) fn close_waiting(&self, run_id: &str, why: &str, tells: bool) -> DbResult<bool> {
+        let now = Utc::now().to_rfc3339();
+        let run = if tells { self.get_run(run_id)? } else { None };
+        let told = run.and_then(|run| crate::ownership::cut_short(self, &run));
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let closed = tx.execute(
+            "UPDATE runs SET status = ?1, finished_at = ?2 WHERE id = ?3 AND status = 'paused'",
+            params![RunStatus::Failed.as_str(), now, run_id],
+        )?;
+        if closed == 0 {
+            return Ok(false);
         }
+        Self::close_nested_rows_in(&tx, run_id, &now)?;
+        Self::record_result_in(
+            &tx,
+            NewNodeResult::simple(run_id, "run", "failed", None, Some(why)),
+        )?;
+        Self::close_feedback_in(&tx, run_id, FEEDBACK_AFTER_RESTART, &now)?;
+        if let Some(told) = &told {
+            Self::cut_short_in(&tx, run_id, told)?;
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     /// All of it or nothing, with the message about it. `false` when another
@@ -3327,12 +3336,7 @@ impl SqliteDb {
             &tx,
             NewNodeResult::simple(run_id, "run", "failed", None, Some(run)),
         )?;
-        Self::close_feedback_in(
-            &tx,
-            run_id,
-            "Orchevia restarted before this feedback was handled. Go on with the run to handle it there.",
-            &now,
-        )?;
+        Self::close_feedback_in(&tx, run_id, FEEDBACK_AFTER_RESTART, &now)?;
         if let Some(told) = &told {
             Self::cut_short_in(&tx, run_id, told)?;
         }

@@ -518,10 +518,10 @@ async fn pausing_a_watcher_while_it_starts_a_run_is_quiet() {
     let said = bench.check_with(pauses).await;
     assert!(!said.starts_with("error"), "{said}");
     assert!(bench.inbox().is_empty(), "{:?}", bench.inbox());
-    let mut watcher = bench.watcher();
-    assert!(!watcher.enabled);
-    watcher.enabled = true;
-    bench.db.upsert_watcher(&watcher).expect("resume");
+    assert!(!bench.watcher().enabled);
+    bench.save(|watcher| watcher.enabled = true);
+    bench.check().await;
+    bench.finished_long_ago("run-1");
     bench.check().await;
     assert_eq!(bench.started().len(), 1);
 }
@@ -612,11 +612,48 @@ async fn a_failure_that_waited_before_a_pause_still_starts_a_run() {
     bench.check().await;
     bench.refuse(false);
     pause_and_resume(&bench);
+    bench.check().await;
+    bench.check().await;
+    bench.finished_long_ago("run-1");
+    bench.check().await;
+    assert_eq!(bench.values("headSha"), std::slice::from_ref(&b));
+    // One check failed and the others still ran when the pause began.
+    let c = sha('c');
+    bench.answer("head", &c);
+    bench.checks(&c, &["failure", ""]);
+    assert!(bench.check().await.contains("waiting for the other checks"));
+    pause_and_resume(&bench);
+    bench.check().await;
+    bench.checks(&c, &["failure", "success"]);
+    bench.check().await;
+    bench.finished_long_ago("run-2");
+    bench.check().await;
+    assert_eq!(bench.values("headSha"), [b, c]);
+    std::env::remove_var("ORCHEVIA_GH_BIN");
+}
+
+/// The same file can have had its run while the watcher looked for more.
+#[tokio::test]
+async fn what_waited_is_forgotten_when_the_watcher_looks_for_something_else() {
+    let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});
+    bench.check().await;
+    bench.drop_file("a.txt", "a");
+    bench.check().await;
+    bench.refuse(true);
+    bench.check().await;
+    bench.refuse(false);
+    bench.save(|watcher| watcher.pattern = Some("*.txt".into()));
+    bench.check().await;
+    bench.save(|watcher| watcher.pattern = None);
     for _ in 0..3 {
         bench.check().await;
     }
-    assert_eq!(bench.values("headSha"), [b]);
-    std::env::remove_var("ORCHEVIA_GH_BIN");
+    assert!(bench.started().is_empty());
+    let left = (bench.db.settings_below("watcher.w.scope.")).expect("read");
+    assert!(
+        left.iter().all(|(key, _)| !key.contains("*.txt")),
+        "{left:?}"
+    );
 }
 
 /// Whatever happens between the last look and the first line of its run.

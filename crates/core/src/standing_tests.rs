@@ -384,7 +384,9 @@ fn another_value_or_key_is_another_question() {
 
 impl Bench {
     fn watch(&self, watcher: serde_json::Value) {
-        let mut all = json!({"id": "x", "name": "x", "workflowId": "w", "repoDir": ""});
+        let mut all = json!({
+            "id": "x", "name": "x", "workflowId": "w", "repoDir": "", "enabled": true
+        });
         for (name, value) in watcher.as_object().unwrap() {
             all[name] = value.clone();
         }

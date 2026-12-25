@@ -12,6 +12,7 @@ use crate::watch::{
     FolderNotes, FolderState, FoundFile, Gets, IssueState, StartedRun, WorkSpan, MAX_CHECK_RUNS,
     MAX_WAITING, MAX_WATCHED,
 };
+use crate::watch_web::EntryState;
 use crate::workflow::Workflow;
 use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
@@ -109,19 +110,42 @@ impl Scheduler {
         Ok(())
     }
 
+    /// What was found while the watcher looked for something else, or worked
+    /// for another workflow, is not news when it looks for this again.
+    fn forget_other_scopes(&self, watcher: &Watcher) -> Result<(), String> {
+        let all = format!("watcher.{}.scope.", watcher.id);
+        let own = watcher_setting_key(watcher, "");
+        let notes = self.db.settings_below(&all).map_err(|e| e.to_string())?;
+        for (rest, _) in notes {
+            let key = format!("{all}{rest}");
+            let names = [".state", ".dispatch", ".kept", ".lookedAt"];
+            if !key.starts_with(&own) && names.iter().any(|name| key.ends_with(name)) {
+                (self.db.replace_settings(&[], Some(&key))).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Begin anew after a pause: the next check records what is there. What
     /// was found before the pause and still waited for its run is put aside.
-    pub(crate) fn start_over(&self, watcher: &Watcher) -> Result<(), String> {
+    /// `true` when there is something like that.
+    pub(crate) fn start_over(&self, watcher: &Watcher) -> Result<bool, String> {
+        self.forget_other_scopes(watcher)?;
         self.recover_dispatch(watcher)?;
         self.put_back(watcher)?;
         let Some(mut state) = self.watch_state::<serde_json::Value>(watcher)? else {
-            return Ok(());
+            let kept = self.db.get_setting(&watcher_setting_key(watcher, KEPT));
+            return Ok(kept.map_err(|e| e.to_string())?.is_some());
         };
         let waiting = state["waiting"].take();
-        let is_empty = (waiting.as_array().map(Vec::is_empty))
-            .or(waiting.as_object().map(serde_json::Map::is_empty));
-        if is_empty.unwrap_or(true) {
-            return self.forget_watch_state(watcher);
+        let is_empty = |list: &serde_json::Value| {
+            (list.as_array().map(Vec::is_empty))
+                .or(list.as_object().map(serde_json::Map::is_empty))
+                .unwrap_or(true)
+        };
+        // A check can have failed while others of the same commit still ran.
+        if is_empty(&waiting) && is_empty(&state["early"]) {
+            return self.forget_watch_state(watcher).map(|()| false);
         }
         // A folder also says which of the files it knew in an older version.
         if let (Some(seen), Some(files)) = (state["seen"].as_object_mut(), waiting.as_object()) {
@@ -129,13 +153,28 @@ impl Scheduler {
         }
         let kept = serde_json::json!({
             "waiting": waiting,
+            "early": state["early"],
+            "known": state["known"],
             "seen": state["seen"],
             "arrivals": state["arrivals"],
             "validity": state["validity"],
         });
         let note = (watcher_setting_key(watcher, KEPT), kept.to_string());
         let state = watcher_setting_key(watcher, "state");
-        (self.db.replace_settings(&[note], Some(&state))).map_err(|e| e.to_string())
+        (self.db.replace_settings(&[note], Some(&state))).map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// From now on only this counts, whatever waited before.
+    pub(crate) fn start_from<T: Serialize>(
+        &self,
+        watcher: &Watcher,
+        state: &T,
+    ) -> Result<(), String> {
+        let raw = serde_json::to_string(state).map_err(|e| e.to_string())?;
+        let note = (watcher_setting_key(watcher, "state"), raw);
+        let kept = watcher_setting_key(watcher, KEPT);
+        (self.db.replace_settings(&[note], Some(&kept))).map_err(|e| e.to_string())
     }
 
     /// The check after a pause knows what is there: what waited before the
@@ -150,6 +189,7 @@ impl Scheduler {
             WatcherKind::FolderChanged => self.with_kept(watcher, &kept, FolderState::put_back),
             WatcherKind::ChecksFailed => self.with_kept(watcher, &kept, CheckState::put_back),
             WatcherKind::NewIssue => self.with_kept(watcher, &kept, IssueState::put_back),
+            WatcherKind::NewEntry => self.with_kept(watcher, &kept, EntryState::put_back),
             // Each of the others has a list, the oldest first.
             _ => self.with_kept(
                 watcher,

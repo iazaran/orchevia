@@ -167,9 +167,7 @@ impl Alerts {
     pub fn start(db: Arc<SqliteDb>, access: Arc<dyn Access>) -> Arc<Self> {
         let alerts = Arc::new(Self::new(db, Arc::new(Keychain), access));
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<Outgoing>(QUEUE);
-        orchevia_core::notify::set_forwarder(move |event| {
-            let _ = sender.try_send(event);
-        });
+        orchevia_core::notify::set_forwarder(move |event| sender.try_send(event).is_ok());
         // What was found out before anybody could send it.
         orchevia_core::notify::send_waiting(&alerts.db);
         alerts.carry_messages();

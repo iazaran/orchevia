@@ -1300,13 +1300,26 @@ impl SqliteDb {
 
     /// The rows a run that ended left behind for steps it did not finish.
     fn close_nested_rows(&self, run_id: &str) -> DbResult<()> {
-        self.connection()?.execute(
+        let now = chrono::Utc::now().to_rfc3339();
+        Ok(Self::close_nested_rows_in(
+            &*self.connection()?,
+            run_id,
+            &now,
+        )?)
+    }
+
+    pub(crate) fn close_nested_rows_in(
+        conn: &rusqlite::Connection,
+        run_id: &str,
+        now: &str,
+    ) -> rusqlite::Result<()> {
+        conn.execute(
             "UPDATE node_results SET status = 'cancelled', finished_at = ?2,
                error = 'The run ended before this step did.'
              WHERE run_id = ?1 AND status = 'running'
                AND CASE WHEN json_valid(structured_json)
                         THEN json_extract(structured_json, '$.nested') END IS NOT NULL",
-            [run_id, &chrono::Utc::now().to_rfc3339()],
+            [run_id, now],
         )?;
         Ok(())
     }
@@ -1314,8 +1327,11 @@ impl SqliteDb {
     /// After a process stopped: a run that waited for one of the runs it did
     /// ends with it. It must not take the stop for a failed item and go on by
     /// itself with the next one; the person recovers it and continues there.
-    pub(crate) fn close_waiting_parents(&self, stopped: &str) -> DbResult<Vec<String>> {
-        let mut closed = Vec::new();
+    pub(crate) fn close_waiting_parents(
+        &self,
+        stopped: &str,
+        closed: &mut Vec<String>,
+    ) -> DbResult<()> {
         let mut origin = self.get_run(stopped)?.and_then(|run| run.execution.nested);
         while let Some(from) = origin {
             let id = from.parent_run_id;
@@ -1326,24 +1342,14 @@ impl SqliteDb {
                 && self.close_waiting(
                     &id,
                     "Orchevia closed while a run that this one started was in progress.",
+                    true,
                 )?
             {
                 closed.push(id);
             }
             origin = run.execution.nested;
         }
-        Ok(closed)
-    }
-
-    /// End a run that waits for the person. `false` when it no longer waits.
-    fn close_waiting(&self, id: &str, why: &str) -> DbResult<bool> {
-        if !self.cancel_paused_run(id)? {
-            return Ok(false);
-        }
-        self.close_nested_rows(id)?;
-        self.record_node_result(NewNodeResult::simple(id, "run", "failed", None, Some(why)))?;
-        self.finish_run(id, RunStatus::Failed)?;
-        Ok(true)
+        Ok(())
     }
 
     /// After a process stopped: runs that wait for the person, but whose first
@@ -1367,6 +1373,7 @@ impl SqliteDb {
                 self.close_waiting(
                     &id,
                     "Orchevia closed while the run that started this one was in progress.",
+                    false,
                 )?;
             }
         }

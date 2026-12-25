@@ -736,10 +736,16 @@ impl Scheduler {
                 // now is known, it is not news. That is noted before the first
                 // look: whatever happens during it, nothing starts over again.
                 if watcher.last_checked_at.is_none() {
-                    if let Err(e) = self.start_over(&watcher) {
-                        // It stays due.
-                        eprintln!("[scheduler] watcher '{}': {e}", watcher.name);
-                        continue;
+                    match self.start_over(&watcher) {
+                        // Something waits already, so nothing needs to be there
+                        // to begin with.
+                        Ok(true) => watcher.start_with_newest = false,
+                        Ok(false) => {}
+                        Err(e) => {
+                            // It stays due.
+                            eprintln!("[scheduler] watcher '{}': {e}", watcher.name);
+                            continue;
+                        }
                     }
                     watcher.last_checked_at = Some(now);
                     if !matches!(self.db.record_watcher_check(&before, &watcher), Ok(true)) {

@@ -592,10 +592,73 @@ mod tests {
         close_stopped_runs(&again);
         assert_eq!(again.list_notifications(10, true).expect("read").len(), 2);
         // Others learn only that it stopped, as soon as somebody can tell them.
-        let outside = crate::notify::take_waiting(&again);
-        let bodies: Vec<_> = outside.iter().map(|(_, body, _)| body.as_str()).collect();
-        assert_eq!(bodies, [&wanted[0].2, &wanted[0].2]);
-        assert!(crate::notify::take_waiting(&again).is_empty());
+        assert_eq!(told_outside(&again), [&*wanted[0].2, &*wanted[0].2]);
+        assert!(told_outside(&again).is_empty());
+    }
+
+    /// What the services of the person get now.
+    fn told_outside(db: &SqliteDb) -> Vec<String> {
+        let told = std::cell::RefCell::new(Vec::new());
+        crate::notify::hand_over(db, |event| {
+            told.borrow_mut().push(event.body);
+            true
+        });
+        told.into_inner()
+    }
+
+    /// The queue can be full, and the app can close another run meanwhile.
+    #[test]
+    fn a_message_outside_waits_until_somebody_takes_it() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        start(&first, "run-1");
+        drop(first);
+        let again = app(&path);
+        crate::notify::hand_over(&again, |_| false);
+        crate::notify::hand_over(&again, |event| {
+            assert_eq!(event.run_id.as_deref(), Some("run-1"));
+            let another = crate::notify::later_key("run-12");
+            again.set_setting(&another, "Another one").expect("later");
+            true
+        });
+        let left = told_outside(&again);
+        assert_eq!(left.len(), 1);
+        assert!(left[0].starts_with("'Another one' stopped"), "{left:?}");
+    }
+
+    /// Nor does anybody outside learn how many there are.
+    #[test]
+    fn what_stays_on_this_computer_is_not_counted_outside() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        let mut private = crate::workflow::sample_workflow();
+        private.id = "private".into();
+        private.limits = Some(crate::run_controls::WorkflowLimits {
+            privacy: Some(crate::private_mode::Privacy {
+                may_leave: crate::private_mode::MayLeave::Local,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        first.upsert_workflow(&private).expect("workflow");
+        for number in 1..=4 {
+            let id = format!("private-{number}");
+            (first.create_run_with_workflow(&id, &private, &HashMap::new())).expect("run");
+        }
+        start(&first, "open");
+        drop(first);
+        let again = app(&path);
+        assert_eq!(again.list_notifications(10, true).expect("read").len(), 5);
+        let told = told_outside(&again);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].starts_with(&format!(
+            "'{}' stopped",
+            crate::workflow::sample_workflow().name
+        )));
+        assert!(again
+            .settings_below("notify.later.")
+            .expect("read")
+            .is_empty());
     }
 
     /// The app can end again at any moment, so the message and the end of the
@@ -627,9 +690,9 @@ mod tests {
         drop(first);
         let again = app(&path);
         assert_eq!(again.list_notifications(10, true).expect("read").len(), 4);
-        let told = crate::notify::take_waiting(&again);
+        let told = told_outside(&again);
         assert_eq!(told.len(), 1);
-        assert!(told[0].1.starts_with("4 workflows stopped in the middle"));
+        assert!(told[0].starts_with("4 workflows stopped in the middle"));
     }
 
     #[test]
@@ -645,7 +708,7 @@ mod tests {
         drop(first);
         let again = app(&path);
         assert_eq!(again.list_notifications(10, true).expect("read").len(), 1);
-        assert!(crate::notify::take_waiting(&again).is_empty());
+        assert!(told_outside(&again).is_empty());
     }
 
     #[test]

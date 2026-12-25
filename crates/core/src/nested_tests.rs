@@ -1024,6 +1024,17 @@ async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
         .claim_approval(&first, true, None, None, None, flow)
         .expect("ok");
     assert!(next.is_some());
+    // Without its message the run above does not end either.
+    let sql = |sql: &str| (bench.db.connection().expect("db").execute_batch(sql)).expect("sql");
+    sql(
+        "CREATE TRIGGER full BEFORE INSERT ON notifications WHEN new.run_id = 'top'
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    let mut closed = Vec::new();
+    assert!(bench.db.close_waiting_parents(&first, &mut closed).is_err());
+    assert!(closed.is_empty());
+    assert_eq!(bench.get("top").status, RunStatus::Paused);
+    sql("DROP TRIGGER full");
     let closed = bench.db.close_runs_without_process(|_| false);
     // The one that waits goes first, so nothing can go on with it in between.
     assert_eq!(closed.expect("closed"), ["top", first.as_str()]);
@@ -1034,6 +1045,11 @@ async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
     }
     let error = bench.row("top", "run").error.unwrap_or_default();
     assert!(error.contains("closed while a run"), "{error}");
+    let notes = bench.db.list_notifications(10, true).expect("read");
+    let told: Vec<_> = (notes.iter().filter(|note| note.kind == "failure"))
+        .map(|note| note.run_id.as_deref())
+        .collect();
+    assert_eq!(told, [Some("top")]);
     bench.engine().resume_waiting_parents();
     assert_eq!(bench.children("top").len(), 1);
 

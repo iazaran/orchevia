@@ -592,9 +592,16 @@ async fn new_headlines_are_shown_and_told_once() {
 
     app.pause(&id);
     site.show(feed(&["Seven", "Six", "Five"]));
+    // The app ended between putting this aside and looking again.
+    let watcher = app.db.get_watcher(&id).unwrap().unwrap();
+    let kept =
+        serde_json::json!({"waiting": [{"title": "Aside", "url": "https://a.example/Aside"}]});
+    let key = crate::scheduler::watcher_setting_key(&watcher, "kept");
+    app.db.set_setting(&key, &kept.to_string()).unwrap();
     resume(&app.db, &id, false).await.unwrap();
     app.wait().await;
-    assert_eq!(app.told().len(), 2);
+    app.wait().await;
+    assert_eq!(app.told().len(), 2, "{:?}", app.told());
     assert!(headlines(&app, &site).await.unwrap().fresh.is_empty());
 }
 

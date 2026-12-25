@@ -464,11 +464,12 @@ pub(crate) fn show_on_screen(db: &crate::db::SqliteDb, title: &str, body: &str) 
     }
 }
 
-type Forwarder = Box<dyn Fn(Outgoing) + Send + Sync>;
+type Forwarder = Box<dyn Fn(Outgoing) -> bool + Send + Sync>;
 static FORWARDER: std::sync::OnceLock<Forwarder> = std::sync::OnceLock::new();
 /// The app sends events on, because only it has a network client and the
-/// credential store. It must return at once. Only the first call counts.
-pub fn set_forwarder(forward: impl Fn(Outgoing) + Send + Sync + 'static) {
+/// credential store. It must return at once, and says whether it took the
+/// event. Only the first call counts.
+pub fn set_forwarder(forward: impl Fn(Outgoing) -> bool + Send + Sync + 'static) {
     let _ = FORWARDER.set(Box::new(forward));
 }
 
@@ -485,40 +486,81 @@ pub(crate) fn later_key(run_id: &str) -> String {
 /// closed them, a command in a terminal or the app as it started, may not have
 /// been able to: this does it as soon as somebody can.
 pub fn send_waiting(db: &crate::db::SqliteDb) {
-    if FORWARDER.get().is_some() {
-        for (title, body, run_id) in take_waiting(db) {
-            announce(db, "failure", &title, &body, run_id.as_deref());
+    if let Some(forward) = FORWARDER.get() {
+        hand_over(db, forward);
+    }
+}
+
+/// Give `forward` what waits, and forget what it took: the rest waits for the
+/// next time.
+pub(crate) fn hand_over(db: &crate::db::SqliteDb, forward: impl Fn(Outgoing) -> bool) {
+    // Two at once would tell everything twice.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let forget = |run_id: &str| db.replace_settings(&[], Some(&later_key(run_id)));
+    let waiting = db.settings_below(LATER).unwrap_or_default();
+    let prefs = db.get_notification_prefs().unwrap_or_default();
+    if !prefs.on_failure {
+        for (run_id, _) in &waiting {
+            let _ = forget(run_id);
+        }
+        return;
+    }
+    // Not even how many there are of those that must stay on this computer.
+    let (outside, here): (Vec<_>, Vec<_>) =
+        (waiting.into_iter()).partition(|(run_id, _)| may_leave(db, Some(run_id)));
+    for (runs, goes) in [(here, false), (outside, true)] {
+        for Interrupted { runs, words } in cut_short_words(runs) {
+            let (title, body, run_id) = words;
+            let (title, body) = (say(&title), say(&body));
+            let outgoing = Outgoing {
+                kind: "failure".into(),
+                title: title.clone(),
+                body: body.clone(),
+                run_id,
+            };
+            if goes && !forward(outgoing) {
+                continue;
+            }
+            for run_id in &runs {
+                let _ = forget(run_id);
+            }
+            show_on_screen(db, &title, &body);
         }
     }
 }
 
-/// The words leave out what a run worked on: that can be the subject of a mail
-/// or the name of a file, and the Inbox has it.
-pub(crate) fn take_waiting(db: &crate::db::SqliteDb) -> Vec<(String, String, Option<String>)> {
-    let waiting = db.settings_below(LATER).unwrap_or_default();
-    if waiting.is_empty() || db.delete_settings(LATER).is_err() {
-        return Vec::new();
+/// A message about runs that were cut short: its title, its text and the run
+/// that it opens.
+struct Interrupted {
+    runs: Vec<String>,
+    words: (String, String, Option<String>),
+}
+
+/// The messages about these runs. The words leave out what a run worked on:
+/// that can be the subject of a mail or the name of a file, and the Inbox has
+/// it.
+fn cut_short_words(runs: Vec<(String, String)>) -> Vec<Interrupted> {
+    if runs.len() > EACH {
+        let body = format!(
+            "{} workflows stopped in the middle, because Orchevia closed. Open Orchevia to go on.",
+            runs.len()
+        );
+        return vec![Interrupted {
+            runs: runs.into_iter().map(|(run_id, _)| run_id).collect(),
+            words: ("Workflows were interrupted".into(), body, None),
+        }];
     }
-    let prefs = db.get_notification_prefs().unwrap_or_default();
-    if !prefs.on_failure {
-        return Vec::new();
-    }
-    if waiting.len() > EACH {
-        return vec![(
-            "Workflows were interrupted".into(),
-            format!(
-                "{} workflows stopped in the middle, because Orchevia closed. Open Orchevia to go on.",
-                waiting.len()
-            ),
-            None,
-        )];
-    }
-    let told = waiting.into_iter().map(|(run_id, workflow)| {
-        render_event(&NotifyEvent::CutShort {
-            run_id,
+    let told = runs.into_iter().map(|(run_id, workflow)| {
+        let words = render_event(&NotifyEvent::CutShort {
+            run_id: run_id.clone(),
             workflow,
             about: None,
-        })
+        });
+        Interrupted {
+            runs: vec![run_id],
+            words,
+        }
     });
     told.collect()
 }
