@@ -277,6 +277,25 @@ describe('changing the plan', () => {
     expect(ways(deleteSteps(meet, ['q?']).workflow)).toEqual(['c>end', 'start>c']);
   });
 
+  it('lets the run fail again when nothing is left to do about a failure', () => {
+    const line = flow('start>a', 'a>b', 'a>tell:failure', 'b>end', 'tell>end');
+    const { gone, workflow } = deleteSteps(line, ['tell']);
+    expect([...gone]).toEqual(['tell']);
+    expect(ways(workflow)).toEqual(['a>b', 'b>end', 'start>a']);
+    // What comes after both ways is still there, and so is one of two steps.
+    const meet = flow('start>a', 'a>b', 'a>tell:failure', 'tell>b', 'b>end');
+    expect(ways(deleteSteps(meet, ['tell']).workflow)).toContain('a>b:failure');
+    const two = flow('start>a', 'a>end', 'a>tell:failure', 'tell>log', 'log>end');
+    expect(ways(deleteSteps(two, ['tell']).workflow)).toContain('a>log:failure');
+    // A person who says no knows it.
+    const nodes = line.nodes.map((node) =>
+      node.id === 'a' ? { ...node, type: 'approval' as const, config: {} } : node,
+    );
+    expect(ways(deleteSteps({ ...line, nodes }, ['tell']).workflow)).toContain(
+      'a>end:failure',
+    );
+  });
+
   it('keeps the steps that follow when a step with a way for failure goes', () => {
     const workflow = flow('start>a', 'a>b', 'a>f:failure', 'f>c', 'b>c', 'c>end');
     expect([...deleteSteps(workflow, ['a']).gone].sort()).toEqual(['a', 'f']);

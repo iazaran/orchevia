@@ -437,6 +437,8 @@ function followerOf(
 /** What led to the step leads to the one that follows it. */
 function heal(workflow: Workflow, id: string): Workflow {
   const next = followerOf(workflow, id, findLoopEdges(workflow));
+  const typeOf = (one: string): string | undefined =>
+    workflow.nodes.find((node) => node.id === one)?.type;
   const end = workflow.nodes.find((node) => node.type === 'end' && node.id !== id)?.id;
   const edges: WorkflowEdge[] = [];
   for (const edge of workflow.edges) {
@@ -448,6 +450,10 @@ function heal(workflow: Workflow, id: string): Workflow {
     // A step does not lead to itself: the run is over there instead.
     const target = edge.source === next ? end : next;
     if (target === undefined || edge.source === target) continue;
+    // Nothing is left to do about a failure, so the run fails. It must not look as
+    // if all went well. The “no” of a person still ends it.
+    if (isFailure(edge) && typeOf(target) === 'end' && typeOf(edge.source) !== 'approval')
+      continue;
     const twin = workflow.edges.some(
       (other) =>
         other.source === edge.source &&
