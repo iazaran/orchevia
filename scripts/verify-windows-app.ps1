@@ -106,7 +106,9 @@ try {
   Check ($LASTEXITCODE -eq 0 -and "$output" -ne '') 'orchevia list answers beside the app' $output
   $output = & $command list --json
   Assert ("$output" -match '"name"') "orchevia list --json names a workflow: $output"
-  $sample = ("$output" | ConvertFrom-Json).workflows[0].name
+  # Others may wait for a person, and the walk makes one of them.
+  $sample = (("$output" | ConvertFrom-Json).workflows | Where-Object id -EQ 'wf-sample').name
+  Assert ("$sample" -ne '') 'the sample workflow is there'
   $output = & $command run $sample 2>&1
   Check ($LASTEXITCODE -eq 0) "the app runs '$sample' for a terminal" $output
 

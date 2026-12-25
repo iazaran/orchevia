@@ -42,10 +42,12 @@ const FOLDER_NAME_MAX: usize = 80;
 /// The path a file or folder input stands for. A full path that is there is
 /// kept exactly (the system picker's choice, even a name ending in a space).
 /// Windows gets `C:/a/b`: a shell step finds the end of a folder only at `/`,
-/// and other programs take both.
+/// and other programs take both. It has no names with a space at the end, and
+/// opens the file without it.
 pub fn clean_path_input(value: &str) -> String {
     let path = Path::new(value);
-    if path.is_absolute() && path.exists() {
+    let no_name = cfg!(windows) && value.ends_with(' ');
+    if !no_name && path.is_absolute() && path.exists() {
         return crate::paths::with_slashes(path);
     }
     plain_path_input(value)

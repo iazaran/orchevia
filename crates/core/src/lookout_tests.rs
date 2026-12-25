@@ -827,13 +827,19 @@ async fn other_kinds_start_from_now_as_before() {
     assert!(resume(&app.db, "gone", true).await.is_err());
 }
 
+/// A full path of a folder that is not there.
+fn far(name: &str) -> String {
+    let start = if cfg!(windows) { "C:/p" } else { "/p" };
+    format!("{start}/{name}")
+}
+
 #[test]
 fn places_of_the_same_moment_have_one_order() {
     let db = SqliteDb::open_in_memory().unwrap();
     let looked_at = Utc::now();
     for (kind, at) in [
-        (PlaceKind::Folder, "/p/b"),
-        (PlaceKind::Folder, "/p/a"),
+        (PlaceKind::Folder, &*far("b")),
+        (PlaceKind::Folder, &*far("a")),
         (PlaceKind::Feed, "https://example.com/feed"),
     ] {
         let row = Row {
@@ -846,7 +852,7 @@ fn places_of_the_same_moment_have_one_order() {
     }
     let all = list(&db).unwrap();
     let places: Vec<&str> = all.iter().map(|one| &*one.place).collect();
-    assert_eq!(places, ["https://example.com/feed", "/p/a", "/p/b"]);
+    assert_eq!(places, ["https://example.com/feed", &far("a"), &far("b")]);
 }
 
 #[tokio::test]
@@ -871,7 +877,7 @@ async fn places_are_listed_until_they_are_forgotten() {
     assert!(app.look().await.repeat.is_some());
     // Only the newest places without an automation stay.
     for number in 0..40 {
-        let place = Place::new(PlaceKind::Folder, &format!("/p/{number}")).unwrap();
+        let place = Place::new(PlaceKind::Folder, &far(&number.to_string())).unwrap();
         let row = Row {
             memory: Memory::default(),
             watcher_id: None,
