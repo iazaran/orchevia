@@ -264,7 +264,7 @@ same time, and how long the workflow waited for you.
 **Know what it costs.** AI attempts and costs for each workflow and each AI. What your plan
 costs stays apart from the API value that an AI reports.
 
-<img src="./docs/images/usage.webp" alt="Usage and costs of 30 days: the estimated cost of each AI, the API value that it reports, and how often AIs worked on each day." />
+<img src="./docs/images/usage.webp" alt="Usage and costs of 30 days: the estimated cost of each AI, the API value where it reports one, and how often AIs worked on each day." />
 
 </td>
 <td width="50%" valign="top">
@@ -301,7 +301,7 @@ you can test them first. If nothing matches, **Draft from this search** starts f
 **Find the step that needs you.** Open a run and select a step under **Timing** to read its
 result, also those of earlier tries.
 
-<img src="./docs/images/activity.webp" alt="A run: the deep review found that a discount was lost, and the next step fixed it." />
+<img src="./docs/images/activity.webp" alt="A run: the deep review found that a discount was lost, and a later step fixed it." />
 
 </td>
 <td width="50%" valign="top">
