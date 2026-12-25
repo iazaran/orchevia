@@ -342,7 +342,7 @@ function LocalShortcut({ home = false }: { home?: boolean }): React.JSX.Element 
         </span>
         <span className="nav-btn-label">
           <span>{status}</span>
-          {account && <bdi>{account}</bdi>}
+          {account && <bdi className="nav-device">{account}</bdi>}
         </span>
       </button>
     );

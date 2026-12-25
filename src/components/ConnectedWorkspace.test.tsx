@@ -529,6 +529,14 @@ it('says the state of the connection in the language of the reader', async () =>
     await setLanguage('en');
   }
 });
+it('keeps the account apart from the state of the connection', async () => {
+  await pairedWorkspace();
+  render(<WorkspaceShortcut />);
+  const account = await screen.findByText(/@/);
+  // A line of its own, shortened when it is long.
+  expect(account).toHaveClass('nav-device');
+  expect(account.previousElementSibling).toHaveTextContent(/^\S.*\S$/);
+});
 it('replaces a followed override when the workflow returns to automatic sync', async () => {
   const backend = await pairedWorkspace();
   await backend.workspaceAction({
