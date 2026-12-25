@@ -165,7 +165,6 @@
 "(optional)": {"in":["src/components/AppConnect.tsx","src/components/AppFields.tsx","src/components/AssistantTable.tsx","src/components/ServiceForm.tsx"],"as":["label"]},
 "(paused on web)": {"in":["src/components/ConnectedWorkspace.tsx"],"as":["li"]},
 "(please look: {0})": {"in":["src/components/FactsChecked.tsx"],"as":["span"],"with":["problem.why"]},
-"(pointer: coarse)": {"in":["src/lib/use-media.ts"],"as":["TOUCH"]},
 "(required)": {"in":["src/components/WorkflowInputFields.tsx","src/components/WorkflowStepEditor.tsx"],"as":["label"]},
 "(runs this workflow, or too many levels)": {"in":["src/components/WorkflowStepEditor.tsx"],"as":["option"]},
 "(sign in again)": {"in":["src/components/Mailboxes.tsx"],"as":["option"]},
