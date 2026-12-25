@@ -428,6 +428,91 @@
         ["person", "Mateo Ruiz"],
         ["person", "Mateo"]
       ]
+    },
+    {
+      "text": "Hi Anna and Peter,\nHallo Anna und Peter,\nBonjour Anna et Peter,\nHola Ana y Pedro,\nDag Anna en Peter,",
+      "found": [
+        ["person", "Anna"],
+        ["person", "Peter"],
+        ["person", "Anna"],
+        ["person", "Peter"],
+        ["person", "Anna"],
+        ["person", "Peter"],
+        ["person", "Ana"],
+        ["person", "Pedro"],
+        ["person", "Anna"],
+        ["person", "Peter"]
+      ]
+    },
+    {
+      "text": "Dear Anna Peeters and Tom Baker\nHello, Lily & Sam!\nBeste Koen en familie,\nHallo Lena und Team,\nHola, Lucía Ortega e Inés:\nChers Hugo/Léa,\nHi Emma and welcome back.",
+      "found": [
+        ["person", "Anna Peeters"],
+        ["person", "Tom Baker"],
+        ["person", "Lily"],
+        ["person", "Sam"],
+        ["person", "Koen"],
+        ["person", "Lena"],
+        ["person", "Lucía Ortega"],
+        ["person", "Inés"],
+        ["person", "Hugo"],
+        ["person", "Léa"],
+        ["person", "Emma"]
+      ]
+    },
+    {
+      "text": "Hi Anna, Peter and Tom,\nBonjour Léa, Hugo, Inès et Camille Durand,",
+      "found": [
+        ["person", "Anna"],
+        ["person", "Peter"],
+        ["person", "Tom"],
+        ["person", "Léa"],
+        ["person", "Hugo"],
+        ["person", "Inès"],
+        ["person", "Camille Durand"]
+      ]
+    },
+    {
+      "text": "Dear guests,\nHello team,\nDear Guests and Friends,\nHello Team and Partners,\nBeste gasten en collega's,\nLiebe Gäste und Freunde,\nChers clients et partenaires,\nHola, equipo y clientes:\nHello everyone and welcome,",
+      "found": []
+    },
+    {
+      "text": "Kind regards,\nAnna Peeters | Sales\n\nMet vriendelijke groet,\nKoen Maes, Verkoop\n\nMit freundlichen Grüßen\nLena Vogt - Vertrieb\n\nCordialement,\nLéa Martin – Service commercial\n\nUn saludo,\nLucía Ortega, Directora comercial",
+      "found": [
+        ["person", "Anna Peeters"],
+        ["person", "Koen Maes"],
+        ["person", "Lena Vogt"],
+        ["person", "Léa Martin"],
+        ["person", "Lucía Ortega"]
+      ]
+    },
+    {
+      "text": "Thanks,\nAnna | Sales\n\nMerci,\nHugo, Directeur des ventes\r\n\nDanke\nLena (Vertrieb)\n\nGroetjes,\nSanne & Bram\n\nSaludos,\nAna y Pedro\n\nBest,\nEmma, Lily and Sam",
+      "found": [
+        ["person", "Anna"],
+        ["person", "Hugo"],
+        ["person", "Lena"],
+        ["person", "Sanne"],
+        ["person", "Bram"],
+        ["person", "Ana"],
+        ["person", "Pedro"],
+        ["person", "Emma"],
+        ["person", "Lily"],
+        ["person", "Sam"]
+      ]
+    },
+    {
+      "text": "Thanks,\nHowever, the room is too small.\n\nKind regards,\nReservations | Billing\n\nMerci.\nService, Accueil",
+      "found": []
+    },
+    {
+      "text": "Bedankt\nBeste Koen (kamer 4)\n\nThank you\nGood Morning, Lily\n\nGracias\nBuenas Tardes, Mateo Ruiz\n\nDear Lieve,",
+      "found": [
+        ["person", "Koen"],
+        ["person", "Lily"],
+        ["person", "Mateo Ruiz"],
+        ["person", "Lieve"]
+      ]
     }
   ]
 }

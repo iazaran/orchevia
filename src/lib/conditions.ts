@@ -4,6 +4,8 @@
  * `<variable> <operator> <literal> [and|or ...]` with double-quoted literals.
  */
 import { isVariableName } from './agents';
+import type { Language } from './language';
+import { formsOfReason } from './reasons';
 import { trimLikeRust } from './trim';
 
 export type ConditionLogic = 'and' | 'or';
@@ -234,10 +236,13 @@ export function renderCondition(config: ConditionConfig): string {
     .join(joiner);
 }
 
-/** Evaluate locally (same semantics as the backend). Throws on unknowns. */
+/** Evaluate locally (same semantics as the backend). Throws on unknowns.
+ * `language`: of the results. With one, a reason of a list step counts in the
+ * other languages too (`eval_condition_in`). */
 export function evalCondition(
   config: ConditionConfig,
   vars: Record<string, string>,
+  language?: Language,
 ): boolean {
   if (config.clauses.length === 0) throw new Error('Condition has no clauses.');
   const results = config.clauses.map((clause) => {
@@ -246,9 +251,10 @@ export function evalCondition(
     }
     const left = vars[clause.left] as string;
     const right = clause.right;
+    const forms = (): string[] => formsOfReason(right, language);
     switch (clauseOp(clause)) {
       case 'equals':
-        return left === right;
+        return forms().includes(left);
       case 'verdictIs': {
         const verdict = trimLikeRust(left);
         if (!isVerdict(verdict) || !isVerdict(right))
@@ -258,11 +264,11 @@ export function evalCondition(
         return verdict === right;
       }
       case 'notEquals':
-        return left !== right;
+        return !forms().includes(left);
       case 'contains':
-        return left.includes(right);
+        return forms().some((one) => left.includes(one));
       case 'notContains':
-        return !left.includes(right);
+        return !forms().some((one) => left.includes(one));
       case 'greater':
       case 'less':
       case 'greaterOrEqual':

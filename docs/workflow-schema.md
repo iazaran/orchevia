@@ -391,6 +391,8 @@ A Data step with the change `pick` makes such an object without AI:
 - `shape`: `text` (default), `number`, `money`, `currency`, `date`, `time` or `done`. `write`: `asIs` (default), `capital`,
   `small`, `large` or `plain`. `done` gives `yes` or `no`: `known` then lists more words that mean a yes,
   a date is a yes, an empty value is a no, and everything else is a problem.
+- `number` and `money` take a number in JSON as it is: `1.234` without quotes is never 1234, whatever
+  `decimals` says.
 - `money` is an amount that keeps its currency: `1250.50 EUR`. The currency comes from the text or from
   the first value of the shape `currency` beside it. When the two name different ones, that is a problem.
 - `known` lists the only values that are right. `optional` allows a missing one. `lead` is written in
@@ -458,6 +460,11 @@ Three changes of a Data step work on every item, without AI:
 - `pick` finds a field by its name. In a workflow with a language of the results, a table may name a
   column that the ready-made templates know, such as `Customer`, in one of the five languages. The exact
   name comes first. When it is empty and another column that fits has a value, `problems` says so.
+  For `done`, all of these columns are read: `problems` says so when the exact one is empty or a no, and
+  another one is a yes, or when the exact one is empty and another one is neither yes nor no.
+- `why` and `problems` are in the language of the results. `keep` and a condition of a later step find
+  such a reason in any of the five languages, as a whole sentence (`Nothing fits.`) or up to its colon
+  (`Only a part fits`).
 
 ### Script files
 

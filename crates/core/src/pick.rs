@@ -8,7 +8,7 @@
 
 use crate::claims::Shown;
 use crate::data::{look_up, Value};
-use crate::values::{self, DayOrder, Decimals, Style};
+use crate::values::{self, DayOrder, Decimal, Decimals, Money, Style};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -430,29 +430,46 @@ pub(crate) fn check_names(head: &Value, picks: &Picks, by_other_names: bool) -> 
     }
 }
 
-/// Another column that fits and has a value, while the one that the settings
-/// name is there and empty. Nobody can tell which one counts.
+/// Another column that fits and says something else than the one that the
+/// settings name: that one is empty, or it says that nothing is done yet.
+/// Nobody can tell which one counts.
 fn elsewhere(item: &Item<'_>, pick: &Pick, style: Style) -> Result<Option<String>, String> {
     let Place::Field { path } = &pick.from else {
         return Ok(None);
     };
-    if !look_up(item.value, path)?.is_some_and(|own| own.text().trim().is_empty()) {
-        return Ok(None);
-    }
-    let mut others = (item.also_called(path)).map(|(name, value)| (name, value.text()));
-    let Some((name, text)) = others.find(|(_, text)| !text.trim().is_empty()) else {
+    let Some(own) = look_up(item.value, path)?.map(Found::of) else {
         return Ok(None);
     };
-    let text = text.trim().to_string();
-    let [column, name, shown] = [&crate::data::plain_path(path), name, &text].map(values::quoted);
-    // An empty cell already says that it is not done.
-    if pick.shape == Shape::Done && settle(pick, &[text], style).as_deref() != Ok("yes") {
-        return Ok(None);
-    }
-    Ok(Some(format!(
-        "{} is not clear: {column} is empty, and {name} is {shown}.",
-        values::quoted(&pick.name)
-    )))
+    let is_empty = own.text.is_empty();
+    let says = |found: &Found| settle(pick, std::slice::from_ref(found), style);
+    let is_yes = |found: &Found| says(found).as_deref() == Ok("yes");
+    let mut others = (item.also_called(path))
+        .map(|(name, value)| (name, Found::of(value)))
+        .filter(|(_, found)| !found.text.is_empty());
+    let other = if pick.shape != Shape::Done {
+        others.find(|_| is_empty)
+    } else if says(&own).as_deref() == Ok("no") {
+        // An empty cell already says no. Another word than that does not.
+        let differ: Vec<_> = others
+            .filter(|(_, found)| is_yes(found) || (is_empty && says(found).as_deref() != Ok("no")))
+            .collect();
+        let yes = differ.iter().find(|(_, found)| is_yes(found));
+        yes.or(differ.first()).cloned()
+    } else {
+        None
+    };
+    let name = values::quoted(&pick.name);
+    Ok(other.map(|(column, found)| {
+        let shown = values::quoted(&found.text);
+        if is_empty {
+            let own = values::quoted(&crate::data::plain_path(path));
+            let column = values::quoted(column);
+            format!("{name} is not clear: {own} is empty, and {column} is {shown}.")
+        } else {
+            let own = values::quoted(&own.text);
+            format!("{name} is there more than once: {own} and {shown}.")
+        }
+    }))
 }
 
 /// The amounts of an item get the currency that a field beside them names.
@@ -517,11 +534,46 @@ impl<'a> Item<'a> {
     }
 }
 
+/// What stands in a place.
+#[derive(Clone)]
+struct Found {
+    text: String,
+    /// A number in JSON. Its point is one of decimals, whatever the texts beside
+    /// it mean with a point.
+    is_number: bool,
+}
+
+impl Found {
+    fn of(value: &Value) -> Self {
+        Self {
+            text: value.text().trim().to_string(),
+            is_number: matches!(value, Value::Number(_)),
+        }
+    }
+
+    fn amount(&self, style: Style) -> values::Found<Money> {
+        if !self.is_number {
+            return values::amount(&self.text, style);
+        }
+        Ok(Decimal::plain(&self.text).map(|amount| Money {
+            amount,
+            currencies: Vec::new(),
+        }))
+    }
+}
+
 /// Everything that can be the value.
-fn find(item: &Item<'_>, place: &Place) -> Result<Vec<String>, String> {
+fn find(item: &Item<'_>, place: &Place) -> Result<Vec<Found>, String> {
     let text = item.value.text();
+    let whole = Found::of(item.value);
+    let one = |text: String| Found {
+        is_number: whole.is_number && text == whole.text,
+        text,
+    };
     let found = match place {
-        Place::After { text: label } => return Ok(after(&text, label)),
+        Place::After { text: label } => {
+            return Ok(after(&text, label).into_iter().map(one).collect());
+        }
         Place::Part { number, by, line } => {
             let lines = lines(&text);
             at(&lines, *line).and_then(|line| at(&parts(line, by), *number).cloned())
@@ -534,33 +586,41 @@ fn find(item: &Item<'_>, place: &Place) -> Result<Vec<String>, String> {
         Place::Line { number } => {
             at(&lines(&text), *number).map(|line| tidy(&line.iter().collect::<String>()))
         }
-        Place::Field { path } => match look_up(item.value, path)? {
-            Some(value) => Some(value.text().trim().to_string()),
-            // Two that differ are not clear.
-            None => {
-                let others = item.also_called(path);
-                let texts = others.map(|(_, value)| value.text().trim().to_string());
-                return Ok(texts.filter(|text| !text.is_empty()).collect());
-            }
-        },
+        Place::Field { path } => {
+            let own = look_up(item.value, path)?.map(Found::of);
+            let found = own.map_or_else(
+                // Two that differ are not clear.
+                || {
+                    let others = item.also_called(path);
+                    others.map(|(_, value)| Found::of(value)).collect()
+                },
+                |own| vec![own],
+            );
+            return Ok(found
+                .into_iter()
+                .filter(|one| !one.text.is_empty())
+                .collect());
+        }
         Place::All => Some(text.trim().to_string()),
     };
-    Ok(found.into_iter().filter(|text| !text.is_empty()).collect())
+    let found = found.filter(|text| !text.is_empty());
+    Ok(found.into_iter().map(one).collect())
 }
 
 // -- Shapes ----------------------------------------------------------------------
 
 /// The value in one form. `Err`: it is something else, or nobody can tell what.
-fn plain(shape: Shape, text: &str, style: Style) -> Result<Option<String>, String> {
+fn plain(shape: Shape, found: &Found, style: Style) -> Result<Option<String>, String> {
+    let text = found.text.as_str();
     let shown = crate::claims::only_value(text);
     match shape {
         Shape::Text => Ok(None),
-        Shape::Number => match values::amount(text, style) {
+        Shape::Number => match found.amount(style) {
             Ok(Some(money)) => Ok(Some(money.amount.unmistaken().to_string())),
             Err(unclear) if !unclear.may.is_empty() => Err(unclear.why),
             _ => Err(String::new()),
         },
-        Shape::Money => match values::amount(text, style) {
+        Shape::Money => match found.amount(style) {
             Ok(Some(mut money)) => {
                 money.amount = money.amount.unmistaken();
                 Ok(Some(money.plain()))
@@ -591,15 +651,16 @@ fn plain(shape: Shape, text: &str, style: Style) -> Result<Option<String>, Strin
     }
 }
 
-fn written(pick: &Pick, text: &str, style: Style) -> Result<String, String> {
+fn written(pick: &Pick, found: &Found, style: Style) -> Result<String, String> {
+    let text = found.text.as_str();
     if pick.shape == Shape::Done {
         let same = |word: &String| values::alike(word) == values::alike(text);
         if pick.known.iter().any(same) {
             return Ok("yes".into());
         }
-        return plain(pick.shape, text, style).map(Option::unwrap_or_default);
+        return plain(pick.shape, found, style).map(Option::unwrap_or_default);
     }
-    let form = plain(pick.shape, text, style);
+    let form = plain(pick.shape, found, style);
     if pick.shape != Shape::Text && form.as_ref().is_err_and(String::is_empty) {
         return Err(String::new());
     }
@@ -617,12 +678,12 @@ fn written(pick: &Pick, text: &str, style: Style) -> Result<String, String> {
 }
 
 /// The value, or what is wrong with it.
-fn settle(pick: &Pick, found: &[String], style: Style) -> Result<String, String> {
+fn settle(pick: &Pick, found: &[Found], style: Style) -> Result<String, String> {
     let name = values::quoted(&pick.name);
     let mut fits: Vec<(String, String)> = Vec::new();
     let mut odd: Option<String> = None;
-    for text in found {
-        match written(pick, text, style) {
+    for one in found {
+        match written(pick, one, style) {
             Ok(value) => {
                 let key = values::alike(&value);
                 if !fits.iter().any(|(known, _)| *known == key) {
@@ -630,7 +691,8 @@ fn settle(pick: &Pick, found: &[String], style: Style) -> Result<String, String>
                 }
             }
             Err(why) if why.is_empty() => {
-                odd.get_or_insert(format!("{name} is not clear: {}.", values::quoted(text)));
+                let text = values::quoted(&one.text);
+                odd.get_or_insert(format!("{name} is not clear: {text}."));
             }
             Err(why) => {
                 odd.get_or_insert(format!("{name} is not clear: {why}"));
@@ -642,6 +704,13 @@ fn settle(pick: &Pick, found: &[String], style: Style) -> Result<String, String>
         ([], None) if pick.shape == Shape::Done => Ok("no".into()),
         ([], None) if pick.optional => Ok(String::new()),
         ([], None) => Err(format!("{name} is missing.")),
+        // Of two columns, both count. In a text, a name can stand there by chance.
+        ([(_, value)], Some(problem))
+            if matches!(pick.from, Place::Field { .. })
+                && !(pick.shape == Shape::Done && value == "yes") =>
+        {
+            Err(problem)
+        }
         ([(key, value)], _) => {
             if pick.known.is_empty() || pick.shape == Shape::Done {
                 return Ok(value.clone());
@@ -703,8 +772,9 @@ pub fn of(
             continue;
         }
         let found = find(&from, &pick.from)?;
-        for text in &found {
-            known.extend(words_of(text).iter().map(|word| values::alike(word)));
+        for one in &found {
+            let words = words_of(&one.text);
+            known.extend(words.iter().map(|word| values::alike(word)));
         }
         let value = settle(pick, &found, style).unwrap_or_else(|problem| {
             problems.push(problem);

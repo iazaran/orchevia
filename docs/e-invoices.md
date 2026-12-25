@@ -168,8 +168,10 @@ else comes from the result of an earlier step, as JSON or as a table with one ro
   all of them.
 - An amount of VAT in your data, such as `vatAmount` or a column `Montant TVA`, is compared with
   the VAT that the step works out. It is never read as the rate. A bare `VAT` with a number over
-  30 and no percent sign looks like an amount, so the step asks you to give it a clear name.
-- When your data has two lists of lines that differ, nothing is saved, and the step names both.
+  30 and no percent sign looks like an amount, and so does one with a currency of its own, such as
+  `vatCurrency`. The step then asks you to give it a clear name.
+- When your data has two lists of lines that differ, nothing is saved, and the step names both. An empty
+  list beside a filled one differs too.
 - An amount with another currency than the invoice, such as a price of `50 USD` in an invoice in euros, is
   not taken over. The step names it and saves nothing.
 - When two fields say different things about the same value, such as `price` and `priceAmount` or two

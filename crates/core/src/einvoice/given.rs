@@ -31,6 +31,9 @@ struct Beside {
     key: String,
     name: String,
     text: String,
+    /// For this value alone, as `vatCurrency` is for `vat`. The one of a whole
+    /// line, or of `vatAmount`, is not.
+    is_own: bool,
 }
 
 /// One entry, with the lists that it holds.
@@ -107,11 +110,11 @@ impl Row {
             }
             Json::List(items) => {
                 let rows = items.into_iter().filter_map(|item| row_of(names, item));
-                let rows: Vec<Self> = rows.collect();
-                if !rows.is_empty() {
-                    let name = name.trim().to_string();
-                    self.lists.push(List { key, name, rows });
-                }
+                // An empty one is there too: beside a filled one for the same,
+                // nobody knows which one counts.
+                let name = name.trim().to_string();
+                let rows = rows.collect();
+                self.lists.push(List { key, name, rows });
             }
             value => {
                 let text = value.text();
@@ -155,15 +158,29 @@ impl Row {
                 key: key.clone(),
                 name: word.name.clone(),
                 text: word.text.clone(),
+                is_own: false,
             };
             all.push((short.unwrap_or(of).to_string(), beside));
         }
+        let keys: Vec<String> = self.words.iter().map(|(key, _)| key.clone()).collect();
+        let has_amount = |of: &str| {
+            let ends = ["amount", "value", "costs", "total"];
+            let is_one = |key: &String| {
+                let end = key.strip_prefix(of);
+                end.is_some_and(|end| ends.contains(&end))
+            };
+            keys.iter().any(is_one)
+        };
         for (key, word) in &mut self.words {
             let mut own: Vec<&(String, Beside)> = (all.iter())
                 .filter(|(of, beside)| key.starts_with(of) && *key != beside.key)
                 .collect();
             own.sort_by_key(|(of, _)| std::cmp::Reverse(of.len()));
-            word.beside = own.into_iter().map(|(_, beside)| beside.clone()).collect();
+            let own = own.into_iter().map(|(of, beside)| Beside {
+                is_own: of == key && !has_amount(of),
+                ..beside.clone()
+            });
+            word.beside = own.collect();
         }
     }
 
@@ -229,10 +246,11 @@ impl Row {
     /// What it says, whatever its names look like.
     fn says(&self) -> Said {
         let mut words: Vec<(String, String)> = (self.words.iter())
-            .map(|(key, word)| (key.clone(), values::alike(&word.text)))
+            .map(|(key, word)| (key.clone(), word.says()))
             .collect();
         words.sort();
-        let mut lists: Vec<(String, Vec<Said>)> = (self.lists.iter())
+        let filled = self.lists.iter().filter(|list| !list.rows.is_empty());
+        let mut lists: Vec<(String, Vec<Said>)> = filled
             .map(|list| (list.key.clone(), list.rows.iter().map(Self::says).collect()))
             .collect();
         lists.sort();
@@ -327,22 +345,24 @@ pub(super) fn rows(text: &str, lines: &str, names: Names) -> Result<Vec<Row>, St
                 all.extend(items.into_iter().filter_map(|item| row_of(names, item)));
             }
             value => {
-                let Some(mut row) = row_of(names, value) else {
+                let Some(row) = row_of(names, value) else {
                     continue;
                 };
                 // `{"orders": […]}` holds a list of entries.
+                let mut filled = row.lists.iter().filter(|list| !list.rows.is_empty());
                 let is_list = row.words.is_empty()
-                    && row.lists.len() == 1
-                    && !lines.split(' ').any(|name| name == row.lists[0].key);
+                    && filled.next().is_some_and(|list| !list.is_called(lines))
+                    && filled.next().is_none();
                 if is_list {
-                    all.extend(row.lists.pop().map(|list| list.rows).unwrap_or_default());
+                    all.extend(row.lists.into_iter().flat_map(|list| list.rows));
                 } else {
                     all.push(row);
                 }
             }
         }
     }
-    all.retain(|row| !row.words.is_empty() || !row.lists.is_empty());
+    let has_list = |row: &Row| row.lists.iter().any(|list| !list.rows.is_empty());
+    all.retain(|row| !row.words.is_empty() || has_list(row));
     all.iter().try_for_each(|row| row.one_list(lines))?;
     for row in &mut all {
         row.put_currencies(false);
@@ -407,6 +427,23 @@ impl Word {
             _ => is_same_text && self.plainly() == other.plainly(),
         };
         is_same_value && currency(self) == currency(other)
+    }
+
+    /// What it says, to compare it. The number 1.234 in JSON is no text “1.234”,
+    /// which can mean 1234.
+    fn says(&self) -> String {
+        let number = self.is_number.then_some(&self.text);
+        let number = number.and_then(|text| Decimal::plain(text));
+        number.map_or_else(
+            || values::alike(&self.text),
+            |number| number.unmistaken().to_string(),
+        )
+    }
+
+    /// The value with the currency that is for it alone.
+    pub fn in_own_currency(&self) -> Option<String> {
+        let beside = self.beside.iter().find(|beside| beside.is_own)?;
+        Some(format!("{} {}", self.text, beside.text))
     }
 
     /// The number that this is, whoever wrote it.

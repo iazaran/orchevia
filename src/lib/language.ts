@@ -89,14 +89,16 @@ const listOf = (words: Words, names: Names): List => ({
 let state: State | null = null;
 /** The one of the app. `null`: English, or it is not here yet. */
 let own: List | null = null;
-/** Those of results in another language than the app. */
-const others = new Map<Language, List>();
+/** Every one that is here. A run that started in French goes on in French when
+ * the app speaks another language meanwhile. */
+const lists = new Map<Language, List>();
 let region = '';
 let asked = 0;
 const listeners = new Set<() => void>();
 
 function speak(language: Language, list: List | null, choice: LanguageChoice): void {
   own = list;
+  if (list !== null) lists.set(language, list);
   region = '';
   state = { choice, language, ready: true };
   document.documentElement.lang = language;
@@ -121,7 +123,8 @@ const fetched = (language: Exclude<Language, 'en'>): Promise<List | undefined> =
 async function load(choice: LanguageChoice): Promise<void> {
   const language = choice === 'system' ? systemLanguage() : choice;
   const mine = ++asked;
-  const list = language === 'en' ? null : await fetched(language);
+  const list =
+    language === 'en' ? null : (lists.get(language) ?? (await fetched(language)));
   if (mine !== asked) return;
   // Without its list, the app stays as it is and says so nowhere: it is readable.
   if (list === undefined) speak('en', null, choice);
@@ -135,13 +138,12 @@ export function setWordsForTests(
   given: Names = {},
 ): void {
   asked++;
-  others.clear();
+  lists.clear();
   speak(language, list === null ? null : listOf(list, given), language);
 }
 
 /** The words of any language here. `null`: not loaded. */
-const listFor = (language: Language): List | null =>
-  language === snapshot().language ? own : (others.get(language) ?? null);
+const listFor = (language: Language): List | null => lists.get(language) ?? null;
 
 /** Whether a text can be written in this language now. English always can. */
 export const hasWordsOf = (language: Language): boolean =>
@@ -152,7 +154,7 @@ export const hasWordsOf = (language: Language): boolean =>
 export async function loadWordsOf(language: Language): Promise<boolean> {
   if (language === 'en' || hasWordsOf(language)) return true;
   const list = await fetched(language);
-  if (list !== undefined) others.set(language, list);
+  if (list !== undefined) lists.set(language, list);
   return list !== undefined;
 }
 
@@ -444,6 +446,19 @@ function look(list: List, text: string, depth: number, alone = false): string | 
   });
 }
 
+/** The sentences and lines of a text, and what stands between them. */
+export function sentencesOf(text: string): { pieces: string[]; between: string[] } {
+  const split = text
+    .replace(/([.!?:]["”’)]?) (?=[\p{Lu}\d“‘"'])/gu, '$1\ue000')
+    .split(/(\ue000|\s*\n\s*| · )/);
+  return {
+    pieces: split.filter((_, at) => at % 2 === 0),
+    between: split
+      .filter((_, at) => at % 2 === 1)
+      .map((one) => (one === '\ue000' ? ' ' : one)),
+  };
+}
+
 /** Several messages in one text: lines, sentences, parts with a dot between, lists. */
 function inPieces(
   words: List,
@@ -462,14 +477,8 @@ function inPieces(
       .map((one, at) => (one ?? pieces[at] ?? '') + (between[at] ?? ''))
       .join('');
   };
-  const split = text
-    .replace(/([.!?:]["”’)]?) (?=[\p{Lu}\d“‘"'])/gu, '$1\ue000')
-    .split(/(\ue000|\s*\n\s*| · )/);
-  if (split.length > 1)
-    return every(
-      split.filter((_, at) => at % 2 === 0),
-      split.filter((_, at) => at % 2 === 1).map((one) => (one === '\ue000' ? ' ' : one)),
-    );
+  const { pieces, between } = sentencesOf(text);
+  if (pieces.length > 1) return every(pieces, between);
   // A list only when every word of it is known. Else it can be a sentence.
   const list = text.split(', ');
   partly = false;
@@ -511,6 +520,11 @@ export function shownIn(language: Language, text: string): string {
   const list = listFor(language);
   return list === null ? text : shownText(list, text);
 }
+
+/** The same for a whole text of the app, and for nothing less
+ * (`Language::whole`). `null`: it has none here. */
+export const wholeIn = (language: Language, text: string): string | null =>
+  listFor(language)?.words.get(text) ?? null;
 
 /** The translation of a whole text of the app, and of nothing less. */
 export const shownWhole = (text: string): string =>

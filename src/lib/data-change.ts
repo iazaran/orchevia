@@ -16,6 +16,7 @@ import {
 } from './fact-check';
 import { inResults } from './answer-language';
 import { isSameColumn } from './column-names';
+import { formsOfReason } from './reasons';
 import type { Language } from './language';
 import { localForm } from './local-form';
 import {
@@ -25,6 +26,7 @@ import {
   PROBLEMS,
   pickValues,
   type FieldOf,
+  type Found,
   type Picks,
 } from './pick';
 import {
@@ -772,8 +774,9 @@ function pickItems(
   switch (op.op) {
     case 'keep': {
       const wanted = needsValue(op.test) ? strict(op.value ?? '', vars) : '';
+      const forms = formsOfReason(wanted, handled.language);
       picked = picked.filter((at) =>
-        passes(part(at, op.field), op.test, wanted, op.exact),
+        passes(part(at, op.field), op.test, wanted, op.exact, forms),
       );
       break;
     }
@@ -826,21 +829,21 @@ function pickItems(
  * another language, such as `Klant` for `Customer`. Only a workflow with a
  * language of the results reads them. */
 function fieldsOf(record: Row, byOtherNames: boolean): FieldOf {
-  const alsoCalled = (wanted: string): { column: string; text: string }[] =>
-    (byOtherNames ? [...record.fields] : [])
-      .filter(([name]) => name.trim() !== wanted.trim() && isSameColumn(wanted, name))
-      .map(([column, value]) => ({ column, text: textOf(value) }));
   return (path) => {
-    const found = lookUp(record, path);
-    const others = alsoCalled(path);
-    // Two that differ are not clear.
-    if (found === undefined)
-      return others.length === 0 ? undefined : others.map(({ text }) => text);
-    const text = textOf(found);
-    if (text.trim() !== '') return text;
-    return others.find((other) => other.text.trim() !== '') ?? text;
+    const own = lookUp(record, path);
+    return {
+      own: own === undefined ? undefined : foundIn(own),
+      others: (byOtherNames ? [...record.fields] : [])
+        .filter(([name]) => name.trim() !== path.trim() && isSameColumn(path, name))
+        .map(([column, value]) => ({ column, found: foundIn(value) })),
+    };
   };
 }
+
+/** A number in JSON stays a number, so that nobody reads its point in the style
+ * of the texts. */
+const foundIn = (value: Value): Found =>
+  typeof value === 'number' ? value : textOf(value);
 
 /** The values of one item, as the fields of a record. */
 function pickedFrom(
@@ -854,7 +857,7 @@ function pickedFrom(
     for (const [name, value] of item.fields) row.fields.set(name, value);
   else if (inList) row.fields.set(ITEM_TEXT, item);
   const { values, problems } = pickValues(
-    textOf(item),
+    foundIn(item),
     picks,
     item instanceof Row ? fieldsOf(item, byOtherNames) : undefined,
   );
@@ -1046,13 +1049,18 @@ export function passes(
   test: DataTest,
   wanted: string,
   exact = false,
+  /** With the other ways to write a reason of a step before. */
+  forms: readonly string[] = [wanted],
 ): boolean {
   const a = numberOf(found);
   const b = textNumber(wanted);
-  const same = !exact && a !== null && b !== null ? a === b : textOf(found) === wanted;
-  const has = Array.isArray(found)
-    ? found.some((item) => textOf(item) === wanted)
-    : textOf(found).includes(wanted);
+  const same =
+    !exact && a !== null && b !== null ? a === b : forms.includes(textOf(found));
+  const has = forms.some((one) =>
+    Array.isArray(found)
+      ? found.some((item) => textOf(item) === one)
+      : textOf(found).includes(one),
+  );
   const order = (): number | null => {
     if (a !== null && b !== null) return a - b;
     if (a !== null || b !== null || isEmpty(found)) return null;

@@ -472,6 +472,69 @@ async fn a_reminder_never_shows_an_amount_that_can_mean_two_things() {
     );
 }
 
+/// Whatever column says that an invoice is paid, its customer gets no reminder.
+#[tokio::test]
+async fn an_invoice_that_is_paid_in_any_column_never_gets_a_reminder() {
+    // For each invoice: `Paid`, `Status`, `Betaald`, and what happens to it.
+    let rows = [
+        ("", "No", "Yes", "look"),
+        ("", "open", "ja", "look"),
+        ("No", "", "Yes", "look"),
+        ("no", "bezahlt", "", "look"),
+        ("", "betaald", "", "look"),
+        ("", "payé", "", "look"),
+        ("", "bezahlt", "", "look"),
+        ("", "pagado", "", "look"),
+        ("", "Cancelled", "", "look"),
+        ("", "pagado", "no", "look"),
+        ("Yes", "open", "", "nothing"),
+        ("", "No", "", "reminder"),
+        ("", "open", "nee", "reminder"),
+        ("", "impayé", "", "reminder"),
+        ("no", "offen", "no", "reminder"),
+        ("", "", "", "reminder"),
+    ];
+    let line = |at: usize, cells: &str| {
+        format!("INV-{at}A,Ada Lind,ada@example.test,EUR 10,2026-01-05,{cells}\n")
+    };
+    let mut table = "Invoice,Customer,Email,Amount,Due,Paid,Status,Betaald\n".to_string();
+    for (at, (paid, status, betaald, _)) in rows.iter().enumerate() {
+        table.push_str(&line(at, &format!("{paid},{status},{betaald}")));
+    }
+    let check = |text: &str, at: usize, wanted: &str| {
+        let number = format!("INV-{at}A");
+        let drafts = text.split_once("What needs a look:").unwrap().0;
+        let look = part(text, "What needs a look:", "Read each one");
+        let found = match (drafts.contains(&number), look.contains(&number)) {
+            (true, false) => "reminder",
+            (false, true) => "look",
+            (false, false) => "nothing",
+            (true, true) => "both",
+        };
+        assert_eq!(found, wanted, "{number}: {text}");
+    };
+    let text = said("payment-reminders", &[("Table.csv", table.leak())]).await;
+    for (at, (.., wanted)) in rows.iter().enumerate() {
+        check(&text, at, wanted);
+    }
+    // A table that has no column `Paid`.
+    let rows = [
+        ("No", "Yes", "look"),
+        ("open", "nee", "reminder"),
+        ("pagado", "", "nothing"),
+        ("payé", "ja", "nothing"),
+        ("Cancelled", "nee", "look"),
+    ];
+    let mut table = "Invoice,Customer,Email,Amount,Due,Status,Betaald\n".to_string();
+    for (at, (status, betaald, _)) in rows.iter().enumerate() {
+        table.push_str(&line(at, &format!("{status},{betaald}")));
+    }
+    let text = said("payment-reminders", &[("Table.csv", table.leak())]).await;
+    for (at, (.., wanted)) in rows.iter().enumerate() {
+        check(&text, at, wanted);
+    }
+}
+
 /// The reasons of a list step are for people and in their language. Steps that
 /// need them compare `match`, or ask whether there is one at all. And a text for
 /// people has only amounts and dates that somebody read for sure.

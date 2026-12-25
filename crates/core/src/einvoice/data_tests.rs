@@ -1283,6 +1283,62 @@ fn an_amount_of_vat_is_never_its_rate() {
 }
 
 #[test]
+fn a_rate_of_vat_with_a_currency_is_an_amount() {
+    let with = |vat: &str| {
+        let line = format!(r#""lines": [{{"name": "Work", "quantity": 2, "price": 100, {vat}}},"#);
+        // Without shipping, which has no rate of its own.
+        let data = changed(
+            NEW,
+            &[(r#""lines": ["#, &line), (r#""shipping": 12.5,"#, "")],
+        );
+        make(Form::Peppol, &data, &own(), Names::InEveryLanguage)
+    };
+    for (vat, shown) in [
+        (r#""vat": 10, "vatCurrency": "EUR""#, "“vat” is “10 EUR”."),
+        (r#""vat": "10", "vatCurrency": "EUR""#, "“vat” is “10 EUR”."),
+        (
+            r#""vat": "10%", "vatCurrency": "EUR""#,
+            "“vat” is “10% EUR”.",
+        ),
+        (
+            r#""vatRate": 10, "vatRateCurrency": "EUR""#,
+            "“vatRate” is “10 EUR”.",
+        ),
+        (r#""BTW": 10, "BTW valuta": "EUR""#, "“BTW” is “10 EUR”."),
+        (
+            r#""TVA": 10, "Devise de la TVA": "EUR""#,
+            "“TVA” is “10 EUR”.",
+        ),
+        (
+            r#""MwSt": 10, "MwSt-Währung": "EUR""#,
+            "“MwSt” is “10 EUR”.",
+        ),
+        (
+            r#""IVA": 10, "Moneda del IVA": "EUR""#,
+            "“IVA” is “10 EUR”.",
+        ),
+    ] {
+        assert_eq!(
+            with(vat).unwrap_err(),
+            format!("The invoice was not made:\n- Line 1, Work: {shown} That looks like an amount of VAT. Call it “vatAmount”, and give the rate as “vatRate”.")
+        );
+    }
+    for vat in [r#""vat": "10 EUR""#, r#""vat": "€ 10""#] {
+        let problem = with(vat).unwrap_err();
+        assert!(problem.contains("That is an amount of money."), "{problem}");
+    }
+    // The currency of the whole line, and the one of the amount beside the rate.
+    for vat in [
+        r#""vat": 10, "currency": "EUR""#,
+        r#""vat": 10, "vatAmount": 20, "vatCurrency": "EUR""#,
+        r#""vatRate": 10, "vatAmount": 20, "vatAmountCurrency": "EUR""#,
+    ] {
+        let made = with(vat).unwrap();
+        assert_eq!(value(&made.invoice.lines[0].rate), "10", "{vat}");
+    }
+}
+
+#[test]
 fn the_amount_of_vat_of_a_line_in_a_list_is_checked() {
     let with = |vat: &str| {
         let line = format!(
@@ -1312,6 +1368,41 @@ fn two_lists_of_lines_that_differ_are_told() {
         with(&format!(r#""lignes": {}"#, line("Travail"))).unwrap_err(),
         "“lignes” and “lines” are two lists for the same, and they differ. Give only one of them."
     );
+    // An empty one beside a filled one, and a number beside a text that only
+    // looks the same.
+    assert_eq!(
+        with(r#""lignes": []"#).unwrap_err(),
+        "“lignes” and “lines” are two lists for the same, and they differ. Give only one of them."
+    );
+    let price = |price: &str| {
+        format!(r#"[{{"name": "Work", "quantity": 1, "price": {price}, "vatRate": 21}}]"#)
+    };
+    let both = |lines: &str, lignes: &str| {
+        let data: serde_json::Value = serde_json::from_str(NEW).unwrap();
+        let mut data = data.as_object().unwrap().clone();
+        data.insert("lines".into(), serde_json::from_str(lines).unwrap());
+        data.insert("lignes".into(), serde_json::from_str(lignes).unwrap());
+        let data = serde_json::to_string(&data).unwrap();
+        make(Form::Peppol, &data, &own(), Names::InEveryLanguage)
+    };
+    assert!(both("[]", &price("10"))
+        .unwrap_err()
+        .contains("two lists for the same"));
+    assert!(both(&price("1.234"), &price("\"1.234\""))
+        .unwrap_err()
+        .contains("two lists for the same"));
+    assert!(both(&price("10"), &price("\"10\"")).is_ok());
+    // An empty list about something else changes nothing.
+    let orders = format!(
+        r#"{{"warnings": [], "orders": [{{"order": "PO-2026-88", "lines": {}}}]}}"#,
+        price("10")
+    );
+    assert_eq!(
+        given::rows(&orders, "lines", Names::English).unwrap().len(),
+        1
+    );
+    assert!(given::rows(&orders, "lines", Names::English).unwrap()[0].has("order"));
+    assert!(both(&price("10.50"), &price("10.50")).is_ok());
     // Also English names, and in what an invoice is compared with.
     assert!(with(&format!(r#""items": {}"#, line("Work")))
         .unwrap_err()

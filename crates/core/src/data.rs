@@ -1352,6 +1352,7 @@ fn pick(
             } else {
                 String::new()
             };
+            let wanted = crate::language::forms_of_reason(&wanted, handled.language);
             let mut kept = Vec::new();
             for (at, item) in all() {
                 let found = look_up(item, field)?.unwrap_or(&Value::Null);
@@ -1650,10 +1651,16 @@ fn key_of(item: &Value, field: &str) -> Result<String, String> {
     Ok(look_up(item, field)?.map(Value::text).unwrap_or_default())
 }
 
-fn passes(found: &Value, test: DataTest, wanted: &str, exact: bool) -> bool {
-    let has = |value: &Value| match value {
-        Value::List(items) => items.iter().any(|item| item.text() == wanted),
-        other => other.text().contains(wanted),
+/// `forms`: the text to compare with, and the other ways to write a reason of a
+/// step before.
+fn passes(found: &Value, test: DataTest, forms: &[String], exact: bool) -> bool {
+    let wanted = forms.first().map_or("", String::as_str);
+    let has = |value: &Value| {
+        let text = value.text();
+        forms.iter().any(|one| match value {
+            Value::List(items) => items.iter().any(|item| item.text() == *one),
+            _ => text.contains(one),
+        })
     };
     let order = || match (found.as_number(), text_number(wanted)) {
         (Some(a), Some(b)) => a.partial_cmp(&b),
@@ -1663,7 +1670,7 @@ fn passes(found: &Value, test: DataTest, wanted: &str, exact: bool) -> bool {
     };
     let same = || match (found.as_number(), text_number(wanted)) {
         (Some(a), Some(b)) if !exact => a == b,
-        _ => found.text() == wanted,
+        _ => forms.contains(&found.text()),
     };
     match test {
         DataTest::Is => same(),

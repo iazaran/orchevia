@@ -146,10 +146,29 @@ fn of_somebody(key: &str) -> Option<String> {
         .or_else(|| part(BEHIND, &|who| key.strip_suffix(who).map(str::to_string)))
 }
 
+/// `pricecurrency` for `Prijs valuta` and `Devise du prix`.
+fn currency_of(key: &str) -> Option<String> {
+    let key = folded(key);
+    let (_, words) = NAMES.iter().find(|(english, _)| *english == "currency")?;
+    words.split(' ').find_map(|word| {
+        let behind = key.strip_prefix(word).map(|of| {
+            let small = ["dela", "del", "du", "de"];
+            small
+                .iter()
+                .find_map(|word| of.strip_prefix(word))
+                .unwrap_or(of)
+        });
+        let of = [key.strip_suffix(word), behind];
+        let of = of.into_iter().flatten().find_map(|of| same_in(NAMES, of));
+        of.map(|of| format!("{of}currency"))
+    })
+}
+
 /// The English name of a column, from its `column_key`. Other names stay.
 pub(super) fn english(key: String) -> String {
     let known = same_in(NAMES, &key).map(str::to_string);
-    known.or_else(|| of_somebody(&key)).unwrap_or(key)
+    let known = known.or_else(|| of_somebody(&key));
+    known.or_else(|| currency_of(&key)).unwrap_or(key)
 }
 
 /// The English word for a unit. `STK` in capitals is a code of the official list
@@ -198,6 +217,12 @@ mod tests {
             ("Montant TVA", "vatamount"),
             ("BTW-bedrag", "vatamount"),
             ("MwSt-Betrag", "vatamount"),
+            ("BTW valuta", "vatcurrency"),
+            ("Devise de la TVA", "vatcurrency"),
+            ("MwSt-Währung", "vatcurrency"),
+            ("Moneda del IVA", "vatcurrency"),
+            ("Prijs valuta", "pricecurrency"),
+            ("Munteenheid", "currency"),
             ("Importe IVA", "vatamount"),
             ("Klant land", "customercountry"),
             ("Kunden-USt-IdNr.", "customervatnumber"),

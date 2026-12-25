@@ -13,6 +13,7 @@
 //! each clause is always a variable reference resolved from run variables;
 //! the right side is always a literal (optionally double-quoted).
 
+use crate::language::{forms_of_reason, Language};
 use crate::workflow::{ConditionClause, ConditionConfig, ConditionLogic, ConditionOp};
 use std::collections::HashMap;
 
@@ -96,12 +97,22 @@ pub fn eval_condition(
     config: &ConditionConfig,
     vars: &HashMap<String, String>,
 ) -> Result<bool, String> {
+    eval_condition_in(config, vars, None)
+}
+
+/// The same for a run whose results are in this `language`: a reason of a list
+/// step, such as `Nothing fits.`, counts in every language of the app.
+pub fn eval_condition_in(
+    config: &ConditionConfig,
+    vars: &HashMap<String, String>,
+    language: Option<Language>,
+) -> Result<bool, String> {
     if config.clauses.is_empty() {
         return Err("Condition has no clauses.".to_string());
     }
     let mut results = Vec::with_capacity(config.clauses.len());
     for clause in &config.clauses {
-        results.push(eval_clause(clause, vars)?);
+        results.push(eval_clause(clause, vars, language)?);
     }
     Ok(match config.logic {
         ConditionLogic::And => results.into_iter().all(|b| b),
@@ -109,7 +120,11 @@ pub fn eval_condition(
     })
 }
 
-fn eval_clause(clause: &ConditionClause, vars: &HashMap<String, String>) -> Result<bool, String> {
+fn eval_clause(
+    clause: &ConditionClause,
+    vars: &HashMap<String, String>,
+    language: Option<Language>,
+) -> Result<bool, String> {
     let left = vars.get(&clause.left).ok_or_else(|| {
         format!(
             "Unknown variable '{}'. Available: workflow.*, input.*, node.*.",
@@ -117,8 +132,9 @@ fn eval_clause(clause: &ConditionClause, vars: &HashMap<String, String>) -> Resu
         )
     })?;
     let right = &clause.right;
+    let is_any = |same: &dyn Fn(&String) -> bool| forms_of_reason(right, language).iter().any(same);
     Ok(match clause.op {
-        ConditionOp::Equals => left == right,
+        ConditionOp::Equals => is_any(&|one| left == one),
         ConditionOp::VerdictIs => {
             let verdict = left.trim();
             if !crate::workflow::is_verdict(verdict) || !crate::workflow::is_verdict(right) {
@@ -129,9 +145,9 @@ fn eval_clause(clause: &ConditionClause, vars: &HashMap<String, String>) -> Resu
             }
             verdict == right
         }
-        ConditionOp::NotEquals => left != right,
-        ConditionOp::Contains => left.contains(right.as_str()),
-        ConditionOp::NotContains => !left.contains(right.as_str()),
+        ConditionOp::NotEquals => !is_any(&|one| left == one),
+        ConditionOp::Contains => is_any(&|one| left.contains(one.as_str())),
+        ConditionOp::NotContains => !is_any(&|one| left.contains(one.as_str())),
         ConditionOp::Greater
         | ConditionOp::Less
         | ConditionOp::GreaterOrEqual

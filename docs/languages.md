@@ -50,8 +50,8 @@ What it does not change:
   templates do that. An invoice number is never changed. A value that can mean two things
   stays as it is, such as `1.234` or `03/04/2026`.
 - **Names that other steps and programs read**: files, columns, fields, and words such as
-  `PASS` or `NOTHING`. The reasons that a list step gives are in English for the steps that
-  compare them, and in your language in what the step writes.
+  `PASS` or `NOTHING`. The reasons that a list step gives, such as “Nothing fits.”, are in the
+  language of the results, and a later step can compare them in any of the five languages.
 - A text from outside, such as a mail, cannot change the language by asking for it.
 
 ### Tables with columns in your language
@@ -63,10 +63,14 @@ know the names in the five languages: `Invoice`, `Factuur`, `Facture`, `Rechnung
 - **The name in the settings of the step comes first.** When that column has a value, this
   value counts.
 - **Nothing is guessed.** When that column is empty and another one that fits has a value,
-  or when two others fit and differ, the row goes to what needs a look.
+  or when two others fit and differ, the row goes to what needs a look. For whether something
+  is paid, every column that fits counts: a “Yes” in one of them is never taken for unpaid.
+- **A number in JSON is that number.** `1.234` without quotes is never read as 1234, however
+  the texts beside it write their numbers.
 - **E-invoices** from a table work the same way. An amount of VAT, such as `Montant TVA`, is
   never read as the rate. Orchevia compares it with the VAT that it works out. Two lists of
-  lines that differ, such as `lines` and `lignes`, stop the invoice with a message.
+  lines that differ, such as `lines` and `lignes`, stop the invoice with a message, also when
+  one of them is empty.
 - **Only workflows with a language of the results** know the other names. A workflow from
   before that has none reads exactly the columns that it read before. Choose a language, or
   **Automatic**, and it knows them too.
@@ -87,7 +91,9 @@ later. An example that a workflow is tested with takes the one of its run, so th
 compares the same words.
 
 Inside a list step, `why` and `problems` stay in English until the last operation is done.
-Compare `match` in a later step, and never the text of a reason.
+A condition and **Keep** know a reason of `src/lib/reasons.json` in every language, as a whole
+sentence or up to its colon (`language/reasons.rs` and `src/lib/reasons.ts`). Add a new reason
+to that file. In a template, compare `match`, or ask whether `problems` is empty.
 
 ## How it works
 

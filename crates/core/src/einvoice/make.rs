@@ -944,11 +944,14 @@ impl Maker {
             rate = problems.take(word.without_percent().number(style));
             // No country has such a rate, so it is the amount.
             let is_much = rate.is_some_and(|rate| rate > Decimal::whole_number(30));
-            if is_much && !word.is_percent() && !row_says_rate(row) {
+            let is_much = is_much && !word.is_percent() && !row_says_rate(row);
+            // A rate has no currency.
+            let amount = word.in_own_currency();
+            if let Some(amount) = amount.or_else(|| is_much.then(|| word.text.clone())) {
                 problems.add(format!(
                     "“{}” is {}. That looks like an amount of VAT. Call it “vatAmount”, and give the rate as “vatRate”.",
                     word.name,
-                    quoted(&word.text)
+                    quoted(&amount)
                 ));
             }
         }

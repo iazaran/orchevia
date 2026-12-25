@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from './agents';
 import { __setMockBackendForTests, type Backend } from './backend';
 import { proofGroups } from './evidence';
-import { loadWordsOf } from './language';
+import { loadWordsOf, setLanguage } from './language';
 import { resultMetadata } from './run-controls';
 import type { StoredNodeResult, Workflow } from './workflow';
 
@@ -112,5 +112,71 @@ describe('the language of the results in the browser copy', () => {
       {},
     );
     expect(text).not.toContain('Orchevia recognized');
+  });
+
+  it('stays the one of the start when the app speaks another one meanwhile', async () => {
+    vi.useRealTimers();
+    await setLanguage('fr');
+    vi.useFakeTimers();
+    await backend.setSetting('ui.language', 'system:fr');
+    const one = workflow({ language: 'automatic' });
+    const list = {
+      id: 'list',
+      type: 'data' as const,
+      position: { x: 0, y: 0 },
+      config: {
+        data: {
+          source: 'n\nx',
+          read: 'csv' as const,
+          changes: [
+            {
+              op: 'match' as const,
+              with: 'n\ny',
+              read: 'csv' as const,
+              pairs: [{ own: 'n', other: 'n' }],
+            },
+          ],
+          write: 'csv' as const,
+        },
+      },
+    };
+    const looks = {
+      id: 'looks',
+      type: 'condition' as const,
+      position: { x: 0, y: 0 },
+      config: {
+        condition: {
+          logic: 'and' as const,
+          clauses: [
+            {
+              left: 'node.list.output',
+              op: 'contains' as const,
+              right: 'Nothing fits.',
+            },
+          ],
+        },
+      },
+    };
+    await backend.saveWorkflow({
+      ...one,
+      nodes: [...one.nodes, list, looks],
+      edges: [
+        { id: 'a', source: 'start', target: 'reply' },
+        { id: 'b', source: 'reply', target: 'list' },
+        { id: 'c', source: 'list', target: 'looks' },
+        { id: 'd', source: 'looks', target: 'end', label: 'true' },
+        { id: 'e', source: 'looks', target: 'end', label: 'false' },
+      ],
+    });
+    const { runId } = await backend.runWorkflow(one.id, { mail: FRENCH });
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await backend.getRun(runId))?.status).toBe('running');
+    await setLanguage('en');
+    await vi.runAllTimersAsync();
+    const rows = await backend.getRunResults(runId);
+    const said = (id: string): string | undefined =>
+      rows.find((row) => row.nodeId === id)?.stdout;
+    expect(said('list')).toBe('n,match,why\nx,none,Rien ne correspond.');
+    expect(said('looks')).toBe('true');
   });
 });

@@ -22,7 +22,7 @@ use crate::{
         AdapterKind, AgentProfile, StructuredOutput,
     },
     awake::awake_time,
-    conditions::eval_condition,
+    conditions::eval_condition_in,
     db::{DbError, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult},
     prompt::render_prompt,
     workflow::{
@@ -5635,7 +5635,7 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
             return TaskOutcome::Failed;
         }
     };
-    match eval_condition(config, &vars) {
+    match eval_condition_in(config, &vars, task.language_of_results(db)) {
         Ok(branch) => {
             let structured = if branch {
                 "{\"branch\":\"true\"}"

@@ -7,7 +7,7 @@ use super::{
     at, Check, CheckKind, Claim, Disagreement, One, Outcome, PersonSaid, Side, Statement,
     TestedValue, WentOn,
 };
-use crate::conditions::eval_condition;
+use crate::conditions::eval_condition_in;
 use crate::db::StoredNodeResult;
 use crate::workflow::{classify_edge_label, ConditionConfig, EdgeKind, Node, NodeKind};
 use std::collections::{HashMap, HashSet};
@@ -303,7 +303,7 @@ fn followed(
             clauses: vec![clause.clone()],
             ..condition.clone()
         };
-        if eval_condition(&alone, &vars) == Ok(answer) {
+        if eval_condition_in(&alone, &vars, language) == Ok(answer) {
             steps.extend(read_by(&clause.left));
         }
     }

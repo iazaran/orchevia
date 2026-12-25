@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import examples from '../test/language.json';
-import { setWordsForTests, shown, t } from './language';
+import { hasWordsOf, setLanguage, setWordsForTests, shown, shownIn, t } from './language';
 
 afterEach(() => {
   setWordsForTests('en', null);
@@ -23,5 +23,20 @@ describe('texts that are looked up while the app runs', () => {
 
   it('leaves English as it is', () => {
     for (const [english] of examples.cases) expect(shown(english)).toBe(english);
+  });
+});
+
+describe('the words of results', () => {
+  it('stay here when the app speaks another language', async () => {
+    await setLanguage('fr');
+    expect(shown('Nothing fits.')).toBe('Rien ne correspond.');
+    await setLanguage('en');
+    expect(shown('Nothing fits.')).toBe('Nothing fits.');
+    expect(hasWordsOf('fr')).toBe(true);
+    expect(shownIn('fr', 'Nothing fits.')).toBe('Rien ne correspond.');
+    await setLanguage('nl');
+    expect(shownIn('fr', 'Nothing fits.')).toBe('Rien ne correspond.');
+    expect(shownIn('nl', 'Nothing fits.')).toBe('Niets past.');
+    expect(shownIn('en', 'Nothing fits.')).toBe('Nothing fits.');
   });
 });

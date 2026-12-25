@@ -1,0 +1,147 @@
+{
+  "about": "A reason that a list step gave, in the output of the step, and what a condition of a later step says about it. Read by crates/core/src/language/reasons.rs and src/lib/reasons.test.ts.",
+  "cases": [
+    {
+      "name": "a reason in English finds the Dutch one",
+      "text": "n,why\nz,Niets past.",
+      "condition": "contains \"Nothing fits.\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "a reason as the person reads it",
+      "text": "n,why\nz,Niets past.",
+      "condition": "contains \"Niets past.\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "and says when it is not there",
+      "text": "n,why\nz,Niets past.",
+      "condition": "not contains \"Nothing fits.\"",
+      "language": "nl",
+      "is": false
+    },
+    {
+      "name": "a list without this reason",
+      "text": "n,why\nz,",
+      "condition": "contains \"Nothing fits.\"",
+      "language": "nl",
+      "is": false
+    },
+    {
+      "name": "the whole text",
+      "text": "Niets past.",
+      "condition": "== \"Nothing fits.\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "the whole text is another one",
+      "text": "Niets past.",
+      "condition": "!= \"Nothing fits.\"",
+      "language": "nl",
+      "is": false
+    },
+    {
+      "name": "a reason in the language of before",
+      "text": "n,why\nz,Niets past.",
+      "condition": "contains \"Rien ne correspond.\"",
+      "language": "nl",
+      "rustOnly": true,
+      "is": true
+    },
+    {
+      "name": "results in English and a reason in Dutch",
+      "text": "n,why\nz,Nothing fits.",
+      "condition": "contains \"Niets past.\"",
+      "language": "en",
+      "rustOnly": true,
+      "is": true
+    },
+    {
+      "name": "the names in a reason stay as they are",
+      "text": "Slechts een deel past: “INV-1” (customer).",
+      "condition": "contains \"Only a part fits: “INV-1” (customer).\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "the beginning of a reason, whatever names follow",
+      "text": "Slechts een deel past: “INV-1” (customer).",
+      "condition": "contains \"Only a part fits\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "the beginning with its sign",
+      "text": "Meer dan een past: “a”, “b”.",
+      "condition": "contains \"More than one fits:\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "the beginning as the person reads it",
+      "text": "Meer dan een past: “a”, “b”.",
+      "condition": "contains \"Meer dan een past\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "what is wrong with a value",
+      "text": "‘amount’ ontbreekt.",
+      "condition": "== \"“amount” is missing.\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "another value",
+      "text": "‘amount’ ontbreekt.",
+      "condition": "== \"“customer” is missing.\"",
+      "language": "nl",
+      "is": false
+    },
+    {
+      "name": "two things at once",
+      "text": "‘amount’ ontbreekt. ‘due’ ontbreekt.",
+      "condition": "== \"“amount” is missing. “due” is missing.\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "one of two things",
+      "text": "‘amount’ ontbreekt. ‘due’ ontbreekt.",
+      "condition": "contains \"“due” is missing.\"",
+      "language": "nl",
+      "is": true
+    },
+    {
+      "name": "a workflow without a language compares as it always did",
+      "text": "n,why\nz,Niets past.",
+      "condition": "contains \"Nothing fits.\"",
+      "is": false
+    },
+    {
+      "name": "other texts are only equal to themselves",
+      "text": "Klaar",
+      "condition": "contains \"Done\"",
+      "language": "nl",
+      "is": false
+    },
+    {
+      "name": "a sentence that is no reason",
+      "text": "De bestelling is klaar.",
+      "condition": "contains \"The order is done.\"",
+      "language": "nl",
+      "is": false
+    },
+    {
+      "name": "what is wrong with a value, in another language than the results",
+      "text": "‘amount’ ontbreekt.",
+      "condition": "== \"« amount » est manquant.\"",
+      "language": "nl",
+      "rustOnly": true,
+      "is": true
+    }
+  ]
+}

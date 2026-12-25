@@ -8,6 +8,7 @@ import {
   currenciesOf,
   isMonth,
   moneyOfPlain,
+  plainDecimal,
   plainMoney,
   quoted,
   readAmount,
@@ -281,23 +282,23 @@ export function plainPath(path: string): string {
   }
 }
 
-/** Another column that fits and has a value, while the own one is empty. */
-export interface Elsewhere {
-  column: string;
-  text: string;
+/** What stands in a place. A number in JSON stays one: its point is one of
+ * decimals, whatever the texts beside it mean with a point. */
+export type Found = string | number;
+const textIn = (found: Found): string => String(found).trim();
+const isThere = (found: Found): boolean => textIn(found) !== '';
+
+/** A field of an item. `undefined`: it has none with this name. */
+export interface Field {
+  own?: Found | undefined;
+  /** The columns that can be meant too, such as `Klant` for `Customer`. */
+  others?: readonly { column: string; found: Found }[];
 }
-
-/** Reads a field of an item: the text of it, or nothing. A column can have
- * another name, and more than one column can fit. */
-export type FieldOf = (
-  path: string,
-) => string | readonly string[] | Elsewhere | undefined;
-
-const isElsewhere = (found: ReturnType<FieldOf>): found is Elsewhere =>
-  typeof found === 'object' && 'column' in found;
+export type FieldOf = (path: string) => Field;
 
 /** Everything that can be the value. */
-export function placesIn(text: string, from: Place, fieldOf: FieldOf): string[] {
+export function placesIn(item: Found, from: Place, fieldOf: FieldOf): Found[] {
+  const text = String(item);
   const line = (number = 1): string => nth(linesOf(text), number) ?? '';
   const one = (): string | undefined => {
     switch (from.place) {
@@ -318,16 +319,20 @@ export function placesIn(text: string, from: Place, fieldOf: FieldOf): string[] 
         return text.trim();
     }
   };
-  if (from.place === 'after') return after(text, from.text);
+  // The whole item can be a number.
+  const typed = (found: string): Found =>
+    typeof item === 'number' && found === text ? item : found;
+  if (from.place === 'after') return after(text, from.text).map(typed);
   if (from.place === 'field') {
-    const found = fieldOf(from.path) ?? [];
-    return (isElsewhere(found) ? [] : [found])
-      .flat()
-      .map((value) => value.trim())
-      .filter((value) => value !== '');
+    const { own, others = [] } = fieldOf(from.path);
+    // Two that differ are not clear.
+    const all = own === undefined ? others.map(({ found }) => found) : [own];
+    return all
+      .filter(isThere)
+      .map((found) => (typeof found === 'number' ? found : found.trim()));
   }
   const found = one();
-  return found === undefined || found === '' ? [] : [found];
+  return found === undefined || found === '' ? [] : [typed(found)];
 }
 
 // -- Shapes --------------------------------------------------------------------
@@ -335,10 +340,16 @@ export function placesIn(text: string, from: Place, fieldOf: FieldOf): string[] 
 /** One form of a value, or why it has none. `''`: it is something else. */
 type Form = { form: string | null } | { why: string };
 
-export function plainForm(shape: Shape, text: string, style: ValueStyle = {}): Form {
+export function plainForm(shape: Shape, item: Found, style: ValueStyle = {}): Form {
+  const text = String(item);
+  const amountIn = (): ReturnType<typeof readAmount> => {
+    if (typeof item === 'string') return readAmount(item, style);
+    const amount = plainDecimal(text);
+    return { value: amount === null ? null : { amount, currencies: [] } };
+  };
   if (shape === 'text') return { form: null };
   if (shape === 'number') {
-    const found = readAmount(text, style);
+    const found = amountIn();
     if ('unclear' in found)
       return { why: found.unclear.may.length > 0 ? found.unclear.why : '' };
     return found.value === null
@@ -346,7 +357,7 @@ export function plainForm(shape: Shape, text: string, style: ValueStyle = {}): F
       : { form: decimalText(unmistaken(found.value.amount)) };
   }
   if (shape === 'money') {
-    const found = readAmount(text, style);
+    const found = amountIn();
     if ('unclear' in found)
       return { why: found.unclear.may.length > 0 ? found.unclear.why : '' };
     if (found.value === null) return { why: '' };
@@ -372,19 +383,20 @@ export function plainForm(shape: Shape, text: string, style: ValueStyle = {}): F
 }
 
 /** Whether a text has a shape, also when nobody can tell which value it is. */
-export function fitsShape(shape: Shape, text: string, style: ValueStyle = {}): boolean {
-  const form = plainForm(shape, text, style);
+export function fitsShape(shape: Shape, found: Found, style: ValueStyle = {}): boolean {
+  const form = plainForm(shape, found, style);
   return 'form' in form || form.why !== '';
 }
 
 function written(
   pick: Pick,
-  text: string,
+  found: Found,
   style: ValueStyle,
 ): { text: string } | { why: string } {
+  const text = String(found);
   if (pick.shape === 'done' && pick.known?.some((word) => alike(word) === alike(text)))
     return { text: 'yes' };
-  const form = plainForm(pick.shape ?? 'text', text, style);
+  const form = plainForm(pick.shape ?? 'text', found, style);
   if ('why' in form && form.why === '') return form;
   if (pick.shape === 'done') return 'why' in form ? form : { text: form.form ?? '' };
   switch (pick.write ?? 'asIs') {
@@ -406,18 +418,18 @@ function written(
 /** The value, or what is wrong with it. */
 export function settlePick(
   pick: Pick,
-  found: string[],
+  found: readonly Found[],
   style: ValueStyle = {},
 ): { text: string } | { problem: string } {
   const name = quoted(pick.name);
   const fits = new Map<string, string>();
   let odd: string | null = null;
-  for (const text of found) {
-    const one = written(pick, text, style);
+  for (const item of found) {
+    const one = written(pick, item, style);
     if ('text' in one) {
       if (!fits.has(alike(one.text))) fits.set(alike(one.text), one.text);
     } else
-      odd ??= `${name} is not clear: ${one.why === '' ? `${quoted(text)}.` : one.why}`;
+      odd ??= `${name} is not clear: ${one.why === '' ? `${quoted(String(item))}.` : one.why}`;
   }
   const [first, second] = [...fits];
   if (first === undefined) {
@@ -429,6 +441,13 @@ export function settlePick(
     return {
       problem: `${name} is there more than once: ${quoted(first[1])} and ${quoted(second[1])}.`,
     };
+  // Of two columns, both count. In a text, a name can stand there by chance.
+  if (
+    odd !== null &&
+    pick.from.place === 'field' &&
+    !(pick.shape === 'done' && first[1] === 'yes')
+  )
+    return { problem: odd };
   if ((pick.known ?? []).length === 0 || pick.shape === 'done') return { text: first[1] };
   // As the settings write it: a condition compares every sign.
   const known = pick.known?.find((one) => alike(one) === first[0]);
@@ -482,9 +501,9 @@ function nameCurrency(picked: { pick: Pick; text: string }[], problems: string[]
 function goneFrom(pick: Pick, fieldOf: FieldOf | undefined): string | null {
   if (pick.from.place !== 'field') return null;
   const { path } = pick.from;
-  const gone =
-    (pick.expected === true || pick.optional !== true) && fieldOf?.(path) === undefined;
-  return gone
+  const { own, others = [] } = fieldOf?.(path) ?? {};
+  const isHere = own !== undefined || others.length > 0;
+  return (pick.expected === true || pick.optional !== true) && !isHere
     ? `${quoted(pick.name)} is missing: nothing here is called ${quoted(plainPath(path))}.`
     : null;
 }
@@ -499,28 +518,40 @@ export const missingNames = (picks: Picks, fieldOf: FieldOf): string =>
     .filter((problem) => problem !== null)
     .join(' ');
 
-/** The own column is empty and another one has a value: nobody can tell which
- * one counts. */
+/** Another column says something else than the own one: that one is empty, or it
+ * says that nothing is done yet. Nobody can tell which one counts. */
 function elsewhere(
   pick: Pick,
   style: ValueStyle,
   fieldOf: FieldOf | undefined,
 ): string | null {
   if (pick.from.place !== 'field') return null;
-  const found = fieldOf?.(pick.from.path);
-  if (!isElsewhere(found)) return null;
-  const text = found.text.trim();
+  const { own, others = [] } = fieldOf?.(pick.from.path) ?? {};
+  if (own === undefined) return null;
+  const isEmpty = !isThere(own);
+  const says = (found: Found): string | null => {
+    const one = settlePick(pick, [textIn(found)], style);
+    return 'text' in one ? one.text : null;
+  };
+  const filled = others.filter(({ found }) => isThere(found));
+  let other = isEmpty ? filled[0] : undefined;
   if (pick.shape === 'done') {
-    // An empty cell already says that it is not done.
-    const says = settlePick(pick, [text], style);
-    if (!('text' in says) || says.text !== 'yes') return null;
+    if (!isEmpty && says(own) !== 'no') return null;
+    // An empty cell already says no. Another word than that does not.
+    other =
+      filled.find(({ found }) => says(found) === 'yes') ??
+      (isEmpty ? filled.find(({ found }) => says(found) !== 'no') : undefined);
   }
-  return `${quoted(pick.name)} is not clear: ${quoted(plainPath(pick.from.path))} is empty, and ${quoted(found.column)} is ${quoted(text)}.`;
+  if (other === undefined) return null;
+  const [name, shown] = [quoted(pick.name), quoted(textIn(other.found))];
+  return isEmpty
+    ? `${name} is not clear: ${quoted(plainPath(pick.from.path))} is empty, and ${quoted(other.column)} is ${shown}.`
+    : `${name} is there more than once: ${quoted(textIn(own))} and ${shown}.`;
 }
 
 /** The values of one item, and what is wrong with them. */
 export function pickValues(
-  text: string,
+  item: Found,
   picks: Picks,
   /** Reads a field, when the item is a record. */
   fieldOf?: FieldOf,
@@ -542,8 +573,9 @@ export function pickValues(
       own.push({ pick, text: '' });
       continue;
     }
-    const found = placesIn(text, pick.from, fieldOf ?? (() => undefined));
-    for (const word of found.flatMap(wordsOf)) known.add(alike(word));
+    const found = placesIn(item, pick.from, fieldOf ?? (() => ({})));
+    for (const word of found.flatMap((one) => wordsOf(String(one))))
+      known.add(alike(word));
     const one = settlePick(pick, found, picks);
     if ('problem' in one) picked.problems.push(one.problem);
     own.push({ pick, text: 'text' in one ? one.text : '' });
@@ -558,7 +590,7 @@ export function pickValues(
   }
   if (picks.usual !== undefined && fieldOf === undefined) {
     for (const word of picks.usual) known.add(alike(word));
-    const more = moreThan(text, known);
+    const more = moreThan(String(item), known);
     if (more !== '') picked.problems.push(`There is more in the text: ${quoted(more)}.`);
   }
   return picked;

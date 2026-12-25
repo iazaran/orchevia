@@ -1481,6 +1481,360 @@
       "output": "a: no \nb:  “paid” is not clear: “Paid” is empty, and “Betaald” is “ja”.\nc: no \nd: yes "
     },
     {
+      "name": "a number in JSON is a number, whatever the style of the step says",
+      "input": "[{\"id\": \"a\", \"Amount\": 1.234, \"Rate\": 1.234}, {\"id\": \"b\", \"Amount\": \"1.234\", \"Rate\": \"1.234\"}, {\"id\": \"c\", \"Amount\": -1.234, \"Rate\": 1250.5}, {\"id\": \"d\", \"Amount\": 12, \"Rate\": \"1,5\"}]",
+      "change": {
+        "changes": [
+          {
+            "op": "pick",
+            "decimals": "comma",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "id"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "money",
+                "write": "plain"
+              },
+              {
+                "name": "rate",
+                "from": {
+                  "place": "field",
+                  "path": "Rate"
+                },
+                "shape": "number",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.amount}}, {{item.rate}}{{item.problems}}"
+          }
+        ]
+      },
+      "output": "a: 1.2340, 1.2340\nb: 1234, 1234\nc: -1.2340, 1250.5\nd: 12, 1.5"
+    },
+    {
+      "name": "a number in JSON is clear without a style too, and a text is not",
+      "input": "[{\"id\":\"a\",\"Amount\":1.234},{\"id\":\"b\",\"Amount\":\"1.234\"}]",
+      "change": {
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "id"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "money",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.amount}} {{item.problems}}"
+          }
+        ]
+      },
+      "output": "a: 1.2340 \nb:  “amount” is not clear: “1.234” can mean 1234 or 1.2340."
+    },
+    {
+      "name": "a number in JSON under another name is written for people as the number that it is",
+      "input": "[{\"Id\":\"a\",\"Bedrag\":1.234},{\"Id\":\"b\",\"Bedrag\":\"1.234\"}]",
+      "language": "nl",
+      "change": {
+        "changes": [
+          {
+            "op": "pick",
+            "decimals": "comma",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "money",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.amount}}",
+            "local": ["amount"]
+          }
+        ]
+      },
+      "output": "a: 1,234\nb: 1.234"
+    },
+    {
+      "name": "a number and a text that look the same are two values",
+      "input": "[{\"Bedrag\":1.234,\"Montant\":\"1.234\"},{\"Bedrag\":5,\"Montant\":\"5\"}]",
+      "language": "en",
+      "change": {
+        "changes": [
+          {
+            "op": "pick",
+            "decimals": "comma",
+            "values": [
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "money",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.amount}}{{item.problems}}"
+          }
+        ]
+      },
+      "output": "“amount” is there more than once: “1.2340” and “1234”.\n5"
+    },
+    {
+      "name": "a list of numbers in JSON",
+      "input": "[1.234,\"1.234\",7]",
+      "change": {
+        "changes": [
+          {
+            "op": "pick",
+            "decimals": "comma",
+            "values": [
+              {
+                "name": "n",
+                "from": {
+                  "place": "all"
+                },
+                "shape": "number",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.n}}"
+          }
+        ]
+      },
+      "output": "1.2340\n1234\n7"
+    },
+    {
+      "name": "every other column that can say paid is looked at when the own one is empty",
+      "input": "Id,Paid,Status,Betaald\na,,No,Yes\nb,,open,nee\nc,,Cancelled,\nd,,,\ne,,pagado,\nf,,No,Cancelled\ng,,Cancelled,ja",
+      "language": "en",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "paid",
+                "from": {
+                  "place": "field",
+                  "path": "Paid"
+                },
+                "shape": "done",
+                "optional": true,
+                "known": ["paid", "betaald", "payé", "bezahlt", "pagado"]
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.paid}} {{item.problems}}"
+          }
+        ]
+      },
+      "output": "a:  “paid” is not clear: “Paid” is empty, and “Betaald” is “Yes”.\nb: no \nc:  “paid” is not clear: “Paid” is empty, and “Status” is “Cancelled”.\nd: no \ne:  “paid” is not clear: “Paid” is empty, and “Status” is “pagado”.\nf:  “paid” is not clear: “Paid” is empty, and “Betaald” is “Cancelled”.\ng:  “paid” is not clear: “Paid” is empty, and “Betaald” is “ja”."
+    },
+    {
+      "name": "a no is not sure when another column says that it is paid",
+      "input": "Id,Paid,Status,Betaald\na,No,,ja\nb,No,open,nee\nc,yes,open,nee\nd,No,Cancelled,\ne,No,bezahlt,",
+      "language": "en",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "paid",
+                "from": {
+                  "place": "field",
+                  "path": "Paid"
+                },
+                "shape": "done",
+                "optional": true,
+                "known": ["paid", "betaald", "payé", "bezahlt", "pagado"]
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.paid}} {{item.problems}}"
+          }
+        ]
+      },
+      "output": "a:  “paid” is there more than once: “No” and “ja”.\nb: no \nc: yes \nd: no \ne:  “paid” is there more than once: “No” and “bezahlt”."
+    },
+    {
+      "name": "without the own column, the others have to say the same",
+      "input": "Id,Status,Betaald\na,open,nee\nb,betaald,nee\nc,Cancelled,nee\nd,Cancelled,ja\ne,payé,",
+      "language": "en",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "paid",
+                "from": {
+                  "place": "field",
+                  "path": "Paid"
+                },
+                "shape": "done",
+                "optional": true,
+                "known": ["paid", "betaald", "payé", "bezahlt", "pagado"]
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.paid}} {{item.problems}}"
+          }
+        ]
+      },
+      "output": "a: no \nb:  “paid” is there more than once: “yes” and “no”.\nc:  “paid” is not clear: “Cancelled”.\nd: yes \ne: yes "
+    },
+    {
+      "name": "an amount beside another one that nobody can read needs a look",
+      "input": "Id;Bedrag;Totaal\na;100;1.234\nb;100;100\nc;100;",
+      "language": "en",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
+                "shape": "money",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.amount}} {{item.problems}}"
+          }
+        ]
+      },
+      "output": "a:  “amount” is not clear: “1.234” can mean 1234 or 1.2340.\nb: 100 \nc: 100 "
+    },
+    {
+      "name": "without a language of the results, only the own column counts",
+      "input": "Id,Paid,Status,Betaald\na,,Cancelled,Yes",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "id",
+                "from": {
+                  "place": "field",
+                  "path": "Id"
+                }
+              },
+              {
+                "name": "paid",
+                "from": {
+                  "place": "field",
+                  "path": "Paid"
+                },
+                "shape": "done",
+                "optional": true,
+                "known": ["paid", "betaald", "payé", "bezahlt", "pagado"]
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}: {{item.paid}} {{item.problems}}"
+          }
+        ]
+      },
+      "output": "a: no "
+    },
+    {
       "name": "an amount that can mean two things needs a look before it is written for people",
       "input": "Id,Bedrag\na,1.234\nb,\"1.234,50\"\nc,12",
       "language": "nl",
@@ -1726,6 +2080,95 @@
         ]
       },
       "output": "a"
+    },
+    {
+      "name": "a later step finds a reason in English that stands there in Dutch",
+      "input": "n,why\nx,\ny,Niets past.\nz,Slechts een deel past: “a” (n).",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "keep",
+            "field": "why",
+            "test": "is",
+            "value": "Nothing fits."
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "n,why\ny,Niets past."
+    },
+    {
+      "name": "a later step leaves out a reason in English that stands there in Dutch",
+      "input": "n,why\nx,\ny,Niets past.\nz,Slechts een deel past: “a” (n).",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "keep",
+            "field": "why",
+            "test": "isNot",
+            "value": "Nothing fits."
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "n,why\nx,\nz,Slechts een deel past: “a” (n)."
+    },
+    {
+      "name": "a later step finds the beginning of a reason",
+      "input": "n,why\nx,\ny,Niets past.\nz,Slechts een deel past: “a” (n).",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "keep",
+            "field": "why",
+            "test": "contains",
+            "value": "Only a part fits"
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "n,why\nz,Slechts een deel past: “a” (n)."
+    },
+    {
+      "name": "a later step leaves out the beginning of a reason",
+      "input": "n,why\nx,\ny,Niets past.\nz,Slechts een deel past: “a” (n).",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "keep",
+            "field": "why",
+            "test": "notContains",
+            "value": "Only a part fits"
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "n,why\nx,\ny,Niets past."
+    },
+    {
+      "name": "without a language, a later step compares every sign",
+      "input": "n,why\nx,\ny,Niets past.\nz,Slechts een deel past: “a” (n).",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "keep",
+            "field": "why",
+            "test": "is",
+            "value": "Nothing fits."
+          }
+        ],
+        "write": "csv"
+      },
+      "output": ""
     },
     {
       "name": "an amount keeps its currency",
@@ -2233,6 +2676,43 @@
         ]
       },
       "output": "[]"
+    },
+    {
+      "name": "a reason in the language of the person is found before it is written",
+      "input": "n\nx\nz",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "n,i\nx,1",
+            "read": "csv",
+            "pairs": [
+              {
+                "own": "n",
+                "other": "n"
+              }
+            ]
+          },
+          {
+            "op": "keep",
+            "field": "why",
+            "test": "is",
+            "value": "Niets past."
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "n"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "n\nz"
     }
   ],
   "problems": [

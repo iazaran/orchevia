@@ -4845,6 +4845,7 @@ class MockBackend implements Backend {
             evalCondition(
               node.config.condition,
               mockVariables(workflow, run, results, run.inputs ?? {}),
+              languageOfMockResults(workflow, run),
             );
         } catch (error) {
           this.pushResult(runId, nodeId, 'failed', '').error =

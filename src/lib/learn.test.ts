@@ -269,3 +269,22 @@ describe('other kinds of work', () => {
     expect(learn([twice, twice])).toHaveProperty('missing');
   });
 });
+
+describe('data with numbers', () => {
+  it('reads a number in JSON as it is, and only a text in the way of the texts', () => {
+    const found = learned([
+      {
+        input: '{"item":"Cable","metres":1.5,"price":"12,50"}',
+        output: 'Cable: 1.5 m for 12.50',
+      },
+      {
+        input: '{"item":"Rope","metres":2.25,"price":"3,20"}',
+        output: 'Rope: 2.25 m for 3.20',
+      },
+    ]);
+    expect(tryOut(found, '{"item":"Wire","metres":1.234,"price":"1.234"}')).toEqual({
+      then: 'text',
+      text: 'Wire: 1.234 m for 1234',
+    });
+  });
+});

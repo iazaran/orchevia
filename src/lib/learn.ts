@@ -9,7 +9,7 @@
  */
 import { locale } from './language';
 import { fitsShape, pickValues, plainForm, wordsOf } from './pick';
-import type { FieldOf, Pick, Picks, Place, Shape, Writing } from './pick';
+import type { FieldOf, Found, Pick, Picks, Place, Shape, Writing } from './pick';
 import { alike, dayOrderOf, decimalsOf, quoted, type ValueStyle } from './values';
 
 /** One text and its answer. `null`: nothing is to do. */
@@ -85,7 +85,7 @@ const GLUE = /^(?:[-_/]|[\p{L}\p{M}\p{N}]+)$/u;
 // -- Texts ---------------------------------------------------------------------
 
 /** The fields of a JSON object, by their paths; `null` for any other text. */
-export function jsonFields(text: string): Map<string, string> | null {
+export function jsonFields(text: string): Map<string, Found> | null {
   if (!/^\s*\{/.test(text)) return null;
   let value: unknown;
   try {
@@ -93,13 +93,17 @@ export function jsonFields(text: string): Map<string, string> | null {
   } catch {
     return null;
   }
-  const fields = new Map<string, string>();
+  const fields = new Map<string, Found>();
   const add = (at: string, one: unknown, depth: number): void => {
     if (one === null || typeof one !== 'object') {
       if (at !== '')
         fields.set(
           at,
-          typeof one === 'string' ? one : one === null ? '' : JSON.stringify(one),
+          typeof one === 'string' || typeof one === 'number'
+            ? one
+            : one === null
+              ? ''
+              : JSON.stringify(one),
         );
     } else if (depth < 4 && !Array.isArray(one))
       for (const [name, inner] of Object.entries(one))
@@ -111,7 +115,7 @@ export function jsonFields(text: string): Map<string, string> | null {
 
 const fieldReader = (text: string): FieldOf | undefined => {
   const fields = jsonFields(text);
-  return fields === null ? undefined : (path) => fields.get(path);
+  return fields === null ? undefined : (path) => ({ own: fields.get(path) });
 };
 
 const capital = (text: string): string => {
@@ -129,16 +133,22 @@ interface Rule {
   from: Place;
   /** What it finds in each text, as it is written there. */
   found: string[];
+  /** The same, with the numbers in JSON as numbers. */
+  read: Found[];
   cost: number;
   /** Strong enough to say that a text belongs to the message. */
   strong: boolean;
 }
 
-const findOne = (text: string, from: Place): string => {
+const readOne = (text: string, from: Place): Found => {
   const pick: Pick = { name: 'x', from };
-  const { values, problems } = pickValues(text, { values: [pick] }, fieldReader(text));
-  return problems.length > 0 ? '' : (values[0]?.[1] ?? '');
+  const fieldOf = fieldReader(text);
+  const { values, problems } = pickValues(text, { values: [pick] }, fieldOf);
+  if (problems.length > 0) return '';
+  const own = from.place === 'field' ? fieldOf?.(from.path).own : undefined;
+  return typeof own === 'number' ? own : (values[0]?.[1] ?? '');
 };
+const findOne = (text: string, from: Place): string => String(readOne(text, from));
 
 const SEPARATORS = [',', ';', '|', '\t', ' - ', ' – ', ' — ', ': ', ' / '];
 
@@ -146,8 +156,9 @@ const SEPARATORS = [',', ';', '|', '\t', ' - ', ' – ', ' — ', ': ', ' / '];
 function rulesFor(texts: string[]): Rule[] {
   const rules: Rule[] = [];
   const add = (from: Place, cost: number, strong: boolean): void => {
-    const found = texts.map((text) => findOne(text, from));
-    if (found.every((one) => one !== '')) rules.push({ from, found, cost, strong });
+    const read = texts.map((text) => readOne(text, from));
+    const found = read.map(String);
+    if (found.every((one) => one !== '')) rules.push({ from, found, read, cost, strong });
   };
   const [first = ''] = texts;
   const fields = texts.map(jsonFields);
@@ -245,16 +256,20 @@ function betweenRule(texts: string[], wanted: string[]): Rule | null {
     };
     const found = texts.map((text) => findOne(text, from));
     if (found.every((one, at) => alike(one) === alike(wanted[at] ?? '')))
-      return { from, found, cost: 1.8, strong: false };
+      return { from, found, read: found, cost: 1.8, strong: false };
   }
   return null;
 }
 
 // -- Shapes and names --------------------------------------------------------------
 
-/** How the texts write their amounts and dates, when one of them shows it. */
+/** How the texts write their amounts and dates, when one of them shows it. A
+ * number in JSON says nothing about them. */
 function styleOf(rules: Rule[]): ValueStyle {
-  const all = rules.flatMap(({ found }) => found).filter((one) => /\d/.test(one));
+  const all = rules
+    .flatMap(({ read }) => read)
+    .filter((one) => typeof one === 'string')
+    .filter((one) => /\d/.test(one));
   const only = <T extends string>(read: (text: string) => T): T | undefined => {
     const known = unique(all.map(read).filter((one) => one !== 'unknown')) as T[];
     return known.length === 1 ? known[0] : undefined;
@@ -264,8 +279,8 @@ function styleOf(rules: Rule[]): ValueStyle {
   return { ...(decimals ? { decimals } : {}), ...(dates ? { dates } : {}) };
 }
 
-function shapeOf(found: string[], style: ValueStyle): Shape {
-  if (!found.every((one) => /\p{N}/u.test(one))) return 'text';
+function shapeOf(found: Found[], style: ValueStyle): Shape {
+  if (!found.every((one) => /\p{N}/u.test(String(one)))) return 'text';
   for (const shape of ['time', 'date', 'number'] as const)
     if (found.every((one) => fitsShape(shape, one, style))) return shape;
   return 'text';
@@ -273,22 +288,24 @@ function shapeOf(found: string[], style: ValueStyle): Shape {
 
 /** How the answers write what the texts have, or `null`. */
 function writingOf(
-  found: string[],
+  found: Found[],
   wanted: string[],
   shape: Shape,
   style: ValueStyle,
 ): Writing | null {
   const fits = (write: (text: string) => string | null): boolean =>
-    found.every((one, at) => write(one) === wanted[at]);
+    found.every((one, at) => write(String(one)) === wanted[at]);
   if (fits((one) => one)) return 'asIs';
   if (fits(capital)) return 'capital';
   if (fits((one) => one.toLowerCase())) return 'small';
   if (fits((one) => one.toUpperCase())) return 'large';
-  const plain = (text: string): string | null => {
-    const form = plainForm(shape, text, style);
+  const plain = (one: Found): string | null => {
+    const form = plainForm(shape, one, style);
     return 'form' in form ? form.form : null;
   };
-  return shape !== 'text' && fits(plain) ? 'plain' : null;
+  return shape !== 'text' && found.every((one, at) => plain(one) === wanted[at])
+    ? 'plain'
+    : null;
 }
 
 const cleanName = (text: string): string =>
@@ -396,9 +413,9 @@ function explain(
   };
   for (const rule of rules) {
     keep(rule.found, rule);
-    const shape = shapeOf(rule.found, style);
+    const shape = shapeOf(rule.read, style);
     if (shape === 'text') continue;
-    const forms = rule.found.map((one) => plainForm(shape, one, style));
+    const forms = rule.read.map((one) => plainForm(shape, one, style));
     if (forms.every((one) => 'form' in one))
       keep(
         forms.map((one) => ('form' in one ? (one.form ?? '') : '')),
@@ -417,10 +434,10 @@ function explain(
     const all = [...found, ...(more ? [more] : [])].sort((a, b) => a.cost - b.cost);
     for (const rule of all) {
       if (fixed && !rule.strong) continue;
-      const shape = shapeOf(rule.found, style);
+      const shape = shapeOf(rule.read, style);
       // One sign or a short word can be the same by chance.
       if (fixed && shape === 'text' && (wanted[0] ?? '').length < 4) continue;
-      const write = writingOf(rule.found, wanted, shape, style);
+      const write = writingOf(rule.read, wanted, shape, style);
       if (write !== null) return { rule, shape, write, texts: wanted, fixed };
     }
     return null;
@@ -560,13 +577,13 @@ function reasonsFor(
       { reason: Reason; pick: Pick; other: string; cost: number }
     >();
     for (const rule of rules) {
-      if (!rule.strong || shapeOf(rule.found, style) !== 'number') continue;
-      const number = (text: string): number => {
-        const form = plainForm('number', text, style);
+      if (!rule.strong || shapeOf(rule.read, style) !== 'number') continue;
+      const number = (one: Found): number => {
+        const form = plainForm('number', one, style);
         return 'form' in form ? Number(form.form) : Number.NaN;
       };
-      const own = rule.found.map(number);
-      const theirs = silent.map((text) => number(findOne(text, rule.from)));
+      const own = rule.read.map(number);
+      const theirs = silent.map((text) => number(readOne(text, rule.from)));
       if ([...own, ...theirs].some(Number.isNaN)) continue;
       const pick: Pick = {
         ...(used(rule) ?? { name: nameOf(rule, 'number', 'value'), from: rule.from }),

@@ -11,6 +11,9 @@ use std::io::Read;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 
+mod reasons;
+pub use reasons::forms as forms_of_reason;
+
 /// `de`, or `system:de` on a computer that speaks German.
 pub const SETTING: &str = "ui.language";
 
