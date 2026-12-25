@@ -103,6 +103,15 @@
       "why": "It does not start with “Dear” or “Hello”."
     },
     {
+      "name": "one of three greetings",
+      "check": {
+        "says": "Greet the guest.",
+        "test": { "kind": "starts", "words": ["Dear", "Hello", "Good morning"] }
+      },
+      "answer": "Hi Lina,",
+      "why": "It does not start with “Dear”, “Hello” or “Good morning”."
+    },
+    {
       "name": "the right greeting under Markdown marks",
       "check": {
         "says": "Start with Dear.",

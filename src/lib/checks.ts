@@ -164,8 +164,14 @@ const firstLetters = (text: string): string[] =>
 const lastLetters = (text: string): string[] =>
   lettersOf(Array.from(text.trim().replace(MARKS_AFTER, ''))).found.reverse();
 
-export const anyOf = (words: readonly string[]): string =>
-  words.map((word) => `“${word.trim()}”`).join(' or ');
+/** `“a”, “b” or “c”`. */
+const listed = (words: readonly string[], joined: 'and' | 'or'): string => {
+  const quoted = words.map((word) => `“${word.trim()}”`);
+  const last = quoted.pop() ?? '';
+  return quoted.length === 0 ? last : `${quoted.join(', ')} ${joined} ${last}`;
+};
+export const anyOf = (words: readonly string[]): string => listed(words, 'or');
+export const allOf = (words: readonly string[]): string => listed(words, 'and');
 
 /** What is wrong with an answer, or null when it keeps the check. */
 function wrong({ says, test }: Check, answer: string, given: Given): string | null {

@@ -26,6 +26,9 @@
  "Add an AI node of {0} with {1} and this prompt:\n\n{2}": [
   0
  ],
+ "Adds to {0}": [
+  0
+ ],
  "Alongside you: <1>{0}</1>": [
   0
  ],
@@ -63,6 +66,9 @@
   0
  ],
  "Checking {0} failed: {1}": [
+  0
+ ],
+ "Checks e-invoices from {0}": [
   0
  ],
  "Choose a saved workflow for {0} or leave it for later.": [
@@ -190,6 +196,12 @@
   0,
   1
  ],
+ "In one sentence: {0}": [
+  0
+ ],
+ "Input: {0}": [
+  0
+ ],
  "Install the tool for {0} on Your AI, then choose Check again.": [
   0
  ],
@@ -205,6 +217,9 @@
  "It stays in this computer’s own password store and goes only to {0}. Orchevia does not show it again and does not put it in workflows, results or backups.": [
   0
  ],
+ "Keeps records in {0}": [
+  0
+ ],
  "Less room for {0}": [
   0
  ],
@@ -214,10 +229,16 @@
  "Listing tools for {0} failed: {1}": [
   0
  ],
+ "Lists the files of {0}": [
+  0
+ ],
  "Look: {0}": [
   0
  ],
  "Make the branch {0}": [
+  0
+ ],
+ "Makes the e-invoice {0}": [
   0
  ],
  "Memory: {0}": [
@@ -319,6 +340,9 @@
  "Repository directory does not exist: {0}": [
   0
  ],
+ "Result: {0}": [
+  0
+ ],
  "Review {0}": [
   0
  ],
@@ -350,6 +374,9 @@
   0
  ],
  "Saved to {0}.": [
+  0
+ ],
+ "Saves {0}": [
   0
  ],
  "Send a test to {0}": [
@@ -534,7 +561,13 @@
  "What if “<1>{0}</1>” were different?": [
   0
  ],
+ "What it found: {0}": [
+  0
+ ],
  "What should it do in {0}?": [
+  0
+ ],
+ "What to look at: {0}": [
   0
  ],
  "What was seen for {0}": [
@@ -966,5 +999,8 @@
  ],
  "{0}: “{1}” is there {2} times in {3}: {4}. Write the number of the right one instead.": [
   3
+ ],
+ "“{0}” of: {1}": [
+  1
  ]
 }

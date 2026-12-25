@@ -89,7 +89,12 @@ impl Language {
 
     /// The translation of a whole text of the app, and of nothing less.
     pub fn whole(self, text: &str) -> Option<String> {
-        self.words()?.exact.get(text).cloned()
+        let words = self.words()?;
+        words
+            .exact
+            .get(text)
+            .cloned()
+            .or_else(|| words.with_its_steps(text))
     }
 
     fn words(self) -> Option<&'static Words> {
@@ -186,6 +191,27 @@ impl Words {
         Self { exact, patterns }
     }
 
+    /// The steps of a new workflow have new ids, so `Late: {{node.x1.output}}` is
+    /// the text with `{{node.late.output}}` in it.
+    fn with_its_steps(&self, text: &str) -> Option<String> {
+        if !text.contains(STEP) {
+            return None;
+        }
+        let (asked, steps) = without_steps(text);
+        self.exact.iter().find_map(|(message, translation)| {
+            if !message.contains(STEP) {
+                return None;
+            }
+            let (one, own) = without_steps(message);
+            let id = |step: &str| {
+                let at = own.iter().position(|one| *one == step);
+                at.and_then(|at| steps.get(at))
+                    .map_or_else(|| step.to_string(), |step| (*step).to_string())
+            };
+            (one == asked).then(|| each_step(translation, id))
+        })
+    }
+
     fn shown(&self, text: &str) -> String {
         let bare = within(text);
         if bare.is_empty() {
@@ -238,7 +264,7 @@ impl Words {
                     .all(|c| c.is_ascii_digit() || c.is_whitespace() || ".,:".contains(c))
         };
         self.patterns.iter().find_map(|one| {
-            let found = fits(&one.parts, text)?;
+            let found = fits(one, text)?;
             // `{0} steps` counts, so it says nothing about “Dance steps”.
             let counts = matches!(&one.parts[..], [first, word]
             if first.is_empty()
@@ -405,7 +431,8 @@ fn has_tag(message: &str) -> bool {
 }
 
 /// What stands in the numbers of a pattern, or `None` when it does not fit.
-fn fits<'a>(parts: &[String], text: &'a str) -> Option<Vec<&'a str>> {
+fn fits<'a>(pattern: &Pattern, text: &'a str) -> Option<Vec<&'a str>> {
+    let parts = &pattern.parts;
     let (first, rest) = parts.split_first()?;
     let (last, middle) = rest.split_last()?;
     let mut left = text
@@ -418,17 +445,58 @@ fn fits<'a>(parts: &[String], text: &'a str) -> Option<Vec<&'a str>> {
             .match_indices(part.as_str())
             .map(|(at, _)| at)
             .find(|at| !is_within_name(&left[..*at]));
-        let at = whole.or_else(|| left.find(part.as_str()))?;
+        let cut = || (pattern.weight >= WEAK).then(|| left.find(part.as_str()));
+        let at = whole.or_else(|| cut().flatten())?;
         out.push(&left[..at]);
         left = &left[at + part.len()..];
     }
     out.push(left);
-    Some(out)
+    let mut around = parts.iter().zip(parts.iter().skip(1)).zip(&out);
+    let grown =
+        around.any(|((before, after), one)| is_one_word(before, one) || is_one_word(one, after));
+    (!grown).then_some(out)
 }
 
-/// Whether a text ends within a name in quotes, such as `Result of “Only what`.
+/// Whether a text ends within a name in quotes or within brackets, such as
+/// `Result of “Only what` and `Notes (date`.
 fn is_within_name(text: &str) -> bool {
-    text.matches('“').count() != text.matches('”').count()
+    let differ =
+        |open: char, close: char| text.matches(open).count() != text.matches(close).count();
+    differ('“', '”') || differ('(', ')')
+}
+
+/// `column{0}` is about `column2`, and not about `columns`.
+fn is_one_word(before: &str, after: &str) -> bool {
+    before.ends_with(char::is_alphabetic) && after.starts_with(char::is_alphabetic)
+}
+
+const STEP: &str = "{{node.";
+
+/// The text with another name for each of its steps.
+fn each_step(text: &str, mut name: impl FnMut(&str) -> String) -> String {
+    let mut pieces = text.split(STEP);
+    let mut out = pieces.next().unwrap_or_default().to_string();
+    for piece in pieces {
+        let end = piece.find(['{', '}', '.']).unwrap_or(piece.len());
+        out.push_str(STEP);
+        out.push_str(&name(&piece[..end]));
+        out.push_str(&piece[end..]);
+    }
+    out
+}
+
+/// The text with `0`, `1` and so on for the steps in it, and what they are called.
+fn without_steps(text: &str) -> (String, Vec<String>) {
+    let mut steps: Vec<String> = Vec::new();
+    let bare = each_step(text, |step| {
+        let known = steps.iter().position(|one| one == step);
+        let at = known.unwrap_or_else(|| {
+            steps.push(step.to_string());
+            steps.len() - 1
+        });
+        at.to_string()
+    });
+    (bare, steps)
 }
 
 /// The pieces of a text with what stands between them.

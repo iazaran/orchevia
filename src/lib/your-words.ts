@@ -21,6 +21,12 @@ export const hasWords = (text: string): boolean =>
 /** Only as a whole: a half of it in another language helps nobody. */
 const whole = (text: string): string => (hasWords(text) ? shownWhole(text) : text);
 
+/** With the steps in it as a whole, and else as far as its sentences are known. */
+function said(text: string): string {
+  const all = whole(text);
+  return all === text ? shown(text) : all;
+}
+
 /** The words in front of a value: `, room ` is about `room`. */
 const lead = (text: string): string =>
   text.replace(/^[\s,.;]*(\S.*?)\s*$/su, (all, words: string) =>
@@ -59,8 +65,8 @@ function changeInYourWords(change: DataOp): DataOp {
 /** What people read of a step. A prompt stays as it was tested. */
 const configInYourWords = (config: Config): Config => ({
   ...config,
-  ...(config.message !== undefined && { message: shown(config.message) }),
-  ...(config.subject !== undefined && { subject: shown(config.subject) }),
+  ...(config.message !== undefined && { message: said(config.message) }),
+  ...(config.subject !== undefined && { subject: said(config.subject) }),
   // A rule is also what the person reads, and a test finds it, not its words.
   ...(config.checks !== undefined && {
     checks: config.checks.map((check) => ({ ...check, says: whole(check.says) })),

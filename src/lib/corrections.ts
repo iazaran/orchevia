@@ -5,6 +5,7 @@
  */
 import { referencedVariables, stepOfResult } from './agents';
 import {
+  allOf,
   anyOf,
   brokenChecks,
   countWords,
@@ -716,7 +717,7 @@ export function howTested(check: Check, workflow: Workflow, nodeId: string): str
     case 'without':
       return `Orchevia tests that the answer does not have ${words}.`;
     case 'with':
-      return `Orchevia tests that the answer has ${test.words.map((word) => `“${word.trim()}”`).join(' and ')}.`;
+      return `Orchevia tests that the answer has ${allOf(test.words)}.`;
     case 'atMost':
       return `Orchevia tests that the answer has at most ${String(test.count)} words.`;
     case 'starts':

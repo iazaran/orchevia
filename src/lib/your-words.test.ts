@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { setWordsForTests } from './language';
+import templates from './builtin-templates.json';
+import { setLanguage, setWordsForTests } from './language';
 import { createEmptyWorkflow, type Workflow, type WorkflowNode } from './workflow';
+import { remapConfigReferences } from './workflow-document';
 import { inYourWords, madeFrom, stepInYourWords } from './your-words';
 
 const node = (
@@ -157,3 +159,37 @@ it('writes the texts that a step makes in the language of the person', () => {
     { name: 'base', default: 'main' },
   ]);
 });
+
+it.each(['de', 'es', 'fr', 'nl'] as const)(
+  'finds the words of a text whatever the ids of its steps are: %s',
+  async (language) => {
+    setWordsForTests('en', null);
+    await setLanguage(language);
+    const translated = new Set<string>();
+    for (const { workflow } of templates as unknown as { workflow: Workflow }[]) {
+      const ids = Object.fromEntries(
+        workflow.nodes.map(({ id }) => [id, `node-${id}-new`]),
+      );
+      const renamed = (one: Workflow): Workflow => ({
+        ...one,
+        nodes: one.nodes.map((step) => ({
+          ...step,
+          config: remapConfigReferences(step.config, ids),
+        })),
+      });
+      const before = renamed(workflow);
+      const made = inYourWords(before);
+      expect(made).toEqual(renamed(inYourWords(workflow)));
+      made.nodes.forEach(({ config }, at) => {
+        const old = before.nodes[at]?.config;
+        for (const [now, then] of [
+          [config.message, old?.message],
+          [config.file?.text, old?.file?.text],
+        ])
+          if (now?.includes('{{node.') === true && now !== then) translated.add(now);
+      });
+    }
+    expect(translated.size).toBeGreaterThan(15);
+    await setLanguage('en');
+  },
+);

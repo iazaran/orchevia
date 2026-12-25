@@ -233,12 +233,16 @@ fn last_letters(text: &str) -> Vec<char> {
     found
 }
 
+/// `“a”, “b” or “c”`.
 fn any_of(words: &[String]) -> String {
     let words: Vec<String> = words
         .iter()
         .map(|word| format!("“{}”", word.trim()))
         .collect();
-    words.join(" or ")
+    match words.split_last() {
+        Some((last, before)) if !before.is_empty() => format!("{} or {last}", before.join(", ")),
+        _ => words.concat(),
+    }
 }
 
 const EVERY: [Verdict; 5] = [

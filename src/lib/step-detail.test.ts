@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import templates from './builtin-templates.json';
 import { setLanguage, shown } from './language';
 import { stepDetail } from './step-detail';
-import type { Workflow } from './workflow';
+import { createEmptyWorkflow, type Workflow } from './workflow';
 
 const all = templates as unknown as { workflow: Workflow }[];
 
@@ -46,4 +46,26 @@ it('keeps the names of steps in a condition as they are', async () => {
       .map((node) => stepDetail(workflow, node, [])),
   );
   expect(lines).toContain('Ergebnis von “Only what is new” ist nicht “[]”');
+});
+
+it('says a value in the name of a file in the language, and not its name', async () => {
+  await setLanguage('de');
+  const named = (path: string): string => {
+    const step = {
+      id: 'save',
+      type: 'file' as const,
+      position: { x: 0, y: 0 },
+      config: { file: { action: 'save' as const, path, text: 'x' } },
+    };
+    const workflow = { ...createEmptyWorkflow('Mine'), nodes: [step] };
+    return shown(stepDetail(workflow, step, []));
+  };
+  expect(named('Notes of the week {{run.date}}.md')).toBe(
+    'Speichert Notes of the week (Datum des Laufs).md',
+  );
+  expect(named('/home/me/Home')).toBe('Speichert Home');
+  await setLanguage('fr');
+  expect(named('Notes {{run.date}}.md')).toBe(
+    'Enregistre Notes (date de l’exécution).md',
+  );
 });

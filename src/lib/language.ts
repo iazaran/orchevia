@@ -363,12 +363,17 @@ function buildPatterns({ words: list, names }: List): Patterns {
   return { byWord, others };
 }
 
-/** Whether a text ends within a name in quotes, such as `Result of “Only what`. */
+/** Whether a text ends within a name in quotes or within brackets, such as
+ * `Result of “Only what` and `Notes (date`. */
 const isWithinName = (text: string): boolean =>
-  text.split('“').length !== text.split('”').length;
+  text.split('“').length !== text.split('”').length ||
+  text.split('(').length !== text.split(')').length;
+/** `column{0}` is about `column2`, and not about `columns`. */
+const isOneWord = (before: string, after: string): boolean =>
+  /\p{L}$/u.test(before) && /^\p{L}/u.test(after);
 
 /** What stands in the numbers of a pattern, or `null` when it does not fit. */
-function fits({ parts }: Pattern, text: string): string[] | null {
+function fits({ parts, weight }: Pattern, text: string): string[] | null {
   const last = parts.length - 1;
   const first = parts[0] ?? '';
   const end = text.length - (parts[last] ?? '').length;
@@ -387,12 +392,16 @@ function fits({ parts }: Pattern, text: string): string[] | null {
     // The words of a name do not count: “Only what is new” is empty.
     let found = first;
     while (found >= 0 && isWithinName(text.slice(from, found))) found = next(found + 1);
+    if (found < 0 && weight < WEAK) return null;
     if (found < 0) found = first;
     out.push(text.slice(from, found));
     from = found + part.length;
   }
   out.push(text.slice(from, end));
-  return out;
+  const grown = out.some(
+    (one, at) => isOneWord(parts[at] ?? '', one) || isOneWord(one, parts[at + 1] ?? ''),
+  );
+  return grown ? null : out;
 }
 
 /** Fewer fixed letters than this fit too much: only numbers, or a value in another
@@ -585,9 +594,40 @@ export function shownIn(language: Language, text: string): string {
 export const wholeIn = (language: Language, text: string): string | null =>
   listFor(language)?.words.get(text) ?? null;
 
+const STEP = /\{\{node\.([^{}.]+)/g;
+/** The text with `0`, `1` and so on for the steps in it, and what they are called. */
+function withoutSteps(text: string): { text: string; steps: string[] } {
+  const steps: string[] = [];
+  const bare = text.replace(STEP, (_, step: string) => {
+    if (!steps.includes(step)) steps.push(step);
+    return `{{node.${String(steps.indexOf(step))}`;
+  });
+  return { text: bare, steps };
+}
+
+/** The steps of a new workflow have new ids, so `Late: {{node.x1.output}}` is
+ * the text with `{{node.late.output}}` in it. */
+function withItsSteps({ words }: List, text: string): string | null {
+  if (!text.includes('{{node.')) return null;
+  const asked = withoutSteps(text);
+  for (const [message, translation] of words) {
+    if (!message.includes('{{node.')) continue;
+    const one = withoutSteps(message);
+    if (one.text === asked.text)
+      return translation.replace(
+        STEP,
+        (_, step: string) => `{{node.${asked.steps[one.steps.indexOf(step)] ?? step}`,
+      );
+  }
+  return null;
+}
+
 /** The translation of a whole text of the app, and of nothing less. */
-export const shownWhole = (text: string): string =>
-  own === null ? text : within(text, (bare) => own?.words.get(bare) ?? null);
+export function shownWhole(text: string): string {
+  const list = own;
+  if (list === null) return text;
+  return within(text, (bare) => list.words.get(bare) ?? withItsSteps(list, bare));
+}
 /** A text of a person that goes the way of the texts of the app. */
 export function asWritten(text: string): string {
   if (own !== null) remember(own, text, text);

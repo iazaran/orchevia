@@ -13,7 +13,7 @@ import {
 import { APP_VALUES, appActionGives } from './business-apps';
 import { givenFields } from './data-change';
 import { keepsRecords, readsInvoices } from './file-step';
-import { andList, orList, shown } from './language';
+import { andList, locale, orList, shown } from './language';
 import { stepMeta, reachableFrom, type Workflow, type WorkflowNode } from './workflow';
 
 /** What a clause asks. An empty text on the right has words of its own. */
@@ -121,10 +121,13 @@ export const readableText = (
 ): string =>
   replaceVariables(text, (name) => {
     const words = valueName(workflow, name, unnamed);
+    if (words === name) return words;
+    // What stands around it can be a name, which nothing looks into.
+    const said = shown(words);
+    if (words.includes('“')) return said;
     // `Result {{run.date}}.md`: brackets tell the value from the text around it.
-    return words === name || words.includes('“')
-      ? words
-      : `(${words.charAt(0).toLowerCase()}${words.slice(1)})`;
+    const isNoun = locale().startsWith('de');
+    return `(${isNoun ? said : said.charAt(0).toLowerCase() + said.slice(1)})`;
   });
 
 export interface ValueGroup {

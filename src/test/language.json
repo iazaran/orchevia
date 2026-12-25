@@ -30,7 +30,9 @@
     "It is not over yet. This is known so far.": "Er ist noch nicht zu Ende. Das weiß man bisher.",
     "The step '{0}' stopped. Look at it.": "Der Schritt „{0}“ hielt an. Sehen Sie ihn an.",
     "Result of {0}": "Ergebnis von {0}",
-    "{0} is {1}": "{0} ist {1}"
+    "{0} is {1}": "{0} ist {1}",
+    "column{0}": "Spalte{0}",
+    "Saves {0}": "Speichert {0}"
   },
   "names": {
     "{0} needs {1}.": [0]
@@ -93,6 +95,10 @@
     ],
     ["Result of “Only what is new”", "Ergebnis von “Only what is new”"],
     ["Result of “How urgent is it?”", "Ergebnis von “How urgent is it?”"],
-    ["Result of “Only what is new” is Home", "Ergebnis von “Only what is new” ist Start"]
+    ["Result of “Only what is new” is Home", "Ergebnis von “Only what is new” ist Start"],
+    ["columns", "columns"],
+    ["column2", "Spalte2"],
+    ["Saves Notes (date of the run).md", "Speichert Notes (date of the run).md"],
+    ["Saves 3 of 4", "Speichert 3 von 4"]
   ]
 }

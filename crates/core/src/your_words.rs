@@ -57,7 +57,8 @@ fn config(config: &mut NodeConfig, language: Language) {
         .into_iter()
         .flatten()
     {
-        *text = language.say(text);
+        let all = language.whole(text.trim());
+        *text = all.unwrap_or_else(|| language.say(text));
     }
     // A rule is also what the person reads, and a test finds it, not its words.
     for check in &mut config.checks {
@@ -191,6 +192,31 @@ mod tests {
                         names
                     };
                     assert_eq!(used(&new.config), used(&old.config), "{about} {}", old.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_new_ids_of_its_steps_change_no_words() {
+        for template in crate::templates::builtin_templates() {
+            for language in [Language::French, Language::German] {
+                let mut wanted = template.workflow.clone();
+                in_your_words(&mut wanted, language);
+                let ids = |step: &str| format!("node-{step}-new");
+                let map = (template.workflow.nodes.iter())
+                    .map(|node| (node.id.clone(), ids(&node.id)))
+                    .collect();
+                let mut made = template.workflow.clone();
+                for (node, wanted) in made.nodes.iter_mut().zip(&mut wanted.nodes) {
+                    for config in [&mut node.config, &mut wanted.config] {
+                        crate::workflow_document::remap_config_references(config, &map).unwrap();
+                    }
+                }
+                in_your_words(&mut made, language);
+                for (made, wanted) in made.nodes.iter().zip(&wanted.nodes) {
+                    let about = format!("{} {} {}", template.id, language.code(), made.id);
+                    assert_eq!(made.config, wanted.config, "{about}");
                 }
             }
         }

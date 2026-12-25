@@ -9,11 +9,13 @@ import { appActionGives, appResult, appVars, knownAction } from './business-apps
 import { givenFields, resultFields } from './data-change';
 import { factParts } from './fact-check';
 import { readsInvoices, valuesOf } from './file-step';
+import { shown } from './language';
 import {
   checksFacts,
   stepMeta,
   reachableFrom,
   type Workflow,
+  type WorkflowInput,
   type WorkflowNode,
 } from './workflow';
 
@@ -33,6 +35,8 @@ function appValues(node: WorkflowNode): { name: string; label: string }[] {
   }));
 }
 
+const labelOf = (input: WorkflowInput): string => input.label?.trim() || input.name;
+
 /** What the values of a step can use, with a name people know. */
 export function stepValues(
   workflow: Workflow,
@@ -41,15 +45,15 @@ export function stepValues(
   return [
     ...(workflow.inputs ?? []).map((input) => ({
       value: `{{input.${input.name}}}`,
-      label: `Input: ${input.label?.trim() || input.name}`,
+      label: `Input: ${labelOf(input)}`,
     })),
     { value: '{{run.date}}', label: 'Date of the run' },
     ...workflow.nodes
       .filter((n) => n.id !== nodeId && !['start', 'end', 'condition'].includes(n.type))
       .flatMap((n) => {
-        const name = n.label?.trim() || stepMeta(n).label;
+        const stepName = n.label?.trim() || shown(stepMeta(n).label);
         return [
-          { value: `{{node.${n.id}.output}}`, label: `Result: ${name}` },
+          { value: `{{node.${n.id}.output}}`, label: `Result: ${stepName}` },
           ...[
             ...new Set([
               ...givenFields(n.config.data),
@@ -57,20 +61,30 @@ export function stepValues(
             ]),
           ].map((field) => ({
             value: `{{node.${n.id}.output.${field}}}`,
-            label: `“${field}” of: ${name}`,
+            label: `“${field}” of: ${stepName}`,
           })),
           ...(valuesOf(n).includes('summary')
-            ? [{ value: `{{node.${n.id}.summary}}`, label: `In one sentence: ${name}` }]
+            ? [
+                {
+                  value: `{{node.${n.id}.summary}}`,
+                  label: `In one sentence: ${stepName}`,
+                },
+              ]
             : []),
           ...(readsInvoices(n)
-            ? [{ value: `{{node.${n.id}.details}}`, label: `What to look at: ${name}` }]
+            ? [
+                {
+                  value: `{{node.${n.id}.details}}`,
+                  label: `What to look at: ${stepName}`,
+                },
+              ]
             : []),
           ...(checksFacts(n)
-            ? [{ value: `{{node.${n.id}.report}}`, label: `What it found: ${name}` }]
+            ? [{ value: `{{node.${n.id}.report}}`, label: `What it found: ${stepName}` }]
             : []),
           ...appValues(n).map((one) => ({
             value: `{{node.${n.id}.${one.name}}}`,
-            label: `${one.label}: ${name}`,
+            label: `${one.label}: ${stepName}`,
           })),
         ];
       }),

@@ -31,18 +31,18 @@ export function InsertValue({
         }}
       >
         <option value="">{label}</option>
-        {values.map(({ value, label: name }) => (
+        {values.map(({ value, label: words }) => (
           <option key={value} value={value}>
-            {name}
+            {words}
           </option>
         ))}
       </select>
       {used.length > 0 && (
         <span className="insert-value-used">
           Uses{' '}
-          {used.map(({ value, label: name }) => (
+          {used.map(({ value, label: words }) => (
             <span key={value} className="value-chip" title={value}>
-              {name}
+              {words}
             </span>
           ))}
         </span>

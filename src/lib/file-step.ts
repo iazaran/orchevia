@@ -394,14 +394,14 @@ export function numberedPath(path: string, number: number): string {
 }
 
 // Whole sentences, so that every language can put the name where it belongs.
-const DOES: Record<FileAction, (name: string) => string> = {
-  read: (name) => `Reads ${name}`,
-  list: (name) => `Lists the files of ${name}`,
-  save: (name) => `Saves ${name}`,
-  add: (name) => `Adds to ${name}`,
-  record: (name) => `Keeps records in ${name}`,
-  invoice: (name) => `Checks e-invoices from ${name}`,
-  makeInvoice: (name) => `Makes the e-invoice ${name}`,
+const DOES: Record<FileAction, (fileName: string) => string> = {
+  read: (fileName) => `Reads ${fileName}`,
+  list: (fileName) => `Lists the files of ${fileName}`,
+  save: (fileName) => `Saves ${fileName}`,
+  add: (fileName) => `Adds to ${fileName}`,
+  record: (fileName) => `Keeps records in ${fileName}`,
+  invoice: (fileName) => `Checks e-invoices from ${fileName}`,
+  makeInvoice: (fileName) => `Makes the e-invoice ${fileName}`,
 };
 
 /** One line about a File step. */
