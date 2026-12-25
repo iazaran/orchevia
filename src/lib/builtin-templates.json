@@ -2206,8 +2206,8 @@
             "extendOnOutput": false,
             "mcpTool": "conversations_history",
             "mcpArgs": {
-              "limit": "{{input.period}}",
-              "channel_id": "{{input.channel}}"
+              "channel_id": "{{input.channel}}",
+              "limit": "{{input.period}}"
             }
           },
           "label": "Read the channel"

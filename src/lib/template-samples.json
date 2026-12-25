@@ -1507,19 +1507,19 @@
         }
       ],
       "expected": {
-        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
-            "text": "Late: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+            "text": "Late: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
           },
           {
             "nodeId": "tell",
             "step": "Show me the drafts",
             "what": "Send “Reminders for unpaid invoices” to your Inbox",
-            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
           }
         ]
       }
@@ -1634,19 +1634,19 @@
         }
       ],
       "expected": {
-        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 10 December 2026, 1,250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone.",
+        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 10 December 2026, 1,250.50 EUR: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40 EUR, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00 EUR, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00 EUR\n- INV-208, Lea Moreau: 99.00 EUR\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Payments 2026-12-14.md",
-            "text": "Sure:\n- 10 December 2026, 1,250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
+            "text": "Sure:\n- 10 December 2026, 1,250.50 EUR: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40 EUR, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00 EUR, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00 EUR\n- INV-208, Lea Moreau: 99.00 EUR\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “Payments and invoices compared” to your Inbox",
-            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 10 December 2026, 1,250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
+            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 10 December 2026, 1,250.50 EUR: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40 EUR, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00 EUR, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00 EUR\n- INV-208, Lea Moreau: 99.00 EUR\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
           }
         ]
       }
@@ -1677,19 +1677,19 @@
         }
       ],
       "expected": {
-        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone.",
+        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00 EUR, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00 EUR, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Payments 2026-12-14.md",
-            "text": "Sure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
+            "text": "Sure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00 EUR, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00 EUR, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “Payments and invoices compared” to your Inbox",
-            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
+            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00 EUR, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00 EUR, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
           }
         ]
       }
