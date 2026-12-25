@@ -24,7 +24,8 @@ try {
     # The Windows workflow proves these steps with a certificate made on the spot.
     if ($env:GITHUB_REF_TYPE -eq 'tag') { throw 'A release is never signed with a test certificate.' }
     $certificate = Get-Item "Cert:\CurrentUser\My\$env:WINDOWS_SIGN_TEST_CERTIFICATE"
-    Set-AuthenticodeSignature $copy $certificate -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.acs.microsoft.com' | Out-Null
+    # PowerShell asks for a timestamp in the old way, which Microsoft's server does not know.
+    Set-AuthenticodeSignature $copy $certificate -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com' | Out-Null
   }
   else {
     $service = if ($env:WINDOWS_SIGN_KEY_VAULT_URL) {

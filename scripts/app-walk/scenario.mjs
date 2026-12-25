@@ -114,7 +114,7 @@ export async function walk(open, log = console.log) {
     await sees('Try a run with a local command, an approval', 'a template');
     await press('Create workflow');
     await sees('First Workflow', 'the canvas');
-    await press('+ Add a step');
+    await press('Add a step. Between “Start” and “Print a message”');
     await sees('What should happen next?', 'the choice of a step');
     await press('Close');
     await press('▶ Run');

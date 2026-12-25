@@ -85,6 +85,8 @@ async fn answer_other_ais(
         crate::connection::may_run_offline,
         prepare,
     );
+    // Later the reader below holds the input, and Windows would not answer.
+    orchevia_core::tools::in_terminal();
     let (lines, out, writer) = for_ais::connect(std::io::stdin(), std::io::stdout());
     for_ais::serve(Arc::new(desk), lines, out, stop).await;
     // What was said last still goes out.

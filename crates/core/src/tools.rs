@@ -1022,6 +1022,15 @@ fn resolved_search_environment() -> Arc<SearchEnvironment> {
     search_environment()
 }
 
+/// Whether a person typed the command in a terminal. Windows answers this
+/// only when nobody reads from the input at that moment, so a program that
+/// listens there asks once before it begins.
+pub fn in_terminal() -> bool {
+    use std::io::IsTerminal;
+    static SAID: OnceLock<bool> = OnceLock::new();
+    *SAID.get_or_init(|| std::io::stdin().is_terminal())
+}
+
 /// Resolve the login shell `PATH` again and drop cached lookups. Blocking
 /// (up to [`SHELL_RESOLVE_TIMEOUT`]); call it off the UI thread. Concurrent
 /// or just-completed resolutions are reused instead of starting another shell.
@@ -1038,8 +1047,7 @@ pub fn refresh_search_environment() -> Arc<SearchEnvironment> {
         }
     }
     install_search_environment(|| {
-        use std::io::IsTerminal;
-        if std::io::stdin().is_terminal() {
+        if in_terminal() {
             let mut env = process_fallback();
             env.source = SearchPathSource::Terminal;
             return env;
