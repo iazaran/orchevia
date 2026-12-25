@@ -808,7 +808,8 @@ export function HomeView(): React.JSX.Element {
       requestAnimationFrame(() => box?.setSelectionRange(example.length, example.length));
     };
     const own = goal.trim();
-    if (own === '' || exampleTasks(personal).some(([, text]) => text === own)) show();
+    if (own === '' || exampleTasks(personal).some(([, text]) => shown(text) === own))
+      show();
     else
       void confirmDialog({
         title: 'Replace your text with the example?',
@@ -1273,7 +1274,7 @@ export function HomeView(): React.JSX.Element {
                     key={example}
                     type="button"
                     className="filter-chip"
-                    onClick={() => showExample(example)}
+                    onClick={() => showExample(shown(example))}
                   >
                     {label}
                   </button>

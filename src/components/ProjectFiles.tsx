@@ -169,6 +169,17 @@ export function OpenFromProject({
               {error}
             </Notice>
           )}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setReview(null);
+            }}
+          >
+            Back
+          </button>
           {file.state === 'new' ? (
             <button
               type="button"
@@ -206,17 +217,6 @@ export function OpenFromProject({
               )}
             </>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={busy}
-            onClick={() => {
-              setError(null);
-              setReview(null);
-            }}
-          >
-            Back
-          </button>
         </div>
       </Modal>
     );
@@ -320,6 +320,9 @@ export function OpenFromProject({
         )}
       </div>
       <div className="modal-footer">
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
         <button
           type="button"
           className="btn btn-primary"
@@ -329,9 +332,6 @@ export function OpenFromProject({
           }}
         >
           Show workflows
-        </button>
-        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
-          Cancel
         </button>
       </div>
     </Modal>
@@ -506,6 +506,9 @@ export function SaveToProject({
         )}
       </div>
       <div className="modal-footer">
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
         {error === CHANGED_IN_FOLDER ? (
           <>
             <button
@@ -550,9 +553,6 @@ export function SaveToProject({
             {busy ? 'Saving…' : 'Save file'}
           </button>
         )}
-        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
-          Cancel
-        </button>
       </div>
     </Modal>
   );

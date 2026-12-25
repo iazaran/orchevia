@@ -243,10 +243,10 @@ export function WebsiteShowing({
             {wrong}
           </div>
           <div className="modal-footer">
+            {cancel}
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? 'Opening…' : 'Open the website'}
             </button>
-            {cancel}
           </div>
         </form>
       ) : preview != null &&
@@ -634,9 +634,7 @@ function Chosen({
         {wrong}
       </div>
       <div className="modal-footer">
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
+        {cancel}
         <button
           type="button"
           className="btn"
@@ -647,7 +645,9 @@ function Chosen({
         >
           Choose another list
         </button>
-        {cancel}
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
+        </button>
       </div>
     </form>
   );

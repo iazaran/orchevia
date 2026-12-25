@@ -11,6 +11,7 @@ import {
   type TouchLabel as Label,
   type TouchNames,
 } from '../lib/touch';
+import { placesInWords } from '../lib/place-words';
 import { MAY_LEAVE } from '../lib/private-mode';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -146,7 +147,7 @@ export function TouchList({ label }: { label: Label }): React.JSX.Element {
                 <dd key={one.what}>
                   {one.what}{' '}
                   {one.where.length > 0 && (
-                    <strong dir="auto">{one.where.join(', ')}</strong>
+                    <strong dir="auto">{placesInWords(one.where)}</strong>
                   )}
                   {one.asks && <span className="touch-asks">only after your yes</span>}
                 </dd>

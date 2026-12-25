@@ -621,6 +621,15 @@ export function CompareAis({
         )}
       </div>
       <div className="modal-footer">
+        {asking ? (
+          <button type="button" className="btn" onClick={() => setAsking(false)}>
+            Back to the result
+          </button>
+        ) : (
+          <button type="button" className="btn" onClick={onClose}>
+            Close
+          </button>
+        )}
         {running && (
           <button
             type="button"
@@ -636,15 +645,6 @@ export function CompareAis({
             }
           >
             Stop
-          </button>
-        )}
-        {asking ? (
-          <button type="button" className="btn" onClick={() => setAsking(false)}>
-            Back to the result
-          </button>
-        ) : (
-          <button type="button" className="btn" onClick={onClose}>
-            Close
           </button>
         )}
         {!choosing && !running && (

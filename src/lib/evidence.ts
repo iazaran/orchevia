@@ -3,7 +3,7 @@
  * the sentences for it. The page and the copy to share use the same ones.
  */
 import { AUTOMATIC, nameOfLanguage, type AskedLanguage } from './answer-language';
-import { andList } from './language';
+import { andList, shown, t } from './language';
 import { didInstead, type Why } from './no-answer';
 import { opinionLine, opinionNotes, pointState, quoteState } from './opinion-words';
 import { checkerName, saidNow, type OpinionPoint, type Opinions } from './second-opinion';
@@ -365,6 +365,7 @@ export interface ProofLine {
   place?: string;
   url?: string;
   /** Small facts: the step, the time, the size. */
+  /** Names and words of the app, in the language of the person. */
   about: string[];
   at?: string;
   notes: ProofNote[];
@@ -489,16 +490,16 @@ function subjectLine(one: Subject, index: number): ProofLine {
       words: one.now === 'changed' ? 'Changed since' : HOW[one.how],
       pill: one.now === 'changed' ? LOOK : CALM,
     },
-    title: one.name === '' ? KIND[one.kind] : one.name,
+    title: one.name === '' ? shown(KIND[one.kind]) : one.name,
     ...placeOf(one.place),
     about: present([
-      KIND[one.kind],
-      one.now === 'changed' && HOW[one.how],
+      shown(KIND[one.kind]),
+      one.now === 'changed' && shown(HOW[one.how]),
       one.step,
       one.size !== undefined && formatBytes(one.size),
       one.version !== undefined &&
         (online || one.kind === 'comment'
-          ? `commit ${brief(one.version)}`
+          ? t('commit {0}', [brief(one.version)])
           : `SHA-256 ${brief(one.version)}`),
       one.externalId !== undefined && `id ${one.externalId}`,
     ]),
@@ -599,9 +600,9 @@ function checkLine(one: Check): ProofLine {
         : OUTCOME[one.outcome],
     title: byStep ? one.step : one.what,
     about: present([
-      CHECK[one.kind],
+      shown(CHECK[one.kind]),
       !byStep && one.step,
-      one.exitCode !== undefined && `exit code ${String(one.exitCode)}`,
+      one.exitCode !== undefined && t('exit code {0}', [String(one.exitCode)]),
     ]),
     ...(one.at !== undefined && { at: one.at }),
     notes,
@@ -648,7 +649,8 @@ function statementLine(
     title: one.words,
     about: present([
       one.step,
-      one.findings > 0 && either(one.findings, '1 finding', (n) => `${n} findings`),
+      one.findings > 0 &&
+        shown(either(one.findings, '1 finding', (n) => `${n} findings`)),
     ]),
     ...(one.at !== undefined && { at: one.at }),
     notes,
@@ -750,7 +752,7 @@ function answerLine(one: CheckedAnswer, index: number): ProofLine {
     title: text,
     about: present([
       one.step,
-      one.writer !== '' && `written by ${one.writer}`,
+      one.writer !== '' && t('written by {0}', [one.writer]),
       one.device !== undefined && deviceWords(one.device),
     ]),
     ...(one.at !== undefined && { at: one.at }),
@@ -796,7 +798,7 @@ const ENTRIES: Record<string, string> = {
 };
 
 export const deviceWords = (device: DecidedOn): string =>
-  device.browser === undefined ? 'on the computer' : `in ${device.browser}`;
+  device.browser === undefined ? shown('on the computer') : t('in {0}', [device.browser]);
 
 function decisionLine(one: Decision, index: number): ProofLine {
   const notes: ProofNote[] = [];
@@ -913,10 +915,10 @@ function sentLine(one: SentOutside): ProofLine {
     ...(row === undefined ? placeOf(one.url) : { place: one.target }),
     about: present([
       row === undefined
-        ? kindWords(one.kind)
-        : `in ${one.target.split(/[\\/]/).at(-1) ?? one.target}`,
+        ? shown(kindWords(one.kind))
+        : t('in {0}', [one.target.split(/[\\/]/).at(-1) ?? one.target]),
       one.step,
-      one.account !== undefined && `as ${one.account}`,
+      one.account !== undefined && t('as {0}', [one.account]),
       one.externalId !== undefined && `id ${one.externalId}`,
     ]),
     at: one.at,
@@ -968,7 +970,8 @@ function openLine(one: OpenThing, index: number): ProofLine {
         : OPEN[one.kind],
     about: present([
       one.step,
-      one.kind === 'entries' && either(one.count ?? 1, '1 entry', (n) => `${n} entries`),
+      one.kind === 'entries' &&
+        shown(either(one.count ?? 1, '1 entry', (n) => `${n} entries`)),
     ]),
     notes: [
       ...(words === '' ? [] : [{ words: '', quote: words }]),

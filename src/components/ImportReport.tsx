@@ -508,11 +508,11 @@ export function ImportReportDialog({
         <Compare report={report} workflow={definition} />
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn btn-primary" onClick={onClose}>
-          Close
-        </button>
         <button type="button" className="btn" onClick={save}>
           Save as a file…
+        </button>
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Close
         </button>
       </div>
     </Modal>

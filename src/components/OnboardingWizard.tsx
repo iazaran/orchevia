@@ -1969,7 +1969,7 @@ export function OnboardingWizard({
             >
               <button
                 type="button"
-                aria-label={`Step ${String(i + 1)}: ${name}`}
+                aria-label={`Step ${String(i + 1)}: ${shown(name)}`}
                 aria-current={i === step ? 'step' : undefined}
                 onClick={() => {
                   if (current === 'Your setup' && i > step) void leaveSetup(i);
@@ -1980,7 +1980,7 @@ export function OnboardingWizard({
                   {i < step ? <Icon name="check" size={12} /> : String(i + 1)}
                 </span>
                 <span className="wizard-progress-text" aria-hidden="true">
-                  {name}
+                  {shown(name)}
                 </span>
               </button>
             </li>

@@ -395,15 +395,8 @@ export function TaskForm({
         )}
       </div>
       <div className="modal-footer">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy || chosen === null}
-          onClick={create}
-        >
-          {rhythm !== null || start === 'event' || start === 'files'
-            ? 'Create and set the start'
-            : 'Create workflow'}
+        <button type="button" className="btn btn-ghost" onClick={onBack}>
+          {backLabel}
         </button>
         <button
           type="button"
@@ -417,8 +410,15 @@ export function TaskForm({
         >
           Plan more steps with AI
         </button>
-        <button type="button" className="btn btn-ghost" onClick={onBack}>
-          {backLabel}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || chosen === null}
+          onClick={create}
+        >
+          {rhythm !== null || start === 'event' || start === 'files'
+            ? 'Create and set the start'
+            : 'Create workflow'}
         </button>
       </div>
     </>

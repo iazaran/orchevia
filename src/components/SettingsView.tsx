@@ -516,11 +516,11 @@ function DiagnosticsModal({
         />
       </div>
       <div className="modal-footer">
-        <button className="btn btn-primary" onClick={copy}>
-          {copied ? 'Copied ✓' : 'Copy'}
-        </button>
         <button className="btn" onClick={onClose}>
           Close
+        </button>
+        <button className="btn btn-primary" onClick={copy}>
+          {copied ? 'Copied ✓' : 'Copy'}
         </button>
       </div>
     </Modal>

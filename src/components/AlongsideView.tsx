@@ -822,6 +822,11 @@ function Decide({
   };
   return (
     <div className="modal-footer alongside-footer">
+      {!mayEdit() && (
+        <button type="button" className="btn" onClick={onClose}>
+          Close
+        </button>
+      )}
       {mayEdit() && (
         <button
           type="button"
@@ -855,11 +860,6 @@ function Decide({
           onClick={() => void turnOn()}
         >
           Turn it on…
-        </button>
-      )}
-      {!mayEdit() && (
-        <button type="button" className="btn" onClick={onClose}>
-          Close
         </button>
       )}
     </div>

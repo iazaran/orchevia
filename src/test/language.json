@@ -23,7 +23,10 @@
     "{0} added": "{0} hinzugefügt",
     "1 needs a look": "1 sollte geprüft werden",
     "{0} needs {1}": "{0} braucht {1}",
-    "{0} of {1}": "{0} von {1}"
+    "{0} of {1}": "{0} von {1}",
+    "{0} so far": "bisher {0}",
+    "It is not over yet. This is known so far.": "Er ist noch nicht zu Ende. Das weiß man bisher.",
+    "The step '{0}' stopped. Look at it.": "Der Schritt „{0}“ hielt an. Sehen Sie ihn an."
   },
   "names": {
     "{0} needs {1}.": [0]
@@ -69,6 +72,18 @@
       "Dear Anna.\n\nNo product of your list fits."
     ],
     ["Saved. This is part of the sum.", "Gespeichert. This is part of the sum."],
-    ["the agent needs the agent.", "the agent braucht der Agent."]
+    ["the agent needs the agent.", "the agent braucht der Agent."],
+    [
+      "It is not over yet. This is known so far. 3 added.",
+      "Er ist noch nicht zu Ende. Das weiß man bisher. 3 hinzugefügt."
+    ],
+    [
+      "Saved. The step 'Home' stopped. Look at it. 3 added.",
+      "Gespeichert. Der Schritt „Home“ hielt an. Sehen Sie ihn an. 3 hinzugefügt."
+    ],
+    [
+      "Saved\nThe step 'Home' stopped. Look at it.",
+      "Gespeichert\nDer Schritt „Home“ hielt an. Sehen Sie ihn an."
+    ]
   ]
 }

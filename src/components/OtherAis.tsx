@@ -42,6 +42,8 @@ function useOtherAis(): Shown {
   const [saving, setSaving] = useState<string | null>(null);
   // An answer that was asked for before a later look or change is old.
   const turn = useRef(0);
+  // One change after the other, so the last answer knows all of them.
+  const before = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     let alive = true;
     const look = (): void => {
@@ -71,8 +73,12 @@ function useOtherAis(): Shown {
       setSaving(what);
       setError(null);
       try {
-        turn.current++;
-        const next = await work();
+        const mine = before.current.then(() => {
+          turn.current++;
+          return work();
+        });
+        before.current = mine.catch(() => undefined);
+        const next = await mine;
         turn.current++;
         setAll(next);
         return true;
@@ -80,7 +86,7 @@ function useOtherAis(): Shown {
         setError(errorMessage(problem));
         return false;
       } finally {
-        setSaving(null);
+        setSaving((now) => (now === what ? null : now));
       }
     },
     [],
@@ -309,7 +315,7 @@ function AddToApp({ program }: { program: AiProgram }): React.JSX.Element {
             >
               {setups.map(({ id, name }) => (
                 <option key={id} value={id}>
-                  {name}
+                  {id === 'other' ? 'Another app' : name}
                 </option>
               ))}
             </select>

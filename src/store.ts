@@ -1330,12 +1330,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     };
     let copy: StoredWorkflow | null = null;
     let newer: StoredWorkflow | undefined;
+    let sent: Workflow | undefined;
     try {
       const started = choice === 'copy' ? await startCopy() : null;
       let latest: Workflow | undefined;
       do {
         latest = draft();
         if (started !== null && latest !== undefined) {
+          sent = latest;
           copy = await backend.saveWorkflow(
             { ...latest, id: started.id, name: copyName(latest.name) },
             started.updatedAt,
@@ -1367,6 +1369,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
       undoSteps: without(current.undoSteps, id),
     });
     if (open) get().selectWorkflow(copy?.id ?? newer?.id ?? workflows[0]?.id ?? null);
+    if (copy && sent && pairedBrowser() !== null && leftOut(sent, copy.definition))
+      get().pushUiNotice({
+        content: LEFT_OUT,
+        variant: 'warn',
+        group: saveMessages(copy.id),
+      });
   },
 
   setValidation: (validation) => {

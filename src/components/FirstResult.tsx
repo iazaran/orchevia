@@ -11,6 +11,7 @@ import {
   type ReaderAdapter,
   type SampleId,
 } from '../lib/first-result';
+import { shown } from '../lib/language';
 import { completeOnboarding } from '../lib/onboarding';
 import {
   parsePersonalProfile,
@@ -451,6 +452,14 @@ function ChooseSample({
         )}
       </div>
       <div className="modal-footer wizard-nav">
+        <button
+          type="button"
+          className="btn btn-ghost first-result-skip"
+          disabled={starting}
+          onClick={onBack}
+        >
+          Back
+        </button>
         {needsFolder && canBrowse() ? (
           <BrowseButton
             pick="folder"
@@ -490,14 +499,6 @@ function ChooseSample({
           }}
         >
           Answer setup questions
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost first-result-skip"
-          disabled={starting}
-          onClick={onBack}
-        >
-          Back
         </button>
       </div>
     </>
@@ -660,8 +661,8 @@ function SampleRun({
             {adapter !== null && (
               <p className="field-hint">
                 If you are not signed in:{' '}
-                {agentSignIn(adapter, system).replaceAll('`', '')} Or run a sample without
-                AI.
+                {shown(agentSignIn(adapter, system)).replaceAll('`', '')} Or run a sample
+                without AI.
               </p>
             )}
           </>

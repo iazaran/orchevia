@@ -1,6 +1,7 @@
 import './AgentsView.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { byName, findable } from '../lib/language';
+import { byName, findable, shown } from '../lib/language';
+import { LEFT_OUT } from '../lib/older-computer';
 import { getBackend } from '../lib/backend';
 import { aisOf, namesOf } from '../lib/second-opinion';
 import {
@@ -332,8 +333,10 @@ export function AgentsView(): React.JSX.Element {
     const field = ROLE_PREFERENCE_FIELDS[profile.role ?? ''];
     void getBackend()
       .saveAgentProfile(profile)
-      .then(() => refreshProfiles())
-      .then(() => {
+      .then((stored) => refreshProfiles().then(() => stored))
+      .then((stored) => {
+        const { secondChoice } = profile;
+        const isLost = secondChoice !== undefined && stored.secondChoice === undefined;
         setEditing(null);
         setProviderId(profilePlanProvider(profile));
         if (discovering || !profiles.some((p) => p.id === profile.id)) {
@@ -341,7 +344,7 @@ export function AgentsView(): React.JSX.Element {
           setFilter('all');
           setQuery('');
         }
-        setMessage(`Saved '${profile.name}'.`);
+        setMessage(isLost ? LEFT_OUT : `Saved '${profile.name}'.`);
         if (field !== undefined && profile.role !== initialRole) {
           void getBackend()
             .observeEdits([
@@ -593,7 +596,7 @@ export function AgentsView(): React.JSX.Element {
 
   const renderProfile = (p: AgentProfile): React.JSX.Element => {
     const missing = missingProfile(p);
-    const model = profileModelName(p) ?? 'Its usual model';
+    const model = profileModelName(p) ?? shown('Its usual model');
     const check = setupState(p);
     const cli = profileTool(
       p,
@@ -2087,15 +2090,15 @@ function ProfileEditor({
       {fields}
       <div className="modal-footer">
         <FormError error={validation.error} />
+        <button className="btn btn-ghost" disabled={saving} onClick={onCancel}>
+          Cancel
+        </button>
         <button
           className="btn btn-primary"
           disabled={saving || checking}
           onClick={() => validation.attempt(() => onSave(form, invalidateSpeed))}
         >
           {saving ? 'Saving…' : 'Save AI'}
-        </button>
-        <button className="btn btn-ghost" disabled={saving} onClick={onCancel}>
-          Cancel
         </button>
       </div>
     </>

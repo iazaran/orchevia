@@ -690,9 +690,9 @@ export function TemplatesView(): React.JSX.Element {
         <p className="template-inputs">
           <span>Asks for</span>{' '}
           {askedWith(template.start, template.workflow.inputs ?? []).map((i) => (
-            <code key={i.name} title={i.label ?? i.name}>
+            <span key={i.name} className="input-chip" title={i.label ?? i.name}>
               {i.label || i.name}
-            </code>
+            </span>
           ))}
         </p>
       )}
@@ -1366,6 +1366,9 @@ export function TemplatesView(): React.JSX.Element {
             </fieldset>
           </div>
           <div className="modal-footer">
+            <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
+              Cancel
+            </button>
             {needsAi && (
               <button
                 className="btn btn-primary"
@@ -1402,9 +1405,6 @@ export function TemplatesView(): React.JSX.Element {
                 : start === undefined
                   ? 'Create workflow'
                   : 'Create and set the start'}
-            </button>
-            <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
-              Cancel
             </button>
           </div>
         </Modal>
@@ -1468,9 +1468,6 @@ export function TemplatesView(): React.JSX.Element {
                 )}
               </div>
               <div className="modal-footer">
-                <button className="btn btn-primary" onClick={doImport}>
-                  Import into my library
-                </button>
                 <button
                   className="btn btn-ghost"
                   onClick={() => {
@@ -1478,6 +1475,9 @@ export function TemplatesView(): React.JSX.Element {
                   }}
                 >
                   Cancel
+                </button>
+                <button className="btn btn-primary" onClick={doImport}>
+                  Import into my library
                 </button>
               </div>
             </>
@@ -1525,6 +1525,14 @@ export function TemplatesView(): React.JSX.Element {
                   )}
               </div>
               <div className="modal-footer">
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setIoModal(null);
+                  }}
+                >
+                  Close
+                </button>
                 <CopyButton
                   className="btn btn-primary"
                   label={exportFormat === 'n8n' ? 'Copy n8n JSON' : 'Copy'}
@@ -1538,14 +1546,6 @@ export function TemplatesView(): React.JSX.Element {
                       : ioModal.json
                   }
                 />
-                <button
-                  className="btn"
-                  onClick={() => {
-                    setIoModal(null);
-                  }}
-                >
-                  Close
-                </button>
               </div>
             </>
           )}

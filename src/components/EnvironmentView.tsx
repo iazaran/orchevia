@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { findable } from '../lib/language';
+import { findable, shown } from '../lib/language';
 import { uniqueName } from '../lib/unique-name';
 import { argsWithKeys, argsWithoutKeys, type RegistryApp } from '../lib/app-registry';
 import { findAppChoices } from '../lib/app-choices';
@@ -615,7 +615,7 @@ function LocalToolCard({
               Install <code>{ADAPTERS[agent].executable}</code>.{' '}
             </>
           )}
-          {agentSignIn(agent, system).replaceAll('`', '')}
+          {shown(agentSignIn(agent, system)).replaceAll('`', '')}
         </p>
       )}
     </div>
@@ -1250,6 +1250,12 @@ function BusinessAppSetup({
         </ul>
       </div>
       <div className="modal-footer">
+        <button type="button" className="btn" onClick={onBack}>
+          Back
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onDone}>
+          {made === null ? 'Cancel' : 'Done'}
+        </button>
         {!pairedBrowser() && (
           <button
             type="button"
@@ -1260,12 +1266,6 @@ function BusinessAppSetup({
             {ready === undefined ? `Connect ${app.name}` : 'Connect another one'}
           </button>
         )}
-        <button type="button" className="btn" onClick={onBack}>
-          Back
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={onDone}>
-          {made === null ? 'Cancel' : 'Done'}
-        </button>
       </div>
       {connecting && (
         <AppConnect
@@ -1509,6 +1509,9 @@ export function McpEditor({
       {fields}
       <div className="modal-footer">
         <FormError error={validation.error} />
+        <button className="btn btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
         <button
           className="btn btn-primary"
           onClick={() =>
@@ -1523,9 +1526,6 @@ export function McpEditor({
           }
         >
           Save app
-        </button>
-        <button className="btn btn-ghost" onClick={onCancel}>
-          Cancel
         </button>
       </div>
     </>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
+import { shown } from '../lib/language';
 import { heldBy } from '../lib/nested';
 import { formatRelative, formatTime } from '../lib/time';
 import { asksAboutOpinions, pendingQuestions } from '../lib/questions';
@@ -92,7 +93,7 @@ function WaitingRun({
         </time>
         {run.notReady !== undefined && (
           <span className="waiting-why" dir="auto">
-            {run.notReady.why}
+            {shown(run.notReady.why)}
             {run.notReady.passage !== undefined && (
               <span className="field-hint">
                 {' '}

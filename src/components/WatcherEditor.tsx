@@ -1053,15 +1053,15 @@ export function WatcherEditor({
       </div>
       <div className="modal-footer">
         <FormError error={validation.error ?? saveError} />
+        <button className="btn btn-ghost" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
         <button
           className="btn btn-primary"
           disabled={checkingScope || nested.waiting || saving}
           onClick={() => validation.attempt(save)}
         >
           {saving ? 'Saving…' : 'Save watcher'}
-        </button>
-        <button className="btn btn-ghost" onClick={onCancel} disabled={saving}>
-          Cancel
         </button>
       </div>
     </>

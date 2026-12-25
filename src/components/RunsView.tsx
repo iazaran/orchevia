@@ -2227,12 +2227,6 @@ export function RunsView(): React.JSX.Element {
                             ))}
                           </div>
                           <div className="modal-footer">
-                            <button className="btn btn-primary" onClick={copyReport}>
-                              {copiedReport ? 'Copied ✓' : 'Copy'}
-                            </button>
-                            <button className="btn" onClick={downloadReport}>
-                              Save as .md…
-                            </button>
                             <button
                               className="btn btn-ghost"
                               onClick={() => {
@@ -2240,6 +2234,12 @@ export function RunsView(): React.JSX.Element {
                               }}
                             >
                               Close
+                            </button>
+                            <button className="btn" onClick={downloadReport}>
+                              Save as .md…
+                            </button>
+                            <button className="btn btn-primary" onClick={copyReport}>
+                              {copiedReport ? 'Copied ✓' : 'Copy'}
                             </button>
                           </div>
                         </Modal>

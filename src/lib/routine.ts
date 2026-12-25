@@ -3,7 +3,8 @@
  * (mirror of `orchevia-core` `routine.rs`). The core makes, reads and tests the
  * file; here are only the words for it.
  */
-import { locale } from './language';
+import { locale, shown } from './language';
+import { placeWords } from './place-words';
 import { appActionTitle } from './business-apps';
 import type { Outcome, TrialCase } from './examples';
 import type { FoundKind } from './share-copy';
@@ -279,7 +280,10 @@ export function besideAuthor(
 
 /** What is wrong with what the file says about itself. */
 export function differenceSentence({ wrong, what, where }: ReachDifference): string {
-  const it = where === undefined || where === '' ? what : `${what} ${where}`;
+  const it =
+    where === undefined || where === ''
+      ? shown(what)
+      : `${shown(what)} ${placeWords(where)}`;
   if (wrong === 'notSaid') return `The author’s list does not say this: ${it}.`;
   if (wrong === 'noQuestion')
     return `The author’s list says that it asks first, and it does not: ${it}.`;

@@ -174,9 +174,6 @@ export function KeyForm({
           )}
         </div>
         <div className="modal-footer">
-          <button className="btn btn-primary" type="submit" disabled={busy}>
-            {busy ? 'Saving…' : password ? 'Save password' : 'Save key'}
-          </button>
           <button
             className="btn btn-ghost"
             type="button"
@@ -184,6 +181,9 @@ export function KeyForm({
             disabled={busy}
           >
             Cancel
+          </button>
+          <button className="btn btn-primary" type="submit" disabled={busy}>
+            {busy ? 'Saving…' : password ? 'Save password' : 'Save key'}
           </button>
         </div>
       </form>

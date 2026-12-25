@@ -286,18 +286,13 @@ export function OutlookSignIn({
         {setup !== null && step === 'read' && <OwnApp setup={setup} onSaved={setSetup} />}
       </div>
       <div className="modal-footer">
-        {ready && step !== 'waiting' && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={step === 'opening'}
-            onClick={() => {
-              void start();
-            }}
-          >
-            {step === 'opening' ? 'Opening…' : 'Sign in at Microsoft'}
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={step === 'waiting' ? stop : onClose}
+        >
+          {step === 'waiting' ? 'Stop waiting' : ready ? 'Cancel' : 'Close'}
+        </button>
         {step === 'waiting' && link !== '' && (
           <button
             type="button"
@@ -312,13 +307,18 @@ export function OutlookSignIn({
             Open the page again
           </button>
         )}
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={step === 'waiting' ? stop : onClose}
-        >
-          {step === 'waiting' ? 'Stop waiting' : ready ? 'Cancel' : 'Close'}
-        </button>
+        {ready && step !== 'waiting' && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={step === 'opening'}
+            onClick={() => {
+              void start();
+            }}
+          >
+            {step === 'opening' ? 'Opening…' : 'Sign in at Microsoft'}
+          </button>
+        )}
       </div>
     </Modal>
   );

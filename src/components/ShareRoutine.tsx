@@ -507,6 +507,13 @@ export function ShareRoutine({
               {error}
             </Notice>
           )}
+          {made !== null && !busy && !ready && (open || blocked) && (
+            <span className="field-hint" role="status">
+              {blocked
+                ? 'The file waits until the key is out of the workflow.'
+                : 'The file waits for your decisions.'}
+            </span>
+          )}
           {ready ? (
             <button
               type="button"
@@ -529,13 +536,6 @@ export function ShareRoutine({
                   ? 'Test it and look for private details'
                   : 'Test it again'}
             </button>
-          )}
-          {made !== null && !busy && !ready && (open || blocked) && (
-            <span className="field-hint" role="status">
-              {blocked
-                ? 'The file waits until the key is out of the workflow.'
-                : 'The file waits for your decisions.'}
-            </span>
           )}
         </div>
       )}

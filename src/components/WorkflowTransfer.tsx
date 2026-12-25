@@ -347,6 +347,16 @@ export function WorkflowTransfer({
             </Notice>
           )}
 
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => fileInput.current?.click()}
+          >
+            Open file…
+          </button>
           <button
             type="button"
             className="btn btn-primary"
@@ -360,29 +370,19 @@ export function WorkflowTransfer({
           >
             {busy ? 'Importing…' : withExamples ? 'Look at it' : 'Create workflow'}
           </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => fileInput.current?.click()}
-          >
-            Open file…
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
-          </button>
         </div>
       ) : (
         workflow !== null && (
           <div className="modal-footer">
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Close
+            </button>
             <CopyButton
               className="btn btn-primary"
               text={exported}
               label={format === 'n8n' ? 'Copy n8n JSON' : 'Copy JSON'}
               disabled={exported === '' || exportError !== null}
             />
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Close
-            </button>
           </div>
         )
       )}

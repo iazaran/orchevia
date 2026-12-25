@@ -9,7 +9,7 @@ import {
   type ExactSource,
   type PlannedAction,
 } from '../lib/exact';
-import { kindWords } from '../lib/actions';
+import { kindWords, targetWords } from '../lib/actions';
 import { outgoingParts, type OutgoingPart, type TextCheck } from '../lib/fact-check';
 import { FactsChecked, MarkedText } from './FactsChecked';
 import { EarlierTries } from './EarlierTries';
@@ -84,7 +84,7 @@ function OneAction({
             {isWebAddress(action.targetUrl) ? (
               <OutsideLink url={action.targetUrl}>{action.target}</OutsideLink>
             ) : (
-              action.target
+              targetWords(action.target)
             )}
           </dd>
         </div>

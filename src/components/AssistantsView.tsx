@@ -9,6 +9,7 @@ import {
 } from '../lib/assistants';
 import { getBackend, mayEdit, mayRefresh } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { shown } from '../lib/language';
 import { parsePersonalProfile, PERSONAL_SETTING } from '../lib/personal';
 import { useAppStore } from '../store';
 import { AssistantPage } from './AssistantPage';
@@ -56,7 +57,7 @@ function KindCard({
       <p>{kind.about}</p>
       <ul className="assistant-jobs" aria-label={`Jobs of ${kind.name}`}>
         {kind.jobs.map((job) => (
-          <li key={job.id}>{job.name}</li>
+          <li key={job.id}>{shown(job.name)}</li>
         ))}
       </ul>
       <ul className="assistant-never" aria-label={`What ${kind.name} never does`}>

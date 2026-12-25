@@ -3,6 +3,8 @@
  * `orchevia-core` `actions.rs`). A line exists before the step sends anything,
  * so that a lost answer leads to a question and never to a second message.
  */
+import { placesInWords } from './place-words';
+
 export type OutsideKind =
   | 'comment'
   | 'pullRequest'
@@ -73,6 +75,9 @@ const KIND_WORDS: Record<OutsideKind, string> = {
   draft: 'Draft',
 };
 export const kindWords = (kind: OutsideKind): string => KIND_WORDS[kind];
+
+/** Everybody who gets it. */
+export const targetWords = (target: string): string => placesInWords(target.split(', '));
 
 export const STATE_WORDS: Record<OutsideState, string> = {
   pending: 'On its way',

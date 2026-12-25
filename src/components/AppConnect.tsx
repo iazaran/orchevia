@@ -197,19 +197,19 @@ export function ChooseCompany({
         </div>
         <div className="modal-footer">
           <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={busy || company === ''}
-          >
-            {busy ? 'One moment…' : 'Use this company'}
-          </button>
-          <button
             type="button"
             className="btn btn-ghost"
             disabled={busy}
             onClick={onClose}
           >
             Decide later
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || company === ''}
+          >
+            {busy ? 'One moment…' : 'Use this company'}
           </button>
         </div>
       </form>
@@ -480,6 +480,14 @@ function KeyConnect({
             </>
           ) : (
             <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={onClose}
+              >
+                Cancel
+              </button>
               <button type="submit" className="btn btn-primary" disabled={busy}>
                 {busy
                   ? `Asking ${app.name}…`
@@ -488,14 +496,6 @@ function KeyConnect({
                     : existing === undefined
                       ? 'Connect'
                       : 'Save'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy}
-                onClick={onClose}
-              >
-                Cancel
               </button>
             </>
           )}

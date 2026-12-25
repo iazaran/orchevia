@@ -20,6 +20,7 @@ import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
 import { shown, t } from './language';
 import { draftPlace, type OutlookAccount } from './outlook';
+import { placesInWords } from './place-words';
 import { nestedBelow, nestedSteps, type WorkflowLookup } from './nested';
 import { secondOf } from './no-answer';
 import { readableText } from './plain-condition';
@@ -621,13 +622,7 @@ export function touchLine({ touches }: TouchLabel): string {
     ...(drafts ? ['writes drafts into your mailbox'] : []),
     ...(of('changes').length > 0 ? ['changes something on this computer'] : []),
     ...(of('thinks').length > 0
-      ? [
-          t('{0} reads along', [
-            of('thinks')
-              .flatMap((one) => one.where)
-              .join(', '),
-          ]),
-        ]
+      ? [t('{0} reads along', [placesInWords(of('thinks').flatMap((one) => one.where))])]
       : []),
   ];
   if (parts.length === 0)

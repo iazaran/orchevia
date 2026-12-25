@@ -1964,7 +1964,7 @@ export function WorkflowsView(): React.JSX.Element {
               setPanel('steps');
             }}
           >
-            <div className="wf-card-name" dir="auto">
+            <div className="wf-card-name" dir="auto" title={w.name}>
               {w.name}
             </div>
             {highlight && highlight.activeCount > 0 && (
@@ -2882,7 +2882,7 @@ export function WorkflowsView(): React.JSX.Element {
                     ) : (
                       <p>{install}</p>
                     ))}
-                  {signIn && <p>{signIn.replaceAll('`', '')}</p>}
+                  {signIn && <p>{shown(signIn).replaceAll('`', '')}</p>}
                   <button
                     className="btn btn-inline"
                     disabled={checkingTools}
@@ -2953,7 +2953,7 @@ export function WorkflowsView(): React.JSX.Element {
                   ) : (
                     <pre className="log-block" style={{ maxHeight: 220 }}>
                       {memoryContext?.text ||
-                        'Nothing yet. What you write above always comes first.'}
+                        shown('Nothing yet. What you write above always comes first.')}
                     </pre>
                   )}
                 </details>
@@ -3757,19 +3757,19 @@ export function WorkflowsView(): React.JSX.Element {
           </div>
           <div className="modal-footer">
             <button
-              className="btn btn-primary"
-              disabled={jsonBusy}
-              onClick={saveJsonEditor}
-            >
-              Save JSON
-            </button>
-            <button
               className="btn btn-ghost"
               onClick={() => {
                 closeJson();
               }}
             >
               Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={jsonBusy}
+              onClick={saveJsonEditor}
+            >
+              Save JSON
             </button>
           </div>
         </Modal>
@@ -3859,19 +3859,19 @@ export function WorkflowsView(): React.JSX.Element {
           </div>
           <div className="modal-footer">
             <button
-              className="btn btn-primary"
-              disabled={templateName.trim() === ''}
-              onClick={saveAsTemplate}
-            >
-              Save template
-            </button>
-            <button
               className="btn btn-ghost"
               onClick={() => {
                 setTemplateModal(false);
               }}
             >
               Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={templateName.trim() === ''}
+              onClick={saveAsTemplate}
+            >
+              Save template
             </button>
           </div>
         </Modal>

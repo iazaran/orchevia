@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { locale } from '../lib/language';
+import { locale, shown } from '../lib/language';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { nestedBelow } from '../lib/nested';
@@ -225,15 +225,15 @@ export function ScheduleEditor({
       </div>
       <div className="modal-footer">
         <FormError error={validation.error ?? saveError} />
+        <button className="btn btn-ghost" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
         <button
           className="btn btn-primary"
           disabled={nested.waiting || saving}
           onClick={() => validation.attempt(save)}
         >
           {saving ? 'Saving…' : 'Save schedule'}
-        </button>
-        <button className="btn btn-ghost" onClick={onCancel} disabled={saving}>
-          Cancel
         </button>
       </div>
     </>
@@ -479,7 +479,7 @@ function EveryFields({
         {UNITS.filter(({ seconds }) => seconds > 1 || hadSeconds).map(
           ({ seconds, label }) => (
             <option key={seconds} value={seconds}>
-              {label}
+              {shown(label)}
             </option>
           ),
         )}

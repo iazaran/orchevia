@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { decimals, locale } from '../lib/language';
+import { decimals, locale, shown } from '../lib/language';
 import { BudgetSection } from './BudgetSection';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
@@ -934,7 +934,7 @@ export function UsageView(): React.JSX.Element {
                   value={
                     totals.reportedUsdAttempts > 0
                       ? formatUsd(totals.reportedUsd)
-                      : 'Unknown'
+                      : shown('Unknown')
                   }
                   detail={
                     <>
@@ -1288,7 +1288,8 @@ export function UsageView(): React.JSX.Element {
                             const current = profiles.find(
                               (profile) => profile.id === row.profileId,
                             );
-                            const label = current?.name ?? row.profileId ?? 'Unknown';
+                            const label =
+                              current?.name ?? row.profileId ?? shown('Unknown');
                             return (
                               <tr key={JSON.stringify(row.profileId)}>
                                 <td>

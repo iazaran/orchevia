@@ -103,6 +103,9 @@ export function WebsiteResult({
         )}
       </div>
       <div className="modal-footer">
+        <button type="button" className="btn btn-ghost" onClick={onClose}>
+          Close
+        </button>
         <button
           type="button"
           className="btn btn-primary"
@@ -111,9 +114,6 @@ export function WebsiteResult({
           }}
         >
           Save as a table (CSV)
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Close
         </button>
       </div>
     </Modal>

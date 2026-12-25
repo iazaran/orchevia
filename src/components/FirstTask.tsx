@@ -334,6 +334,9 @@ export function FirstTask({
         )}
       </div>
       <div className="modal-footer wizard-nav">
+        <button type="button" className="btn" disabled={starting} onClick={onBack}>
+          Back
+        </button>
         {reader !== undefined && (
           <button
             type="button"
@@ -344,9 +347,6 @@ export function FirstTask({
             {starting ? 'Starting…' : 'Do it now'}
           </button>
         )}
-        <button type="button" className="btn" disabled={starting} onClick={onBack}>
-          Back
-        </button>
         <button
           type="button"
           className="btn btn-ghost first-result-skip"

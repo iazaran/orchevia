@@ -28,6 +28,7 @@ import {
 } from '../lib/agents';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { shown } from '../lib/language';
 import { useAppStore } from '../store';
 import { DirPicker } from './DirPicker';
 import { FormError, useSubmitValidation } from './FormValidation';
@@ -117,7 +118,7 @@ function ServiceOptions({
     <optgroup label={title}>
       {services.map((service) => (
         <option key={service.id} value={service.id}>
-          {service.name}
+          {service.agent === 'a2a' ? shown(service.name) : service.name}
         </option>
       ))}
     </optgroup>
@@ -605,19 +606,19 @@ export function AiServiceEditor({
         <FormError error={validation.error} />
         <button
           type="button"
-          className="btn btn-primary"
-          disabled={saving}
-          onClick={() => validation.attempt(() => onSave(form))}
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </button>
-        <button
-          type="button"
           className="btn btn-ghost"
           disabled={saving}
           onClick={onCancel}
         >
           Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={saving}
+          onClick={() => validation.attempt(() => onSave(form))}
+        >
+          {saving ? 'Saving…' : 'Save'}
         </button>
       </div>
     </>

@@ -134,6 +134,8 @@ const LONGEST: usize = 3000;
 /// message. A sentence that stands by itself can be of a person.
 const WEAK: usize = 5;
 const DEEPEST: usize = 3;
+/// One message has at most so many sentences.
+const MOST_SENTENCES: usize = 4;
 const OPENING: [char; 7] = ['“', '‘', '„', '«', '"', '\'', '`'];
 const CLOSING: [char; 7] = ['”', '’', '“', '»', '"', '\'', '`'];
 
@@ -207,13 +209,35 @@ impl Words {
         if text.chars().count() > LONGEST || !text.chars().any(char::is_alphabetic) {
             return None;
         }
+        // `A failed. B failed` is two messages, not one about `A failed. B`.
+        let best = self.best_fit(text, alone);
+        if best
+            .as_ref()
+            .is_none_or(|(_, parts)| parts.iter().any(is_several))
+        {
+            if let Some(pieces) = self.in_pieces(text, depth, best.is_none()) {
+                return Some(pieces);
+            }
+        }
+        match best {
+            Some((pattern, parts)) => Some(self.filled(pattern, &parts, depth)),
+            // The end of a list of messages has a full stop of its own.
+            None => self
+                .look(bare?, depth, alone)
+                .map(|inner| format!("{inner}.")),
+        }
+    }
+
+    /// The pattern with the most fixed letters that this text has, and what stands
+    /// in its numbers.
+    fn best_fit<'a>(&self, text: &'a str, alone: bool) -> Option<(&Pattern, Vec<&'a str>)> {
         let numbers = |part: &&str| {
             !part.is_empty()
                 && part
                     .chars()
                     .all(|c| c.is_ascii_digit() || c.is_whitespace() || ".,:".contains(c))
         };
-        let best = self.patterns.iter().find_map(|one| {
+        self.patterns.iter().find_map(|one| {
             let found = fits(&one.parts, text)?;
             // `{0} steps` counts, so it says nothing about “Dance steps”.
             let counts = matches!(&one.parts[..], [first, word]
@@ -223,23 +247,20 @@ impl Words {
                 }));
             let strong = !counts && (one.weight >= WEAK || !alone);
             (strong || found.iter().all(numbers)).then_some((one, found))
-        });
-        // `A failed. B failed` is two messages, not one about `A failed. B`.
-        let several = |part: &&str| sentences(part).len() > 1 || part.contains(", ");
-        if best
-            .as_ref()
-            .is_none_or(|(_, parts)| parts.iter().any(several))
-        {
-            if let Some(pieces) = self.in_pieces(text, depth, best.is_none()) {
-                return Some(pieces);
-            }
+        })
+    }
+
+    /// One message that has several sentences itself.
+    fn look_whole(&self, text: &str, depth: usize) -> Option<String> {
+        if let Some(exact) = self.exact.get(text) {
+            return Some(exact.clone());
         }
-        let Some((pattern, parts)) = best else {
-            // The end of a list of messages has a full stop of its own.
-            return self
-                .look(bare?, depth, alone)
-                .map(|inner| format!("{inner}."));
-        };
+        let (pattern, parts) = self.best_fit(text, true)?;
+        (!parts.iter().any(is_several)).then(|| self.filled(pattern, &parts, depth))
+    }
+
+    /// The translation of this pattern with what stood in the text.
+    fn filled(&self, pattern: &Pattern, parts: &[&str], depth: usize) -> String {
         let mut out = String::new();
         for piece in cut(&pattern.text) {
             match piece {
@@ -258,7 +279,7 @@ impl Words {
                 }
             }
         }
-        Some(out)
+        out
     }
 
     /// Several messages in one text: lines, sentences, parts with a dot between, lists.
@@ -266,30 +287,9 @@ impl Words {
         if depth >= DEEPEST {
             return None;
         }
-        let every = |pieces: &[(&str, &str)], partly: bool| -> Option<String> {
-            let mut some = false;
-            let mut out = String::new();
-            for (piece, between) in pieces {
-                let found = if piece.chars().any(char::is_alphabetic) {
-                    self.look(piece, depth + 1, true)
-                } else {
-                    Some((*piece).to_string())
-                };
-                match found {
-                    Some(found) => {
-                        some |= found != *piece;
-                        out.push_str(&found);
-                    }
-                    None if partly => out.push_str(piece),
-                    None => return None,
-                }
-                out.push_str(between);
-            }
-            some.then_some(out)
-        };
         let pieces = sentences(text);
         if pieces.len() > 1 {
-            return every(&pieces, partly);
+            return self.every_piece(&pieces, depth, partly, MOST_SENTENCES);
         }
         // A list only when every word of it is known. Else it can be a sentence.
         let list: Vec<&str> = text.split(", ").collect();
@@ -299,8 +299,62 @@ impl Words {
             .enumerate()
             .map(|(at, one)| (one, if at < last { ", " } else { "" }))
             .collect();
-        (last > 0).then(|| every(&list, false)).flatten()
+        (last > 0)
+            .then(|| self.every_piece(&list, depth, false, 1))
+            .flatten()
     }
+
+    /// The pieces, each with what stands after it. `most`: so many of them can be
+    /// one message, such as `It is not over yet. This is known so far.`
+    fn every_piece(
+        &self,
+        pieces: &[(&str, &str)],
+        depth: usize,
+        partly: bool,
+        most: usize,
+    ) -> Option<String> {
+        let mut some = false;
+        let mut out = String::new();
+        let mut left = pieces;
+        while let Some(((first, after), rest)) = left.split_first() {
+            let several = (2..=most.min(left.len())).rev().find_map(|count| {
+                let (run, _) = left.split_at(count);
+                let (last, before) = run.split_last()?;
+                let mut text: String = before.iter().flat_map(|(one, end)| [*one, *end]).collect();
+                text.push_str(last.0);
+                let found = self.look_whole(&text, depth + 1)?;
+                Some((count, found, last.1))
+            });
+            if let Some((count, found, after)) = several {
+                some = true;
+                out.push_str(&found);
+                out.push_str(after);
+                left = &left[count..];
+                continue;
+            }
+            let found = if first.chars().any(char::is_alphabetic) {
+                self.look(first, depth + 1, true)
+            } else {
+                Some((*first).to_string())
+            };
+            match found {
+                Some(found) => {
+                    some |= found != *first;
+                    out.push_str(&found);
+                }
+                None if partly => out.push_str(first),
+                None => return None,
+            }
+            out.push_str(after);
+            left = rest;
+        }
+        some.then_some(out)
+    }
+}
+
+/// Two messages or more, or a list.
+fn is_several(part: &&str) -> bool {
+    sentences(part).len() > 1 || part.contains(", ")
 }
 
 enum Piece<'a> {

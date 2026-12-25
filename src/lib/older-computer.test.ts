@@ -30,6 +30,7 @@ function older(workflow: Workflow): Workflow {
     delete config.language;
     delete config.exact;
     delete config.checks;
+    delete config.unfinished;
   }
   return kept;
 }
@@ -46,7 +47,9 @@ afterEach(() => {
 it('sees only settings that somebody chose and that are gone', () => {
   const plain = asks({ prompt: 'Go', language: 'automatic', checks: [], exact: false });
   expect(leftOut(plain, older(plain))).toBe(false);
-  for (const config of [{ language: 'fr' }, { exact: true }] satisfies NodeConfig[]) {
+  // Without the last one, a step that is not finished would run there.
+  const chosen = [{ language: 'fr' }, { exact: true }, { unfinished: 'Its key' }];
+  for (const config of chosen as NodeConfig[]) {
     const workflow = asks({ prompt: 'Go', ...config });
     expect(leftOut(workflow, workflow)).toBe(false);
     expect(leftOut(workflow, older(workflow))).toBe(true);
@@ -103,3 +106,30 @@ it('does not call a check saved that an older computer left out', async () => {
     LEFT_OUT,
   ]);
 });
+
+it.each([false, true])(
+  'tells only a paired browser (%s) that a copy of its edits has less in it',
+  async (pair) => {
+    if (pair) pairWith({ device: 'Office PC', scope: 'a' } as PairedBrowser);
+    const backend = __setMockBackendForTests();
+    const stored = await backend.saveWorkflow(asks({ prompt: 'Go' }));
+    const edited = structuredClone(stored);
+    for (const { id, config } of edited.definition.nodes)
+      if (id === 'ask') config.language = 'fr';
+    useAppStore.setState({
+      workflows: [edited],
+      activeWorkflowId: stored.id,
+      workflowSaveStates: {
+        [stored.id]: { status: 'error', error: 'Newer', conflict: true },
+      },
+    });
+    const save = backend.saveWorkflow.bind(backend);
+    vi.spyOn(backend, 'saveWorkflow').mockImplementation((sent, ...rest) =>
+      save(pair ? older(sent) : sent, ...rest),
+    );
+    await useAppStore.getState().resolveSaveConflict(stored.id, 'copy');
+    expect(useAppStore.getState().workflows).toHaveLength(2);
+    const told = useAppStore.getState().uiNotices.map(({ content }) => content);
+    expect(told).toEqual(pair ? [LEFT_OUT] : []);
+  },
+);

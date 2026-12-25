@@ -10,6 +10,7 @@ import {
   type ProofGroup,
   type ProofLine,
 } from '../lib/evidence';
+import { shown } from '../lib/language';
 import { formatRelative, formatTime } from '../lib/time';
 import type { StoredRun, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -29,7 +30,9 @@ function Line({ line }: { line: ProofLine }): React.JSX.Element {
           <span className={`status-pill ${line.state.pill}`}>{line.state.words}</span>
         )}
         <strong dir="auto" title={line.place}>
-          {line.url === undefined ? (
+          {line.ours === true ? (
+            shown(line.title)
+          ) : line.url === undefined ? (
             line.title
           ) : (
             <OutsideLink url={line.url}>{line.title}</OutsideLink>

@@ -13,6 +13,7 @@ import {
 } from '../lib/assistants';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { shown } from '../lib/language';
 import type { WorkflowTemplate } from '../lib/generation';
 import { useAppStore } from '../store';
 import { KnowledgeFields } from './AssistantKnowledge';
@@ -215,7 +216,7 @@ export function AssistantSetUpWindow({
                     }
                   />
                   <span>
-                    <strong>{job.name}</strong>
+                    <strong>{shown(job.name)}</strong>
                     <span className="field-hint">
                       {job.about} {there.has(job.id) && 'It has this job already.'}
                       {!there.has(job.id) && !asksAi(job) && 'Works without an AI.'}
@@ -260,7 +261,7 @@ export function AssistantSetUpWindow({
                   const template = templateOf(job);
                   return (
                     <li key={job.id}>
-                      <strong>{job.name}</strong>
+                      <strong>{shown(job.name)}</strong>
                       <span className="field-hint">
                         {template !== undefined && SOURCE_WORDS[jobSource(template)]}
                       </span>

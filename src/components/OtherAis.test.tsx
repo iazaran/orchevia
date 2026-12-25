@@ -111,6 +111,30 @@ describe('the settings for other AIs', () => {
     );
   });
 
+  it('makes one change after the other, so the last answer knows both', async () => {
+    const first = await save('Weekly report');
+    await save('Tidy the photos');
+    render(<OtherAisSection />);
+    const change = backend.switchOtherAi.bind(backend);
+    let answer = (): void => undefined;
+    const slow = new Promise<void>((done) => (answer = done));
+    const spy = vi.spyOn(backend, 'switchOtherAi').mockImplementation(async (id, on) => {
+      const after = await change(id, on);
+      if (id === first.id) await slow;
+      return after;
+    });
+    const names = ['Weekly report', 'Tidy the photos'];
+    const find = (name: string): Promise<HTMLElement> =>
+      screen.findByRole('switch', { name: `Let other AIs use “${name}”` });
+    for (const name of names) await user.click(await find(name));
+    expect(spy).toHaveBeenCalledTimes(1);
+    act(answer);
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+    for (const name of names) expect(await find(name)).toBeChecked();
+  });
+
   it('says when an AI can send something without a question', async () => {
     await save('Tell the team', { message: 'Hello', sendTo: 'team' });
     render(

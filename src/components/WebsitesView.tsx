@@ -299,11 +299,11 @@ function Rename({
           )}
         </div>
         <div className="modal-footer">
-          <button type="submit" className="btn btn-primary">
-            Save
-          </button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel
+          </button>
+          <button type="submit" className="btn btn-primary">
+            Save
           </button>
         </div>
       </form>

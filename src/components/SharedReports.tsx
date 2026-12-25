@@ -205,6 +205,9 @@ export function ShareReportDialog({
             {problem}
           </Notice>
         )}
+        <button className="btn btn-ghost" disabled={busy} onClick={onClose}>
+          Close
+        </button>
         <label className="share-report-days">
           Link works for
           <select
@@ -222,9 +225,6 @@ export function ShareReportDialog({
             ))}
           </select>
         </label>
-        <button className="btn btn-ghost" disabled={busy} onClick={onClose}>
-          Close
-        </button>
         <button
           className="btn btn-primary"
           disabled={busy || !ready}

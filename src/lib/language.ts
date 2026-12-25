@@ -387,6 +387,8 @@ function fits({ parts }: Pattern, text: string): string[] | null {
  * message. A sentence that stands by itself can be of a person. */
 const WEAK = 5;
 const DEEPEST = 3;
+/** One message has at most so many sentences. */
+const MOST_SENTENCES = 4;
 
 /** `{0} is missing.` with its full stop goes before `{0} is missing`. */
 const isBetter = (one: Pattern, than: Pattern): boolean =>
@@ -403,10 +405,32 @@ function look(list: List, text: string, depth: number, alone = false): string | 
   const ended = bare === null ? undefined : words.get(bare);
   if (ended !== undefined) return `${ended}.`;
   if (text.length > LONGEST || !/\p{L}/u.test(text)) return null;
+  // `A failed. B failed` is two messages, not one about `A failed. B`.
+  const best = bestFit(list, text, alone);
+  if (best === null || best.parts.some(isSeveral)) {
+    const pieces = inPieces(list, text, depth, best === null);
+    if (pieces !== null) return pieces;
+  }
+  // The end of a list of messages has a full stop of its own.
+  if (best === null) {
+    const inner = bare === null ? null : look(list, bare, depth, alone);
+    return inner === null ? null : `${inner}.`;
+  }
+  return filled(list, best, depth);
+}
+
+interface Fit {
+  is: Pattern;
+  parts: string[];
+}
+const isSeveral = (part: string): boolean => /[.!?:]["”’)]? |\n| · |, /.test(part);
+
+/** The pattern with the most fixed letters that this text has. */
+function bestFit(list: List, text: string, alone: boolean): Fit | null {
   const patterns = (list.patterns ??= buildPatterns(list));
-  const best: { is: Pattern | null; parts: string[] } = { is: null, parts: [] };
+  const best: { fit: Fit | null } = { fit: null };
   const attempt = (one: Pattern): void => {
-    if (best.is !== null && !isBetter(one, best.is)) return;
+    if (best.fit !== null && !isBetter(one, best.fit.is)) return;
     const found = fits(one, text);
     if (found === null) return;
     // `{0} steps` counts, so it says nothing about “Dance steps”.
@@ -416,23 +440,16 @@ function look(list: List, text: string, depth: number, alone = false): string | 
       found.some((part) => !/^[\d.,:\s]+$/.test(part))
     )
       return;
-    best.is = one;
-    best.parts = found;
+    best.fit = { is: one, parts: found };
   };
   for (const word of new Set(text.match(WORD)))
     patterns.byWord.get(word)?.forEach(attempt);
   patterns.others.forEach(attempt);
-  // `A failed. B failed` is two messages, not one about `A failed. B`.
-  const { is, parts } = best;
-  if (is === null || parts.some((part) => /[.!?:]["”’)]? |\n| · |, /.test(part))) {
-    const pieces = inPieces(list, text, depth, is === null);
-    if (pieces !== null) return pieces;
-  }
-  // The end of a list of messages has a full stop of its own.
-  if (is === null) {
-    const inner = bare === null ? null : look(list, bare, depth, alone);
-    return inner === null ? null : `${inner}.`;
-  }
+  return best.fit;
+}
+
+/** The translation of this pattern with what stood in the text. */
+function filled(list: List, { is, parts }: Fit, depth: number): string {
   const { parts: fixed, text: target } = is;
   return target.replace(NUMBERS, (_, number: string) => {
     const at = Number(number);
@@ -448,46 +465,69 @@ function look(list: List, text: string, depth: number, alone = false): string | 
 
 /** The sentences and lines of a text, and what stands between them. */
 export function sentencesOf(text: string): { pieces: string[]; between: string[] } {
-  const split = text
-    .replace(/([.!?:]["”’)]?) (?=[\p{Lu}\d“‘"'])/gu, '$1\ue000')
-    .split(/(\ue000|\s*\n\s*| · )/);
+  const split = apart(text);
   return {
     pieces: split.filter((_, at) => at % 2 === 0),
-    between: split
-      .filter((_, at) => at % 2 === 1)
-      .map((one) => (one === '\ue000' ? ' ' : one)),
+    between: split.filter((_, at) => at % 2 === 1),
   };
+}
+/** The same in one list, with what stands between them at the odd places. */
+const apart = (text: string): string[] =>
+  text
+    .replace(/([.!?:]["”’)]?) (?=[\p{Lu}\d“‘"'])/gu, '$1\ue000')
+    .split(/(\ue000|\s*\n\s*| · )/)
+    .map((one) => (one === '\ue000' ? ' ' : one));
+
+/** One message that has several sentences itself. */
+function lookWhole(list: List, text: string, depth: number): string | null {
+  const exact = list.words.get(text);
+  if (exact !== undefined) return exact;
+  const best = bestFit(list, text, true);
+  return best === null || best.parts.some(isSeveral) ? null : filled(list, best, depth);
 }
 
 /** Several messages in one text: lines, sentences, parts with a dot between, lists. */
 function inPieces(
-  words: List,
+  list: List,
   text: string,
   depth: number,
   partly: boolean,
 ): string | null {
   if (depth >= DEEPEST) return null;
-  const every = (pieces: string[], between: string[]): string | null => {
-    const found = pieces.map((piece) =>
-      /\p{L}/u.test(piece) ? look(words, piece, depth + 1, true) : piece,
-    );
-    if (found.every((one, at) => one === null || one === pieces[at])) return null;
-    if (!partly && found.includes(null)) return null;
-    return found
-      .map((one, at) => (one ?? pieces[at] ?? '') + (between[at] ?? ''))
-      .join('');
-  };
-  const { pieces, between } = sentencesOf(text);
-  if (pieces.length > 1) return every(pieces, between);
+  const pieces = apart(text);
+  if (pieces.length > 1) return everyPiece(list, pieces, depth, partly, MOST_SENTENCES);
   // A list only when every word of it is known. Else it can be a sentence.
-  const list = text.split(', ');
-  partly = false;
-  return list.length > 1
-    ? every(
-        list,
-        list.slice(1).map(() => ', '),
-      )
-    : null;
+  const words = text.split(/(, )/);
+  return words.length > 1 ? everyPiece(list, words, depth, false, 1) : null;
+}
+
+/** The pieces, with what stands between them at the odd places. `most`: so many of
+ * them can be one message, such as `It is not over yet. This is known so far.` */
+function everyPiece(
+  list: List,
+  pieces: string[],
+  depth: number,
+  partly: boolean,
+  most: number,
+): string | null {
+  let out = '';
+  let isOther = false;
+  for (let at = 0; at < pieces.length; at += 2) {
+    let end = Math.min(at + 2 * (most - 1), pieces.length - 1);
+    let found: string | null = null;
+    for (; end > at; end -= 2) {
+      found = lookWhole(list, pieces.slice(at, end + 1).join(''), depth + 1);
+      if (found !== null) break;
+    }
+    const piece = pieces.slice(at, end + 1).join('');
+    if (end === at)
+      found = /\p{L}/u.test(piece) ? look(list, piece, depth + 1, true) : piece;
+    if (found === null && !partly) return null;
+    isOther ||= found !== null && found !== piece;
+    out += (found ?? piece) + (pieces[end + 1] ?? '');
+    at = end;
+  }
+  return isOther ? out : null;
 }
 
 function shownText(list: List, text: string): string {

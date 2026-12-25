@@ -46,6 +46,7 @@ const BETWEEN = new Set(
   'button img input label meter output progress select svg'.split(' '),
 );
 /** What stands here is code or a value, never words of the app. */
+const FIELDS = new Set(['input', 'textarea', 'select']);
 const TECHNICAL = new Set(['code', 'pre', 'kbd', 'samp', 'style', 'script']);
 
 /**
@@ -53,7 +54,7 @@ const TECHNICAL = new Set(['code', 'pre', 'kbd', 'samp', 'style', 'script']);
  * They are shown as they are, also when they equal a word of the app.
  */
 const GIVEN =
-  /^(?:(?:own|user|file|folder|repo|branch|node|step|workflow|channel|model|tool|server|profile|agent|service|key|project|host)?Names?|name|paths?|\w*Path|folder|dir|\w*Dir|file|url|\w*Url|address|host|email|query|goal|task|branch|subject|from|to|version|id|\w*Id|nameOf|\w*NameOf|workflowName|runWorkflowName|stepLabel|rowLabel|labelOf|titleOf|stepName|profileName|code|command|output|input|value|answer|draft|excerpt|cron)$/;
+  /^(?:(?:own|user|file|folder|repo|branch|node|step|workflow|channel|model|tool|server|profile|agent|service|key|project|host)?Names?|name|paths?|\w*Path|folder|dir|\w*Dir|file|url|\w*Url|address|host|email|query|goal|task|branch|subject|from|to|version|id|\w*Id|nameOf|\w*NameOf|workflowName|runWorkflowName|stepLabel|rowLabel|labelOf|titleOf|stepName|profileName|code|command|output|input|value|answer|default|draft|excerpt|cron)$/;
 /** Lists of such names, shown with `join`. */
 const GIVEN_LISTS =
   /^(?:\w*[nN]ames|users|hosts|columns|running|waiting|nodes|steps|contacts|who|where|workflows|affected|skills|plugins|instructions|files|folders|published|mayPublish|publishes|to|sources|args|options)$/;
@@ -205,7 +206,7 @@ function settled(node) {
 /** `KINDS[kind].name`, `deed.name`: a list in the source, so the app gave the name. */
 function ofTheApp(node) {
   const at = bare(node);
-  if (/^(?:deed|preset)$/.test(lastName(at))) return true;
+  if (/^(?:deed|kind|preset|setup)$/.test(lastName(at))) return true;
   return (
     ts.isElementAccessExpression(at) &&
     ts.isIdentifier(at.expression) &&
@@ -292,6 +293,9 @@ export function compile(code, file, { runtime, found = () => {}, asked = () => {
 
   function element(node, here) {
     const inside = within(node, here);
+    // Code stays as it is. What its box is called is a word of the app.
+    if (!here.off && ts.isJsxElement(node) && TECHNICAL.has(inside.where))
+      return attributes(node.openingElement, { ...inside, off: false, given: true });
     if (inside.off) return [];
     if (ts.isJsxSelfClosingElement(node)) return attributes(node, inside);
     if (ts.isJsxFragment(node)) return children(node.children, inside);
@@ -324,17 +328,19 @@ export function compile(code, file, { runtime, found = () => {}, asked = () => {
       const name = one.name.getText(source);
       const reads = page && READ_ATTRIBUTES.has(name);
       const value = one.initializer;
+      // The app names its fields, also those with the words of a person in them.
+      const names = FIELDS.has(inside.where) && /^(?:aria-label|placeholder)$/.test(name);
+      const here = { ...inside, where: name, given: inside.given && !names };
       if (ts.isJsxExpression(value)) {
         if (!value.expression) continue;
-        if (reads)
-          edits.push(...shownEdits(value.expression, { ...inside, where: name }));
+        if (reads) edits.push(...shownEdits(value.expression, here));
         else edits.push(...walk(value.expression, inside));
       } else if (reads && ts.isStringLiteral(value) && hasWord(value.text))
         edits.push(
           replace(
             value.getStart(source),
             value.getEnd(),
-            `{${fixed(decode(value.text), { ...inside, where: name })}}`,
+            `{${fixed(decode(value.text), here)}}`,
           ),
         );
     }

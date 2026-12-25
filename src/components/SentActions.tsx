@@ -6,6 +6,7 @@ import {
   proofWords,
   STATE_PILL,
   STATE_WORDS,
+  targetWords,
   type OutsideAction,
   type WhichActions,
 } from '../lib/actions';
@@ -39,7 +40,7 @@ export function SentLine({
         <span className="sent-kind">{kindWords(action.kind)}</span>
         <strong dir="auto">
           {url === null ? (
-            action.target
+            targetWords(action.target)
           ) : (
             <OutsideLink url={url}>{action.target}</OutsideLink>
           )}

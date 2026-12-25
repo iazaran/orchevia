@@ -10,6 +10,7 @@ const SINCE_1_2: readonly (keyof NodeConfig)[] = [
   'onlyReads',
   'staysLocal',
   'language',
+  'unfinished',
 ];
 
 const isSet = (value: unknown): boolean =>
