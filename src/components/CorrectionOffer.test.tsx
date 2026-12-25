@@ -133,18 +133,25 @@ it('keeps no example of a run that did not succeed, and asks one by one', async 
 });
 
 it('never makes more checks than a step can have', async () => {
+  offer();
+  await userEvent.click(button('Make this a check'));
+  // Another device adds checks, and this window has not heard of it yet.
+  const { definition } = stored;
   const many = Array.from({ length: 20 }, (_, index) => ({
     says: `Rule ${String(index)}`,
     test: { kind: 'told' as const },
   }));
-  await changeWorkflow((workflow) => ({
-    ...workflow,
-    nodes: workflow.nodes.map((node) =>
-      node.id === 'write' ? { ...node, config: { ...node.config, checks: many } } : node,
-    ),
-  }));
-  offer();
-  await userEvent.click(button('Make this a check'));
+  await backend.saveWorkflow(
+    {
+      ...definition,
+      nodes: definition.nodes.map((node) =>
+        node.id === 'write'
+          ? { ...node, config: { ...node.config, checks: many } }
+          : node,
+      ),
+    },
+    stored.updatedAt,
+  );
   await userEvent.click(button('Save the check'));
   expect(await screen.findByText('A step can have at most 20 checks.')).toBeVisible();
   expect(await checks()).toHaveLength(20);

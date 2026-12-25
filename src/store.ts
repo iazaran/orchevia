@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { asWritten, entryWords } from './lib/language';
-import { copyName, newId } from './lib/workflow';
+import { copyName, newId, sameContent } from './lib/workflow';
 import { markExact, showsExactly } from './lib/exact-steps';
 import { commandEdits } from './lib/memory';
 import { create } from 'zustand';
@@ -45,6 +45,7 @@ import type { TemplateDomain } from './lib/template-domains';
 import type { AlongsideTarget, Glance } from './lib/alongside';
 import type { LookoutTarget } from './lib/lookout';
 import { LEFT_OUT, leftOut } from './lib/older-computer';
+import { NO_DRAFTS, type TaskDrafts } from './lib/role-examples';
 import { newTeachDraft, type TeachDraft } from './lib/taught';
 
 /** One CLI's detection: running, its result, or why it failed. */
@@ -162,8 +163,10 @@ interface AppState {
   /** `activeRuns` is from an earlier look: the last one got no answer. */
   activeRunsLate: boolean;
   confirmedRunId: string | null;
-  /** The run whose steps this connection brought, also when the next ones are late. */
-  broughtRun: { id: string; connection: object | null } | null;
+  /** The runs whose steps this connection brought, also when the next ones are late. */
+  broughtRuns: { ids: readonly string[]; connection: object | null };
+  /** What was typed for the first task. It stays while an AI is connected. */
+  taskDrafts: TaskDrafts;
   runs: StoredRun[];
   /**
    * Runs still pending, running or waiting, however old. `runs` is the newest
@@ -473,7 +476,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   notificationsLate: false,
   activeRunsLate: false,
   confirmedRunId: null,
-  broughtRun: null,
+  broughtRuns: { ids: [], connection: null },
+  taskDrafts: NO_DRAFTS,
   setPairedConnection: (online, lastSeen) => {
     if (get().pairedConnection?.online === online) {
       // Locked computers can still send heartbeats. A new timestamp should
@@ -1197,7 +1201,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       templateQuery: '',
       activeRunId: runId,
       confirmedRunId: runId,
-      broughtRun: { id: runId, connection },
+      broughtRuns: withRun(get().broughtRuns, runId, connection),
       runs: [run, ...get().runs.filter((existing) => existing.id !== runId)],
       runResults:
         cached !== undefined && sameNodeResults(cached, results)
@@ -1424,7 +1428,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const cached = runResults[id];
     set({
       confirmedRunId: id,
-      broughtRun: { id, connection },
+      broughtRuns: withRun(get().broughtRuns, id, connection),
       runResults:
         cached !== undefined && sameNodeResults(cached, results)
           ? runResults
@@ -1438,6 +1442,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ error });
   },
 }));
+
+/** A run whose steps came. Those that came over another connection are too old. */
+function withRun(
+  before: AppState['broughtRuns'],
+  id: string,
+  connection: object | null,
+): AppState['broughtRuns'] {
+  const ids = before.connection === connection ? before.ids : [];
+  return { ids: ids.includes(id) ? ids : [...ids, id], connection };
+}
 
 /** Every field of every row matches (output, attempts, usage, timing, recovery). */
 export function sameNodeResults(a: StoredNodeResult[], b: StoredNodeResult[]): boolean {
@@ -1498,6 +1512,20 @@ function editableWorkflow(id: string): StoredWorkflow | undefined {
  * version newer than the one it was made from. Saving on top of that version
  * would drop it without asking.
  */
+/**
+ * Whether somebody else changed a workflow after `seen` was on the screen. What this
+ * window saved itself comes back without its empty fields: that is no change.
+ */
+export function changedElsewhere(
+  seen: StoredWorkflow,
+  now: StoredWorkflow | undefined,
+): boolean {
+  if (now === undefined) return true;
+  const own = ownRevisions.get(seen.id);
+  if (own?.has(seen.updatedAt) && own.has(now.updatedAt)) return false;
+  return !sameContent(now.definition, seen.definition);
+}
+
 function refuseNewer(definition: Workflow, base: string | undefined): void {
   const { id, name } = definition;
   const state = useAppStore.getState();

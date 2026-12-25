@@ -161,7 +161,7 @@ export function RecordsView(): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const top = useRef<HTMLHeadingElement>(null);
-  const tables = useWaitingRecords(`${runs} ${String(version)}`);
+  const { tables } = useWaitingRecords(`${runs} ${String(version)}`);
   const chosen = place ?? tables?.[0]?.place ?? null;
   const review = loaded?.place === chosen ? loaded : null;
   const request = useRef(0);

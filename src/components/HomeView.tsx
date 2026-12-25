@@ -15,6 +15,7 @@ import {
 import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
 import { doTask, opensFiles, taskAgent, toldAbout, whatChanged } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
+import { showStarted } from '../lib/go-on';
 import { heldBy, isNestedRun } from '../lib/nested';
 import { isPractice } from '../lib/run-controls';
 import { runProgress, stepsDone, type RunProgress } from '../lib/run-report';
@@ -917,7 +918,7 @@ export function HomeView(): React.JSX.Element {
           setGoal('');
           useAppStore.setState({ homeFiles: [] });
         }
-        await openRunInRuns(runId);
+        await showStarted(runId, () => openRunInRuns(runId));
       } catch (err) {
         const message = errorMessage(err);
         pushUiNotice({ content: message, text: message, variant: 'error' });

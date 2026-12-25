@@ -1082,21 +1082,6 @@ export function sameContent(a: unknown, b: unknown): boolean {
   return a === b || comparisonJson(a) === comparisonJson(b);
 }
 
-/** Without what is empty or turned off: a computer that saves leaves it out. */
-function filledOnly(value: unknown): unknown {
-  if (Array.isArray(value)) return value.length === 0 ? undefined : value.map(filledOnly);
-  if (value === null || value === false || value === '') return undefined;
-  if (typeof value !== 'object') return value;
-  const kept = Object.entries(value)
-    .map(([key, item]) => [key, filledOnly(item)] as const)
-    .filter(([, item]) => item !== undefined);
-  return kept.length === 0 ? undefined : Object.fromEntries(kept);
-}
-
-/** Whether both do the same, also when one of them was saved in between. */
-export const sameWork = (a: Workflow | undefined, b: Workflow): boolean =>
-  sameContent(a, b) || sameContent(filledOnly(a), filledOnly(b));
-
 /** "Name (copy)", within the length a shared workflow name may have. */
 export function copyName(name: string): string {
   return (

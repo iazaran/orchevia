@@ -88,6 +88,19 @@ it('does not say in the Inbox that all is done when nobody answered', async () =
   expect(screen.getByRole('heading', { name: 'All caught up' })).toBeVisible();
 });
 
+it.each(['listWaitingRecords', 'listOutsideActions'] as const)(
+  'does not say that all is done while %s got no answer',
+  async (question) => {
+    vi.spyOn(backend, question).mockImplementation(late);
+    useAppStore.setState({ view: 'inbox', notifications: [], notificationsLate: false });
+    render(<InboxView />);
+    expect(
+      await screen.findByRole('heading', { name: 'Nothing is known yet' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'All caught up' })).toBeNull();
+  },
+);
+
 it('keeps the progress of a run on Home when an answer is late', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const workflow = createEmptyWorkflow('Weekly report');

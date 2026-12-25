@@ -346,6 +346,24 @@ it('keeps what the person wrote while they look around', async () => {
   expect(box()).toHaveValue('Answer my own guest');
 });
 
+it('keeps what the person wrote while they connect an AI', async () => {
+  const backend = setup({ tools: [] });
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    serializePersonalProfile({ ...EMPTY_PROFILE, roles: ['localBusiness'] }),
+  );
+  const { unmount } = render(<FirstResult />);
+  const user = userEvent.setup();
+  const name = 'What the AI should do';
+  await user.clear(await screen.findByRole('textbox', { name }));
+  await user.type(screen.getByRole('textbox', { name }), 'Answer my own guest');
+  await user.click(screen.getByRole('button', { name: 'Connect an AI' }));
+  await waitFor(() => expect(useAppStore.getState().firstResultOpen).toBe(false));
+  unmount();
+  render(<FirstResult />);
+  expect(await screen.findByRole('textbox', { name })).toHaveValue('Answer my own guest');
+});
+
 it('begins with a text in the language of the person', async () => {
   const backend = setup({ tools: [tool('claude', true)] });
   await backend.setSetting(

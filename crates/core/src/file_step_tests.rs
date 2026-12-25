@@ -97,6 +97,20 @@ fn a_file_is_found_under_every_number_that_it_can_have() {
     assert_eq!(has_bytes(&path, None, &digest), Some(Some(third.clone())));
 }
 
+#[test]
+fn a_line_that_only_ends_like_the_added_one_is_not_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("list.txt");
+    std::fs::write(&path, "first\nunpaid\n").unwrap();
+    let end = Way::AtEnd(6);
+    assert_eq!(is_there(&path, end, "paid", false), Some(None));
+    std::fs::write(&path, "first\nunpaid\npaid\n").unwrap();
+    assert_eq!(
+        is_there(&path, end, "paid", false),
+        Some(Some(path.clone()))
+    );
+}
+
 /// A file that nobody can read may be the one.
 #[cfg(unix)]
 #[test]

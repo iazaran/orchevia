@@ -12,7 +12,7 @@ import {
   type PersonalProfile,
 } from '../lib/personal';
 import { nameOf, taskWorkflow } from '../lib/repeated-work';
-import { firstTasks } from '../lib/role-examples';
+import { firstTasks, type TaskDrafts } from '../lib/role-examples';
 import { setUiMode } from '../lib/ui-mode';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -28,13 +28,6 @@ export interface StartedTask {
   runId: string;
   definition: Workflow;
   adapter: ReaderAdapter;
-}
-
-/** What the person wrote for each task, kept while they look around. */
-export interface TaskDrafts {
-  /** The task that is open, by its label. */
-  at: string | null;
-  texts: Record<string, string>;
 }
 
 /** The first question: everything after it fits the answer. */

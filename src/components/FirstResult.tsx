@@ -20,6 +20,7 @@ import {
 } from '../lib/personal';
 import { isFullPath } from '../lib/paths';
 import { pickedNameProblem } from '../lib/picked-names';
+import { NO_DRAFTS } from '../lib/role-examples';
 import { reportResult, runProgress, stepsDone } from '../lib/run-report';
 import { inYourWords } from '../lib/your-words';
 import {
@@ -31,7 +32,7 @@ import {
 } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { BrowseButton, canBrowse, DirPicker } from './DirPicker';
-import { FirstTask, WhatYouDo, type TaskDrafts } from './FirstTask';
+import { FirstTask, WhatYouDo } from './FirstTask';
 import { MarkdownText } from './Markdown';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -65,7 +66,7 @@ export function FirstResult(): React.JSX.Element {
   const [personal, setPersonal] = useState<PersonalProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [folder, setFolder] = useState('');
-  const [drafts, setDrafts] = useState<TaskDrafts>({ at: null, texts: {} });
+  const drafts = useAppStore((s) => s.taskDrafts);
   const [choice, setChoice] = useState<ReaderAdapter | 'none' | null>(null);
   // Running a sample again changes its workflow instead of adding another one.
   const [made] = useState(() => new Map<SampleId, StoredWorkflow>());
@@ -116,6 +117,7 @@ export function FirstResult(): React.JSX.Element {
         : {
             onClose: () => {
               setOpen(false);
+              useAppStore.setState({ taskDrafts: NO_DRAFTS });
             },
           })}
     >
@@ -147,7 +149,7 @@ export function FirstResult(): React.JSX.Element {
           titleRef={title}
           profile={personal}
           drafts={drafts}
-          onDrafts={setDrafts}
+          onDrafts={(taskDrafts) => useAppStore.setState({ taskDrafts })}
           choice={choice === 'none' ? null : choice}
           onChoice={setChoice}
           onStarted={(task) => setStarted({ ...task, workflowId: null })}

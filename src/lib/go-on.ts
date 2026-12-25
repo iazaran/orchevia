@@ -70,15 +70,20 @@ async function once(
  * Choose the run that has just begun, for the page Runs. It works, also when
  * this look at it fails: that is said, and never offered to start once more.
  */
-export async function showStarted(runId: string): Promise<void> {
-  const { refreshRuns, selectRun, pushUiNotice } = useAppStore.getState();
-  try {
+export async function showStarted(
+  runId: string,
+  show: () => Promise<unknown> = async () => {
+    const { refreshRuns, selectRun } = useAppStore.getState();
     await refreshRuns();
     await selectRun(runId);
+  },
+): Promise<void> {
+  try {
+    await show();
   } catch (err) {
     // Runs shows it as soon as a look works.
     useAppStore.setState({ activeRunId: runId });
-    pushUiNotice({
+    useAppStore.getState().pushUiNotice({
       content: `The run has started, but it could not be shown yet. Do not start it again: Runs shows it as soon as the computer answers. ${errorMessage(err)}`,
       variant: 'warn',
     });

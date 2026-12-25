@@ -1,6 +1,8 @@
 // Tables with entries that wait, in the Inbox and on the page of a run (v1.2.0).
 import { useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
+import { errorMessage } from '../lib/errors';
+import { olderComputer } from '../lib/lookout';
 import { tableName } from '../lib/record-table';
 import type { RecordsWaiting } from '../lib/record-review';
 import { recordsKept, waitingWords } from '../lib/record-words';
@@ -9,24 +11,35 @@ import type { StoredNodeResult } from '../lib/workflow';
 import { useAppStore } from '../store';
 import './RecordsView.css';
 
-/** The tables with entries that wait. `null`: nobody knows yet. */
-export function useWaitingRecords(version: string): RecordsWaiting[] | null {
+/** The tables with entries that wait. `null`: nobody knows yet. `late`: the last look
+ * got no answer. */
+export function useWaitingRecords(version: string): {
+  tables: RecordsWaiting[] | null;
+  late: boolean;
+} {
   const [tables, setTables] = useState<RecordsWaiting[] | null>(null);
+  const [late, setLate] = useState(false);
   const connection = useAppStore((s) => s.pairedConnection);
   useEffect(() => {
     let alive = true;
     getBackend()
       .listWaitingRecords()
       .then((found) => {
-        if (alive) setTables(found);
+        if (!alive) return;
+        setTables(found);
+        setLate(false);
       })
-      // An older app on the computer does not know this question.
-      .catch(() => undefined);
+      .catch((err: unknown) => {
+        if (!alive) return;
+        // An older app on the computer has no such tables.
+        if (olderComputer(errorMessage(err))) setTables([]);
+        else setLate(true);
+      });
     return () => {
       alive = false;
     };
   }, [version, connection]);
-  return tables;
+  return { tables, late };
 }
 
 /** The section of the Inbox. */
@@ -89,7 +102,7 @@ function KeptRecords({
   kept: ReadonlyMap<string, string>;
   version: string;
 }): React.JSX.Element {
-  const tables = useWaitingRecords(version);
+  const { tables } = useWaitingRecords(version);
   const openRecords = useAppStore((s) => s.openRecords);
   return (
     <ul className="run-records" aria-label="Records of this run">

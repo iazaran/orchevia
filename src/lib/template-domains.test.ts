@@ -102,6 +102,9 @@ it('names what a template needs and checks local tools against detection', () =>
     expect.objectContaining({ label: 'Python', ready: false }),
   ]);
   expect(templateNeeds(find('mail-invoices'), [python])).toEqual([
-    expect.objectContaining({ label: 'Python, only for Word files', ready: null }),
+    expect.objectContaining({
+      label: 'Python, only for Word files and e-books',
+      ready: null,
+    }),
   ]);
 });

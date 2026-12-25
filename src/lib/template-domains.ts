@@ -173,12 +173,12 @@ export function templateNeeds(
     const status = tools.find((t) => t.id === 'python');
     if (template.workflow.nodes.every(onlyForDocuments))
       needs.push({
-        label: 'Python, only for Word files',
+        label: 'Python, only for Word files and e-books',
         ready: status?.installed === true ? true : null,
         hint:
           status?.installed === true
             ? 'Python is installed.'
-            : 'Your AI opens Word and OpenDocument files with it. Everything else works without it.',
+            : 'Your AI opens Word, OpenDocument and EPUB files with it. Everything else works without it.',
       });
     else
       needs.push({

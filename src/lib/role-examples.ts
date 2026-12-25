@@ -9,6 +9,15 @@ import type { PersonalProfile } from './personal';
 
 export type ExampleTask = readonly [label: string, task: string, madeUp?: string];
 
+/** What the person wrote for each first task, kept while they look around. */
+export interface TaskDrafts {
+  /** The task that is open, by its label. */
+  at: string | null;
+  texts: Record<string, string>;
+}
+
+export const NO_DRAFTS: TaskDrafts = { at: null, texts: {} };
+
 export const EXAMPLE_GOALS: readonly ExampleTask[] = [
   [
     'Write some posts',

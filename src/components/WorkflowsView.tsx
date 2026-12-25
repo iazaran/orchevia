@@ -90,7 +90,6 @@ import {
   createReviewWorkflow,
   newId,
   sameContent,
-  sameWork,
   SETUP_ISSUE_CODES,
   validateWorkflowLocal,
   type ValidationIssue,
@@ -102,7 +101,12 @@ import {
   stepMeta,
 } from '../lib/workflow';
 import { startsAloneText } from '../lib/templates';
-import { selectActiveWorkflow, useAppStore, type WorkflowIntent } from '../store';
+import {
+  changedElsewhere,
+  selectActiveWorkflow,
+  useAppStore,
+  type WorkflowIntent,
+} from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
@@ -1146,8 +1150,7 @@ export function WorkflowsView(): React.JSX.Element {
       const version =
         saved ?? useAppStore.getState().workflows.find((w) => w.id === active.id);
       // Only what the person saw starts, and not what came in while it was checked.
-      if (!sameWork(version?.definition, active.definition))
-        throw new Error(CHANGED_MEANWHILE);
+      if (changedElsewhere(active, version)) throw new Error(CHANGED_MEANWHILE);
       if (!active.definition.inputs?.length && startMode === null) {
         const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
           (issue) => issue.severity === 'error',

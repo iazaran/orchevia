@@ -146,6 +146,31 @@ it('does a task once, right away, without adding a workflow', async () => {
   expect(await backend.listWorkflows()).toEqual(before);
 });
 
+it('says that a task has started when only the look at it fails', async () => {
+  localStorage.clear();
+  seed();
+  const backend = __setMockBackendForTests();
+  for (const one of await backend.listAgentProfiles())
+    await backend.deleteAgentProfile(one.id);
+  await backend.saveAgentProfile(createDefaultProfile('claude'));
+  await useAppStore.getState().refreshProfiles();
+  useAppStore.setState({ uiNotices: [] });
+  vi.spyOn(backend, 'getRun').mockRejectedValue(new Error('No answer came.'));
+  render(<HomeView />);
+  fireEvent.change(screen.getByLabelText('Describe what you want done'), {
+    target: { value: 'Answer this guest.' },
+  });
+  await screen.findByText(/does it now, in a new folder of the task/);
+  fireEvent.click(screen.getByRole('button', { name: 'Do it now' }));
+  await waitFor(() =>
+    expect(useAppStore.getState().uiNotices.map(({ text }) => text)).toEqual([
+      expect.stringMatching(/^The run has started, but it could not be shown yet\./),
+    ]),
+  );
+  const [run] = await backend.listRuns();
+  expect(useAppStore.getState().activeRunId).toBe(run?.id);
+});
+
 it('starts only the AI that it names, as it names it', async () => {
   localStorage.clear();
   seed();

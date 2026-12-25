@@ -821,7 +821,7 @@ export function RunsView(): React.JSX.Element {
   const offline = connection?.online === false;
   const runsCurrent = useAppStore((s) => s.runsCurrent);
   const confirmedRunId = useAppStore((s) => s.confirmedRunId);
-  const broughtRun = useAppStore((s) => s.broughtRun);
+  const broughtRuns = useAppStore((s) => s.broughtRuns);
   const stale = (run: StoredRun): boolean => !runsCurrent && unfinished(run);
   const activeRun = runs.find((r) => r.id === activeRunId) ?? null;
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -914,8 +914,8 @@ export function RunsView(): React.JSX.Element {
   // Steps of this connection stay in view while newer ones are late.
   const late =
     unconfirmed &&
-    broughtRun?.id === activeRun.id &&
-    broughtRun.connection === connection;
+    broughtRuns.ids.includes(activeRun.id) &&
+    broughtRuns.connection === connection;
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');
   // AI steps waiting for the person's answers (v0.5.3).
   const waitingQuestions =

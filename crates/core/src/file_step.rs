@@ -1040,7 +1040,10 @@ pub(crate) fn is_there(
         };
         let block = rows.block.as_bytes();
         // There was nothing to add.
-        if block.is_empty() || rest.windows(block.len()).any(|part| part == block) {
+        // It is whole lines: the end of another line is not this text.
+        let begins_line = |at: usize| at == 0 || block[0] == b'\n' || rest[at - 1] == b'\n';
+        let stands = |(at, part): (usize, &[u8])| part == block && begins_line(at);
+        if block.is_empty() || rest.windows(block.len()).enumerate().any(stands) {
             return Some(Some(path.to_path_buf()));
         }
         // A write that broke off leaves its beginning.

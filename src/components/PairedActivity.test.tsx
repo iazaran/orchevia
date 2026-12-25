@@ -262,6 +262,13 @@ it('keeps the steps in view while newer ones are late, and allows nothing', asyn
   await act(async () => state().selectRun(paused.id));
   expect(screen.queryByText(/Last known/)).toBeNull();
   expect(approve.closest('[inert]')).toBeNull();
+  // Also after a look at another run.
+  await act(async () => state().selectRun('another'));
+  results.mockRejectedValueOnce(new Error('late'));
+  await act(async () => {
+    await expect(state().selectRun(paused.id)).rejects.toThrow('late');
+  });
+  expect(screen.getByText(/Last known · paused/i)).toBeVisible();
 });
 
 it('keeps a loaded final report visible offline without persisting new step data', async () => {

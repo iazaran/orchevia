@@ -7,6 +7,7 @@ import { UnsureActions, useUnsureActions, WaitingRuns } from './WaitingRuns';
 import { asWritten, entryWords, shown } from '../lib/language';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
+import { olderComputer } from '../lib/lookout';
 import { heldBy } from '../lib/nested';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { OTHER_AIS_KIND } from '../lib/other-ais';
@@ -28,7 +29,7 @@ export function InboxView(): React.JSX.Element {
   const busyRef = useRef(new Set<number>());
   const runs = useAppStore((s) => s.runs);
   /** The list can be from before: the computer did not answer, or is off. */
-  const late = useAppStore(
+  const listsLate = useAppStore(
     (s) =>
       s.notificationsLate || s.activeRunsLate || s.pairedConnection?.online === false,
   );
@@ -40,7 +41,7 @@ export function InboxView(): React.JSX.Element {
       .map((run) => run.id),
   );
   // A decision on another device or a new run changes them.
-  const tables = useWaitingRecords(
+  const { tables, late: tablesLate } = useWaitingRecords(
     `${runs.map((run) => run.status).join()} ${String(notifications[0]?.id ?? 0)}`,
   );
   const someWait = tables !== null && tables.length > 0;
@@ -58,6 +59,11 @@ export function InboxView(): React.JSX.Element {
   );
 
   const unsure = useUnsureActions();
+  // An older app on the computer keeps no list of what it sent.
+  const unsureLate = unsure.problem !== null && !olderComputer(unsure.problem);
+  const late = listsLate || tablesLate || unsureLate;
+  const isLooking =
+    !late && (tables === null || (unsure.actions === null && unsure.problem === null));
   const nothing =
     visible.length === 0 &&
     asking.size === 0 &&
@@ -197,7 +203,12 @@ export function InboxView(): React.JSX.Element {
         <WaitingRuns onOpenRun={openWaiting} />
         <WaitingRecords tables={tables} />
         <UnsureActions found={unsure} onOpenRun={openWaiting} />
-        {nothing && (
+        {nothing && isLooking && (
+          <p className="field-hint" role="status">
+            Loading…
+          </p>
+        )}
+        {nothing && !isLooking && (
           <div className="empty-state">
             <h2>{late ? 'Nothing is known yet' : 'All caught up'}</h2>
             <p>
