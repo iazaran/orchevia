@@ -57,6 +57,24 @@ export const TASK_JOB = 'task';
 export const assistantKind = (id: string): AssistantKind | undefined =>
   ASSISTANTS.find((kind) => kind.id === id);
 
+/** Somebody who does a bit of everything. */
+export const OWN_BUSINESS: readonly string[] = ['founder', 'localBusiness'];
+
+/** Those that are made for the work that a person chose in the setup. */
+export const fittingAssistants = (work: readonly string[]): AssistantKind[] =>
+  ASSISTANTS.filter((kind) => kind.work.some((id) => work.includes(id)));
+
+/**
+ * Those to show first (v1.2.1), or `null` for all of them: nobody said what the
+ * work is, it is a business of one's own, or it is something else.
+ */
+export function assistantsFor(work: readonly string[]): AssistantKind[] | null {
+  const open = work.length === 0 || work.includes('other');
+  return open || work.some((id) => OWN_BUSINESS.includes(id))
+    ? null
+    : fittingAssistants(work);
+}
+
 /** What all assistants know about the business. */
 export interface Business {
   about: string;

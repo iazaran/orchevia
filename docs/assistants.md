@@ -8,6 +8,9 @@ It is not a chat bot. Behind every job is a normal workflow that you can open an
 
 ## Set one up
 
+Assistants for the work that you chose in the setup come first, and **Show the other** opens the rest.
+When none fits, the page says so and lets you describe your own work instead.
+
 Open **Assistants** and choose **Set it up**. There are three short steps:
 
 1. **Its jobs.** The most useful ones are chosen already. Jobs that work without an AI say so.

@@ -397,13 +397,62 @@ it('shows the assistant for the work of the person first', async () => {
   await access
     .getBackend()
     .setSetting(PERSONAL_SETTING, JSON.stringify({ roles: ['hr'], tasks: [] }));
-  render(<AssistantsView />);
-  await waitFor(() =>
-    expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent(
-      'Recruitment',
-    ),
-  );
+  const { container } = render(<AssistantsView />);
+  const mine = within(await screen.findByRole('list', { name: 'For your work' }));
+  expect(mine.getAllByRole('heading').map((one) => one.textContent)).toEqual([
+    'Recruitment',
+  ]);
+  expect(screen.queryByRole('heading', { name: 'Bookkeeping' })).toBeNull();
+  await userEvent.click(button('Show the other 6'));
+  expect(screen.getByRole('heading', { name: 'For other work' })).toHaveFocus();
+  expect(screen.getByRole('heading', { name: 'Bookkeeping' })).toBeVisible();
+  await expectNoAxeViolations(container);
 });
+
+it('says honestly when none fits, and offers to describe the work', async () => {
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    JSON.stringify({ roles: ['developer'], tasks: [] }),
+  );
+  const { container } = render(<AssistantsView />);
+  expect(
+    await screen.findByText('No assistant is made for your work yet'),
+  ).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Set it up' })).toBeNull();
+  await expectNoAxeViolations(container);
+  await userEvent.click(button('Show all assistants'));
+  expect(screen.getAllByRole('button', { name: 'Set it up' })).toHaveLength(7);
+  await userEvent.click(button('Describe your work'));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    pendingIntent: { kind: 'generate' },
+  });
+});
+
+it('keeps one that is set up in sight for other work too', async () => {
+  await setUp();
+  useAppStore.setState({ assistantOpen: null });
+  await backend.setSetting(
+    PERSONAL_SETTING,
+    JSON.stringify({ roles: ['developer'], tasks: [] }),
+  );
+  render(<AssistantsView />);
+  const there = within(await screen.findByRole('list', { name: 'Set up already' }));
+  expect(there.getByRole('button', { name: 'Open' })).toBeVisible();
+});
+
+it.each([['founder'], ['localBusiness'], ['other']])(
+  'shows all of them for %s',
+  async (role) => {
+    await backend.setSetting(
+      PERSONAL_SETTING,
+      JSON.stringify({ roles: [role], tasks: [] }),
+    );
+    render(<AssistantsView />);
+    expect(await screen.findAllByRole('button', { name: 'Set it up' })).toHaveLength(7);
+    expect(screen.queryByRole('button', { name: /^Show the other/ })).toBeNull();
+  },
+);
 
 it('opens the window of an assistant that another page asked for', async () => {
   const user = userEvent.setup();
