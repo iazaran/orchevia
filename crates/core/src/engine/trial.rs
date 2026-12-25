@@ -258,7 +258,9 @@ fn parts_of(
     }
     if let Some(id) = crate::nested::target(node) {
         let ais = match &who {
-            Who::Then(then) => then.noted(),
+            // Also without any AI, what was taken over can be of another workflow.
+            Who::Then(then) => (then.noted())
+                .or_else(|| (!is_own(db, then.row)).then(|| format!("{MIXED} {}", then.row.id))),
             _ => None,
         };
         let below = below(db, &task.run_id);

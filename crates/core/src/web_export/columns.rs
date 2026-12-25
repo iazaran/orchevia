@@ -544,7 +544,7 @@ fn is_moment(word: &str) -> bool {
 const MASKS: &str = "·•*∙●⋅○■▪‧･＊";
 
 /// A heading with `xxxx` wherever a website hides digits: `•••• 1234`, `* * * *
-/// 1234`, `1234****5678`, `1234…5678` and `...1234`.
+/// 1234`, `•1234`, `1234****5678`, `22XX`, `1234…5678`, `1234…` and `...1234`.
 fn unmasked(heading: &str) -> String {
     let chars: Vec<char> = heading.chars().collect();
     let (mut out, mut at) = (String::new(), 0);
@@ -554,31 +554,39 @@ fn unmasked(heading: &str) -> String {
         let run = rest.iter().take_while(|c| **c == sign || c.is_whitespace());
         let run = run.count();
         let last = rest[..run].iter().rposition(|c| *c == sign).unwrap_or(0);
-        let dots = if ['…', '.'].contains(&sign) {
-            last + 1
-        } else {
-            0
-        };
-        // `…1234` and `1234…`, and also `1234 … 5678` and `. . . 1234`.
-        let gap = |c: &&char| c.is_whitespace();
-        let next = rest[dots..].iter().find(|c| !gap(c));
-        let between = out.trim_end().ends_with(|c: char| c.is_ascii_digit());
-        let spaced = rest[..=last].iter().any(|c| c.is_whitespace());
-        let near = spaced || rest.get(dots) == next;
-        let is_before = next.is_some_and(char::is_ascii_digit) && near;
-        let hides = dots > usize::from(sign == '.') && (between || is_before);
-        let (text, len) = match MASKS.contains(sign) && last > 0 {
-            true => (" xxxx ", last + 1),
-            // `Order 1…10 of 23` is `Order 1–10 of 23`.
-            false if hides && is_page(out.trim_end(), &rest[dots..]) => ("–", dots),
-            false if hides => (" xxxx ", dots),
-            false => {
-                out.push(sign);
-                at += 1;
-                continue;
+        let len = last + 1;
+        let is_digit = |c: Option<&char>| c.is_some_and(char::is_ascii_digit);
+        let is_next = is_digit(rest.get(len));
+        let after_digit = out.ends_with(|c: char| c.is_ascii_digit());
+        let hides = match sign {
+            _ if MASKS.contains(sign) => last > 0 || is_next || after_digit,
+            '…' | '.' => {
+                let spaced = rest[..len].iter().any(|c| c.is_whitespace());
+                let then = rest[len..].iter().find(|c| !c.is_whitespace());
+                let between = out.trim_end().ends_with(|c: char| c.is_ascii_digit());
+                let is_run = sign == '…' || last > 0;
+                is_run && (between || is_next || (spaced && is_digit(then)))
             }
+            'x' | 'X' => {
+                let is_x = |c: &&char| c.eq_ignore_ascii_case(&'x');
+                let many = rest.iter().take_while(is_x).count();
+                if many > 1 && (after_digit || is_digit(rest.get(many))) {
+                    out.push_str(" xxxx ");
+                    at += many;
+                    continue;
+                }
+                false
+            }
+            _ => false,
         };
-        out.push_str(text);
+        if !hides {
+            out.push(sign);
+            at += 1;
+            continue;
+        }
+        // `Order 1…10 of 23` is `Order 1–10 of 23`.
+        let is_page = ['…', '.'].contains(&sign) && is_page(&out, &rest[len..]);
+        out.push_str(if is_page { "–" } else { " xxxx " });
         at += len;
     }
     out
@@ -592,15 +600,28 @@ fn is_page(before: &str, after: &[char]) -> bool {
     let [to, of, all] = words[..] else {
         return false;
     };
-    let number = |text: &str| text.trim_end_matches([')', ',', ':']).parse::<u64>().ok();
-    let from = before.rsplit(|c: char| !c.is_ascii_digit()).next();
-    let (Some(from), Some(to), Some(all)) = (from.and_then(number), number(to), number(all)) else {
+    let from = before.trim_end();
+    let from = from.rsplit(|c: char| !c.is_ascii_digit()).next();
+    let from = from.unwrap_or_default();
+    // `1234… 1 of 1` is a hidden number and a page, and so is `4111 01…`.
+    let is_even = before.ends_with(char::is_whitespace) == after.starts_with(char::is_whitespace);
+    let rest = &before.trim_end()[..before.trim_end().len() - from.len()];
+    let is_alone = !rest.trim_end().ends_with(|c: char| c.is_ascii_digit());
+    let all = all.trim_end_matches([')', ',', ':']);
+    is_even && is_alone && is_one_of("of von sur de van", of) && is_range(from, to, all)
+}
+
+/// Whether these are a page of a list: `1`, `10` and `23`.
+fn is_range(from: &str, to: &str, all: &str) -> bool {
+    let number = |text: &str| match text.starts_with('0') {
+        true => None,
+        false => text.parse::<u64>().ok(),
+    };
+    let (Some(from), Some(to), Some(all)) = (number(from), number(to), number(all)) else {
         return false;
     };
     let size = (to + 1).saturating_sub(from);
-    let begins = (from > 0 && (from - 1) % size.max(1) == 0) || to == all;
-    let is_one = (1..=500).contains(&size) && to <= all;
-    is_one_of("of von sur de van", of) && begins && is_one
+    (1..=500).contains(&size) && to <= all && ((from - 1) % size == 0 || to == all)
 }
 
 /// `1 of 23`, `1 bis 10`.
@@ -632,16 +653,8 @@ fn is_hidden(word: &str) -> bool {
 }
 
 /// Whether the digits next to these are hidden, whatever else the heading says:
-/// `xxxx 1234 Transactions`, `Card 1234 xxxx`, `Card x x x x 1234`, and also
-/// `4111 22 xxxx`.
+/// `xxxx 1234 Transactions`, `Card 1234 xxxx`, `Card x x x x 1234`.
 fn is_masked(words: &[(&str, &str)], at: usize) -> bool {
-    let is_part = |(gap, word): &&(&str, &str)| {
-        gap.chars().all(char::is_whitespace) && word.chars().all(|c| c.is_ascii_digit())
-    };
-    let parts = words[at + 1..].iter().take_while(is_part).count();
-    if parts > 0 && is_masked(words, at + parts) {
-        return true;
-    }
     let joins = |gap: &str| !gap.contains(['(', ',', ';', '|']);
     let before = (1..=at)
         .rev()
@@ -651,6 +664,87 @@ fn is_masked(words: &[(&str, &str)], at: usize) -> bool {
         hidden.map(|(_, word)| word.len()).sum::<usize>() > 2
     };
     hides(&mut before.into_iter()) || hides(&mut words[at + 1..].iter().copied())
+}
+
+/// Whether a heading hides digits anywhere. Then each number in it can belong to
+/// the hidden one, as the 4111 of `4111 22xx xxxx 1234`.
+fn hides_digits(words: &[(&str, &str)]) -> bool {
+    let mut length = 0;
+    words.iter().any(|(_, word)| {
+        length = if is_hidden(word) {
+            length + word.len()
+        } else {
+            0
+        };
+        length > 2
+    })
+}
+
+/// Whether a number next to hidden digits surely says nothing about them: `(12)`,
+/// `12 entries`, `: 12 orders`, a date with its year, and `1–10 of 23`.
+fn only_counts(words: &[(&str, &str)], at: usize) -> bool {
+    let (gap, word) = words[at];
+    let near = |more: isize| words.get(at.checked_add_signed(more)?).copied();
+    let next = near(1);
+    let is_next_to_hidden = |more| near(more).is_some_and(|(_, word)| is_hidden(word));
+    if is_next_to_hidden(-1) || is_next_to_hidden(1) {
+        return false;
+    }
+    let in_brackets = gap.ends_with('(') && next.is_none_or(|(gap, _)| gap.starts_with(')'));
+    let counted = next.is_some_and(|(space, next)| {
+        let is_word = space.trim().is_empty() && next.chars().all(char::is_alphabetic);
+        let is_apart = gap.contains([':', ',', ';', '|', '–', '—', '-', '·']);
+        is_one_of(COUNTED, next) || (is_word && is_apart)
+    });
+    let number = word.trim_end_matches(char::is_alphabetic).parse::<u32>();
+    let is_date = |more| near(more).is_some_and(|(_, word)| is_date_word(word));
+    let in_date = match number {
+        Ok(1..=31) => is_date(-1) || is_date(1),
+        Ok(1900..=2199) => is_date(-1) || (is_date(-2) && near(-1).is_some_and(is_day)),
+        _ => false,
+    };
+    let year = |part: &str| part.len() == 4 && part.starts_with(['1', '2']);
+    let is_whole = word.contains(':') || word.split(['/', '.', '-']).any(year);
+    in_brackets || counted || in_date || (is_moment(word) && is_whole) || in_page(words, at)
+}
+
+/// The 24 of `December 24, 2026`.
+fn is_day((_, word): (&str, &str)) -> bool {
+    let number = word.trim_end_matches(char::is_alphabetic).parse::<u32>();
+    number.is_ok_and(|number| (1..=31).contains(&number))
+}
+
+/// Whether a number is one of `1–10 of 23` or `1 of 23`, with nothing hidden
+/// beside them.
+fn in_page(words: &[(&str, &str)], at: usize) -> bool {
+    let is_free = |from: usize, to: usize| {
+        let is_digit = |word: &str| word.starts_with(|c: char| c.is_ascii_digit());
+        let is_near = |at: usize| words.get(at).is_some_and(|(_, word)| is_hidden(word));
+        let before = from.checked_sub(1);
+        // `4111 1–10 of 23` can be one number, `1234 – 1–10 of 23` is two.
+        let is_joined = words
+            .get(from)
+            .is_some_and(|(gap, _)| gap.trim().is_empty());
+        let is_part = before
+            .is_some_and(|before| (is_joined && is_digit(words[before].1)) || is_near(before));
+        !is_part && !is_near(to + 1)
+    };
+    let word = |at: usize| words.get(at).map_or("", |(_, word)| *word);
+    let is_dash = |at: usize| {
+        let gap = words.get(at).map_or("", |(gap, _)| gap.trim());
+        ["–", "—", "-"].contains(&gap)
+    };
+    let long = |from: usize| {
+        let is_one = is_dash(from + 1) && is_between(word(from + 2));
+        is_one && is_free(from, from + 3) && is_range(word(from), word(from + 1), word(from + 3))
+    };
+    let short = |from: usize| {
+        let is_one = is_between(word(from + 1)) && is_free(from, from + 2);
+        is_one && is_range(word(from), word(from), word(from + 2))
+    };
+    let from = |back: usize| at.checked_sub(back);
+    [0, 1, 3].into_iter().filter_map(from).any(long)
+        || [0, 2].into_iter().filter_map(from).any(short)
 }
 
 /// Whether the word at this place belongs to a word like `Account`, with
@@ -680,20 +774,19 @@ fn is_told(words: &[(&str, &str)], at: usize) -> bool {
     if last.contains(|c: char| c.is_ascii_digit()) {
         return gap.chars().all(char::is_whitespace) && is_told(words, before);
     }
-    let Some(start) = words[..at].iter().rposition(|(_, word)| is_naming(word)) else {
-        return false;
-    };
-    let between = &words[start + 1..at];
+    let start = words[..at].iter().rposition(|(_, word)| is_naming(word));
+    let between = &words[start.map_or(0, |start| start + 1)..at];
     let is_end = |word: &str| is_one_of(ENDING, word) || is_one_of(LAST, word) || is_hidden(word);
     let joins = |(gap, word): &(&str, &str)| {
         !gap.contains(['|', '·']) && (is_end(word) || is_one_of(JOINING, word))
     };
-    if between.iter().all(joins) {
+    if start.is_some() && between.iter().all(joins) {
         return between.iter().any(|(_, word)| is_end(word));
     }
-    // `Account Personal ending in 1234`, but not `Account orders of the last 30`.
-    let tail = between.iter().rposition(|word| !joins(word)).unwrap_or(0);
-    (between[tail + 1..].iter()).any(|(_, word)| is_one_of(ENDING, word))
+    // `Account Personal ending in 1234` and `Family Giro ending in 1234`, but not
+    // `Account orders of the last 30`.
+    let tail = between.iter().rposition(|word| !joins(word));
+    (between[tail.map_or(0, |tail| tail + 1)..].iter()).any(|(_, word)| is_one_of(ENDING, word))
 }
 
 /// Whether the number at this place is the name of something, such as the 123 of
@@ -736,8 +829,9 @@ fn lasting(heading: &str) -> Vec<&str> {
     let words = words_of(heading);
     // `Orders you may cancel` has no date.
     let dated = words.iter().any(|(_, word)| is_count(word));
+    let hides = hides_digits(&words);
     let changes = |at: usize| match words[at].1 {
-        word if is_count(word) => !is_name(&words, at),
+        word if is_count(word) => !is_name(&words, at) && (!hides || only_counts(&words, at)),
         word => dated && is_date_word(word),
     };
     let left = (0..words.len()).filter(|at| !changes(*at));
@@ -1207,6 +1301,17 @@ mod tests {
                 "Account Personal •••• 1234 (12)",
                 "Account Personal •••• 1234 (7)",
             ),
+            // Beside hidden digits, only what surely counts can change.
+            ("Card •••• 1234: 12 orders", "Card •••• 1234: 7 orders"),
+            ("•••• 1234 – 12 entries", "•••• 1234 – 7 entries"),
+            ("•••• 1234 – 11–20 of 23", "•••• 1234 – 21–24 of 24"),
+            ("•••• 1234, page 1 of 3", "•••• 1234, page 2 of 4"),
+            ("•••• 1234 – May 2026", "•••• 1234 – June 2026"),
+            (
+                "•••• 1234 – December 24, 2026",
+                "•••• 1234 – January 2, 2027",
+            ),
+            ("•••• 1234, 24/12/2026 14:30", "•••• 1234, 02/01/2027 9:05"),
             ("Project 7, December 2026", "Project 7, January 2027"),
             ("Orders of customer #12 (3)", "Orders of customer #12 (4)"),
         ] {
@@ -1305,6 +1410,27 @@ mod tests {
             ("Transactions 1234…", "Transactions 5678…"),
             ("Transactions 1234… 1 of 1", "Transactions 5678… 1 of 1"),
             ("Transactions 4111 22…", "Transactions 5555 22…"),
+            (
+                "Transactions 4111 00… 1 of 1",
+                "Transactions 5555 00… 1 of 1",
+            ),
+            ("Transactions 4111 01…1 of 1", "Transactions 5555 01…1 of 1"),
+            (
+                "Transactions 4111 22XX XXXX 1234",
+                "Transactions 5555 22XX XXXX 1234",
+            ),
+            (
+                "Transactions 12-24-56 •••• 1234",
+                "Transactions 20-11-31 •••• 1234",
+            ),
+            (
+                "Transactions 1234 to •••• 5678",
+                "Transactions 4321 to •••• 5678",
+            ),
+            ("Transactions •1234", "Transactions •5678"),
+            ("Transactions 1234·5678", "Transactions 1234·9012"),
+            ("Transactions **** (1234)", "Transactions **** (5678)"),
+            ("Family Giro ending in 1234", "Family Giro ending in 5678"),
             (
                 "Transactions 4111 22 33 xxxx",
                 "Transactions 5555 22 33 xxxx",
