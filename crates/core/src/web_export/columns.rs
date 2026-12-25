@@ -599,8 +599,8 @@ fn hides_digits(heading: &str) -> bool {
                 // `Maxx` and `XXL` hide nothing.
                 let is_word = is_letter(before) || is_letter(after.first());
                 let is_beside = digits > 0 || is_digit(before);
-                let is_alone = !is_letter(before) && digits > 3;
-                times > 2 || is_alone || (times > 1 && (is_beside || !is_word))
+                let is_one = is_digit(after.first()) || (digits > 0 && !is_letter(before));
+                times > 2 || is_one || (times > 1 && (is_beside || !is_word))
             }
             sign => times > 2 && !sign.is_alphanumeric() && !sign.is_whitespace(),
         }
@@ -608,8 +608,8 @@ fn hides_digits(heading: &str) -> bool {
 }
 
 /// What stays of a heading that hides digits. Any number in it can say whose list
-/// it is, so only a clear end can change: `(12)`, and after a sign `May 2026`,
-/// `12 entries` and `11–20 of 23`.
+/// it is, so only a clear end can change: `(12)`, and after a sign that hides no
+/// digit `May 2026`, `12 entries` and `11–20 of 23`.
 fn beside_hidden(heading: &str, exact: bool) -> &str {
     let is_word = |text: &str| {
         let last = text.split_whitespace().next_back().unwrap_or_default();
@@ -622,7 +622,7 @@ fn beside_hidden(heading: &str, exact: bool) -> &str {
             left = before.trim_end();
         }
     }
-    let ends = [" – ", " — ", " - ", " | ", " · ", " • ", ": ", ", "];
+    let ends = [" – ", " — ", " - ", " | ", ": ", ", "];
     let end = ends
         .iter()
         .filter_map(|sign| Some((left.rfind(sign)?, sign.len())));
@@ -1408,6 +1408,10 @@ mod tests {
             ("Transactions …", "Transactions 5678"),
             ("Card: ...1234 Total", "Card: ...5678 Total"),
             ("Giro x 1234", "Giro x 5678"),
+            ("Giro x 123", "Giro x 456"),
+            ("Transfers 1234 to VISAx5678", "Transfers 4321 to VISAx5678"),
+            ("Visa • 1234 Total", "Visa • 5678 Total"),
+            ("Visa · 1234 Total", "Visa · 5678 Total"),
             ("Giro ????1234", "Giro ????5678"),
             (
                 "Transfers 1234 to VISAxxxx5678",
