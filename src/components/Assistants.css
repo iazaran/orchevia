@@ -1,5 +1,5 @@
 /* The ready-made assistants: the overview, the page of one and its windows. */
-.assistants-view > :is(section, p, ul) {
+.assistants-view > :is(section, p, ul:not(.assistant-cards)) {
   max-width: 1100px;
 }
 .assistants-view > section + section {

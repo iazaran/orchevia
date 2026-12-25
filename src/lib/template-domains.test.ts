@@ -94,4 +94,14 @@ it('names what a template needs and checks local tools against detection', () =>
       { id: 'python', displayName: 'Python', installed: true },
     ]),
   ).toEqual([expect.objectContaining({ label: 'Python', ready: true })]);
+  // It only looks which tools are there.
+  expect(templateNeeds(find('computer-check'), [])).toEqual([]);
+  // Without Python the invoices still arrive, so nothing is missing.
+  const python = { id: 'python', displayName: 'Python', installed: false };
+  expect(templateNeeds(find('spreadsheet-insights'), [python])).toEqual([
+    expect.objectContaining({ label: 'Python', ready: false }),
+  ]);
+  expect(templateNeeds(find('mail-invoices'), [python])).toEqual([
+    expect.objectContaining({ label: 'Python, only for Word files', ready: null }),
+  ]);
 });

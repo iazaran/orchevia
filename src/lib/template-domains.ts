@@ -4,7 +4,7 @@
  */
 import { findable } from './language';
 import type { WorkflowTemplate } from './generation';
-import type { ToolStatus } from './workflow';
+import type { ToolStatus, WorkflowNode } from './workflow';
 
 export type TemplateDomain =
   | 'everyday'
@@ -125,6 +125,12 @@ const COMMAND_TOOLS: Record<string, { id: string; label: string }> = {
   python3: { id: 'python', label: 'Python' },
 };
 
+/** Whether this step computes nothing with Python: `READ_ANY_DOCUMENT` (Rust)
+ * names it for files that are packed, such as those of Word. */
+const onlyForDocuments = (node: WorkflowNode): boolean =>
+  !(node.config.requiredTools ?? []).some((rule) => rule.startsWith('Bash(python3')) ||
+  !/python3(?! using its zipfile)/.test(node.config.prompt ?? '');
+
 /**
  * What a template needs beyond an agent profile: local tools its commands
  * call (checked against detection), MCP servers, web access and a repository.
@@ -137,7 +143,10 @@ export function templateNeeds(
   const seen = new Set<string>();
   for (const node of template.workflow.nodes) {
     if (node.type !== 'command') continue;
-    const text = [node.config.executable ?? '', ...(node.config.args ?? [])].join(' ');
+    const text = [node.config.executable ?? '', ...(node.config.args ?? [])]
+      .join(' ')
+      // A list of tools to look for is not a use of them.
+      .replace(/\bfor \w+ in [^;]*;/g, ' ');
     for (const [word, tool] of Object.entries(COMMAND_TOOLS)) {
       if (seen.has(tool.id) || !new RegExp(`(^|[\\s;&|(])${word}\\s`).test(text))
         continue;
@@ -162,16 +171,26 @@ export function templateNeeds(
   );
   if (!seen.has('python') && [...rules].some((rule) => rule.startsWith('Bash(python3'))) {
     const status = tools.find((t) => t.id === 'python');
-    needs.push({
-      label: 'Python',
-      ready: status === undefined ? null : status.installed,
-      hint:
-        status === undefined
-          ? 'Agents compute with python3 on your machine.'
-          : status.installed
+    if (template.workflow.nodes.every(onlyForDocuments))
+      needs.push({
+        label: 'Python, only for Word files',
+        ready: status?.installed === true ? true : null,
+        hint:
+          status?.installed === true
             ? 'Python is installed.'
-            : 'Python was not found: install python3, then Look again in Settings → Tools & folders.',
-    });
+            : 'Your AI opens Word and OpenDocument files with it. Everything else works without it.',
+      });
+    else
+      needs.push({
+        label: 'Python',
+        ready: status === undefined ? null : status.installed,
+        hint:
+          status === undefined
+            ? 'Agents compute with python3 on your machine.'
+            : status.installed
+              ? 'Python is installed.'
+              : 'Python was not found: install python3, then Look again in Settings → Tools & folders.',
+      });
   }
   if (rules.has('WebSearch') || rules.has('WebFetch'))
     needs.push({
