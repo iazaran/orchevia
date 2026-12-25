@@ -415,9 +415,7 @@ it('says honestly when none fits, and offers to describe the work', async () => 
     JSON.stringify({ roles: ['developer'], tasks: [] }),
   );
   const { container } = render(<AssistantsView />);
-  expect(
-    await screen.findByText('No assistant is made for your work yet'),
-  ).toBeVisible();
+  expect(await screen.findByText('No assistant is made for your work yet')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Set it up' })).toBeNull();
   await expectNoAxeViolations(container);
   await userEvent.click(button('Show all assistants'));
