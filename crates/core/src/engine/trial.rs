@@ -176,8 +176,8 @@ impl<'a> Who<'a> {
             // AI yet, and its answers count until the person chooses one. What
             // was taken over from an earlier run is older than this one.
             let changed = db.agent_changed_at(id).ok().flatten();
-            let own = about(then.row)["reusedFrom"].is_null();
-            let since = |changed: chrono::DateTime<Utc>| own && changed <= then.began;
+            let since =
+                |changed: chrono::DateTime<Utc>| changed <= then.began && is_own(db, then.row);
             let known = id.is_empty() || changed.is_some_and(since);
             if !known {
                 return serde_json::json!(["unknown", then.row.id]);
@@ -333,19 +333,30 @@ pub(crate) fn answered_below(
         let changed = db.agent_changed_at(id).ok().flatten();
         changed.is_some_and(|changed| changed < began)
     };
-    let is_own = |run: &str| {
-        let rows = db.list_node_results(run).unwrap_or_default();
-        let is_new = |row: &StoredNodeResult| {
-            let about = about(row);
-            let mixed = about[AI].as_str().is_some_and(|ais| ais.starts_with(MIXED));
-            about["reusedFrom"].is_null() && !mixed
-        };
-        !rows.is_empty() && rows.iter().all(is_new)
-    };
+    let is_own = |run: &str| is_all_own(db, run);
     let same = ais_of(db, &below).iter().all(is_old)
         && (items.iter()).all(|item| !item.reused && item.run_id.as_deref().is_none_or(is_own));
     let now = asked(db, &below, Who::Now);
     (same && now == name).then_some(now)
+}
+
+/// Whether nothing of an answer was taken over from an earlier run, also not in
+/// the workflows that it started.
+fn is_own(db: &SqliteDb, row: &StoredNodeResult) -> bool {
+    let about = about(row);
+    let mixed = (about[AI].as_str()).is_some_and(|ais| ais.starts_with(MIXED));
+    let items = about["nested"]["results"].as_array();
+    about["reusedFrom"].is_null()
+        && !mixed
+        && items.into_iter().flatten().all(|item| {
+            let run = item["runId"].as_str();
+            item["reused"] != true && run.is_none_or(|run| is_all_own(db, run))
+        })
+}
+
+fn is_all_own(db: &SqliteDb, run_id: &str) -> bool {
+    let rows = db.list_node_results(run_id).unwrap_or_default();
+    !rows.is_empty() && rows.iter().all(|row| is_own(db, row))
 }
 
 /// How long an answer took when the AI was asked, in milliseconds.

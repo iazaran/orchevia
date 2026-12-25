@@ -1107,6 +1107,23 @@ async fn an_item_that_was_kept_far_below_is_not_one_of_now() {
     std::fs::write(dir.path().join("b"), "").unwrap();
     goes_on(&bench, "starts").await;
     assert_eq!(verdict(&bench, &above, "r2").await, Verdict::Untested);
+    // Also when the run is one of before 1.2.0, which noted no AI.
+    without_notes(&bench.db, "r2");
+    assert_eq!(verdict(&bench, &above, "r2").await, Verdict::Untested);
+}
+
+/// A run as 1.1.1 left it, with those below it.
+fn without_notes(db: &SqliteDb, run: &str) {
+    for row in db.list_node_results(run).unwrap() {
+        let about: Value = serde_json::from_str(&row.structured_json).unwrap_or_default();
+        for item in about["nested"]["results"].as_array().into_iter().flatten() {
+            if let Some(below) = item["runId"].as_str() {
+                without_notes(db, below);
+            }
+        }
+        db.merge_result_metadata(row.id, crate::engine::trial::AI, &Value::Null)
+            .unwrap();
+    }
 }
 
 /// Another model for a while, and at the end the first one again.

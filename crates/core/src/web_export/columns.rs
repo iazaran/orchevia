@@ -598,8 +598,9 @@ fn is_page(before: &str, after: &[char]) -> bool {
         return false;
     };
     let size = (to + 1).saturating_sub(from);
-    let begins = from > 0 && (1..=500).contains(&size) && (from - 1) % size == 0;
-    is_one_of("of von sur de van", of) && (begins || (to == all && size < 500)) && to <= all
+    let begins = (from > 0 && (from - 1) % size.max(1) == 0) || to == all;
+    let is_one = (1..=500).contains(&size) && to <= all;
+    is_one_of("of von sur de van", of) && begins && is_one
 }
 
 /// `1 of 23`, `1 bis 10`.
@@ -631,8 +632,16 @@ fn is_hidden(word: &str) -> bool {
 }
 
 /// Whether the digits next to these are hidden, whatever else the heading says:
-/// `xxxx 1234 Transactions`, `Card 1234 xxxx`, `Card x x x x 1234`.
+/// `xxxx 1234 Transactions`, `Card 1234 xxxx`, `Card x x x x 1234`, and also
+/// `4111 22 xxxx`.
 fn is_masked(words: &[(&str, &str)], at: usize) -> bool {
+    let is_part = |(gap, word): &&(&str, &str)| {
+        gap.chars().all(char::is_whitespace) && word.chars().all(|c| c.is_ascii_digit())
+    };
+    let parts = words[at + 1..].iter().take_while(is_part).count();
+    if parts > 0 && is_masked(words, at + parts) {
+        return true;
+    }
     let joins = |gap: &str| !gap.contains(['(', ',', ';', '|']);
     let before = (1..=at)
         .rev()
@@ -1294,6 +1303,12 @@ mod tests {
             ("Transactions . . . 1234", "Transactions . . . 5678"),
             ("Transactions 1234 . . .", "Transactions 5678 . . ."),
             ("Transactions 1234…", "Transactions 5678…"),
+            ("Transactions 1234… 1 of 1", "Transactions 5678… 1 of 1"),
+            ("Transactions 4111 22…", "Transactions 5555 22…"),
+            (
+                "Transactions 4111 22 33 xxxx",
+                "Transactions 5555 22 33 xxxx",
+            ),
             (
                 "Transactions 1234 . . . 5678",
                 "Transactions 1234 . . . 9012",
