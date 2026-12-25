@@ -87,7 +87,9 @@ async function run(inputs: Record<string, string>): Promise<string> {
 }
 
 const sent = async (runId: string): Promise<string[]> =>
-  (await backend.listOutsideActions({ runId })).map((one) => one.content);
+  (await backend.listNotifications(50, false))
+    .filter((one) => one.kind === 'message' && one.runId === runId)
+    .map((one) => one.body);
 
 it('shows that every fact has a source, with its words', async () => {
   const user = userEvent.setup();

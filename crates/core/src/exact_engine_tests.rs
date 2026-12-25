@@ -821,6 +821,71 @@ async fn several_newer_comments_are_a_doubt_without_a_link() {
     assert_eq!(bench.comments().len(), 2);
 }
 
+/// The clocks of two computers differ, so also a comment from a little before the
+/// try can be the one. When a newer one has other words, that is no proof.
+#[tokio::test]
+async fn a_comment_from_before_the_try_is_no_proof_beside_a_changed_one() {
+    let comment = |number: u64, body: &str, seconds: i64| {
+        let at = chrono::Utc::now() - chrono::Duration::seconds(seconds);
+        serde_json::json!({ "id": format!("IC_{number}"), "author": { "login": "reviewer" },
+            "url": format!("https://github.com/acme/shop/pull/42#issuecomment-{number}"),
+            "body": body, "createdAt": at.to_rfc3339() })
+    };
+    let listed = |all: &[serde_json::Value]| serde_json::to_string(all).unwrap();
+    for (name, is_doubt) in [
+        ("before, and a newer one with other words", true),
+        ("the same, seen by the step itself", true),
+        ("only the one from before", false),
+        (
+            "the one of the step, and a newer one with other words",
+            false,
+        ),
+    ] {
+        let bench = Bench::new();
+        bench.start("one").await;
+        bench.say("comments", &listed(&[comment(1, DRAFT, 30)]));
+        let at_once = name.starts_with("the same");
+        bench.say("withhold", if at_once { "once" } else { "down" });
+        if at_once {
+            bench.say("corrected", "Corrected by hand.");
+        } else if name.starts_with("the one") {
+            bench.unsay("comments");
+        }
+        bench.approve("one").await;
+        assert_eq!(bench.status("one"), RunStatus::Failed, "{name}");
+        for file in ["down", "withhold", "corrected"] {
+            let _ = std::fs::remove_file(bench.file(file));
+        }
+        if name.starts_with("before") {
+            // The comment of the step did not arrive.
+            let all = [comment(1, DRAFT, 30), comment(2, "Thank you.", 0)];
+            bench.say("comments", &listed(&all));
+        } else if name.starts_with("only") {
+            bench.say("comments", &listed(&[comment(1, DRAFT, 30)]));
+        } else if name.starts_with("the one") {
+            let text = std::fs::read_to_string(bench.file("comments")).unwrap();
+            let mut all: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+            all.push(comment(2, "Thank you.", 0));
+            bench.say("comments", &listed(&all));
+        }
+        let before = bench.comments();
+        bench.go_on("one", "two").await;
+        if is_doubt {
+            let doubt = bench.doubt("two").await;
+            assert!(
+                doubt.url.ends_with("#issuecomment-2"),
+                "{name}: {}",
+                doubt.url
+            );
+        } else {
+            assert_eq!(bench.status("two"), RunStatus::Succeeded, "{name}");
+            let line = &bench.db.list_outside_actions(&Which::default()).unwrap()[0];
+            assert_eq!(line.external_id, "1", "{name}");
+        }
+        assert_eq!(bench.comments(), before, "{name}");
+    }
+}
+
 /// Comments of somebody else, older ones, and those that another run posted say
 /// nothing about this try.
 #[tokio::test]

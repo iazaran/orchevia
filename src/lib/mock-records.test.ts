@@ -144,7 +144,7 @@ describe('records in a table, in the preview', () => {
     expect(note?.title).toBe('2 entries for “Invoices.csv” need a look');
     expect(
       (await backend.listOutsideActions({ runId: id })).map((one) => one.kind),
-    ).toEqual(['message', 'file', 'file', 'file']);
+    ).toEqual(['file', 'file', 'file']);
     const missing = await entry('harbor-8.pdf');
     expect(missing).toMatchObject({ outcome: 'incomplete', can: ['skip'] });
     const revised = await entry('harbor-7b.pdf');

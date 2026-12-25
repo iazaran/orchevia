@@ -117,11 +117,10 @@ it('shows the exact message in the Inbox and sends the words that the person wro
   await waitFor(async () =>
     expect((await backend.getRun(runId))?.status).toBe('succeeded'),
   );
-  const sent = await backend.listOutsideActions({ runId });
-  expect(sent.map((one) => one.content)).toEqual(['Lina comes at 16:00.']);
-  expect((await backend.listNotifications(10, false)).at(0)?.body).toBe(
-    'Lina comes at 16:00.',
+  const told = (await backend.listNotifications(10, false)).filter(
+    (one) => one.kind === 'message',
   );
+  expect(told.map((one) => one.body)).toEqual(['Lina comes at 16:00.']);
   await waitFor(() =>
     expect(screen.queryByRole('region', { name: 'Waiting for your answer' })).toBeNull(),
   );
@@ -220,8 +219,27 @@ it('shows the same card on the run page', async () => {
   ).toBeInTheDocument();
 });
 
-/** The message went out, its answer got lost, and the person goes on. */
+/** A comment was posted, its answer got lost, and the person goes on. */
 const goOnAfterALostAnswer = async (): Promise<number> => {
+  await backend.approveRun(runId, false, undefined, (await exactNow()).id);
+  await waitFor(async () => expect((await backend.getRun(runId))?.status).toBe('failed'));
+  await backend.saveWorkflow({
+    ...workflow,
+    nodes: workflow.nodes.map((node) =>
+      node.id === 'send'
+        ? {
+            ...node,
+            type: 'github',
+            config: {
+              workingDir: '/home/you/acme-api',
+              githubOp: { op: 'commentIssue', number: 4, body: 'Lina comes at 15:00.' },
+            },
+          }
+        : node,
+    ),
+  });
+  runId = (await backend.runWorkflow('guests', {})).runId;
+  await waitFor(async () => expect((await backend.getRun(runId))?.status).toBe('paused'));
   const { id, exact } = await exactNow();
   await backend.approveRun(runId, true, undefined, id, { seen: exact.seen, edits: [] });
   await waitFor(async () =>

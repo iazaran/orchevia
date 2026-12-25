@@ -10877,8 +10877,9 @@ class MockBackend implements Backend {
         const made = mockMessage(node.config, vars, workflow.name);
         const words = this.approvedWords(run.id, node.id);
         const [title, body] = [words?.title ?? made.title, words?.content ?? made.body];
-        this.wentOut(run, node, 'message', { target: 'Inbox', title, content: body });
-        if (!this.isDoneBefore(run, node)) this.tellInbox('message', title, body, run.id);
+        // The preview has no service, so it only comes to the own Inbox. That is
+        // nothing outside, and the record has no line of it.
+        this.tellInbox('message', title, body, run.id);
         this.pushResult(run.id, node.id, 'succeeded', body).structuredJson =
           JSON.stringify({ message: { sentTo: ['Inbox'] } });
       }

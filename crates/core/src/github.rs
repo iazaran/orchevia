@@ -690,10 +690,15 @@ pub(crate) fn refused(error: &str) -> bool {
 /// between this computer and GitHub).
 const SKEW_SECS: i64 = 60;
 
+/// When GitHub made it, in whole seconds. `None`: it does not say so.
+fn made_at(value: &serde_json::Value) -> Option<i64> {
+    let at = chrono::DateTime::parse_from_rfc3339(value["createdAt"].as_str()?).ok()?;
+    Some(at.timestamp())
+}
+
 /// Whether GitHub made it since then. `None`: it does not say when.
 fn made_since(value: &serde_json::Value, since: &chrono::DateTime<chrono::Utc>) -> Option<bool> {
-    let at = chrono::DateTime::parse_from_rfc3339(value["createdAt"].as_str()?).ok()?;
-    Some(at >= *since - chrono::Duration::seconds(SKEW_SECS))
+    Some(made_at(value)? >= since.timestamp() - SKEW_SECS)
 }
 
 fn same_name(a: &str, b: &str) -> bool {
@@ -723,8 +728,9 @@ pub(crate) enum OwnComment {
     Others(Vec<(String, String)>),
 }
 
-/// The person's own comment with exactly this text since a moment. An error:
-/// GitHub does not say enough.
+/// The person's own comment with exactly this text since a moment. One from a
+/// little before it can be the one too, as two clocks differ, but only when
+/// nothing speaks against it. An error: GitHub does not say enough.
 pub(crate) fn find_own_comment(
     runner: &GhRunner,
     cwd: &str,
@@ -745,7 +751,7 @@ pub(crate) fn find_own_comment(
         "There is a comment with these words, and GitHub does not say who wrote it or when."
             .to_string()
     };
-    let (mut others, mut is_unknown) = (Vec::new(), false);
+    let (mut others, mut is_unknown, mut before) = (Vec::new(), false, None);
     for one in comments.iter().rev() {
         let same = plain(one["body"].as_str().unwrap_or("")) == words;
         let url = one["url"].as_str().unwrap_or("");
@@ -771,8 +777,11 @@ pub(crate) fn find_own_comment(
         if mine && !same {
             others.push((id, url.to_string()));
         } else if mine {
-            made_since(one, since).ok_or_else(cannot_tell)?;
-            return Ok(OwnComment::Here(id, url.to_string()));
+            let found = OwnComment::Here(id, url.to_string());
+            if made_at(one).ok_or_else(cannot_tell)? >= since.timestamp() {
+                return Ok(found);
+            }
+            before.get_or_insert(found);
         }
     }
     if !others.is_empty() {
@@ -783,7 +792,7 @@ pub(crate) fn find_own_comment(
                 .into(),
         )
     } else {
-        Ok(OwnComment::Nowhere)
+        Ok(before.unwrap_or(OwnComment::Nowhere))
     }
 }
 

@@ -13,6 +13,7 @@
 use super::*;
 use crate::actions::{still_open, Action, End, Intent, Kind, Look, Proof, State};
 use crate::exact::{Earlier, Found, Planned};
+use crate::file_step::Way;
 use std::path::Path;
 
 /// The tries of this step whose answer got lost, newest first, with what a look
@@ -130,13 +131,16 @@ fn look_at(
             let repeats = (config.http.as_ref()).is_some_and(|one| one.method.repeatable());
             each(&|line| harmless(repeats && says(line)))
         }
-        (NodeKind::File, ..) => each(&|line| {
-            if line.lost_its_place() {
-                return Look::Unknown;
-            }
-            let text = says(line).then_some(planned.content.as_str());
-            in_file(line, text).0
-        }),
+        (NodeKind::File, ..) => {
+            let replaces = config.file.as_ref().is_some_and(|work| work.replace);
+            each(&|line| {
+                if line.lost_its_place() {
+                    return Look::Unknown;
+                }
+                let text = says(line).then_some(planned.content.as_str());
+                in_file(line, replaces, text).0
+            })
+        }
         (NodeKind::Command, ..) => {
             let push = sending::push_now(db, task);
             each(&|line| sending::push_again(push.as_ref(), line, says(line)))
@@ -162,9 +166,23 @@ pub(super) fn saved_as(line: &Action) -> Option<&Path> {
     (!line.url.is_empty()).then(|| Path::new(&line.url))
 }
 
+/// Where the text of a line can be. `replaces`: the step puts it over the file
+/// that is there.
+pub(super) fn way(line: &Action, replaces: bool) -> Way<'_> {
+    match line.revision.parse() {
+        Ok(before) => Way::AtEnd(before),
+        Err(_) if replaces => Way::Over,
+        Err(_) => Way::New(saved_as(line)),
+    }
+}
+
 /// What a file says about an earlier try to write it, and which file has it.
 /// `text` is what the step writes now, when that try was about the same.
-pub(super) fn in_file(line: &Action, text: Option<&str>) -> (Look, Option<std::path::PathBuf>) {
+pub(super) fn in_file(
+    line: &Action,
+    replaces: bool,
+    text: Option<&str>,
+) -> (Look, Option<std::path::PathBuf>) {
     let text = match text {
         Some(text) => text,
         // A line keeps only the beginning of a very long text.
@@ -174,8 +192,7 @@ pub(super) fn in_file(line: &Action, text: Option<&str>) -> (Look, Option<std::p
             return (Look::unsure(why), None);
         }
     };
-    let before = line.revision.parse().ok();
-    match crate::file_step::is_there(Path::new(&line.target), saved_as(line), before, text) {
+    match crate::file_step::is_there(Path::new(&line.target), way(line, replaces), text) {
         Some(Some(path)) => {
             let url = crate::paths::with_slashes(&path);
             let id = String::new();

@@ -962,21 +962,39 @@ fn that_fits(
     all_read.then_some(None)
 }
 
+/// How a step writes its text, which decides where that can be.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Way<'a> {
+    /// A new file, which has a number when its name was taken. With the one that
+    /// the record names.
+    New(Option<&'a Path>),
+    /// Over the file with this name. The same words in another one say nothing.
+    Over,
+    /// At the end of the file, which was this long before.
+    AtEnd(u64),
+}
+
 /// Where the text of a step that was to be written is now. `None`: nobody can
-/// tell. `kept` is the file that the record names. `before` is how long the
-/// file was when it was to be added at its end.
-pub(crate) fn is_there(
-    path: &Path,
-    kept: Option<&Path>,
-    before: Option<u64>,
-    text: &str,
-) -> Option<Option<PathBuf>> {
-    let Some(before) = before else {
-        // With and without the care for formulas.
-        let forms = [false, true].map(|guard| whole(path, text, guard).ok());
-        return that_fits(path, kept, |found| {
-            (forms.iter().flatten()).any(|text| found == text.as_bytes())
-        });
+/// tell.
+pub(crate) fn is_there(path: &Path, way: Way<'_>, text: &str) -> Option<Option<PathBuf>> {
+    // With and without the care for formulas.
+    let forms = || [false, true].map(|guard| whole(path, text, guard).ok());
+    let is_it = |forms: &[Option<String>], found: &[u8]| {
+        (forms.iter().flatten()).any(|text| found == text.as_bytes())
+    };
+    let before = match way {
+        Way::New(kept) => {
+            let forms = forms();
+            return that_fits(path, kept, |found| is_it(&forms, found));
+        }
+        Way::Over => {
+            return match std::fs::read(path) {
+                Ok(found) => Some(is_it(&forms(), &found).then(|| path.to_path_buf())),
+                Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
+                Err(_) => None,
+            }
+        }
+        Way::AtEnd(before) => before,
     };
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,

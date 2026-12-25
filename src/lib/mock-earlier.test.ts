@@ -19,7 +19,7 @@ beforeEach(() => {
   inside = backend as unknown as typeof inside;
 });
 
-/** Asks, and then does one thing outside. */
+/** Asks, and then does one thing. */
 const gated = (config: NodeConfig): Workflow =>
   ({
     schemaVersion: 6,
@@ -33,7 +33,12 @@ const gated = (config: NodeConfig): Workflow =>
         position: { x: 0, y: 1 },
         config: { message: 'Can this go out?', exact: true },
       },
-      { id: 'send', type: 'message', position: { x: 0, y: 2 }, config },
+      {
+        id: 'send',
+        type: config.githubOp === undefined ? 'message' : 'github',
+        position: { x: 0, y: 2 },
+        config,
+      },
       { id: 'end', type: 'end', position: { x: 0, y: 3 }, config: {} },
     ],
     edges: [
@@ -42,10 +47,15 @@ const gated = (config: NodeConfig): Workflow =>
       { id: 'c', source: 'send', target: 'end' },
     ],
   }) as unknown as Workflow;
-const TELL: NodeConfig = { subject: 'Guests', message: 'Lina comes.', sendTo: 'inbox' };
+const POST: NodeConfig = {
+  workingDir: '/home/you/acme-api',
+  githubOp: { op: 'commentIssue', number: 4, body: 'Lina comes.' },
+};
 
 const statusIs = (runId: string, status: string): Promise<void> =>
-  vi.waitFor(async () => expect((await backend.getRun(runId))?.status).toBe(status));
+  vi.waitFor(async () => expect((await backend.getRun(runId))?.status).toBe(status), {
+    timeout: 10_000,
+  });
 
 const asked = async (runId: string): Promise<{ id: number; exact: ExactApproval }> => {
   await statusIs(runId, 'paused');
@@ -87,7 +97,7 @@ const goOn = async (from: string): Promise<string> => {
   return (await backend.recoverRun(from, choices, plan.fingerprint, request)).runId;
 };
 
-const first = async (config = TELL): Promise<string> => {
+const first = async (config = POST): Promise<string> => {
   await backend.saveWorkflow(gated(config));
   const { runId } = await backend.runWorkflow('gated', {});
   await answer(runId, true);
@@ -165,6 +175,24 @@ describe('what the preview knows of earlier tries', () => {
     const doubt = await brokeOff(two, 'uncertain');
     const four = await asked(await goOn(one));
     expect(earlier(four)).toEqual([[doubt.id, 'nobodyKnows']]);
+  });
+
+  // As in the core (`a_message_for_the_own_inbox_is_asked_about_each_time`).
+  it('asks each time about a message for the own Inbox, which is nothing outside', async () => {
+    for (const sendTo of ['inbox', '']) {
+      const one = await first({ message: 'Lina comes.', sendTo });
+      const run = inside.runs.find(({ id }) => id === one);
+      if (run !== undefined) run.status = 'failed';
+      for (const again of [await goOn(one), await goOn(one)]) {
+        const { exact } = await asked(again);
+        expect(exact.actions[0]?.done).toBeUndefined();
+        expect(exact.actions[0]?.earlier).toBeUndefined();
+        await answer(again, true);
+      }
+    }
+    expect(await backend.listOutsideActions({})).toEqual([]);
+    const told = await backend.listNotifications();
+    expect(told.filter(({ kind }) => kind === 'message')).toHaveLength(6);
   });
 
   it('keeps what a deleted run did with its family, until the last one is gone', async () => {

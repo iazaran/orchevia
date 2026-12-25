@@ -431,6 +431,50 @@ async fn an_approval_names_the_one_of_whom_nobody_can_tell() {
     assert_eq!((services.got(0), services.got(1)), (1, 1));
 }
 
+/// A message for the Inbox of this computer does nothing outside. So the record
+/// has no line of it, and every run asks about it (as in `mock-earlier.test.ts`).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_for_the_own_inbox_is_asked_about_each_time() {
+    for to in ["inbox", ""] {
+        let bench = Bench::new();
+        let dir = tempfile::tempdir().unwrap();
+        let once = "[ -e done ] || { touch done; exit 1; }";
+        let wf = flow(
+            "tell",
+            vec![
+                gate(),
+                step("tell", "message", json!({"message": "Hello", "sendTo": to})),
+                step(
+                    "then",
+                    "command",
+                    json!({"executable": "sh", "args": ["-c", once], "workingDir": dir.path()}),
+                ),
+            ],
+        );
+        let told = || {
+            let all = bench.db.list_notifications(50, false).unwrap();
+            all.iter().filter(|one| one.kind == "message").count()
+        };
+        bench.run(&wf, "r1", "", json!({})).await;
+        approve(&bench, &wf, "r1", Vec::new()).await;
+        assert_eq!(told(), 1);
+        broke_off(&bench, "r1", &["tell"]);
+        // Two runs go on from the same one.
+        for (count, run) in [(2, "r2"), (3, "r3")] {
+            assert_eq!(go_on(&bench, "r1", run).await, RunStatus::Paused);
+            let (_, exact) = asked(&bench, run);
+            assert!(!exact.actions[0].done);
+            assert!(found(&exact).is_empty());
+            approve(&bench, &wf, run, Vec::new()).await;
+            assert_eq!(bench.row(run, "tell").status, "succeeded");
+            assert_eq!(told(), count);
+        }
+        let messages = lines(&bench);
+        assert!(messages.iter().all(|one| one.kind != Kind::Message));
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_line_in_a_file_is_written_once() {
@@ -1021,6 +1065,51 @@ async fn a_commit_during_the_wait_is_not_pushed() {
     }
 }
 
+/// A pattern can send more than branches and tags. What another program fetched
+/// during the wait does not go out with it.
+#[cfg(unix)]
+#[tokio::test]
+async fn what_was_fetched_during_the_wait_is_not_pushed_by_a_pattern() {
+    for fetches in [false, true] {
+        let bench = Bench::new();
+        let home = tempfile::tempdir().unwrap();
+        let sh = shop(home.path());
+        sh("cd shop && git update-ref refs/remotes/other/main HEAD");
+        let push = json!({
+            "executable": "git", "args": ["push", "origin", "refs/*:refs/*"],
+            "workingDir": home.path().join("shop"), "publishes": true, "timeoutSecs": 3,
+            "retry": {"maxAttempts": 2, "delayMs": 1500},
+        });
+        let wf = flow("push", vec![step("push", "command", push)]);
+        let first = sh("git -C shop rev-parse HEAD");
+        let meanwhile = async {
+            loop {
+                let rows = bench.db.list_node_results("r1").unwrap();
+                if rows.iter().any(|row| row.status == "retrying") {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            sh("rm there.git/slow");
+            if fetches {
+                sh("cd shop && git update-ref refs/remotes/other/main \
+                    $(git commit-tree -p HEAD -m theirs HEAD^{tree})");
+            }
+        };
+        let (status, ()) = tokio::join!(bench.run(&wf, "r1", "", json!({})), meanwhile);
+        let there = sh("git -C there.git rev-parse refs/remotes/other/main");
+        assert_eq!(there, first, "nobody approved another commit");
+        let problem = bench.row("r1", "push").error.unwrap_or_default();
+        if fetches {
+            assert_eq!(status, RunStatus::Failed);
+            assert!(problem.contains("not send the same commits"), "{problem}");
+            assert_eq!(lines(&bench)[0].state, State::Uncertain);
+        } else {
+            assert_eq!(status, RunStatus::Succeeded, "{problem}");
+        }
+    }
+}
+
 /// Nobody can compare a list of tags that was cut off. So such a push is not
 /// done again by itself, and the page says why.
 #[cfg(unix)]
@@ -1085,6 +1174,91 @@ async fn a_saved_file_with_a_number_is_found_when_the_first_one_is_gone() {
         assert_eq!(names, ["report (3).txt"], "known: {is_known}");
         assert!(bench.row("r2", "save").stdout.contains("report (3).txt"));
     }
+}
+
+/// The step puts its text over the file that is there. Another file with the same
+/// words says nothing about that one.
+#[tokio::test]
+async fn a_file_that_is_replaced_is_only_found_in_its_own_place() {
+    for asks in [false, true] {
+        let bench = Bench::new();
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name);
+        let text = |name: &str| std::fs::read_to_string(file(name)).unwrap();
+        std::fs::write(file("report.txt"), "Of last week").unwrap();
+        let save = json!({"workingDir": dir.path(), "file": {
+            "action": "save", "path": "report.txt", "text": "Of today", "replace": true}});
+        let mut steps = vec![step("save", "file", save)];
+        if asks {
+            steps.insert(0, gate());
+        }
+        let wf = flow("report", steps);
+        bench.run(&wf, "r1", "", json!({})).await;
+        if asks {
+            approve(&bench, &wf, "r1", Vec::new()).await;
+        }
+        assert_eq!(text("report.txt"), "Of today\n");
+        // The computer went off before the file was written.
+        bench
+            .db
+            .connection()
+            .unwrap()
+            .execute_batch("UPDATE outside_actions SET state = 'pending', proof = '', url = ''")
+            .unwrap();
+        broke_off(&bench, "r1", &["save"]);
+        std::fs::write(file("report.txt"), "Of last week").unwrap();
+        std::fs::write(file("report (3).txt"), "Of today\n").unwrap();
+        let status = go_on(&bench, "r1", "r2").await;
+        if asks {
+            assert_eq!(status, RunStatus::Paused);
+            assert_eq!(found(&asked(&bench, "r2").1), [Found::NotThere]);
+            approve(&bench, &wf, "r2", Vec::new()).await;
+        }
+        let row = bench.row("r2", "save");
+        assert_eq!(row.status, "succeeded", "{:?}", row.error);
+        assert_eq!(text("report.txt"), "Of today\n", "asks: {asks}");
+        assert!(!row.stdout.contains("(3)"), "{}", row.stdout);
+
+        // It is there now, so it is not written a second time.
+        broke_off(&bench, "r2", &["save"]);
+        let open = "UPDATE outside_actions SET state = 'pending', proof = '', url = ''";
+        bench.db.connection().unwrap().execute_batch(open).unwrap();
+        go_on(&bench, "r2", "r3").await;
+        if asks {
+            assert_eq!(found(&asked(&bench, "r3").1), [Found::There]);
+            approve(&bench, &wf, "r3", Vec::new()).await;
+        }
+        assert_eq!(bench.row("r3", "save").status, "succeeded");
+        assert!(lines(&bench).iter().all(|one| one.run_id != "r3"));
+    }
+}
+
+/// The same when the file cannot be written at all: the step did nothing.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_replacement_that_failed_is_not_done_by_another_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("report.txt"), "Of last week").unwrap();
+    std::fs::write(dir.path().join("report (3).txt"), "Of today\n").unwrap();
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(dir.path(), mode).unwrap();
+    };
+    allow(0o555);
+    if std::fs::write(dir.path().join("x"), "x").is_ok() {
+        // This account may write everywhere.
+        return;
+    }
+    let save = json!({"workingDir": dir.path(), "file": {
+        "action": "save", "path": "report.txt", "text": "Of today", "replace": true}});
+    let wf = flow("report", vec![step("save", "file", save)]);
+    let status = bench.run(&wf, "r1", "", json!({})).await;
+    allow(0o755);
+    assert_eq!(status, RunStatus::Failed);
+    let line = &lines(&bench)[0];
+    assert_eq!(line.state, State::Failed, "{}", line.url);
 }
 
 /// Without a word about how it ended, nobody knows what a program did.

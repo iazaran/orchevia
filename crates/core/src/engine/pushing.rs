@@ -50,7 +50,12 @@ struct Push<'a> {
     refs: Vec<&'a str>,
     /// Every branch and every tag matters.
     all: bool,
+    /// So does what was fetched, as a pattern names that too.
+    fetched: bool,
 }
+
+/// Where Git keeps what it fetched.
+const FETCHED: &str = "refs/remotes/";
 
 /// Read the arguments of Git. `None`: this is no push, it uses force or deletes
 /// something, or it says something that is not known here.
@@ -60,6 +65,7 @@ fn read<'a>(args: &[&'a str]) -> Option<Push<'a>> {
         remote: None,
         refs: Vec::new(),
         all: false,
+        fetched: false,
     };
     let mut rest = args.iter().copied();
     loop {
@@ -98,7 +104,10 @@ fn read<'a>(args: &[&'a str]) -> Option<Push<'a>> {
         if from.is_empty() || from.starts_with(['+', '^', '-']) || *one == "tag" {
             return None;
         }
-        push.all |= from.contains('*');
+        if let Some((start, _)) = from.split_once('*') {
+            push.all = true;
+            push.fetched |= FETCHED.starts_with(start) || start.starts_with(FETCHED);
+        }
     }
     Some(push)
 }
@@ -154,14 +163,12 @@ pub(super) fn sends(folder: &str, args: &[String]) -> Option<Sends> {
             "" | "no" | "false" | "off" | "0" | "check"
         )
     };
-    let of_remote = |end: &str| {
-        let mut all = settings
-            .iter()
-            .filter(|(key, _)| key.starts_with("remote."));
-        all.any(|(key, value)| key.ends_with(end) && !is_no(value))
-    };
-    if of_remote(".push")
-        || of_remote(".mirror")
+    let mut of_remotes = settings
+        .iter()
+        .filter(|(key, _)| key.starts_with("remote."));
+    // A branch can have any name, also one that reads like a no.
+    if of_remotes
+        .any(|(key, value)| key.ends_with(".push") || (key.ends_with(".mirror") && !is_no(value)))
         || says("push.default") == "matching"
         || !is_no(says("push.recursesubmodules"))
         || !is_no(says("submodule.recurse"))
@@ -215,12 +222,13 @@ pub(super) fn sends(folder: &str, args: &[String]) -> Option<Sends> {
         if is_cut(&all) {
             return Some(Sends::TooMany);
         }
-        // What was fetched is not sent, and a push changes it.
-        let own = (all.lines()).filter(|line| !line.contains(" refs/remotes/"));
-        parts.extend(own.map(str::to_string));
-        if push.refs.iter().any(|one| one.starts_with("refs/remotes/")) {
-            return None;
-        }
+        // A push itself changes what counts as fetched, so that only matters
+        // when it is sent.
+        let is_sent = |line: &&str| {
+            let name = line.split_once(' ').map_or("", |(_, name)| name);
+            push.fetched || !name.starts_with(FETCHED)
+        };
+        parts.extend(all.lines().filter(is_sent).map(str::to_string));
     }
     parts.push(push.remote.unwrap_or("").to_string());
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
@@ -318,6 +326,99 @@ mod tests {
         let one = args("push origin main");
         let first = sends(folder, &one).unwrap();
         assert!(sends(folder, &one).unwrap().is(first.name()));
+    }
+
+    /// A new commit under any name that a push sends makes it another push.
+    #[test]
+    fn a_push_is_compared_with_everything_that_it_sends() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().to_str().unwrap();
+        let git = |args: &[&str]| crate::git::git(folder, args, 60).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "me@example.com"]);
+        git(&["config", "user.name", "Me"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        let first = git(&["rev-parse", "HEAD"]).trim().to_string();
+        let tree = "HEAD^{tree}";
+        let second = git(&["commit-tree", "-p", "HEAD", "-m", "second", tree]);
+        let second = second.trim();
+        let all = [
+            "refs/heads/other",
+            "refs/tags/v1",
+            "refs/remotes/origin/main",
+            "refs/notes/commits",
+            "refs/stash",
+            "refs/other/x",
+        ];
+        for name in all {
+            git(&["update-ref", name, &first]);
+        }
+        let everything = &all[..];
+        for (push, sent) in [
+            ("push backup refs/*:refs/*", everything),
+            ("push backup *:*", everything),
+            ("push backup refs/r*:refs/r*", &all[2..3]),
+            ("push backup refs/remotes/*:refs/heads/*", &all[2..3]),
+            ("push backup refs/remotes/origin/*:refs/heads/*", &all[2..3]),
+            (
+                "push --tags backup refs/remotes/origin/main:refs/heads/x",
+                &all[1..3],
+            ),
+            ("push backup refs/notes/*:refs/notes/*", &all[3..4]),
+            ("push backup refs/heads/*:refs/heads/*", &all[..1]),
+            ("push --all backup", &all[..1]),
+            ("push --branches backup", &all[..1]),
+            ("push --tags backup", &all[1..2]),
+            ("push --follow-tags backup main", &all[1..2]),
+        ] {
+            let args: Vec<String> = push.split(' ').map(str::to_string).collect();
+            let before = sends(folder, &args).unwrap();
+            assert!(sends(folder, &args).unwrap().is(before.name()), "{push}");
+            for name in sent {
+                git(&["update-ref", name, second]);
+                let now = sends(folder, &args);
+                let same = now.is_some_and(|now| now.is(before.name()));
+                assert!(!same, "{push} sends {name}");
+                git(&["update-ref", name, &first]);
+            }
+        }
+        // What was fetched is no news for a push that does not send it.
+        let args = ["push", "--all", "backup"].map(str::to_string);
+        let before = sends(folder, &args).unwrap();
+        git(&["update-ref", "refs/remotes/origin/main", second]);
+        assert!(sends(folder, &args).unwrap().is(before.name()));
+    }
+
+    /// What the settings of a project send besides cannot be compared, also when
+    /// a branch has a name that reads like a no.
+    #[test]
+    fn a_push_with_settings_of_its_own_is_not_done_again() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().to_str().unwrap();
+        let git = |args: &[&str]| crate::git::git(folder, args, 60).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "me@example.com"]);
+        git(&["config", "user.name", "Me"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        let args = ["push", "origin"].map(str::to_string);
+        for (setting, value, is_free) in [
+            ("remote.origin.push", "refs/*:refs/*", false),
+            ("remote.origin.push", "no", false),
+            ("remote.origin.push", "off", false),
+            ("remote.origin.mirror", "true", false),
+            ("remote.origin.mirror", "false", true),
+            ("push.default", "matching", false),
+        ] {
+            assert!(sends(folder, &args).is_some());
+            git(&["config", setting, value]);
+            assert_eq!(sends(folder, &args).is_some(), is_free, "{setting} {value}");
+            git(&["config", "--unset", setting]);
+        }
+        // Each tag that a commit has goes along, so all of them count.
+        git(&["config", "push.followTags", "true"]);
+        let before = sends(folder, &args).unwrap();
+        git(&["tag", "-a", "-m", "One", "v1"]);
+        assert!(!sends(folder, &args).unwrap().is(before.name()));
     }
 
     #[test]
