@@ -510,6 +510,24 @@ async fn a_page_cannot_lead_into_the_own_network() {
     assert!(error.contains("cannot be reached"), "{error}");
 }
 
+#[tokio::test]
+async fn an_older_page_keeps_its_letters() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/", listener.local_addr().unwrap());
+    let served = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.read(&mut [0; 4_096]).unwrap();
+        let answer = b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=iso-8859-1\r\nContent-Length: 6\r\nConnection: close\r\n\r\nM\xfcller";
+        stream.write_all(answer).unwrap();
+    });
+    let (text, _) = download(&address, 100, Some("127.0.0.1"), None)
+        .await
+        .unwrap();
+    served.join().unwrap();
+    assert_eq!(text, "Müller");
+}
+
 /// `cargo test real_descriptions -- --ignored` with `ORCHEVIA_SPECS` set to a
 /// folder of downloaded descriptions shows what the reader makes of them.
 #[test]

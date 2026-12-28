@@ -110,6 +110,28 @@ fn files_are_read_found_and_changed() {
 }
 
 #[test]
+fn a_file_of_excel_or_windows_keeps_its_letters() {
+    let (dir, files) = files(FileAccess::Read);
+    std::fs::write(
+        dir.path().join("old.csv"),
+        b"Kunde;Ort\nM\xfcller;K\xf6ln\n",
+    )
+    .unwrap();
+    let wide = "\u{feff}Kunde\nMüller\n".encode_utf16();
+    let wide: Vec<u8> = wide.flat_map(u16::to_le_bytes).collect();
+    std::fs::write(dir.path().join("wide.txt"), wide).unwrap();
+    std::fs::write(dir.path().join("odd.bin"), b"a\0b\xff").unwrap();
+    let read = |name: &str| files.run("Read", &json!({"file_path": name}));
+    assert!(ok(read("old.csv")).contains("Müller;Köln"));
+    assert!(ok(read("wide.txt")).contains("Müller"));
+    assert!(read("odd.bin").unwrap_err().contains("no text"));
+    assert_eq!(
+        ok(files.run("Grep", &json!({"pattern": "Köln"}))),
+        "old.csv:2: Müller;Köln"
+    );
+}
+
+#[test]
 fn reading_only_changes_nothing() {
     let (dir, files) = files(FileAccess::Read);
     std::fs::write(dir.path().join("a.txt"), "x").unwrap();
