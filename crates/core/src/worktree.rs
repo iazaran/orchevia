@@ -27,6 +27,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod newest;
+
 /// The folder under the workspace folder that holds every run's worktree.
 const PARENT: &str = "Worktrees";
 /// Names the owner, in Git's folder for the worktree (never in the checkout).
@@ -172,6 +174,27 @@ impl RunWorktree {
 /// Whether the workflow asks for a worktree for each run.
 pub fn enabled(workflow: &Workflow) -> bool {
     workflow.defaults.as_ref().is_some_and(|d| d.worktree)
+}
+
+/// Whether that worktree starts from the newest state on the server.
+pub(crate) fn starts_fresh(workflow: &Workflow) -> bool {
+    enabled(workflow) && workflow.defaults.as_ref().is_some_and(|d| d.worktree_fresh)
+}
+
+/// What is wrong with that choice. Mirrors `freshProblems` in `worktree.ts`.
+pub(crate) fn fresh_problem(workflow: &Workflow) -> Option<(&'static str, String)> {
+    if !workflow.defaults.as_ref()?.worktree_fresh {
+        return None;
+    }
+    if !enabled(workflow) {
+        return Some((
+            "worktree-fresh-alone",
+            "Only a run with its own copy can start from the newest state on the server. Turn on “Let each run work in its own copy” too.".into(),
+        ));
+    }
+    let branch = newest::chosen_branch(workflow)?;
+    let problem = crate::git::validate_branch_name(branch).err()?;
+    Some(("git-branch-invalid", problem))
 }
 
 /// A Git step that adds or removes worktrees itself, in a workflow that
@@ -591,6 +614,19 @@ pub(crate) fn plan_below(
     }))
 }
 
+/// The server that the copy of a run starts from. Without one, a run would
+/// start from what is there, new or old. Asks nobody outside this computer.
+pub(crate) fn server_of(workflow: &Workflow) -> Result<String, String> {
+    let project = project_folder(workflow)
+        .ok_or("This workflow has no project folder, so a run cannot start from the newest state on the server. Choose the folder of a project that uses Git, or turn off “Start from the newest state on the server” in the settings of the workflow.")?;
+    if !crate::engine::is_executable_available("git") {
+        return Err("Git was not found, so a run cannot start from the newest state on the server. Install Git first.".into());
+    }
+    let root = crate::git::discover_root(project)
+        .ok_or_else(|| format!("{project} is not a Git repository, so a run cannot start from the newest state on the server. Choose the folder of a project that uses Git, or turn off “Start from the newest state on the server” in the settings of the workflow."))?;
+    newest::remote(&root, newest::chosen_branch(workflow))
+}
+
 /// Decide where a new run works. Makes nothing yet, except the parent folder.
 /// `None` when the workflow does not ask for a worktree.
 pub fn plan(
@@ -601,6 +637,9 @@ pub fn plan(
 ) -> Result<Option<RunWorktree>, String> {
     if !enabled(workflow) {
         return Ok(None);
+    }
+    if starts_fresh(workflow) {
+        server_of(workflow)?;
     }
     let Some(project) = project_folder(workflow) else {
         return Ok(Some(RunWorktree::fallback(
@@ -665,7 +704,8 @@ fn verify(worktree: &RunWorktree) -> Result<(), String> {
     ))
 }
 
-fn create(worktree: &RunWorktree) -> Result<(), String> {
+/// `start` is the commit that it begins with.
+fn create(worktree: &RunWorktree, start: &str) -> Result<(), String> {
     if Path::new(&worktree.path).symlink_metadata().is_ok() {
         return Err(format!("{} already exists.", worktree.path));
     }
@@ -673,7 +713,7 @@ fn create(worktree: &RunWorktree) -> Result<(), String> {
     // step makes the run's branch here.
     git(
         &worktree.repo,
-        &["worktree", "add", "--detach", &worktree.path, "HEAD"],
+        &["worktree", "add", "--detach", &worktree.path, start],
         CHECKOUT_SECS,
     )
     .map_err(|e| format!("Git could not make the worktree for this run: {e}"))?;
@@ -688,6 +728,13 @@ fn check_folders(bound: &Workflow, worktree: &RunWorktree) -> Result<(), String>
     for dir in folders(bound) {
         let dir = Path::new(dir);
         if let Ok(rel) = dir.strip_prefix(&worktree.path) {
+            if !dir.is_dir() && starts_fresh(bound) {
+                return Err(format!(
+                    "The folder '{}' is not in the newest state of {} on the server, so it is missing in this run's worktree. Choose a branch that has it, or push it first.",
+                    rel.display(),
+                    worktree.repo
+                ));
+            }
             if !dir.is_dir() {
                 return Err(format!(
                     "The folder '{}' is not in the last commit of {}, so it is missing in this run's worktree. Commit it first, or turn off the separate worktree for this workflow.",
@@ -707,8 +754,9 @@ pub(crate) async fn enter(
     run_id: &str,
     workflow: &Workflow,
     execution: &mut RunExecution,
-    cancelled: &AtomicBool,
+    cancelled: &Arc<AtomicBool>,
 ) -> Result<Option<Workflow>, String> {
+    let stays = (execution.privacy.as_ref()).is_some_and(crate::private_mode::Privacy::is_local);
     let Some(worktree) = execution.worktree.as_mut().filter(|w| !w.path.is_empty()) else {
         return Ok(None);
     };
@@ -720,12 +768,25 @@ pub(crate) async fn enter(
     let db = Arc::clone(db);
     let run = run_id.to_string();
     let source = workflow.clone();
-    let (entered, bound) = tokio::task::spawn_blocking(move || {
+    let stop = Arc::clone(cancelled);
+    let made = tokio::task::spawn_blocking(move || {
         if entered.removed.is_some() {
             return Err("The worktree of this run was removed. Start a new run.".to_string());
         }
         if !entered.created {
-            create(&entered)?;
+            let start = if !starts_fresh(&source) {
+                "HEAD".to_string()
+            } else if stays {
+                return Err(crate::private_mode::strict::fetches().text());
+            } else {
+                let branch = newest::chosen_branch(&source);
+                match newest::fetch(&entered.repo, branch, &stop) {
+                    Ok(commit) => commit,
+                    Err(newest::Missing::Because(problem)) => return Err(problem),
+                    Err(newest::Missing::Cancelled) => return Ok(None),
+                }
+            };
+            create(&entered, &start)?;
             entered.created = true;
             db.set_run_worktree(&run, &entered)
                 .map_err(|e| e.to_string())?;
@@ -733,10 +794,13 @@ pub(crate) async fn enter(
         verify(&entered)?;
         let bound = bind(&source, Some(&entered));
         check_folders(&bound, &entered)?;
-        Ok((entered, bound))
+        Ok(Some((entered, bound)))
     })
     .await
     .map_err(|e| e.to_string())??;
+    let Some((entered, bound)) = made else {
+        return Ok(None);
+    };
     *worktree = entered;
     Ok(Some(bound))
 }

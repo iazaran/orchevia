@@ -50,6 +50,7 @@
     "git-message-required",
     "git-path-required",
     "git-worktree-managed",
+    "worktree-fresh-alone",
     "github-op-required",
     "github-title-required",
     "github-branches-required",
@@ -4804,6 +4805,186 @@
           "nodeId": "tell"
         }
       ]
+    },
+    {
+      "name": "the newest state on the server is only for a run with its own copy",
+      "workflow": {
+        "defaults": {
+          "repoDir": "/code/app",
+          "worktreeFresh": true
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "say",
+            "type": "command",
+            "config": {
+              "executable": "echo"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "say"
+          },
+          {
+            "id": "e2",
+            "source": "say",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "worktree-fresh-alone",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "name": "a copy cannot start from a branch that cannot exist",
+      "workflow": {
+        "defaults": {
+          "repoDir": "/code/app",
+          "branch": "my work",
+          "worktree": true,
+          "worktreeFresh": true
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "say",
+            "type": "command",
+            "config": {
+              "executable": "echo"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "say"
+          },
+          {
+            "id": "e2",
+            "source": "say",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "git-branch-invalid",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "name": "a branch that a step makes is a matter of that step",
+      "workflow": {
+        "defaults": {
+          "repoDir": "/code/app",
+          "branch": "my work",
+          "worktree": true,
+          "worktreeFresh": true
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "make",
+            "type": "git",
+            "config": {
+              "gitOp": {
+                "op": "branchCreate",
+                "name": "my work"
+              }
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "make"
+          },
+          {
+            "id": "e2",
+            "source": "make",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "git-branch-invalid",
+          "severity": "error",
+          "nodeId": "make"
+        }
+      ]
+    },
+    {
+      "name": "a copy that starts from the main branch of the server",
+      "workflow": {
+        "defaults": {
+          "repoDir": "/code/app",
+          "worktree": true,
+          "worktreeFresh": true
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "say",
+            "type": "command",
+            "config": {
+              "executable": "echo"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "say"
+          },
+          {
+            "id": "e2",
+            "source": "say",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": []
     }
   ]
 }

@@ -529,6 +529,12 @@ Accepting a generated workflow saves it for editing; it never runs the graph.
   `execution.worktree` (`repo`, `path`, `owner`, then `note`, `kept` or `removed`). A
   run in the folder of the run that started it has `shared: true` and the `owner` of
   that run.
+- `defaults.worktreeFresh` (optional boolean, v1.3.0, off when absent): that worktree starts
+  from the newest state of `defaults.branch` on the server, or of the server's main branch
+  when there is none or a `branchCreate` step makes it. Orchevia fetches it before the first
+  step, and the run stops there when that fails. Without `defaults.worktree`, validation
+  refuses it (`worktree-fresh-alone`). An older version ignores it and starts from the last
+  commit on the computer.
 - Validation refuses `worktreeAdd` and `worktreeRemove` steps in such a workflow
   (`git-worktree-managed`).
 - No schema bump: older versions ignore the field and run in the project folder.

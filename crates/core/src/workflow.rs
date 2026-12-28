@@ -57,6 +57,10 @@ pub struct WorkflowDefaults {
     /// repository (v1.1.0). Off unless the person or a template sets it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worktree: bool,
+    /// That worktree starts from the newest state on the server (v1.3.0),
+    /// which Orchevia fetches first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree_fresh: bool,
     /// The language of what its AI steps write (v1.2.0, `answer_language.rs`):
     /// `automatic`, or the code of a language of the app. Absent: a question
     /// says nothing about it.
@@ -1143,6 +1147,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "git-message-required",
     "git-path-required",
     "git-worktree-managed",
+    "worktree-fresh-alone",
     "github-op-required",
     "github-title-required",
     "github-branches-required",
@@ -1877,6 +1882,9 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
 
     for (code, message, step) in crate::answer_language::problems(wf.defaults.as_ref(), &wf.nodes) {
         push_error(&mut issues, code, message.to_string(), step);
+    }
+    if let Some((code, message)) = crate::worktree::fresh_problem(wf) {
+        push_error(&mut issues, code, message, None);
     }
 
     // Node-level config checks.

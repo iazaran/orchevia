@@ -192,6 +192,11 @@ setting of the workflow that runs decides:
 | Has it off, the run above has a worktree, and both use the same repository | In the worktree of the run above. It sees the files there, and your checkout stays as it is. The run above removes the folder at its end. It does not start when it works in two repositories that each have a worktree above. |
 | Has it off otherwise                                                       | In its project folder, as usual.                                                                                                                                                                                               |
 
+A worktree can also start from
+[the newest state on the server](./integrations.md#start-from-the-newest-state-on-the-server-v130)
+instead of the last commit (v1.3.0). Orchevia fetches it before the first step, and the run stops
+there when that fails.
+
 To hand work from one item to the next, commit it on a branch or leave the setting off
 for the workflow below.
 

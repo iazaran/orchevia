@@ -5,6 +5,10 @@ use crate::run_controls::{RecoveryChoice, RunOptions};
 use crate::workflow::CURRENT_SCHEMA_VERSION;
 use serde_json::json;
 
+/// A copy that starts from the newest state on the server.
+#[path = "worktree_fresh_tests.rs"]
+mod fresh;
+
 struct Bench {
     project: tempfile::TempDir,
     workspace: tempfile::TempDir,
@@ -567,7 +571,7 @@ async fn an_interrupted_run_keeps_its_worktree_for_recovery() {
         "run-cut",
         &wf,
         &mut execution,
-        &AtomicBool::new(false),
+        &Arc::new(AtomicBool::new(false)),
     )
     .await
     .unwrap()

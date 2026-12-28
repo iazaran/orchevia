@@ -19,6 +19,7 @@ import { secondForStep, wouldGoOn, type Why } from './no-answer';
 import type { Finding, FixPlace, PreflightReport, Starter } from './preflight';
 import {
   conflictsIn,
+  copyConflict,
   ownPrivacy,
   providerOf,
   privacyBelow,
@@ -180,6 +181,15 @@ export function mockPreflight(
         severity: 'stops',
         place: 'step',
         ...at(each, node),
+      });
+    const copy = copyConflict(privacy, each);
+    if (copy !== null)
+      add({
+        ...copy,
+        kind: 'privacy',
+        severity: 'stops',
+        place: 'workflow',
+        ...at(each),
       });
     for (const node of each.nodes) {
       const here = at(each, node);

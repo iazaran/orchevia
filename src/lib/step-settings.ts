@@ -39,6 +39,7 @@ export function workflowSettings({ defaults, limits }: Workflow): string[] {
   const all: [boolean, string][] = [
     [(defaults?.branch ?? '').trim() !== '', 'branch'],
     [defaults?.worktree === true, 'own copy'],
+    [defaults?.worktreeFresh === true, 'newest state'],
     [(defaults?.memory ?? '').trim() !== '', 'memory'],
     [
       Object.entries(limits ?? {}).some(

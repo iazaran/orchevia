@@ -24,6 +24,9 @@ const isSet = (value: unknown): boolean =>
 export function leftOut(sent: Workflow, kept: Workflow): boolean {
   if (isSet(sent.defaults?.language) && kept.defaults?.language === undefined)
     return true;
+  // Since 1.3.0. An older version would start its copy from an old state.
+  if (isSet(sent.defaults?.worktreeFresh) && kept.defaults?.worktreeFresh === undefined)
+    return true;
   return sent.nodes.some((node) => {
     const there = kept.nodes.find((one) => one.id === node.id);
     return (

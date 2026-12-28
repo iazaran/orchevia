@@ -166,14 +166,26 @@ it('offers a separate worktree once a workflow has a project folder', async () =
   const box = screen.getByRole('checkbox', { name });
   expect(box).not.toBeChecked();
   expect(box).toHaveAccessibleDescription(/your files stay as they are/);
+  const newest = { name: 'Start from the newest state on the server' };
+  expect(screen.queryByRole('checkbox', newest)).toBeNull();
+  const saved = async (): Promise<unknown> =>
+    (await backend.getWorkflow(stored.id))?.definition.defaults;
+  fireEvent.click(box);
+  const own = { repoDir: '/code/app', worktree: true, language: 'automatic' };
+  await waitFor(async () => expect(await saved()).toEqual(own));
+  const fresh = screen.getByRole('checkbox', newest);
+  expect(fresh).not.toBeChecked();
+  expect(fresh).toHaveAccessibleDescription(/the run stops before its first step/);
+  fireEvent.click(fresh);
+  await waitFor(async () =>
+    expect(await saved()).toEqual({ ...own, worktreeFresh: true }),
+  );
+  // Without a copy there is nothing that could start there.
   fireEvent.click(box);
   await waitFor(async () =>
-    expect((await backend.getWorkflow(stored.id))?.definition.defaults).toEqual({
-      repoDir: '/code/app',
-      worktree: true,
-      language: 'automatic',
-    }),
+    expect(await saved()).toEqual({ repoDir: '/code/app', language: 'automatic' }),
   );
+  expect(screen.queryByRole('checkbox', newest)).toBeNull();
 });
 
 it('preserves edits made while detecting a workflow branch', async () => {

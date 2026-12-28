@@ -1991,6 +1991,17 @@ impl Engine {
             };
             issues.extend(missing_for_steps(&self.db, workflow, privacy, motif, done)?);
             issues.extend(self.may_not_run(workflow, privacy, done));
+            if let Some(conflict) =
+                crate::private_mode::strict::copy_conflict(privacy, workflow, options.practice())
+            {
+                issues.push(crate::workflow::ValidationIssue {
+                    code: conflict.code.to_string(),
+                    message: conflict.text(),
+                    severity: ValidationSeverity::Error,
+                    node_id: None,
+                    edge_id: None,
+                });
+            }
             issues.extend(crate::chosen_files::problem(&self.db, workflow, &merged));
         }
         if issues
@@ -2461,15 +2472,9 @@ impl Engine {
             .db
             .get_run(run_id)?
             .ok_or_else(|| EngineError::UnknownRun(run_id.to_string()))?;
-        let bound = crate::worktree::enter(
-            &self.db,
-            run_id,
-            workflow,
-            &mut run.execution,
-            flag.as_ref(),
-        )
-        .await
-        .map_err(EngineError::Validation)?;
+        let bound = crate::worktree::enter(&self.db, run_id, workflow, &mut run.execution, flag)
+            .await
+            .map_err(EngineError::Validation)?;
         let workflow = bound.as_ref().unwrap_or(workflow);
         let graph = Graph::build(workflow)?;
         let session_locks: SessionLocks = Arc::new(tokio::sync::Mutex::new(HashMap::new()));

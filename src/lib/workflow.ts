@@ -40,6 +40,7 @@ import { checksProblems, type Check } from './checks';
 import { opinionProblems, type SecondOpinion } from './second-opinion';
 import { answerLanguageProblems, AUTOMATIC } from './answer-language';
 import { canBeUnfinished, unfinishedProblem } from './unfinished';
+import { freshProblems } from './worktree';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -667,6 +668,8 @@ export interface WorkflowDefaults {
    * (v1.1.0). Absent means off.
    */
   worktree?: boolean;
+  /** That worktree starts from the newest state on the server (v1.3.0). */
+  worktreeFresh?: boolean;
   /**
    * The language of what its AI steps write (v1.2.0): `automatic`, or the code
    * of a language of the app. Absent: a question says nothing about it.
@@ -964,17 +967,30 @@ export function setWorkflowDefaults(
       ? {}
       : { memory: workflow.defaults.memory }),
     ...(workflow.defaults?.worktree === true ? { worktree: true } : {}),
+    ...(workflow.defaults?.worktreeFresh === true ? { worktreeFresh: true } : {}),
     ...(workflow.defaults?.language === undefined
       ? {}
       : { language: workflow.defaults.language }),
   });
 }
 
-/** Turn a separate Git worktree for each run on or off. */
-export function setWorkflowWorktree(workflow: Workflow, worktree: boolean): Workflow {
-  const { worktree: _previous, ...rest } = workflow.defaults ?? {};
+/**
+ * Turn a separate Git worktree for each run on or off, and whether it starts
+ * from the newest state on the server. Without the first there is no second.
+ */
+export function setWorkflowWorktree(
+  workflow: Workflow,
+  worktree: boolean,
+  fresh = false,
+): Workflow {
+  const { worktree: _previous, worktreeFresh: _fresh, ...rest } = workflow.defaults ?? {};
   void _previous;
-  return withDefaults(workflow, { ...rest, ...(worktree ? { worktree } : {}) });
+  void _fresh;
+  return withDefaults(workflow, {
+    ...rest,
+    ...(worktree ? { worktree } : {}),
+    ...(worktree && fresh ? { worktreeFresh: true } : {}),
+  });
 }
 
 /** Set (or clear, when blank) the memory a workflow's runs continue. */
@@ -1379,6 +1395,7 @@ export const VALIDATION_CODES = [
   'git-message-required',
   'git-path-required',
   'git-worktree-managed',
+  'worktree-fresh-alone',
   'github-op-required',
   'github-title-required',
   'github-branches-required',
@@ -2270,6 +2287,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     (node.config.workingDir ?? '').trim() === '' && !hasDefaultDir;
 
   for (const [code, message, id] of answerLanguageProblems(wf)) error(code, message, id);
+  for (const [code, message] of freshProblems(wf)) error(code, message);
 
   for (const node of wf.nodes) {
     const config = node.config;

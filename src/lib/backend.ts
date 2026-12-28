@@ -31,6 +31,7 @@ import { MockPrivacy } from './mock-private';
 import { OTHER_AIS_KIND, type OtherAis } from './other-ais';
 import {
   conflictsIn,
+  copyConflict,
   privacyBelow,
   providerOf,
   stricter,
@@ -3584,6 +3585,8 @@ class MockBackend implements Backend {
         }
         const refused = this.privacyProblem(each, privacy, shown);
         if (refused !== null) throw new Error(refused);
+        const copy = copyConflict(privacy, each, runOptions.rehearsal);
+        if (copy !== null) throw new Error(`${copy.problem} ${copy.fix}`);
       }
     if (isMotif(workflow)) {
       validateMotif(

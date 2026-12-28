@@ -724,6 +724,12 @@ impl<'a> Look<'a> {
             let finding = self.finding(here, conflict.code, Kind::Privacy, Place::Step);
             self.say(finding, Severity::Stops, conflict.problem, conflict.fix);
         }
+        if let Some(conflict) =
+            crate::private_mode::strict::copy_conflict(privacy, here.workflow, false)
+        {
+            let finding = self.finding(here, conflict.code, Kind::Privacy, Place::Workflow);
+            self.say(finding, Severity::Stops, conflict.problem, conflict.fix);
+        }
         if !(privacy.hides() && privacy.open_files) {
             return;
         }
@@ -821,6 +827,14 @@ impl<'a> Look<'a> {
         let workflow = here.workflow;
         for issue in crate::workflow::validate_workflow(workflow) {
             self.issue(here, &issue);
+        }
+        // Git says which server the project has. Nobody asks that server here.
+        if self.depth == Depth::Programs && crate::worktree::starts_fresh(workflow) {
+            if let Err(problem) = crate::worktree::server_of(workflow) {
+                let (problem, fix) = in_two(&problem, "Open the settings of the workflow.");
+                let finding = self.finding(here, "copy-no-server", Kind::Folder, Place::Workflow);
+                self.say(finding, Severity::Stops, problem, fix);
+            }
         }
         let motif = crate::motif::enabled(workflow);
         let missing =

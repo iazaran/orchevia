@@ -31,8 +31,8 @@ Safety rules enforced by the adapter (not just the UI):
 
 ## A worktree for each run (v1.1.0)
 
-Press the start in **Steps**, or the background of the **Map**, and turn on **Give each run its
-own Git worktree** below the project folder. It is off unless you choose it, or create a workflow from the
+Press the start in **Steps**, or the background of the **Map**, and turn on **Let each run
+work in its own copy** under **More settings**. It is off unless you choose it, or create a workflow from the
 **Ticket to Draft PR** template.
 
 - Each run works in its own folder:
@@ -42,6 +42,9 @@ own Git worktree** below the project folder. It is off unless you choose it, or 
   **Branch create** step makes the branch there. Changes you have not committed are not
   in it, and neither are files that Git ignores, such as `node_modules` or `.env`. Add
   a step that installs what the run needs.
+- **Start from the newest state on the server** (v1.3.0), below that choice, starts the
+  folder from what the server has right now instead. See
+  [the next chapter](#start-from-the-newest-state-on-the-server-v130).
 - Every step that works in the project folder, or in a folder inside it, uses the
   worktree. Folders elsewhere stay as they are. A **Read or save a file** step does the
   same, also when you wrote the whole path of a file in the project. A file that Git
@@ -68,6 +71,28 @@ own Git worktree** below the project folder. It is off unless you choose it, or 
   folder is inside a repository, the run does not start.
 - An AI profile that always works in its own folder cannot work in the repository of
   such a workflow, because it would leave the worktree.
+
+### Start from the newest state on the server (v1.3.0)
+
+Without this choice, a run starts from the last commit that is on your computer, which can be
+old. With it, Orchevia fetches first, right before the first step.
+
+- It fetches the **Branch** of the workflow. Without one it takes the main branch of the
+  server. It does so too when a **Branch create** step makes that branch, because the server
+  does not have it yet.
+- The server is the one that Git notes for that branch, else `origin`, else the only one
+  that the project has.
+- Your own branches, your files and what you have checked out stay as they are. In your
+  repository only Git's note of that branch on the server changes, as with every
+  `git fetch`.
+- Git signs in with what your computer has already, such as an SSH key or a saved password.
+  It never asks for one, so a run that starts at night does not wait for you. An SSH key with a
+  passphrase has to be in your SSH agent.
+- When fetching fails, the run stops before its first step and says why. It never goes on
+  with an old state. The same counts for a project without a server, and for a folder that is
+  not a Git repository.
+- Practice and test runs make no copy, so they fetch nothing. With **Nothing leaves this
+  computer**, the start is refused.
 
 ## Worktree steps
 
