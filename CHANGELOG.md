@@ -22,9 +22,9 @@ you type stays, long workflows and long histories are faster, and many errors ar
 - **Questions before something is lost.** A form with changes asks before it closes, and so do the
   window of an assistant and a finished draft of the AI. **Cancel run** asks when the run waits for you
   or has worked for more than two minutes.
-- **A table that cannot be read right stops the step** and names the line, for example when a row has
-  too many cells or a quotation mark stays open. Before, values could end up under the wrong name.
-  A saved workflow that reads such a table can stop now.
+- **A step that reads a table stops when the table cannot be read right** and names the line, for example
+  when a row has too many cells or a quotation mark stays open. Before, values could end up under the
+  wrong name. A saved workflow that reads such a table can stop now.
 - **A cron such as `5/15 * * * *` runs every 15 minutes** from minute 5 on, as in other programs and as
   the preview says. Before, it ran once an hour.
 - **A schedule for a single date** that cannot start tries for 15 minutes. Then it is turned off, and its
@@ -46,7 +46,8 @@ you type stays, long workflows and long histories are faster, and many errors ar
   text before you can type.
 - "Teach by example" keeps what you decided when you go back to the examples.
 - A workflow that signs in with a saved key can be saved and shared as a template. One with a password
-  or a key in it is still refused, and the message names the step.
+  or a key in it is still refused, also when the password has several words, and the message names the
+  step.
 - Pressing "Save template" or "Import into my library" twice makes only one.
 - When an AI cannot draft your workflow, you read why, for example that nobody is signed in.
 - Setup asks before it goes on without an app that you were filling in, and keeps your answers when it
@@ -54,12 +55,15 @@ you type stays, long workflows and long histories are faster, and many errors ar
 
 **Runs**
 
-- What you typed as an answer, a decision or feedback stays when you open another run or page.
+- What you typed as an answer, a decision or feedback stays when you open another run or page. Feedback
+  that was not sent before the run ended is still there to copy, and so is a task for an assistant that
+  did not start.
 - A run that ended while the disk was full no longer shows as running until the next start. When a run
   fails, none of its steps shows as running any more.
 - Very long outputs without line breaks no longer stop the window, and what a long step is doing keeps
   moving until its end.
-- One run that this version cannot read no longer hides all the others.
+- One run that this version cannot read no longer hides all the others. While it works or waits, it stays
+  in the list, and you can cancel it.
 - Links in the answers of an AI work when the address has brackets or a title.
 - Amounts and counts in reports follow your language, such as 1.250,50 in German.
 - Usage, "What it brought" and "Sent and changed" never show the numbers of an earlier choice.
@@ -71,8 +75,8 @@ you type stays, long workflows and long histories are faster, and many errors ar
 - When the program of an AI stays open after its answer, the step takes the answer after a minute
   instead of failing at its time limit.
 - A step no longer fails because Claude Code looked at a very large picture.
-- An app step passes on the text of files that the app sends, and the addresses of files that it names.
-  A very long answer says that it was cut.
+- An app step passes on the text of files that the app sends with its text, and the addresses of files
+  that it names. An answer in JSON stays as it is. A very long answer says that it was cut.
 - Apps that print a greeting or other lines work too.
 - AI services can change several lines in a Windows file, and its line ends stay.
 - A Codex agent with full access through its own options is shown as one, and `Bash(*)` counts as
@@ -97,7 +101,7 @@ you type stays, long workflows and long histories are faster, and many errors ar
 **Files, tables and mail**
 
 - Rows that are added to an older CSV file from Excel keep its letters, such as ö and é, and find their
-  columns. Tables that start with the line `sep=;` are read. True and false from a German, French or
+  columns. Tables that start with the line `sep=;` are read, and rows are added to them. True and false from a German, French or
   Spanish Excel are read as yes and no.
 - Photos that a phone puts between the words of a mail are saved with its other files.
 - "Reminders for Unpaid Invoices" writes no reminder for a credit note and says how many were left out.
@@ -119,7 +123,8 @@ you type stays, long workflows and long histories are faster, and many errors ar
   seconds.
 - Changing an example, an automation or a memory in the browser no longer fails because the computer
   worked with it in the meantime.
-- A form that was open for a while asks before it replaces a newer version of an AI, schedule or watcher.
+- A form that was open for a while asks before it replaces a newer version of an AI, schedule or watcher,
+  or brings back one that was deleted meanwhile.
 - "Is it still there?" for a reply draft also works in a browser that may run and approve.
 - On a phone, the number at the Inbox is easy to read in the dark theme.
 
