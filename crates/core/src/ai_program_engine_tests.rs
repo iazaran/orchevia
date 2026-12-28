@@ -4,7 +4,7 @@ use crate::{
     agents::{AdapterKind, AgentProfile},
     db::{RunStatus, StoredNodeResult},
     engine::{CancellationRegistry, Engine},
-    run_controls::RunOptions,
+    run_controls::{reported_spend, RunOptions},
     SqliteDb, Workflow,
 };
 use serde_json::{json, Value};
@@ -130,6 +130,104 @@ fn result(total: f64) -> String {
     .to_string()
 }
 
+/// Claude Code counts what a conversation cost before into the next turn.
+#[tokio::test]
+async fn a_conversation_that_goes_on_costs_only_what_each_turn_added() {
+    let (init, one, two, three) = (init("2.1.277"), result(2.0), result(5.0), result(5.3));
+    let bench = bench(
+        AdapterKind::Claude,
+        &[&[&init, &one], &[&init, &two], &[&init, &three]],
+    );
+    let workflow = conversation(3, json!({}));
+    let rows = run(&bench, &workflow, Some(6.0)).await;
+    assert_eq!(costs(&rows), [2.0, 3.0, 0.3]);
+    // Each turn reports its own tokens, so these stay.
+    assert!(rows
+        .iter()
+        .all(|row| about(row)["agentUsage"]["input_tokens"] == 3));
+    // The limit, the budget of the month and the page about costs agree.
+    assert_eq!(status(&bench), RunStatus::Succeeded);
+    let same = |usd: f64| assert!((usd - 5.3).abs() < 1e-9, "{usd}");
+    same(reported_spend(&workflow, &rows, false).reported_usd);
+    let budget = crate::budget::status(&bench.db, chrono::Utc::now()).unwrap();
+    same(budget.spent_usd);
+    let usage = crate::usage::usage_summary(&bench.db, &Default::default()).unwrap();
+    same(usage.totals.reported_usd);
+}
+
+/// When the two numbers may not belong together, the one that the program
+/// reported stays.
+#[tokio::test]
+async fn a_doubtful_total_is_taken_as_it_was_reported() {
+    let new = init("2.1.277");
+    let old = init("2.1.276");
+    let odd = init("next");
+    let without = INIT.to_string();
+    for (first, second, total) in [
+        (&old, &old, 5.0),
+        (&old, &new, 5.0),
+        (&new, &old, 5.0),
+        (&new, &odd, 5.0),
+        (&without, &without, 5.0),
+        (&new, &new, 1.5),
+    ] {
+        let (one, two) = (result(2.0), result(total));
+        let bench = bench(AdapterKind::Claude, &[&[first, &one], &[second, &two]]);
+        let rows = run(&bench, &conversation(2, json!({})), None).await;
+        assert_eq!(about(&rows[1])["agentSession"]["reused"], true);
+        assert_eq!(costs(&rows), [2.0, total], "{first} {second}");
+    }
+}
+
+/// A conversation that starts anew has nothing to leave out.
+#[tokio::test]
+async fn a_fresh_conversation_keeps_its_whole_cost() {
+    let (init, one, two) = (init("2.1.300"), result(2.0), result(5.0));
+    let bench = bench(AdapterKind::Claude, &[&[&init, &one], &[&init, &two]]);
+    let workflow = conversation(2, json!({"sessionMaxTurns":1}));
+    let rows = run(&bench, &workflow, None).await;
+    assert_eq!(about(&rows[1])["agentSession"]["reused"], false);
+    assert_eq!(costs(&rows), [2.0, 5.0]);
+}
+
+/// Codex reports the tokens of the whole conversation. Versions that may begin
+/// at zero do not count the tokens of its thinking yet.
+#[tokio::test]
+async fn codex_tokens_count_once_in_a_conversation() {
+    let begin = r#"{"type":"thread.started","thread_id":"SID"}"#;
+    let said =
+        r#"{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"Done"}}"#;
+    let turn = |input: u64, output: u64, thinking: Option<u64>| {
+        let mut usage =
+            json!({"input_tokens":input,"cached_input_tokens":4,"output_tokens":output});
+        if let Some(thinking) = thinking {
+            usage["reasoning_output_tokens"] = json!(thinking);
+        }
+        json!({"type":"turn.completed","usage":usage}).to_string()
+    };
+    for (thinking, expected) in [
+        ([Some(1), Some(3)], [15, 0, 5, 2]),
+        ([None, None], [25, 4, 7, 0]),
+    ] {
+        let (one, two) = (turn(10, 2, thinking[0]), turn(25, 7, thinking[1]));
+        let bench = bench(
+            AdapterKind::Codex,
+            &[&[begin, said, &one], &[begin, said, &two]],
+        );
+        let rows = run(&bench, &conversation(2, json!({})), None).await;
+        let usage = &about(&rows[1])["agentUsage"];
+        let counts = [
+            "input_tokens",
+            "cached_input_tokens",
+            "output_tokens",
+            "reasoning_output_tokens",
+        ]
+        .map(|name| usage[name].as_u64().unwrap_or(0));
+        assert_eq!(counts, expected);
+        assert_eq!(about(&rows[0])["agentUsage"]["input_tokens"], 10);
+    }
+}
+
 /// A program that stays open after its answer, for example for a server that it
 /// started, does not make the step fail when its time is up.
 #[tokio::test]
@@ -150,8 +248,9 @@ async fn an_answer_counts_when_only_the_program_does_not_end() {
     let note = first["agentOutputNote"].as_str().unwrap();
     assert!(note.contains("did not end after its answer"), "{note}");
     assert!(second.get("agentOutputNote").is_none_or(Value::is_null));
-    // Its conversation goes on.
+    // Its conversation goes on. What it cost until now may not have been saved.
     assert_eq!(second["agentSession"]["reused"], true);
+    assert!(first["agentSession"].get("totals").is_none());
     assert_eq!(costs(&rows), [2.0, 5.0]);
 }
 
