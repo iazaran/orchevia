@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
 
+/// The project's own checks run before a commit, often its whole test suite.
+const COMMIT_SECS: u64 = 600;
+/// Files of a large repository take a while to write, and to look at.
+const FILES_SECS: u64 = 900;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangedFile {
@@ -77,10 +82,14 @@ pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String,
     let result = run_command(&spec, Some(Duration::from_secs(timeout_secs)))
         .map_err(|e| format!("Failed to run git: {e}"))?;
     if result.exit_code == Some(0) {
-        Ok(result.stdout)
-    } else {
-        Err(result.stderr.trim().to_string())
+        return Ok(result.stdout);
     }
+    let said = result.stderr.trim();
+    if result.timed_out {
+        let why = format!("Git was stopped after {timeout_secs} s, before it finished.");
+        return Err(format!("{why}\n{said}").trim_end().to_string());
+    }
+    Err(said.to_string())
 }
 
 /// Find the repository root for `dir` (empty when not in a repo).
@@ -564,7 +573,7 @@ pub fn branch_create(root: &str, name: &str) -> Result<String, String> {
     if !conflict_files(root)?.is_empty() {
         return Err("Repository has unresolved merge conflicts; resolve them first.".to_string());
     }
-    git(root, &["checkout", "-b", name], 30)?;
+    git(root, &["checkout", "-b", name], FILES_SECS)?;
     Ok(format!("Created and switched to branch '{name}'."))
 }
 
@@ -585,6 +594,9 @@ pub fn branches(root: &str) -> Result<(String, Vec<String>), String> {
 
 /// Switch branch. Refuses with dirty worktree unless `allow_dirty` — and even
 /// then only switches (never discards); checkout itself may refuse.
+///
+/// The `--` matters: without it Git takes a name that is no branch for a file
+/// or folder, and `checkout docs` sets every change in `docs` back.
 pub fn checkout(root: &str, name: &str, allow_dirty: bool) -> Result<String, String> {
     validate_branch_name(name)?;
     if !allow_dirty && !status(root)?.clean {
@@ -593,7 +605,7 @@ pub fn checkout(root: &str, name: &str, allow_dirty: bool) -> Result<String, Str
                 .to_string(),
         );
     }
-    git(root, &["checkout", name], 30)?;
+    git(root, &["checkout", name, "--"], FILES_SECS)?;
     Ok(format!("Switched to branch '{name}'."))
 }
 
@@ -623,7 +635,7 @@ pub fn stage(root: &str, paths: &[String]) -> Result<String, String> {
     }
     let mut args = vec!["add", "--"];
     args.extend(paths.iter().map(String::as_str));
-    git(root, &args, 30)?;
+    git(root, &args, COMMIT_SECS)?;
     Ok(format!("Staged {} path(s).", paths.len()))
 }
 
@@ -636,7 +648,7 @@ pub fn commit_staged(root: &str, message: &str) -> Result<String, String> {
     if staged.trim().is_empty() {
         return Err("Nothing staged; stage explicit paths first (no implicit -A).".to_string());
     }
-    git(root, &["commit", "-m", message.trim()], 60)?;
+    git(root, &["commit", "-m", message.trim()], COMMIT_SECS)?;
     Ok("Committed staged changes.".to_string())
 }
 
@@ -780,14 +792,14 @@ pub fn worktree_add(root: &str, path: &str, branch: Option<&str>) -> Result<Stri
             )
             .is_ok();
             if exists {
-                git(root, &["worktree", "add", path, name], 60)?;
+                git(root, &["worktree", "add", path, name], FILES_SECS)?;
             } else {
-                git(root, &["worktree", "add", "-b", name, path], 60)?;
+                git(root, &["worktree", "add", "-b", name, path], FILES_SECS)?;
             }
             Ok(format!("Worktree ready at '{path}' on branch '{name}'."))
         }
         None => {
-            git(root, &["worktree", "add", "--detach", path], 60)?;
+            git(root, &["worktree", "add", "--detach", path], FILES_SECS)?;
             Ok(format!("Detached worktree ready at '{path}'."))
         }
     }
@@ -982,6 +994,56 @@ mod tests {
         assert!(checkout(&root, "main", false).is_err());
         checkout(&root, "main", true).expect("dirty checkout with opt-in");
         assert_eq!(current_branch(&root).expect("branch"), "main");
+    }
+
+    #[test]
+    fn checkout_of_a_name_that_is_no_branch_keeps_every_change() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        let page = dir.path().join("docs").join("page.md");
+        std::fs::create_dir(dir.path().join("docs")).expect("mkdir");
+        std::fs::write(&page, "saved\n").expect("write");
+        stage(&root, &["docs/page.md".to_string()]).expect("stage");
+        commit_staged(&root, "docs").expect("commit");
+        // A folder has the name, and no branch does.
+        assert!(checkout(&root, "docs", false).is_err());
+        std::fs::write(&page, "not saved yet\n").expect("write");
+        for name in ["docs", ".", "a.txt", "docs/page.md"] {
+            let problem = checkout(&root, name, true).expect_err(name);
+            assert!(problem.contains(name), "{problem}");
+            let now = std::fs::read_to_string(&page).expect("read");
+            assert_eq!(now, "not saved yet\n", "{name}");
+        }
+        // With both, the branch is what is meant.
+        git(&root, &["branch", "docs"], 10).expect("branch");
+        checkout(&root, "docs", true).expect("switch");
+        assert_eq!(current_branch(&root).expect("branch"), "docs");
+        let now = std::fs::read_to_string(&page).expect("read");
+        assert_eq!(now, "not saved yet\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_that_is_stopped_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        let hook = dir.path().join(".git").join("hooks").join("pre-commit");
+        std::fs::create_dir_all(hook.parent().expect("folder")).expect("mkdir");
+        std::fs::write(&hook, "#!/bin/sh\nsleep 20\n").expect("write");
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let commit = ["commit", "--allow-empty", "-m", "slow"];
+        let problem = git(&root, &commit, 1).expect_err("too slow");
+        assert!(
+            problem.starts_with("Git was stopped after 1 s, before it finished."),
+            "{problem}"
+        );
     }
 
     #[test]
