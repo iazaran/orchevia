@@ -57,11 +57,19 @@ pub struct WorkflowDefaults {
     /// repository (v1.1.0). Off unless the person or a template sets it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worktree: bool,
+    /// That worktree starts from the newest state on the server (v1.3.0),
+    /// which Orchevia fetches first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree_fresh: bool,
     /// The language of what its AI steps write (v1.2.0, `answer_language.rs`):
     /// `automatic`, or the code of a language of the app. Absent: a question
     /// says nothing about it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// What every AI of this workflow keeps to (v1.3.0, `ai_rules.rs`). It goes
+    /// before the task of each AI step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_rules: Option<String>,
 }
 
 /// A declared workflow input.
@@ -487,7 +495,7 @@ pub struct NodeConfig {
     pub mcp_args: Option<std::collections::HashMap<String, String>>,
     /// This step publishes outside the machine (a push, a PR, a comment, a
     /// release). Feedback sent during a run is handled before the first such
-    /// step starts. GitHub `createPr` and `postComment` publish unless this
+    /// step starts. GitHub steps that change something publish unless this
     /// is `false`; any other step only when it is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publishes: Option<bool>,
@@ -577,6 +585,10 @@ pub struct NodeConfig {
     /// `answer_language.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// This AI step does without the rules of its workflow (v1.3.0,
+    /// `ai_rules.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_ai_rules: Option<bool>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -687,6 +699,88 @@ pub enum GitHubOp {
         number: u64,
         body: String,
     },
+    /// Push the current branch of the folder to its server (v1.3.0), never by
+    /// force. A new branch then also belongs to the one on the server.
+    PushBranch {
+        /// Also when the folder is on the main branch of the repository.
+        #[serde(
+            default,
+            rename = "allowMain",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        allow_main: bool,
+    },
+    /// Ask people and teams for a review (v1.3.0). In this and the next two,
+    /// number 0 is the run's `prNumber` input, or else the open pull request of
+    /// the current branch.
+    AskReview {
+        #[serde(default)]
+        number: u64,
+        /// `alice, acme/platform`: names and teams, also in lines.
+        #[serde(default)]
+        reviewers: String,
+        /// Also those who reviewed an older commit.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        again: bool,
+    },
+    /// Wait until somebody reviewed the newest commit of a pull request
+    /// (v1.3.0), with the open conversations as its values.
+    WaitReview {
+        #[serde(default)]
+        number: u64,
+        /// A person or a bot. Blank: anybody.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        reviewer: String,
+        /// When the time is over, the run goes on instead of failing.
+        #[serde(default, rename = "goOn", skip_serializing_if = "std::ops::Not::not")]
+        go_on: bool,
+    },
+    /// Answer open conversations of a pull request (v1.3.0).
+    AnswerConversations {
+        #[serde(default)]
+        number: u64,
+        /// A JSON list of `{"id", "answer", "solved"}`.
+        #[serde(default)]
+        answers: String,
+        /// Mark as solved what the list calls solved.
+        #[serde(
+            default,
+            rename = "markSolved",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        mark_solved: bool,
+    },
+}
+
+/// Whether this step runs `gh`. A push only needs Git, with any server.
+pub(crate) fn needs_gh(node: &Node) -> bool {
+    let op = node.config.github_op.as_ref();
+    node.kind == NodeKind::GitHub && !matches!(op, Some(GitHubOp::PushBranch { .. }))
+}
+
+impl GitHubOp {
+    /// Whether it changes something on GitHub. A new operation has to be decided
+    /// here. Mirrored by `changesGitHub` in `src/lib/workflow.ts`.
+    pub(crate) fn changes(&self) -> bool {
+        match self {
+            Self::CreatePr { .. }
+            | Self::PostComment { .. }
+            | Self::CommentIssue { .. }
+            | Self::RunWorkflow { .. }
+            | Self::PushBranch { .. }
+            | Self::AskReview { .. }
+            | Self::AnswerConversations { .. } => true,
+            Self::PrStatus
+            | Self::ListPrs { .. }
+            | Self::PrDetails { .. }
+            | Self::PrFiles { .. }
+            | Self::PrChecks { .. }
+            | Self::WaitChecks { .. }
+            | Self::WaitReview { .. }
+            | Self::IssueDetails { .. }
+            | Self::ListIssues { .. } => false,
+        }
+    }
 }
 
 /// Bounded retry policy. Attempt counts are 1-based: `max_attempts: 1` means
@@ -1143,10 +1237,13 @@ pub const VALIDATION_CODES: &[&str] = &[
     "git-message-required",
     "git-path-required",
     "git-worktree-managed",
+    "worktree-fresh-alone",
     "github-op-required",
     "github-title-required",
     "github-branches-required",
     "github-body-required",
+    "github-reviewers-required",
+    "github-answers-required",
     "github-workflow-required",
     "github-artifacts-dir-invalid",
     "ticket-key-required",
@@ -1174,6 +1271,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "step-second-opinion-invalid",
     "answer-language-invalid",
     "answer-language-misplaced",
+    "ai-rules-invalid",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -1216,16 +1314,8 @@ pub fn publishes(node: &Node) -> bool {
                 || (action.as_ref()).is_some_and(crate::business::AppAction::changes)
         }
         None => {
-            node.kind == NodeKind::GitHub
-                && matches!(
-                    node.config.github_op,
-                    Some(
-                        GitHubOp::CreatePr { .. }
-                            | GitHubOp::PostComment { .. }
-                            | GitHubOp::CommentIssue { .. }
-                            | GitHubOp::RunWorkflow { .. }
-                    )
-                )
+            let op = node.config.github_op.as_ref();
+            node.kind == NodeKind::GitHub && op.is_some_and(GitHubOp::changes)
         }
     }
 }
@@ -1878,6 +1968,12 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
     for (code, message, step) in crate::answer_language::problems(wf.defaults.as_ref(), &wf.nodes) {
         push_error(&mut issues, code, message.to_string(), step);
     }
+    for problem in crate::ai_rules::problems(wf) {
+        push_error(&mut issues, "ai-rules-invalid", problem, None);
+    }
+    if let Some((code, message)) = crate::worktree::fresh_problem(wf) {
+        push_error(&mut issues, code, message, None);
+    }
 
     // Node-level config checks.
     for node in &wf.nodes {
@@ -2392,6 +2488,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     || node.config.draft.is_some(),
             )
             || own(NodeKind::Approval, node.config.exact.is_some())
+            || own(NodeKind::Agent, node.config.skip_ai_rules.is_some())
             || node.config.unfinished.is_some()
         {
             push_error(
@@ -2876,8 +2973,26 @@ fn validate_github_op(
         | GitHubOp::PrFiles { .. }
         | GitHubOp::PrChecks { .. }
         | GitHubOp::WaitChecks { .. }
+        | GitHubOp::WaitReview { .. }
+        | GitHubOp::PushBranch { .. }
         | GitHubOp::IssueDetails { .. }
         | GitHubOp::ListIssues { .. } => {}
+        GitHubOp::AskReview { reviewers, .. } => {
+            if reviewers.trim().is_empty() {
+                err(
+                    "github-reviewers-required",
+                    "Write who should review the pull request.".to_string(),
+                );
+            }
+        }
+        GitHubOp::AnswerConversations { answers, .. } => {
+            if answers.trim().is_empty() {
+                err(
+                    "github-answers-required",
+                    "Choose the step that writes the answers.".to_string(),
+                );
+            }
+        }
         GitHubOp::CommentIssue { body, .. } => {
             if body.trim().is_empty() {
                 err(

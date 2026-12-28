@@ -10,6 +10,7 @@ pub mod advisor;
 mod agent_output;
 pub mod agent_speed;
 pub mod agents;
+pub mod ai_rules;
 pub mod alongside;
 pub mod answer_language;
 pub mod app_registry;
@@ -25,6 +26,7 @@ pub mod by_hand;
 pub mod checks;
 mod chosen_files;
 pub mod claims;
+pub mod codex_options;
 mod column_names;
 pub mod conditions;
 pub mod connected;
@@ -91,6 +93,7 @@ mod registry;
 pub mod rehearsal;
 pub mod repeated_work;
 pub mod review;
+mod reviews;
 pub mod routine;
 pub mod rows;
 pub mod run_controls;
@@ -103,6 +106,7 @@ pub mod second_opinion;
 pub mod services;
 pub mod setup_check;
 pub mod shared_reports;
+pub mod shell_variables;
 pub mod standing;
 pub mod start_problem;
 pub mod templates;
@@ -139,6 +143,8 @@ pub use workflow::{
 pub mod workflow_document;
 
 #[cfg(all(test, unix))]
+mod ai_rules_engine_tests;
+#[cfg(all(test, unix))]
 mod answer_language_engine_tests;
 #[cfg(test)]
 mod business_engine_tests;
@@ -154,6 +160,8 @@ mod exact_engine_tests;
 mod fact_engine_tests;
 #[cfg(test)]
 mod feedback_engine_tests;
+#[cfg(all(test, unix))]
+mod generation_engine_tests;
 #[cfg(test)]
 mod invoices_engine_tests;
 #[cfg(test)]
@@ -168,6 +176,8 @@ mod records_engine_tests;
 mod rehearsal_tests;
 #[cfg(all(test, unix))]
 mod restart_tests;
+#[cfg(all(test, unix))]
+mod review_steps_tests;
 #[cfg(test)]
 mod run_control_tests;
 #[cfg(all(test, unix))]

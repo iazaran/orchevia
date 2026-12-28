@@ -6,8 +6,17 @@
 /** For an AI. It answers in the language of the task. */
 const TO_AN_AI = {
   'crates/core/src/advisor/steps.rs': ['question'],
+  'crates/core/src/ai_rules.rs': ['HEADING', 'TASK'],
   'crates/core/src/answer_language.rs': ['section', 'english', 'to_person'],
-  'crates/core/src/business/draft.rs': true,
+  'crates/core/src/business/draft.rs': [
+    'HOW',
+    'field',
+    'line',
+    'short_line',
+    'head',
+    'named_text',
+    'likely_text',
+  ],
   'crates/core/src/checks.rs': ['section', 'again'],
   'crates/core/src/direct.rs': ['system', 'say', 'text'],
   'crates/core/src/direct/tools.rs': [
@@ -70,11 +79,13 @@ const TO_AN_AI = {
     'REPLIES',
     'listed',
     'LANGUAGE',
+    'HAD_RULES',
     'OF_THE_ANSWER',
     'INSTEAD',
   ],
   'crates/core/src/ticket.rs': ['prompt_context'],
   'crates/core/src/usage.rs': ['policy_coverage_note', 'build_usage_policy'],
+  'src/lib/ai-rules.ts': ['HEADING', 'TASK'],
   'src/lib/answer-language-prompt.ts': true,
   'src/lib/agents.ts': ['composeSkillPrompt', 'composeAgentContext', 'contextExcerpt'],
   'src/lib/checks.ts': ['checksSection', 'askedAgain', 'except'],
@@ -102,6 +113,9 @@ const TO_AN_AI = {
 
 /** For a program, or words that are looked for in texts of others. */
 const TO_A_PROGRAM = {
+  'crates/core/src/reviews.rs': [/^\.data\./, /^\{solved: /],
+  'src/components/AppTools.tsx': [/^(?:all|some)$/],
+  'src/lib/shell-text.ts': true,
   'src/lib/use-media.ts': ['TOUCH'],
   'crates/core/src/abilities.rs': ['browser_host_dirs'],
   'crates/core/src/actions.rs': ['COLUMNS', 'COLUMNS_SINCE', /^a\.run_id = /],
@@ -236,6 +250,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/github.rs': ['refused', 'api_lines', /^review-requested/],
   'crates/core/src/login_start.rs': ['desktop_entry'],
   'crates/core/src/watch.rs': ['found'],
+  'crates/core/src/web_export/asked.rs': ['REFUSED_WORDS'],
   'crates/core/src/web_export/columns.rs': [
     'MONTH_WORDS',
     'DAY_WORDS',
@@ -277,6 +292,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/web_text.rs': true,
   'crates/core/src/workflow.rs': ['PUBLISHING', 'classify_edge_label', /^not contains$/],
   'crates/core/src/work_signals.rs': true,
+  'crates/core/src/worktree/newest.rs': ['ssh_without_questions'],
   'src-tauri/src/push.rs': [/^(?:Content-Encoding|WebPush): /],
   'src/lib/backend.ts': [
     'MockBackend',

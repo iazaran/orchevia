@@ -222,6 +222,9 @@ interface AppState {
   /** The Templates search, so the command palette can open a template. */
   templateQuery: string;
   setTemplateQuery: (query: string) => void;
+  /** The built-in template whose setup the page Templates opens next. */
+  templateSetup: string | null;
+  openTemplateSetup: (id: string) => void;
   /**
    * Something asked for from Home or the command palette that the Workflows
    * view does once when it opens: draft a goal, start the selected
@@ -262,6 +265,13 @@ interface AppState {
   alongside: AlongsideTarget | null;
   setAlongside: (target: AlongsideTarget | null) => void;
   refreshObservations: () => Promise<void>;
+  /** The window with the business apps: the id of the one that it opens with, or
+   * an empty text for all of them. */
+  appsOpen: string | null;
+  setAppsOpen: (app: string | null) => void;
+  /** What Settings → Apps looks for in the list of all apps when it opens. */
+  pendingAppSearch: string | null;
+  setPendingAppSearch: (query: string | null) => void;
   /** The window that learns from examples, and what was written there. */
   teachOpen: boolean;
   setTeachOpen: (open: boolean) => void;
@@ -521,6 +531,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setTemplateQuery: (templateQuery) => {
     set({ templateQuery });
   },
+  templateSetup: null,
+  openTemplateSetup: (templateSetup) => {
+    set({ templateSetup });
+    get().setView('templates');
+  },
   pendingMemoryId: null,
   setPendingMemoryId: (pendingMemoryId) => {
     set({ pendingMemoryId });
@@ -591,6 +606,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
       .listAlongside()
       .catch(() => null);
     if (observations !== null) set({ observations });
+  },
+  appsOpen: null,
+  setAppsOpen: (app) => {
+    set({ appsOpen: mayEdit() ? app : null });
+  },
+  pendingAppSearch: null,
+  setPendingAppSearch: (pendingAppSearch) => {
+    set({ pendingAppSearch });
   },
   teachOpen: false,
   setTeachOpen: (open) => {

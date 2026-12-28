@@ -100,6 +100,7 @@ const CONFIG_KEYS: &[&str] = &[
     "checks",
     "secondOpinion",
     "language",
+    "skipAiRules",
 ];
 /// Whether a step can have this setting, also those that a document writes in
 /// another place.

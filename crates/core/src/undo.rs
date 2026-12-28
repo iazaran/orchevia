@@ -1773,7 +1773,10 @@ impl<'a> Others<'a> {
     /// Whether a run may have changed files after this change, and nobody knows
     /// which ones.
     fn is_unread(&self, change: &Change) -> bool {
-        self.unread.is_some_and(|at| at > change.since)
+        // The time of a file can be behind the clock: a tick on Linux, up to two
+        // seconds on some disks. In doubt the file stays as it is.
+        let behind = chrono::Duration::seconds(2);
+        self.unread.is_some_and(|at| at + behind > change.since)
     }
 
     /// The last run whose change of a file would be lost with this one. What

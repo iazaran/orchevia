@@ -1,6 +1,7 @@
 /**
  * The check before a run in the browser copy (twin of `preflight.rs`). A
- * browser sees no folders and no programs, so it says nothing about them.
+ * browser sees no folders, no programs and no environment variables, and it
+ * never got the tools of an app, so it says nothing about them.
  */
 import type { AgentProfile } from './agents';
 import {
@@ -19,6 +20,7 @@ import { secondForStep, wouldGoOn, type Why } from './no-answer';
 import type { Finding, FixPlace, PreflightReport, Starter } from './preflight';
 import {
   conflictsIn,
+  copyConflict,
   ownPrivacy,
   providerOf,
   privacyBelow,
@@ -180,6 +182,15 @@ export function mockPreflight(
         severity: 'stops',
         place: 'step',
         ...at(each, node),
+      });
+    const copy = copyConflict(privacy, each);
+    if (copy !== null)
+      add({
+        ...copy,
+        kind: 'privacy',
+        severity: 'stops',
+        place: 'workflow',
+        ...at(each),
       });
     for (const node of each.nodes) {
       const here = at(each, node);

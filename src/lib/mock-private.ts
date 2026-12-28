@@ -3,6 +3,7 @@
  * so it only shows what one would get.
  */
 import { composeAgentContext, renderPromptLenient, type AgentProfile } from './agents';
+import { wholeTask } from './ai-rules';
 import { isElsewhere } from './ai-services';
 import { appLanguage, languageOfStep } from './answer-language-prompt';
 import {
@@ -241,7 +242,7 @@ export class MockPrivacy {
     );
     const prompt =
       composeAgentContext(
-        renderPromptLenient(node.config.prompt ?? '', vars),
+        renderPromptLenient(wholeTask(workflow.defaults, node), vars),
         refs,
         node.config.contextMaxChars,
         known,

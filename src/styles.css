@@ -46,6 +46,8 @@
   --tab-selected-border: var(--accent);
   --tab-selected-text: #ffffff;
   --tab-selected-shadow: inset 0 -2px 0 var(--accent);
+  /* Lies on any surface, also on itself: one opened part inside another. */
+  --opened-bg: rgba(150, 175, 225, 0.08);
 }
 
 [data-theme='light'] {
@@ -78,6 +80,7 @@
   --tab-selected-border: var(--accent);
   --tab-selected-text: var(--text-0);
   --tab-selected-shadow: none;
+  --opened-bg: rgba(40, 70, 140, 0.05);
 }
 
 @supports (color: color-mix(in srgb, black, white)) {
@@ -128,6 +131,45 @@ body {
 }
 :where(legend) {
   padding: 0;
+}
+
+/* An opened part has a soft background, so that everybody sees where it begins and
+   ends. Left out are the ones that are a box already and the ones that only open
+   some more words of a hint. */
+details[open]:where(
+    :not(
+      .alongside-item,
+      .app-key-help,
+      .card,
+      .example-card,
+      .field-hint,
+      .gen-context,
+      .name-list,
+      .playbook-section,
+      .questions-intro,
+      .run-row,
+      .settings-card,
+      .setup-status,
+      .tool-card,
+      .waiting-run
+    )
+  ) {
+  --opened-room: 8px;
+  padding: 0 10px 10px;
+  border-color: transparent;
+  border-radius: var(--radius-m);
+  background: var(--opened-bg);
+}
+/* The room above the title belongs to the title: a second press at the same place
+   closes the part again. What follows does not touch the area. */
+:where(details) {
+  --opened-room: 0px;
+}
+:where(details[open]) {
+  margin-block-end: var(--opened-room);
+}
+:where(summary) {
+  padding-block-start: var(--opened-room);
 }
 
 button,
@@ -2060,6 +2102,9 @@ details[open] > .gen-summary::after {
 .check-row .field-hint {
   display: block;
   margin: 2px 0 0;
+}
+fieldset > .check-row + .field {
+  margin-top: 14px;
 }
 .topic-bars {
   display: grid;
@@ -4032,6 +4077,14 @@ details[open] > .gen-summary::after {
 .preview-summary {
   line-height: 1.5;
   margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+.preview-ai-share {
+  margin-top: 8px;
+}
+.preview-ai-share p {
+  margin: 0;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .preview-details > summary {
@@ -6699,6 +6752,9 @@ body:has(.phone-nav) > .notice-stack {
   cursor: pointer;
   padding: 2px 0;
 }
+.input-details[open] > summary {
+  padding-block-start: 8px;
+}
 .input-details[open] {
   display: flex;
   flex-direction: column;
@@ -8581,6 +8637,12 @@ body:has(.phone-nav) > .notice-stack {
   margin-block: 0;
   margin-inline: 0 4px;
 }
+.similar-starts .filter-chip:has(.brand-icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+}
 .home-for-you-note {
   margin: 0;
 }
@@ -9779,6 +9841,10 @@ textarea.textarea,
 .connected-workspace > details > summary {
   color: var(--text-1);
 }
+/* It has its room above already, so its title stays where it is. */
+.connected-workspace > details[open] {
+  --opened-room: 0px;
+}
 @container (max-width:520px) {
   .connected-workspace .connection-actions {
     display: grid;
@@ -10411,6 +10477,10 @@ textarea.textarea,
   min-width: 0;
   width: auto;
 }
+/* Narrow windows: the name of a connection stays readable, the button goes below. */
+.draft-connection .step-row > .input {
+  flex-basis: 200px;
+}
 .step-pairs,
 .app-keys {
   border: 0;
@@ -10428,6 +10498,7 @@ textarea.textarea,
   padding: 4px 0;
 }
 .step-more[open] > summary {
+  padding-block-start: 8px;
   margin-bottom: 8px;
 }
 .step-sample {
@@ -10617,6 +10688,7 @@ textarea.textarea,
   font-weight: 400;
 }
 .more-settings[open] > summary {
+  padding-block-start: 8px;
   margin-bottom: 10px;
 }
 .more-settings .check-row {

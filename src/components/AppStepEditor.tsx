@@ -23,13 +23,14 @@ import {
 } from '../lib/business-apps';
 import { HIGHEST_MOST, MOST, USUAL_MOST } from '../lib/business-fields';
 import { errorMessage } from '../lib/errors';
+import { shown } from '../lib/language';
 import { rememberTry, sampleValues } from '../lib/step-values';
 import { useNow } from '../lib/use-now';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AppConnect, ChooseCompany } from './AppConnect';
 import { AppFieldRow } from './AppFields';
-import { AppPicker } from './AppPicker';
+import { AppPicker, NotTestedYet } from './AppPicker';
 import { BrandIcon } from './BrandIcon';
 import { confirmDialog } from './ConfirmDialog';
 import { Notice } from './Notice';
@@ -40,17 +41,18 @@ const SHOWN = 4000;
 /** How many fields show at once when none of them is needed. */
 const SHOWN_FIELDS = 3;
 
-/** Which account or company the step works in, and what is missing for it. */
-function ConnectionField({
+/** Which account or company the step works in, and what is missing for it. In a
+ * draft it is for all steps of the app. */
+export function ConnectionField({
   app,
-  deed,
+  deeds,
   account,
   connections,
   reload,
   onChange,
 }: {
   app: BusinessApp;
-  deed: AppDeed;
+  deeds: readonly AppDeed[];
   account: string;
   connections: AppConnection[];
   reload: () => Promise<void>;
@@ -68,7 +70,8 @@ function ConnectionField({
   const lacks = chosen !== undefined && lacksPermission(app, chosen).length > 0;
   const noCompany =
     chosen !== undefined && app.who?.list !== undefined && !chosen.company;
-  const personal = deed.work === true && chosen?.personal === true;
+  const needs = [...new Set(deeds.map((deed) => shown(deed.needs)))].join(' ');
+  const personal = deeds.some((deed) => deed.work === true) && chosen?.personal === true;
   const microsoft = isMicrosoftApp(app);
 
   const connected = (connection: AppConnection): void => {
@@ -128,7 +131,9 @@ function ConnectionField({
         )}
       </div>
       <span className="field-hint" id={`${id}-help`}>
-        What this step needs: {deed.needs}
+        {deeds.length === 1
+          ? `What this step needs: ${needs}`
+          : `What these steps need: ${needs}`}
       </span>
       {!local && (
         <span className="field-hint">
@@ -403,7 +408,7 @@ export function AppStepEditor({
   const filled = Object.values(action.fields).some((text) => text.trim() !== '');
   const now = useNow({ action, onChange });
 
-  const pick = async ({ app, deed }: AppChoice): Promise<void> => {
+  const pick = async ({ app, deed, fields: said }: AppChoice): Promise<void> => {
     if (
       filled &&
       (app.id !== action.app || deed.id !== action.action) &&
@@ -425,13 +430,16 @@ export function AppStepEditor({
       app: app.id,
       action: deed.id,
       account: same ? old.account : own.length === 1 ? (own[0]?.name ?? '') : '',
-      fields: Object.fromEntries(
-        Object.entries(old.fields).filter(
-          ([name]) =>
-            deed.fields.some((field) => field.name === name) ||
-            (name === MOST && deed.list !== undefined),
+      fields: {
+        ...said,
+        ...Object.fromEntries(
+          Object.entries(old.fields).filter(
+            ([name]) =>
+              deed.fields.some((field) => field.name === name) ||
+              (name === MOST && deed.list !== undefined),
+          ),
         ),
-      ),
+      },
     });
   };
   const picker = picking && (
@@ -504,6 +512,7 @@ export function AppStepEditor({
         </button>
       </div>
       <p className="field-hint">{deed.help}</p>
+      <NotTestedYet app={app} deed={deed} />
       {deed.careful !== undefined && (
         <Notice inline variant="warn">
           {deed.careful}
@@ -512,7 +521,7 @@ export function AppStepEditor({
       {connections !== null && (
         <ConnectionField
           app={app}
-          deed={deed}
+          deeds={[deed]}
           account={action.account}
           connections={connections}
           reload={reload}

@@ -54,6 +54,14 @@ export interface AppField {
   columns?: AppField[];
 }
 
+/** Somebody used it with a real account and looked at the result there. */
+export interface AppTested {
+  /** The day, such as 2027-02-01. */
+  on: string;
+  /** The kind of account, such as “a free trial”. */
+  account: string;
+}
+
 /** Something that a step can do in an app. */
 export interface AppDeed {
   id: string;
@@ -81,6 +89,8 @@ export interface AppDeed {
   /** What the key must be allowed to do. */
   needs: string;
   docs?: string;
+  /** Present: tried with a real account, when not the whole app was. */
+  tested?: AppTested;
 }
 
 export interface BusinessApp {
@@ -107,6 +117,8 @@ export interface BusinessApp {
   settings?: AppField[];
   /** Present: the key opens a company, or several with `list`. */
   who?: { list?: string };
+  /** Present: all its actions were tried with a real account. */
+  tested?: AppTested;
   actions: AppDeed[];
 }
 
@@ -188,13 +200,18 @@ export const SAGE_CALLBACK = 'http://localhost:47813/sage';
 
 /** What every result has besides the values of the app. */
 const COUNT: AppValue = { name: 'count', label: 'How many it found', example: '3' };
+const NOTE: AppValue = {
+  name: 'note',
+  label: 'What is missing in the list, if something is',
+  example: 'Odoo has more. These are the first 100.',
+};
 const TEXT: AppValue = {
   name: 'text',
   label: 'The result as a text to read',
   example: 'Name: Bakery Janssens, Email: info@example.com',
 };
 /** Every name that a result can have. */
-export const APP_VALUES: readonly AppValue[] = [...list.values, COUNT, TEXT];
+export const APP_VALUES: readonly AppValue[] = [...list.values, COUNT, NOTE, TEXT];
 
 export const businessApp = (id: string): BusinessApp | undefined =>
   BUSINESS_APPS.find((app) => app.id === id.trim());
@@ -209,6 +226,14 @@ export const isMicrosoftApp = (app: BusinessApp): boolean =>
 /** What a person can choose in an app. */
 export const appDeeds = (app: BusinessApp): AppDeed[] =>
   app.actions.filter((deed) => deed.hidden !== true);
+
+/**
+ * Whether it was tried with a real account: one action, or all of an app. When
+ * not, the interface says so where people choose, connect and use it.
+ */
+export const isTested = (app: BusinessApp, deed?: AppDeed): boolean =>
+  app.tested !== undefined ||
+  (deed === undefined ? appDeeds(app) : [deed]).every((one) => one.tested !== undefined);
 
 export function knownAction(
   action: Pick<AppAction, 'app' | 'action'>,
@@ -243,7 +268,7 @@ export function deedGives(deed: AppDeed): AppValue[] {
     ({ name }) =>
       Object.hasOwn(deed.results, name) || (deed.file !== undefined && name === 'file'),
   );
-  return [...named, ...(deed.list === undefined ? [] : [COUNT]), TEXT];
+  return [...named, ...(deed.list === undefined ? [] : [COUNT, NOTE]), TEXT];
 }
 
 export function appActionGives(action: AppAction): AppValue[] {

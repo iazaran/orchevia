@@ -794,3 +794,33 @@ async fn a_workflow_that_changed_since_gets_no_examples_of_the_template() {
     assert!(bench.db.examples_of(&workflow.id).unwrap().is_empty());
     assert_eq!(add(&engine, &workflow.id, "refactor").await, Ok(0));
 }
+
+#[tokio::test]
+async fn the_first_example_can_be_tried_with_nothing_set_up() {
+    let tried = try_first("payment-reminders", Language::English)
+        .await
+        .unwrap();
+    assert_eq!(tried.day, "2026-12-14");
+    assert_eq!(tried.results["count"], "2");
+    let rows: Vec<&str> = tried.results["rows"].lines().collect();
+    assert!(rows[0].starts_with("invoice,customer,email,amount,due"));
+    let unclear = rows.iter().filter(|row| row.contains("is missing."));
+    assert_eq!((rows.len(), unclear.count()), (5, 1));
+    assert!(tried.results["drafts"].contains("Dear Ada Lind,"));
+    // The same again, and in the language of the person.
+    let again = try_first("payment-reminders", Language::English)
+        .await
+        .unwrap();
+    assert_eq!(again.results, tried.results);
+    let german = try_first("payment-reminders", Language::German)
+        .await
+        .unwrap();
+    assert!(german.results["drafts"].contains("20. November 2026"));
+    assert_eq!(german.results["count"], "2");
+    // Nothing is written, not even the list that the workflow saves.
+    let path = tried.results["save"].rsplit(' ').next().unwrap();
+    assert!(!Path::new(path).exists());
+
+    assert!(try_first("morning-news", Language::English).await.is_err());
+    assert!(try_first("no-template", Language::English).await.is_err());
+}

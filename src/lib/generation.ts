@@ -8,6 +8,7 @@ import { fileText } from './file-step';
 import { gitText, githubText } from './git-words';
 import { dataChangeText, messageTarget, waitText } from './plain-steps';
 import { replyDraftText } from './outlook';
+import type { TemplateSource } from './template-source';
 import { websiteText } from './web-export';
 import {
   BUILTIN_ADAPTERS,
@@ -418,6 +419,8 @@ export interface WorkflowTemplate {
   start?: TemplateStart;
   /** The names of the made-up examples that come with a built-in one. */
   samples?: string[];
+  /** The business apps that it can get its list from instead of a table file. */
+  sources?: TemplateSource[];
 }
 
 export interface InstantiationPreview {
@@ -697,7 +700,10 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
   };
   add('name', base.name, proposed.name, `Rename the workflow to “${proposed.name}”`);
   add('inputs', base.inputs ?? [], proposed.inputs ?? [], 'Change workflow inputs');
-  add('defaults', base.defaults, proposed.defaults, 'Change workflow defaults');
+  const { aiRules, ...settings } = base.defaults ?? {};
+  const { aiRules: newRules, ...newSettings } = proposed.defaults ?? {};
+  add('defaults', settings, newSettings, 'Change workflow defaults');
+  add('aiRules', aiRules, newRules, 'Change the rules for every AI step');
   add('limits', base.limits, proposed.limits, 'Change usage limits');
   const otherSettings = (
     config: NodeConfig,

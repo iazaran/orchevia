@@ -74,7 +74,14 @@ const KIND_WORDS: Record<OutsideKind, string> = {
   file: 'File',
   draft: 'Draft',
 };
-export const kindWords = (kind: OutsideKind): string => KIND_WORDS[kind];
+/** A push has the kind of a pull request, because an older Orchevia knows no other
+ * one. Its target begins with these words (`push_step.rs`). */
+const PUSHES = /^Branch /;
+export const kindWords = ({
+  kind,
+  target,
+}: Pick<OutsideAction, 'kind' | 'target'>): string =>
+  kind === 'pullRequest' && PUSHES.test(target) ? 'Push' : KIND_WORDS[kind];
 
 /** Everybody who gets it. */
 export const targetWords = (target: string): string => placesInWords(target.split(', '));

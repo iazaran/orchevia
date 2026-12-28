@@ -212,6 +212,11 @@ to places outside the app:
 | Email                           | Your mail server, port 465 or 587, a user name and an app password                           |
 | Other webhook                   | Any address that accepts a POST request with JSON                                            |
 
+You can also add one where you choose who gets a message, in the window of a template
+and in a step that sends a message: **Add a service** opens the same form there and
+chooses the new service. These services are for messages to you. A mailbox that a
+workflow reads is something else, and is connected in **Settings → Apps**.
+
 A message says what the Inbox entry says: what happened, the name of the workflow
 or watcher, and a short reason. It holds no prompts and no results. Your computer
 sends each message itself, so it must be on and connected. If a service is busy,

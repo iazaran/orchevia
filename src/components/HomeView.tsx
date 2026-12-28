@@ -49,7 +49,7 @@ import {
 } from '../lib/usage';
 import { NODE_KIND_META, type StoredRun, type Workflow } from '../lib/workflow';
 import { LiveBadge } from './LiveBadge';
-import { SimilarStarts } from './SimilarStarts';
+import { FittingActions, SimilarStarts } from './SimilarStarts';
 import { ChooseTaskAgent, TaskAgentLine } from './TaskAgent';
 import {
   PERSONAL_SETTING,
@@ -71,6 +71,7 @@ import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
 import { TaskFiles } from './TaskFiles';
 import { TimeBack } from './TimeBack';
+import { TryExampleOffer } from './TryExample';
 import { WhatsNew } from './WhatsNew';
 import { madeFrom } from '../lib/your-words';
 
@@ -1278,6 +1279,14 @@ export function HomeView(): React.JSX.Element {
                   >
                     Browse templates
                   </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    title="What a step can do in Odoo, Excel, Stripe and other apps, without AI"
+                    onClick={() => useAppStore.getState().setAppsOpen('')}
+                  >
+                    <Icon name="plug" size={15} /> Apps
+                  </button>
                   {touch ? (
                     <span className="field-hint home-shortcut">
                       A task with several steps? Draft a workflow and check it before it
@@ -1304,6 +1313,7 @@ export function HomeView(): React.JSX.Element {
                   goal={goal}
                   onOpenWorkflow={(id) => openWorkflow(id, false)}
                 />
+                {goal.trim() !== '' && <FittingActions goal={goal} />}
               </form>
               <div className="home-examples" role="group" aria-label="Example goals">
                 <span className="field-hint">Examples:</span>
@@ -1322,6 +1332,7 @@ export function HomeView(): React.JSX.Element {
           )}
         </section>
 
+        <TryExampleOffer />
         {attention.total > 0 && needsYou}
 
         <HomeShortcuts

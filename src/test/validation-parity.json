@@ -50,10 +50,13 @@
     "git-message-required",
     "git-path-required",
     "git-worktree-managed",
+    "worktree-fresh-alone",
     "github-op-required",
     "github-title-required",
     "github-branches-required",
     "github-body-required",
+    "github-reviewers-required",
+    "github-answers-required",
     "github-workflow-required",
     "github-artifacts-dir-invalid",
     "ticket-key-required",
@@ -95,7 +98,8 @@
     "step-checks-invalid",
     "step-second-opinion-invalid",
     "answer-language-invalid",
-    "answer-language-misplaced"
+    "answer-language-misplaced",
+    "ai-rules-invalid"
   ],
   "setupCodes": [
     "git-dir-required",
@@ -2113,6 +2117,62 @@
           "severity": "error",
           "nodeId": "nodir"
         }
+      ]
+    },
+    {
+      "name": "steps around a review",
+      "workflow": {
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "push",
+            "type": "github",
+            "config": { "workingDir": "/repo", "githubOp": { "op": "pushBranch" } }
+          },
+          {
+            "id": "ask",
+            "type": "github",
+            "config": {
+              "workingDir": "/repo",
+              "githubOp": { "op": "askReview", "number": 0, "reviewers": " " }
+            }
+          },
+          {
+            "id": "wait",
+            "type": "github",
+            "config": { "workingDir": "/repo", "githubOp": { "op": "waitReview" } }
+          },
+          {
+            "id": "answer",
+            "type": "github",
+            "config": {
+              "workingDir": "/repo",
+              "githubOp": { "op": "answerConversations", "answers": "" }
+            }
+          },
+          {
+            "id": "say",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "ai",
+              "prompt": "{{node.wait.decision}} {{node.wait.open}} {{node.wait.conversations}} {{node.ask.decision}}"
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "push" },
+          { "id": "e2", "source": "push", "target": "ask" },
+          { "id": "e3", "source": "ask", "target": "wait" },
+          { "id": "e4", "source": "wait", "target": "answer" },
+          { "id": "e5", "source": "answer", "target": "say" },
+          { "id": "e6", "source": "say", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "github-reviewers-required", "severity": "error", "nodeId": "ask" },
+        { "code": "github-answers-required", "severity": "error", "nodeId": "answer" },
+        { "code": "prompt-unknown-variable", "severity": "error", "nodeId": "say" }
       ]
     },
     {
@@ -4804,6 +4864,245 @@
           "nodeId": "tell"
         }
       ]
+    },
+    {
+      "name": "rules for every AI step, and one step without them",
+      "workflow": {
+        "inputs": [{ "name": "customer" }],
+        "defaults": {
+          "aiRules": "Address {{input.customer}} by name. Today is {{run.date}}."
+        },
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "gets",
+            "type": "agent",
+            "config": { "agentProfileId": "p", "prompt": "Write." }
+          },
+          {
+            "id": "skips",
+            "type": "agent",
+            "config": { "agentProfileId": "p", "prompt": "Write.", "skipAiRules": true }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "gets" },
+          { "id": "e2", "source": "gets", "target": "skips" },
+          { "id": "e3", "source": "skips", "target": "end" }
+        ]
+      },
+      "issues": []
+    },
+    {
+      "name": "rules that use a result, and a step without AI that leaves them out",
+      "workflow": {
+        "defaults": { "aiRules": "Keep to {{node.gets.output}} for {{input.customer}}." },
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "gets",
+            "type": "agent",
+            "config": { "agentProfileId": "p", "prompt": "Write." }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": { "message": "Done", "skipAiRules": true }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "gets" },
+          { "id": "e2", "source": "gets", "target": "tell" },
+          { "id": "e3", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "ai-rules-invalid", "severity": "error" },
+        { "code": "ai-rules-invalid", "severity": "error" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "the newest state on the server is only for a run with its own copy",
+      "workflow": {
+        "defaults": {
+          "repoDir": "/code/app",
+          "worktreeFresh": true
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "say",
+            "type": "command",
+            "config": {
+              "executable": "echo"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "say"
+          },
+          {
+            "id": "e2",
+            "source": "say",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "worktree-fresh-alone",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "name": "a copy cannot start from a branch that cannot exist",
+      "workflow": {
+        "defaults": {
+          "repoDir": "/code/app",
+          "branch": "my work",
+          "worktree": true,
+          "worktreeFresh": true
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "say",
+            "type": "command",
+            "config": {
+              "executable": "echo"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "say"
+          },
+          {
+            "id": "e2",
+            "source": "say",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "git-branch-invalid",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "name": "a branch that a step makes is a matter of that step",
+      "workflow": {
+        "defaults": {
+          "repoDir": "/code/app",
+          "branch": "my work",
+          "worktree": true,
+          "worktreeFresh": true
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "make",
+            "type": "git",
+            "config": {
+              "gitOp": {
+                "op": "branchCreate",
+                "name": "my work"
+              }
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "make"
+          },
+          {
+            "id": "e2",
+            "source": "make",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "git-branch-invalid",
+          "severity": "error",
+          "nodeId": "make"
+        }
+      ]
+    },
+    {
+      "name": "a copy that starts from the main branch of the server",
+      "workflow": {
+        "defaults": {
+          "repoDir": "/code/app",
+          "worktree": true,
+          "worktreeFresh": true
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "say",
+            "type": "command",
+            "config": {
+              "executable": "echo"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "say"
+          },
+          {
+            "id": "e2",
+            "source": "say",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": []
     }
   ]
 }

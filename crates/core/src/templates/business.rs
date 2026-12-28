@@ -20,6 +20,7 @@ use crate::pick::{Pick, Picks, Place, Shape, Writing};
 use crate::records::{FieldType, RecordField, RecordWork};
 use crate::rows::{Fit, How, Match, Pair};
 use crate::schedule::{ScheduleKind, WeekdayDto};
+use crate::values::Decimals;
 use crate::workflow::{ConditionOp, WorkflowInput};
 
 pub(super) fn all() -> Vec<Template> {
@@ -341,34 +342,144 @@ fn business(
     template(id, name, "business", description, inputs, nodes, edges)
 }
 
-fn payment_reminders() -> Template {
-    const TEXT: &str = "Late: {{node.count.output}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}";
-    let nodes = vec![
+/// An app with the ready action `list-unpaid-invoices`, and what its list does
+/// not say.
+struct InvoiceApp {
+    id: &'static str,
+    /// Where a row has what is still open.
+    amount: &'static str,
+    /// Its documentation does not say in which currency the amount of an
+    /// invoice in another currency is. Such an invoice needs a look.
+    only_euro: bool,
+    /// What a person has to know about its list.
+    says: &'static str,
+}
+
+const fn invoices_of(id: &'static str) -> InvoiceApp {
+    InvoiceApp {
+        id,
+        amount: "open",
+        only_euro: false,
+        says: "",
+    }
+}
+
+const INVOICE_APPS: &[InvoiceApp] = &[
+    invoices_of("odoo"),
+    InvoiceApp {
+        only_euro: true,
+        says: "Pennylane does not say in which currency an open amount is. That is why an invoice in another currency than EUR needs a look.",
+        ..invoices_of("pennylane")
+    },
+    invoices_of("billit"),
+    invoices_of("lexware"),
+    InvoiceApp {
+        amount: "total",
+        only_euro: true,
+        says: "sevdesk does not say what is still open, so these are the whole amounts. An invoice that is paid in part can be missing here. An invoice in another currency than EUR needs a look.",
+        ..invoices_of("sevdesk")
+    },
+    invoices_of("moneybird"),
+    invoices_of("sage"),
+    invoices_of("holded"),
+];
+
+/// More would not fit into the result of one step.
+const MOST_INVOICES: &str = "300";
+
+/// The first step when the invoices come from an app.
+fn app_invoices(id: &str, y: f64, from: &InvoiceApp) -> Node {
+    node(
+        id,
+        NodeKind::Http,
+        MAIN,
+        y,
+        "List your unpaid invoices",
+        NodeConfig {
+            app_action: Some(crate::business::AppAction {
+                app: from.id.into(),
+                action: "list-unpaid-invoices".into(),
+                account: String::new(),
+                fields: [("most".to_string(), MOST_INVOICES.to_string())].into(),
+            }),
+            ..NodeConfig::default()
+        },
+    )
+}
+
+/// The one place where the names of a table or of an app become the names that
+/// all later steps use.
+fn invoice_values(y: f64, from: Option<&InvoiceApp>) -> Node {
+    let fields = only(&[
+        "invoice", "customer", "email", "amount", "due", "late", "problems",
+    ]);
+    let late = days("due", "late", true);
+    let Some(from) = from else {
+        let changes = vec![
+            picks(&[
+                need("invoice", "Invoice", Shape::Text),
+                need("customer", "Customer", Shape::Text),
+                note("email", "Email", "To: "),
+                // 1.234 can be 1234, so such a row needs a look.
+                need("amount", "Amount", Shape::Money),
+                currency(),
+                need("due", "Due", Shape::Date),
+                done("paid", "Paid", PAID),
+            ]),
+            keep("paid", DataTest::IsNot, "yes"),
+            late,
+            fields,
+        ];
+        return table("rows", y, "Pick the values", "table", changes);
+    };
+    let mut values = picks(&[
+        need("invoice", "number", Shape::Text),
+        need("customer", "customer", Shape::Text),
+        note("email", "email", "To: "),
+        need("amount", from.amount, Shape::Money),
+        // These apps give it with each invoice. Without it, nobody knows how much
+        // it is.
+        Need {
+            done: if from.only_euro { &["EUR"] } else { &[] },
+            ..need("currency", "currency", Shape::Currency)
+        },
+        need("due", "due", Shape::Date),
+    ]);
+    if let DataOp::Pick(picks) = &mut values {
+        // Apps write 1250.50, whatever the language of the person is.
+        picks.decimals = Decimals::Point;
+    }
+    let mut step = table(
+        "rows",
+        y,
+        "Pick the values",
+        "table",
+        vec![values, late, fields],
+    );
+    if let Some(data) = &mut step.config.data {
+        data.read = ReadAs::Json;
+    }
+    step
+}
+
+fn reminder_steps(from: Option<&InvoiceApp>) -> Vec<Node> {
+    const LATE: &str = "Late: {{node.count.output}}";
+    const REST: &str = "{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}";
+    let text = match from {
+        None => format!("{LATE}\n\n{REST}"),
+        // An app can have more invoices than one list, and then it says so.
+        Some(from) if from.says.is_empty() => {
+            format!("{LATE}\n{{{{node.table.note}}}}\n\n{REST}")
+        }
+        Some(from) => format!("{LATE}\n{{{{node.table.note}}}}\n\n{REST}\n\n{}", from.says),
+    };
+    vec![
         start(),
-        table_file("table", row(1), "Read your invoices", "table"),
-        table(
-            "rows",
-            row(2),
-            "Pick the values",
-            "table",
-            vec![
-                picks(&[
-                    need("invoice", "Invoice", Shape::Text),
-                    need("customer", "Customer", Shape::Text),
-                    note("email", "Email", "To: "),
-                    // 1.234 can be 1234, so such a row needs a look.
-                    need("amount", "Amount", Shape::Money),
-                    currency(),
-                    need("due", "Due", Shape::Date),
-                    done("paid", "Paid", PAID),
-                ]),
-                keep("paid", DataTest::IsNot, "yes"),
-                days("due", "late", true),
-                only(&[
-                    "invoice", "customer", "email", "amount", "due", "late", "problems",
-                ]),
-            ],
-        ),
+        match from {
+            None => table_file("table", row(1), "Read your invoices", "table"),
+            Some(from) => app_invoices("table", row(1), from),
+        },
+        invoice_values(row(2), from),
         table(
             "due",
             row(3),
@@ -404,21 +515,28 @@ fn payment_reminders() -> Template {
             )],
         ),
         unclear(row(6), "rows", "{{item.invoice}} {{item.customer}}"),
-        keep_list(row(7), "Reminders", TEXT),
+        keep_list(row(7), "Reminders", &text),
         tell(
             "tell",
             (MAIN, row(8)),
             "Show me the drafts",
             "Reminders for unpaid invoices",
-            &format!("Read each one, then send it yourself. The whole list: {{{{node.save.output}}}}\n\n{TEXT}"),
+            &format!("Read each one, then send it yourself. The whole list: {{{{node.save.output}}}}\n\n{text}"),
         ),
         end(row(9)),
-    ];
-    starts_with(
+    ]
+}
+
+fn payment_reminders() -> Template {
+    let nodes = reminder_steps(None);
+    let sources = (INVOICE_APPS.iter())
+        .map(|from| TemplateSource::of(from.id, &nodes, reminder_steps(Some(from)), &["table"]))
+        .collect();
+    let made = starts_with(
         business(
             "payment-reminders",
             "Reminders for Unpaid Invoices",
-            "Goes through the table of your invoices and writes a friendly reminder for each one that is late, in your own words. Nothing is sent: you read them first. Rows with a missing or unclear value come in a list of their own. It needs no AI.",
+            "Goes through your invoices and writes a friendly reminder for each one that is late, in your own words. They come from a table or from a business app. Nothing is sent: you read them first. Invoices with a missing or unclear value come in a list of their own. It needs no AI.",
             vec![
                 table_input("table", "Your invoices", "A table with the number, the customer, the amount, the due day and whether it is paid."),
                 described("days", "Days after the due day", Some("7"), "An invoice that is late for fewer days gets no reminder yet."),
@@ -429,7 +547,8 @@ fn payment_reminders() -> Template {
             nodes,
         ),
         TemplateStart::Time { at: MONDAYS },
-    )
+    );
+    Template { sources, ..made }
 }
 
 fn payments_match() -> Template {

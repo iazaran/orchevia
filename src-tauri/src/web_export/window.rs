@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use orchevia_core::language::say;
 use orchevia_core::web_export::{
-    may_open, site_name, site_of, Act, Event, Look, RawList, Showing, Site, Stop, Target, Thing,
-    WebsiteList, Why,
+    may_open, site_name, site_of, who_asked, Act, Around, Asker, Away, Bar, Event, Look, RawList,
+    Showing, Site, Stop, Target, Thing, WebsiteList, Why,
 };
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -62,17 +62,20 @@ impl Gate {
 #[derive(Default)]
 struct Seen {
     /// Addresses that were not opened.
-    turned_away: Mutex<Vec<String>>,
+    turned_away: Mutex<Vec<Away>>,
     refused_download: AtomicBool,
     refused_file: AtomicBool,
     closed: AtomicBool,
 }
 
 impl Seen {
-    fn turn_away(&self, address: &str) {
+    fn turn_away(&self, address: &str, whole: bool) {
         let mut all = locked(&self.turned_away);
         if all.len() < 50 {
-            all.push(address.to_string());
+            all.push(Away {
+                address: address.to_string(),
+                whole,
+            });
         }
     }
 }
@@ -109,12 +112,14 @@ pub(super) struct Page {
     window: Option<WebviewWindow>,
     hidden: bool,
     pub(super) mode: Mode,
-    /// The line at the bottom of the window, and its button.
-    pub(super) bar: (String, Option<&'static str>),
+    /// The line at the bottom of the window, with its buttons.
+    pub(super) bar: Bar,
     /// What the person did since the last time somebody asked.
     pub(super) events: Vec<Event>,
-    /// The websites of the frames in the page.
-    pub(super) parts: Vec<String>,
+    /// What the page said about its frames and where it wants to go.
+    pub(super) around: Around,
+    /// Its title and headings.
+    pub(super) says: String,
     /// Which lists to look for. `None`: all.
     pub(super) wanted: Option<WebsiteList>,
 }
@@ -130,6 +135,10 @@ struct Looked {
     views: u64,
     sign_in: bool,
     frames: Vec<String>,
+    framed: bool,
+    goes: Vec<String>,
+    leaving: bool,
+    says: String,
     events: Vec<Value>,
 }
 
@@ -182,9 +191,10 @@ impl Page {
             window: None,
             hidden,
             mode: Mode::Still,
-            bar: (String::new(), None),
+            bar: Bar::default(),
             events: Vec::new(),
-            parts: Vec::new(),
+            around: Around::default(),
+            says: String::new(),
             wanted: None,
         }
     }
@@ -208,7 +218,8 @@ impl Page {
                 .on_navigation(move |url| {
                     let fine = gate.lets(url.as_str());
                     if !fine {
-                        seen.turn_away(url.as_str());
+                        // Windows asks only about whole pages.
+                        seen.turn_away(url.as_str(), cfg!(windows));
                     }
                     fine
                 })
@@ -216,7 +227,7 @@ impl Page {
                 .on_new_window(move |url, _| {
                     let (gate, seen, app) = &next;
                     if !gate.lets(url.as_str()) {
-                        seen.turn_away(url.as_str());
+                        seen.turn_away(url.as_str(), true);
                     } else if url.as_str() != "about:blank" {
                         if let Some(window) = app.get_webview_window(LABEL) {
                             tauri::async_runtime::spawn(async move {
@@ -304,7 +315,7 @@ impl Page {
     }
 
     /// The addresses that were not opened since the last time.
-    pub(super) fn turned_away(&self) -> Vec<String> {
+    pub(super) fn turned_away(&self) -> Vec<Away> {
         std::mem::take(&mut locked(&self.seen.turned_away))
     }
 
@@ -317,6 +328,13 @@ impl Page {
         if let Some(window) = &self.window {
             let _ = window.unminimize();
             let _ = window.set_focus();
+            #[cfg(target_os = "linux")]
+            if wayland() && !window.is_focused().unwrap_or(true) {
+                // Wayland raises no window for a program. It only says that the
+                // window is ready. One that opens comes to the front.
+                let _ = window.hide();
+                let _ = window.show();
+            }
         }
     }
 
@@ -334,6 +352,20 @@ impl Drop for Page {
             let _ = window.destroy();
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn wayland() -> bool {
+    let set = |name: &str| std::env::var(name).unwrap_or_default();
+    on_wayland(&set("GDK_BACKEND"), &set("WAYLAND_DISPLAY"))
+}
+
+/// `backend`: what the person or the package chose for GTK, the first one that
+/// works.
+#[cfg(target_os = "linux")]
+fn on_wayland(backend: &str, display: &str) -> bool {
+    let first = backend.split(',').next().unwrap_or("");
+    !display.is_empty() && matches!(first, "" | "*" | "wayland")
 }
 
 /// The website never gets to choose a file. `website.js` sees to it on every
@@ -391,7 +423,15 @@ impl Site for Page {
     async fn look(&mut self) -> Result<Look, Stop> {
         let ask = json!({
             "mode": self.mode.name(),
-            "bar": { "text": say(&self.bar.0), "label": self.bar.1.map(say) },
+            "bar": {
+                "text": say(&self.bar.text),
+                "label": self.bar.button.map(say),
+                "asks": self.bar.question.as_ref().map(|question| json!({
+                    "site": question.site,
+                    "yes": say(question.yes),
+                    "no": say(question.no),
+                })),
+            },
         });
         let answer = self.ask("look", &ask, ANSWER).await?;
         // Without an answer the page is not ready, and the next look asks again.
@@ -399,12 +439,19 @@ impl Site for Page {
         let events = looked.events.into_iter();
         self.events
             .extend(events.filter_map(|event| serde_json::from_value(event).ok()));
-        self.parts = looked.frames.iter().filter_map(|f| site_of(f)).collect();
+        let sites = |pages: &[String]| pages.iter().filter_map(|page| site_of(page)).collect();
+        self.around = Around {
+            frames: sites(&looked.frames),
+            framed: looked.framed,
+            goes: sites(&looked.goes),
+            leaving: looked.leaving,
+        };
+        self.says = looked.says;
         // An advert in the page is not where the website went.
         let away = locked(&self.seen.turned_away);
         let turned_away = away
             .iter()
-            .find(|address| site_of(address).map_or(true, |site| !self.parts.contains(&site)));
+            .find(|away| who_asked(away, &self.around) != Asker::Part);
         Ok(Look {
             visit: looked.visit,
             address: looked.address,
@@ -413,7 +460,7 @@ impl Site for Page {
             changes: looked.changes,
             views: looked.views,
             sign_in: looked.sign_in,
-            turned_away: turned_away.cloned(),
+            turned_away: turned_away.map(|away| away.address.clone()),
         })
     }
 
@@ -482,6 +529,16 @@ pub(super) fn title(address: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_on_wayland_the_window_opens_again_to_come_to_the_front() {
+        assert!(on_wayland("", "wayland-0"));
+        assert!(on_wayland("wayland,x11", "wayland-0"));
+        assert!(!on_wayland("x11", "wayland-0"));
+        assert!(!on_wayland("x11,wayland", "wayland-0"));
+        assert!(!on_wayland("", ""));
+    }
 
     #[test]
     fn only_a_page_that_answered_can_be_empty() {

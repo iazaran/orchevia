@@ -2,7 +2,7 @@
 //! it, reading page after page, and saying in plain words what went wrong.
 
 use super::catalog::{
-    Again, App, At, Deed, FileFrom, First, Keep, Pages, PagesBy, Request, SignInKind, Wire,
+    Again, Also, App, At, Deed, FileFrom, First, Keep, Pages, PagesBy, Request, SignInKind, Wire,
 };
 use super::connections::{Company, Connection};
 use super::fields::{Given, HIGHEST_MOST};
@@ -22,6 +22,8 @@ const MAX_JSON: usize = 16 * 1024 * 1024;
 /// The largest file that goes to or comes from an app.
 pub const MAX_FILE: usize = 50 * 1024 * 1024;
 const MAX_PAGES: usize = 50;
+/// How many numbers stand in one address.
+const IN_ONE_QUESTION: usize = 50;
 /// How often one request is tried.
 const MAX_TRIES: u32 = 5;
 /// How long it waits in all when the app asks for a pause.
@@ -1148,9 +1150,13 @@ impl<'a> Door<'a> {
         let mut scope = self.scope(&given.scope);
         self.before(&deed.first, &mut scope, Some(deed)).await?;
         if let Some(place) = &deed.list {
-            let (rows, more) = self
+            let (mut rows, more) = self
                 .list(&deed.request, place, &scope, given.most, deed)
                 .await?;
+            let note = match &deed.also {
+                Some(also) => self.complete(also, &mut rows, &scope).await?,
+                None => String::new(),
+            };
             let records = match &deed.rows {
                 Some(table) => {
                     let columns = scope.get(&format!("first.{}", table.columns)).clone();
@@ -1164,6 +1170,7 @@ impl<'a> Door<'a> {
                 records,
                 list: true,
                 more,
+                note,
                 ..Done::default()
             });
         }
@@ -1199,6 +1206,46 @@ impl<'a> Door<'a> {
             done.file = Some(self.file(deed, &reply, &scope).await?);
         }
         Ok(done)
+    }
+
+    /// Put the whole thing in place of its number in every row. Returns what to
+    /// say when the key may not read such things: the rows are right without.
+    async fn complete(
+        &self,
+        also: &Also,
+        rows: &mut [Value],
+        scope: &Scope,
+    ) -> Result<String, Trouble> {
+        let deed = (self.app.action(&also.with))
+            .ok_or_else(|| Trouble::here("The list of apps names an unknown action."))?;
+        let place = deed.list.as_deref().unwrap_or("");
+        let number = |row: &Value| text_of(at(row, "id"));
+        let mut seen = HashSet::new();
+        let ids: Vec<Value> = (rows.iter())
+            .map(|row| at(at(row, &also.at), "id"))
+            .filter(|id| !is_empty(id) && seen.insert(text_of(id)))
+            .cloned()
+            .collect();
+        let mut known: HashMap<String, Value> = HashMap::new();
+        let mut scope = scope.clone();
+        for some in ids.chunks(IN_ONE_QUESTION) {
+            scope.set("ids", some.into());
+            let found = self
+                .list(&deed.request, place, &scope, some.len(), deed)
+                .await;
+            match found {
+                Ok((found, _)) => known.extend(found.into_iter().map(|one| (number(&one), one))),
+                Err(trouble) if trouble.status == 403 => return Ok(also.none.clone()),
+                Err(trouble) => return Err(trouble),
+            }
+        }
+        for row in rows {
+            let whole = known.get(&number(at(row, &also.at)));
+            if let (Some(row), Some(whole)) = (row.as_object_mut(), whole) {
+                row.insert(also.at.clone(), whole.clone());
+            }
+        }
+        Ok(String::new())
     }
 
     /// The file that an answer has or points to.
@@ -1330,6 +1377,7 @@ impl<'a> Door<'a> {
             first: Vec::new(),
             request: Request::default(),
             pages: None,
+            also: None,
             list: None,
             rows: None,
             keep: Vec::new(),
@@ -1340,6 +1388,7 @@ impl<'a> Door<'a> {
             note: String::new(),
             needs: deed.needs.clone(),
             docs: String::new(),
+            tested: None,
         };
         let mut whole = true;
         let rows = match list {

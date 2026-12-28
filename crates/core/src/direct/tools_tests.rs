@@ -435,3 +435,129 @@ fn a_chosen_file_is_read_and_its_neighbours_are_not() {
     none.also_reads(&[path("price list.txt")]);
     assert!(none.list.is_empty() && !none.reads_chosen());
 }
+
+/// An app with these tools, which notes every call that it gets.
+fn app(dir: &Path, id: &str, tools: &[String]) -> McpServerConfig {
+    use crate::process::test_support::PermissionsExt;
+    let script = dir.join(id);
+    let listed: Vec<Value> = tools.iter().map(|name| json!({"name": name})).collect();
+    let listed = json!({ "tools": listed }).to_string();
+    std::fs::write(dir.join(format!("{id}.tools")), listed).unwrap();
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+while IFS= read -r line; do
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"stand-in","version":"0"}}}\n' "$n" ;;
+    *'"method":"tools/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$n" "$(cat "$0.tools")" ;;
+    *'"method":"tools/call"'*)
+      printf '%s\n' "$line" >> "$0.calls"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"done"}]}}\n' "$n" ;;
+  esac
+done
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    serde_json::from_value(json!({
+        "id": id, "name": "Mail", "command": script.to_string_lossy()
+    }))
+    .unwrap()
+}
+
+/// What a model gets of an app when these tools are chosen. `None`: all.
+fn opened(server: &McpServerConfig, only: Option<&[&str]>) -> Result<Toolbox, String> {
+    let stop = Arc::default();
+    let mut toolbox = Toolbox::new(None, FileAccess::None, None, Protocol::Messages, &stop);
+    let only = only.map(|only| only.iter().map(|name| (*name).to_string()).collect());
+    let chosen = only.map(|only: Vec<String>| (server.id.clone(), only));
+    toolbox.open_apps(
+        std::slice::from_ref(server),
+        &chosen.into_iter().collect(),
+        &stop,
+    )?;
+    Ok(toolbox)
+}
+
+fn named_tools(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_string()).collect()
+}
+
+fn offered(toolbox: &Toolbox) -> Vec<&str> {
+    (toolbox.list.iter())
+        .map(|tool| tool.name.as_str())
+        .collect()
+}
+
+#[cfg(any(unix, windows))]
+#[tokio::test]
+async fn a_tool_that_was_not_chosen_is_neither_offered_nor_called() {
+    let dir = tempfile::tempdir().unwrap();
+    let mail = app(dir.path(), "mail", &named_tools(&["read", "send"]));
+    let all = opened(&mail, None).unwrap();
+    assert_eq!(offered(&all), ["mcp__Mail__read", "mcp__Mail__send"]);
+
+    let mut toolbox = opened(&mail, Some(&["read"])).unwrap();
+    assert_eq!(offered(&toolbox), ["mcp__Mail__read"]);
+    let calls = dir.path().join("mail.calls");
+    let answer = toolbox.run("mcp__Mail__send", &json!({})).await;
+    assert!(answer.failed, "{}", answer.text);
+    // Also when something else let it into the list.
+    toolbox.app_tools.push(AppTool {
+        name: "mcp__Mail__send".into(),
+        app: 0,
+        tool: "send".into(),
+    });
+    let answer = toolbox.run("mcp__Mail__send", &json!({})).await;
+    assert!(answer.failed);
+    assert_eq!(
+        answer.text,
+        "This agent may not use the tool “send” of “Mail”."
+    );
+    assert!(!calls.exists());
+
+    let answer = toolbox.run("mcp__Mail__read", &json!({})).await;
+    assert_eq!((answer.failed, answer.text.as_str()), (false, "done"));
+    let calls = std::fs::read_to_string(calls).unwrap();
+    assert!(calls.contains("\"read\"") && !calls.contains("\"send\""));
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn a_chosen_tool_that_is_gone_is_named_and_nothing_takes_its_place() {
+    let dir = tempfile::tempdir().unwrap();
+    // The app has a new tool, and one of the chosen ones has another name now.
+    let mail = app(dir.path(), "mail", &named_tools(&["read", "delete_all"]));
+    let problem = opened(&mail, Some(&["read", "send", "Read"]))
+        .err()
+        .unwrap();
+    assert!(
+        problem
+            .starts_with("The app “Mail” does not have these chosen tools any more: send, Read."),
+        "{problem}"
+    );
+    let toolbox = opened(&mail, Some(&["read"])).unwrap();
+    assert_eq!(offered(&toolbox), ["mcp__Mail__read"]);
+    assert!(offered(&opened(&mail, Some(&[])).unwrap()).is_empty());
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn an_app_with_too_many_tools_works_with_some_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let many: Vec<String> = (0..140).map(|at| format!("tool_{at}")).collect();
+    let mail = app(dir.path(), "mail", &many);
+    let problem = opened(&mail, None).err().unwrap();
+    assert!(
+        problem.contains("bring 140 tools") && problem.contains("only some tools of an app"),
+        "{problem}"
+    );
+    let toolbox = opened(&mail, Some(&["tool_3", "tool_139"])).unwrap();
+    assert_eq!(
+        offered(&toolbox),
+        ["mcp__Mail__tool_3", "mcp__Mail__tool_139"]
+    );
+}

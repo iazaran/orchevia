@@ -146,6 +146,28 @@
       },
       "kind": null
     },
+    {
+      "type": "github",
+      "config": { "githubOp": { "op": "pushBranch" } },
+      "kind": "pullRequest"
+    },
+    {
+      "type": "github",
+      "config": { "githubOp": { "op": "askReview", "number": 1, "reviewers": "ana" } },
+      "kind": "pullRequest"
+    },
+    {
+      "type": "github",
+      "config": { "githubOp": { "op": "waitReview", "number": 1 } },
+      "kind": null
+    },
+    {
+      "type": "github",
+      "config": {
+        "githubOp": { "op": "answerConversations", "number": 1, "answers": "[]" }
+      },
+      "kind": "comment"
+    },
     { "type": "github", "config": {}, "kind": null },
     {
       "type": "git",

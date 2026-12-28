@@ -3,6 +3,7 @@
  * `orchevia-core` `routine.rs`). It takes the same steps with plainer rules:
  * the app itself searches better and checks more.
  */
+import { withoutAiRules } from './ai-rules';
 import { alertKind, type AlertChannel } from './alerts';
 import { knownAction } from './business-apps';
 import {
@@ -36,11 +37,13 @@ import type {
 import { isRecord } from './run-controls';
 import { stepLabel } from './run-report';
 import type { FoundKind } from './share-copy';
+import type { TriedSample } from './template-example';
 import templateSamples from './template-samples.json';
 import { currentLanguage } from './language';
 import { builtinTemplates } from './templates';
 import { touchLabel, type TouchLabel } from './touch';
 import { missingIn } from './unfinished';
+import { inYourWords } from './your-words';
 import {
   CURRENT_SCHEMA_VERSION,
   issueLine,
@@ -73,6 +76,7 @@ export interface RoutineHost {
     answers: StoredAnswer[];
     steps: { step: string; how: RoutineHow; why?: string }[];
     broken: string[];
+    results: Record<string, string>;
   }>;
   persist(): void;
 }
@@ -350,7 +354,12 @@ export class MockRoutines {
         false,
         [node.label, node.config],
       ]),
-      ['The settings of the workflow', false, [workflow.inputs, workflow.defaults]],
+      [
+        'The settings of the workflow',
+        false,
+        [workflow.inputs, withoutAiRules(workflow.defaults)],
+      ],
+      ['The rules for every AI step', false, workflow.defaults?.aiRules ?? ''],
       ['The description', false, routine.description],
       ...routine.examples.map((one): [string, boolean, unknown] => [
         `The example “${one.name}”`,
@@ -692,6 +701,22 @@ export class MockRoutines {
     }
     this.host.persist();
     return added;
+  }
+
+  /** The first example of a template, apart from everything else
+   * (`try_first`). */
+  async trySample(templateId: string): Promise<TriedSample> {
+    const all = templateSamples as Record<string, RoutineSample[] | undefined>;
+    const template = builtinTemplates().find(({ id }) => id === templateId);
+    const sample = all[templateId]?.[0];
+    if (template === undefined || sample === undefined)
+      throw new Error('This template has no example.');
+    const workflow = inYourWords(structuredClone(template.workflow));
+    const { language } = currentLanguage();
+    const example = asExample({ ...sample, language }, workflow.id);
+    const { outcome, results } = await this.host.free(workflow, example, true);
+    if (outcome.problem) throw new Error(outcome.problem);
+    return { name: sample.name, day: sample.day, results };
   }
 
   private real(id: string): Example {

@@ -44,8 +44,10 @@ import {
 } from '../lib/private-mode';
 import { keepMark, mayOnlyRead } from '../lib/rehearsal';
 import { WhatTheAiGets } from './AiTexts';
+import { AiRulesField, StepAiRules } from './AiRules';
 import { AnswerLanguageField, StepLanguageField } from './AnswerLanguage';
 import { WorkflowPrivacy } from './PrivacyChoice';
+import { wholeTask } from '../lib/ai-rules';
 import { withAnswerLanguage } from '../lib/answer-language';
 import { changedSettings, nameForQuestion, workflowSettings } from '../lib/step-settings';
 import { profileGrants } from '../lib/permissions';
@@ -55,6 +57,7 @@ import { ConditionEditor } from './ConditionEditor';
 import { BrowseButton, DirPicker } from './DirPicker';
 import { ValueText } from './ValueText';
 import { DurationField } from './DurationField';
+import { ExactCommand } from './ExactCommand';
 import { FileStepEditor } from './FileStepEditor';
 import { InsertValue } from './InsertValue';
 import { MoreSettings } from './MoreSettings';
@@ -468,6 +471,10 @@ const GITHUB_OPS = [
   'issueDetails',
   'listIssues',
   'commentIssue',
+  'pushBranch',
+  'askReview',
+  'waitReview',
+  'answerConversations',
 ] as const;
 
 /** What to know about some of them, under the choice. */
@@ -479,7 +486,39 @@ const GITHUB_OP_HINTS: Partial<Record<(typeof GITHUB_OPS)[number], string>> = {
   issueDetails:
     'Later steps can use {{ticket.key}}, {{ticket.title}}, {{ticket.description}} and {{ticket.url}}, as with a ticket of Jira.',
   listIssues: 'The open ones, unless you choose others.',
+  pushBranch:
+    'Sends the commits of the current branch to its server, never by force. It stops when a file is not in a commit yet, when there is nothing new, or when the server has commits that this folder does not have.',
+  askReview:
+    'Leaves out the author and those who approved the newest commit. The result says who was asked, and who was not and why.',
+  waitReview:
+    'Waits until the newest commit has a review, up to the time limit of the step, or an hour. Later steps can use the open conversations, their number and the decision: approved, changesAsked, commented, none (a bot found nothing) or notYet (no review in time).',
+  answerConversations:
+    'Writes an answer into each conversation that is still open, and never the same one twice.',
 };
+
+/** One thing that a step does or leaves. */
+function CheckField({
+  checked,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <label className="field-hint" style={{ display: 'flex', gap: 6 }}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => {
+          onChange(e.target.checked);
+        }}
+      />
+      {children}
+    </label>
+  );
+}
 
 export function GitHubEditor({
   workflow,
@@ -713,6 +752,94 @@ export function GitHubEditor({
           />
         </>
       )}
+      {op.op === 'pushBranch' && (
+        <CheckField
+          checked={op.allowMain === true}
+          onChange={(allowMain) =>
+            setOp({ op: 'pushBranch', ...(allowMain && { allowMain }) })
+          }
+        >
+          Also when this is the main branch of the project
+        </CheckField>
+      )}
+      {(op.op === 'askReview' ||
+        op.op === 'waitReview' ||
+        op.op === 'answerConversations') && (
+        <GitTextField
+          label="Number of the pull request"
+          hint="0: the pull request that started the run, else the open one of the current branch."
+          value={String(op.number ?? 0)}
+          placeholder="0"
+          onChange={(v) => {
+            const number = v.trim() === '' ? 0 : wholeNumber(v);
+            if (number !== null) setOp({ ...op, number });
+          }}
+        />
+      )}
+      {op.op === 'askReview' && (
+        <>
+          <GitTextField
+            label="Who should review it"
+            hint="Names on GitHub with commas between them, and teams such as acme/platform. Answers of the start form work here too."
+            value={op.reviewers}
+            placeholder="alice, acme/platform"
+            onChange={(reviewers) => setOp({ ...op, reviewers })}
+          />
+          <CheckField
+            checked={op.again === true}
+            onChange={(again) => {
+              const { again: _again, ...rest } = op;
+              setOp(again ? { ...rest, again } : rest);
+            }}
+          >
+            Ask those again who reviewed an older commit
+          </CheckField>
+        </>
+      )}
+      {op.op === 'waitReview' && (
+        <>
+          <GitTextField
+            label="Whose review"
+            hint="The name of a person or a bot on GitHub. Empty: anybody but the author."
+            value={op.reviewer ?? ''}
+            placeholder="coderabbitai"
+            onChange={(reviewer) => {
+              const { reviewer: _reviewer, ...rest } = op;
+              setOp(reviewer === '' ? rest : { ...rest, reviewer });
+            }}
+          />
+          <CheckField
+            checked={op.goOn === true}
+            onChange={(goOn) => {
+              const { goOn: _goOn, ...rest } = op;
+              setOp(goOn ? { ...rest, goOn } : rest);
+            }}
+          >
+            Go on when no review comes in time, instead of stopping
+          </CheckField>
+        </>
+      )}
+      {op.op === 'answerConversations' && (
+        <>
+          <GitTextField
+            label="The answers"
+            hint='The result of an AI step. Ask that step for a JSON list such as [{"id": "…", "answer": "…", "solved": true}], with the id of each conversation.'
+            value={op.answers}
+            placeholder="{{node.answers.output}}"
+            onChange={(answers) => setOp({ ...op, answers })}
+            textarea
+          />
+          <CheckField
+            checked={op.markSolved === true}
+            onChange={(markSolved) => {
+              const { markSolved: _markSolved, ...rest } = op;
+              setOp(markSolved ? { ...rest, markSolved } : rest);
+            }}
+          >
+            Mark a conversation as solved when its answer says so
+          </CheckField>
+        </>
+      )}
       {op.op === 'postComment' && (
         <>
           <GitTextField
@@ -770,6 +897,14 @@ function defaultGitHubOp(
       return { op: 'listIssues', state: 'open' };
     case 'commentIssue':
       return { op: 'commentIssue', number: 0, body: '' };
+    case 'pushBranch':
+      return { op: 'pushBranch' };
+    case 'askReview':
+      return { op: 'askReview', number: 0, reviewers: '' };
+    case 'waitReview':
+      return { op: 'waitReview', number: 0 };
+    case 'answerConversations':
+      return { op: 'answerConversations', number: 0, answers: '' };
   }
 }
 
@@ -909,10 +1044,6 @@ export function NodeInspector(): React.JSX.Element | null {
   const simple = useSimple();
   // Each preview remembers its workflow and step: no other step shows it.
   const [preview, setPreviewState] = useState<{ key: string; text: string } | null>(null);
-  const [agentPreview, setAgentPreviewState] = useState<{
-    key: string;
-    text: string;
-  } | null>(null);
   const [detectingBranch, setDetectingBranch] = useState(false);
   // Only a question that was just made gets its name from its words: another
   // workflow, a schedule or a form can use the name of an older one.
@@ -1356,6 +1487,7 @@ export function NodeInspector(): React.JSX.Element | null {
             updateActiveWorkflow(withAnswerLanguage(workflow, language));
           }}
         />
+        <AiRulesField workflow={workflow} onChange={updateActiveWorkflow} />
         <WorkflowPrivacy workflow={workflow} onSave={updateActiveWorkflow} />
         <MoreSettings changed={workflowSettings(workflow)}>
           <div className="field">
@@ -1410,6 +1542,29 @@ export function NodeInspector(): React.JSX.Element | null {
                 (a worktree), so your files stay as they are. What you did not commit and
                 what Git ignores, such as installed packages, is not in it. Orchevia
                 removes the folder once Git has all of the work.
+              </span>
+            </div>
+          )}
+          {workflow.defaults?.worktree === true && (
+            <div className="field">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={workflow.defaults.worktreeFresh === true}
+                  aria-describedby="wf-worktree-fresh-hint"
+                  onChange={(e) => {
+                    updateActiveWorkflow(
+                      setWorkflowWorktree(workflow, true, e.target.checked),
+                    );
+                  }}
+                />
+                Start from the newest state on the server
+              </label>
+              <span className="field-hint" id="wf-worktree-fresh-hint">
+                Right before each run, Orchevia gets the newest state of the branch above
+                from the server, or of the server’s main branch when you chose none. Your
+                own branches and files stay as they are. When that fails, for example
+                without a connection, the run stops before its first step.
               </span>
             </div>
           )}
@@ -1493,13 +1648,7 @@ export function NodeInspector(): React.JSX.Element | null {
       text === null ? (current?.key === key ? null : current) : { key, text },
     );
   };
-  const setAgentPreview = (text: string | null, key = previewKey): void => {
-    setAgentPreviewState((current) =>
-      text === null ? (current?.key === key ? null : current) : { key, text },
-    );
-  };
   const shownPreview = preview?.key === previewKey ? preview.text : null;
-  const shownAgentPreview = agentPreview?.key === previewKey ? agentPreview.text : null;
 
   /** Preview the real argv (a script runs as `<interpreter> <script> args…`). */
   const refreshPreview = (config = node.config): void => {
@@ -1799,6 +1948,15 @@ export function NodeInspector(): React.JSX.Element | null {
                 : 'Write it as to a person. The names in {{…}} become the real texts when it runs. Files that you ask for appear on the run page.'}
             </span>
           </div>
+          <StepAiRules
+            workflow={workflow}
+            node={node}
+            onSkip={(skip) => {
+              const { skipAiRules: _was, ...config } = node.config;
+              patch(skip ? { ...config, skipAiRules: true } : config, node.label);
+            }}
+            onOpen={() => selectNode(null)}
+          />
           <div className="field">
             <label className="field-label" htmlFor="node-profile">
               Which AI does it?
@@ -2388,47 +2546,12 @@ export function NodeInspector(): React.JSX.Element | null {
                   so.
                 </span>
               </div>
-              <div className="field">
-                <button
-                  className="btn"
-                  onClick={() => {
-                    const profileId = node.config.agentProfileId ?? '';
-                    if (profileId === '') {
-                      setAgentPreview('Choose an AI agent first.');
-                      return;
-                    }
-                    const key = previewKey;
-                    void getBackend()
-                      .previewAgentCommand(
-                        profileId,
-                        node.config.prompt ?? '',
-                        node.config.workingDir ?? workflow.defaults?.repoDir,
-                      )
-                      .then((p) => {
-                        setAgentPreview(p.preview, key);
-                      })
-                      .catch((err: unknown) => {
-                        setAgentPreview(null, key);
-                        useAppStore
-                          .getState()
-                          .pushUiNotice({ content: errorMessage(err), variant: 'error' });
-                      });
-                  }}
-                >
-                  Show the exact command
-                </button>
-                {shownAgentPreview !== null && shownAgentPreview !== '' && (
-                  <>
-                    <div className="log-block" style={{ marginTop: 8 }}>
-                      {shownAgentPreview}
-                    </div>
-                    <span className="field-hint">
-                      For the first try. The names in {'{{…}}'} are filled in when it
-                      runs.
-                    </span>
-                  </>
-                )}
-              </div>
+              <ExactCommand
+                key={previewKey}
+                profileId={node.config.agentProfileId ?? ''}
+                prompt={wholeTask(workflow.defaults, node)}
+                workingDir={node.config.workingDir ?? workflow.defaults?.repoDir}
+              />
             </>
           )}
           {WORKING_KINDS.has(node.type) && (

@@ -310,6 +310,15 @@ fn copies_starters(program: &Path) -> bool {
     })
 }
 
+/// Whether this only starts the program that a version manager chose. That can
+/// be another one tomorrow, or in another folder.
+pub(crate) fn is_starter(program: &Path) -> bool {
+    let real = crate::paths::real(program).unwrap_or_else(|_| program.to_path_buf());
+    copies_starters(program)
+        || (real.file_stem().and_then(OsStr::to_str))
+            .is_some_and(|name| SHARED_STARTERS.contains(&name))
+}
+
 /// A small file, or the start and the end of a program. The end of a signed one
 /// has its signature, so this tells two programs of one length apart.
 fn both_ends(path: &Path, length: u64) -> std::io::Result<Vec<u8>> {

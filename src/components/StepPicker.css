@@ -122,3 +122,12 @@
   bottom: 50%;
   transform: translateY(50%);
 }
+
+/* A sentence among the choices has a line of its own. */
+.step-choices-note {
+  grid-column: 1 / -1;
+}
+
+.step-choices-note > .field-hint {
+  margin: 0;
+}

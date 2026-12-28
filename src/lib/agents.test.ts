@@ -85,6 +85,8 @@ describe('agent profiles', () => {
       ['codex', ['--config=service_tier=fast']],
       ['codex', ['-cservice_tier=fast']],
       ['codex', ['-c', '"service_tier" = "fast"']],
+      ['codex', ['--service-tier', 'fast']],
+      ['codex', ['--service-tier=fast']],
     ] as const) {
       const managed = { ...createDefaultProfile(adapter), extraArgs: [...extraArgs] };
       expect(validateProfile(managed).join()).toContain('sets the speed too');
@@ -277,6 +279,17 @@ describe('recommendations', () => {
       'Builder (Codex · gpt-6.3-astra) · Extra High (xhigh)',
     );
     expect(effortArgs(codex)).toEqual(['-c', 'model_reasoning_effort="xhigh"']);
+    // A newer Codex has its own options for both.
+    const takes = { effort: true, serviceTier: true };
+    expect(effortArgs(codex, takes)).toEqual(['--effort', 'xhigh']);
+    expect(effortArgs(codex, { ...takes, effort: false })[0]).toBe('-c');
+    const normal = { ...codex, speed: 'normal' as const };
+    expect(speedArgs(normal, takes)).toEqual(['--service-tier', 'default']);
+    expect(speedArgs({ ...normal, speed: 'fast' }, takes)).toEqual([
+      '--service-tier',
+      'fast',
+    ]);
+    expect(speedArgs(normal, { ...takes, serviceTier: false })[0]).toBe('-c');
     expect(effortArgs(profile({ effort: 'max' }))).toEqual(['--effort', 'max']);
     expect(effortArgs(profile({ adapter: 'muse', effort: 'ultra' }))).toEqual([
       '--reasoning-effort',
@@ -308,6 +321,10 @@ describe('recommendations', () => {
         codexTool.catalog,
       )[0],
     ).toContain('Remove it there');
+    for (const extraArgs of [['--effort', 'low'], ['--effort=low']])
+      expect(validateProfile({ ...p, extraArgs }, codexTool.catalog)[0]).toContain(
+        'Remove it there',
+      );
     expect(
       validateProfile({
         ...p,
@@ -675,6 +692,11 @@ describe('roles for every kind of work', () => {
 it('rejects alternative Claude session selectors on managed nodes', () => {
   for (const flag of ['--from-pr', '--from-pr=123', '--teleport', '--teleport=other'])
     expect(validateSessionProfile(profile({ extraArgs: [flag] }))).toHaveLength(1);
+});
+
+it('rejects a speed option that Codex takes only for a new conversation', () => {
+  const codex = profile({ adapter: 'codex', extraArgs: ['--service-tier=fast'] });
+  expect(validateSessionProfile(codex)).toHaveLength(1);
 });
 
 it('mirrors native structured-output conflicts for ordinary Agent nodes', () => {

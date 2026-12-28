@@ -87,6 +87,7 @@ const configKeys = [
   'checks',
   'secondOpinion',
   'language',
+  'skipAiRules',
 ];
 /** The step with other names for the AIs that check its answer. */
 function withCheckers(config: NodeConfig, named: (by: string) => string): NodeConfig {
@@ -181,6 +182,7 @@ function configShape(value: unknown, raw = false): void {
   boolField(config, 'exact');
   boolField(config, 'onlyReads');
   boolField(config, 'staysLocal');
+  boolField(config, 'skipAiRules');
   boolField(config, 'includeMemory');
   boolField(config, 'askQuestions');
   uintField(config, 'maxQuestionRounds', false, 4294967295);
@@ -291,6 +293,10 @@ function configShape(value: unknown, raw = false): void {
         'issueDetails',
         'listIssues',
         'commentIssue',
+        'pushBranch',
+        'askReview',
+        'waitReview',
+        'answerConversations',
       ].includes(String(op.op))
     )
       throw new Error('Invalid GitHub operation.');
@@ -305,7 +311,14 @@ function configShape(value: unknown, raw = false): void {
       ].includes(String(op.op))
     )
       uintField(op, 'number', true);
-    if (op.op === 'waitChecks') uintField(op, 'number');
+    if (
+      ['waitChecks', 'askReview', 'waitReview', 'answerConversations'].includes(
+        String(op.op),
+      )
+    )
+      uintField(op, 'number');
+    for (const key of ['reviewers', 'reviewer', 'answers']) stringField(op, key);
+    for (const key of ['allowMain', 'again', 'goOn', 'markSolved']) boolField(op, key);
     if (op.op === 'createPr')
       for (const key of ['title', 'base', 'head']) stringField(op, key, true);
     stringField(op, 'state');
@@ -364,7 +377,9 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     stringField(defaults, 'branch');
     stringField(defaults, 'memory');
     boolField(defaults, 'worktree');
+    boolField(defaults, 'worktreeFresh');
     stringField(defaults, 'language');
+    stringField(defaults, 'aiRules');
   }
   if (value.limits === null) delete value.limits;
   if (value.limits !== undefined) {

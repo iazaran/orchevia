@@ -127,8 +127,13 @@ Good to know:
 - Orchevia has to be open, also for a schedule. `orchevia run` in a terminal cannot open a website.
 - Some websites sign you out as soon as Orchevia closes, or after some days. A schedule then
   stops and tells you.
+- When a website wants to open another one, usually to sign in, the bar at the bottom of its window
+  asks you first. The window of Orchevia shows the same question.
+- A check that you are not a robot often comes from another website too. After **Show the check** the
+  page loads again with it. If the check never ends, this website does not accept the window.
 - Not possible: a list in a frame of another website, a list that only grows while you scroll,
   and a sign-in that needs a second window. Some companies, such as Google, refuse to sign in here.
+  When a website says so, Orchevia tells you. It cannot always know.
 - On macOS 13 and older the sign-in is not kept.
 - A paired browser sees the saved lists. Showing one, signing in and reading it now are possible
   only on the computer.

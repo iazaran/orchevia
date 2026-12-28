@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfirmHost } from './ConfirmDialog';
 import { createDefaultProfile } from '../lib/agents';
+import * as access from '../lib/backend';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
 import {
   EMPTY_PROFILE,
@@ -298,6 +299,93 @@ it('shows what is already there for a goal before an AI drafts something new', (
     templateDomain: 'all',
     templateQuery: 'Meeting Notes to Actions',
   });
+});
+
+it('makes a workflow with a fitting action, and starts nothing', async () => {
+  localStorage.clear();
+  seed();
+  const backend = getBackend();
+  await backend.saveAppConnection({
+    app: 'odoo',
+    name: 'Shop',
+    settings: { address: 'my-company.odoo.com', version: 'new' },
+    key: 'made-up-key',
+  });
+  const start = vi.spyOn(backend, 'runWorkflow');
+  const doAction = vi.spyOn(backend, 'tryAppAction');
+  render(<HomeView />);
+  expect(screen.queryByText('Ready without AI:')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Describe what you want done'), {
+    target: { value: 'Show me the overdue invoices' },
+  });
+  const ready = screen.getByRole('group', { name: 'Ready actions without AI' });
+  await waitFor(() =>
+    expect(within(ready).getAllByRole('button')[0]).toHaveTextContent(
+      'List unpaid invoices in Odoo',
+    ),
+  );
+  expect(within(ready).getAllByRole('button')).toHaveLength(3);
+  const choose = within(ready).getAllByRole('button')[0];
+  if (choose === undefined) throw new Error('fixture');
+  // Two quick clicks make one workflow.
+  fireEvent.click(choose);
+  fireEvent.click(choose);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  const made = (await backend.listWorkflows()).filter(
+    ({ name }) => name === 'List unpaid invoices in Odoo',
+  );
+  expect(made).toHaveLength(1);
+  const workflow = made[0]?.definition;
+  const { nodes = [], edges = [] } = workflow ?? {};
+  const next = (id: string | undefined): string[] =>
+    edges.filter(({ source }) => source === id).map(({ target }) => target);
+  const [first] = nodes.filter(({ type }) => type === 'start');
+  const [action] = nodes.filter(({ id }) => next(first?.id).includes(id));
+  const [tell] = nodes.filter(({ id }) => next(action?.id).includes(id));
+  const [end] = nodes.filter(({ id }) => next(tell?.id).includes(id));
+  expect(nodes).toHaveLength(4);
+  expect(action).toMatchObject({
+    type: 'http',
+    config: {
+      appAction: {
+        app: 'odoo',
+        action: 'list-unpaid-invoices',
+        account: 'Shop',
+        fields: { overdue: 'yes' },
+      },
+    },
+  });
+  expect(tell).toMatchObject({
+    type: 'message',
+    config: { message: `{{node.${action?.id ?? ''}.text}}` },
+  });
+  expect(end?.type).toBe('end');
+  expect(useAppStore.getState()).toMatchObject({
+    activeWorkflowId: workflow?.id,
+    selectedNodeId: action?.id,
+  });
+  expect(start).not.toHaveBeenCalled();
+  expect(doAction).not.toHaveBeenCalled();
+  expect(await backend.listRuns()).toEqual([]);
+});
+
+it('opens the list of apps from Home', () => {
+  seed();
+  render(<HomeView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Apps' }));
+  expect(useAppStore.getState().appsOpen).toBe('');
+  useAppStore.setState({ appsOpen: null });
+});
+
+it('offers a browser that may not change workflows no apps and no actions', () => {
+  seed();
+  vi.spyOn(access, 'mayEdit').mockReturnValue(false);
+  useAppStore.getState().setAppsOpen('');
+  expect(useAppStore.getState().appsOpen).toBeNull();
+  useAppStore.getState().setHomeTask('Who owes me money?');
+  render(<HomeView />);
+  expect(screen.queryByRole('button', { name: 'Apps' })).toBeNull();
+  expect(screen.queryByText('Ready without AI:')).toBeNull();
 });
 
 it('offers a person who has not opened setup a sample and the setup questions', async () => {

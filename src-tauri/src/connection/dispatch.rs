@@ -230,6 +230,9 @@ pub(super) async fn dispatch(
         "open_routine" => encode(crate::routines::open_routine(arg!("file"))?),
         "try_routine" => encode(crate::routines::try_routine(arg!("file")).await?),
         "add_routine" => encode(crate::routines::add_routine(state, arg!("file")).await?),
+        "try_template_sample" => {
+            encode(crate::routines::try_template_sample(state, arg!("templateId")).await?)
+        }
         "add_template_samples" => encode(
             crate::routines::add_template_samples(state, arg!("workflowId"), arg!("templateId"))
                 .await?,
@@ -420,6 +423,7 @@ pub(super) async fn dispatch(
         "save_mcp_server" => encode(commands::save_mcp_server(state, arg!("server"))?),
         "delete_mcp_server" => encode(commands::delete_mcp_server(state, arg!("id"))?),
         "mcp_list_tools" => encode(commands::mcp_list_tools(state, arg!("serverId")).await?),
+        "remembered_mcp_tools" => encode(commands::remembered_mcp_tools(state)?),
         "mcp_check_server" => encode(commands::mcp_check_server(state, arg!("serverId")).await?),
         "cancel_mcp_check" => encode(commands::cancel_mcp_check(state, arg!("serverId"))),
         "mcp_env_present" => encode(commands::mcp_env_present(arg!("names"))),
@@ -585,12 +589,15 @@ pub(super) async fn dispatch(
         }
         "save_agent_profile" => encode(commands::save_agent_profile(state, arg!("profile")).await?),
         "delete_agent_profile" => encode(commands::delete_agent_profile(state, arg!("id"))?),
-        "preview_agent_command" => encode(commands::preview_agent_command(
-            state,
-            arg!("profileId"),
-            arg!("promptTemplate"),
-            arg!("workingDir"),
-        )?),
+        "preview_agent_command" => encode(
+            commands::preview_agent_command(
+                state,
+                arg!("profileId"),
+                arg!("promptTemplate"),
+                arg!("workingDir"),
+            )
+            .await?,
+        ),
         "check_agent_setup" => encode(commands::check_agent_setup(state, arg!("profileId")).await?),
         "detect_agent_abilities" => {
             encode(commands::detect_agent_abilities(state, arg!("adapter")).await?)
@@ -617,14 +624,15 @@ pub(super) async fn dispatch(
             arg!("id"),
             arg!("builtin"),
             arg!("roleMap"),
+            arg!("source"),
         )?),
         "check_draft_resources" => {
             encode(commands::check_draft_resources(arg!("repoDir"), arg!("resources")).await?)
         }
         "cancel_generation" => encode(commands::cancel_generation(state, arg!("requestId"))),
-        "generate_workflow" => {
-            encode(commands::generate_workflow(state, arg!("request"), progress).await?)
-        }
+        "generate_workflow" => encode(
+            commands::generate_workflow(state, arg!("request"), arg!("likely"), progress).await?,
+        ),
         "mark_generation_status" => encode(commands::mark_generation_status(
             state,
             arg!("id"),

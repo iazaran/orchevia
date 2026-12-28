@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDefaultProfile } from './agents';
 import { NO_ABILITIES } from './abilities';
 import type { ConditionClause } from './conditions';
@@ -8,6 +8,7 @@ import { reviewDraft } from './draft-review';
 import { withPrivacy, type Privacy } from './private-mode';
 import type { ExampleRoute } from './example-routes';
 import { codexTool, claudeTool } from '../test/cli-models';
+import { largeDraft } from '../test/large-draft';
 
 const codex = createDefaultProfile('codex'),
   claude = createDefaultProfile('claude');
@@ -74,9 +75,11 @@ it('separates local exports from earlier writes, checks the assigned CLI, and te
   expect(first.resources.some((r) => r.name === 'report.md')).toBe(false);
   expect(first.details).toContain('publish reads report.md from draft.');
   expect(first.risks).toContain(
-    'When draft fails, the run stops. You can add what to do then.',
+    'When “draft” fails, the run stops. Another AI can do the step when its AI does not answer: choose one in the settings of the AI, under “If it does not answer, ask”. You can also add a step for “If the step fails”.',
   );
-  expect(first.details).toContain('When draft fails, publish does not start.');
+  expect(first.details).toContain(
+    '“publish” does not start when an AI step before it fails.',
+  );
   expect(first.risks.join(' ')).not.toContain('checks codex');
   const changed = reviewAssignments(
     proposal,
@@ -97,9 +100,11 @@ it('distinguishes recovery from a failure path that still publishes or bypasses 
     step('recover', 'command', { executable: 'echo', args: ['report failure'] }),
   );
   p.workflow.edges.push(edge('draft', 'recover', 'on failure'), edge('recover', 'end'));
-  expect(review(p).details).toContain('When draft fails, it goes on with recover.');
+  expect(review(p).details).toContain('When “draft” fails, it goes on with “recover”.');
   p.workflow.edges.push(edge('recover', 'publish'));
-  expect(review(p).risks).toContain('publish can still send something when draft fails.');
+  expect(review(p).risks).toContain(
+    '“publish” can still send something when “draft” fails.',
+  );
   p.workflow.edges.push(edge('start', 'publish'));
   expect(review(p).risks.join(' ')).toContain('before another step has made it');
 });
@@ -107,12 +112,125 @@ it('halts unhandled failures before a join and separates parallel publication', 
   const p = fixture();
   p.workflow.nodes.push(step('sibling', 'command', { executable: 'echo' }));
   p.workflow.edges.push(edge('start', 'sibling'), edge('sibling', 'publish'));
-  expect(review(p).risks.join(' ')).not.toContain('send something when draft fails');
-  expect(review(p).details).toContain('When draft fails, publish does not start.');
+  expect(review(p).risks.join(' ')).not.toMatch(/send something|sent something/);
+  expect(review(p).details).toContain(
+    '“publish” does not start when an AI step before it fails.',
+  );
   p.workflow.edges = p.workflow.edges.filter((e) => e.source !== 'draft');
   expect(review(p).risks).toContain(
-    'publish may have sent something already when draft fails at the same time.',
+    '“publish” may have sent something already when “setup” or “draft” fails at the same time.',
   );
+});
+describe('a larger draft', () => {
+  const large = largeDraft(claude.id, codex.id);
+  const said = (
+    change: (p: GenerationPreview) => void = () => {},
+    all = profiles,
+  ): ReturnType<typeof reviewDraft> => {
+    const p = structuredClone(large);
+    change(p);
+    return reviewDraft(p, all, [codexTool, claudeTool], [], null, NO_ABILITIES);
+  };
+  const needs = (r: ReturnType<typeof reviewDraft>, kind: string): string[] => [
+    ...new Set(r.resources.filter((one) => one.kind === kind).map(({ name }) => name)),
+  ];
+  const config = (p: GenerationPreview, id: string): WorkflowNode['config'] =>
+    p.workflow.nodes.find((node) => node.id === id)!.config;
+
+  it('needs the programs that it starts, and nothing else', () => {
+    expect(needs(said(), 'tool').sort()).toEqual(
+      ['bash', 'claude', 'codex', 'curl', 'docker', 'gh', 'git', 'jq', 'npm'].sort(),
+    );
+    // What the draft says itself counts more than the script.
+    const own = said().resources.filter(({ step }) => step === 'Run the tests');
+    expect(own.map(({ name, inferred }) => [name, inferred])).toEqual([
+      ['npm', false],
+      ['docker', false],
+      ['bash', false],
+    ]);
+  });
+
+  it('needs only the files that it reads and does not make', () => {
+    expect(needs(said(), 'file')).toEqual(['AGENTS.md']);
+    // Without a step that makes it before, the plan has to be there.
+    const late = said((p) => {
+      config(p, 'plan').prompt = 'Read the ticket.';
+      p.dependencies = {};
+    });
+    expect(needs(late, 'file')).toEqual(['plan.md']);
+  });
+
+  it('reads the line above a list of files', () => {
+    const of = (prompt: string): string[] =>
+      needs(
+        said((p) => {
+          config(p, 'plan').prompt = prompt;
+        }),
+        'file',
+      ).filter((name) => name !== 'AGENTS.md');
+    const list = '\n- title.txt: one line\n- notes.txt: what changed';
+    expect(of(`Then write these files in ./work:\n${list}`)).toEqual([]);
+    expect(of(`Do not change these files:${list}`)).toEqual([]);
+    expect(of(`Read these files:${list}`)).toEqual(['title.txt', 'notes.txt']);
+    expect(of(`Write a plan.\nIt is based on:${list}`)).toEqual([
+      'title.txt',
+      'notes.txt',
+    ]);
+  });
+
+  it('says in one line which steps stop the run, and what can be done', () => {
+    const lines = said().risks.filter((line) => line.includes('fails'));
+    expect(lines).toEqual([
+      'When “Plan the work”, “Review the plan”, “Improve the plan”, “Write the code”, “Review the code”, “Fix the findings”, “Fix the comments” or “Write the report” fails, the run stops. Another AI can do the step when its AI does not answer: choose one in the settings of the AI, under “If it does not answer, ask”. You can also add a step for “If the step fails”.',
+    ]);
+    // Only for the AIs that have no second choice yet.
+    const second = said(undefined, [{ ...claude, secondChoice: codex.id }, codex]);
+    expect(second.risks.join(' ')).toContain(
+      'When “Review the plan”, “Review the code” or “Write the report” fails, the run stops.',
+    );
+    expect(second.risks.join(' ')).not.toContain('“Plan the work”');
+    expect(second.details).toContain(
+      'When the AI of “Plan the work”, “Improve the plan”, “Write the code”, “Fix the findings” or “Fix the comments” does not answer, another AI does the step. When the step fails in another way, the run stops.',
+    );
+    expect(said().details.filter((line) => line.includes('fails'))).toEqual([
+      'When an AI step fails, these later steps do not start: “Push and open the pull requests”, “Push the fixes”, “Ask the reviewers”, “Move the ticket to In review”.',
+    ]);
+  });
+
+  it('warns about steps at the same time only when both can run', () => {
+    // A note to the team beside the whole review of the code.
+    const beside = said((p) => {
+      p.workflow.nodes.push(step('note', 'command', { executable: 'echo' }));
+      p.workflow.nodes[p.workflow.nodes.length - 1]!.config.publishes = true;
+      p.workflow.edges.push(edge('tests', 'note'), edge('note', 'end'));
+    });
+    expect(beside.risks.filter((line) => line.includes('at the same time'))).toEqual([
+      '“note” may have sent something already when “Review the code”, “Fix the findings”, “Push and open the pull requests”, “Wait for the review bot”, “Comments left and rounds left?”, “Fix the comments”, “Push the fixes”, “Ask the reviewers”, “Move the ticket to In review” or “Write the report” fails at the same time.',
+      '“Push and open the pull requests”, “Push the fixes”, “Ask the reviewers” or “Move the ticket to In review” may have sent something already when “note” fails at the same time.',
+    ]);
+  });
+});
+it.each([
+  ['Read notes.md.', ['notes.md']],
+  [
+    'Read notes.md, then save the result as list.md. Compare list.md again.',
+    ['notes.md'],
+  ],
+  ['Do not change notes.md. Leave a.json and b.json alone.', []],
+  ['Work without reading notes.md.', []],
+  ['notes.md must not change; a.json stays as it is.', []],
+  ['If notes.md exists, read it. Look whether a.json is there.', []],
+  ['Write the answer into notes.md, and store the rows in rows.csv.', []],
+  ['Open https://shop.example/list.json.', []],
+])('finds the files that a task needs: %s', (prompt, files) => {
+  const p = fixture();
+  p.workflow.nodes.find(({ id }) => id === 'draft')!.config.prompt = prompt;
+  delete p.dependencies;
+  expect(
+    review(p)
+      .resources.filter(({ kind, step }) => kind === 'file' && step === 'draft')
+      .map(({ name }) => name),
+  ).toEqual(files);
 });
 it('does not treat do-not-push instructions or a CLI without catalog support as blockers', () => {
   const p = fixture();
@@ -127,7 +245,7 @@ it('does not treat do-not-push instructions or a CLI without catalog support as 
   const run = (): ReturnType<typeof reviewDraft> =>
     reviewDraft(p, [...profiles, gemini], [codexTool], [], null, NO_ABILITIES);
   expect(run().publishes).toEqual(['publish']);
-  expect(run().details).toContain('When draft fails, it goes on with fix.');
+  expect(run().details).toContain('When “draft” fails, it goes on with “fix”.');
   expect(run().risks.join(' ')).not.toContain('The program did not list its models');
   gemini.model = 'unknown-version';
   expect(run().risks.join(' ')).toContain('The program did not list its models');

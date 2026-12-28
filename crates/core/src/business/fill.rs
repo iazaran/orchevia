@@ -471,6 +471,15 @@ fn shown(found: &Value, filter: &str, whole: &Value) -> Value {
                 let time = time.with_timezone(&chrono::Local);
                 time.format("%Y-%m-%d").to_string()
             }),
+        // The app gives a day and how many days later something is due.
+        later if later.starts_with("plusDays:") => {
+            let days = text_of(at(whole, later.trim_start_matches("plusDays:")));
+            let day: String = text.chars().take(10).collect();
+            let day = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok();
+            let due = (day.zip(days.trim().parse().ok()))
+                .and_then(|(day, days)| day.checked_add_days(chrono::Days::new(days)));
+            due.map_or(String::new(), |due| due.to_string())
+        }
         "cents" => {
             let currency = text_of(at(whole, "currency")).to_uppercase();
             let known = IN_CENTS.split(' ').any(|one| one == currency);

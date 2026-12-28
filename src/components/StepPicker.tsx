@@ -8,7 +8,7 @@ import {
   type NewStep,
   type StepPlace,
 } from '../lib/add-step';
-import { appStep, findAppChoices, type AppChoice } from '../lib/app-choices';
+import { appStep, choiceTitle, findAppChoices, type AppChoice } from '../lib/app-choices';
 import { KIND_ICONS } from '../lib/node-icons';
 import { placeInGap, type PlanGap } from '../lib/plan';
 import { newRequest } from '../lib/services';
@@ -23,7 +23,7 @@ import {
 } from '../lib/step-choices';
 import { NODE_KIND_META, stepMeta, type Workflow } from '../lib/workflow';
 import { useSimple } from '../lib/ui-mode';
-import { AppPicker } from './AppPicker';
+import { AppPicker, NoReadyAction } from './AppPicker';
 import { BrandIcon } from './BrandIcon';
 import { Modal } from './Modal';
 import { ServicePicker } from './ServicePicker';
@@ -108,10 +108,18 @@ export function StepPicker({
   // “draft invoice odoo” fits an action of an app better than any other step.
   const best = Math.max(usualSteps.found, inApps.found);
   const choices = usualSteps.found === best ? usualSteps.choices : [];
-  const appChoices = typed !== '' && inApps.found === best ? inApps.choices : [];
+  const isNamed = inApps.named.length > 0;
+  // “new” or “search” alone is in every app, so it asks for none of them.
+  const appChoices =
+    typed === '' ? [] : inApps.choices.filter(({ weak }) => isNamed || weak !== true);
+  const isReady = inApps.known && appChoices.length > 0;
+  // An app that is named, or a question that only an app answers.
+  const appsFirst = isNamed || (isReady && !usualSteps.known);
+  // Another product: the service with this name comes before anything else.
+  const [other] = isNamed ? [] : inApps.others;
   const shownApps =
     allApps || appChoices.length <= FEW + 1 ? appChoices : appChoices.slice(0, FEW);
-  const known = usualSteps.known || inApps.known;
+  const known = usualSteps.known || isReady;
   const addApp = (choice: AppChoice): void =>
     onAdd(appStep(choice, connections ?? []), place);
   const pick = (choice: StepChoice): void => {
@@ -177,8 +185,45 @@ export function StepPicker({
       <button type="button" className="step-choice" onClick={() => addApp(choice)}>
         <BrandIcon kind="mcp" id={choice.app.id} name={choice.app.name} size={26} />
         <span>
-          <strong>{choice.title}</strong>
+          <strong>{choiceTitle(choice)}</strong>
           <span>{choice.deed.help}</span>
+        </span>
+      </button>
+    </li>
+  );
+  const appTiles = (
+    <>
+      {shownApps.map(appTile)}
+      {shownApps.length < appChoices.length && (
+        <li key="more">
+          <button type="button" className="step-choice" onClick={() => setAllApps(true)}>
+            <Sign kind="http" />
+            <span>
+              <strong>
+                Show {appChoices.length - shownApps.length} more in business apps
+              </strong>
+              <span>Odoo, Excel, Stripe and others.</span>
+            </span>
+          </button>
+        </li>
+      )}
+    </>
+  );
+  const serviceTile = (name: string): React.JSX.Element => (
+    <li key="service">
+      <button
+        type="button"
+        className="step-choice"
+        onClick={() => {
+          setSearched(name);
+          setService(null);
+          setView('service');
+        }}
+      >
+        <Sign kind="http" />
+        <span>
+          <strong>Look for a service called “{name}”</strong>
+          <span>Among thousands of online services.</span>
         </span>
       </button>
     </li>
@@ -214,8 +259,9 @@ export function StepPicker({
             if (typed === '') return;
             const [first] = choices;
             const [inApp] = appChoices;
-            if (known && first !== undefined) pick(first);
-            else if (known && inApp !== undefined) addApp(inApp);
+            if (known && inApp !== undefined && (appsFirst || first === undefined))
+              addApp(inApp);
+            else if (known && first !== undefined) pick(first);
             else sayIt(typed);
           }}
         >
@@ -336,46 +382,22 @@ export function StepPicker({
             ))
           ) : (
             <ul className="step-choices" aria-label="Steps that fit">
+              {other !== undefined && (
+                <>
+                  <li key="none" className="step-choices-note">
+                    <NoReadyAction others={inApps.others} />
+                  </li>
+                  {serviceTile(other.name)}
+                </>
+              )}
               {!known && own}
+              {appsFirst && appTiles}
               {choices.map(tile)}
-              {shownApps.map(appTile)}
-              {shownApps.length < appChoices.length && (
-                <li>
-                  <button
-                    type="button"
-                    className="step-choice"
-                    onClick={() => setAllApps(true)}
-                  >
-                    <Sign kind="http" />
-                    <span>
-                      <strong>
-                        Show {appChoices.length - shownApps.length} more in business apps
-                      </strong>
-                      <span>Odoo, Excel, Stripe and others.</span>
-                    </span>
-                  </button>
-                </li>
-              )}
+              {!appsFirst && appTiles}
               {known && own}
-              {typed.split(/\s+/).length <= 3 && (
-                <li>
-                  <button
-                    type="button"
-                    className="step-choice"
-                    onClick={() => {
-                      setSearched(typed);
-                      setService(null);
-                      setView('service');
-                    }}
-                  >
-                    <Sign kind="http" />
-                    <span>
-                      <strong>Look for a service called “{typed}”</strong>
-                      <span>Among thousands of online services.</span>
-                    </span>
-                  </button>
-                </li>
-              )}
+              {other === undefined &&
+                typed.split(/\s+/).length <= 3 &&
+                serviceTile(typed)}
             </ul>
           )}
         </div>

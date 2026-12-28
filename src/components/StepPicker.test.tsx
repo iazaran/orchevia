@@ -3,6 +3,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import { insertStep, stepPlaces } from '../lib/add-step';
+import { APP_CHOICES } from '../lib/app-choices';
 import { __setMockBackendForTests } from '../lib/backend';
 import { createEmptyWorkflow, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -194,4 +195,74 @@ it('opens from the plus on the selected step and adds one undo step', async () =
   expect(await screen.findByText('Which way?')).toBeInTheDocument();
   rerender(<WorkflowCanvas workflow={changed} readOnly />);
   expect(screen.queryByLabelText(/^Add a step after/)).toBeNull();
+});
+
+const results = (): string[] =>
+  within(screen.getByRole('list', { name: 'Steps that fit' }))
+    .getAllByRole('button')
+    .map((button) => button.querySelector('strong')?.textContent ?? '');
+
+it('puts the ready action first whose title is typed', async () => {
+  const { user } = open();
+  const what = screen.getByLabelText('What should happen?');
+  for (const { title } of APP_CHOICES) {
+    await user.clear(what);
+    await user.click(what);
+    await user.paste(title);
+    expect(results()[0], title).toBe(title);
+  }
+}, 60_000);
+
+it('puts AI behind a ready action that fits all the words', async () => {
+  const { onAdd, user } = open();
+  const what = screen.getByLabelText('What should happen?');
+  await user.click(what);
+  await user.paste('Who owes me money?');
+  expect(results()[0]).toMatch(/^List unpaid invoices in /);
+  expect(
+    results().findIndex((name) => name.startsWith('Let AI do this')),
+  ).toBeGreaterThan(0);
+  await user.clear(what);
+  await user.type(what, 'overdue invoices in odoo{Enter}');
+  expect(onAdd).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      kind: 'http',
+      label: 'List unpaid invoices in Odoo',
+      config: {
+        appAction: {
+          app: 'odoo',
+          action: 'list-unpaid-invoices',
+          account: '',
+          fields: { overdue: 'yes' },
+        },
+      },
+    }),
+    expect.anything(),
+  );
+});
+
+it('shows Excel before a table in a CSV file when Excel is named', async () => {
+  const { user } = open();
+  const what = screen.getByLabelText('What should happen?');
+  await user.click(what);
+  await user.paste('Add a row to Excel');
+  expect(results()[0]).toBe('Add a row to a table in Excel');
+  await user.clear(what);
+  await user.paste('Add a row');
+  expect(results()[0]).not.toMatch(/Excel/);
+});
+
+it('says when a product has no ready action, and offers no other one for it', async () => {
+  const { user } = open();
+  const what = screen.getByLabelText('What should happen?');
+  for (const name of ['Google Drive', 'Google Calendar', 'Google Sheets']) {
+    await user.clear(what);
+    await user.click(what);
+    await user.paste(name);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `There is no ready action for ${name}.`,
+    );
+    expect(results()[0]).toBe(`Look for a service called “${name}”`);
+    expect(results().join(' ')).not.toMatch(/OneDrive|Outlook calendar|Excel/);
+  }
 });

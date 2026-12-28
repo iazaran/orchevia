@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentRulesSection, AppsView, ToolsView } from './EnvironmentView';
 import { useAppStore } from '../store';
-import { __setMockBackendForTests } from '../lib/backend';
+import { __setMockBackendForTests, getBackend } from '../lib/backend';
+import { BUSINESS_APPS } from '../lib/business-apps';
 import { MCP_PRESETS } from '../lib/integrations';
 
 afterEach(() => vi.restoreAllMocks());
@@ -118,7 +119,7 @@ it('names the server when listing its tools fails', async () => {
   ).toBeInTheDocument();
 });
 
-it('leaves setups already connected out of the new server list, even under an old name', () => {
+it('shows a setup that is there already as set up, even under an old name', () => {
   __setMockBackendForTests();
   // The v0.3.0 "Jira" setup: no --read-only, and the old name.
   const jira = {
@@ -139,12 +140,42 @@ it('leaves setups already connected out of the new server list, even under an ol
     within(editor).getByRole('button', { name: 'Set up Slack' }),
   ).toBeInTheDocument();
   expect(
-    within(editor).getByText(/Hidden because you already set them up/),
-  ).toHaveTextContent('Jira & Confluence (as “Jira”)');
-  fireEvent.click(within(editor).getByRole('button', { name: 'Add another one' }));
-  expect(
-    within(editor).getByRole('button', { name: 'Set up Jira & Confluence' }),
-  ).toHaveTextContent('Set up');
+    within(editor).getByRole('button', { name: 'Jira & Confluence, set up' }),
+  ).toHaveTextContent('You have it as “Jira”.');
+  // It leads to what is there, and to a second one.
+  fireEvent.click(
+    within(editor).getByRole('button', { name: 'Jira & Confluence, set up' }),
+  );
+  fireEvent.click(within(editor).getByRole('button', { name: 'Open “Jira”' }));
+  expect(within(editor).getByLabelText('Name')).toHaveValue('Jira');
+  expect(within(editor).getByLabelText(/What the command gets/)).toHaveValue(
+    'mcp-atlassian',
+  );
+});
+
+it('sets up a second one of an app that is there already', () => {
+  __setMockBackendForTests();
+  const slack = MCP_PRESETS.find(({ id }) => id === 'slack');
+  if (slack === undefined) throw new Error('fixture');
+  useAppStore.setState({
+    mcpServers: [
+      {
+        id: 's',
+        name: slack.name,
+        command: slack.command,
+        args: [...slack.args],
+        enabled: true,
+      },
+    ],
+    tools: [],
+    adapters: [],
+    profiles: [],
+  });
+  render(<AppsView />);
+  fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Slack, set up' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Set up another one' }));
+  expect(screen.getByLabelText('Name')).toHaveValue('Slack (2)');
 });
 
 it('offers to update a server saved from an older setup, and saves it under the same id', async () => {
@@ -250,7 +281,7 @@ it('shows a new offer for a server after an earlier one was dismissed', () => {
   localStorage.clear();
 });
 
-it('says so when every setup of a category is already set up', () => {
+it('shows every setup of a category as set up when all of them are there', () => {
   __setMockBackendForTests();
   const servers = MCP_PRESETS.filter(
     (preset) => preset.category === 'Code & tickets',
@@ -265,8 +296,10 @@ it('says so when every setup of a category is already set up', () => {
   render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Code & tickets' }));
-  expect(screen.getByText(/You have all of these/)).toBeInTheDocument();
-  expect(screen.queryByText(/No setup matches/)).toBeNull();
+  expect(screen.getAllByRole('button', { name: /, set up$/ })).toHaveLength(
+    servers.length,
+  );
+  expect(screen.queryByText(/There is no ready setup/)).toBeNull();
 });
 
 it('chooses where folderless steps run and lists media tools apart', async () => {
@@ -400,6 +433,7 @@ it('lists Git, the media tools and the workspace folder on Tools & folders', () 
     'Media and documents',
     'Workspace',
     'Undo file changes',
+    'What runs left behind',
   ]);
 });
 
@@ -428,4 +462,134 @@ it('places the tab heading and actions together after Settings navigation', () =
   expect(
     section.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+});
+
+const openList = (): HTMLElement => {
+  render(<AppsView />);
+  fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
+  return screen.getByRole('dialog', { name: 'App' });
+};
+const look = (editor: HTMLElement, value: string): void => {
+  fireEvent.change(within(editor).getByLabelText('Search apps'), { target: { value } });
+};
+const businessTiles = (editor: HTMLElement): string[] =>
+  within(within(editor).getByRole('region', { name: 'Business apps with ready actions' }))
+    .getAllByRole('button')
+    .map((button) => button.querySelector('strong')?.textContent ?? '');
+
+describe('the list of all apps', () => {
+  beforeEach(() => {
+    __setMockBackendForTests();
+    useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
+  });
+
+  it('finds each business app by its name, and never says that there is none', () => {
+    const editor = openList();
+    for (const { name } of BUSINESS_APPS) {
+      look(editor, name);
+      expect(businessTiles(editor), name).toContain(name);
+      expect(within(editor).queryByText(/There is no ready/), name).toBeNull();
+    }
+  });
+
+  it('keeps the business apps of a kind of app', () => {
+    const editor = openList();
+    fireEvent.click(within(editor).getByRole('radio', { name: 'Business & sales' }));
+    expect(businessTiles(editor)).toContain('Odoo');
+    expect(businessTiles(editor)).not.toContain('OneDrive');
+    fireEvent.click(within(editor).getByRole('radio', { name: 'Work & docs' }));
+    expect(businessTiles(editor)).toEqual(
+      expect.arrayContaining(['Excel', 'OneDrive', 'SharePoint']),
+    );
+    expect(businessTiles(editor)).not.toContain('Odoo');
+  });
+
+  it('says that an app is in another kind, not that there is none', () => {
+    const editor = openList();
+    look(editor, 'Odoo');
+    fireEvent.click(within(editor).getByRole('radio', { name: 'Local' }));
+    expect(within(editor).queryByText(/There is no ready/)).toBeNull();
+    expect(
+      within(editor).getByText(/Nothing of this kind has these words/),
+    ).toBeInTheDocument();
+    fireEvent.click(within(editor).getByRole('button', { name: 'Look in all kinds' }));
+    expect(businessTiles(editor)).toEqual(['Odoo']);
+  });
+
+  it('shows an app of both lists once, with its two ways', () => {
+    const editor = openList();
+    for (const name of ['HubSpot', 'Stripe', 'Pipedrive']) {
+      look(editor, name);
+      expect(within(editor).queryByRole('button', { name: `Set up ${name}` })).toBeNull();
+      expect(businessTiles(editor)).toContain(name);
+      fireEvent.click(
+        within(editor).getByRole('button', { name: new RegExp(`^${name}`) }),
+      );
+      expect(within(editor).getByText('Ready actions, without AI')).toBeInTheDocument();
+      expect(within(editor).getByText('Tools for an AI step')).toBeInTheDocument();
+      fireEvent.click(within(editor).getByRole('button', { name: 'Back' }));
+      // The search is still there.
+      expect(within(editor).getByLabelText('Search apps')).toHaveValue(name);
+    }
+    fireEvent.click(within(editor).getByRole('button', { name: /^Pipedrive/ }));
+    fireEvent.click(
+      within(editor).getByRole('button', { name: 'Set it up for AI steps' }),
+    );
+    expect(within(editor).getByLabelText('Name')).toHaveValue('Pipedrive');
+  });
+
+  it('shows an app that is connected, and leads from it to a workflow', async () => {
+    await getBackend().saveAppConnection({
+      app: 'odoo',
+      name: 'Shop',
+      settings: { address: 'my-company.odoo.com', version: 'new' },
+      key: 'made-up-key',
+    });
+    const editor = openList();
+    await waitFor(() => expect(businessTiles(editor)[0]).toBe('Odoo'));
+    const tile = within(editor).getByRole('button', { name: /^Odoo/ });
+    expect(tile).toHaveTextContent('Connected');
+    fireEvent.click(tile);
+    expect(await within(editor).findByText(/“Shop” is connected/)).toBeInTheDocument();
+    expect(
+      within(editor).getByRole('button', { name: 'Connect another one' }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(editor).getByRole('button', { name: 'Use it in a new workflow' }),
+    );
+    expect(useAppStore.getState().appsOpen).toBe('odoo');
+    useAppStore.setState({ appsOpen: null });
+  });
+
+  it('says when a product has no ready action, and shows its setup for AI steps', () => {
+    const editor = openList();
+    look(editor, 'Google Drive');
+    expect(
+      within(editor).getByText(/There is no ready action for Google Drive/),
+    ).toBeInTheDocument();
+    expect(
+      within(editor).getByRole('button', { name: 'Set up Google Workspace' }),
+    ).toBeInTheDocument();
+    expect(within(editor).queryByText('OneDrive')).toBeNull();
+    look(editor, 'zzzz');
+    expect(
+      within(editor).getByText(/There is no ready setup for “zzzz”/),
+    ).toBeInTheDocument();
+  });
+
+  it('opens with the app that Search looked for', () => {
+    useAppStore.setState({ pendingAppSearch: 'Google Drive' });
+    render(<AppsView />);
+    expect(screen.getByLabelText('Search apps')).toHaveValue('Google Drive');
+    expect(useAppStore.getState().pendingAppSearch).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Later the list opens without it.
+    fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
+    expect(screen.getByLabelText('Search apps')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Search can look for the next one while this page is open.
+    act(() => useAppStore.getState().setPendingAppSearch('Trello'));
+    expect(screen.getByLabelText('Search apps')).toHaveValue('Trello');
+    expect(useAppStore.getState().pendingAppSearch).toBeNull();
+  });
 });

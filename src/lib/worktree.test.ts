@@ -48,6 +48,24 @@ it('keeps the separate worktree when another workflow default changes', () => {
   });
 });
 
+it('starts from the newest state only together with a copy', () => {
+  const fresh = setWorkflowWorktree(project(), true, true);
+  expect(fresh.defaults).toMatchObject({ worktree: true, worktreeFresh: true });
+  // Another folder keeps the choice, and no copy ends it.
+  expect(setWorkflowDefaults(fresh, '/code/new', '').defaults?.worktreeFresh).toBe(true);
+  expect(setWorkflowWorktree(fresh, true).defaults).not.toHaveProperty('worktreeFresh');
+  expect(setWorkflowWorktree(fresh, false, true).defaults).toEqual({
+    repoDir: '/code/app',
+    language: 'automatic',
+  });
+  expect(previewWorktree(fresh, 'run-1', '', '/work')?.repo).toBe('/code/app');
+  // Such a run would work somewhere else, and with an old state.
+  const nowhere = setWorkflowWorktree(createEmptyWorkflow('Notes'), true, true);
+  expect(() => previewWorktree(nowhere, 'run-1', '', '/work')).toThrow(
+    'has no project folder',
+  );
+});
+
 it('plans a worktree only when the workflow asks for one', () => {
   expect(previewWorktree(project(), 'run-1', '', '/work')).toBeUndefined();
   const on = setWorkflowWorktree(project(), true);

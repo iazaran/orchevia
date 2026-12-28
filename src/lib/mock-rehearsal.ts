@@ -5,11 +5,13 @@ import { appAbout, mockAppWould, unknownAppValues } from './mock-business';
 import { keptAbout, type RecordPreview } from './mock-records';
 import type { RecordCounts } from './records';
 import { renderPromptLenient, renderPromptStrict } from './agents';
+import { wholeTask } from './ai-rules';
 import { mockReply } from './mock-outlook';
 import type { OutlookAccount } from './outlook';
 import { MAX_MESSAGE_TITLE, type ExactField } from './exact';
 import { messageTarget, waitText } from './plain-steps';
 import { namesOf, noAnswer, wayOn, type Rehearsed, type ShownReason } from './rehearsal';
+import { answerFields, answersText } from './review-step';
 import { stepLabel } from './run-report';
 import { webRequestAddress, webRequestJson } from './web-request';
 import type { GitHubOp, GitOp, NodeConfig, Workflow, WorkflowNode } from './workflow';
@@ -112,6 +114,10 @@ function github(op: GitHubOp, vars: Vars, branch: string): Would {
   const say = (what: string, text = ''): Would => ({ what, text });
   const number = (given: number): string =>
     String(given === 0 ? (vars['input.prNumber'] ?? '') : given);
+  const ofReview = (given = 0): string =>
+    number(given) === ''
+      ? 'the pull request of this branch'
+      : `pull request ${number(given)}`;
   switch (op.op) {
     case 'createPr': {
       const head = strict(op.head, vars).trim() || branch;
@@ -135,6 +141,18 @@ function github(op: GitHubOp, vars: Vars, branch: string): Would {
         asText(inOrder(op.inputs, vars)),
       );
     }
+    case 'pushBranch':
+      return say('Push the current branch');
+    case 'askReview':
+      return say(
+        `Ask for a review of ${ofReview(op.number)}`,
+        strict(op.reviewers, vars).trim(),
+      );
+    case 'answerConversations':
+      return say(
+        `Answer conversations of ${ofReview(op.number)}`,
+        answersText(strict(op.answers, vars)),
+      );
     default:
       return say('Read from GitHub');
   }
@@ -261,7 +279,10 @@ function would(
     case 'github':
       return github(config.githubOp ?? { op: 'prStatus' }, vars, branch);
     case 'agent':
-      return { what: 'Ask the AI', text: renderPromptLenient(config.prompt ?? '', vars) };
+      return {
+        what: 'Ask the AI',
+        text: renderPromptLenient(wholeTask(workflow.defaults, node), vars),
+      };
     case 'workflow':
       return { what: 'Run another workflow', text: '' };
     default:
@@ -353,6 +374,10 @@ export function shownValues(
   if (node.type === 'mcp') return inOrder(config.mcpArgs, vars);
   if (node.type === 'github' && config.githubOp?.op === 'runWorkflow')
     return inOrder(config.githubOp.inputs, vars);
+  if (node.type === 'github' && config.githubOp?.op === 'answerConversations') {
+    const { answers, markSolved } = config.githubOp;
+    return answerFields(strict(answers, vars), markSolved === true);
+  }
   const body = node.type === 'http' ? config.http?.body : undefined;
   if (body?.type !== 'form') return undefined;
   const invoice = (config.http?.invoice ?? '').trim() !== '';

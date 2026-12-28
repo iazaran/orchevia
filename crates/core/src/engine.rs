@@ -49,10 +49,12 @@ mod facts;
 mod invoicing;
 mod opinion;
 mod proof;
+mod push_step;
 mod pushing;
 mod recording;
 mod rehearse;
 mod reply_draft;
+mod reviewing;
 mod second_choice;
 mod sending;
 pub(crate) mod simulate;
@@ -1991,6 +1993,17 @@ impl Engine {
             };
             issues.extend(missing_for_steps(&self.db, workflow, privacy, motif, done)?);
             issues.extend(self.may_not_run(workflow, privacy, done));
+            if let Some(conflict) =
+                crate::private_mode::strict::copy_conflict(privacy, workflow, options.practice())
+            {
+                issues.push(crate::workflow::ValidationIssue {
+                    code: conflict.code.to_string(),
+                    message: conflict.text(),
+                    severity: ValidationSeverity::Error,
+                    node_id: None,
+                    edge_id: None,
+                });
+            }
             issues.extend(crate::chosen_files::problem(&self.db, workflow, &merged));
         }
         if issues
@@ -2461,15 +2474,9 @@ impl Engine {
             .db
             .get_run(run_id)?
             .ok_or_else(|| EngineError::UnknownRun(run_id.to_string()))?;
-        let bound = crate::worktree::enter(
-            &self.db,
-            run_id,
-            workflow,
-            &mut run.execution,
-            flag.as_ref(),
-        )
-        .await
-        .map_err(EngineError::Validation)?;
+        let bound = crate::worktree::enter(&self.db, run_id, workflow, &mut run.execution, flag)
+            .await
+            .map_err(EngineError::Validation)?;
         let workflow = bound.as_ref().unwrap_or(workflow);
         let graph = Graph::build(workflow)?;
         let session_locks: SessionLocks = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
@@ -4904,6 +4911,7 @@ async fn execute_fixture_task(
         metadata["simulated"] = serde_json::json!(true);
         recording::note_sample(&task.node, &fixture.stdout, &mut metadata);
         invoicing::note_sample(&task.node, &fixture.stdout, &mut metadata);
+        reviewing::note_sample(&task.node, &fixture.stdout, &mut metadata);
         business_step::note_sample(&task.node, &fixture.stdout, &mut metadata);
         if let Some(command) = &planned {
             metadata["command"] = serde_json::json!(command);
@@ -5053,6 +5061,7 @@ async fn run_check_attempt(
         Ok(prompt) => prompt,
         Err(e) => return fail(&e),
     };
+    crate::codex_options::look(&profile, command_working_dir(task)).await;
     let spec = match build_agent_command(&profile, &prompt, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => return fail(&e),
@@ -5171,6 +5180,11 @@ impl TaskInput {
     fn language(&self, db: &SqliteDb) -> Option<crate::answer_language::Spoken> {
         let app = app_language(db, &self.execution);
         crate::answer_language::Spoken::of(self.workflow_defaults.as_ref(), &self.node, app)
+    }
+
+    /// What an AI step is asked to do, with the rules of its workflow in front.
+    fn whole_task(&self) -> String {
+        crate::ai_rules::task_of(self.workflow_defaults.as_ref(), &self.node)
     }
 
     /// The language of what Orchevia itself writes for people in the results.
@@ -5862,6 +5876,7 @@ async fn execute_agent_turn(
             final_step: task.final_step,
             rehearsal,
             language: task.language(db),
+            rules: crate::ai_rules::of(task.workflow_defaults.as_ref(), &task.node),
         },
         &to,
     ) {
@@ -5869,6 +5884,7 @@ async fn execute_agent_turn(
         Err(e) => return agent_failure(db, task, node_id, &e),
     };
     to.language = language;
+    crate::codex_options::look(&profile, command_working_dir(task)).await;
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => {
@@ -6336,11 +6352,11 @@ pub(crate) fn missing_for_steps(
     let needs_git = workflow
         .nodes
         .iter()
-        .any(|n| n.kind == NodeKind::Git && done(n));
+        .any(|n| (n.kind == NodeKind::Git || push_step::pushes(n)) && done(n));
     let needs_gh = workflow
         .nodes
         .iter()
-        .any(|n| n.kind == NodeKind::GitHub && done(n));
+        .any(|n| crate::workflow::needs_gh(n) && done(n));
     if needs_git && !is_executable_available("git") {
         issues.push(crate::workflow::ValidationIssue {
             code: "git-cli-unavailable".to_string(),
@@ -6949,9 +6965,11 @@ async fn execute_github_task(
     if matches!(
         op,
         crate::workflow::GitHubOp::WaitChecks { .. }
+            | crate::workflow::GitHubOp::WaitReview { .. }
             | crate::workflow::GitHubOp::RunWorkflow { .. }
     ) {
         // Waiting for CI takes minutes: an hour unless the step says otherwise.
+        let rehearsal = task.execution.options.rehearsal;
         let timeout = Duration::from_secs(
             task.node
                 .config
@@ -6963,13 +6981,19 @@ async fn execute_github_task(
         let waiting_flag = Arc::clone(flag);
         let sending = sending::Sending::of(db, task);
         let blocking = tokio::task::spawn_blocking(move || {
-            wait_github_op(&sending, &op, &root, timeout, &waiting_flag)
+            wait_github_op(&sending, &op, &root, timeout, &waiting_flag, rehearsal)
         })
         .await;
         let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         return record_ci_outcome(db, &task.run_id, node_id, duration_ms, blocking);
     }
-    let timeout = integration_timeout(task);
+    let timeout = match op {
+        // The project can have its own checks that Git runs before a push.
+        crate::workflow::GitHubOp::PushBranch { .. } if task.node.config.timeout_secs.is_none() => {
+            Duration::from_secs(PUSH_TIMEOUT_SECS)
+        }
+        _ => integration_timeout(task),
+    };
     let started = Instant::now();
     let writes = sending::kind_of(&task.node).is_some();
     let sending = sending::Sending::of(db, task);
@@ -7023,6 +7047,10 @@ const CI_START_GRACE: Duration = Duration::from_secs(120);
 #[cfg(test)]
 const CI_START_GRACE: Duration = Duration::from_millis(150);
 const CI_DEFAULT_TIMEOUT_SECS: u64 = 3600;
+/// What a stopped wait for CI says.
+const CI_CANCELLED: &str = "Cancelled while waiting for CI.";
+/// How long a push may take by default.
+const PUSH_TIMEOUT_SECS: u64 = 600;
 /// Log characters kept from each failed run, for the step that fixes it.
 const CI_LOG_CHARS: usize = 6000;
 
@@ -7040,6 +7068,7 @@ enum CiOutcome {
     },
     Cancelled {
         report: String,
+        error: &'static str,
     },
 }
 
@@ -7062,6 +7091,7 @@ fn wait_github_op(
     root: &str,
     timeout: Duration,
     flag: &AtomicBool,
+    rehearsal: bool,
 ) -> Result<CiOutcome, String> {
     use crate::workflow::GitHubOp as Op;
     let runner = crate::github::GhRunner {
@@ -7071,6 +7101,24 @@ fn wait_github_op(
     let deadline = Instant::now() + timeout;
     match op {
         Op::WaitChecks { number } => wait_for_checks(&runner, root, *number, deadline, flag),
+        Op::WaitReview { .. } => {
+            let op = reviewing::with_number(op.clone(), root, &runner)?;
+            let Op::WaitReview {
+                number,
+                reviewer,
+                go_on,
+            } = &op
+            else {
+                return Err("Not a waiting GitHub step.".into());
+            };
+            let awaited = reviewing::Awaited {
+                number: *number,
+                who: reviewer,
+                go_on: *go_on,
+                once: rehearsal,
+            };
+            reviewing::wait(&runner, root, &awaited, deadline, flag)
+        }
         Op::RunWorkflow {
             workflow,
             git_ref,
@@ -7198,6 +7246,49 @@ fn pushed(runner: &crate::github::GhRunner, root: &str, sha: &str) -> Result<boo
     crate::github::commit_on_github(runner, root, sha)
 }
 
+/// The pull request does not show the commit of this checkout.
+enum Behind {
+    /// GitHub has the commit, so it comes soon.
+    Wait(String),
+    Stop(String),
+}
+
+/// Right after a push the pull request still shows the previous commit, whose
+/// checks and reviews may all be done: wait for it to show this checkout's.
+/// `what` is what the step waits for.
+fn not_shown_yet(
+    runner: &crate::github::GhRunner,
+    root: &str,
+    (number, what): (u64, &str),
+    pr: &crate::github::PullRequest,
+    checkout: Option<&Checkout>,
+    past_grace: bool,
+) -> Result<Option<Behind>, String> {
+    let Some(checkout) = checkout.filter(|c| c.ahead_of(root, pr)) else {
+        return Ok(None);
+    };
+    let head = short_sha(&checkout.head);
+    Ok(Some(if !pushed(runner, root, &checkout.head)? {
+        let branch = &pr.head_branch;
+        Behind::Stop(match what {
+            "CI" => format!(
+                "Commit {head} is not pushed: push it to {branch} before waiting for pull request #{number}'s CI."
+            ),
+            _ => format!(
+                "Commit {head} is not pushed: push it to {branch} before waiting for a review of pull request #{number}."
+            ),
+        })
+    } else if past_grace {
+        Behind::Stop(format!(
+            "Pull request #{number} still shows commit {}, not this checkout's {head}: push {head} to {}.",
+            short_sha(&pr.head_sha),
+            pr.head_branch
+        ))
+    } else {
+        Behind::Wait(format!("GitHub to show commit {head} on the pull request"))
+    }))
+}
+
 fn look_at_ci(
     runner: &crate::github::GhRunner,
     root: &str,
@@ -7234,27 +7325,10 @@ fn look_at_ci(
     }
     let pr = crate::github::pr_details(runner, root, number)?;
     let mut waiting = Vec::new();
-    // Right after a push the pull request still shows the previous commit,
-    // whose checks may all be done: wait for it to show this checkout's.
-    if let Some(checkout) = checkout.filter(|c| c.ahead_of(root, &pr)) {
-        let head = short_sha(&checkout.head);
-        match pushed(runner, root, &checkout.head) {
-            Ok(true) if past_grace => {
-                return Ok(Look::Stop(format!(
-                    "Pull request #{number} still shows commit {}, not this checkout's {head}: push {head} to {}.",
-                    short_sha(&pr.head_sha),
-                    pr.head_branch
-                )))
-            }
-            Ok(true) => waiting.push(format!("GitHub to show commit {head} on the pull request")),
-            Ok(false) => {
-                return Ok(Look::Stop(format!(
-                    "Commit {head} is not pushed: push it to {} before waiting for pull request #{number}'s CI.",
-                    pr.head_branch
-                )))
-            }
-            Err(e) => return Err(e),
-        }
+    match not_shown_yet(runner, root, (number, "CI"), &pr, checkout, past_grace)? {
+        Some(Behind::Wait(what)) => waiting.push(what),
+        Some(Behind::Stop(why)) => return Ok(Look::Stop(why)),
+        None => {}
     }
     let checks = crate::github::pr_ci_checks(runner, root, number)?;
     if !pr.head_sha.is_empty() {
@@ -7305,6 +7379,7 @@ fn wait_for_checks(
     };
     let cancelled = || CiOutcome::Cancelled {
         report: format!("Stopped waiting for CI on {target}.\n"),
+        error: CI_CANCELLED,
     };
     let started = Instant::now();
     let mut errors = 0u32;
@@ -7474,6 +7549,7 @@ fn run_actions_workflow(
             ),
             None => format!("Stopped waiting for '{workflow}'; the run keeps going on GitHub.\n"),
         },
+        error: CI_CANCELLED,
     };
     // GitHub lists a dispatched run a moment later when gh did not print it.
     let id = match printed {
@@ -7562,6 +7638,7 @@ fn run_actions_workflow(
             if flag.load(Ordering::SeqCst) {
                 return Ok(CiOutcome::Cancelled {
                     report: format!("{report}Stopped before downloading its artifacts.\n"),
+                    error: CI_CANCELLED,
                 });
             }
             // Downloads can be large: they get what is left of the step's
@@ -7660,13 +7737,8 @@ fn record_ci_outcome(
             );
             TaskOutcome::Failed
         }
-        Ok(Ok(CiOutcome::Cancelled { report })) => {
-            failed(
-                &report,
-                "Cancelled while waiting for CI.",
-                "{}",
-                "cancelled",
-            );
+        Ok(Ok(CiOutcome::Cancelled { report, error })) => {
+            failed(&report, error, "{}", "cancelled");
             TaskOutcome::Cancelled
         }
         Ok(Err(message)) => {
@@ -7696,6 +7768,13 @@ fn resolve_pr_number(
                     .to_string()
             })
     };
+    let from_inputs_or_here = || {
+        if inputs.get("prNumber").is_none_or(|s| s.trim().is_empty()) {
+            Ok(0)
+        } else {
+            from_inputs()
+        }
+    };
     let from_issue_input = || {
         inputs
             .get("issueNumber")
@@ -7720,11 +7799,35 @@ fn resolve_pr_number(
         // No number and no prNumber input: wait on the current commit. A
         // prNumber that is not a number never falls back to the local commit.
         Op::WaitChecks { number } if *number == 0 => Op::WaitChecks {
-            number: if inputs.get("prNumber").is_none_or(|s| s.trim().is_empty()) {
-                0
-            } else {
-                from_inputs()?
-            },
+            number: from_inputs_or_here()?,
+        },
+        // These find the pull request of the current branch (`with_number`).
+        Op::AskReview {
+            number: 0,
+            reviewers,
+            again,
+        } => Op::AskReview {
+            number: from_inputs_or_here()?,
+            reviewers: reviewers.clone(),
+            again: *again,
+        },
+        Op::WaitReview {
+            number: 0,
+            reviewer,
+            go_on,
+        } => Op::WaitReview {
+            number: from_inputs_or_here()?,
+            reviewer: reviewer.clone(),
+            go_on: *go_on,
+        },
+        Op::AnswerConversations {
+            number: 0,
+            answers,
+            mark_solved,
+        } => Op::AnswerConversations {
+            number: from_inputs_or_here()?,
+            answers: answers.clone(),
+            mark_solved: *mark_solved,
         },
         Op::IssueDetails { number } if *number == 0 => Op::IssueDetails {
             number: from_issue_input()?,
@@ -7883,6 +7986,36 @@ fn render_github_op(
         Op::CommentIssue { number, body } => Op::CommentIssue {
             number: *number,
             body: render(body)?,
+        },
+        Op::PushBranch { allow_main } => Op::PushBranch {
+            allow_main: *allow_main,
+        },
+        Op::AskReview {
+            number,
+            reviewers,
+            again,
+        } => Op::AskReview {
+            number: *number,
+            reviewers: render_maybe(reviewers)?,
+            again: *again,
+        },
+        Op::WaitReview {
+            number,
+            reviewer,
+            go_on,
+        } => Op::WaitReview {
+            number: *number,
+            reviewer: render_maybe(reviewer)?,
+            go_on: *go_on,
+        },
+        Op::AnswerConversations {
+            number,
+            answers,
+            mark_solved,
+        } => Op::AnswerConversations {
+            number: *number,
+            answers: render_maybe(answers)?,
+            mark_solved: *mark_solved,
         },
     })
 }
@@ -8043,9 +8176,15 @@ fn do_github_op(
                 serde_json::json!({"op": "commentIssue", "number": number}).to_string(),
             ))
         }
-        Op::WaitChecks { .. } | Op::RunWorkflow { .. } => {
-            Err("This GitHub step waits for CI and runs on its own path.".into())
-        }
+        Op::WaitChecks { .. }
+        | Op::RunWorkflow { .. }
+        | Op::WaitReview { .. }
+        | Op::PushBranch { .. }
+        | Op::AskReview { .. }
+        | Op::AnswerConversations { .. } => Err(
+            "This step changes something on GitHub, so it cannot be marked as one that only reads."
+                .into(),
+        ),
     }
 }
 
@@ -9308,6 +9447,10 @@ pub(crate) fn insert_row_vars(
             Some(language) => crate::answer_language::lines_in(&value, language),
             None => value,
         };
+        vars.insert(format!("node.{}.{name}", row.node_id), value);
+    }
+    // JSON and fixed words, so they stay as they are in every language.
+    for (name, value) in reviewing::values_of(&row.structured_json) {
         vars.insert(format!("node.{}.{name}", row.node_id), value);
     }
     for (part, text) in facts::parts_of(row, language) {

@@ -85,6 +85,10 @@ pub struct McpToolInfo {
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_schema: Option<serde_json::Value>,
+    /// The app says that this tool changes nothing (`readOnlyHint`). Nobody
+    /// checked that, so it is only shown and never decides anything.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub says_reads_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -818,6 +822,7 @@ impl McpPipes {
                             .unwrap_or("")
                             .to_string(),
                         input_schema: t.get("inputSchema").cloned(),
+                        says_reads_only: t["annotations"]["readOnlyHint"] == true,
                     });
                 }
             }
@@ -1265,6 +1270,27 @@ done
             enabled: true,
             keys: Default::default(),
         }
+    }
+
+    /// Only a clear yes counts, and the rest of what an app says is left out.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn an_app_can_say_that_a_tool_only_reads() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = script_config(
+            &dir,
+            "says",
+            r#"while IFS= read -r line; do
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"says","version":"0"}}}\n' "$n" ;;
+    *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"find","annotations":{"readOnlyHint":true}},{"name":"send","annotations":{"readOnlyHint":false}},{"name":"odd","annotations":{"readOnlyHint":"true"}},{"name":"silent"}]}}\n' "$n" ;;
+  esac
+done"#,
+        );
+        let tools = list_tools(&config, Duration::from_secs(10), &cancel_flag()).expect("tools");
+        let says: Vec<bool> = tools.iter().map(|tool| tool.says_reads_only).collect();
+        assert_eq!(says, [true, false, false, false]);
     }
 
     #[cfg(any(unix, windows))]

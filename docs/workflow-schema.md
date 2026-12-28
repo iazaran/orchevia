@@ -100,7 +100,8 @@ has no `http` then:
   (`app-connection-missing`).
 - The output is JSON: a list, or one object. When exactly one thing was found or made,
   `{{node.<id>.<value>}}` holds each value of it, such as `id`, `number`, `customer`, `total` or
-  `link`. A list also has `count`, and `text` is the result in lines that a person reads.
+  `link`. A list also has `count`, and `note` (since 1.3.0), which says what is missing in the list,
+  such as that the app has more. `text` is the result in lines that a person reads.
 - The structured result has `app: { app, action, account, company, values }`.
 - Version 1.1.1 and older refuse such a workflow, because they do not know the `http` step.
 
@@ -202,6 +203,13 @@ fills in the rest (the mailbox, the address, the folder).
 entries and pages, `pattern` files, and `folder` asks for the folder to watch or the folder for
 the files of a mail. Anything else is refused, and so is text that looks like a credential.
 Versions before 1.2 ignore the field.
+
+### Where a template gets its list from (v1.3.0)
+
+A built-in template can take its list from a business app instead of a table file. Its `sources` name
+each app, the `nodes` that then take the place of those with the same id, and the inputs that nobody
+has to fill in (`leavesOut`). The person chooses in the setup, and the new workflow has only the
+chosen steps. Exports leave `sources` out, and an import ignores it.
 
 ### Records in a table (v1.2.0)
 
@@ -512,14 +520,34 @@ fresh Claude Code summary. Choose it only for dedicated reports. The optional
 `motifWorkflow`, `motifGitHub` and `motifLimit` values must be declared to
 use them. Export to n8n marks the local report and briefing as placeholders.
 
-Git push has no native `GitOp` variant. A goal that needs it can use a
-reviewable Command node with `executable: "git"` and explicit `args`; this is
-classified as a remote write. A newly created local branch needs that push
-before `createPr`. Generated MCP nodes preserve `mcpArgs` when supplied, while
+Git push has no native `GitOp` variant; the GitHub operation `pushBranch` does it.
+A Command node with `executable: "git"` and explicit `args` is for what that
+operation cannot do; it is classified as a remote write. A newly created local
+branch needs a push before `createPr`. Generated MCP nodes preserve `mcpArgs` when supplied, while
 the selected server and argument names need inspection on the canvas. Generation
 prefers Agent Profiles for AI work but honors a goal that explicitly excludes
 Agent nodes. Such a Command bypasses Agent Profiles and is flagged in preview.
 Accepting a generated workflow saves it for editing; it never runs the graph.
+
+## Steps around a review on GitHub
+
+Four operations of `config.githubOp` (schema stays 6). `number` is optional: 0 or
+absent is the `prNumber` run input, else the open pull request of the current branch.
+
+| `op`                  | Fields                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `pushBranch`          | `allowMain` (optional): also the main branch of the project                                  |
+| `askReview`           | `reviewers` (required text), `again` (optional): also who reviewed an older commit           |
+| `waitReview`          | `reviewer` (optional, absent is anybody), `goOn` (optional): the end of the time is a result |
+| `answerConversations` | `answers` (required text, a JSON list), `markSolved` (optional)                              |
+
+- Missing texts are `github-reviewers-required` and `github-answers-required`.
+- `pushBranch`, `askReview` and `answerConversations` publish. `waitReview` only reads.
+- `{{node.<id>.decision}}`, `{{node.<id>.open}}` and `{{node.<id>.conversations}}` exist only
+  for `waitReview`. What they mean is in [integrations.md](./integrations.md).
+  Versions before 1.3.0 do not know these operations and refuse a workflow with one of
+  them, as a file and from a paired browser. In a data folder that such a version opens,
+  the workflow is left out of the list and is not changed.
 
 ## A worktree for each run (v1.1.0)
 
@@ -529,6 +557,12 @@ Accepting a generated workflow saves it for editing; it never runs the graph.
   `execution.worktree` (`repo`, `path`, `owner`, then `note`, `kept` or `removed`). A
   run in the folder of the run that started it has `shared: true` and the `owner` of
   that run.
+- `defaults.worktreeFresh` (optional boolean, v1.3.0, off when absent): that worktree starts
+  from the newest state of `defaults.branch` on the server, or of the server's main branch
+  when there is none or a `branchCreate` step makes it. Orchevia fetches it before the first
+  step, and the run stops there when that fails. Without `defaults.worktree`, validation
+  refuses it (`worktree-fresh-alone`). An older version ignores it and starts from the last
+  commit on the computer.
 - Validation refuses `worktreeAdd` and `worktreeRemove` steps in such a workflow
   (`git-worktree-managed`).
 - No schema bump: older versions ignore the field and run in the project folder.
@@ -548,6 +582,19 @@ See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110).
 - No schema bump: older versions ignore both fields.
 
 See [language of the results](./languages.md#language-of-the-results).
+
+## Rules for every AI step (v1.3.0)
+
+- `defaults.aiRules` (optional string, at most 8,000 characters): what every AI of this workflow
+  keeps to. It goes before the task of each AI step. It may use `{{input.<name>}}` of a declared
+  input, `{{run.date}}`, `{{run.id}}`, `{{workflow.name}}` and `{{workflow.id}}`. The result of a
+  step is refused, because the first step has none (`ai-rules-invalid`, also when it is too long).
+- `skipAiRules` in the `config` of an AI step (optional boolean): `true` leaves the rules out there
+  (`step-settings-misplaced` on other steps).
+- A workflow that a step runs has rules of its own, and does not get the ones of the workflow above.
+- No schema bump: older versions ignore both fields.
+
+See [the rules of a workflow](./agents.md#the-rules-of-a-workflow-v130).
 
 ## Memory (v0.5.0)
 
@@ -917,8 +964,9 @@ MCP step uses nothing on the internet, so it may run with `limits.privacy.mayLea
 rule holds for files.
 
 `config.publishes` (optional boolean, schema stays 6) says a step publishes outside
-the machine: a push, a pull request, a comment, a release. GitHub `createPr` and
-`postComment` publish unless it is `false`; any other working step only when it is
+the machine: a push, a pull request, a comment, a release. GitHub steps that change something
+there (such as `createPr`, `postComment`, `pushBranch`, `askReview`, `answerConversations`)
+publish unless it is `false`; any other working step only when it is
 `true`. Start, End, Condition and Approval steps cannot set it
 (`publish-misplaced`). Feedback sent during a run is handled before the first
 publishing step starts. A Command step whose program and arguments plainly publish

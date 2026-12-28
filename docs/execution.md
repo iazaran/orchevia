@@ -192,6 +192,12 @@ setting of the workflow that runs decides:
 | Has it off, the run above has a worktree, and both use the same repository | In the worktree of the run above. It sees the files there, and your checkout stays as it is. The run above removes the folder at its end. It does not start when it works in two repositories that each have a worktree above. |
 | Has it off otherwise                                                       | In its project folder, as usual.                                                                                                                                                                                               |
 
+A worktree can also start from
+[the newest state on the server](./integrations.md#start-from-the-newest-state-on-the-server-v130)
+instead of the last commit (v1.3.0). Orchevia fetches it before the first step, and the run stops
+there when that fails. Folders that had to stay after their runs are in
+[one list](./integrations.md#what-runs-left-behind-v130).
+
 To hand work from one item to the next, commit it on a branch or leave the setting off
 for the workflow below.
 
@@ -552,8 +558,9 @@ run:
   Orchevia knows can say their version. When a step names the tools that it needs, the AI
   may use them
 - keys: saved, and allowed for the host of the step
+- environment variables: those that a script of a Command step cannot do without
 - apps: saved, turned on, their program is there, and the app had the tool when Orchevia
-  last looked
+  last looked, with the fields that the step fills in
 - mailboxes, message services and websites that you showed: connected, on and still saved
 - the values of the start form, the monthly AI budget, and in an automation also what you
   allowed
@@ -574,6 +581,20 @@ test, and asks no AI. So it cannot always tell whether an AI is signed in. It th
 and uses the result of the last check in **Settings → AI agents**, if there is one.
 Windows does not say beforehand whether a folder can be written to, so there the check only
 names a file that is read-only.
+
+**Environment variables.** Orchevia looks at the text of a step that runs `bash -c`, `sh -c`
+or `dash -c`. A variable is needed when the script says so with `${NAME:?…}`, or when it uses
+a name in capitals after `set -u`. Orchevia only asks whether it is there. It never keeps or
+shows the value. The entry says how to set it on Linux, macOS or Windows, so that an app
+that you open from a menu sees it too. Nothing is said when the script sets the variable
+itself, has another value for it (`${NAME:-x}`), or reads another file with `source`, and
+nothing about a script in a file of its own. The preview of a new draft names the same
+variables, and only those that are missing.
+
+**An app that changed.** Orchevia remembers which fields each tool of an app has. The list
+says when a tool needs a field that the step does not fill in, or refuses one that it does.
+It goes by the last time that Orchevia asked the app for its tools. **List tools** in
+Settings → Apps asks again.
 
 **Check the connections** is the one part that uses the network, and only when you press
 it. The names of the hosts stand above the button. A site or an AI service online gets one
@@ -1116,20 +1137,23 @@ v0.2.0 have no digest; their agent steps keep the earlier layout.
 
 ### What is certain (v1.2.0)
 
-Every run that waits or is over has a part **What is certain**. Its first line says
-in a few words what was checked and what is open, such as "3 checks ran, 1 was
-skipped. 1 thing is open." The details open below it:
+Every run that waits or is over has a part **What is certain**: what Orchevia itself saw
+in the run, kept apart from what an AI only says. Its first line says in a few words what
+was checked and what is open, such as "3 checks ran, 1 was skipped. 1 thing is open."
+It counts a check once, with its last result. The list below also has the earlier tries
+and the results of an earlier run, and the first line then says how many. The details
+open below it:
 
-| Part                                   | What is in it                                                                                                                                                                                                                                                                                             |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **What is still open**                 | What nobody knows, such as a message without an answer; entries, questions and approvals that wait; checks that failed or did not run; facts without a source; problems that a person let through, with their note; steps that did not finish; feedback that is not solved                                |
-| **What was checked**                   | Each check that really ran, with how it ended: test commands and other checking commands with their exit code, decisions of condition steps, facts compared with sources, entries for a table, checks on GitHub. A check that did not run says why. A failure that a later try repaired stays in the list |
-| **What other AIs say about an answer** | Each [opinion of another AI](./second-opinion.md) with its quotes, whether Orchevia found them, what the first AI replied and what a person decided                                                                                                                                                       |
-| **Where reviewers disagree**           | What each side says, whose answer the run went on with, and what a person decided after it. [Review findings guide](./pr-review.md#when-reviewers-disagree)                                                                                                                                               |
-| **What an AI says**                    | The words of AI steps, always as statements                                                                                                                                                                                                                                                               |
-| **What people decided**                | Approvals with their words, changed words, answers, feedback with the steps that were done again, entries, approvals that went on by themselves, and on which device                                                                                                                                      |
-| **What the outside confirmed**         | The lines of [Sent and changed](#sent-and-changed), with the id and the address that the service gave                                                                                                                                                                                                     |
-| **What this is about**                 | Files that the run read, made, changed or deleted, with their size and checksum; commits; pull requests with the commit that was read; tables with the number of rows; messages, drafts and comments                                                                                                      |
+| Part                                               | What is in it                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **What is still open**                             | What nobody knows, such as a message without an answer; entries, questions and approvals that wait; checks that failed or did not run; facts without a source; problems that a person let through, with their note; steps that did not finish; feedback that is not solved                                |
+| **What was checked**                               | Each check that really ran, with how it ended: test commands and other checking commands with their exit code, decisions of condition steps, facts compared with sources, entries for a table, checks on GitHub. A check that did not run says why. A failure that a later try repaired stays in the list |
+| **What other AIs say about an answer**             | Each [opinion of another AI](./second-opinion.md) with its quotes, whether Orchevia found them, what the first AI replied and what a person decided                                                                                                                                                       |
+| **Where reviewers disagree**                       | What each side says, whose answer the run went on with, and what a person decided after it. [Review findings guide](./pr-review.md#when-reviewers-disagree)                                                                                                                                               |
+| **What an AI says**                                | The words of AI steps, always as statements                                                                                                                                                                                                                                                               |
+| **What people decided**                            | Approvals with their words, changed words, answers, feedback with the steps that were done again, entries, approvals that went on by themselves, and on which device                                                                                                                                      |
+| **What this run sent or changed outside Orchevia** | The lines of [Sent and changed](#sent-and-changed): whether each one happened, how Orchevia knows, and the id and the address that the service gave                                                                                                                                                       |
+| **What this is about**                             | Files that the run read, made, changed or deleted, with their size and checksum; commits; pull requests with the commit that was read; tables with the number of rows; messages, drafts and comments                                                                                                      |
 
 No AI is asked for this. It comes from what Orchevia recorded while the run worked:
 
@@ -1147,9 +1171,9 @@ No AI is asked for this. It comes from what Orchevia recorded while the run work
   Steps that only showed something, or used a sample result, count as skipped.
 
 **Changed since** marks a line whose file, folder or commit is not the same any more.
-Orchevia compares when you open the run and when you press **Look again**, and the
-last line says when that was. It reads files and Git on the computer. Only **Look
-again** also asks GitHub whether a pull request has newer commits. A check is compared
+Orchevia compares when you open the run and when you press **Look for changes**, and the
+last line says when that was. It reads files and Git on the computer. Only **Look for
+changes** also asks GitHub whether a pull request has newer commits. A check is compared
 with the files of its folder in Git: when they changed after it ran, its result is
 about an older version. A mix of files from before and after the check counts as changed
 too, because nobody tested it. Mails, web pages and folders without Git cannot be compared
@@ -1187,8 +1211,8 @@ configuration." It is stored at once and never reaches a CLI that is already
 running: the step finishes first. The feedback waits for the run's next
 **checkpoint**:
 
-- the first step that **publishes** (a GitHub `createPr` or `postComment`, or any
-  step whose `publishes` flag is on, such as the built-in templates' push);
+- the first step that **publishes** (a GitHub step that changes something there,
+  such as `createPr`, `postComment` or `pushBranch`, or any step whose `publishes` flag is on, such as the built-in templates' push);
 - an **Approval** step, so you approve the corrected work;
 - the **end** of the run.
 

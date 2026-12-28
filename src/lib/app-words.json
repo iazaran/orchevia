@@ -1,0 +1,827 @@
+{
+  "names": {
+    "odoo": "odoo, odoo.com, odoo online",
+    "pennylane": "pennylane, penny lane, pennylane.com",
+    "billit": "billit, billit.be, billit.eu, bill it",
+    "lexware": "lexware, lexware office, lexoffice, lex office, lexware.de",
+    "sevdesk": "sevdesk, sev desk, sevdesk.de, sevdesk.com",
+    "moneybird": "moneybird, money bird, moneybird.nl, moneybird.com",
+    "sage": "sage, sage accounting, sage one, sage business cloud, sage.com",
+    "holded": "holded, holded.com",
+    "excel": "excel, ms excel, microsoft excel, excel online, xlsx",
+    "onedrive": "onedrive, one drive, microsoft onedrive, ms onedrive",
+    "sharepoint": "sharepoint, share point, microsoft sharepoint, ms sharepoint",
+    "calendar": "outlook calendar, microsoft calendar, ms calendar, calendar in outlook, calendrier outlook, agenda outlook, outlook agenda, agenda van outlook, outlook kalender, kalender in outlook, calendario outlook, calendario de outlook",
+    "todo": "microsoft to do, ms to do, microsoft todo, ms todo",
+    "woocommerce": "woocommerce, woo commerce, woo, woocommerce.com",
+    "stripe": "stripe, stripe.com",
+    "hubspot": "hubspot, hub spot, hubspot.com",
+    "pipedrive": "pipedrive, pipe drive, pipedrive.com"
+  },
+  "kinds": {
+    "accounting": {
+      "under": "Business & sales",
+      "apps": "odoo, pennylane, billit, lexware, sevdesk, moneybird, sage, holded, stripe"
+    },
+    "customers": {
+      "under": "Business & sales",
+      "apps": "hubspot, pipedrive, odoo"
+    },
+    "shop": {
+      "under": "Business & sales",
+      "apps": "woocommerce, odoo, stripe"
+    },
+    "tables": {
+      "under": "Work & docs",
+      "apps": "excel"
+    },
+    "files": {
+      "under": "Work & docs",
+      "apps": "onedrive, sharepoint"
+    },
+    "calendar": {
+      "under": "Work & docs",
+      "apps": "calendar"
+    },
+    "tasks": {
+      "under": "Work & docs",
+      "apps": "todo"
+    }
+  },
+  "others": [
+    {
+      "name": "Google Sheets",
+      "words": "google sheets, google sheet, google spreadsheet, google spreadsheets, gsheets, gsheet, sheets, google tabellen, hojas de google, hoja de google, feuille google",
+      "kinds": "tables",
+      "setup": "google-workspace"
+    },
+    {
+      "name": "Google Calendar",
+      "words": "google calendar, gcal, google agenda, agenda google, google kalender, kalender von google, calendrier google, calendario google, calendario de google",
+      "kinds": "calendar",
+      "setup": "google-workspace"
+    },
+    {
+      "name": "Google Drive",
+      "words": "google drive, gdrive, drive de google",
+      "kinds": "files",
+      "setup": "google-workspace"
+    },
+    {
+      "name": "Google Docs",
+      "words": "google docs, google doc, google documents",
+      "kinds": "files",
+      "setup": "google-workspace"
+    },
+    {
+      "name": "Google Tasks",
+      "words": "google tasks, google taken, google aufgaben, google tareas",
+      "kinds": "tasks",
+      "setup": "google-workspace"
+    },
+    {
+      "name": "Gmail",
+      "words": "gmail, google mail, googlemail",
+      "kinds": "",
+      "setup": "google-workspace"
+    },
+    {
+      "name": "Google Workspace",
+      "words": "google workspace, google, g suite, gsuite",
+      "kinds": "tables, files, calendar, tasks",
+      "setup": "google-workspace"
+    },
+    {
+      "name": "Google Analytics",
+      "words": "google analytics",
+      "kinds": "",
+      "setup": "google-analytics"
+    },
+    {
+      "name": "Google Maps",
+      "words": "google maps",
+      "kinds": "",
+      "setup": "google-maps"
+    },
+    {
+      "name": "iCloud",
+      "words": "icloud, apple calendar, apple reminders, apple numbers",
+      "kinds": "tables, files, calendar, tasks"
+    },
+    {
+      "name": "Dropbox",
+      "words": "dropbox, drop box",
+      "kinds": "files"
+    },
+    {
+      "name": "Box",
+      "words": "box.com",
+      "kinds": "files",
+      "setup": "box"
+    },
+    {
+      "name": "Nextcloud",
+      "words": "nextcloud, owncloud",
+      "kinds": "files, calendar"
+    },
+    {
+      "name": "Airtable",
+      "words": "airtable",
+      "kinds": "tables",
+      "setup": "airtable"
+    },
+    {
+      "name": "Notion",
+      "words": "notion",
+      "kinds": "tables, tasks, files",
+      "setup": "notion"
+    },
+    {
+      "name": "Todoist",
+      "words": "todoist",
+      "kinds": "tasks",
+      "setup": "todoist"
+    },
+    {
+      "name": "Trello",
+      "words": "trello",
+      "kinds": "tasks",
+      "setup": "trello"
+    },
+    {
+      "name": "Asana",
+      "words": "asana",
+      "kinds": "tasks",
+      "setup": "asana"
+    },
+    {
+      "name": "ClickUp",
+      "words": "clickup, click up",
+      "kinds": "tasks",
+      "setup": "clickup"
+    },
+    {
+      "name": "monday.com",
+      "words": "monday.com",
+      "kinds": "tasks, customers",
+      "setup": "monday"
+    },
+    {
+      "name": "Calendly",
+      "words": "calendly",
+      "kinds": "calendar",
+      "setup": "calendly"
+    },
+    {
+      "name": "Salesforce",
+      "words": "salesforce, sales force",
+      "kinds": "customers"
+    },
+    {
+      "name": "Zoho",
+      "words": "zoho",
+      "kinds": "customers, accounting, shop"
+    },
+    {
+      "name": "Teamleader",
+      "words": "teamleader",
+      "kinds": "customers, accounting"
+    },
+    {
+      "name": "Attio",
+      "words": "attio",
+      "kinds": "customers",
+      "setup": "attio"
+    },
+    {
+      "name": "Dynamics 365",
+      "words": "dynamics 365, microsoft dynamics, navision",
+      "kinds": "customers, accounting, shop"
+    },
+    {
+      "name": "Shopify",
+      "words": "shopify",
+      "kinds": "shop, accounting"
+    },
+    {
+      "name": "PrestaShop",
+      "words": "prestashop, presta shop",
+      "kinds": "shop"
+    },
+    {
+      "name": "Shopware",
+      "words": "shopware",
+      "kinds": "shop"
+    },
+    {
+      "name": "Magento",
+      "words": "magento, adobe commerce",
+      "kinds": "shop"
+    },
+    {
+      "name": "Etsy",
+      "words": "etsy",
+      "kinds": "shop"
+    },
+    {
+      "name": "Amazon",
+      "words": "amazon",
+      "kinds": "shop"
+    },
+    {
+      "name": "Xero",
+      "words": "xero",
+      "kinds": "accounting",
+      "setup": "xero"
+    },
+    {
+      "name": "QuickBooks",
+      "words": "quickbooks, quick books, quickbook",
+      "kinds": "accounting"
+    },
+    {
+      "name": "FreshBooks",
+      "words": "freshbooks, fresh books",
+      "kinds": "accounting"
+    },
+    {
+      "name": "Exact Online",
+      "words": "exact online",
+      "kinds": "accounting, customers"
+    },
+    {
+      "name": "Yuki",
+      "words": "yuki",
+      "kinds": "accounting"
+    },
+    {
+      "name": "Twinfield",
+      "words": "twinfield",
+      "kinds": "accounting"
+    },
+    {
+      "name": "SnelStart",
+      "words": "snelstart",
+      "kinds": "accounting"
+    },
+    {
+      "name": "e-Boekhouden",
+      "words": "e-boekhouden, eboekhouden",
+      "kinds": "accounting"
+    },
+    {
+      "name": "DATEV",
+      "words": "datev",
+      "kinds": "accounting"
+    },
+    {
+      "name": "FastBill",
+      "words": "fastbill",
+      "kinds": "accounting"
+    },
+    {
+      "name": "Sellsy",
+      "words": "sellsy",
+      "kinds": "accounting, customers"
+    },
+    {
+      "name": "Axonaut",
+      "words": "axonaut",
+      "kinds": "accounting, customers"
+    },
+    {
+      "name": "Qonto",
+      "words": "qonto",
+      "kinds": "accounting"
+    },
+    {
+      "name": "Quipu",
+      "words": "quipu",
+      "kinds": "accounting"
+    },
+    {
+      "name": "SAP",
+      "words": "sap",
+      "kinds": "accounting, customers, shop"
+    },
+    {
+      "name": "PayPal",
+      "words": "paypal, pay pal",
+      "kinds": "accounting, shop"
+    },
+    {
+      "name": "Mollie",
+      "words": "mollie",
+      "kinds": "accounting, shop"
+    }
+  ],
+  "near": {
+    "fr": "pennylane",
+    "nl": "moneybird, billit",
+    "de": "lexware, sevdesk",
+    "es": "holded"
+  },
+  "small": {
+    "en": "a, an, the, it, its, will, me, my, mine, to, of, for, in, on, at, by, and, or, with, from, into, i, we, us, our, you, your, want, need, would, like, could, can, please, this, that, these, those, is, are, was, be, been, has, have, had, do, does, did, who, all, any, every, each, some, still, yet, just, then, so, if, when, not, s, t, day, days, week, weeks, weekly, month, months, monthly, daily, morning, evening, today, tomorrow, yesterday, monday, tuesday, wednesday, thursday, friday, saturday, sunday, automatically, app, only, there, got, one, two, three, four, five, ten, hour, hours, minutes, more, than, about, as, them, him, her, their, how",
+    "fr": "un, une, le, la, les, l, de, des, du, d, au, aux, a, à, en, dans, sur, pour, par, avec, et, ou, je, j, me, m, moi, mon, ma, mes, nous, nos, notre, vous, tu, il, elle, on, ils, ce, cet, cette, ces, c, est, sont, ai, as, avons, ont, qui, que, qu, veux, voudrais, faut, tous, toutes, tout, toute, chaque, encore, n, ne, pas, y, se, s, t, jour, jours, semaine, semaines, mois, matin, soir, aujourd, hui, demain, hier, lundi, mardi, mercredi, jeudi, vendredi, samedi, dimanche, automatiquement, puis, plait, leur, leurs, deux, trois, quatre, cinq, dix, heure, heures, minutes, plus, comme, fiche",
+    "nl": "een, de, het, die, dat, deze, dit, van, voor, in, op, aan, om, uit, bij, naar, met, en, of, ik, mij, me, mijn, wij, we, ons, onze, je, jouw, u, uw, is, zijn, was, heb, heeft, hebben, wil, graag, kan, wie, alle, elke, iedere, elk, ieder, nog, niet, te, toe, er, dan, dag, dagen, week, weken, maand, maanden, ochtend, avond, vandaag, morgen, gisteren, maandag, dinsdag, woensdag, donderdag, vrijdag, zaterdag, zondag, automatisch, mogelijk, staat, staan, hun, twee, drie, vier, vijf, tien, uur, uren, minuten, meer, als, hoe, ze, hen, over",
+    "de": "ein, eine, einen, einem, einer, eines, der, die, das, den, dem, des, im, in, an, am, auf, aus, bei, zu, zum, zur, für, von, vom, mit, und, oder, ich, mir, mich, mein, meine, meinen, meiner, meinem, wir, uns, unser, unsere, unseren, du, sie, es, ist, sind, war, habe, hat, haben, will, möchte, bitte, wer, alle, allen, jeden, jede, jedes, jeder, noch, nicht, hinzu, dann, tag, tage, woche, wochen, monat, monate, morgen, abend, heute, gestern, montag, dienstag, mittwoch, donnerstag, freitag, samstag, sonntag, automatisch, steht, stehen, gibt, zwei, drei, vier, fünf, zehn, stunde, stunden, uhr, minuten, mehr, als, wie, über, ab, was",
+    "es": "un, una, unos, unas, el, la, los, las, lo, de, del, al, a, en, por, para, con, y, o, e, yo, me, mi, mis, nos, nuestro, nuestra, nuestros, nuestras, tu, su, sus, es, son, he, ha, han, hay, quiero, quisiera, puedo, quien, quién, quienes, que, todos, todas, toda, cada, aun, aún, todavía, no, se, este, esta, estos, estas, día, días, semana, semanas, mes, meses, mañana, tarde, hoy, ayer, lunes, martes, miércoles, jueves, viernes, sábado, domingo, automáticamente, favor, tengo, tenemos, tiene, tienen, dos, tres, cuatro, cinco, diez, hora, horas, minutos, más, como, cómo, sobre, les, nosotros"
+  },
+  "without": {
+    "en": "not, isn t, aren t, don t, wasn t, weren t, never, without, except, excluding, no",
+    "fr": "pas, non, sans, sauf, hors, jamais",
+    "nl": "niet, geen, zonder, behalve, nooit",
+    "de": "nicht, kein, keine, keinen, keiner, ohne, ausser, nie",
+    "es": "no, sin, excepto, salvo, nunca"
+  },
+  "words": [
+    {
+      "for": "list|find|read",
+      "beside": true,
+      "en": "list, lists, show, see, view, display, overview, look, look at, check, which, what, give, tell, summarize, summarise, summary, report, review, collect, how many, how much, notify, alert, send me, send us",
+      "fr": "lister, liste, affiche, afficher, montre, montrer, montrez, voir, quels, quelles, quel, quelle, donne, donner, donnez, résume, résumer, résumé, aperçu, vérifie, vérifier, combien, préviens, prévenir, prévenez, alerte, envoie moi, envoyez moi, envoie nous",
+      "nl": "toon, tonen, laat zien, zien, bekijk, bekijken, lijst, overzicht, welke, wat, geef, geven, samenvatting, controleer, controleren, weergeven, laten zien, hoeveel, seintje, waarschuw, verwittig, stuur mij, stuur me, stuur ons",
+      "de": "zeig, zeige, zeigen, anzeigen, liste, auflisten, welche, welcher, welches, übersicht, gib, zusammenfassung, prüfe, prüfen, anschauen, ansehen, wie viele, wie viel, wieviel, wieviele, bescheid, benachrichtige, schick mir, schicke mir, sende mir, schick uns",
+      "es": "lista, listar, muestra, mostrar, muéstrame, enséñame, ver, cuáles, cuál, dame, resume, resumir, resumen, revisa, revisar, cuántos, cuántas, cuánto, avísame, avisa, avísanos, mándame, envíame, mándanos"
+    },
+    {
+      "for": "read",
+      "beside": true,
+      "en": "read",
+      "fr": "lire, lis",
+      "nl": "lees, lezen",
+      "de": "lies, lesen, einlesen",
+      "es": "leer, lee"
+    },
+    {
+      "for": "find|list|look",
+      "beside": true,
+      "en": "find, search, look up, lookup, where, phone number, email address, details",
+      "fr": "trouver, trouve, cherche, chercher, recherche, rechercher, coordonnées, numéro de téléphone",
+      "nl": "zoek, zoeken, vind, vinden, opzoeken, zoek op, gegevens, telefoonnummer",
+      "de": "finde, finden, suche, suchen, such, nachschlagen, daten, telefonnummer, kontaktdaten",
+      "es": "busca, buscar, encuentra, encontrar, datos, teléfono"
+    },
+    {
+      "for": "add|create",
+      "beside": true,
+      "verb": "puts",
+      "en": "add, put, append, insert, record, register, enter, block, reserve",
+      "fr": "ajouter, ajoute, ajoutez, mettre, mets, mettez, inscrire, inscris, saisir, saisis, noter, note dans, bloque, bloquer, réserve, réserver, enregistrer nouveau, enregistre nouveau, enregistre nouvelle",
+      "nl": "toevoegen, voeg, zet, zetten, plaats, invoeren, noteer, noteren, klaarzetten, blokkeer, reserveer, registreer, registreren",
+      "de": "hinzufügen, füge, eintragen, trage, trag, setz, setze, notiere, notieren, blockiere, reserviere, erfassen, erfasse, registriere, registrieren",
+      "es": "añadir, añade, agregar, agrega, anotar, anota, apuntar, apunta, pon, poner, da de alta, dar de alta, bloquea, reservar, registra, registrar"
+    },
+    {
+      "for": "add|create",
+      "beside": true,
+      "verb": "makes",
+      "en": "create, make, prepare",
+      "fr": "créer, crée, créez, établir, établis, préparer, prépare, faire, fais",
+      "nl": "maak, maken, aanmaken, opstellen",
+      "de": "anlegen, lege, leg, erstellen, erstelle, mache, mach, machen, vorbereiten, bereite",
+      "es": "crear, crea, hacer, haz, preparar, prepara"
+    },
+    {
+      "for": "write",
+      "beside": true,
+      "verb": "makes",
+      "en": "write",
+      "fr": "écrire, écris, rédiger, rédige",
+      "nl": "schrijf, schrijven",
+      "de": "schreibe, schreib, schreiben",
+      "es": "escribir, escribe"
+    },
+    {
+      "for": "save|upload|store",
+      "beside": true,
+      "verb": "makes",
+      "en": "save, upload, store, archive, back up, backup",
+      "fr": "enregistrer, enregistre, sauvegarder, sauvegarde, déposer, dépose, téléverser, téléverse, archiver, archive, stocker, ranger, range",
+      "nl": "opslaan, sla, bewaren, bewaar, uploaden, archiveren, archiveer",
+      "de": "speichern, speichere, ablegen, hochladen, lade hoch, archivieren, archiviere, sichern, sichere",
+      "es": "guardar, guarda, subir, sube, archivar, archiva"
+    },
+    {
+      "for": "get|download",
+      "beside": true,
+      "en": "get, download, fetch",
+      "fr": "télécharger, télécharge, récupérer, récupère, obtenir",
+      "nl": "downloaden, ophalen, haal, haal op",
+      "de": "herunterladen, holen, hole, hol, abrufen, lade herunter",
+      "es": "descargar, descarga, bajar, baja, obtener, trae, traer, tráeme"
+    },
+    {
+      "for": "change|move|update",
+      "beside": true,
+      "verb": "makes",
+      "en": "change, update, move, set, mark, edit",
+      "fr": "changer, change, modifier, modifie, déplacer, déplace, mettre à jour, marquer, marque, passer, passe",
+      "nl": "wijzigen, wijzig, aanpassen, verplaatsen, verplaats, bijwerken, markeren, markeer, verander, veranderen",
+      "de": "ändern, ändere, verschieben, verschiebe, aktualisieren, aktualisiere, markieren, markiere, setzen",
+      "es": "cambiar, cambia, mover, mueve, actualizar, actualiza, marcar, marca, modificar"
+    },
+    {
+      "for": "new",
+      "beside": true,
+      "en": "new, latest, recent",
+      "fr": "nouveau, nouveaux, nouvelle, nouvelles, dernières, derniers, récentes, récents",
+      "nl": "nieuw, nieuwe, laatste, recente",
+      "de": "neu, neue, neuen, neuer, neues, letzten, letzte, neueste, neuesten",
+      "es": "nuevo, nueva, nuevos, nuevas, últimos, últimas, recientes"
+    },
+    {
+      "for": "draft",
+      "beside": true,
+      "fill": {
+        "status": "draft"
+      },
+      "en": "draft, drafts",
+      "fr": "brouillon, brouillons",
+      "nl": "concept, concepten",
+      "de": "entwurf, entwürfe",
+      "es": "borrador, borradores"
+    },
+    {
+      "for": "draft invoice",
+      "fill": {
+        "status": "draft"
+      },
+      "nl": "conceptfactuur, conceptfacturen",
+      "de": "rechnungsentwurf, rechnungsentwürfe"
+    },
+    {
+      "for": "invoice",
+      "en": "invoice, invoices, sales invoice, sales invoices",
+      "fr": "facture, factures",
+      "nl": "factuur, facturen, verkoopfactuur, verkoopfacturen",
+      "de": "rechnung, rechnungen, ausgangsrechnung, ausgangsrechnungen, kundenrechnungen",
+      "es": "factura, facturas"
+    },
+    {
+      "for": "create invoice",
+      "en": "bill customer, bill client, invoice my customer, invoice my client",
+      "fr": "facturer",
+      "nl": "factureren, factureer",
+      "de": "rechnung stellen, stelle rechnung, abrechnen",
+      "es": "facturar"
+    },
+    {
+      "for": "unpaid",
+      "beside": true,
+      "fill": {
+        "status": "open"
+      },
+      "en": "unpaid, outstanding",
+      "fr": "impayé, impayés, impayée, impayées",
+      "nl": "onbetaald, onbetaalde",
+      "de": "unbezahlt, unbezahlte, unbezahlten, unbezahlter, ausstehend, ausstehende, ausstehenden",
+      "es": "impagada, impagadas, impagado, impagados, sin pagar, sin cobrar"
+    },
+    {
+      "for": "open|unpaid",
+      "beside": true,
+      "fill": {
+        "status": "open"
+      },
+      "en": "open, pending",
+      "fr": "ouvert, ouverts, ouverte, ouvertes, en attente",
+      "nl": "open, openstaand, openstaande",
+      "de": "offen, offene, offenen, offener",
+      "es": "abierto, abiertos, abierta, abiertas, pendiente, pendientes"
+    },
+    {
+      "for": "unpaid invoice",
+      "fill": {
+        "status": "open"
+      },
+      "en": "owes me money, owe me money, owes us money, owe us money, owes me, owe me, owes us, owe us, not paid, not been paid, hasn t paid, haven t paid, didn t pay, not pay, open invoice, open invoices, money owed, receivables, has to pay, customers have to pay, clients have to pay",
+      "fr": "me doit de l argent, me doivent de l argent, nous doit de l argent, nous doivent de l argent, me doit, me doivent, nous doit, nous doivent, pas payé, pas payée, pas payées, pas payés, non payées, non payée, pas réglé, pas réglée, pas réglées, non réglées, factures ouvertes, factures en attente, attente de paiement, créances",
+      "nl": "mij nog betalen, me nog betalen, ons nog betalen, mij betalen, ons betalen, mij geld schuldig, ons geld schuldig, geld schuldig, krijg ik geld, niet betaald, moeten nog betalen, moet nog betalen, open facturen, openstaande posten, openstaande rekeningen",
+      "de": "schuldet mir geld, schulden mir geld, schuldet uns geld, schulden uns geld, schuldet mir, schulden mir, schuldet uns, schulden uns, nicht bezahlt, nicht gezahlt, müssen noch zahlen, müssen noch bezahlen, muss noch zahlen, muss noch bezahlen, offene rechnungen, offenen rechnungen, offene rechnung, offene posten, offenen posten, offene forderungen, offenen forderungen, außenstände",
+      "es": "me debe dinero, me deben dinero, nos debe dinero, nos deben dinero, me debe, me deben, nos debe, nos deben, no han pagado, no ha pagado, no pagadas, no pagaron, facturas pendientes, facturas abiertas, facturas por cobrar, pendientes de cobro, pendientes de pago, pendiente de cobro, cobros pendientes"
+    },
+    {
+      "for": "unpaid",
+      "beside": true,
+      "fill": {
+        "overdue": "yes",
+        "status": "open"
+      },
+      "en": "overdue, past due, too late",
+      "fr": "en retard, échue, échues, échu, échus",
+      "nl": "te laat, vervallen, achterstallig, achterstallige, verlopen",
+      "de": "überfällig, überfällige, überfälligen, überfälliger, zu spät, im verzug, säumig, säumige, säumigen",
+      "es": "vencida, vencidas, vencido, vencidos, atrasada, atrasadas, con retraso"
+    },
+    {
+      "for": "unpaid invoice",
+      "fill": {
+        "overdue": "yes",
+        "status": "open"
+      },
+      "en": "late payment, late payments, late with payment, payment late, late paying, pay late, late payers",
+      "fr": "retard de paiement, retards de paiement, mauvais payeurs, paient en retard, payent en retard",
+      "nl": "te laat betalen, te laat betaald, wanbetalers",
+      "de": "zu spät bezahlt, zu spät zahlen, zahlungsverzug",
+      "es": "pagan tarde, retraso en pago, morosos, moroso"
+    },
+    {
+      "for": "due|unpaid",
+      "beside": true,
+      "en": "due",
+      "fr": "échéance, à échéance",
+      "nl": "vervalt, vervaldatum, vervaldag",
+      "de": "fällig, fällige, fälligen",
+      "es": "vence, vencen, venza, vencimiento"
+    },
+    {
+      "for": "paid",
+      "beside": true,
+      "fill": {
+        "status": "paid"
+      },
+      "en": "paid",
+      "fr": "payé, payés, payée, payées, réglé, réglée, réglées",
+      "nl": "betaald, betaalde",
+      "de": "bezahlt, bezahlte, bezahlten",
+      "es": "pagada, pagadas, pagado, pagados"
+    },
+    {
+      "for": "reminder",
+      "en": "reminder, reminders",
+      "fr": "rappel, rappels",
+      "nl": "herinnering, herinneringen",
+      "de": "erinnerung, erinnerungen",
+      "es": "recordatorio, recordatorios"
+    },
+    {
+      "for": "reminder unpaid invoice",
+      "fill": {
+        "overdue": "yes",
+        "status": "open"
+      },
+      "en": "payment reminder, payment reminders, dunning, chase payments, chase late payments",
+      "fr": "relance, relances, relancer, relance les",
+      "nl": "betalingsherinnering, betalingsherinneringen, aanmaning, aanmaningen",
+      "de": "mahnung, mahnungen, zahlungserinnerung, zahlungserinnerungen, mahnen",
+      "es": "recordatorio de pago, recordatorios de pago"
+    },
+    {
+      "for": "purchase supplier",
+      "fill": {
+        "kind": "Supplier"
+      },
+      "en": "bill, bills, expense, expenses, supplier invoice, supplier invoices, vendor invoices, purchase invoice, purchase invoices, i have to pay, i need to pay, i must pay, do i owe, we have to pay, spend, spent",
+      "fr": "factures fournisseurs, factures des fournisseurs, factures de fournisseurs, facture fournisseur, facture d achat, factures d achat, factures reçues, factures à payer, dépense, dépenses, dois je payer, je dois payer, devons payer, dépensé",
+      "nl": "inkoopfactuur, inkoopfacturen, leveranciersfactuur, leveranciersfacturen, uitgaven, onkosten, moet ik betalen, moet ik nog betalen, moeten we betalen, moeten we nog betalen, te betalen facturen, uitgegeven",
+      "de": "eingangsrechnung, eingangsrechnungen, lieferantenrechnung, lieferantenrechnungen, ausgaben, muss ich bezahlen, muss ich noch bezahlen, muss ich zahlen, muss ich noch zahlen, müssen wir bezahlen, müssen wir noch bezahlen, ausgegeben",
+      "es": "facturas de proveedores, facturas de los proveedores, factura de proveedor, facturas recibidas, facturas de compra, facturas por pagar, gastos, tengo que pagar, debo pagar, tenemos que pagar, gastado, gastamos"
+    },
+    {
+      "for": "supplier",
+      "fill": {
+        "kind": "Supplier"
+      },
+      "en": "supplier, suppliers, vendor, vendors",
+      "fr": "fournisseur, fournisseurs",
+      "nl": "leverancier, leveranciers",
+      "de": "lieferant, lieferanten, lieferantin",
+      "es": "proveedor, proveedores"
+    },
+    {
+      "for": "find customer",
+      "de": "kundendaten",
+      "nl": "klantgegevens"
+    },
+    {
+      "for": "customer",
+      "en": "customer, customers, client, clients, buyer, buyers",
+      "fr": "client, clients, cliente, clientes, acheteur, acheteurs",
+      "nl": "klant, klanten",
+      "de": "kunde, kunden, kundin, kundinnen",
+      "es": "cliente, clientes, comprador, compradores"
+    },
+    {
+      "for": "contact|customer",
+      "en": "contact, contacts",
+      "fr": "contact, contacts",
+      "nl": "contact, contacten, contactpersoon, contactpersonen",
+      "de": "kontakt, kontakte, ansprechpartner",
+      "es": "contacto, contactos"
+    },
+    {
+      "for": "person|contact|customer",
+      "en": "person, people",
+      "fr": "personne, personnes",
+      "nl": "persoon, personen",
+      "de": "person, personen",
+      "es": "persona, personas"
+    },
+    {
+      "for": "lead|contact",
+      "en": "lead, leads, prospect, prospects",
+      "fr": "prospect, prospects",
+      "nl": "prospect, prospecten",
+      "de": "interessent, interessenten",
+      "es": "cliente potencial, clientes potenciales"
+    },
+    {
+      "for": "order",
+      "en": "order, orders, ordered, sales, sold, sell",
+      "fr": "commande, commandes, commandé, vente, ventes, vendu",
+      "nl": "bestelling, bestellingen, order, orders, besteld, verkocht, verkopen",
+      "de": "bestellung, bestellungen, auftrag, aufträge, bestellt, verkauft, verkäufe",
+      "es": "pedido, pedidos, venta, ventas, vendido, comprado"
+    },
+    {
+      "for": "order",
+      "fill": {
+        "status": "refunded"
+      },
+      "en": "refund, refunds, refunded",
+      "fr": "remboursement, remboursements",
+      "nl": "terugbetaling, terugbetalingen",
+      "de": "rückerstattung, rückerstattungen, erstattungen",
+      "es": "reembolso, reembolsos, devoluciones"
+    },
+    {
+      "for": "order|invoice",
+      "en": "turnover, revenue",
+      "fr": "chiffre d affaires",
+      "nl": "omzet",
+      "de": "umsatz, umsätze",
+      "es": "facturación, ingresos"
+    },
+    {
+      "for": "quotation|order",
+      "en": "quote, quotes, quotation, quotations",
+      "fr": "devis",
+      "nl": "offerte, offertes",
+      "de": "angebot, angebote, kostenvoranschlag",
+      "es": "presupuesto, presupuestos, cotización, cotizaciones"
+    },
+    {
+      "for": "shipped",
+      "beside": true,
+      "en": "shipped, dispatched",
+      "fr": "expédié, expédiée, expédiées",
+      "nl": "verzonden, verstuurd",
+      "de": "versendet, versandt, verschickt",
+      "es": "enviado, enviada, enviados",
+      "fill": {
+        "status": "completed"
+      }
+    },
+    {
+      "for": "complete|done",
+      "beside": true,
+      "fill": {
+        "status": "completed",
+        "done": "yes"
+      },
+      "en": "complete, completed, done, finished",
+      "fr": "terminés, terminée, terminées, achevé, achevée",
+      "nl": "afgerond, afgeronde, voltooid, voltooide, afgehandeld, klaar",
+      "de": "erledigt, erledigte, erledigten, abgeschlossen, abgeschlossene, fertig",
+      "es": "completado, completada, completados, terminado, terminada, terminadas"
+    },
+    {
+      "for": "status",
+      "en": "status",
+      "fr": "statut, statuts",
+      "nl": "status",
+      "de": "status",
+      "es": "estado"
+    },
+    {
+      "for": "shop",
+      "en": "shop, webshop, web shop, online shop, store",
+      "fr": "boutique, boutique en ligne, magasin",
+      "nl": "webshop, webwinkel, winkel",
+      "de": "shop, webshop, onlineshop, online shop, laden",
+      "es": "tienda, tienda online, tienda en línea"
+    },
+    {
+      "for": "appointment",
+      "en": "appointment, appointments, meeting, meetings, booking, bookings, calendar, event, events, schedule, my day, do i have today, do i have tomorrow, do i have this week, am i free, are we free, am i available",
+      "fr": "rendez vous, rdv, réunion, réunions, agenda, calendrier, ai je aujourd hui, ai je demain, ai je cette semaine, prévu, planning, suis je libre, suis je disponible",
+      "nl": "afspraak, afspraken, vergadering, vergaderingen, agenda, heb ik vandaag, heb ik morgen, heb ik deze week, planning, ben ik vrij, ben ik beschikbaar",
+      "de": "termin, termine, besprechung, besprechungen, kalender, habe ich heute, habe ich morgen, steht heute an, steht morgen an, auf plan, geplant, terminplan, bin ich frei, bin ich verfügbar",
+      "es": "cita, citas, reunión, reuniones, agenda, calendario, tengo hoy, tengo mañana, tengo esta semana, planeado, estoy libre, estoy disponible"
+    },
+    {
+      "for": "create appointment",
+      "en": "book meeting, book appointment, schedule meeting, schedule appointment, plan meeting, plan appointment",
+      "fr": "prendre rendez vous, prends rendez vous, fixer rendez vous, fixe rendez vous, planifier réunion, planifie réunion",
+      "nl": "plan afspraak, plan vergadering, afspraak plannen, vergadering plannen, afspraak inplannen",
+      "de": "vereinbare termin, termin vereinbaren, plane termin, termin planen, plane besprechung",
+      "es": "concertar cita, concierta cita, programar reunión, programa reunión, agendar cita, agenda una reunión, reserva calendario"
+    },
+    {
+      "for": "task",
+      "en": "task, tasks, to do, todo, to dos, checklist, on my list, to my list",
+      "fr": "tâche, tâches, todo, sur ma liste, à ma liste",
+      "nl": "taak, taken, takenlijst, todo, klus, klussen, op mijn lijst, aan mijn lijst",
+      "de": "aufgabe, aufgaben, aufgabenliste, todo, auf meine liste, auf meiner liste",
+      "es": "tarea, tareas, en mi lista, a mi lista"
+    },
+    {
+      "for": "list|find|read task",
+      "en": "have to do, left to do, still to do, should i do, must i do, have to finish",
+      "fr": "à faire, dois je faire, reste à faire, dois je finir, dois je terminer",
+      "nl": "te doen, moet ik doen, moet ik nog doen, moet ik afmaken",
+      "de": "zu tun, zu erledigen, muss ich tun, muss ich noch tun, muss ich erledigen, muss ich noch erledigen",
+      "es": "por hacer, tengo que hacer, debo hacer, tengo que terminar"
+    },
+    {
+      "for": "add|create task",
+      "en": "remind me, remind us",
+      "fr": "rappelle moi, rappelez moi, rappelle nous",
+      "nl": "herinner mij, herinner me, herinner ons",
+      "de": "erinnere mich, erinnere uns, erinner mich",
+      "es": "recuérdame, recuérdanos"
+    },
+    {
+      "for": "deal",
+      "en": "deal, deals, opportunity, opportunities, pipeline",
+      "fr": "affaire, affaires, opportunité, opportunités, pipeline",
+      "nl": "deal, deals, verkoopkans, verkoopkansen",
+      "de": "deal, deals, verkaufschance, verkaufschancen",
+      "es": "negocio, negocios, oportunidad, oportunidades"
+    },
+    {
+      "for": "stage",
+      "en": "stage, stages",
+      "fr": "étape, phase",
+      "nl": "fase",
+      "de": "phase",
+      "es": "etapa, fase"
+    },
+    {
+      "for": "won",
+      "beside": true,
+      "fill": {
+        "status": "won"
+      },
+      "en": "won",
+      "fr": "gagné, gagnée, gagnées, gagnés",
+      "nl": "gewonnen",
+      "de": "gewonnen, gewonnene, gewonnenen",
+      "es": "ganado, ganados, ganada, ganadas"
+    },
+    {
+      "for": "lost",
+      "beside": true,
+      "fill": {
+        "status": "lost"
+      },
+      "en": "lost",
+      "fr": "perdu, perdue, perdues, perdus",
+      "nl": "verloren",
+      "de": "verloren, verlorene, verlorenen",
+      "es": "perdido, perdidos, perdida, perdidas"
+    },
+    {
+      "for": "note",
+      "en": "note, notes, comment, comments, remark",
+      "fr": "note, notes, commentaire, commentaires, remarque",
+      "nl": "notitie, notities, opmerking, opmerkingen",
+      "de": "notiz, notizen, bemerkung, kommentar",
+      "es": "nota, notas, comentario, comentarios"
+    },
+    {
+      "for": "row",
+      "en": "row, rows",
+      "fr": "ligne, lignes",
+      "nl": "rij, rijen",
+      "de": "zeile, zeilen",
+      "es": "fila, filas"
+    },
+    {
+      "for": "table",
+      "en": "table, tables, spreadsheet, spreadsheets, sheet, worksheet",
+      "fr": "tableau, tableaux, tableur, feuille de calcul",
+      "nl": "tabel, tabellen, spreadsheet, rekenblad, werkblad",
+      "de": "tabelle, tabellen, tabellenblatt, kalkulationstabelle",
+      "es": "tabla, tablas, hoja de cálculo, hojas de cálculo"
+    },
+    {
+      "for": "file",
+      "en": "file, files, document, documents, pdf, pdfs, attachment, attachments",
+      "fr": "fichier, fichiers, document, documents, pdf, pièce jointe, pièces jointes",
+      "nl": "bestand, bestanden, document, documenten, pdf, bijlage, bijlagen",
+      "de": "datei, dateien, dokument, dokumente, pdf, anhang, anhänge",
+      "es": "archivo, archivos, fichero, ficheros, documento, documentos, pdf, adjunto, adjuntos, archivo adjunto"
+    },
+    {
+      "for": "folder",
+      "en": "folder, folders",
+      "fr": "dossier, dossiers, répertoire",
+      "nl": "mappen, de map, een map",
+      "de": "ordner, verzeichnis",
+      "es": "carpeta, carpetas"
+    }
+  ]
+}

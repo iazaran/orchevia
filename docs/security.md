@@ -202,7 +202,14 @@ can read the configuration, including any embedded secrets.
   - While a person shows the way it opens the website where they started, and another one only after
     they said yes. When it repeats, it opens only the recorded pages and further pages of the list.
     Pictures and scripts of a page load as in a browser. On Linux and macOS a frame of another
-    website loads only after a yes; Windows does not ask the app about frames.
+    website loads only after a yes; Windows does not ask the app about frames. After a yes, only an
+    address that the page itself wanted to go to opens in the window. What is a frame, or could be
+    one, makes the page load again.
+  - The question stands in the bar at the bottom of the website and in the window of Orchevia, and
+    each yes counts only for the website that it names. The bar is drawn in the page of the website.
+    It takes only presses of a real mouse or keyboard, and none in the first moment, but a website
+    could still cover it and get a yes that nobody meant. Such a yes opens one more website in this
+    window. It gives no website anything of Orchevia, and nothing on your computer.
   - Downloads, uploads, second windows, camera, microphone, place and notifications are refused.
     Questions of the page (`confirm`, `prompt`) are answered with no. One gap for uploads: on macOS
     and Windows a frame inside the page can still open the window to choose a file while the person
@@ -407,6 +414,11 @@ What this does not do:
 - **Remote writes.** PR creation, comments, and reviewer requests only happen
   through explicit nodes with explicit config (title/base/head/body previewed).
   Scheduled/triggered remote writes additionally require trust opt-in (M5).
+- **Apps of an AI without a program (1.3.0).** An AI service or a local model can use all tools of a
+  chosen app, or only the tools that you ticked. The choice is held twice: the model is offered
+  nothing else, and every call is compared with it again before it goes to the app. A chosen tool
+  that is gone stops the step. It never opens the other tools. What an app says about its own
+  tools, such as that one only reads, is shown and decides nothing.
 - **MCP tool invocation.** Servers are local commands you registered; only
   enabled servers run, with timeouts and provenance (`server:tool`) on every
   result. Importing a workflow does not disable an already enabled server;
@@ -438,7 +450,16 @@ What this does not do:
   is treated as data: branch names are validated, paths are explicit, and
   worktree execution is opt-in isolation, not a sandbox. A run's own worktree has a
   mark in Git's data with the run's id. Orchevia works in it, and removes it, only
-  while that mark is there.
+  while that mark is there. The list
+  [What runs left behind](./integrations.md#what-runs-left-behind-v130) uses the same mark and
+  the same checks, once more right before each removal, and only on the computer itself: a paired
+  browser gets neither the list nor the removal.
+- **Fetching before a run.** With **Start from the newest state on the server**, Orchevia
+  runs `git fetch` for one branch with the sign-in that Git already has on this computer. Git and SSH
+  may not ask for a password there, so they fail instead. The fetch writes only Git's note
+  of that branch on the server, never your own branches. Passwords in an address are
+  taken out of the message about a failure. A workflow with **Nothing leaves this computer** cannot
+  use it.
 - **Secret handling.** `gh` tokens stay inside `gh`; MCP servers inherit the
   environment but Orchevia stores only command+args (no env values, no tokens).
   GitHub CLI error messages scrub token-shaped runs. This is not a general

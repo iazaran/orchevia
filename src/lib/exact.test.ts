@@ -194,6 +194,7 @@ it('only an AI that can be held to reading writes a wrong answer again', () => {
     more: Partial<WorkflowNode['config']> = {},
   ): boolean | undefined =>
     judgeOf(
+      {},
       { ...node, config: { ...node.config, ...more } },
       {},
       NO_STEPS,

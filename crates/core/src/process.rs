@@ -380,6 +380,16 @@ pub(crate) fn run_observed(
     timeout: Option<Duration>,
     observer: Option<CommandObserver<'_>>,
 ) -> Result<ProcessResult, ProcessError> {
+    run_prepared(spec, timeout, observer, |_| {})
+}
+
+/// `prepare` changes the command before it starts, such as its environment.
+pub(crate) fn run_prepared(
+    spec: &CommandSpec,
+    timeout: Option<Duration>,
+    observer: Option<CommandObserver<'_>>,
+    prepare: impl FnOnce(&mut std::process::Command),
+) -> Result<ProcessResult, ProcessError> {
     if spec.executable.trim().is_empty() {
         return Err(ProcessError::EmptyExecutable);
     }
@@ -408,6 +418,7 @@ pub(crate) fn run_observed(
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
     isolate_process_group(&mut cmd);
+    prepare(&mut cmd);
 
     run_with_timeout(
         cmd,

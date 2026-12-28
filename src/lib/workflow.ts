@@ -38,8 +38,10 @@ import { plainStepShapes } from './plain-step-shape';
 import { replyDraftProblems, type ReplyDraft } from './outlook';
 import { checksProblems, type Check } from './checks';
 import { opinionProblems, type SecondOpinion } from './second-opinion';
+import { aiRulesProblems, withoutAiRules } from './ai-rules';
 import { answerLanguageProblems, AUTOMATIC } from './answer-language';
 import { canBeUnfinished, unfinishedProblem } from './unfinished';
+import { freshProblems } from './worktree';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -145,7 +147,53 @@ export type GitHubOp =
   /** A GitHub issue (0: the run's issueNumber input), also as ticket.* variables. */
   | { op: 'issueDetails'; number: number }
   | { op: 'listIssues'; state?: string | undefined; label?: string | undefined }
-  | { op: 'commentIssue'; number: number; body: string };
+  | { op: 'commentIssue'; number: number; body: string }
+  /** Push the current branch, never by force (v1.3.0). */
+  | { op: 'pushBranch'; allowMain?: boolean | undefined }
+  /**
+   * Ask people and teams for a review (v1.3.0). In this and the next two, number
+   * 0 is the run's prNumber input, else the open pull request of the branch.
+   */
+  | { op: 'askReview'; number?: number; reviewers: string; again?: boolean | undefined }
+  /** Wait until somebody reviewed the newest commit (v1.3.0). Blank: anybody. */
+  | {
+      op: 'waitReview';
+      number?: number;
+      reviewer?: string | undefined;
+      goOn?: boolean | undefined;
+    }
+  /** Answer open conversations with a JSON list of id, answer and solved (v1.3.0). */
+  | {
+      op: 'answerConversations';
+      number?: number;
+      answers: string;
+      markSolved?: boolean | undefined;
+    };
+
+/** Whether this changes something on GitHub (`GitHubOp::changes`). */
+export function changesGitHub(op: GitHubOp['op'] | undefined): boolean {
+  switch (op) {
+    case 'createPr':
+    case 'postComment':
+    case 'commentIssue':
+    case 'runWorkflow':
+    case 'pushBranch':
+    case 'askReview':
+    case 'answerConversations':
+      return true;
+    case 'prStatus':
+    case 'listPrs':
+    case 'prDetails':
+    case 'prFiles':
+    case 'prChecks':
+    case 'waitChecks':
+    case 'waitReview':
+    case 'issueDetails':
+    case 'listIssues':
+    case undefined:
+      return false;
+  }
+}
 
 export interface WorkflowInput {
   name: string;
@@ -554,6 +602,8 @@ export interface NodeConfig {
    * `automatic`, or the code of a language of the app. Mirrors `language`.
    */
   language?: string;
+  /** This AI step does without the rules of its workflow (v1.3.0). */
+  skipAiRules?: boolean;
 }
 
 export interface WorkflowNode {
@@ -667,11 +717,18 @@ export interface WorkflowDefaults {
    * (v1.1.0). Absent means off.
    */
   worktree?: boolean;
+  /** That worktree starts from the newest state on the server (v1.3.0). */
+  worktreeFresh?: boolean;
   /**
    * The language of what its AI steps write (v1.2.0): `automatic`, or the code
    * of a language of the app. Absent: a question says nothing about it.
    */
   language?: string;
+  /**
+   * What every AI of this workflow keeps to (v1.3.0, `ai-rules.ts`). It goes
+   * before the task of each AI step.
+   */
+  aiRules?: string;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -738,6 +795,13 @@ export interface ModelCatalog {
   /** Changes with the signed-in account, without naming it. */
   accountTag?: string;
   models: CliModel[];
+  codexOptions?: CodexOptions;
+}
+
+/** Which of its newer options the installed Codex takes (`codex_options.rs`). */
+export interface CodexOptions {
+  effort: boolean;
+  serviceTier: boolean;
 }
 
 export interface ToolStatus {
@@ -964,17 +1028,33 @@ export function setWorkflowDefaults(
       ? {}
       : { memory: workflow.defaults.memory }),
     ...(workflow.defaults?.worktree === true ? { worktree: true } : {}),
+    ...(workflow.defaults?.worktreeFresh === true ? { worktreeFresh: true } : {}),
     ...(workflow.defaults?.language === undefined
       ? {}
       : { language: workflow.defaults.language }),
+    ...(workflow.defaults?.aiRules === undefined
+      ? {}
+      : { aiRules: workflow.defaults.aiRules }),
   });
 }
 
-/** Turn a separate Git worktree for each run on or off. */
-export function setWorkflowWorktree(workflow: Workflow, worktree: boolean): Workflow {
-  const { worktree: _previous, ...rest } = workflow.defaults ?? {};
+/**
+ * Turn a separate Git worktree for each run on or off, and whether it starts
+ * from the newest state on the server. Without the first there is no second.
+ */
+export function setWorkflowWorktree(
+  workflow: Workflow,
+  worktree: boolean,
+  fresh = false,
+): Workflow {
+  const { worktree: _previous, worktreeFresh: _fresh, ...rest } = workflow.defaults ?? {};
   void _previous;
-  return withDefaults(workflow, { ...rest, ...(worktree ? { worktree } : {}) });
+  void _fresh;
+  return withDefaults(workflow, {
+    ...rest,
+    ...(worktree ? { worktree } : {}),
+    ...(worktree && fresh ? { worktreeFresh: true } : {}),
+  });
 }
 
 /** Set (or clear, when blank) the memory a workflow's runs continue. */
@@ -985,6 +1065,15 @@ export function setWorkflowMemory(workflow: Workflow, memory: string): Workflow 
   return withDefaults(workflow, {
     ...rest,
     ...(trimmed === '' ? {} : { memory: trimmed }),
+  });
+}
+
+/** Set (or clear, when blank) the rules that every AI step gets. */
+export function setWorkflowAiRules(workflow: Workflow, aiRules: string): Workflow {
+  const rest = withoutAiRules(workflow.defaults);
+  return withDefaults(workflow, {
+    ...rest,
+    ...(aiRules.trim() === '' ? {} : { aiRules }),
   });
 }
 
@@ -1230,14 +1319,7 @@ export function isPublicationStep(node: WorkflowNode): boolean {
       (appAction !== undefined && appActionChanges(appAction))
     );
   }
-  const op = node.config.githubOp?.op;
-  return (
-    node.type === 'github' &&
-    (op === 'createPr' ||
-      op === 'postComment' ||
-      op === 'commentIssue' ||
-      op === 'runWorkflow')
-  );
+  return node.type === 'github' && changesGitHub(node.config.githubOp?.op);
 }
 
 const PUBLISHING = [
@@ -1379,10 +1461,13 @@ export const VALIDATION_CODES = [
   'git-message-required',
   'git-path-required',
   'git-worktree-managed',
+  'worktree-fresh-alone',
   'github-op-required',
   'github-title-required',
   'github-branches-required',
   'github-body-required',
+  'github-reviewers-required',
+  'github-answers-required',
   'github-workflow-required',
   'github-artifacts-dir-invalid',
   'ticket-key-required',
@@ -1410,6 +1495,7 @@ export const VALIDATION_CODES = [
   'step-second-opinion-invalid',
   'answer-language-invalid',
   'answer-language-misplaced',
+  'ai-rules-invalid',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -2015,6 +2101,10 @@ function githubOpIssues(op: GitHubOp, defaultBranch: string | undefined): GitIss
   }
   if ((op.op === 'postComment' || op.op === 'commentIssue') && op.body.trim() === '')
     return [['github-body-required', 'Comments need an explicit body.']];
+  if (op.op === 'askReview' && op.reviewers.trim() === '')
+    return [['github-reviewers-required', 'Write who should review the pull request.']];
+  if (op.op === 'answerConversations' && op.answers.trim() === '')
+    return [['github-answers-required', 'Choose the step that writes the answers.']];
   if (op.op === 'runWorkflow') {
     const found: GitIssue[] = [];
     if (op.workflow.trim() === '')
@@ -2270,6 +2360,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     (node.config.workingDir ?? '').trim() === '' && !hasDefaultDir;
 
   for (const [code, message, id] of answerLanguageProblems(wf)) error(code, message, id);
+  for (const problem of aiRulesProblems(wf)) error('ai-rules-invalid', problem);
+  for (const [code, message] of freshProblems(wf)) error(code, message);
 
   for (const node of wf.nodes) {
     const config = node.config;
@@ -2616,6 +2708,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       (node.type !== 'message' &&
         (config.sendTo ?? config.subject ?? config.draft) !== undefined) ||
       (node.type !== 'approval' && config.exact !== undefined) ||
+      (node.type !== 'agent' && config.skipAiRules !== undefined) ||
       config.unfinished !== undefined
     )
       error(

@@ -154,6 +154,10 @@ pub struct Connection {
     /// The ids of the apps (MCP servers) that it may use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<String>,
+    /// The only tools that it may use of an app, by the id of the app. An app
+    /// that is not in here may be used with all its tools, as before v1.3.0.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub app_tools: BTreeMap<String, Vec<String>>,
     /// For an agent of another system: the person says that it only answers.
     /// Without that, a step with it counts as one that changes things.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -245,6 +249,7 @@ impl Connection {
         self.files = FileAccess::None;
         self.web = false;
         self.apps.clear();
+        self.app_tools.clear();
         self.servers.clear();
     }
 
@@ -288,6 +293,10 @@ impl Connection {
                 "{} cannot use files, web pages or apps. Turn them off.",
                 service.short_name()
             ));
+        }
+        let chosen = |id: &String| self.app_tools.get(id);
+        if self.apps.iter().filter_map(chosen).any(Vec::is_empty) {
+            problems.push("Choose at least one tool of each app, or allow all its tools.".into());
         }
         problems
     }
@@ -584,8 +593,9 @@ impl Step {
         toolbox.also_reads(&job.chosen);
         if !job.servers.is_empty() {
             let (servers, stop) = (job.servers.clone(), Arc::clone(stop));
+            let chosen = job.connection.app_tools.clone();
             let opened = tokio::task::spawn_blocking(move || {
-                let result = toolbox.open_apps(&servers, &stop);
+                let result = toolbox.open_apps(&servers, &chosen, &stop);
                 (toolbox, result)
             });
             match opened.await {

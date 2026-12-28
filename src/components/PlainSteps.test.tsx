@@ -307,7 +307,7 @@ it('waits for a time in the unit a person thinks in', async () => {
   expect(stored.now.waitSecs).toBe(120);
 });
 
-it('sends a message to one service, or leads to where one is added', async () => {
+it('sends a message to one service, and adds one in place', async () => {
   const backend = __setMockBackendForTests();
   const user = userEvent.setup();
   const stored = open('message', { message: '' });
@@ -326,10 +326,15 @@ it('sends a message to one service, or leads to where one is added', async () =>
     'My Inbox and every service I turned on',
   );
   expect(stored.now).toEqual({ message: '{{node.news.output}}' });
-  await user.click(
-    await screen.findByRole('button', { name: 'Add a service in Automations' }),
-  );
-  expect(useAppStore.getState().view).toBe('automations');
+  const { view } = useAppStore.getState();
+  await user.click(await screen.findByRole('button', { name: 'Add a service' }));
+  expect(
+    await screen.findByRole('dialog', { name: 'Add a service for alerts' }),
+  ).toBeVisible();
+  expect(useAppStore.getState().view).toBe(view);
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('button', { name: 'Add a service' })).toHaveFocus();
+  expect(stored.now.sendTo).toBeUndefined();
   expect(await backend.listAlertChannels()).toEqual([]);
 });
 

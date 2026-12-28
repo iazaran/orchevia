@@ -141,7 +141,11 @@ export function collect({ left = () => {} } = {}) {
     say(template.name, 'name');
     say(template.description, 'description');
     say(template.workflow.name, 'name');
-    for (const { label, config } of template.workflow.nodes) {
+    // Its own steps, and those for each app that it can take its list from.
+    const nodes = [template.workflow, ...(template.sources ?? [])].flatMap(
+      (one) => one.nodes,
+    );
+    for (const { label, config } of nodes) {
       say(label, 'step');
       say(config.message, 'message');
       if (!/^\{\{[^{}]*\}\}$/.test(config.subject ?? '')) say(config.subject, 'title');

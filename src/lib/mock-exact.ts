@@ -206,6 +206,7 @@ export function mockExact(
             place: job.place,
             editable: (values ?? []).length > 0,
           }),
+          ...(node.config.githubOp?.op === 'pushBranch' && { editable: false }),
         };
         exact.actions.push(checked(node, action, known));
       } catch (error) {

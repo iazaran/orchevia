@@ -8,13 +8,34 @@ no technical knowledge.
 > **State in 1.2.0.** Every action was made from the official documentation of the app, read on
 > 24 December 2026, and tested against a stand-in for the app on the same computer. **None was
 > tested with a real account.** Try a reading action first, rehearse a changing one, and look at
-> its first result in the app.
+> its first result in the app. Orchevia says this too, where you choose an app, where you connect it
+> and in the step, until that action was tried with a real account.
+
+## Find an action
+
+Write what you want in your own words, such as `draft invoice`, `Odoo` or `Who owes me money?`. The
+search understands English, French, Dutch, German and Spanish, whatever the language of the app is.
+It works the same in each of these places:
+
+- **Home**: while you write a task, up to three actions show under **Ready without AI**. The button
+  **Apps** shows all business apps and what each one can do.
+- **Search** (`Ctrl+K`, on a Mac `⌘K`): every app and every action is a result.
+- **Add a step** in a workflow.
+- **Settings → Apps → + Add an app**.
+
+On Home and in Search, an action opens a new workflow with that action and a message with its result.
+What your words say already is filled in: “overdue invoices” lists only those that are too late.
+Nothing runs, connects or sends anything until you do it, and you can change every step.
+
+When you name an app, you get only its own actions. When you name a product that has no ready action,
+such as Google Drive, Orchevia says so. It then offers the setup for an AI step, if there is one, or
+the search in the public list. It does not show the app of another company instead.
 
 ## Add a step
 
 1. In a workflow, choose **Add a step** and type what you want: `draft invoice`, `customer`,
-   `booking`, `excel row`. Actions of apps are among the results, and those of an app that you
-   connected come first. Or choose **Look something up in a business app** or **Create something in
+   `booking`, `excel row`. An action that fits all your words comes before a step with AI, and
+   those of an app that you connected come first. Or choose **Look something up in a business app** or **Create something in
    a business app**.
 2. Choose the connection. If there is none, press **Connect** in the step.
 3. Fill in the fields. What the action needs comes first, and the rest is under **More you can fill
@@ -23,14 +44,23 @@ no technical knowledge.
    An action that adds or changes something has **Rehearse the workflow** instead. A
    [rehearsal](./execution.md#rehearse-a-workflow) shows what the step would do, without doing it.
 
-You can also describe the work to your AI. When you name an app, the draft can use its ready actions.
-You choose the connection yourself.
+You can also describe the work to your AI. The one that drafts gets the ready actions of every app
+that you name. When you name none, it gets a few that fit the words of your request, such as “list
+unpaid invoices”, as possible matches. Those of an app that you connected come first. It must not
+take another app than the one you name, and when it cannot know where the data is, the draft asks for
+a file and says so.
+
+The preview of the draft asks for the connections: once for all steps of an app. The only connection
+there is stands there already. If there is none, press **Connect**. The draft stays while you
+connect, also when you cancel. On a paired phone, connect the app on the computer first.
 
 ## Connect an app
 
 Press **Connect** in a step, or open **Settings → Apps → Business apps**. The window says where the
 app shows its key. Paste it and press **Connect**: Orchevia asks the app whether the key works before it keeps
-it.
+it. **+ Add an app** marks the apps that are connected or set up already, and opens them. HubSpot,
+Pipedrive, Stripe and Excel can be used in two ways there: with ready actions, without AI, or as
+tools for an AI step. The two are set up separately.
 
 - The key stays in the password store of your computer and goes only to that app. It is not in
   workflows, exports, backups or the web version.
@@ -100,6 +130,38 @@ customer, total, link and others. Choose them under **Insert a result or input**
 A step reads up to 100 entries unless you ask for more, at most 1,000. Orchevia turns the pages of
 the app itself. When there are more than you asked for, the result says so.
 
+**What is missing in the list, if something is** (`note`) has that sentence, so that a message can
+say it. It is empty when nothing is missing.
+
+## Reminders for the invoices in your app
+
+The template **Reminders for Unpaid Invoices** goes through your invoices and writes a friendly
+reminder for each one that is late. In its setup, **Where are your invoices?** has **A table file**
+and the eight apps above that list unpaid invoices: Odoo, Pennylane, Billit, Lexware Office, sevdesk,
+Moneybird, Sage Accounting and Holded.
+
+1. In **Templates**, search for `reminders` or for the name of your app, and choose the template.
+2. Choose your app and then the connection. If there is none, connect it there. In a paired browser
+   you choose a connection that is on the computer, and you connect new ones on the computer.
+3. Choose **Create and set the start**, and fill in your words and how late an invoice has to be.
+
+The new workflow is an ordinary one: change its steps as you like. It uses no AI. It only reads in
+the app, saves the reminders in a file and shows them in your Inbox. **You send them yourself.**
+
+- An invoice without a due date gets no reminder. It is under **What needs a look**.
+- For an invoice that is paid in part, the reminder names the amount that is still open.
+- An amount keeps its currency. Nothing is added up. An invoice from an app without a currency is
+  under **What needs a look**.
+- It reads up to 300 unpaid invoices. When the app has more, the result says so at the top.
+
+What an app does not give is missing in the reminder:
+
+| App                                      | What is different                                                                                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Odoo, Lexware Office, sevdesk and Holded | Their lists have no email address, so the reminder has only the name                                                                                                |
+| Pennylane                                | An invoice in another currency than EUR needs a look, because the documentation does not say in which currency the open amount is. Names need a second right        |
+| sevdesk                                  | It does not say what is still open: the reminder names the whole amount, and an invoice that is paid in part can be missing. Another currency than EUR needs a look |
+
 ## When something goes wrong
 
 - **An answer gets lost.** Before a change, Orchevia writes a line under **Sent and changed**. When the app
@@ -139,9 +201,10 @@ These details were not clear from the documentation, so look at them first:
 | Billit    | Whether a new invoice can stay a draft                                             |
 | HubSpot   | How soon a new contact or deal is found. After a lost answer, the step may ask you |
 | Moneybird | The exact filter for unpaid invoices                                               |
+| Pennylane | The currency of the open amount of an invoice in another currency than EUR         |
 | Pipedrive | Some names in the answer when you look for a person                                |
 | Sage      | Regions besides the three above, and an address on your own computer as callback   |
-| sevdesk   | The exact form of some answers and errors                                          |
+| sevdesk   | The exact form of some answers and errors. The list has no invoices paid in part   |
 
 ## For contributors
 
@@ -158,6 +221,17 @@ To add an action:
 3. Write the action. `again` says what happens after a lost answer: `key` (the app knows the request
    again), `find` (look for it), `same` (once more changes nothing) or `ask` (only the person can
    tell). Use `sure` with `find` only when what is not found is certainly not there.
+   For a list whose rows have only the number of a customer, `also` names a hidden action that asks
+   for all of them at once. In `results`, `invoiceDate|plusDays:timeToPay` works out a due day.
 4. Add the answers of the stand-in in `crates/core/src/business/tests/`, with invented data. Tests
    never contact a real service.
 5. Name what the documentation does not say, here and in the `note` or `careful` text of the action.
+6. After a try with a real account, add `"tested": { "on": "2027-01-15", "account": "trial" }` to
+   the action, or to the app when all its actions were tried. `on` is the day and `account` the kind
+   of account. The line “Not tested with a real account yet” then goes away. Never add it for
+   a stand-in.
+
+`src/lib/app-words.json` holds the words that people use to look for an action, in five languages:
+other names of an app, everyday words, words that say nothing, and products that have no ready
+action. `src/lib/app-requests.test.ts` has requests of people with the action that must be among the
+first three. Add a request there when somebody did not find an action.

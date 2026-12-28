@@ -8,7 +8,7 @@ import { localDay } from './dashboard';
 import { appActionGives, appResult, appVars, knownAction } from './business-apps';
 import { givenFields, resultFields } from './data-change';
 import { factParts } from './fact-check';
-import { readsInvoices, valuesOf } from './file-step';
+import { readsInvoices, valuesOf, waitsForReview } from './file-step';
 import { shown } from './language';
 import {
   checksFacts,
@@ -77,6 +77,22 @@ export function stepValues(
                 {
                   value: `{{node.${n.id}.details}}`,
                   label: `What to look at: ${stepName}`,
+                },
+              ]
+            : []),
+          ...(waitsForReview(n)
+            ? [
+                {
+                  value: `{{node.${n.id}.conversations}}`,
+                  label: `The open conversations: ${stepName}`,
+                },
+                {
+                  value: `{{node.${n.id}.open}}`,
+                  label: `How many conversations are open: ${stepName}`,
+                },
+                {
+                  value: `{{node.${n.id}.decision}}`,
+                  label: `What the reviewers decided: ${stepName}`,
                 },
               ]
             : []),

@@ -9,7 +9,8 @@ It is not a chat bot. Behind every job is a normal workflow that you can open an
 ## Set one up
 
 Assistants for the work that you chose in the setup come first, and **Show the other** opens the rest.
-When none fits, the page says so and lets you describe your own work instead.
+When none is made for what you do, the page says so. It then shows the ready-made workflows for
+your kind of work, and an AI can draft a new one from an idea for it.
 
 Open **Assistants** and choose **Set it up**. There are three short steps:
 
@@ -37,7 +38,9 @@ gets no permission that you did not give before.
 
 These jobs work without an AI: reminders for unpaid invoices, payments without an invoice, what ends
 soon, who arrives tomorrow, who waits for an answer, what runs out and late deliveries. Fixed rules
-read your table, and nothing of it leaves the computer.
+read your table, and nothing of it leaves the computer. If your invoices are in an app such as Odoo or
+Pennylane, start the reminders from [the template](./business-apps.md#reminders-for-the-invoices-in-your-app)
+instead.
 
 ## What it knows
 

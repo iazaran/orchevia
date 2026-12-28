@@ -87,7 +87,7 @@ it('shows a disagreement, and a claim beside the tests that ran', () => {
   expect(found.disagreements[0]?.sides.map((side) => side.good)).toEqual([true, false]);
   expect(found.decisions).toMatchObject([{ kind: 'approved', words: 'Fine for me' }]);
   expect(firstLine(found)).toBe(
-    '1 check ran. 1 check failed at first and passed later. 1 thing is open.',
+    '1 check ran. The list also has 1 earlier try of one of these checks. 1 check failed at first and passed later. 1 thing is open.',
   );
 });
 

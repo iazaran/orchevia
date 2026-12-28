@@ -85,6 +85,22 @@ it('names a step that is not finished, and a mailbox that is missing', async () 
   expect(wrong(await backend.preflight(facts, by))).toEqual(['source-mailbox-missing']);
 });
 
+it('fetches nothing when nothing may leave this computer', async () => {
+  const workflow = withStep('approval', {});
+  workflow.defaults = { repoDir: '/code/app', worktree: true, worktreeFresh: true };
+  await backend.saveWorkflow(workflow);
+  const by = { kind: 'person', inputs: {} } as const;
+  expect(wrong(await backend.preflight(workflow, by))).toEqual([]);
+  const local = { ...workflow, limits: { privacy: { mayLeave: 'local' as const } } };
+  expect(wrong(await backend.preflight(local, by))).toEqual(['local-copy-from-server']);
+  await backend.saveWorkflow(local);
+  await expect(backend.runWorkflow(local.id, {})).rejects.toThrow(
+    'nothing may leave this computer',
+  );
+  // Practice makes no copy.
+  await backend.runWorkflow(local.id, {}, { rehearsal: true });
+});
+
 it('uses the last check of an AI while nothing changed since', () => {
   const unknown = finding({
     code: 'ai-sign-in-unknown',

@@ -145,10 +145,12 @@ Every Monday, and on manual dispatch, an Ubuntu job installs the newest Claude C
 and Codex from npm and runs the ignored `cli_canary` checks in `orchevia-core`.
 They build every command Orchevia sends those CLIs with the engine's own builders,
 run each signed out with a temporary home folder and a cleared environment, and
-check every effort level in the provider catalog. Claude Code stops at sign-in.
+check every effort level in the provider catalog and both speeds. Claude Code stops at sign-in.
 Codex 0.177.4 checks for a login before emitting events, so its temporary
 configuration points to a loopback provider that returns HTTP 401. Each Codex
 turn must reach that provider. The CLI still generates the JSON and session IDs.
+As in the app, Codex is asked first which options it lists (`codex_options.rs`), so
+the same check passes with an older Codex: set `ORCHEVIA_CANARY_CODEX` to its file.
 
 The checks fail when a flag is refused or ignored, when `--version` stops showing
 a version, or when Orchevia's decoder cannot read the structured output
@@ -461,8 +463,10 @@ mismatch to get a green build.
 The desktop generator reads configured Agent Profile mappings and probes enabled
 MCP servers for actual tool names and required argument keys. Its prompt must
 use discovered tool names rather than a hard-coded Jira example. This is read-only and
-bounded (up to four servers, 12 seconds each). Generated previews highlight
-shell-required environment variables. Orchevia's Jira MCP setup uses
+bounded (up to four servers, 12 seconds each). Generated previews name the environment
+variables that a script needs and that are not set (`crates/core/src/shell_variables.rs`).
+The programs and files of a script are found by `src/lib/shell-text.ts`. Both say nothing
+when a script is not clear to them. Orchevia's Jira MCP setup uses
 `JIRA_URL`, `JIRA_USERNAME`, and `JIRA_API_TOKEN` for Cloud; if a proposal
 contains `JIRA_BASE_URL` or `JIRA_EMAIL`, inspect and replace that raw Command
 with the configured MCP tool before running.

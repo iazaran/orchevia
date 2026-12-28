@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi, type MockInstance } from 'vitest';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import type { AlertChannel } from '../lib/alerts';
-import { AlertChannels } from './AlertChannels';
+import { useAppStore } from '../store';
+import { ALERTS_CARD, AlertChannels } from './AlertChannels';
 import { ConfirmHost } from './ConfirmDialog';
 
 const phone: AlertChannel = {
@@ -137,4 +138,14 @@ it('stays open until the credential store answers', async () => {
   finish(phone);
   await waitFor(() => expect(test).toHaveBeenCalledWith('c1'));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('gets the focus when another page leads to it', async () => {
+  open([phone]);
+  expect(await screen.findByText('My phone')).toBeVisible();
+  const title = screen.getByRole('heading', { name: 'Alerts on your phone and in chat' });
+  expect(title).not.toHaveFocus();
+  act(() => useAppStore.getState().setPendingSettingsSection(ALERTS_CARD));
+  expect(title).toHaveFocus();
+  expect(useAppStore.getState().pendingSettingsSection).toBeNull();
 });

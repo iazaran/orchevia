@@ -37,7 +37,7 @@ export function SentLine({
         <span className={`status-pill ${STATE_PILL[action.state]}`}>
           {STATE_WORDS[action.state]}
         </span>
-        <span className="sent-kind">{kindWords(action.kind)}</span>
+        <span className="sent-kind">{kindWords(action)}</span>
         <strong dir="auto">
           {url === null ? (
             targetWords(action.target)

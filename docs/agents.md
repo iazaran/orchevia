@@ -33,11 +33,22 @@ setup (v1.2.0).
 One agent is enough to start. An agent for **General purpose** does every kind of work that has
 no agent of its own.
 
+- **Only some tools of an app (v1.3.0).** An AI may use every tool of a chosen app, also those that
+  change something, until you choose **Only some tools** below the app. Tick the tools that its
+  work needs. Orchevia then offers the model only these, and refuses a call to any other one. A tool that the app
+  adds later is not allowed until you choose it. When a chosen tool is not there any more, the
+  step stops before the model is asked and names the app and the tool. An AI can have up to 128
+  tools together, so this is also the way to use an app that has more.
+  The list comes from the last time that the app showed its tools. **Look for its tools** and
+  **Look again** start the app and ask it, without calling a tool. “The app says that it only
+  reads” is a statement of the app that nobody checked.
+  This is only for AIs without a program. Claude Code, Codex and other programs have
+  [their own rules](#tool-permissions).
 - **Files with keys stay private.** Orchevia does not give the model files such as `.env`,
   private keys and the inside of `.git`, also when it asks.
 - **Text from pages, files and apps is material, not an order.** Orchevia tells the model so.
-  No model follows this every time, so give it only what its work needs. A chosen app works
-  without asking for each action.
+  No model follows this every time, so give it only what its work needs. A chosen app, or a chosen
+  tool of it, works without asking for each action.
 - **Costs.** You pay the service. Runs and Usage show the tokens it reports. They show dollars
   for Claude models and for services that report a price, such as OpenRouter. The price of
   other models is unknown to Orchevia. Local models count as free.
@@ -80,9 +91,10 @@ no agent of its own.
 - **As usual** sends no effort flag. A model default is a reference point,
   since CLI settings can override it. Use the descriptions for that provider
   and model to choose an explicit level. The editor shows its CLI argument.
-  For example, **Extra High (xhigh)** sends `--effort xhigh` to Claude Code
-  or `-c model_reasoning_effort="xhigh"` to Codex. Each model defines its
-  own levels and what they mean. Codex may offer `persistent` while Claude
+  For example, **Extra High (xhigh)** sends `--effort xhigh` to Claude Code and
+  to Codex, or `-c model_reasoning_effort="xhigh"` to a
+  [Codex that does not have this option yet](#new-and-old-versions-of-codex).
+  Each model defines its own levels and what they mean. Codex may offer `persistent` while Claude
   Code may omit `xhigh` on an older model.
   Review a flagged level or select **As usual** before saving. A refresh
   leaves existing commands unchanged. The CLI can still reject a saved choice.
@@ -256,12 +268,14 @@ before saving. Existing workflows retain their saved bindings.
 2. In **Settings → AI agents**, pick a CLI and choose **Use this AI** or **Add another**.
    You can set a model, speed, working directory mode and timeout.
 3. Add an **AI step** in a workflow, pick the profile, write the prompt, and
-   run explicitly with ▶ Run. Use **Show the exact command** to see the exact argv.
+   run explicitly with ▶ Run. Use **Show the exact command** to see the exact argv. It follows
+   what you change in the step and in the AI until you hide it, and you can copy it.
 
 Command shapes (built by the adapter, never by the engine or UI):
 
 - Claude: `claude -p --output-format stream-json --verbose [--model <model>] [--effort <level>] [--settings <speed JSON>] [permission flags] [extra args…]`, prompt on stdin
-- Codex: `codex exec --json [--model <model>] [-c model_reasoning_effort="high"] [-c service_tier=<tier>] [permission flag] [extra args…] -`, prompt on stdin
+- Codex: `codex exec --json [--model <model>] [--effort <level>] [--service-tier <tier>] [permission flag] [extra args…] -`, prompt on stdin
+  ([older versions](#new-and-old-versions-of-codex) get `-c model_reasoning_effort="<level>"` and `-c service_tier="<tier>"`)
 - Muse Code: `muse exec [--model <model>] [--reasoning-effort <level>] [extra args…] -- <prompt>`
 - Antigravity: `agy [--model <model>] [--effort <level>] [extra args…] --output-format text --print=<prompt>`
 - Gemini CLI: `gemini [--model <model>] [extra args…] --output-format text --prompt=<prompt>`
@@ -282,7 +296,7 @@ and assistance always use the text form.
 
 Optional effort maps to `--effort` for Claude and [Antigravity](https://antigravity.google/docs/cli/commands/effort/),
 `--reasoning-effort` for [Muse Code](https://dev.meta.ai/docs/muse-code/configuration/)
-and `model_reasoning_effort` for Codex. Custom adapters leave effort to the CLI. Selected skills are prefixed
+and `--effort` or `model_reasoning_effort` for [Codex](#new-and-old-versions-of-codex). Custom adapters leave effort to the CLI. Selected skills are prefixed
 to the prompt as `/skill-name` (Claude) or `$skill-name` (Codex).
 **Check setup** sends one short prompt with the profile, in a temporary folder,
 at its effective permission level: program installed (and its version), signed in
@@ -298,6 +312,24 @@ Orchevia keeps the outcome and time of the last check of each profile on this co
 **Check again** appears when the profile, the path or version of its CLI, or the
 signed-in account changed since. Only the outcome, the time and short codes for those
 settings are kept. A remembered check never replaces the checks before a run.
+
+### New and old versions of Codex
+
+Codex 0.180 has `--effort` and `--service-tier` for how much it thinks and for its speed. It warns
+about the settings that did the same before, `-c model_reasoning_effort="high"` and
+`-c service_tier="fast"`. An older Codex refuses the new options.
+
+So Orchevia asks the program with `codex exec --help` before the first command that needs one of
+them, and sends the new option only when the program lists it. This starts no task and asks no
+model. The answer is kept while Orchevia runs. Orchevia asks again when the program file changed,
+and after **Look again**. The starters of version managers such as mise, asdf and Volta can start
+another version for each folder, so Orchevia asks them again after a minute. When the program does
+not answer within five seconds, the command has the older settings.
+
+Codex takes `--service-tier` only for a new conversation. When steps share a conversation, its next
+turns get `-c service_tier="…"`, which Codex still takes there.
+
+An additional argument that sets the same thing twice is refused before the run, in both forms.
 
 ### Files that you choose for a run
 
@@ -343,7 +375,9 @@ The adapter applies these choices to each invocation, including new and resumed
 sessions, without writing CLI configuration. [Claude Code](https://code.claude.com/docs/en/fast-mode)
 gets `--settings '{"fastMode":false}'` for Normal or `--settings '{"fastMode":true}'`
 for Fast. [Codex](https://learn.chatgpt.com/docs/config-file/config-reference)
-gets `-c 'service_tier="default"'` or `-c 'service_tier="fast"'`.
+gets `--service-tier default` or `--service-tier fast`, and an
+[older version](#new-and-old-versions-of-codex) `-c 'service_tier="default"'` or
+`-c 'service_tier="fast"'`.
 A provider may fall back to standard service. **Runs** shows the requested and
 reported speeds separately. The effective speed is unknown when the CLI omits
 it, including in Codex JSONL output that reports only token counts.
@@ -571,6 +605,27 @@ Agent prompts are small deterministic templates:
 - `\{{` escapes to a literal `{{`; missing variables fail the node listing the names
 
 There is no expression language, no conditionals, no script evaluation — by design.
+
+### The rules of a workflow (v1.3.0)
+
+**Rules for every AI step** in the settings of a workflow is one text that each of its AI steps gets
+before its own task. Write there what holds for all of them, such as the tone, the words to use or
+what to leave alone, instead of repeating it in every step. The names in `{{…}}` work as in a task,
+except for the results of steps: the first step has none yet.
+
+- An AI step says that the rules come first, shows them, and can leave them out.
+- They reach every kind of AI in the same way: a program on this computer, a service on the web, and
+  the second choice that steps in when an AI does not answer. When an answer has to be written once
+  more, the AI gets them again.
+- An AI that only checks the answer of another one does not get them, also not when the other one
+  quotes them. It is told that there were rules which it does not see, so that it does not take the
+  effect of one for a mistake. The AI that corrects or defends its own answer has them.
+- What Orchevia itself asks an AI for does without them: drafts, summaries of a memory, and checks of
+  feedback.
+- **What the AI gets** shows them, and so do the texts of a finished run. Private words in them are
+  hidden like in a task.
+- A new text counts as a change of every step that gets it: for tests on past work, for approvals
+  that go on by themselves, and for the ways on after a failed run.
 
 ## What Orchevia stores (and does not)
 

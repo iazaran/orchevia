@@ -30,8 +30,11 @@ export function outsideKind(node: WorkflowNode): OutsideKind | null {
       switch (config.githubOp?.op) {
         case 'postComment':
         case 'commentIssue':
+        case 'answerConversations':
           return 'comment';
         case 'createPr':
+        case 'pushBranch':
+        case 'askReview':
           return 'pullRequest';
         case 'runWorkflow':
           return 'job';

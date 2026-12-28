@@ -6100,6 +6100,8 @@ mod feedback_tests {
             name: "find".into(),
             about: "Find a note".into(),
             required: vec!["query: string".into()],
+            says_reads_only: true,
+            ..Default::default()
         }];
         let at = DateTime::parse_from_rfc3339("2026-12-22T10:00:00Z")
             .unwrap()

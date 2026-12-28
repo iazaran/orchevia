@@ -321,6 +321,7 @@ fn place(root: &Value, path: &[String]) -> String {
         ("workflow", "inputs") => {
             format!("The question “{}” at the start", named("inputs", "label"))
         }
+        ("workflow", "defaults") if at(2) == "aiRules" => "The rules for every AI step".into(),
         ("workflow", _) => "The settings of the workflow".into(),
         ("routine", "description") => "The description".into(),
         ("routine", "license") => "The licence".into(),

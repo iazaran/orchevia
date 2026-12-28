@@ -171,6 +171,24 @@
   },
   {
     "connection": {
+      "service": "ollama",
+      "apps": ["mail", "notes"],
+      "appTools": { "mail": ["read"], "gone": [] }
+    },
+    "model": "tiny",
+    "problems": []
+  },
+  {
+    "connection": {
+      "service": "ollama",
+      "apps": ["mail", "notes"],
+      "appTools": { "mail": ["read"], "notes": [] }
+    },
+    "model": "tiny",
+    "problems": ["Choose at least one tool of each app, or allow all its tools."]
+  },
+  {
+    "connection": {
       "service": "mistral-agent",
       "key": "mine",
       "answersOnly": true

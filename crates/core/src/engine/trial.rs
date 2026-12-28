@@ -40,6 +40,7 @@ const MANNERS: &[&str] = &[
     "secondOpinion",
     "sessionGroup",
     "sessionMaxTurns",
+    "skipAiRules",
     "staysLocal",
     "timeoutSecs",
 ];
@@ -217,8 +218,7 @@ fn parts_of(
     if node.kind == NodeKind::Agent {
         let id = who.writer(node);
         let profile = db.get_effective_agent_profile(&id).ok().flatten();
-        let prompt = node.config.prompt.as_deref().unwrap_or("");
-        let prompt = crate::prompt::render_prompt_lenient(prompt, &vars);
+        let prompt = crate::prompt::render_prompt_lenient(&task.whole_task(), &vars);
         let whole = crate::prompt::compose_agent_context(
             &prompt,
             &node.config.context_refs,
@@ -1561,6 +1561,9 @@ impl Engine {
             broken: broken_by(&rows),
             outcome: seen.outcome,
             answers,
+            results: (rows.into_iter())
+                .map(|row| (row.node_id, row.stdout))
+                .collect(),
         })
     }
 }
@@ -1598,6 +1601,8 @@ pub(crate) struct Gone {
     pub tested: Vec<(String, Tested)>,
     /// The checks of the workflow that a saved answer breaks, by their words.
     pub broken: Vec<String>,
+    /// What each step gave.
+    pub results: std::collections::BTreeMap<String, String>,
 }
 
 /// How a test tried a step. What says less comes later.

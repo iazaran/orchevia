@@ -138,20 +138,13 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
                 }
             }
             NodeKind::GitHub => {
-                use crate::workflow::GitHubOp as Op;
-                match node.config.github_op.as_ref() {
-                    Some(
-                        Op::CreatePr { .. }
-                        | Op::PostComment { .. }
-                        | Op::CommentIssue { .. }
-                        | Op::RunWorkflow { .. },
-                    ) => {
-                        risks.insert(RiskCategory::RemoteWrite);
-                    }
-                    _ => {
-                        risks.insert(RiskCategory::ReadOnly);
-                    }
-                }
+                let op = node.config.github_op.as_ref();
+                let changes = op.is_some_and(crate::workflow::GitHubOp::changes);
+                risks.insert(if changes {
+                    RiskCategory::RemoteWrite
+                } else {
+                    RiskCategory::ReadOnly
+                });
             }
         }
     }

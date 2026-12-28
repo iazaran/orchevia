@@ -317,6 +317,25 @@ pub(crate) fn conflicts<'a>(
         .collect()
 }
 
+/// Fetching from a server is not something that stays on this computer.
+pub(crate) fn fetches() -> Conflict {
+    Conflict::new(
+        "local-copy-from-server",
+        "A run would get the newest state from the server, but nothing may leave this computer.",
+        "Turn off “Start from the newest state on the server”, or change “What may leave this computer” for this workflow.",
+    )
+}
+
+/// The same for the own copy of a run. Practice gets none.
+pub(crate) fn copy_conflict(
+    privacy: &Privacy,
+    workflow: &Workflow,
+    practice: bool,
+) -> Option<Conflict> {
+    let fetched = !practice && crate::worktree::starts_fresh(workflow);
+    (privacy.is_local() && fetched).then(fetches)
+}
+
 /// The same for the workflows that its steps run, one line for each step.
 pub(crate) fn conflicts_below(
     db: &SqliteDb,
@@ -338,6 +357,9 @@ pub(crate) fn conflicts_below(
         let found = conflicts(db, privacy, workflow, |node| {
             !only_shown.contains_key(&node.id) && crate::unfinished::missing(node).is_none()
         });
+        if let Some(conflict) = copy_conflict(privacy, workflow, rehearsal) {
+            lines.push(format!("'{}': {}", workflow.name, conflict.text()));
+        }
         for (node, conflict) in found {
             let name = node.label.as_deref().unwrap_or(&node.id);
             lines.push(format!(

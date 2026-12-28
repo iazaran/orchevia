@@ -1,3 +1,4 @@
+import { aiRulesOf, withoutAiRules } from './ai-rules';
 import type { AlongsideRun } from './alongside';
 import type { TrialRun } from './examples';
 import type {
@@ -151,6 +152,26 @@ export interface WorktreeRemoval {
   reason?: string;
   /** Only these ignored files are in the way. */
   ignored?: string[];
+}
+/** A copy of a project that a run left. Mirrors `worktree/left_behind.rs`. */
+export interface LeftBehind {
+  path: string;
+  /** The project that it is a copy of. */
+  repo: string;
+  /** The last run that worked there, while it is in the history. */
+  runId?: string;
+  workflow?: string;
+  madeAt?: string;
+  /** Why it stays, as far as this shows without a look at its files. */
+  stays?: string;
+}
+/** Mirrors `LookedAt` there. */
+export interface LookedAt {
+  /** Why it stays. Absent: Git has everything that is in it. */
+  stays?: string;
+  bytes: number;
+  /** `false`: it is larger, and Orchevia stopped counting. */
+  whole: boolean;
 }
 /** Mirrors `QuestionsPause`. */
 export interface QuestionsPause {
@@ -537,8 +558,12 @@ export function currentResults(rows: StoredNodeResult[]): StoredNodeResult[] {
  * another way in. Names and places on the canvas do not count (`changed_steps`).
  */
 export function changedSteps(before: Workflow, now: Workflow): string[] {
-  // Its folder and branch hold for every step.
-  const moved = !sameContent(before.defaults ?? null, now.defaults ?? null);
+  // Its folder and branch hold for every step, its rules only for the steps that
+  // get them.
+  const moved = !sameContent(
+    withoutAiRules(before.defaults),
+    withoutAiRules(now.defaults),
+  );
   return now.nodes
     .filter((node) => {
       const old = before.nodes.find((n) => n.id === node.id);
@@ -547,6 +572,7 @@ export function changedSteps(before: Workflow, now: Workflow): string[] {
         old === undefined ||
         old.type !== node.type ||
         !sameContent(old.config, node.config) ||
+        aiRulesOf(before.defaults, old) !== aiRulesOf(now.defaults, node) ||
         !sameWays(before, now, node.id)
       );
     })

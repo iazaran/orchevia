@@ -2,6 +2,7 @@ import { appActionChanges, appActionSaves } from './business-apps';
 import { writesFile } from './file-step';
 import { projectScope } from './memory';
 import { hasFullAccess, usesBrowser } from './agents';
+import { withItsRules } from './ai-rules';
 import type { AgentProfile } from './agents';
 import { secondOf } from './no-answer';
 import {
@@ -10,6 +11,7 @@ import {
   resolveRunInputs,
   validateMotif,
   type Workflow,
+  changesGitHub,
 } from './workflow';
 import { errorMessage } from './errors';
 import {
@@ -416,12 +418,7 @@ export function workflowRisks(
           risks.add('repositoryMutation');
         break;
       case 'github':
-        if (
-          ['createPr', 'postComment', 'commentIssue', 'runWorkflow'].includes(
-            config.githubOp?.op ?? '',
-          )
-        )
-          risks.add('remoteWrite');
+        if (changesGitHub(config.githubOp?.op)) risks.add('remoteWrite');
         break;
       default:
         break;
@@ -857,15 +854,25 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
       node.type === 'github' &&
       op !== undefined &&
       'number' in op &&
-      op.number === 0 &&
-      ['prDetails', 'prFiles', 'prChecks', 'postComment'].includes(op.op)
+      (op.number ?? 0) === 0 &&
+      [
+        'prDetails',
+        'prFiles',
+        'prChecks',
+        'postComment',
+        'askReview',
+        'waitReview',
+        'answerConversations',
+      ].includes(op.op)
     )
       return true;
     if (node.type === 'condition')
       return (
         config.condition?.clauses.some((clause) => clause.left === variable) === true
       );
-    return variablesIn(templatesOf(node)).includes(variable);
+    return variablesIn(templatesOf(withItsRules(workflow.defaults, node))).includes(
+      variable,
+    );
   });
 }
 

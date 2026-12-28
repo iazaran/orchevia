@@ -2939,6 +2939,23 @@ export interface McpToolInfo {
   name: string;
   description: string;
   inputSchema?: Record<string, unknown>;
+  /** The app says that this tool changes nothing. Nobody checked that. */
+  saysReadsOnly?: boolean;
+}
+
+/** One tool of an app as Orchevia remembers it (Rust `KnownTool`). */
+export interface KnownTool {
+  name: string;
+  about?: string;
+  required?: string[];
+  /** The app says so, and it may be wrong. */
+  saysReadsOnly?: boolean;
+}
+
+/** What an app could do when it last showed its tools (Rust `RememberedTools`). */
+export interface RememberedTools {
+  tools: KnownTool[];
+  checkedAt: string;
 }
 
 /** One line of an MCP server check. Mirrors `McpCheckItem`. */

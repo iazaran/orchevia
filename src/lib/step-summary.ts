@@ -412,6 +412,14 @@ export function stepPurpose(
           return 'Lists issues';
         case 'commentIssue':
           return 'Comments on an issue';
+        case 'pushBranch':
+          return 'Pushes the branch';
+        case 'askReview':
+          return `Asks for a review: ${inputsRendered(op.reviewers, inputs)}`;
+        case 'waitReview':
+          return 'Waits for a review';
+        case 'answerConversations':
+          return 'Answers the conversations of a review';
         default:
           return 'GitHub operation';
       }

@@ -60,6 +60,17 @@ names the workflow, the tool, the folder and what it may do.
   **Get set up** on Home. Until you answer, each AI tool follows its own permission
   settings, system notifications are off and no app is connected.
 
+## Try an example with made-up invoices
+
+**Try an example** is on **Home** until you have a run of your own, and always on the page
+**Templates**. It needs no AI, no account and no app. Orchevia goes through five made-up invoices with
+fixed rules and shows at once what came of it: two reminders are ready, one invoice needs a due date,
+and nothing was sent.
+
+Nothing of the example is kept: no workflow, no run and no file. **Use it with your own invoices** opens
+the setup of the template. There you choose where they are: in a table file or in
+[a business app](./business-apps.md#reminders-for-the-invoices-in-your-app).
+
 ## See what is new, without any setup
 
 **Show what is new in a folder** and **Collect new headlines** need no AI, no account
@@ -196,6 +207,8 @@ Use notes you can share with your AI provider.
 
 1. On **Home**, describe the result you want and choose **Draft a workflow**. When you
    already have a workflow or a template for this goal, it shows under **Already there**.
+   Actions of [business apps](./business-apps.md#find-an-action) that fit show under
+   **Ready without AI**.
    You can also choose **Draft from this search** when a template search
    has no matches. Review the goal and add any project folder or inputs this
    task needs. Pick your AI under **Who drafts it** and generate the draft.
@@ -423,6 +436,8 @@ does not need to look for it:
 - your apps (MCP) and the tools they offer;
 - your other workflows with their inputs, for the step **Run a workflow**;
 - programs that are ready on this computer, such as Git, Docker or `pandoc`;
+- ready actions of [business apps](./business-apps.md) that you name or that fit your words, and which
+  of these apps are connected, but not the names of the connections;
 - in the folder you chose: the project type, its scripts and top-level names, the
   current Git branch and where its remotes are hosted.
 
@@ -433,6 +448,13 @@ drafts start no app. It starts at most four for one draft, those your goal is ab
 When one app, workflow or helper clearly fits a step, the preview has already chosen it and
 says so. Change it there if you want another. If a draft has a mistake that Orchevia can
 describe, it asks the same AI once to correct it, before you see the preview.
+
+The preview also says how many steps ask an AI each time the workflow runs, for example
+“3 of 9 steps ask an AI each time it runs. The others follow fixed rules.” Orchevia counts
+this from the steps, whatever the AI wrote about them. It names the steps that can ask more
+than once: for each entry of a list, in each round, or because another AI checks the answer.
+“No AI is needed to run it” does not mean that nothing leaves your computer, so the preview
+also names the steps that send or fetch something without an AI.
 
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**
@@ -450,7 +472,17 @@ Open **Files, programs and what happens when a step fails**. The preview disting
 inputs from files created by previous steps. The desktop checks names on the
 search path and file metadata inside the chosen repository. Outside files,
 dynamic paths and uncertain dependencies need review. Check the age and
-contents of a local export even when the file exists.
+contents of a local export even when the file exists. For a script, Orchevia names the
+programs that it surely starts. What the script only looks for, or sets itself, is not in the
+list, and a script that Orchevia cannot follow is left out. What the draft itself says about
+its programs counts more.
+
+**Before it starts by itself** names the steps that stop the run when they fail. Another AI
+can do such a step when its AI does not answer: open the settings of the AI under
+**Settings → AI agents** and choose one under **If it does not answer, ask**. You can also
+add a step for **If the step fails**. A warning that one step may have sent something when
+another fails at the same time is only there when both can run at the same time, never for
+the two ways of a condition.
 
 Changing the helper or app rechecks the preview. For example, a shell check
 for Codex may conflict with a Claude profile. Review how a first-step failure

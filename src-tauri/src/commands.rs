@@ -5,11 +5,12 @@
 
 use orchevia_core::private_mode;
 use orchevia_core::scheduler::RunStarter;
+use orchevia_core::worktree::left_behind::{self, LeftBehind, LookedAt};
 use orchevia_core::worktree::Leaving;
 use orchevia_core::{
     agents::{
-        build_agent_command, discover_agent_skills, preview_agent_command as format_agent_preview,
-        AdapterInfo, AdapterKind, AgentProfile, AgentSkillInfo,
+        build_agent_command, discover_agent_skills, AdapterInfo, AdapterKind, AgentProfile,
+        AgentSkillInfo,
     },
     benefit,
     db::{SqliteDb, StoredNodeResult, StoredRun, StoredWorkflow},
@@ -390,6 +391,7 @@ pub fn validate_workflow_cmd(
 pub async fn detect_tools() -> Result<Vec<ToolStatus>, String> {
     let mut tools = tauri::async_runtime::spawn_blocking(|| {
         orchevia_core::tools::refresh_search_environment();
+        orchevia_core::codex_options::forget();
         discover_tools(&default_tools())
     })
     .await
@@ -1246,6 +1248,19 @@ pub async fn mcp_list_tools(
     })
     .await
     .map_err(|e| format!("MCP discovery failed to join: {e}"))?
+}
+
+/// What each saved app could do when it last showed its tools, by the id of the
+/// app. Starts nothing.
+#[tauri::command]
+pub fn remembered_mcp_tools(
+    state: State<AppState>,
+) -> Result<std::collections::HashMap<String, draft_context::RememberedTools>, String> {
+    let servers = state.db.list_mcp_servers().map_err(|e| e.to_string())?;
+    state
+        .db
+        .remembered_mcp_tools(&servers)
+        .map_err(|e| e.to_string())
 }
 
 /// Keep a tool list for later drafts. Losing it only costs a new start.
@@ -2506,6 +2521,49 @@ pub async fn open_run_worktree(state: State<'_, AppState>, run_id: String) -> Re
     .map_err(|e| e.to_string())?
 }
 
+/// Copies of projects that runs left on this computer. They are looked at one
+/// by one with [`look_at_left_behind`], because that takes a while.
+#[tauri::command]
+pub async fn left_behind(state: State<'_, AppState>) -> Result<Vec<LeftBehind>, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || left_behind::list(&db))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The size of one of these copies, and whether Git has everything in it.
+#[tauri::command]
+pub async fn look_at_left_behind(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<LookedAt, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || left_behind::look_at(&db, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Remove one of these copies when Git has everything in it now.
+#[tauri::command]
+pub async fn remove_left_behind(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<orchevia_core::worktree::WorktreeRemoval, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || left_behind::remove(&db, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Show one of these copies in the file manager.
+#[tauri::command]
+pub async fn open_left_behind(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || left_behind::open(&db, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The worktree folders that deleting a run, all runs of a workflow or every
 /// finished one removes only when Git has everything in them. Asked before the person
 /// confirms, because the runs a step started have folders too.
@@ -2645,8 +2703,8 @@ pub struct AgentPreview {
 }
 
 #[tauri::command]
-pub fn preview_agent_command(
-    state: State<AppState>,
+pub async fn preview_agent_command(
+    state: State<'_, AppState>,
     profile_id: String,
     prompt_template: String,
     working_dir: Option<String>,
@@ -2656,6 +2714,7 @@ pub fn preview_agent_command(
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
+    orchevia_core::codex_options::look(&profile, working_dir.as_deref()).await;
     // Render a note, not secrets: placeholders stay unresolved in preview.
     // Fallible throughout: a profile whose directory vanished reports the
     // problem instead of panicking (no expect() on production paths).
@@ -2672,7 +2731,7 @@ pub fn preview_agent_command(
     Ok(AgentPreview {
         executable: spec.executable.clone(),
         args: spec.args.clone(),
-        preview: format_agent_preview(&profile, &prompt_template),
+        preview: spec.preview(),
         referenced_variables: referenced_variables(&prompt_template),
     })
 }
@@ -2848,6 +2907,7 @@ pub fn save_workflow_as_template(
         workflow: definition,
         start: None,
         samples: Vec::new(),
+        sources: Vec::new(),
     };
     state
         .db
@@ -2931,8 +2991,12 @@ pub fn instantiate_template(
     id: String,
     builtin: bool,
     role_map: Option<std::collections::HashMap<String, String>>,
+    source: Option<orchevia_core::templates::ChosenSource>,
 ) -> Result<InstantiationPreview, String> {
-    let template = find_template(&state, &id, builtin)?;
+    let mut template = find_template(&state, &id, builtin)?;
+    if let Some(source) = source {
+        template = template.taken_from(&source)?;
+    }
     let map = role_map.unwrap_or_else(|| default_role_map(&state));
     let mut instantiated = orchevia_core::templates::instantiate(&template, &map, true)?;
     let fresh_session_steps = if builtin {
@@ -3036,6 +3100,10 @@ pub struct GenerationRequest {
 pub async fn generate_workflow(
     state: State<'_, AppState>,
     request: GenerationRequest,
+    // Ready actions of apps that share words with the goal, as the interface
+    // finds them ("odoo/list-orders"). Only those that exist are used. Not a
+    // part of the request, as an older Orchevia refuses what it does not know there.
+    likely: Option<Vec<String>>,
     progress: tauri::ipc::Channel<&'static str>,
 ) -> Result<GenerationPreview, String> {
     let GenerationRequest {
@@ -3283,6 +3351,13 @@ pub async fn generate_workflow(
         let stored = state.db.list_workflows().map_err(|e| e.to_string())?;
         stored.into_iter().map(|stored| stored.definition).collect()
     };
+    // An arrangement keeps its steps, so it needs no actions.
+    let app_actions = if arrange {
+        Default::default()
+    } else {
+        let connected = orchevia_core::business::connected_apps(&state.db);
+        orchevia_core::business::actions_for(goal.trim(), &likely.unwrap_or_default(), &connected)
+    };
     let compose = |max_chars: usize| {
         let mut context = profile_context.clone();
         if max_chars > 0 {
@@ -3323,6 +3398,7 @@ pub async fn generate_workflow(
             ],
             repo.as_ref(),
             &context,
+            &app_actions.text,
         )
     };
     // Help with an existing workflow already carries that workflow.
@@ -3460,7 +3536,11 @@ pub async fn generate_workflow(
                 risk_labels: preview.risk_labels,
                 risky_nodes: preview.risky_nodes,
                 blocking,
-                repairs: preview.repairs,
+                repairs: app_actions
+                    .short
+                    .into_iter()
+                    .chain(preview.repairs)
+                    .collect(),
                 setup_needed: preview.setup_needed,
                 unmapped_roles: preview.unmapped_roles,
                 mcp_tools,

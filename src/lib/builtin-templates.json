@@ -8281,7 +8281,7 @@
     "id": "payment-reminders",
     "version": 1,
     "name": "Reminders for Unpaid Invoices",
-    "description": "Goes through the table of your invoices and writes a friendly reminder for each one that is late, in your own words. Nothing is sent: you read them first. Rows with a missing or unclear value come in a list of their own. It needs no AI.",
+    "description": "Goes through your invoices and writes a friendly reminder for each one that is late, in your own words. They come from a table or from a business app. Nothing is sent: you read them first. Invoices with a missing or unclear value come in a list of their own. It needs no AI.",
     "category": "business",
     "workflow": {
       "schemaVersion": 6,
@@ -8721,6 +8721,1362 @@
       "Two late invoices, one paid, one without a due day",
       "A due day that is no date, and a word that is no yes",
       "Everything is paid"
+    ],
+    "sources": [
+      {
+        "app": "odoo",
+        "nodes": [
+          {
+            "id": "table",
+            "type": "http",
+            "position": {
+              "x": 80.0,
+              "y": 120.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "appAction": {
+                "app": "odoo",
+                "action": "list-unpaid-invoices",
+                "account": "",
+                "fields": {
+                  "most": "300"
+                }
+              }
+            },
+            "label": "List your unpaid invoices"
+          },
+          {
+            "id": "rows",
+            "type": "data",
+            "position": {
+              "x": 80.0,
+              "y": 240.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "data": {
+                "source": "{{node.table.output}}",
+                "read": "json",
+                "changes": [
+                  {
+                    "op": "pick",
+                    "values": [
+                      {
+                        "name": "invoice",
+                        "from": {
+                          "place": "field",
+                          "path": "number"
+                        }
+                      },
+                      {
+                        "name": "customer",
+                        "from": {
+                          "place": "field",
+                          "path": "customer"
+                        }
+                      },
+                      {
+                        "name": "email",
+                        "from": {
+                          "place": "field",
+                          "path": "email"
+                        },
+                        "optional": true,
+                        "lead": "To: "
+                      },
+                      {
+                        "name": "amount",
+                        "from": {
+                          "place": "field",
+                          "path": "open"
+                        },
+                        "shape": "money",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "currency",
+                        "from": {
+                          "place": "field",
+                          "path": "currency"
+                        },
+                        "shape": "currency",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "due",
+                        "from": {
+                          "place": "field",
+                          "path": "due"
+                        },
+                        "shape": "date",
+                        "write": "plain"
+                      }
+                    ],
+                    "decimals": "point"
+                  },
+                  {
+                    "op": "days",
+                    "field": "due",
+                    "to": "late",
+                    "since": true
+                  },
+                  {
+                    "op": "fields",
+                    "fields": [
+                      {
+                        "from": "invoice"
+                      },
+                      {
+                        "from": "customer"
+                      },
+                      {
+                        "from": "email"
+                      },
+                      {
+                        "from": "amount"
+                      },
+                      {
+                        "from": "due"
+                      },
+                      {
+                        "from": "late"
+                      },
+                      {
+                        "from": "problems"
+                      }
+                    ]
+                  }
+                ],
+                "write": "csv"
+              }
+            },
+            "label": "Pick the values"
+          },
+          {
+            "id": "save",
+            "type": "file",
+            "position": {
+              "x": 80.0,
+              "y": 840.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "file": {
+                "action": "save",
+                "path": "Reminders {{run.date}}.md",
+                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+              }
+            },
+            "label": "Keep the whole list"
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 80.0,
+              "y": 960.0
+            },
+            "config": {
+              "args": [],
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "extendOnOutput": false,
+              "subject": "Reminders for unpaid invoices",
+              "sendTo": "inbox"
+            },
+            "label": "Show me the drafts"
+          }
+        ],
+        "leavesOut": ["table"]
+      },
+      {
+        "app": "pennylane",
+        "nodes": [
+          {
+            "id": "table",
+            "type": "http",
+            "position": {
+              "x": 80.0,
+              "y": 120.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "appAction": {
+                "app": "pennylane",
+                "action": "list-unpaid-invoices",
+                "account": "",
+                "fields": {
+                  "most": "300"
+                }
+              }
+            },
+            "label": "List your unpaid invoices"
+          },
+          {
+            "id": "rows",
+            "type": "data",
+            "position": {
+              "x": 80.0,
+              "y": 240.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "data": {
+                "source": "{{node.table.output}}",
+                "read": "json",
+                "changes": [
+                  {
+                    "op": "pick",
+                    "values": [
+                      {
+                        "name": "invoice",
+                        "from": {
+                          "place": "field",
+                          "path": "number"
+                        }
+                      },
+                      {
+                        "name": "customer",
+                        "from": {
+                          "place": "field",
+                          "path": "customer"
+                        }
+                      },
+                      {
+                        "name": "email",
+                        "from": {
+                          "place": "field",
+                          "path": "email"
+                        },
+                        "optional": true,
+                        "lead": "To: "
+                      },
+                      {
+                        "name": "amount",
+                        "from": {
+                          "place": "field",
+                          "path": "open"
+                        },
+                        "shape": "money",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "currency",
+                        "from": {
+                          "place": "field",
+                          "path": "currency"
+                        },
+                        "shape": "currency",
+                        "write": "plain",
+                        "known": ["EUR"]
+                      },
+                      {
+                        "name": "due",
+                        "from": {
+                          "place": "field",
+                          "path": "due"
+                        },
+                        "shape": "date",
+                        "write": "plain"
+                      }
+                    ],
+                    "decimals": "point"
+                  },
+                  {
+                    "op": "days",
+                    "field": "due",
+                    "to": "late",
+                    "since": true
+                  },
+                  {
+                    "op": "fields",
+                    "fields": [
+                      {
+                        "from": "invoice"
+                      },
+                      {
+                        "from": "customer"
+                      },
+                      {
+                        "from": "email"
+                      },
+                      {
+                        "from": "amount"
+                      },
+                      {
+                        "from": "due"
+                      },
+                      {
+                        "from": "late"
+                      },
+                      {
+                        "from": "problems"
+                      }
+                    ]
+                  }
+                ],
+                "write": "csv"
+              }
+            },
+            "label": "Pick the values"
+          },
+          {
+            "id": "save",
+            "type": "file",
+            "position": {
+              "x": 80.0,
+              "y": 840.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "file": {
+                "action": "save",
+                "path": "Reminders {{run.date}}.md",
+                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nPennylane does not say in which currency an open amount is. That is why an invoice in another currency than EUR needs a look."
+              }
+            },
+            "label": "Keep the whole list"
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 80.0,
+              "y": 960.0
+            },
+            "config": {
+              "args": [],
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nPennylane does not say in which currency an open amount is. That is why an invoice in another currency than EUR needs a look.",
+              "extendOnOutput": false,
+              "subject": "Reminders for unpaid invoices",
+              "sendTo": "inbox"
+            },
+            "label": "Show me the drafts"
+          }
+        ],
+        "leavesOut": ["table"]
+      },
+      {
+        "app": "billit",
+        "nodes": [
+          {
+            "id": "table",
+            "type": "http",
+            "position": {
+              "x": 80.0,
+              "y": 120.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "appAction": {
+                "app": "billit",
+                "action": "list-unpaid-invoices",
+                "account": "",
+                "fields": {
+                  "most": "300"
+                }
+              }
+            },
+            "label": "List your unpaid invoices"
+          },
+          {
+            "id": "rows",
+            "type": "data",
+            "position": {
+              "x": 80.0,
+              "y": 240.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "data": {
+                "source": "{{node.table.output}}",
+                "read": "json",
+                "changes": [
+                  {
+                    "op": "pick",
+                    "values": [
+                      {
+                        "name": "invoice",
+                        "from": {
+                          "place": "field",
+                          "path": "number"
+                        }
+                      },
+                      {
+                        "name": "customer",
+                        "from": {
+                          "place": "field",
+                          "path": "customer"
+                        }
+                      },
+                      {
+                        "name": "email",
+                        "from": {
+                          "place": "field",
+                          "path": "email"
+                        },
+                        "optional": true,
+                        "lead": "To: "
+                      },
+                      {
+                        "name": "amount",
+                        "from": {
+                          "place": "field",
+                          "path": "open"
+                        },
+                        "shape": "money",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "currency",
+                        "from": {
+                          "place": "field",
+                          "path": "currency"
+                        },
+                        "shape": "currency",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "due",
+                        "from": {
+                          "place": "field",
+                          "path": "due"
+                        },
+                        "shape": "date",
+                        "write": "plain"
+                      }
+                    ],
+                    "decimals": "point"
+                  },
+                  {
+                    "op": "days",
+                    "field": "due",
+                    "to": "late",
+                    "since": true
+                  },
+                  {
+                    "op": "fields",
+                    "fields": [
+                      {
+                        "from": "invoice"
+                      },
+                      {
+                        "from": "customer"
+                      },
+                      {
+                        "from": "email"
+                      },
+                      {
+                        "from": "amount"
+                      },
+                      {
+                        "from": "due"
+                      },
+                      {
+                        "from": "late"
+                      },
+                      {
+                        "from": "problems"
+                      }
+                    ]
+                  }
+                ],
+                "write": "csv"
+              }
+            },
+            "label": "Pick the values"
+          },
+          {
+            "id": "save",
+            "type": "file",
+            "position": {
+              "x": 80.0,
+              "y": 840.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "file": {
+                "action": "save",
+                "path": "Reminders {{run.date}}.md",
+                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+              }
+            },
+            "label": "Keep the whole list"
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 80.0,
+              "y": 960.0
+            },
+            "config": {
+              "args": [],
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "extendOnOutput": false,
+              "subject": "Reminders for unpaid invoices",
+              "sendTo": "inbox"
+            },
+            "label": "Show me the drafts"
+          }
+        ],
+        "leavesOut": ["table"]
+      },
+      {
+        "app": "lexware",
+        "nodes": [
+          {
+            "id": "table",
+            "type": "http",
+            "position": {
+              "x": 80.0,
+              "y": 120.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "appAction": {
+                "app": "lexware",
+                "action": "list-unpaid-invoices",
+                "account": "",
+                "fields": {
+                  "most": "300"
+                }
+              }
+            },
+            "label": "List your unpaid invoices"
+          },
+          {
+            "id": "rows",
+            "type": "data",
+            "position": {
+              "x": 80.0,
+              "y": 240.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "data": {
+                "source": "{{node.table.output}}",
+                "read": "json",
+                "changes": [
+                  {
+                    "op": "pick",
+                    "values": [
+                      {
+                        "name": "invoice",
+                        "from": {
+                          "place": "field",
+                          "path": "number"
+                        }
+                      },
+                      {
+                        "name": "customer",
+                        "from": {
+                          "place": "field",
+                          "path": "customer"
+                        }
+                      },
+                      {
+                        "name": "email",
+                        "from": {
+                          "place": "field",
+                          "path": "email"
+                        },
+                        "optional": true,
+                        "lead": "To: "
+                      },
+                      {
+                        "name": "amount",
+                        "from": {
+                          "place": "field",
+                          "path": "open"
+                        },
+                        "shape": "money",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "currency",
+                        "from": {
+                          "place": "field",
+                          "path": "currency"
+                        },
+                        "shape": "currency",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "due",
+                        "from": {
+                          "place": "field",
+                          "path": "due"
+                        },
+                        "shape": "date",
+                        "write": "plain"
+                      }
+                    ],
+                    "decimals": "point"
+                  },
+                  {
+                    "op": "days",
+                    "field": "due",
+                    "to": "late",
+                    "since": true
+                  },
+                  {
+                    "op": "fields",
+                    "fields": [
+                      {
+                        "from": "invoice"
+                      },
+                      {
+                        "from": "customer"
+                      },
+                      {
+                        "from": "email"
+                      },
+                      {
+                        "from": "amount"
+                      },
+                      {
+                        "from": "due"
+                      },
+                      {
+                        "from": "late"
+                      },
+                      {
+                        "from": "problems"
+                      }
+                    ]
+                  }
+                ],
+                "write": "csv"
+              }
+            },
+            "label": "Pick the values"
+          },
+          {
+            "id": "save",
+            "type": "file",
+            "position": {
+              "x": 80.0,
+              "y": 840.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "file": {
+                "action": "save",
+                "path": "Reminders {{run.date}}.md",
+                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+              }
+            },
+            "label": "Keep the whole list"
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 80.0,
+              "y": 960.0
+            },
+            "config": {
+              "args": [],
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "extendOnOutput": false,
+              "subject": "Reminders for unpaid invoices",
+              "sendTo": "inbox"
+            },
+            "label": "Show me the drafts"
+          }
+        ],
+        "leavesOut": ["table"]
+      },
+      {
+        "app": "sevdesk",
+        "nodes": [
+          {
+            "id": "table",
+            "type": "http",
+            "position": {
+              "x": 80.0,
+              "y": 120.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "appAction": {
+                "app": "sevdesk",
+                "action": "list-unpaid-invoices",
+                "account": "",
+                "fields": {
+                  "most": "300"
+                }
+              }
+            },
+            "label": "List your unpaid invoices"
+          },
+          {
+            "id": "rows",
+            "type": "data",
+            "position": {
+              "x": 80.0,
+              "y": 240.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "data": {
+                "source": "{{node.table.output}}",
+                "read": "json",
+                "changes": [
+                  {
+                    "op": "pick",
+                    "values": [
+                      {
+                        "name": "invoice",
+                        "from": {
+                          "place": "field",
+                          "path": "number"
+                        }
+                      },
+                      {
+                        "name": "customer",
+                        "from": {
+                          "place": "field",
+                          "path": "customer"
+                        }
+                      },
+                      {
+                        "name": "email",
+                        "from": {
+                          "place": "field",
+                          "path": "email"
+                        },
+                        "optional": true,
+                        "lead": "To: "
+                      },
+                      {
+                        "name": "amount",
+                        "from": {
+                          "place": "field",
+                          "path": "total"
+                        },
+                        "shape": "money",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "currency",
+                        "from": {
+                          "place": "field",
+                          "path": "currency"
+                        },
+                        "shape": "currency",
+                        "write": "plain",
+                        "known": ["EUR"]
+                      },
+                      {
+                        "name": "due",
+                        "from": {
+                          "place": "field",
+                          "path": "due"
+                        },
+                        "shape": "date",
+                        "write": "plain"
+                      }
+                    ],
+                    "decimals": "point"
+                  },
+                  {
+                    "op": "days",
+                    "field": "due",
+                    "to": "late",
+                    "since": true
+                  },
+                  {
+                    "op": "fields",
+                    "fields": [
+                      {
+                        "from": "invoice"
+                      },
+                      {
+                        "from": "customer"
+                      },
+                      {
+                        "from": "email"
+                      },
+                      {
+                        "from": "amount"
+                      },
+                      {
+                        "from": "due"
+                      },
+                      {
+                        "from": "late"
+                      },
+                      {
+                        "from": "problems"
+                      }
+                    ]
+                  }
+                ],
+                "write": "csv"
+              }
+            },
+            "label": "Pick the values"
+          },
+          {
+            "id": "save",
+            "type": "file",
+            "position": {
+              "x": 80.0,
+              "y": 840.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "file": {
+                "action": "save",
+                "path": "Reminders {{run.date}}.md",
+                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nsevdesk does not say what is still open, so these are the whole amounts. An invoice that is paid in part can be missing here. An invoice in another currency than EUR needs a look."
+              }
+            },
+            "label": "Keep the whole list"
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 80.0,
+              "y": 960.0
+            },
+            "config": {
+              "args": [],
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nsevdesk does not say what is still open, so these are the whole amounts. An invoice that is paid in part can be missing here. An invoice in another currency than EUR needs a look.",
+              "extendOnOutput": false,
+              "subject": "Reminders for unpaid invoices",
+              "sendTo": "inbox"
+            },
+            "label": "Show me the drafts"
+          }
+        ],
+        "leavesOut": ["table"]
+      },
+      {
+        "app": "moneybird",
+        "nodes": [
+          {
+            "id": "table",
+            "type": "http",
+            "position": {
+              "x": 80.0,
+              "y": 120.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "appAction": {
+                "app": "moneybird",
+                "action": "list-unpaid-invoices",
+                "account": "",
+                "fields": {
+                  "most": "300"
+                }
+              }
+            },
+            "label": "List your unpaid invoices"
+          },
+          {
+            "id": "rows",
+            "type": "data",
+            "position": {
+              "x": 80.0,
+              "y": 240.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "data": {
+                "source": "{{node.table.output}}",
+                "read": "json",
+                "changes": [
+                  {
+                    "op": "pick",
+                    "values": [
+                      {
+                        "name": "invoice",
+                        "from": {
+                          "place": "field",
+                          "path": "number"
+                        }
+                      },
+                      {
+                        "name": "customer",
+                        "from": {
+                          "place": "field",
+                          "path": "customer"
+                        }
+                      },
+                      {
+                        "name": "email",
+                        "from": {
+                          "place": "field",
+                          "path": "email"
+                        },
+                        "optional": true,
+                        "lead": "To: "
+                      },
+                      {
+                        "name": "amount",
+                        "from": {
+                          "place": "field",
+                          "path": "open"
+                        },
+                        "shape": "money",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "currency",
+                        "from": {
+                          "place": "field",
+                          "path": "currency"
+                        },
+                        "shape": "currency",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "due",
+                        "from": {
+                          "place": "field",
+                          "path": "due"
+                        },
+                        "shape": "date",
+                        "write": "plain"
+                      }
+                    ],
+                    "decimals": "point"
+                  },
+                  {
+                    "op": "days",
+                    "field": "due",
+                    "to": "late",
+                    "since": true
+                  },
+                  {
+                    "op": "fields",
+                    "fields": [
+                      {
+                        "from": "invoice"
+                      },
+                      {
+                        "from": "customer"
+                      },
+                      {
+                        "from": "email"
+                      },
+                      {
+                        "from": "amount"
+                      },
+                      {
+                        "from": "due"
+                      },
+                      {
+                        "from": "late"
+                      },
+                      {
+                        "from": "problems"
+                      }
+                    ]
+                  }
+                ],
+                "write": "csv"
+              }
+            },
+            "label": "Pick the values"
+          },
+          {
+            "id": "save",
+            "type": "file",
+            "position": {
+              "x": 80.0,
+              "y": 840.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "file": {
+                "action": "save",
+                "path": "Reminders {{run.date}}.md",
+                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+              }
+            },
+            "label": "Keep the whole list"
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 80.0,
+              "y": 960.0
+            },
+            "config": {
+              "args": [],
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "extendOnOutput": false,
+              "subject": "Reminders for unpaid invoices",
+              "sendTo": "inbox"
+            },
+            "label": "Show me the drafts"
+          }
+        ],
+        "leavesOut": ["table"]
+      },
+      {
+        "app": "sage",
+        "nodes": [
+          {
+            "id": "table",
+            "type": "http",
+            "position": {
+              "x": 80.0,
+              "y": 120.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "appAction": {
+                "app": "sage",
+                "action": "list-unpaid-invoices",
+                "account": "",
+                "fields": {
+                  "most": "300"
+                }
+              }
+            },
+            "label": "List your unpaid invoices"
+          },
+          {
+            "id": "rows",
+            "type": "data",
+            "position": {
+              "x": 80.0,
+              "y": 240.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "data": {
+                "source": "{{node.table.output}}",
+                "read": "json",
+                "changes": [
+                  {
+                    "op": "pick",
+                    "values": [
+                      {
+                        "name": "invoice",
+                        "from": {
+                          "place": "field",
+                          "path": "number"
+                        }
+                      },
+                      {
+                        "name": "customer",
+                        "from": {
+                          "place": "field",
+                          "path": "customer"
+                        }
+                      },
+                      {
+                        "name": "email",
+                        "from": {
+                          "place": "field",
+                          "path": "email"
+                        },
+                        "optional": true,
+                        "lead": "To: "
+                      },
+                      {
+                        "name": "amount",
+                        "from": {
+                          "place": "field",
+                          "path": "open"
+                        },
+                        "shape": "money",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "currency",
+                        "from": {
+                          "place": "field",
+                          "path": "currency"
+                        },
+                        "shape": "currency",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "due",
+                        "from": {
+                          "place": "field",
+                          "path": "due"
+                        },
+                        "shape": "date",
+                        "write": "plain"
+                      }
+                    ],
+                    "decimals": "point"
+                  },
+                  {
+                    "op": "days",
+                    "field": "due",
+                    "to": "late",
+                    "since": true
+                  },
+                  {
+                    "op": "fields",
+                    "fields": [
+                      {
+                        "from": "invoice"
+                      },
+                      {
+                        "from": "customer"
+                      },
+                      {
+                        "from": "email"
+                      },
+                      {
+                        "from": "amount"
+                      },
+                      {
+                        "from": "due"
+                      },
+                      {
+                        "from": "late"
+                      },
+                      {
+                        "from": "problems"
+                      }
+                    ]
+                  }
+                ],
+                "write": "csv"
+              }
+            },
+            "label": "Pick the values"
+          },
+          {
+            "id": "save",
+            "type": "file",
+            "position": {
+              "x": 80.0,
+              "y": 840.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "file": {
+                "action": "save",
+                "path": "Reminders {{run.date}}.md",
+                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+              }
+            },
+            "label": "Keep the whole list"
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 80.0,
+              "y": 960.0
+            },
+            "config": {
+              "args": [],
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "extendOnOutput": false,
+              "subject": "Reminders for unpaid invoices",
+              "sendTo": "inbox"
+            },
+            "label": "Show me the drafts"
+          }
+        ],
+        "leavesOut": ["table"]
+      },
+      {
+        "app": "holded",
+        "nodes": [
+          {
+            "id": "table",
+            "type": "http",
+            "position": {
+              "x": 80.0,
+              "y": 120.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "appAction": {
+                "app": "holded",
+                "action": "list-unpaid-invoices",
+                "account": "",
+                "fields": {
+                  "most": "300"
+                }
+              }
+            },
+            "label": "List your unpaid invoices"
+          },
+          {
+            "id": "rows",
+            "type": "data",
+            "position": {
+              "x": 80.0,
+              "y": 240.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "data": {
+                "source": "{{node.table.output}}",
+                "read": "json",
+                "changes": [
+                  {
+                    "op": "pick",
+                    "values": [
+                      {
+                        "name": "invoice",
+                        "from": {
+                          "place": "field",
+                          "path": "number"
+                        }
+                      },
+                      {
+                        "name": "customer",
+                        "from": {
+                          "place": "field",
+                          "path": "customer"
+                        }
+                      },
+                      {
+                        "name": "email",
+                        "from": {
+                          "place": "field",
+                          "path": "email"
+                        },
+                        "optional": true,
+                        "lead": "To: "
+                      },
+                      {
+                        "name": "amount",
+                        "from": {
+                          "place": "field",
+                          "path": "open"
+                        },
+                        "shape": "money",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "currency",
+                        "from": {
+                          "place": "field",
+                          "path": "currency"
+                        },
+                        "shape": "currency",
+                        "write": "plain"
+                      },
+                      {
+                        "name": "due",
+                        "from": {
+                          "place": "field",
+                          "path": "due"
+                        },
+                        "shape": "date",
+                        "write": "plain"
+                      }
+                    ],
+                    "decimals": "point"
+                  },
+                  {
+                    "op": "days",
+                    "field": "due",
+                    "to": "late",
+                    "since": true
+                  },
+                  {
+                    "op": "fields",
+                    "fields": [
+                      {
+                        "from": "invoice"
+                      },
+                      {
+                        "from": "customer"
+                      },
+                      {
+                        "from": "email"
+                      },
+                      {
+                        "from": "amount"
+                      },
+                      {
+                        "from": "due"
+                      },
+                      {
+                        "from": "late"
+                      },
+                      {
+                        "from": "problems"
+                      }
+                    ]
+                  }
+                ],
+                "write": "csv"
+              }
+            },
+            "label": "Pick the values"
+          },
+          {
+            "id": "save",
+            "type": "file",
+            "position": {
+              "x": 80.0,
+              "y": 840.0
+            },
+            "config": {
+              "args": [],
+              "extendOnOutput": false,
+              "file": {
+                "action": "save",
+                "path": "Reminders {{run.date}}.md",
+                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+              }
+            },
+            "label": "Keep the whole list"
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 80.0,
+              "y": 960.0
+            },
+            "config": {
+              "args": [],
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "extendOnOutput": false,
+              "subject": "Reminders for unpaid invoices",
+              "sendTo": "inbox"
+            },
+            "label": "Show me the drafts"
+          }
+        ],
+        "leavesOut": ["table"]
+      }
     ]
   },
   {

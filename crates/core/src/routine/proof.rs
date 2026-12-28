@@ -191,14 +191,11 @@ fn services(workflow: &Workflow) -> String {
     serde_json::json!(list).to_string()
 }
 
-/// Try the workflow of a file on its examples. Nothing is sent, changed, read
-/// or asked.
-pub async fn go(workflow: &Workflow, routine: &Routine) -> Result<Proof, String> {
+/// An engine with this workflow alone. Its database is in memory, so nothing of
+/// what it does stays.
+pub(crate) fn apart(workflow: &Workflow) -> Result<Engine, String> {
     let say = |error: crate::db::DbError| error.to_string();
     let db = Arc::new(SqliteDb::open_in_memory().map_err(say)?);
-    if let Some(problem) = super::cannot_travel(workflow) {
-        return Err(problem);
-    }
     let root = crate::workspace::home_dir().unwrap_or_default();
     let root = root.join("Orchevia").to_string_lossy().into_owned();
     db.set_setting(crate::workspace::WORKSPACE_ROOT_SETTING, &root)
@@ -206,7 +203,16 @@ pub async fn go(workflow: &Workflow, routine: &Routine) -> Result<Proof, String>
     db.set_setting(crate::notify::SERVICES_SETTING, &services(workflow))
         .map_err(say)?;
     db.upsert_workflow(workflow).map_err(say)?;
-    let engine = Engine::new(Arc::clone(&db), CancellationRegistry::default());
+    Ok(Engine::new(db, CancellationRegistry::default()))
+}
+
+/// Try the workflow of a file on its examples. Nothing is sent, changed, read
+/// or asked.
+pub async fn go(workflow: &Workflow, routine: &Routine) -> Result<Proof, String> {
+    if let Some(problem) = super::cannot_travel(workflow) {
+        return Err(problem);
+    }
+    let engine = apart(workflow)?;
     let mut cases = Vec::new();
     let mut tested: Vec<(String, Tested)> = Vec::new();
     for (index, sample) in routine.examples.iter().enumerate() {
@@ -218,7 +224,8 @@ pub async fn go(workflow: &Workflow, routine: &Routine) -> Result<Proof, String>
             ));
         };
         let mut case = Case::of(&example);
-        db.save_example(example.clone()).map_err(say)?;
+        let saved = engine.db().save_example(example.clone());
+        saved.map_err(|error| error.to_string())?;
         match engine.go_free(workflow, &example, true).await {
             Err(problem) => case = case.failed(&crate::engine::plainly(problem)),
             Ok(gone) => {

@@ -724,6 +724,12 @@ impl<'a> Look<'a> {
             let finding = self.finding(here, conflict.code, Kind::Privacy, Place::Step);
             self.say(finding, Severity::Stops, conflict.problem, conflict.fix);
         }
+        if let Some(conflict) =
+            crate::private_mode::strict::copy_conflict(privacy, here.workflow, false)
+        {
+            let finding = self.finding(here, conflict.code, Kind::Privacy, Place::Workflow);
+            self.say(finding, Severity::Stops, conflict.problem, conflict.fix);
+        }
         if !(privacy.hides() && privacy.open_files) {
             return;
         }
@@ -821,6 +827,14 @@ impl<'a> Look<'a> {
         let workflow = here.workflow;
         for issue in crate::workflow::validate_workflow(workflow) {
             self.issue(here, &issue);
+        }
+        // Git says which server the project has. Nobody asks that server here.
+        if self.depth == Depth::Programs && crate::worktree::starts_fresh(workflow) {
+            if let Err(problem) = crate::worktree::server_of(workflow) {
+                let (problem, fix) = in_two(&problem, "Open the settings of the workflow.");
+                let finding = self.finding(here, "copy-no-server", Kind::Folder, Place::Workflow);
+                self.say(finding, Severity::Stops, problem, fix);
+            }
         }
         let motif = crate::motif::enabled(workflow);
         let missing =
@@ -1196,6 +1210,15 @@ impl<'a> Look<'a> {
                 );
             }
         }
+        for name in crate::shell_variables::missing(&node.config) {
+            let finding = self.finding(here, "variable-missing", Kind::Program, Place::Elsewhere);
+            self.say(
+                finding,
+                Severity::MayStop,
+                crate::shell_variables::problem(&name),
+                crate::shell_variables::fix(&name),
+            );
+        }
         let Some(script) = script.filter(|one| !one.is_empty() && !one.contains("{{")) else {
             return;
         };
@@ -1486,7 +1509,7 @@ impl<'a> Look<'a> {
     }
 
     fn git(&mut self, here: Here<'_>, node: &Node) {
-        if node.kind == NodeKind::GitHub {
+        if crate::workflow::needs_gh(node) {
             self.github(self.finding(here, "github-cli-missing", Kind::Program, Place::Tools));
         } else if crate::engine::is_executable_available("git") {
             let finding = self.finding(here, "program-missing", Kind::Program, Place::Tools);
@@ -1904,7 +1927,9 @@ impl<'a> Look<'a> {
         };
         let listed = known.get(&server.id).map(|known| &known.tools);
         let gone = listed.filter(|tools| {
-            !wanted.is_empty()
+            // A longer list was cut when it was kept.
+            tools.len() < crate::draft_context::MAX_KEPT
+                && !wanted.is_empty()
                 && !tools
                     .iter()
                     .any(|tool| wanted.contains(&tool.name.as_str()))
@@ -1927,7 +1952,58 @@ impl<'a> Look<'a> {
             );
             return;
         }
-        self.fine(finding, format!("The app “{}” is set up.", server.name));
+        let tool = listed
+            .filter(|_| node.kind == NodeKind::Mcp)
+            .and_then(|tools| {
+                tools
+                    .iter()
+                    .find(|tool| wanted.contains(&tool.name.as_str()))
+            });
+        let changed = tool.is_some_and(|tool| self.fields(&finding, node, &server.name, tool));
+        if !changed {
+            self.fine(finding, format!("The app “{}” is set up.", server.name));
+        }
+    }
+
+    /// Whether the step and its tool do not fit any more, as far as the app
+    /// said when Orchevia last looked.
+    fn fields(
+        &mut self,
+        finding: &Finding,
+        node: &Node,
+        app: &str,
+        tool: &crate::draft_context::KnownTool,
+    ) -> bool {
+        let given = node.config.mcp_args.clone().unwrap_or_default();
+        let name = &tool.name;
+        let (lacks, refuses) = (tool.lacks(&given), tool.refuses(&given));
+        for field in &lacks {
+            self.say(
+                Finding {
+                    code: "app-field-missing",
+                    ..finding.clone()
+                },
+                Severity::MayStop,
+                format!(
+                    "The tool “{name}” of the app “{app}” needs the field “{field}”, and the step does not fill it in."
+                ),
+                "Open the step and fill in this field.",
+            );
+        }
+        for field in &refuses {
+            self.say(
+                Finding {
+                    code: "app-field-unknown",
+                    ..finding.clone()
+                },
+                Severity::MayStop,
+                format!(
+                    "The tool “{name}” of the app “{app}” does not know the field “{field}” that the step fills in."
+                ),
+                "Open the step, and remove this field or choose another one.",
+            );
+        }
+        !(lacks.is_empty() && refuses.is_empty())
     }
 
     fn message(&mut self, here: Here<'_>, node: &Node) {

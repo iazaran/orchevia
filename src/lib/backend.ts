@@ -31,6 +31,7 @@ import { MockPrivacy } from './mock-private';
 import { OTHER_AIS_KIND, type OtherAis } from './other-ais';
 import {
   conflictsIn,
+  copyConflict,
   privacyBelow,
   providerOf,
   stricter,
@@ -108,6 +109,8 @@ import {
   type ResolvedLimits,
   type RunExecution,
   type RunWorktree,
+  type LeftBehind,
+  type LookedAt,
   type WorktreeRemoval,
 } from './run-controls';
 import {
@@ -147,6 +150,8 @@ import {
   importTemplateDocument,
   validateTemplate,
 } from './templates';
+import type { TriedSample } from './template-example';
+import { takenFrom, type ChosenSource } from './template-source';
 import { readLocal, writeLocal } from './storage';
 import {
   MockSharedReports,
@@ -326,6 +331,7 @@ import {
   type GitHubState,
   type McpServerConfig,
   type McpToolInfo,
+  type RememberedTools,
   type McpCheckReport,
   MCP_CHECK_LABELS,
 } from './integrations';
@@ -687,6 +693,15 @@ import {
   tooLong,
   writesFile,
 } from './file-step';
+import {
+  isReviewOp,
+  mockReviewStep,
+  reviewVars,
+  sampleReviewed,
+  withReviewWords,
+  type ReviewOp,
+} from './review-step';
+import { wholeTask } from './ai-rules';
 import { inResults, languageOfResults, linesInResults } from './answer-language';
 import {
   currentLanguage,
@@ -916,6 +931,9 @@ export interface Backend {
   /** Give a workflow that a template just made its made-up examples. Says how
    * many there are. */
   addTemplateSamples(workflowId: string, templateId: string): Promise<number>;
+  /** Go through the first made-up example of a template. Nothing is saved, asked
+   * or sent. */
+  tryTemplateSample(templateId: string): Promise<TriedSample>;
   /** The file that a workflow came from. */
   routineFile(workflowId: string): Promise<string | null>;
   /** The values of an example that look private, with a made-up one for each. */
@@ -1094,6 +1112,14 @@ export interface Backend {
    * everything in them. The runs that its steps started have folders too.
    */
   runWorktreeFolders(runId: string | null, workflowId?: string): Promise<string[]>;
+  /** Copies of projects that runs left on this computer, the oldest first. */
+  leftBehind(): Promise<LeftBehind[]>;
+  /** The size of one of them and whether it may go. This can take a while. */
+  lookAtLeftBehind(path: string): Promise<LookedAt>;
+  /** Remove one of them when Git has everything in it at that moment. */
+  removeLeftBehind(path: string): Promise<WorktreeRemoval>;
+  /** Show one of them in the file manager. */
+  openLeftBehind(path: string): Promise<void>;
   deleteRun(runId: string): Promise<boolean>;
   clearFinishedRuns(): Promise<{ removed: number; kept: number }>;
   previewCommand(executable: string, args: string[]): Promise<string>;
@@ -1138,6 +1164,8 @@ export interface Backend {
   saveMcpServer(server: McpServerConfig): Promise<McpServerConfig>;
   deleteMcpServer(id: string): Promise<boolean>;
   mcpListTools(serverId: string): Promise<McpToolInfo[]>;
+  /** What each saved app could do when it was last asked, by its id. Starts nothing. */
+  rememberedMcpTools(): Promise<Record<string, RememberedTools>>;
   /** Check a server on request; never calls a tool. Cancel with `cancelMcpCheck`. */
   mcpCheckServer(serverId: string): Promise<McpCheckReport>;
   cancelMcpCheck(serverId: string): Promise<boolean>;
@@ -1397,6 +1425,7 @@ export interface Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source?: ChosenSource | null,
   ): Promise<InstantiationPreview>;
   generateWorkflow(
     profileId: string,
@@ -1404,6 +1433,8 @@ export interface Backend {
     repo?: { dir?: string; branch?: string },
     assistance?: WorkflowAssistance,
     control?: GenerationControl,
+    /** Ready actions of apps that share words with the goal: `likelyActions`. */
+    likely?: readonly string[],
   ): Promise<GenerationPreview>;
   cancelGeneration(requestId: string): Promise<boolean>;
   markGenerationStatus(id: string, status: string): Promise<void>;
@@ -1845,6 +1876,9 @@ class TauriBackend implements Backend {
   addTemplateSamples(workflowId: string, templateId: string): Promise<number> {
     return this.invoke('add_template_samples', { workflowId, templateId });
   }
+  tryTemplateSample(templateId: string): Promise<TriedSample> {
+    return this.invoke('try_template_sample', { templateId });
+  }
   routineFile(workflowId: string): Promise<string | null> {
     return this.invoke('routine_file', { workflowId });
   }
@@ -2106,6 +2140,18 @@ class TauriBackend implements Backend {
       workflowId: workflowId ?? null,
     });
   }
+  leftBehind(): Promise<LeftBehind[]> {
+    return this.invoke('left_behind');
+  }
+  lookAtLeftBehind(path: string): Promise<LookedAt> {
+    return this.invoke('look_at_left_behind', { path });
+  }
+  removeLeftBehind(path: string): Promise<WorktreeRemoval> {
+    return this.invoke('remove_left_behind', { path });
+  }
+  openLeftBehind(path: string): Promise<void> {
+    return this.invoke('open_left_behind', { path });
+  }
   deleteRun(runId: string): Promise<boolean> {
     return this.invoke('delete_run', { runId });
   }
@@ -2193,6 +2239,9 @@ class TauriBackend implements Backend {
   }
   mcpListTools(serverId: string): Promise<McpToolInfo[]> {
     return this.invoke('mcp_list_tools', { serverId });
+  }
+  rememberedMcpTools(): Promise<Record<string, RememberedTools>> {
+    return this.invoke('remembered_mcp_tools');
   }
   mcpEnvPresent(names: string[]): Promise<{ name: string; present: boolean }[]> {
     return this.invoke('mcp_env_present', { names });
@@ -2607,8 +2656,9 @@ class TauriBackend implements Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source: ChosenSource | null = null,
   ): Promise<InstantiationPreview> {
-    return this.invoke('instantiate_template', { id, builtin, roleMap });
+    return this.invoke('instantiate_template', { id, builtin, roleMap, source });
   }
   cancelGeneration(requestId: string): Promise<boolean> {
     return this.invoke('cancel_generation', { requestId });
@@ -2619,6 +2669,7 @@ class TauriBackend implements Backend {
     repo?: { dir?: string; branch?: string },
     assistance?: WorkflowAssistance,
     control?: GenerationControl,
+    likely: readonly string[] = [],
   ): Promise<GenerationPreview> {
     const request = {
       requestId: control?.requestId ?? null,
@@ -2631,13 +2682,14 @@ class TauriBackend implements Backend {
     if (paired)
       return (await paired.invoke(
         'generate_workflow',
-        { request },
+        // Beside the request: an older Orchevia refuses what it does not know there.
+        { request, likely },
         control?.onProgress,
       )) as GenerationPreview;
     const { Channel } = await import('@tauri-apps/api/core');
     const progress = new Channel<GenerationEvent>();
     if (control) progress.onmessage = control.onProgress;
-    return this.invoke('generate_workflow', { request, progress });
+    return this.invoke('generate_workflow', { request, likely, progress });
   }
   markGenerationStatus(id: string, status: string): Promise<void> {
     return this.invoke('mark_generation_status', { id, status });
@@ -2919,6 +2971,7 @@ function mockImageSvg(name: string, step: string): string {
 }
 
 class MockBackend implements Backend {
+  private appTools = new Map<string, RememberedTools & { setup: string }>();
   private workspace = new MockWorkspace();
   private sharedReports = new MockSharedReports();
   async workspacePreview(workflowId: string): Promise<SharePreview> {
@@ -3584,6 +3637,8 @@ class MockBackend implements Backend {
         }
         const refused = this.privacyProblem(each, privacy, shown);
         if (refused !== null) throw new Error(refused);
+        const copy = copyConflict(privacy, each, runOptions.rehearsal);
+        if (copy !== null) throw new Error(`${copy.problem} ${copy.fix}`);
       }
     if (isMotif(workflow)) {
       validateMotif(
@@ -4743,7 +4798,7 @@ class MockBackend implements Backend {
           const now = mockVariables(workflow, run, results, run.inputs ?? {});
           const judge =
             status === 'succeeded' && node.type === 'agent'
-              ? judgeOf(node, now, mailsOfRun(workflow, run, now))
+              ? judgeOf(workflow, node, now, mailsOfRun(workflow, run, now))
               : null;
           const broken = judge?.broken(fixture.stdout ?? '') ?? [];
           const row = this.pushResult(
@@ -4770,6 +4825,7 @@ class MockBackend implements Backend {
                   ...sampleMark(node, [...this.profiles.values()]),
                   ...sampleKept(node, row.stdout),
                   ...sampleChecked(node, row.stdout),
+                  ...sampleReviewed(node, row.stdout),
                 }
               : {}),
             ...(status === 'succeeded' && node.config.appAction !== undefined
@@ -5048,6 +5104,8 @@ class MockBackend implements Backend {
               acceptanceCriteria: [],
             },
           });
+        } else if (node.type === 'github' && isReviewOp(node.config.githubOp)) {
+          this.mockReview(workflow, run, node, node.config.githubOp);
         } else {
           if (node.type === 'github') this.mockOutsideWork(workflow, run, node);
           this.pushResult(
@@ -5134,7 +5192,7 @@ class MockBackend implements Backend {
             rows.filter((row) => row.id !== live.id),
             run?.inputs ?? {},
           );
-          const rendered = renderPromptStrict(node.config.prompt ?? '', vars);
+          const rendered = renderPromptStrict(wholeTask(workflow.defaults, node), vars);
           if ('error' in rendered) throw new Error(rendered.error);
           let prompt = composeAgentContext(
             rendered.rendered,
@@ -5336,7 +5394,13 @@ class MockBackend implements Backend {
           } (browser mock, profile '${profile.name}').${
             resultStep ? mockResult(node.label ?? nodeId, profile.name) : ''
           }`;
-          const judge = judgeOf(node, vars, mailsOfRun(workflow, run, vars), profile);
+          const judge = judgeOf(
+            workflow,
+            node,
+            vars,
+            mailsOfRun(workflow, run, vars),
+            profile,
+          );
           if (judge === null) this.completeResult(live, 'succeeded', echo + said);
           else if (!(await this.judged(live, judge, echo, said))) return;
           if (!alone && run !== undefined) {
@@ -5458,7 +5522,7 @@ class MockBackend implements Backend {
       node,
       vars,
       memory: run.execution?.memory,
-      judge: judgeOf(node, vars, mailsOfRun(workflow, run, vars)),
+      judge: judgeOf(workflow, node, vars, mailsOfRun(workflow, run, vars)),
       rows,
       before: this.rowsBefore(run),
       files: (this.runFiles.get(run.id) ?? []).some((file) => file.nodeId === node.id),
@@ -5702,7 +5766,7 @@ class MockBackend implements Backend {
     // Other words are tested again, so that the result tells about them.
     const judge =
       edited && node !== undefined
-        ? judgeOf(node, vars, mailsOfRun(workflow, source, vars))
+        ? judgeOf(workflow, node, vars, mailsOfRun(workflow, source, vars))
         : null;
     const now = judge?.broken(words) ?? [];
     const { broken: _now, ...tested } = judge?.mark(now) ?? {};
@@ -8557,6 +8621,73 @@ class MockBackend implements Backend {
     throw new Error('Opening folders is available in the desktop app.');
   }
 
+  /** Mirrors `left_behind::list`. No run is forgotten here without its copy. */
+  async leftBehind(): Promise<LeftBehind[]> {
+    const last = new Map<string, StoredRun>();
+    for (const run of this.runs) {
+      const worktree = run.execution?.worktree;
+      if (worktree?.path === undefined || !hasWorktree(worktree)) continue;
+      const known = last.get(worktree.path);
+      if (
+        worktree.shared !== true &&
+        (known === undefined || known.startedAt < run.startedAt)
+      )
+        last.set(worktree.path, run);
+    }
+    const stays = (path: string, run: StoredRun): string | undefined => {
+      const there = this.runs.filter((r) => r.execution?.worktree?.path === path);
+      if (there.some((r) => r.status === 'paused'))
+        return 'A run that waits for you works in it.';
+      if (this.worktreeInUse(path)) return 'A run still works in it.';
+      const first = this.firstRun(run).status;
+      return run.status === 'failed' && first !== 'succeeded' && first !== 'cancelled'
+        ? 'Its run failed and can still go on there. If you do not need that, remove the worktree on the page of the run.'
+        : undefined;
+    };
+    return [...last]
+      .map(([path, run]) => {
+        const reason = stays(path, run);
+        const workflow = this.runWorkflows.get(run.id)?.name;
+        return {
+          path,
+          repo: run.execution?.worktree?.repo ?? '',
+          runId: run.id,
+          ...(workflow === undefined ? {} : { workflow }),
+          madeAt: run.startedAt,
+          ...(reason === undefined ? {} : { stays: reason }),
+        };
+      })
+      .sort((a, b) => a.madeAt.localeCompare(b.madeAt));
+  }
+
+  private async leftAt(path: string): Promise<LeftBehind> {
+    const found = (await this.leftBehind()).find((one) => one.path === path);
+    if (found === undefined)
+      throw new Error(
+        'This folder is not there any more, or something else took its place.',
+      );
+    return found;
+  }
+
+  async lookAtLeftBehind(path: string): Promise<LookedAt> {
+    const { stays } = await this.leftAt(path);
+    // The preview has no files.
+    return { ...(stays === undefined ? {} : { stays }), bytes: 0, whole: true };
+  }
+
+  async removeLeftBehind(path: string): Promise<WorktreeRemoval> {
+    const { stays, runId } = await this.leftAt(path);
+    if (stays !== undefined) return { removed: false, reason: stays };
+    this.removeMockWorktree(this.endedWorktree(runId ?? ''));
+    this.persist();
+    return { removed: true };
+  }
+
+  async openLeftBehind(path: string): Promise<void> {
+    await this.leftAt(path);
+    throw new Error('Opening folders is available in the desktop app.');
+  }
+
   async deleteRun(runId: string): Promise<boolean> {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) return false;
@@ -8813,6 +8944,7 @@ class MockBackend implements Backend {
         `${ADAPTERS[profile.adapter].name} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.`,
       );
     }
+    const codex = profileTool(profile, await this.detectTools())?.catalog?.codexOptions;
     // Mirrors agents.rs build_agent_command: Claude/Codex read the prompt from
     // stdin, structured unless the profile's own arguments pick a format.
     const structured =
@@ -8841,8 +8973,8 @@ class MockBackend implements Backend {
       args.push('--model', (profile.model ?? '').trim());
     }
     args.push(
-      ...effortArgs(profile),
-      ...speedArgs(profile),
+      ...effortArgs(profile, codex),
+      ...speedArgs(profile, codex),
       ...permissionArgs(profile),
       ...browserArgs(profile),
     );
@@ -8985,12 +9117,29 @@ class MockBackend implements Backend {
     const server = this.mcpServers.get(serverId);
     if (!server) throw new Error(`Unknown MCP server '${serverId}'.`);
     const preset = matchMcpPreset(server);
-    if (preset?.tools.length)
-      return preset.tools.map(({ name, args }) => ({
-        name,
-        description: `Mock tool (browser dev). ${args}`,
-      }));
-    return [{ name: 'example_tool', description: 'Mock tool (browser dev).' }];
+    const tools = preset?.tools.length
+      ? preset.tools.map(({ name, args }) => ({
+          name,
+          description: `Mock tool (browser dev). ${args}`,
+        }))
+      : [{ name: 'example_tool', description: 'Mock tool (browser dev).' }];
+    this.appTools.set(serverId, {
+      setup: JSON.stringify([server.command, server.args]),
+      tools: tools.map(({ name, description }) => ({ name, about: description })),
+      checkedAt: new Date().toISOString(),
+    });
+    return tools;
+  }
+
+  /** Like db.rs: a list from another command or other arguments says nothing. */
+  async rememberedMcpTools(): Promise<Record<string, RememberedTools>> {
+    return Object.fromEntries(
+      [...this.appTools].flatMap(([id, { setup, tools, checkedAt }]) => {
+        const server = this.mcpServers.get(id);
+        const now = server && JSON.stringify([server.command, server.args]);
+        return setup === now ? [[id, { tools, checkedAt }]] : [];
+      }),
+    );
   }
 
   async mcpCheckServer(serverId: string): Promise<McpCheckReport> {
@@ -10168,6 +10317,9 @@ class MockBackend implements Backend {
   async addRoutine(file: string): Promise<StoredWorkflow> {
     return this.routines.add(file);
   }
+  async tryTemplateSample(templateId: string): Promise<TriedSample> {
+    return this.routines.trySample(templateId);
+  }
   async addTemplateSamples(workflowId: string, templateId: string): Promise<number> {
     return this.routines.addSamples(workflowId, templateId);
   }
@@ -10709,6 +10861,35 @@ class MockBackend implements Backend {
       target: words?.target ?? what,
       content: words === null ? text : wordsOf(words),
     });
+  }
+
+  /** The steps around the review of a pull request. */
+  private mockReview(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    op: ReviewOp,
+  ): void {
+    const rows = this.results.get(run.id) ?? [];
+    const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
+    const filled = (text: string): string => {
+      const made = renderPromptStrict(text, vars);
+      if ('error' in made) throw new Error(made.error);
+      return made.rendered;
+    };
+    try {
+      const said = this.approvedWords(run.id, node.id);
+      const now = withReviewWords(op, filled, said);
+      const { text, about } = mockReviewStep(
+        now,
+        run.execution?.options.rehearsal === true,
+      );
+      this.mockOutsideWork(workflow, run, node);
+      const row = this.pushResult(run.id, node.id, 'succeeded', text);
+      if (about !== undefined) row.structuredJson = JSON.stringify(about);
+    } catch (error) {
+      this.pushResult(run.id, node.id, 'failed', '').error = errorMessage(error);
+    }
   }
 
   private mockFileStep(
@@ -11258,7 +11439,8 @@ class MockBackend implements Backend {
     return t;
   }
   async exportTemplate(id: string, builtin: boolean): Promise<string> {
-    const t = this.findTemplate(id, builtin);
+    // Only the setup of a built-in one offers the apps.
+    const { sources: _choice, ...t } = this.findTemplate(id, builtin);
     validateTemplate(t);
     return JSON.stringify(
       {
@@ -11280,9 +11462,10 @@ class MockBackend implements Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source: ChosenSource | null = null,
   ): Promise<InstantiationPreview> {
     const preview = instantiateTemplateLocal(
-      this.findTemplate(id, builtin),
+      takenFrom(this.findTemplate(id, builtin), source),
       roleMap ?? (await this.roleMapDefault()),
     );
     if (!builtin) return preview;
@@ -11301,6 +11484,7 @@ class MockBackend implements Backend {
     _repo?: { dir?: string; branch?: string },
     assistance?: WorkflowAssistance,
     _control?: GenerationControl,
+    _likely?: readonly string[],
   ): Promise<GenerationPreview> {
     const profile = this.profiles.get(profileId);
     if (assistance?.runId !== undefined && profile && !canOnlyRead(profile))
@@ -11888,6 +12072,7 @@ function mockVariables(
         invoicesChecked?: Record<string, unknown>;
       };
       Object.assign(vars, appVars(r.nodeId, appResult(r.structuredJson)?.values ?? {}));
+      Object.assign(vars, reviewVars(r.nodeId, data));
       for (const [names, about] of [
         [RECORD_VALUES, data.recordsKept],
         [INVOICE_VALUES, data.invoicesChecked],

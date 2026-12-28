@@ -31,9 +31,9 @@ Safety rules enforced by the adapter (not just the UI):
 
 ## A worktree for each run (v1.1.0)
 
-Press the start in **Steps**, or the background of the **Map**, and turn on **Give each run its
-own Git worktree** below the project folder. It is off unless you choose it, or create a workflow from the
-**Ticket to Draft PR** template.
+Press the start in **Steps**, or the background of the **Map**, and turn on **Let each run
+work in its own copy** under **More settings**. It is off unless you choose it, create a workflow from the
+**Ticket to Draft PR** template, or use a draft for work on code that turns it on.
 
 - Each run works in its own folder:
   `<workspace>/Worktrees/<project>-<code>/<ticket or workflow>-<run>`. Your checkout
@@ -42,6 +42,9 @@ own Git worktree** below the project folder. It is off unless you choose it, or 
   **Branch create** step makes the branch there. Changes you have not committed are not
   in it, and neither are files that Git ignores, such as `node_modules` or `.env`. Add
   a step that installs what the run needs.
+- **Start from the newest state on the server** (v1.3.0), below that choice, starts the
+  folder from what the server has right now instead. See
+  [the next chapter](#start-from-the-newest-state-on-the-server-v130).
 - Every step that works in the project folder, or in a folder inside it, uses the
   worktree. Folders elsewhere stay as they are. A **Read or save a file** step does the
   same, also when you wrote the whole path of a file in the project. A file that Git
@@ -55,6 +58,8 @@ own Git worktree** below the project folder. It is off unless you choose it, or 
   counts as lost. Otherwise it stays, and the run says why.
 - A failed run keeps its folder. Remove it from the run's page once you do not need
   it. Orchevia never forces a removal and never deletes a branch.
+- **Settings → Tools & folders** shows every folder that is still there. See
+  [what runs left behind](#what-runs-left-behind-v130).
 - A run that a **Run a workflow** step starts has its own worktree when its workflow
   has this setting. Otherwise it works in the worktree of the nearest run above that uses
   the same repository. See [Folders](./execution.md#running-another-workflow-v110).
@@ -68,6 +73,57 @@ own Git worktree** below the project folder. It is off unless you choose it, or 
   folder is inside a repository, the run does not start.
 - An AI profile that always works in its own folder cannot work in the repository of
   such a workflow, because it would leave the worktree.
+
+### Start from the newest state on the server (v1.3.0)
+
+Without this choice, a run starts from the last commit that is on your computer, which can be
+old. With it, Orchevia fetches first, right before the first step.
+
+- It fetches the **Branch** of the workflow. Without one it takes the main branch of the
+  server. It does so too when a **Branch create** step makes that branch, because the server
+  does not have it yet.
+- The server is the one that Git notes for that branch, else `origin`, else the only one
+  that the project has.
+- Your own branches, your files and what you have checked out stay as they are. In your
+  repository only Git's note of that branch on the server changes, as with every
+  `git fetch`.
+- Git signs in with what your computer has already, such as an SSH key or a saved password.
+  It never asks for one, so a run that starts at night does not wait for you. An SSH key with a
+  passphrase has to be in your SSH agent.
+- When fetching fails, the run stops before its first step and says why. It never goes on
+  with an old state. The same counts for a project without a server, and for a folder that is
+  not a Git repository.
+- Practice and test runs make no copy, so they fetch nothing. With **Nothing leaves this
+  computer**, the start is refused.
+
+### What runs left behind (v1.3.0)
+
+**Settings → Tools & folders → What runs left behind** lists the folders of runs that are
+still on your computer. For each one it shows the workflow, the project, the folder, how old it is,
+its size, and whether it can go. Choose the ones that you do not need, then **Remove**. Orchevia asks
+once more, because you cannot bring a folder back.
+
+- **What is on the list.** Folders that a run in the history has, and folders with Orchevia's mark
+  in Git's own data about them. The second kind is left when you delete a run whose folder
+  had to stay. A folder that only has such a name, or a worktree that you made yourself, is never on it.
+- **What stays, whatever you choose.** A folder with changes that are not committed, with commits
+  that are on no branch, tag or remote, with files that Git ignores and that no tool makes
+  again, or with a lock (`git worktree lock`). In a folder such as `build`, only files that
+  tools are known to write may go, so an image or a JSON file of its own keeps the folder. So does the folder of a run that is going, waits for
+  you, or failed and can still go on. The list says why. **Open folder** and **Open run** lead you
+  there, and **Check again** looks once more after you saved the work.
+- **What goes.** The folder and Git's own record of it, with the packages and other files that tools
+  make again. Branches and commits stay in your project. Orchevia looks at everything again right
+  before it removes a folder, and it never uses force. It never follows a link out of the folder.
+- **Folders without a run.** When the run is not in the history any more, the folder stays until
+  nothing has changed in Git there for 24 hours. Another Orchevia on this computer, for example with
+  other data, may still use it.
+- Orchevia stops counting the size of a very large folder and then says "more than". A browser
+  that is paired with your computer does not show this list.
+
+Copies for undoing changes are not on the list. They go
+[by themselves](./execution.md#undo-file-changes). Results in the workspace folder are not
+either: they are yours, and Orchevia never removes them.
 
 ## Worktree steps
 
@@ -85,9 +141,9 @@ executing untrusted branches.
 
 Uses your authenticated `gh`. Detected states: installed / authenticated /
 configured / unavailable / error (see **Settings → Tools & folders**). Operations: PR-for-branch,
-list PRs, PR details/files/checks/comments, create PR (draft supported), and
-post comment. Reviewer requests currently need an explicit Command node using
-`gh pr edit --add-reviewer`; they are not a native GitHub node operation. Tolerant `--json` parsing: unknown fields ignored.
+list PRs, PR details/files/checks/comments, create PR (draft supported),
+post comment, push the branch, ask for a review, wait for a review, and answer
+its conversations. Tolerant `--json` parsing: unknown fields ignored.
 
 **PR checks:** use the installed CLI's supported `name`, `state`, and `bucket`
 fields. Pending and failed checks are returned as data, including when `gh`
@@ -115,6 +171,86 @@ two jobs; a log longer than Orchevia reads says so): give it a failure edge to a
 Agent step that reads `{{node.<id>.output}}`, fixes, commits and pushes, then wait
 again in a bounded loop.
 
+**Push the branch (`pushBranch`):** pushes the current branch of the project
+folder, or of the run's own worktree, and nothing else: no tags, no submodules and
+never by force. It works with any Git server and does not need `gh`. A branch
+without a place on the server gets one. The step stops with a message, and nothing
+is pushed, when:
+
+- a file is not in a commit yet;
+- the branch has no commits of its own;
+- the server has commits that the folder does not have;
+- Git is set to push to several addresses at once;
+- somebody made another commit, or chose another server, after your approval. Then you
+  see it and are asked again;
+- the branch is the main branch of the project, unless **Also when this is the main
+  branch of the project** is on.
+
+When the server has the newest commit already, the step says so and the run goes on.
+So a loop also works when a round changed no code.
+
+**Pull request of the three steps below:** the number in the step. With 0 it is the
+`prNumber` run input, else the open pull request of the current branch. A pull request
+of somebody else whose branch has the same name does not count, unless it has exactly the
+commit of the folder.
+
+**Ask for a review (`askReview`):** asks people and teams (`owner/team`). The names
+can come from a value such as `{{input.reviewers}}`. A name that GitHub does not
+know is an error that names it, and then nobody is asked. The step does not ask:
+
+- the author of the pull request;
+- who approved the newest commit;
+- who reviewed it already. With **Ask those again who reviewed an older commit**,
+  only a review of the newest commit counts;
+- who still has an open request.
+
+The result says who was asked, and who was not and why. When nobody is left, the
+step succeeds. GitHub does not say that a team has reviewed, so a team is left out
+only while its request is open.
+
+**Wait for a review (`waitReview`):** waits until a person or a bot has reviewed the
+newest commit of the pull request, up to the step's timeout (an hour by default).
+Without a name anybody counts, except the author. A review of an older commit does
+not count. Later steps can use:
+
+| Value                         | Meaning                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| `{{node.<id>.decision}}`      | `approved`, `changesAsked`, `commented`, `none` or `notYet`               |
+| `{{node.<id>.open}}`          | How many conversations are open                                           |
+| `{{node.<id>.conversations}}` | The open ones as a JSON list: `id`, `file`, `line`, `who`, `text`, `link` |
+
+The list works in **For each** of a workflow step, which takes at most 50 items.
+`none` means that a bot is done and found nothing: it wrote no review, but its check
+or commit status on the newest commit ended with success in two looks in a row at the
+same commit. While
+that check runs, the step waits, even when a review is there already. A check that
+ends in another way, such as "Review rate limited", is not a review. This can be
+wrong in two cases. A bot that leaves neither a review nor a check looks as if it
+never came. A bot that reports success although it skipped the review looks as if it
+found nothing; the output of the step has its words.
+
+When the time is over, the step fails. With **Go on when no review comes in time** it
+succeeds with `notYet`. A rehearsal looks once and does not wait.
+
+**Answer conversations (`answerConversations`):** writes answers into the open
+conversations of the pull request. **The answers** is a JSON list, usually from an AI
+step that read `{{node.<id>.conversations}}`:
+
+```json
+[{ "id": "PRRT_example", "answer": "Fixed in the last commit.", "solved": true }]
+```
+
+With **Mark a conversation as solved when its answer says so**, `"solved": true` also
+closes the conversation. An id that the pull request does not have stops the step
+before anything is written. A conversation that was solved in the meantime is left
+alone. An answer that you wrote there already with the same words is not written
+again, also when a run continues after a lost reply. The result says so and does not
+count it. The step stops when you began a
+review on GitHub and did not send it, because GitHub would hide the answers in it.
+
+A push, a request for a review and an answer cannot be undone from Orchevia. Each
+one is in **Sent and changed**, and a rehearsal only shows it.
+
 **Run a GitHub Actions workflow (`runWorkflow`):** starts a workflow with a
 `workflow_dispatch` trigger (`gh workflow run <workflow> --ref=<ref> --raw-field=key=value`),
 finds its run, waits for it, and with **Download artifacts to** saves its
@@ -134,6 +270,7 @@ posts a comment (a publishing step).
 **PR creation safety:** title/base/head are required in node config; the run
 shows repository, branch/base, title, draft flag, and body preview in history.
 Nothing pushes or comments unless the workflow explicitly contains that node.
+A new local branch must be on the server first: put **Push the branch** before it.
 
 ## Tickets (`ticket` node, Jira or Shortcut over MCP)
 
@@ -233,9 +370,9 @@ tools in an **App tool** step. Jira and Shortcut also work in a **Ticket** step.
 
 ![Business apps, mailboxes, and the apps that an AI step can use](./images/settings-apps.webp)
 
-The list leaves out setups you already saved (they are named under it, with
-**Add another one** for a second copy), and each saved server says which setup it
-came from. A server saved from an earlier version of a setup, such as the v0.3.0
+The list marks the setups you already saved with **Set up**. Choose one to open it, or
+to set up a second copy. An app that also has [ready actions](./business-apps.md), such as
+HubSpot, is there once and shows both ways. Each saved server says which setup it came from. A server saved from an earlier version of a setup, such as the v0.3.0
 **Jira** setup (`uvx mcp-atlassian`, now **Jira & Confluence** with `--read-only`),
 offers **Review the update**: the form opens with the current name and arguments,
 and nothing changes until you save. Servers saved from the earlier Gmail and Google

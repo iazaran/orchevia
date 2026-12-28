@@ -171,7 +171,7 @@ export function GenerationProgress({
           {attempt.cancelled
             ? 'Stopping generation…'
             : silent
-              ? 'Waiting for the AI · nothing came for a while'
+              ? 'Waiting for the AI. A careful one can think for many minutes before it answers.'
               : stages[attempt.stage]}
         </p>
         <small>

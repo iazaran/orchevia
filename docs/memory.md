@@ -27,7 +27,33 @@ unlimited loops, hidden triggers/schedules, or path-like commands (bare tool
 names only — edit explicitly if you mean otherwise). Generated Command nodes
 surface as risky writes in the preview. Ticket/MCP nodes are never generated
 with servers bound. [Choose the app](./integrations.md#choose-an-app-in-a-draft)
-yourself in the preview or in the workflow.
+yourself in the preview or in the workflow. The same goes for the connection of a
+[business app](./business-apps.md#add-a-step): one choice in the preview counts for
+all steps of that app.
+
+### What a draft should think of (v1.3.0)
+
+The AI is asked for the workflow that a careful colleague would make:
+
+- What changes from time to time, such as names of people, a limit or a folder, is a
+  question on the start form with a usual answer.
+- When the workflow sends or publishes something, you can choose how far a run goes, for
+  example **Only prepare it** or **Send it**.
+- When there is nothing to do, the run ends well and says so.
+- A step that corrects something runs only when a review found something. Later changes
+  get a short review of their own, unless they are small.
+- A check that had nothing to test says so. People are asked for a review only after the
+  automatic checks are green.
+- Every way ends in a report that says what was sent and what is still open, also when
+  the last round is used up or a step could not send.
+
+An AI can still forget one of these points, so read the draft before you use it.
+
+A draft can set two things for all of its steps, and the preview shows them under **For
+all steps**: [rules for every AI step](./agents.md#the-rules-of-a-workflow-v130), and
+[a copy of the project for each run](./integrations.md#a-worktree-for-each-run-v110) when
+it is about code. When you let an AI change a workflow, it can add both and rewrite the
+rules, but not take one of them away.
 
 ## Role resolution
 
