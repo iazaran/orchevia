@@ -141,6 +141,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/cli_canary.rs': true,
   'crates/core/src/conditions.rs': [/^not contains$/],
   'crates/core/src/db.rs': [
+    'OWN_RUNS',
     'finished_runs',
     'list_run_rows',
     'real_runs',
