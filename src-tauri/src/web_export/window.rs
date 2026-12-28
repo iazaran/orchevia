@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use orchevia_core::language::say;
 use orchevia_core::web_export::{
@@ -26,6 +26,8 @@ const SIZE: (f64, f64) = (1080.0, 700.0);
 /// Longer than a page needs to answer, unless it is on its way to another one.
 const ANSWER: Duration = Duration::from_secs(3);
 const LONG_ANSWER: Duration = Duration::from_secs(25);
+/// A window that closes keeps its name for a moment, longer on a busy computer.
+const CLOSES: Duration = Duration::from_secs(5);
 
 pub(super) fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
@@ -169,6 +171,14 @@ fn answer_in(text: &str) -> Result<Option<Value>, Stop> {
         return Ok(None);
     }
     Ok(Some(inner["answer"].take()))
+}
+
+/// Wait while the last window is `there`, but not longer than `most`.
+async fn until_gone(there: impl Fn() -> bool, most: Duration) {
+    let since = Instant::now();
+    while there() && since.elapsed() < most {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 impl Page {
@@ -411,6 +421,10 @@ impl Site for Page {
                 .navigate(url)
                 .map_err(|e| failed(e.to_string()));
         }
+        // The one before has given its turn back, but it is closed by the main
+        // thread. Two windows with one name are refused.
+        let app = &self.app;
+        until_gone(|| app.get_webview_window(LABEL).is_some(), CLOSES).await;
         let window = self.build(url).map_err(|problem| {
             failed(format!(
                 "The window for the website did not open: {problem}"
@@ -538,6 +552,24 @@ mod tests {
         assert!(!on_wayland("x11", "wayland-0"));
         assert!(!on_wayland("x11,wayland", "wayland-0"));
         assert!(!on_wayland("", ""));
+    }
+
+    #[test]
+    fn the_next_window_waits_until_the_last_one_is_gone() {
+        let looks = std::cell::Cell::new(0);
+        let wait = |gone_after: u32, most: u64| {
+            looks.set(0);
+            let there = || {
+                looks.set(looks.get() + 1);
+                looks.get() <= gone_after
+            };
+            tauri::async_runtime::block_on(until_gone(there, Duration::from_millis(most)));
+            looks.get()
+        };
+        assert_eq!(wait(0, 5000), 1);
+        assert_eq!(wait(3, 5000), 4);
+        // One that never closes says so itself, when the next one opens.
+        assert!(wait(u32::MAX, 50) < 10);
     }
 
     #[test]
