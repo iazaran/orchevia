@@ -1915,7 +1915,7 @@ pub fn workflow_risks(
     Ok(risks.into_iter().collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run_findings(
     state: State<AppState>,
     run_id: String,
@@ -1951,7 +1951,7 @@ pub fn get_run_findings(
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_notifications(
     state: State<AppState>,
     limit: Option<i64>,
@@ -2202,7 +2202,7 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     db.set_setting(key, value).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_runs(state: State<AppState>, limit: Option<i64>) -> Result<Vec<StoredRun>, String> {
     state
         .db
@@ -2221,16 +2221,17 @@ pub fn search_runs(
 
 /// Runs still pending, running or waiting, however old: they stay on Home and
 /// in the sidebar count when many newer runs push them out of `list_runs`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_active_runs(state: State<AppState>) -> Result<Vec<StoredRun>, String> {
     state.db.list_active_runs().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run(state: State<AppState>, run_id: String) -> Result<Option<StoredRun>, String> {
     state.db.get_run(&run_id).map_err(|e| e.to_string())
 }
-#[tauri::command]
+
+#[tauri::command(async)]
 pub fn get_run_workflow(
     state: State<AppState>,
     run_id: String,
@@ -2247,7 +2248,7 @@ pub fn run_definitions(state: State<AppState>, run_id: String) -> Result<Vec<Wor
     state.db.run_definitions(&run_id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run_results(
     state: State<AppState>,
     run_id: String,
