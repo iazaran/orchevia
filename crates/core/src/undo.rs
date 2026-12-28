@@ -23,7 +23,9 @@ use std::time::{Duration, Instant, SystemTime};
 /// `0` turns it off.
 pub const SETTING: &str = "undo.files";
 pub const KEEP_DAYS: i64 = 14;
-const KEEP_RUNS: usize = 20;
+/// Runs that changed files. The days and the room are the real limit; this only
+/// keeps reading what was noted about them quick.
+const KEEP_RUNS: usize = 1_000;
 /// What cleaning up leaves at most.
 const KEEP_BYTES: u64 = 1024 * 1024 * 1024;
 
@@ -311,6 +313,15 @@ impl Record {
                     && inside(Path::new(change.old_name(path)))
                     && change.trying.as_ref().is_none_or(|t| is_id(&t.id))
             })
+    }
+
+    /// Nothing to put back, and nothing to tell about it.
+    fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+            && self.dirs.is_empty()
+            && self.aside.is_empty()
+            && !self.partial
+            && !self.moved
     }
 
     fn was_undone(&self) -> bool {
@@ -1436,12 +1447,17 @@ fn read_fresh(look: &mut Look, other: Option<&Look>) {
 }
 
 fn note(store: &Store, run: &str, around: Around<'_>, moved: bool) -> Found<()> {
-    let mut record = store.record(run)?.unwrap_or_else(|| Record {
+    let known = store.record(run)?;
+    let first = known.is_none();
+    let mut record = known.unwrap_or_else(|| Record {
         run: run.into(),
         ..Record::default()
     });
     record.add(around);
     record.moved |= moved;
+    if first && record.is_empty() {
+        return Ok(());
+    }
     store.write(&store.run_path(run), &record)
 }
 
@@ -2496,7 +2512,7 @@ pub fn tidy(db: &SqliteDb) -> Found<u64> {
         return Ok(0);
     }
     let old = Utc::now() - chrono::Duration::days(KEEP_DAYS);
-    let gone = |run: &str| matches!(db.get_run(run), Ok(None));
+    let gone = |run: &str| matches!(db.run_status(run), Ok(None));
     let files = |part: &str| store.list(part).map_err(|e| e.to_string());
     // What cannot be read names copies that nobody knows about now. Then none
     // is removed, and the next time tells more.
@@ -2555,37 +2571,51 @@ pub fn tidy(db: &SqliteDb) -> Found<u64> {
     // What the person put back is the only copy of the run's work, so it
     // stays for its whole time.
     records.sort_by_key(|(_, record)| (!record.was_undone(), std::cmp::Reverse(record.at)));
-    let undone = records.iter().filter(|(_, r)| r.was_undone()).count();
-    for (path, _) in records.drain(records.len().min(undone + KEEP_RUNS)..) {
-        let _ = std::fs::remove_file(path);
-    }
+    let mut runs = 0;
+    records.retain(|(path, record)| {
+        // Without a change it takes no place from a run that has one.
+        runs += usize::from(!record.was_undone() && !record.changes.is_empty());
+        let stays = runs <= KEEP_RUNS;
+        if !stays {
+            let _ = std::fs::remove_file(path);
+        }
+        stays
+    });
     looks.sort_by_key(|(_, look)| std::cmp::Reverse(look.at));
     let sizes = store.sizes();
-    let needed = |records: &[(PathBuf, Record)], looks: &[(PathBuf, Look)]| {
-        let changes = records.iter().flat_map(|(_, r)| r.changes.values());
-        let entries = changes
-            .flat_map(Change::kept)
-            .chain(looks.iter().flat_map(|(_, look)| look.files.values()));
-        let mut all = at_work.clone();
-        all.extend(entries.filter_map(|entry| entry.hash.clone()));
-        all
+    let size = |hash: &String| sizes.get(hash).copied().unwrap_or(0);
+    let mut kept = at_work;
+    let mut room: u64 = kept.iter().map(size).sum();
+    // What is noted about the runs takes room as well.
+    let mut notes = 0;
+    let mut full = false;
+    let mut fits = |entries: &mut dyn Iterator<Item = &Entry>, note: u64, always: bool| {
+        let new: HashSet<&String> = entries
+            .filter_map(|entry| entry.hash.as_ref())
+            .filter(|hash| !kept.contains(*hash))
+            .collect();
+        let more: u64 = new.iter().map(|hash| size(hash)).sum();
+        full |= !always && room + more + notes + note > KEEP_BYTES;
+        if full && !always {
+            return false;
+        }
+        room += more;
+        notes += note;
+        kept.extend(new.into_iter().cloned());
+        true
     };
-    let room = |hashes: &HashSet<String>| -> u64 {
-        hashes.iter().filter_map(|hash| sizes.get(hash)).sum()
-    };
-    let mut kept = needed(&records, &looks);
-    while room(&kept) > KEEP_BYTES {
-        let last_run = records
-            .last()
-            .is_some_and(|(_, record)| !record.was_undone());
-        let path = match looks.pop() {
-            Some((path, _)) => Some(path),
-            None if last_run => records.pop().map(|(path, _)| path),
-            None => None,
-        };
-        let Some(path) = path else { break };
-        let _ = std::fs::remove_file(path);
-        kept = needed(&records, &looks);
+    // The newest first, until there is no room for more. The looks are last.
+    for (path, record) in &records {
+        let note = std::fs::metadata(path).map_or(0, |meta| meta.len());
+        let mut entries = record.changes.values().flat_map(Change::kept);
+        if !fits(&mut entries, note, record.was_undone()) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    for (path, look) in &looks {
+        if !fits(&mut look.files.values(), 0, false) {
+            let _ = std::fs::remove_file(path);
+        }
     }
     for hash in sizes.keys().filter(|hash| !kept.contains(*hash)) {
         let _ = std::fs::remove_file(store.copy_path(hash));
@@ -2595,7 +2625,7 @@ pub fn tidy(db: &SqliteDb) -> Found<u64> {
             let _ = std::fs::remove_file(half.path());
         }
     }
-    Ok(room(&kept))
+    Ok(room)
 }
 
 #[cfg(test)]
