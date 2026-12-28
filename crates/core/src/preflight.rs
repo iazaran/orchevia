@@ -1196,6 +1196,15 @@ impl<'a> Look<'a> {
                 );
             }
         }
+        for name in crate::shell_variables::missing(&node.config) {
+            let finding = self.finding(here, "variable-missing", Kind::Program, Place::Elsewhere);
+            self.say(
+                finding,
+                Severity::MayStop,
+                crate::shell_variables::problem(&name),
+                crate::shell_variables::fix(&name),
+            );
+        }
         let Some(script) = script.filter(|one| !one.is_empty() && !one.contains("{{")) else {
             return;
         };
@@ -1927,7 +1936,58 @@ impl<'a> Look<'a> {
             );
             return;
         }
-        self.fine(finding, format!("The app “{}” is set up.", server.name));
+        let tool = listed
+            .filter(|_| node.kind == NodeKind::Mcp)
+            .and_then(|tools| {
+                tools
+                    .iter()
+                    .find(|tool| wanted.contains(&tool.name.as_str()))
+            });
+        let changed = tool.is_some_and(|tool| self.fields(&finding, node, &server.name, tool));
+        if !changed {
+            self.fine(finding, format!("The app “{}” is set up.", server.name));
+        }
+    }
+
+    /// Whether the step and its tool do not fit any more, as far as the app
+    /// said when Orchevia last looked.
+    fn fields(
+        &mut self,
+        finding: &Finding,
+        node: &Node,
+        app: &str,
+        tool: &crate::draft_context::KnownTool,
+    ) -> bool {
+        let given = node.config.mcp_args.clone().unwrap_or_default();
+        let name = &tool.name;
+        let (lacks, refuses) = (tool.lacks(&given), tool.refuses(&given));
+        for field in &lacks {
+            self.say(
+                Finding {
+                    code: "app-field-missing",
+                    ..finding.clone()
+                },
+                Severity::MayStop,
+                format!(
+                    "The tool “{name}” of the app “{app}” needs the field “{field}”, and the step does not fill it in."
+                ),
+                "Open the step and fill in this field.",
+            );
+        }
+        for field in &refuses {
+            self.say(
+                Finding {
+                    code: "app-field-unknown",
+                    ..finding.clone()
+                },
+                Severity::MayStop,
+                format!(
+                    "The tool “{name}” of the app “{app}” does not know the field “{field}” that the step fills in."
+                ),
+                "Open the step, and remove this field or choose another one.",
+            );
+        }
+        !(lacks.is_empty() && refuses.is_empty())
     }
 
     fn message(&mut self, here: Here<'_>, node: &Node) {
