@@ -677,6 +677,23 @@ pub(crate) fn change(action: &mut Planned, edit: &Edit) -> Result<bool, String> 
     Ok(false)
 }
 
+/// The words that an edit would put into an action, without those that are
+/// there already. One that cannot be made puts in nothing.
+pub(crate) fn new_words(action: &Planned, edit: &Edit) -> Vec<String> {
+    let mut after = action.clone();
+    if !matches!(change(&mut after, edit), Ok(true)) {
+        return Vec::new();
+    }
+    let fields = after.fields.into_iter().zip(&action.fields);
+    let fields = fields.filter(|(now, before)| now.value != before.value);
+    let title = after.title.filter(|now| Some(now) != action.title.as_ref());
+    (Some(after.content).filter(|now| *now != action.content))
+        .into_iter()
+        .chain(title)
+        .chain(fields.map(|(now, _)| now.value))
+        .collect()
+}
+
 /// An action that the person said yes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Approved {
