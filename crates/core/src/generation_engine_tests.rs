@@ -9,7 +9,7 @@ use crate::generation::{
     CompiledPreview,
 };
 use crate::plain_steps_tests::Bench;
-use crate::workflow::{Workflow, WorkflowDefaults};
+use crate::workflow::{Node, NodeConfig, NodeKind, Position, Workflow, WorkflowDefaults};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -213,6 +213,203 @@ fn a_changed_workflow_keeps_what_its_draft_does_not_name() {
     let shown = build_assistance_context(&base, AssistanceMode::Optimize, &[], "").unwrap();
     assert!(shown.contains(r#""aiRules":"Change little.""#));
     assert!(shown.contains(r#""worktree":true"#), "{shown}");
+}
+
+/// Every setting that a step can have. A new one has to be added here, so the
+/// tests below also look at it.
+fn every_setting() -> NodeConfig {
+    fn from<T: serde::de::DeserializeOwned>(value: Value) -> T {
+        serde_json::from_value(value).unwrap()
+    }
+    NodeConfig {
+        executable: Some("python3".into()),
+        args: vec!["--all".into()],
+        working_dir: Some("/work/shop".into()),
+        script_file: Some("tools/check.py".into()),
+        message: Some("Look at it.".into()),
+        agent_profile_id: Some("my-ai".into()),
+        agent_role: Some("writer".into()),
+        prompt: Some("Write to them.".into()),
+        session_group: Some("letters".into()),
+        session_max_turns: Some(4),
+        context_refs: vec!["start".into()],
+        context_max_chars: Some(900),
+        max_tool_calls: Some(7),
+        max_subagents: Some(2),
+        required_tools: vec!["mcp__jira".into()],
+        input_refs: vec!["start".into()],
+        timeout_secs: Some(300),
+        extend_on_output: true,
+        retry: from(json!({"maxAttempts": 3, "delayMs": 500, "backoff": false})),
+        max_visits: Some(2),
+        condition: from(json!({"logic": "and", "clauses": [
+            {"left": "input.a", "op": "equals", "right": "b"}]})),
+        git_op: from(json!({"op": "status"})),
+        github_op: from(json!({"op": "prStatus"})),
+        ticket_key: Some("{{input.ticket}}".into()),
+        mcp_server_id: Some("my-app".into()),
+        mcp_tool: Some("list".into()),
+        mcp_args: from(json!({"query": "{{input.a}}"})),
+        publishes: Some(false),
+        exact: Some(true),
+        only_reads: Some(true),
+        stays_local: Some(true),
+        include_memory: Some(false),
+        ask_questions: Some(true),
+        max_question_rounds: Some(2),
+        workflow_id: Some("other".into()),
+        workflow_inputs: from(json!({"day": "{{item}}"})),
+        for_each: Some("{{input.days}}".into()),
+        on_item_failure: from(json!("continue")),
+        http: from(json!({"url": "https://api.example.com/news",
+            "auth": {"type": "bearer", "key": "News"}})),
+        website: from(json!({"exportId": "export-1", "name": "Shop"})),
+        app_action: from(
+            json!({"app": "odoo", "action": "list-customers", "account": "Mine",
+            "fields": {}}),
+        ),
+        data: from(json!({"source": "{{input.a}}", "changes": []})),
+        wait_secs: Some(60),
+        subject: Some("News".into()),
+        send_to: Some("my-chat".into()),
+        draft: from(json!({"account": "box", "replyTo": "{{input.mailId}}"})),
+        file: from(json!({"action": "save", "path": "work/letter.txt", "text": "Hello"})),
+        unfinished: Some("Choose the mailbox.".into()),
+        checks: from(json!([{"says": "No prices.", "test": {"kind": "told"}}])),
+        second_opinion: from(json!({"by": ["other-ai"], "rounds": 2})),
+        language: Some("nl".into()),
+        skip_ai_rules: Some(true),
+    }
+}
+
+/// What a changed step of this kind lost, when its new draft names only this.
+fn lost_by(kind: NodeKind, named: Value, mode: AssistanceMode) -> Vec<String> {
+    let mut config = every_setting();
+    if kind == NodeKind::Command {
+        // A step that is not finished has no command.
+        config.unfinished = None;
+    }
+    let step = Node {
+        id: "step".into(),
+        kind,
+        label: Some("Step".into()),
+        position: Position::default(),
+        config,
+    };
+    let base = Workflow {
+        nodes: vec![step],
+        edges: Vec::new(),
+        ..drafted(&code(json!({}))).workflow
+    };
+    let draft = json!({"name": "Same", "edges": [], "nodes": [
+        {"key": "step", "type": serde_json::to_value(kind).unwrap(), "config": named}]});
+    let proposal = parse_proposal(&draft.to_string()).unwrap();
+    let preview =
+        compile_assistance_proposal(&proposal, &base, mode, &HashMap::new(), &[]).unwrap();
+    let now = serde_json::to_value(&preview.workflow.nodes[0].config).unwrap();
+    let before = serde_json::to_value(&base.nodes[0].config).unwrap();
+    let before = before.as_object().unwrap().iter();
+    before
+        .filter(|(key, value)| named.get(key).is_none() && now.get(key) != Some(value))
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+const KINDS: [NodeKind; 16] = [
+    NodeKind::Start,
+    NodeKind::Command,
+    NodeKind::Approval,
+    NodeKind::Agent,
+    NodeKind::Condition,
+    NodeKind::Git,
+    NodeKind::GitHub,
+    NodeKind::Ticket,
+    NodeKind::Mcp,
+    NodeKind::Workflow,
+    NodeKind::Http,
+    NodeKind::Data,
+    NodeKind::Wait,
+    NodeKind::Message,
+    NodeKind::File,
+    NodeKind::End,
+];
+
+#[test]
+fn a_draft_that_names_no_setting_changes_none() {
+    for kind in KINDS {
+        for mode in [
+            AssistanceMode::Optimize,
+            AssistanceMode::Repair,
+            AssistanceMode::Arrange,
+        ] {
+            let lost = lost_by(kind, json!({}), mode);
+            assert_eq!(lost, Vec::<String>::new(), "{kind:?} {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn a_draft_that_names_one_setting_keeps_the_others_of_the_step() {
+    use NodeKind as Kind;
+    for kind in KINDS {
+        let mut lost = lost_by(kind, json!({"timeoutSecs": 120}), AssistanceMode::Optimize);
+        // A changed step has to be marked again by the person, and nobody
+        // reads what only another kind of step has.
+        lost.retain(|key| {
+            let of: &[Kind] = match key.as_str() {
+                "onlyReads" | "staysLocal" => &[],
+                "args" => &[Kind::Command],
+                "message" => &[Kind::Approval, Kind::Message],
+                "exact" => &[Kind::Approval],
+                "prompt" | "askQuestions" | "maxQuestionRounds" | "skipAiRules" => &[Kind::Agent],
+                "condition" => &[Kind::Condition],
+                "gitOp" => &[Kind::Git],
+                "githubOp" => &[Kind::GitHub],
+                "ticketKey" => &[Kind::Ticket],
+                "mcpTool" | "mcpArgs" => &[Kind::Mcp],
+                "workingDir" => &[
+                    Kind::Command,
+                    Kind::Agent,
+                    Kind::Git,
+                    Kind::GitHub,
+                    Kind::Ticket,
+                    Kind::File,
+                ],
+                _ => return true,
+            };
+            of.contains(&kind)
+        });
+        assert_eq!(lost, Vec::<String>::new(), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_mark_of_the_person_stays_only_on_a_step_that_stays() {
+    let mut base = drafted(&code(json!({}))).workflow;
+    let at = (base.nodes.iter())
+        .position(|node| node.kind == NodeKind::Agent)
+        .unwrap();
+    let step = &mut base.nodes[at];
+    step.kind = NodeKind::Mcp;
+    step.config = serde_json::from_value(json!({
+        "mcpServerId": "my-app", "mcpTool": "list_guests", "onlyReads": true, "staysLocal": true,
+    }))
+    .unwrap();
+    let marks = |named: Value| {
+        let mut draft = code(json!({}));
+        draft["nodes"][at] = json!({"key": base.nodes[at].id, "type": "mcp", "config": named});
+        let proposal = parse_proposal(&draft.to_string()).unwrap();
+        let mode = AssistanceMode::Optimize;
+        let preview =
+            compile_assistance_proposal(&proposal, &base, mode, &HashMap::new(), &[]).unwrap();
+        let config = &preview.workflow.nodes[at].config;
+        (config.only_reads, config.stays_local)
+    };
+    let kept = (Some(true), Some(true));
+    assert_eq!(marks(json!({})), kept);
+    assert_eq!(marks(json!({"mcpTool": "list_guests"})), kept);
+    assert_eq!(marks(json!({"mcpTool": "delete_guests"})), (None, None));
+    assert_eq!(marks(json!({"mcpArgs": {"name": "Ana"}})), (None, None));
 }
 
 #[test]
