@@ -107,9 +107,16 @@ async fn the_ai_that_checks_an_answer_only_hears_that_there_were_rules() {
     let ended = bench.run(&workflow, "r1", "salt", json!({})).await;
     assert_eq!(ended, RunStatus::Succeeded);
     for question in checker.asked() {
-        assert!(!question.contains("Write short sentences"), "{question}");
+        for rule in ["Write short sentences", "The list is"] {
+            assert!(!question.contains(rule), "{question}");
+        }
         assert!(question.contains("rules of the workflow that you do not see"));
     }
+    let again = &checker.asked()[1];
+    assert!(
+        again.contains("defends its answer with a rule that you do not see"),
+        "{again}"
+    );
     // Whoever wrote the answer keeps to them, and a quote from them counts.
     let reply = &writer.asked()[1];
     assert!(reply.contains(FILLED), "{reply}");

@@ -438,7 +438,7 @@ export function AppsView(): React.JSX.Element {
                   <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={40} />
                   <span className="app-suggestion-text">
                     <strong>{preset.name}</strong>
-                    <span>{AUTH_LABEL[preset.auth]}</span>
+                    <span>{accessText(preset)}</span>
                   </span>
                 </button>
               ))}
@@ -995,6 +995,15 @@ const AUTH_LABEL: Record<McpPreset['auth'], string> = {
   oauth: 'Browser sign-in',
   login: 'One-time login',
 };
+/** Not every setting of a setup is a key: these say where a database is, or need
+ * no account. */
+const NOT_A_KEY: Record<string, string> = {
+  DATABASE_URI: 'Needs a database address',
+  MDB_MCP_CONNECTION_STRING: 'Needs a database address',
+  ZOTERO_LOCAL: AUTH_LABEL.none,
+};
+const accessText = ({ auth, env }: McpPreset): string =>
+  NOT_A_KEY[env[0] ?? ''] ?? AUTH_LABEL[auth];
 
 /** How many business apps the list shows before a person asks for all. */
 const FEW_APPS = 6;
@@ -1177,7 +1186,7 @@ function McpPresetPicker({
               </span>
               <span className="mcp-tile-tags">
                 {used.has(preset.id) && <span className="tag tag-green">Set up</span>}
-                <span className="tag">{AUTH_LABEL[preset.auth]}</span>
+                <span className="tag">{accessText(preset)}</span>
                 {preset.readOnly && <span className="tag tag-green">Read-only</span>}
                 {preset.ticket === true && (
                   <span className="tag tag-blue">Ticket steps</span>
@@ -1242,7 +1251,7 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
     <div className="mcp-guide">
       <div className="mcp-guide-tags">
         <span className="tag">{preset.category}</span>
-        <span className="tag">{AUTH_LABEL[preset.auth]}</span>
+        <span className="tag">{accessText(preset)}</span>
         {preset.readOnly && <span className="tag tag-green">Read-only</span>}
         {preset.ticket === true && (
           <span className="tag tag-blue">Works with Ticket steps</span>

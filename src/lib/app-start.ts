@@ -34,18 +34,12 @@ export function workflowWithAction(
     stepPlaces(workflow).find((place) => place.after === id && !isAfterFailure(place)) ??
     null;
   const tell = STEP_CHOICES.find((one) => one.id === 'tell');
-  return {
-    workflow:
-      tell === undefined
-        ? workflow
-        : insertStep(
-            workflow,
-            stepInYourWords(stepOf(tell, materialAt(workflow, next), null)),
-            next,
-            at,
-          ).workflow,
-    stepId: id,
-  };
+  if (tell === undefined) return { workflow, stepId: id };
+  const message = stepInYourWords(stepOf(tell, materialAt(workflow, next), null));
+  // Nobody chose who gets it. Without this, it goes to every service and
+  // browser that is switched on, also to a chat with others in it.
+  message.config = { ...message.config, sendTo: 'inbox' };
+  return { workflow: insertStep(workflow, message, next, at).workflow, stepId: id };
 }
 
 /** Two quick clicks make one workflow. */

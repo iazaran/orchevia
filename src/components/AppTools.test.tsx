@@ -148,6 +148,31 @@ it('finds a tool in a long list and keeps what is out of sight', async () => {
   expect((await save())?.appTools).toEqual({ mail: ['tool_3', 'tool_7'] });
 });
 
+it('offers every tool of a very long list once the app was asked', async () => {
+  const all = Array.from({ length: 502 }, (_, at) => ({
+    name: `tool_${String(at)}`,
+    description: `Does ${String(at)}\nand more`,
+  }));
+  // Orchevia keeps the first 500.
+  remember(all.slice(0, 500).map(({ name }) => ({ name })));
+  vi.spyOn(backend, 'mcpListTools').mockResolvedValue(all);
+  open({ appTools: { mail: ['tool_501', 'gone'] } });
+  const box = (name: string): HTMLElement => screen.getByRole('checkbox', { name });
+  await user.type(
+    await screen.findByRole('searchbox', { name: 'Find a tool of Mail' }),
+    '50',
+  );
+  // It may be one of those that were not kept.
+  expect(box('tool_501')).toHaveAccessibleDescription('');
+  expect(screen.queryByRole('checkbox', { name: 'tool_500' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Look again' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'tool_500' }));
+  expect(box('tool_501')).toHaveAccessibleDescription('Does 501');
+  await user.clear(screen.getByRole('searchbox'));
+  expect(box('gone')).toHaveAccessibleDescription(/did not have this tool/);
+  expect((await save())?.appTools).toEqual({ mail: ['tool_501', 'gone', 'tool_500'] });
+});
+
 it('offers no choice that an older computer would drop', async () => {
   vi.spyOn(backend, 'rememberedMcpTools').mockRejectedValue(
     'Update Orchevia on the selected computer to use this action.',

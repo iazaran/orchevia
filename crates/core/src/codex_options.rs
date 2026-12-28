@@ -430,4 +430,30 @@ Options:
         profile.executable = Some(starter.to_string_lossy().into_owned());
         assert_eq!(of(&profile, None), CodexOptions::default());
     }
+
+    #[test]
+    fn a_draft_asks_the_codex_of_the_project_where_it_runs() {
+        let home = tempfile::tempdir().unwrap();
+        let starter = home.path().join("shims").join("codex");
+        std::fs::create_dir_all(starter.parent().unwrap()).unwrap();
+        let script = "#!/bin/sh\n[ -f new ] && echo '  --effort <LEVEL>'\nexit 0\n";
+        std::fs::write(&starter, script).unwrap();
+        std::fs::set_permissions(&starter, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (new, old) = (home.path().join("new"), home.path().join("old"));
+        for folder in [&new, &old] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        std::fs::write(new.join("new"), "").unwrap();
+        let mut profile = StandIn::new(NEW).profile();
+        profile.executable = Some(starter.to_string_lossy().into_owned());
+        for (own, project, takes) in [(&new, &old, false), (&old, &new, true)] {
+            profile.working_dir_mode = crate::agents::WorkingDirMode::Profile;
+            profile.working_dir = own.to_str().map(str::to_string);
+            let folder = project.to_str();
+            let command = crate::generation::generator_command(&profile, "Write", folder).unwrap();
+            assert_eq!(command.working_dir.as_deref(), folder);
+            let has = command.args.iter().any(|arg| arg == "--effort");
+            assert_eq!(has, takes, "{:?}", command.args);
+        }
+    }
 }

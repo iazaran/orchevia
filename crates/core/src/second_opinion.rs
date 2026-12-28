@@ -1027,7 +1027,16 @@ fn listed(points: &[Point], to_first: bool) -> String {
         let Some(reply) = point.reply.as_ref().filter(|_| !to_first) else {
             continue;
         };
+        // What it says about a rule tells the rule, and only the first AI got
+        // those (`HAD_RULES`).
+        let by_rule = reply.from.as_deref() == Some(RULES);
         match reply.does {
+            Does::Corrects if by_rule => out.push_str(
+                "The other AI corrected its answer because of a rule that you do not see.\n",
+            ),
+            Does::Defends if by_rule => {
+                out.push_str("The other AI defends its answer with a rule that you do not see.\n")
+            }
             Does::Corrects => out.push_str(&format!(
                 "The other AI corrected its answer: {}\n",
                 mark(&reply.why)

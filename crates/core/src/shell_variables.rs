@@ -177,7 +177,8 @@ fn script_of(args: &[String]) -> Option<(&str, bool)> {
 /// How a script uses a name.
 #[derive(Debug, Default)]
 struct Used {
-    plain: bool,
+    /// Read as it is, at a place where a name without a value stops the script.
+    strict: bool,
     /// `${NAME?}` or `${NAME:?}`.
     must: bool,
     not_empty: bool,
@@ -194,6 +195,43 @@ fn is_name(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+/// The program of a command and what follows it.
+fn words_of(command: &str) -> (&str, Vec<&str>) {
+    let mut words = command.split_whitespace().skip_while(|word| {
+        matches!(
+            *word,
+            "if" | "then"
+                | "else"
+                | "elif"
+                | "do"
+                | "while"
+                | "until"
+                | "!"
+                | "time"
+                | "builtin"
+                | "command"
+        )
+    });
+    (words.next().unwrap_or(""), words.collect())
+}
+
+/// What `set -u`, `set +o nounset` and the like say, or `None`.
+fn says_strict(command: &str) -> Option<bool> {
+    let ("set", words) = words_of(command) else {
+        return None;
+    };
+    let mut said = None;
+    for (at, word) in words.iter().enumerate() {
+        let on = word.starts_with('-');
+        let letters = word.strip_prefix(['-', '+']).unwrap_or("");
+        let named = letters.ends_with('o') && words.get(at + 1) == Some(&"nounset");
+        if letters.contains('u') || named {
+            said = Some(on);
+        }
+    }
+    said
+}
+
 /// `None` when it cannot be followed.
 fn read(script: &str, strict: bool) -> Option<Vec<Variable>> {
     if script.len() > LONGEST {
@@ -201,35 +239,18 @@ fn read(script: &str, strict: bool) -> Option<Vec<Variable>> {
     }
     let mut reader = Reader {
         text: script.chars().collect(),
+        strict,
         ..Reader::default()
     };
     reader.commands(None)?;
     let mut parts = std::mem::take(&mut reader.parts);
     parts.push(std::mem::take(&mut reader.code));
 
-    let mut strict = strict;
-    let mut loose = false;
     let mut own: HashSet<&str> = HashSet::new();
     for part in &parts {
         own.extend(part.split(|c| !is_name(c)));
         for command in part.split([';', '|', '&', '\n', '(', ')', '{', '}']) {
-            let mut words = command.split_whitespace().skip_while(|word| {
-                matches!(
-                    *word,
-                    "if" | "then"
-                        | "else"
-                        | "elif"
-                        | "do"
-                        | "while"
-                        | "until"
-                        | "!"
-                        | "time"
-                        | "builtin"
-                        | "command"
-                )
-            });
-            let first = words.next().unwrap_or("");
-            let words: Vec<&str> = words.collect();
+            let (first, words) = words_of(command);
             let adds = match first {
                 "." | "source" | "eval" => return None,
                 "export" | "declare" | "typeset" | "readonly" | "local" | "read" => true,
@@ -244,16 +265,6 @@ fn read(script: &str, strict: bool) -> Option<Vec<Variable>> {
             {
                 return None;
             }
-            if first == "set" {
-                for (at, word) in words.iter().enumerate() {
-                    let named = words.get(at + 1) == Some(&"nounset");
-                    if let Some(on) = word.strip_prefix('-') {
-                        strict |= on.contains('u') || (on.ends_with('o') && named);
-                    } else if let Some(off) = word.strip_prefix('+') {
-                        loose |= off.contains('u') || (off.ends_with('o') && named);
-                    }
-                }
-            }
         }
     }
     // `export "NAME=$value"`
@@ -261,11 +272,10 @@ fn read(script: &str, strict: bool) -> Option<Vec<Variable>> {
         let before = reader.quoted[..at].trim_end_matches('+');
         own.extend(before.rsplit(|c| !is_name(c)).next());
     }
-    let strict = strict && !loose;
     let found = reader.used.iter().filter(|(name, used)| {
         let large = !name.contains(|c: char| c.is_ascii_lowercase());
         !used.optional
-            && (used.must || (strict && used.plain && large))
+            && (used.must || (used.strict && large))
             && !own.contains(name.as_str())
             && !ALWAYS_THERE.contains(&name.as_str())
             && !name.starts_with("BASH")
@@ -288,6 +298,11 @@ struct Reader {
     aside: usize,
     /// The commands without what is in quotes and remarks.
     code: String,
+    /// Whether a name without a value stops the script here, up to where in
+    /// `code` that is known, and what it was before each open `(`.
+    strict: bool,
+    known: usize,
+    outer: Vec<bool>,
     /// The same of finished `$(…)`.
     parts: Vec<String>,
     quoted: String,
@@ -333,13 +348,37 @@ impl Reader {
         Some(())
     }
 
-    /// The commands of `$(…)` and of backticks.
+    /// The commands of `$(…)` and of backticks. What they set ends with them.
     fn inner(&mut self, end: char) -> Option<()> {
+        let strict = self.is_strict();
         let code = std::mem::take(&mut self.code);
+        let known = std::mem::take(&mut self.known);
+        let outer = std::mem::take(&mut self.outer);
         self.deeper(|reader| reader.commands(Some(end)))?;
         let inner = std::mem::replace(&mut self.code, code);
         self.parts.push(inner);
+        (self.strict, self.known, self.outer) = (strict, known, outer);
         Some(())
+    }
+
+    /// After all commands that ended before this place.
+    fn is_strict(&mut self) -> bool {
+        let new = &self.code[self.known..];
+        let mut from = 0;
+        for (at, c) in new.char_indices() {
+            if !";|&\n(){}".contains(c) {
+                continue;
+            }
+            self.strict = says_strict(&new[from..at]).unwrap_or(self.strict);
+            match c {
+                '(' => self.outer.push(self.strict),
+                ')' => self.strict = self.outer.pop().unwrap_or(self.strict),
+                _ => {}
+            }
+            from = at + c.len_utf8();
+        }
+        self.known += from;
+        self.strict
     }
 
     fn commands(&mut self, end: Option<char>) -> Option<()> {
@@ -498,7 +537,8 @@ impl Reader {
             }
             Some(c) if c == '_' || c.is_ascii_alphabetic() => {
                 let name = self.name();
-                self.uses(name, |used| used.plain = true);
+                let strict = self.is_strict();
+                self.uses(name, |used| used.strict |= strict);
             }
             // `$#`, `$1`
             Some(c) if c.is_ascii_digit() || "#?!$*@-".contains(c) => self.at += 1,
@@ -523,8 +563,9 @@ impl Reader {
             if self.is("[") || default {
                 self.used.entry(name).or_default().optional = true;
             } else {
+                let strict = self.is_strict();
                 self.uses(name, |used| {
-                    used.plain |= !must;
+                    used.strict |= strict && !must;
                     used.must |= must;
                     used.not_empty |= must && full;
                 });
@@ -667,6 +708,9 @@ mod tests {
             "set -u\n# SHOP_URL=1\necho 'SHOP_URL=1' ${#SHOP_URL}",
             "set -u\ncase $1 in\n  a) echo \"$SHOP_URL\" ;;\nesac",
             "set -u\nfor n in 1 2; do echo $((n << 2)) \"$SHOP_URL\"; done",
+            "set -u; echo \"$SHOP_URL\"; set +u; echo $SHOP_KEY",
+            "echo $SHOP_KEY; set -o nounset; (set +u; echo $SHOP_KEY); echo $SHOP_URL",
+            "x=$(set -u; echo $SHOP_URL); echo $SHOP_KEY",
         ] {
             assert_eq!(of(script), ["SHOP_URL"], "{script}");
         }
@@ -685,6 +729,8 @@ mod tests {
         for script in [
             "echo $SHOP_URL",
             "set -u; set +u; echo $SHOP_URL",
+            "echo \"$SHOP_URL\"; set -u",
+            "(set -u; ls); echo $SHOP_URL",
             "set -u\necho ${SHOP_URL:-x} $SHOP_URL",
             "set -u\necho ${SHOP_URL-x} ${SHOP_KEY:=y} ${SHOP_NAME:+z}",
             "[ -n \"${SHOP_URL:-}\" ] && echo ${SHOP_URL:?}",

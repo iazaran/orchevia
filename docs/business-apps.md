@@ -150,7 +150,8 @@ the app, saves the reminders in a file and shows them in your Inbox. **You send 
 
 - An invoice without a due date gets no reminder. It is under **What needs a look**.
 - For an invoice that is paid in part, the reminder names the amount that is still open.
-- An amount keeps its currency. Nothing is added up.
+- An amount keeps its currency. Nothing is added up. An invoice from an app without a currency is
+  under **What needs a look**.
 - It reads up to 300 unpaid invoices. When the app has more, the result says so at the top.
 
 What an app does not give is missing in the reminder:

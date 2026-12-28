@@ -350,6 +350,12 @@ impl Showing {
         (silent >= TOO_SILENT).then_some(Place::Orchevia)
     }
 
+    /// Whether it is time to say who wanted to go to another website. A page
+    /// that is only busy says that itself in a moment. One that is gone does not.
+    pub fn sorts_out(&self, answered: bool, silent: Duration) -> bool {
+        answered || self.nothing_open() || silent >= TOO_SILENT
+    }
+
     /// The website has shown no page yet.
     pub fn nothing_open(&self) -> bool {
         self.view.page.is_empty()
@@ -1154,6 +1160,20 @@ mod tests {
         showing.looked(&format!("{SITE}/login"), true);
         assert_eq!(showing.place_to_ask(ms(1500), false), None);
         assert_eq!(showing.place_to_ask(ms(6000), false), Some(Place::Orchevia));
+    }
+
+    #[test]
+    fn a_page_that_is_gone_does_not_hold_back_the_question() {
+        let ms = Duration::from_millis;
+        let mut showing = Showing::new("x", SITE, None, false).unwrap();
+        assert!(showing.sorts_out(false, ms(0)), "there is no page yet");
+        showing.looked(&format!("{SITE}/login"), true);
+        assert!(showing.sorts_out(true, ms(0)));
+        assert!(!showing.sorts_out(false, ms(4000)));
+        assert!(showing.sorts_out(false, ms(5000)));
+        // Then it is asked in the window of Orchevia at once.
+        showing.turned_away(SSO, Asker::SeemsPage);
+        assert_eq!(showing.place_to_ask(ms(5000), false), Some(Place::Orchevia));
     }
 
     #[test]

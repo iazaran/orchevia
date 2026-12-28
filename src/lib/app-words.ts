@@ -110,6 +110,14 @@ const SMALL = new Set(
   SPOKEN.flatMap((one) => parts(list.small[one]).flatMap(plainWords)),
 );
 
+/** Words that turn the next ones around, as in “not overdue”. */
+const WITHOUT = new Set(
+  SPOKEN.flatMap((one) => parts(list.without[one]).map((words) => plainWords(words)[0])),
+);
+/** How many words can stand between: “not more than 30 days overdue” has too
+ * many, and says something else. */
+const NEAR = 3;
+
 /** By their first word, the longest first. */
 function byFirstWord(entries: Entry[]): Map<string, Entry[]> {
   const found = new Map<string, Entry[]>();
@@ -224,7 +232,12 @@ export function askedFor(query: string): Asked {
     } else if (entry?.other !== undefined) {
       if (!others.includes(entry.other)) others.push(entry.other);
     } else if (entry?.means !== undefined) {
-      fill = { ...fill, ...entry.fill };
+      // No action can leave out what it is asked for, and the opposite would be
+      // wrong. So the field stays empty, and the person sees all of them.
+      const turned = left
+        .slice(Math.max(0, at - NEAR), at)
+        .some((before) => before !== null && WITHOUT.has(before));
+      if (!turned) fill = { ...fill, ...entry.fill };
       for (const any of entry.means)
         add({
           any,

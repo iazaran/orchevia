@@ -8803,8 +8803,7 @@
                           "path": "currency"
                         },
                         "shape": "currency",
-                        "write": "plain",
-                        "optional": true
+                        "write": "plain"
                       },
                       {
                         "name": "due",
@@ -9143,8 +9142,7 @@
                           "path": "currency"
                         },
                         "shape": "currency",
-                        "write": "plain",
-                        "optional": true
+                        "write": "plain"
                       },
                       {
                         "name": "due",
@@ -9313,8 +9311,7 @@
                           "path": "currency"
                         },
                         "shape": "currency",
-                        "write": "plain",
-                        "optional": true
+                        "write": "plain"
                       },
                       {
                         "name": "due",
@@ -9653,8 +9650,7 @@
                           "path": "currency"
                         },
                         "shape": "currency",
-                        "write": "plain",
-                        "optional": true
+                        "write": "plain"
                       },
                       {
                         "name": "due",
@@ -9823,8 +9819,7 @@
                           "path": "currency"
                         },
                         "shape": "currency",
-                        "write": "plain",
-                        "optional": true
+                        "write": "plain"
                       },
                       {
                         "name": "due",
@@ -9993,8 +9988,7 @@
                           "path": "currency"
                         },
                         "shape": "currency",
-                        "write": "plain",
-                        "optional": true
+                        "write": "plain"
                       },
                       {
                         "name": "due",

@@ -328,6 +328,13 @@
     "de": "ein, eine, einen, einem, einer, eines, der, die, das, den, dem, des, im, in, an, am, auf, aus, bei, zu, zum, zur, für, von, vom, mit, und, oder, ich, mir, mich, mein, meine, meinen, meiner, meinem, wir, uns, unser, unsere, unseren, du, sie, es, ist, sind, war, habe, hat, haben, will, möchte, bitte, wer, alle, allen, jeden, jede, jedes, jeder, noch, nicht, hinzu, dann, tag, tage, woche, wochen, monat, monate, morgen, abend, heute, gestern, montag, dienstag, mittwoch, donnerstag, freitag, samstag, sonntag, automatisch, steht, stehen, gibt, zwei, drei, vier, fünf, zehn, stunde, stunden, uhr, minuten, mehr, als, wie, über, ab, was",
     "es": "un, una, unos, unas, el, la, los, las, lo, de, del, al, a, en, por, para, con, y, o, e, yo, me, mi, mis, nos, nuestro, nuestra, nuestros, nuestras, tu, su, sus, es, son, he, ha, han, hay, quiero, quisiera, puedo, quien, quién, quienes, que, todos, todas, toda, cada, aun, aún, todavía, no, se, este, esta, estos, estas, día, días, semana, semanas, mes, meses, mañana, tarde, hoy, ayer, lunes, martes, miércoles, jueves, viernes, sábado, domingo, automáticamente, favor, tengo, tenemos, tiene, tienen, dos, tres, cuatro, cinco, diez, hora, horas, minutos, más, como, cómo, sobre, les, nosotros"
   },
+  "without": {
+    "en": "not, isn t, aren t, don t, wasn t, weren t, never, without, except, excluding, no",
+    "fr": "pas, non, sans, sauf, hors, jamais",
+    "nl": "niet, geen, zonder, behalve, nooit",
+    "de": "nicht, kein, keine, keinen, keiner, ohne, ausser, nie",
+    "es": "no, sin, excepto, salvo, nunca"
+  },
   "words": [
     {
       "for": "list|find|read",

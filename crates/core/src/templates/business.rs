@@ -437,8 +437,9 @@ fn invoice_values(y: f64, from: Option<&InvoiceApp>) -> Node {
         need("customer", "customer", Shape::Text),
         note("email", "email", "To: "),
         need("amount", from.amount, Shape::Money),
+        // These apps give it with each invoice. Without it, nobody knows how much
+        // it is.
         Need {
-            optional: !from.only_euro,
             done: if from.only_euro { &["EUR"] } else { &[] },
             ..need("currency", "currency", Shape::Currency)
         },

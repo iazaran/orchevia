@@ -1927,7 +1927,9 @@ impl<'a> Look<'a> {
         };
         let listed = known.get(&server.id).map(|known| &known.tools);
         let gone = listed.filter(|tools| {
-            !wanted.is_empty()
+            // A longer list was cut when it was kept.
+            tools.len() < crate::draft_context::MAX_KEPT
+                && !wanted.is_empty()
                 && !tools
                     .iter()
                     .any(|tool| wanted.contains(&tool.name.as_str()))

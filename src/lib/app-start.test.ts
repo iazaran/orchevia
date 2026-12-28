@@ -38,7 +38,11 @@ it('makes a workflow of four steps in one line for each action', async () => {
       label: choice.title,
       config: { appAction: { app: choice.app.id, action: choice.deed.id } },
     });
-    expect(line[2]?.config.message).toBe(`{{node.${stepId}.text}}`);
+    // Only the person sees the result, until they choose somebody else.
+    expect(line[2]?.config).toEqual({
+      message: `{{node.${stepId}.text}}`,
+      sendTo: 'inbox',
+    });
     // It needs no AI and nothing in it is wrong, except what the person fills in.
     expect(workflow.nodes.some(({ type }) => type === 'agent')).toBe(false);
     for (const issue of await backends.getBackend().validateWorkflow(workflow))

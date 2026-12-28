@@ -82,11 +82,34 @@ it.each([
   ['claude', ['-p', 'Write'], true],
   ['copilot', ['-p', 'Write'], true],
   ['bash', ['-c', 'cd app && MODE=fast codex exec "Write"'], true],
+  ['bash', ['-c', "exec codex exec 'Summarize this'"], true],
+  ['bash', ['-c', 'text=$(nohup timeout 60 claude -p "Write" </dev/null)'], true],
+  ['bash', ['-c', 'ask() { "$@"; }\nask gemini -p "Write"'], true],
+  ['zsh', ['-c', "bash -c 'codex exec -'"], true],
+  ['env', ['MODE=fast', '/usr/local/bin/codex', 'exec', "It's new"], true],
+  ['npx', ['-y', '@openai/codex@latest', 'exec', 'Write'], true],
+  ['bash', ['-c', 'npx prettier --check .'], false],
+  ['codex', ['--version'], false],
+  ['bash', ['-c', 'claude -v && codex login status && codex exec --help'], false],
+  ['bash', ['-c', 'command -v codex'], false],
   ['bash', ['-c', 'echo "claude is a name"'], false],
   ['git', ['log', 'claude'], false],
 ])('sees that a command starts an AI: %s %j', (executable, args, asks) => {
   const share = read(flow([['run', 'command', { executable, args }]]));
   expect(share.asking).toEqual(asks ? ['run'] : undefined);
+});
+
+it.each([
+  ['bash', ['-c', '"$AI" "Write"'], true],
+  ['bash', ['-c', 'source ./setup.sh; check'], true],
+  ['bash', ['-c', 'echo "not the end'], true],
+  ['sh', ['write.sh'], true],
+  ['bash', ['-c', 'for f in *.md; do (wc -l "$f"); done'], false],
+  ['pnpm', ['test'], false],
+])('says when it cannot see that: %s %j', (executable, args, unclear) => {
+  const share = read(flow([['run', 'command', { executable, args }]]));
+  expect(share.asking).toBeUndefined();
+  expect(share.unclear).toEqual(unclear ? ['run'] : undefined);
 });
 
 it('names rounds and other AIs, and does not count on a step behind a condition', () => {

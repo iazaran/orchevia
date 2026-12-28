@@ -175,6 +175,18 @@ describe('actions of business apps by the words people use', () => {
       return appStep(choice, []).config.appAction.fields;
     };
     expect(fields('overdue invoices in Odoo')).toEqual({ overdue: 'yes' });
+    for (const others of [
+      'Odoo invoices that are not overdue',
+      "Odoo invoices that aren't overdue yet",
+      'factures Odoo qui ne sont pas en retard',
+      'Odoo Rechnungen, die noch nicht überfällig sind',
+      'Odoo facturen die niet te laat zijn',
+      'facturas de Odoo no vencidas',
+    ])
+      expect(fields(others), others).toEqual({});
+    expect(fields('overdue invoices in Odoo that are not paid')).toEqual({
+      overdue: 'yes',
+    });
     expect(fields('unpaid invoices in Odoo')).toEqual({});
     expect(fields('unpaid invoices in Stripe')).toEqual({ status: 'open' });
     expect(fields('gewonnen deals in Pipedrive')).toEqual({ status: 'won' });

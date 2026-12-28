@@ -8,6 +8,7 @@ import type { McpServerConfig } from './integrations';
 import { nestedBelow, type WorkflowLookup } from './nested';
 import { conflictOf } from './private-mode';
 import { opinionOn } from './second-opinion';
+import { shellCalls } from './shell-text';
 import {
   classifyEdgeLabel,
   commandPublishes,
@@ -34,33 +35,82 @@ export interface AiShare {
   outside: WorkflowNode[];
   /** Steps of which nobody can see whether they do. */
   perhaps: WorkflowNode[];
+  /** Commands of which nobody can see whether they start an AI. */
+  unclear: WorkflowNode[];
 }
 
 const AI_PROGRAMS = new Set([
   ...BUILTIN_ADAPTERS.map((adapter) => ADAPTERS[adapter].executable),
   ...CUSTOM_CLI_PRESETS.map((preset) => preset.executable),
 ]);
-const SHELLS = new Set(['', 'bash', 'sh', 'zsh', 'dash']);
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash']);
+/** Programs that fetch another one from npm and start it, with its name there. */
+const FETCHERS = new Set(['npx', 'bunx', 'pnpx']);
+const PACKAGES = new Map([
+  ['@openai/codex', 'codex'],
+  ['@anthropic-ai/claude-code', 'claude'],
+  ['@google/gemini-cli', 'gemini'],
+  ['@github/copilot', 'copilot'],
+  ['opencode-ai', 'opencode'],
+]);
+/** An AI program that only tells about itself, or is set up. */
+const NO_QUESTION =
+  /^(?:version|help|login|logout|auth|update|upgrade|doctor|mcp|config|completion)$/;
+/** A script in a script in a script. */
+const DEEPEST = 5;
 
-/** Whether a command starts an AI by itself, also as a line of its script. */
-function startsAi({ type, config }: WorkflowNode): boolean {
-  if (type !== 'command') return false;
-  const program = programName(config.executable ?? '');
-  if (AI_PROGRAMS.has(program)) return true;
-  if (!SHELLS.has(program)) return false;
-  return (config.args ?? [])
-    .flatMap((script) => script.split(/[\n;|&()]+/))
-    .some((line) => {
-      const [first = ''] = line
-        .trim()
-        .split(/\s+/)
-        .filter((word) => !/^\w+=/.test(word));
-      return AI_PROGRAMS.has(programName(first)) && line.trim().includes(' ');
-    });
+const asked = (args: readonly (string | null)[]): boolean =>
+  !NO_QUESTION.test(args[0] ?? '') &&
+  !args.some((arg) => arg === '--help' || arg === '--version') &&
+  !(args.length === 1 && /^-[vVh]$/.test(args[0] ?? ''));
+
+function startedAi(
+  executable: string,
+  args: readonly (string | null)[],
+  depth: number,
+): 'yes' | 'no' | 'unclear' {
+  const program = programName(executable);
+  if (AI_PROGRAMS.has(program)) return asked(args) ? 'yes' : 'no';
+  if (FETCHERS.has(program)) {
+    const at = args.findIndex((arg) => arg !== null && !arg.startsWith('-'));
+    const name = (args[at] ?? '').replace(/(.)@[^@/]*$/, '$1');
+    const fetched = PACKAGES.get(name) ?? name;
+    return AI_PROGRAMS.has(fetched) && asked(args.slice(at + 1)) ? 'yes' : 'no';
+  }
+  if (!SHELLS.has(program)) return 'no';
+  const text = args.findIndex((arg) => /^-[a-zA-Z]*c$/.test(arg ?? ''));
+  const script = text < 0 ? undefined : args[text + 1];
+  // A file with commands, or a text that comes from somewhere else.
+  if (typeof script !== 'string' || depth > DEEPEST)
+    return args.length > 0 ? 'unclear' : 'no';
+  return inScript(script, depth + 1);
+}
+
+function inScript(script: string, depth: number): 'yes' | 'no' | 'unclear' {
+  const { calls, unsure } = shellCalls(script);
+  const all = calls.map(({ name, args }) =>
+    name === null ? 'no' : startedAi(name, args, depth),
+  );
+  if (all.includes('yes')) return 'yes';
+  return unsure || all.includes('unclear') ? 'unclear' : 'no';
+}
+
+/** Whether a command starts an AI by itself, also as a line of its script or
+ * through another program such as `env`. */
+function startsAi({ type, config }: WorkflowNode): 'yes' | 'no' | 'unclear' {
+  if (type !== 'command') return 'no';
+  const { executable = '', args = [], scriptFile = '' } = config;
+  if (scriptFile.trim() !== '') return 'unclear';
+  if (executable.trim() === '') return 'no';
+  // As one line of a shell, which knows the programs that start others.
+  const words = [executable.trim(), ...args].map((word) =>
+    /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", String.raw`'\''`)}'`,
+  );
+  return inScript(words.join(' '), 0);
 }
 
 const asksItself = (node: WorkflowNode): boolean =>
-  node.type === 'agent' || startsAi(node);
+  node.type === 'agent' || startsAi(node) === 'yes';
 
 /** Whether a step without AI works with something outside of this computer. */
 function leaves(
@@ -106,6 +156,7 @@ export function aiShare(
     open: [],
     outside: [],
     perhaps: [],
+    unclear: [],
   };
   const sure = onEveryWay(workflow);
   for (const node of realSteps(workflow)) {
@@ -122,7 +173,10 @@ export function aiShare(
     const ways = all.map((one) => leaves(one, servers));
     if (ways.includes('yes')) share.outside.push(node);
     else if (ways.includes('perhaps')) share.perhaps.push(node);
-    if (!all.some(asksItself)) continue;
+    if (!all.some(asksItself)) {
+      if (all.some((one) => startsAi(one) === 'unclear')) share.unclear.push(node);
+      continue;
+    }
     share.asking.push(node);
     if (!sure.has(node.id)) share.always = false;
     if (type === 'workflow' && (config.forEach ?? '').trim() !== '')

@@ -137,6 +137,8 @@ interface Seen {
   start: Map<string, number>;
   /** After `source`, a name can be a function, or a program of another place. */
   unsure: boolean;
+  /** A program that it starts has its name in a variable. */
+  unnamed: boolean;
   /** After `cd`, a file is not where the step works. */
   elsewhere: boolean;
 }
@@ -599,9 +601,14 @@ class Reader {
       const { making } = this.seen;
       if (rest[0]?.given === true && making !== null && !this.seen.start.has(making.name))
         this.seen.start.set(making.name, making.dropped);
-      name = rest[0]?.text ?? null;
+      const [first] = rest;
+      name = first?.text ?? null;
       rest = rest.slice(1);
-      if (name === null) break;
+      if (name === null) {
+        if (first !== undefined && first !== LATER && first.given !== true)
+          this.seen.unnamed = true;
+        break;
+      }
       if (/^(?:command|type|which|where|whence|hash)$/.test(name)) {
         const looks = rest.some(({ text }) => /^-[a-zA-Z]*[vV]/.test(text ?? ''));
         if (name !== 'command' || looks) {
@@ -685,8 +692,8 @@ class Reader {
   }
 }
 
-/** What this script needs. An unclear one needs nothing that is certain. */
-export function readShell(script: string): ShellNeeds {
+/** `null` for a script that does not read as one. */
+function follow(script: string): Seen | null {
   const seen: Seen = {
     calls: [],
     runs: new Set(),
@@ -697,29 +704,79 @@ export function readShell(script: string): ShellNeeds {
     making: null,
     start: new Map(),
     unsure: false,
+    unnamed: false,
     elsewhere: false,
   };
-  const nothing = { runs: [], asks: [], reads: [], writes: [], makes: [] };
-  if (script.length > LONGEST) return nothing;
+  if (script.length > LONGEST) return null;
   try {
     new Reader(script, seen, 0).list('');
   } catch (error: unknown) {
-    if (error instanceof Unclear) return nothing;
+    if (error instanceof Unclear) return null;
     throw error;
   }
+  return seen;
+}
+
+/** The commands of a script. Of one that starts another program, such as `env`,
+ * it is that program. `null` stands for what is only known in the run. */
+export interface ShellCalls {
+  calls: { name: string | null; args: (string | null)[] }[];
+  /** More can be started there than these. */
+  unsure: boolean;
+}
+
+export function shellCalls(script: string): ShellCalls {
+  const seen = follow(script);
+  if (seen === null) return { calls: [], unsure: true };
+  let { unsure } = seen;
+  const calls = seen.calls.map(({ name, rest }) => {
+    const at = seen.own.has(name ?? '') ? seen.start.get(name ?? '') : undefined;
+    const words = at === undefined ? rest : rest.slice(at + 1);
+    const program = at === undefined ? name : (rest[at]?.text ?? null);
+    return { name: program, args: words.map(({ text }) => text) };
+  });
+  if (seen.unnamed) unsure = true;
+  return { calls, unsure };
+}
+
+/** The same file has the same path here, as far as its folder is known. */
+function plainPath(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '.' || (part === '' && parts.length > 0)) continue;
+    const last = parts.at(-1);
+    if (part === '..' && last !== undefined && !/^(?:\.\.|~|)$/.test(last)) parts.pop();
+    else parts.push(part);
+  }
+  return parts.join('/');
+}
+
+/** What this script needs. An unclear one needs nothing that is certain. */
+export function readShell(script: string): ShellNeeds {
+  const seen = follow(script);
+  if (seen === null) return { runs: [], asks: [], reads: [], writes: [], makes: [] };
   const reads = new Set<string>();
   const writes = new Set<string>();
   const makes = new Set<string>();
+  /** Files that are there by now: with their path, or only the name of one
+   * whose folder is not known. */
+  const there = new Set<string>();
+  const somewhere = new Set<string>();
   for (const { name, ...call } of seen.calls) {
     // What a function of the script does with a word is not known.
     const own = name !== null && seen.own.has(name);
     const program = own ? call.rest[seen.start.get(name) ?? NaN]?.text : undefined;
     if (!call.unsure && isNeed(program ?? '')) seen.runs.add(program ?? '');
     for (const file of own ? [] : call.reads)
-      if (!makes.has(file.split('/').pop() ?? '')) reads.add(file);
+      if (!there.has(plainPath(file)) && !somewhere.has(file.split('/').pop() ?? ''))
+        reads.add(file);
     for (const file of call.writes) {
       makes.add(file.name);
-      if (file.path !== null) writes.add(file.path);
+      if (file.path === null) somewhere.add(file.name);
+      else {
+        writes.add(file.path);
+        there.add(plainPath(file.path));
+      }
     }
   }
   if (!seen.unsure) seen.inside.forEach((name) => seen.runs.add(name));

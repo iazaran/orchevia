@@ -309,4 +309,11 @@ describe('the files of a script', () => {
     expect([reads, writes]).toEqual([[], []]);
     expect(makes).toEqual(['plan.md', 'b.json']);
   });
+
+  it('are another one in another folder', () => {
+    const { reads } = readShell(
+      'echo ok >out/report.json; cat in/report.json ./out/report.json out/../out/report.json',
+    );
+    expect(reads).toEqual(['in/report.json']);
+  });
 });

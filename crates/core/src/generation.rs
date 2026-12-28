@@ -2196,15 +2196,19 @@ pub(crate) fn generator_command(
             }
         }
     }
-    let profile = profile.as_ref();
-    // Text mode: the proposal JSON is parsed from the CLI's plain response.
-    let mut spec = crate::agents::build_text_agent_command(profile, prompt, None)?;
     if let Some(dir) = repo_dir {
         if !crate::paths::is_folder(dir) {
             return Err("Repository directory no longer exists.".into());
         }
-        spec.working_dir = Some(dir.into());
+        // Before the command is made: another folder can have another version
+        // of the program, which takes other options.
+        let profile = profile.to_mut();
+        profile.working_dir_mode = crate::agents::WorkingDirMode::Profile;
+        profile.working_dir = Some(dir.into());
     }
+    let profile = profile.as_ref();
+    // Text mode: the proposal JSON is parsed from the CLI's plain response.
+    let mut spec = crate::agents::build_text_agent_command(profile, prompt, None)?;
     // Drafting reads and writes nothing, so Codex needs no repository: a goal
     // from Home has none, and the app itself may start outside one.
     if profile.adapter == crate::agents::AdapterKind::Codex

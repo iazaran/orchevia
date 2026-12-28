@@ -152,13 +152,12 @@ impl Session {
                 showing.heard(&look.address, &self.page.says);
                 showing.went_on(&look);
             }
-            // A page that is only busy says later who it was.
-            if answered || showing.nothing_open() {
+            let silent = self.silent.map_or(Duration::ZERO, |since| since.elapsed());
+            if showing.sorts_out(answered, silent) {
                 for away in std::mem::take(&mut self.away) {
                     showing.turned_away(&away.address, who_asked(&away, &self.page.around));
                 }
             }
-            let silent = self.silent.map_or(Duration::ZERO, |since| since.elapsed());
             showing.place_to_ask(silent, self.emptied)
         };
         match place {

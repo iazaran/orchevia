@@ -329,6 +329,9 @@
  "Open the {0} settings": [
   0
  ],
+ "Orchevia cannot see whether an AI is asked in {0}.": [
+  0
+ ],
  "Orchevia cannot see whether something leaves this computer in {0}.": [
   0
  ],
@@ -500,6 +503,9 @@
  "The branch {0} on the server has commits that this folder does not have. Get them first, for example with “git pull”. Orchevia never writes over them, so nothing was pushed.": [
   0
  ],
+ "The branch {0} or its server changed right after your yes, so nothing was pushed. Go on with the run to look at it again.": [
+  0
+ ],
  "The connection and its key are removed from this computer. {0} still knows the key; delete it there too if you no longer need it.": [
   0
  ],
@@ -558,6 +564,9 @@
   0
  ],
  "The worktree of this run is missing or was replaced: {0}. Nothing more was done there. Start a new run.": [
+  0
+ ],
+ "There are several open pull requests of the branch {0}. Write the number of one in the step.": [
   0
  ],
  "There is a newer comment of yours with other words, and nobody can tell whether it is the one of this step: {0}": [

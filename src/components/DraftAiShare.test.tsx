@@ -84,6 +84,22 @@ it.each<[string, Workflow, string[]]>([
     ],
   ],
   [
+    'a command that nobody can judge',
+    draft(
+      ['Write', 'agent'],
+      ['Check', 'command', { executable: 'bash', args: ['check.sh'] }],
+    ),
+    [
+      'Orchevia sees 1 of 2 steps that asks an AI.',
+      'Orchevia cannot see whether an AI is asked in “Check”.',
+    ],
+  ],
+  [
+    'only a command that nobody can judge',
+    draft(['Check', 'command', { executable: 'bash', args: ['check.sh'] }]),
+    ['Orchevia sees no step that asks an AI.'],
+  ],
+  [
     'a workflow that is not chosen',
     draft(['Weekly report', 'workflow']),
     [

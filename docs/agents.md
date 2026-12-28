@@ -617,9 +617,9 @@ except for the results of steps: the first step has none yet.
 - They reach every kind of AI in the same way: a program on this computer, a service on the web, and
   the second choice that steps in when an AI does not answer. When an answer has to be written once
   more, the AI gets them again.
-- An AI that only checks the answer of another one does not get them. It is told that there were
-  rules which it does not see, so that it does not take the effect of one for a mistake. The AI that
-  corrects or defends its own answer has them.
+- An AI that only checks the answer of another one does not get them, also not when the other one
+  quotes them. It is told that there were rules which it does not see, so that it does not take the
+  effect of one for a mistake. The AI that corrects or defends its own answer has them.
 - What Orchevia itself asks an AI for does without them: drafts, summaries of a memory, and checks of
   feedback.
 - **What the AI gets** shows them, and so do the texts of a finished run. Private words in them are

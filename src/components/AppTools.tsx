@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
-import type { McpServerConfig, RememberedTools } from '../lib/integrations';
+import type { KnownTool, McpServerConfig, RememberedTools } from '../lib/integrations';
 import { computerMessage } from '../lib/lookout';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
@@ -25,6 +25,11 @@ export interface KnownTools {
   error: string | null;
   read: () => Promise<void>;
 }
+
+/** Mirrors `MAX_KEPT` in `draft_context.rs`. */
+const KEPT_TOOLS = 500;
+/** What a setup of an AI can name. */
+const PLAIN_NAME = /^[^\s,()]{1,128}$/;
 
 /** What Orchevia remembers of the tools of all apps. Starts none of them. */
 export function useKnownTools(wanted: boolean): KnownTools {
@@ -68,8 +73,16 @@ export function AppTools({
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const choice = chosen === undefined ? 'all' : 'some';
-  const listed = known.lists?.[app.id]?.tools;
+  /** All that it answered now. Orchevia keeps only the first of a long list. */
+  const [answered, setAnswered] = useState<KnownTool[]>([]);
+  const kept = known.lists?.[app.id]?.tools;
+  const keptNames = new Set(kept?.map((tool) => tool.name));
+  const listed = kept && [
+    ...kept,
+    ...answered.filter(({ name }) => !keptNames.has(name) && PLAIN_NAME.test(name)),
+  ];
   const names = new Set(listed?.map((tool) => tool.name));
+  const isCut = (kept?.length ?? 0) >= KEPT_TOOLS && answered.length === 0;
   // What was chosen stays in sight, also when the app does not have it any more.
   const tools = [
     ...(chosen ?? []).filter((name) => !names.has(name)).map((name) => ({ name })),
@@ -84,8 +97,15 @@ export function AppTools({
     setLooking(true);
     setProblem(null);
     try {
-      await getBackend().mcpListTools(app.id);
+      const found = await getBackend().mcpListTools(app.id);
       await known.read();
+      setAnswered(
+        found.map(({ name, description, saysReadsOnly = false }) => ({
+          name,
+          about: (description.split('\n')[0] ?? '').slice(0, 120),
+          saysReadsOnly,
+        })),
+      );
     } catch (err) {
       setProblem(errorMessage(err));
     } finally {
@@ -163,7 +183,7 @@ export function AppTools({
                         <span>The app says that it only reads.</span>
                       </>
                     )}
-                    {listed !== undefined && !names.has(tool.name) && (
+                    {listed !== undefined && !isCut && !names.has(tool.name) && (
                       <span>
                         The app did not have this tool when Orchevia last looked. A step
                         stops before it starts until you take it out.

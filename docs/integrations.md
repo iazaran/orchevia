@@ -108,7 +108,8 @@ once more, because you cannot bring a folder back.
   had to stay. A folder that only has such a name, or a worktree that you made yourself, is never on it.
 - **What stays, whatever you choose.** A folder with changes that are not committed, with commits
   that are on no branch, tag or remote, with files that Git ignores and that no tool makes
-  again, or with a lock (`git worktree lock`). So does the folder of a run that is going, waits for
+  again, or with a lock (`git worktree lock`). In a folder such as `build`, only files that
+  tools are known to write may go, so an image or a JSON file of its own keeps the folder. So does the folder of a run that is going, waits for
   you, or failed and can still go on. The list says why. **Open folder** and **Open run** lead you
   there, and **Check again** looks once more after you saved the work.
 - **What goes.** The folder and Git's own record of it, with the packages and other files that tools
@@ -179,11 +180,16 @@ is pushed, when:
 - a file is not in a commit yet;
 - there is nothing to push;
 - the server has commits that the folder does not have;
+- Git is set to push to several addresses at once;
+- somebody made another commit, or chose another server, after your approval. Then you
+  see it and are asked again;
 - the branch is the main branch of the project, unless **Also when this is the main
   branch of the project** is on.
 
 **Pull request of the three steps below:** the number in the step. With 0 it is the
-`prNumber` run input, else the open pull request of the current branch.
+`prNumber` run input, else the open pull request of the current branch. A pull request
+of somebody else whose branch has the same name does not count, unless it has exactly the
+commit of the folder.
 
 **Ask for a review (`askReview`):** asks people and teams (`owner/team`). The names
 can come from a value such as `{{input.reviewers}}`. A name that GitHub does not
@@ -212,7 +218,8 @@ not count. Later steps can use:
 
 The list works in **For each** of a workflow step, which takes at most 50 items.
 `none` means that a bot is done and found nothing: it wrote no review, but its check
-or commit status on the newest commit ended with success in two looks in a row. While
+or commit status on the newest commit ended with success in two looks in a row at the
+same commit. While
 that check runs, the step waits, even when a review is there already. A check that
 ends in another way, such as "Review rate limited", is not a review. This can be
 wrong in two cases. A bot that leaves neither a review nor a check looks as if it

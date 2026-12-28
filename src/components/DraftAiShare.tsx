@@ -14,7 +14,7 @@ export function DraftAiShare({ draft }: { draft: Workflow }): React.JSX.Element 
     () => aiShare(draft, (id) => workflows.find((w) => w.id === id)?.definition, servers),
     [draft, workflows, servers],
   );
-  const { total, lists, rounds, checked, open, outside, perhaps } = share;
+  const { total, lists, rounds, checked, open, outside, perhaps, unclear } = share;
   if (total === 0) return null;
   return (
     <div className="preview-ai-share">
@@ -33,6 +33,8 @@ export function DraftAiShare({ draft }: { draft: Workflow }): React.JSX.Element 
           `Without an AI, ${stepNames(outside)} sends or fetches something outside this computer. `}
         {outside.length > 1 &&
           `Without an AI, ${stepNames(outside)} send or fetch something outside this computer. `}
+        {unclear.length > 0 &&
+          `Orchevia cannot see whether an AI is asked in ${stepNames(unclear)}. `}
         {perhaps.length > 0 &&
           `Orchevia cannot see whether something leaves this computer in ${stepNames(perhaps)}.`}
       </p>
@@ -40,8 +42,14 @@ export function DraftAiShare({ draft }: { draft: Workflow }): React.JSX.Element 
   );
 }
 
-function howMany({ total, asking, always, open }: AiShare): string {
+function howMany({ total, asking, always, open, unclear }: AiShare): string {
   const count = asking.length;
+  if (unclear.length > 0)
+    return count === 0
+      ? 'Orchevia sees no step that asks an AI.'
+      : count === 1
+        ? `Orchevia sees 1 of ${String(total)} steps that asks an AI.`
+        : `Orchevia sees ${String(count)} of ${String(total)} steps that ask an AI.`;
   if (count === 0)
     return open.length > 0
       ? 'No step asks an AI by itself.'

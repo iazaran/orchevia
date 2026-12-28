@@ -366,6 +366,29 @@ async fn a_table_and_every_app_lead_to_the_same_reminders() {
 }
 
 #[tokio::test]
+async fn an_amount_without_its_currency_needs_a_look() {
+    for app in APPS {
+        let bench = Bench::new();
+        let known = invoice("R-1", 0, 12_050, Some("2026-11-20"));
+        let unknown = Invoice {
+            currency: "",
+            ..invoice("R-2", 1, 10_000, Some("2026-11-20"))
+        };
+        let _books = connected(&bench, app, &[known, unknown]).await;
+        let text = told(&bench, &from_app(app), "r1", &[]).await;
+        let (reminders, look) = text.split_once("What needs a look:").unwrap();
+        assert!(
+            reminders.contains("R-1") && !reminders.contains("R-2"),
+            "{app}: {text}"
+        );
+        assert!(
+            look.contains("R-2") && !look.contains("R-1"),
+            "{app}: {text}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_list_that_is_not_whole_says_so_in_the_result() {
     for app in APPS {
         let bench = Bench::new();

@@ -16,7 +16,7 @@ use std::path::Path;
 /// Tools of each app that a draft is told about.
 pub const MAX_TOOLS: usize = 100;
 /// Tools kept for each app, so that a person can choose among all of them.
-const MAX_KEPT: usize = 500;
+pub const MAX_KEPT: usize = 500;
 /// Apps started for one draft. The others are described from memory.
 pub const MAX_CHECKS: usize = 4;
 /// A remembered tool list is used without starting the app for this long.
