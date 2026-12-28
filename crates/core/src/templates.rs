@@ -18,6 +18,9 @@ use std::collections::HashMap;
 mod business;
 mod everyday;
 pub mod samples;
+mod sources;
+
+pub use sources::{ChosenSource, TemplateSource};
 
 pub const TEMPLATE_SCHEMA_VERSION: u32 = 1;
 
@@ -40,6 +43,9 @@ pub struct Template {
     /// The names of the made-up examples that come with it (`samples.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub samples: Vec<String>,
+    /// The business apps that it can get its list from instead of a table file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<TemplateSource>,
 }
 
 /// Mirrors `TemplateStart` in `src/lib/template-start.ts`.
@@ -121,7 +127,7 @@ impl Template {
             ));
         }
         // Credential scan: templates must never carry secrets.
-        let flat = serde_json::to_string(&(&self.workflow, &self.start))
+        let flat = serde_json::to_string(&(&self.workflow, &self.start, &self.sources))
             .unwrap_or_default()
             .to_ascii_lowercase();
         for marker in ["api-key", "apikey", "bearer", "password"] {
@@ -229,6 +235,7 @@ pub fn import_template(json: &str) -> Result<Template, String> {
         serde_json::from_str(json).map_err(|e| format!("Invalid template JSON: {e}"))?;
     // Only a built-in one has them.
     template.samples.clear();
+    template.sources.clear();
     let errors = template.validate();
     if !errors.is_empty() {
         return Err(errors.join("; "));
@@ -250,6 +257,8 @@ pub fn export_developer_template(
     }
     let session = crate::workflow_document::export_document(&template.workflow, profiles)?;
     let mut value = serde_json::to_value(template).map_err(|e| e.to_string())?;
+    // Only the setup of a built-in one offers them.
+    (value.as_object_mut()).and_then(|all| all.remove("sources"));
     value["workflow"] = serde_json::from_str(&session.json).map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
 }
@@ -638,6 +647,7 @@ fn template(
         },
         start: None,
         samples: Vec::new(),
+        sources: Vec::new(),
     }
 }
 
@@ -3099,8 +3109,10 @@ mod tests {
                 assert_eq!(a.config, b.config);
             }
             // A file for others has no examples. “Share with examples” is for that.
+            // Only the setup of a built-in one offers business apps.
             let mut plain = template.clone();
             plain.samples.clear();
+            plain.sources.clear();
             assert_eq!(
                 import_developer_template(&export_template(&template).unwrap(), &[]).unwrap(),
                 plain

@@ -29,6 +29,7 @@ import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
+import { sourceMissing, TemplateSourceField } from './TemplateSourceField';
 import { ToolGrantNotice } from './ToolGrantNotice';
 import { TouchDetails } from './TouchLabel';
 import { withRoles } from '../lib/touch';
@@ -56,6 +57,7 @@ import {
 } from '../lib/templates';
 import { orList, shown as translated, t } from '../lib/language';
 import { inYourWords } from '../lib/your-words';
+import { takenFrom, type ChosenSource } from '../lib/template-source';
 import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
 import { useSimple } from '../lib/ui-mode';
 import { DirPicker } from './DirPicker';
@@ -199,9 +201,13 @@ export function TemplatesView(): React.JSX.Element {
 
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const [useTarget, setUseTarget] = useState<{
+    /** With the steps for the app that the person chose, if any. */
     template: WorkflowTemplate;
     builtin: boolean;
     repoDir: string;
+    /** As it is listed, with every app that it offers. */
+    listed: WorkflowTemplate;
+    source: ChosenSource | null;
   } | null>(null);
   // Whether the workflow should also start by itself.
   const [byItself, setByItself] = useState(true);
@@ -393,6 +399,8 @@ export function TemplatesView(): React.JSX.Element {
       template,
       builtin,
       repoDir: template.workflow.defaults?.repoDir ?? '',
+      listed: template,
+      source: null,
     });
     if (
       !(builtin && template.id === STARTER_TEMPLATE) &&
@@ -414,7 +422,7 @@ export function TemplatesView(): React.JSX.Element {
 
   const instantiate = (): void => {
     if (!useTarget || creating || recheckingSelection || useRoleMap === undefined) return;
-    const { template, builtin, repoDir } = useTarget;
+    const { template, builtin, repoDir, source } = useTarget;
     const backend = getBackend();
     setCreating(true);
     setCreationError(null);
@@ -424,6 +432,7 @@ export function TemplatesView(): React.JSX.Element {
           template.id,
           builtin,
           useRoleMap,
+          source,
         );
         const made = sentTo(
           setWorkflowDefaults(
@@ -984,6 +993,14 @@ export function TemplatesView(): React.JSX.Element {
           <div className="modal-body">
             <fieldset disabled={creating}>
               <p className="field-hint">{useTarget.template.description}</p>
+              <TemplateSourceField
+                template={useTarget.listed}
+                source={useTarget.source}
+                onChange={(source) => {
+                  const template = takenFrom(useTarget.listed, source);
+                  setUseTarget({ ...useTarget, template, source });
+                }}
+              />
               {useTarget.template.start !== undefined && (
                 <label className="check-row">
                   <input
@@ -1388,17 +1405,20 @@ export function TemplatesView(): React.JSX.Element {
                 allowing ||
                 recheckingSelection ||
                 folderMissing ||
+                sourceMissing(useTarget.source) ||
                 unassignedRoles.length > 0 ||
                 (useRoleMap === undefined && roleSteps.length > 0)
               }
               title={
                 folderMissing
                   ? 'Choose the folder this workflow works in'
-                  : unassignedRoles.length > 0
-                    ? `Choose an AI for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
-                    : start === undefined
-                      ? 'Create the workflow and open it'
-                      : 'Create the workflow and set when it starts'
+                  : sourceMissing(useTarget.source)
+                    ? 'Choose a connection first'
+                    : unassignedRoles.length > 0
+                      ? `Choose an AI for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
+                      : start === undefined
+                        ? 'Create the workflow and open it'
+                        : 'Create the workflow and set when it starts'
               }
               onClick={instantiate}
             >

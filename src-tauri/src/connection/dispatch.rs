@@ -617,6 +617,7 @@ pub(super) async fn dispatch(
             arg!("id"),
             arg!("builtin"),
             arg!("roleMap"),
+            arg!("source"),
         )?),
         "check_draft_resources" => {
             encode(commands::check_draft_resources(arg!("repoDir"), arg!("resources")).await?)

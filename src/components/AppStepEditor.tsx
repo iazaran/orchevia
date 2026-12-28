@@ -41,7 +41,7 @@ const SHOWN = 4000;
 const SHOWN_FIELDS = 3;
 
 /** Which account or company the step works in, and what is missing for it. */
-function ConnectionField({
+export function ConnectionField({
   app,
   deed,
   account,

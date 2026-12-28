@@ -147,6 +147,7 @@ import {
   importTemplateDocument,
   validateTemplate,
 } from './templates';
+import { takenFrom, type ChosenSource } from './template-source';
 import { readLocal, writeLocal } from './storage';
 import {
   MockSharedReports,
@@ -1397,6 +1398,7 @@ export interface Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source?: ChosenSource | null,
   ): Promise<InstantiationPreview>;
   generateWorkflow(
     profileId: string,
@@ -2607,8 +2609,9 @@ class TauriBackend implements Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source: ChosenSource | null = null,
   ): Promise<InstantiationPreview> {
-    return this.invoke('instantiate_template', { id, builtin, roleMap });
+    return this.invoke('instantiate_template', { id, builtin, roleMap, source });
   }
   cancelGeneration(requestId: string): Promise<boolean> {
     return this.invoke('cancel_generation', { requestId });
@@ -11258,7 +11261,8 @@ class MockBackend implements Backend {
     return t;
   }
   async exportTemplate(id: string, builtin: boolean): Promise<string> {
-    const t = this.findTemplate(id, builtin);
+    // Only the setup of a built-in one offers the apps.
+    const { sources: _choice, ...t } = this.findTemplate(id, builtin);
     validateTemplate(t);
     return JSON.stringify(
       {
@@ -11280,9 +11284,10 @@ class MockBackend implements Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source: ChosenSource | null = null,
   ): Promise<InstantiationPreview> {
     const preview = instantiateTemplateLocal(
-      this.findTemplate(id, builtin),
+      takenFrom(this.findTemplate(id, builtin), source),
       roleMap ?? (await this.roleMapDefault()),
     );
     if (!builtin) return preview;

@@ -100,7 +100,8 @@ has no `http` then:
   (`app-connection-missing`).
 - The output is JSON: a list, or one object. When exactly one thing was found or made,
   `{{node.<id>.<value>}}` holds each value of it, such as `id`, `number`, `customer`, `total` or
-  `link`. A list also has `count`, and `text` is the result in lines that a person reads.
+  `link`. A list also has `count`, and `note` (since 1.3.0), which says what is missing in the list,
+  such as that the app has more. `text` is the result in lines that a person reads.
 - The structured result has `app: { app, action, account, company, values }`.
 - Version 1.1.1 and older refuse such a workflow, because they do not know the `http` step.
 
@@ -202,6 +203,13 @@ fills in the rest (the mailbox, the address, the folder).
 entries and pages, `pattern` files, and `folder` asks for the folder to watch or the folder for
 the files of a mail. Anything else is refused, and so is text that looks like a credential.
 Versions before 1.2 ignore the field.
+
+### Where a template gets its list from (v1.3.0)
+
+A built-in template can take its list from a business app instead of a table file. Its `sources` name
+each app, the `nodes` that then take the place of those with the same id, and the inputs that nobody
+has to fill in (`leavesOut`). The person chooses in the setup, and the new workflow has only the
+chosen steps. Exports leave `sources` out, and an import ignores it.
 
 ### Records in a table (v1.2.0)
 
