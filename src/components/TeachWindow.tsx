@@ -88,6 +88,15 @@ const lessonOf = ({ input, output, silent }: Shown): Lesson => ({
 const isEmpty = ({ input, output }: Shown): boolean =>
   input.trim() === '' && output.trim() === '';
 
+/** What a person decided about the result. */
+interface Decided {
+  answers: Answers;
+  apart: Lesson[];
+  from: TextInput;
+  beside: boolean;
+}
+const UNDECIDED: Decided = { answers: {}, apart: [], from: 'text', beside: false };
+
 /** What a text still needs, or `null`. */
 function lacks(shown: Shown): string | null {
   if (shown.input.trim() === '') return 'Write or paste the text.';
@@ -106,6 +115,8 @@ export function TeachWindow(): React.JSX.Element {
   const close = useAppStore((s) => s.setTeachOpen);
   const [learning, setLearning] = useState(false);
   const [other, setOther] = useState('');
+  const [decided, setDecided] = useState(UNDECIDED);
+  const [taught, setTaught] = useState('');
   const title = useRef<HTMLHeadingElement>(null);
   const used = draft.shown.filter((one) => !isEmpty(one));
   const go = (next: boolean): void => {
@@ -128,7 +139,12 @@ export function TeachWindow(): React.JSX.Element {
           name={draft.name}
           shown={used}
           firstOther={other}
-          onBack={() => go(false)}
+          decided={decided}
+          onDecided={setDecided}
+          onBack={() => {
+            setTaught(JSON.stringify(used));
+            go(false);
+          }}
           onTeach={(more) => {
             setDraft({ ...draft, shown: [...used, more] });
           }}
@@ -140,8 +156,17 @@ export function TeachWindow(): React.JSX.Element {
           onSample={(sample) => {
             setDraft(structuredClone(sample.draft));
             setOther(sample.other);
+            setDecided(UNDECIDED);
           }}
-          onLearn={() => go(true)}
+          onLearn={() => {
+            // Its number stands for one of the reasons, and other examples have others.
+            if (JSON.stringify(used) !== taught)
+              setDecided(({ answers: { nothing: _, ...answers }, ...rest }) => ({
+                ...rest,
+                answers,
+              }));
+            go(true);
+          }}
         />
       )}
     </Modal>
@@ -514,25 +539,33 @@ function Found({
   name,
   shown,
   firstOther,
+  decided,
+  onDecided,
   onBack,
   onTeach,
 }: {
   name: string;
   shown: Shown[];
   firstOther: string;
+  decided: Decided;
+  onDecided: React.Dispatch<React.SetStateAction<Decided>>;
   onBack: () => void;
   onTeach: (more: Shown) => void;
 }): React.JSX.Element {
-  const [answers, setAnswers] = useState<Answers>({});
-  const [apart, setApart] = useState<Lesson[]>([]);
-  const [from, setFrom] = useState<TextInput>('text');
-  const [beside, setBeside] = useState(false);
+  const { answers, apart, from, beside } = decided;
+  const lessons = useMemo(() => shown.map(lessonOf), [shown]);
+  const found: Learning = useMemo(() => learn(lessons, answers), [lessons, answers]);
+  const setAnswers = (next: Answers): void =>
+    onDecided((all) => ({ ...all, answers: next }));
+  const setApart = (change: (lessons: Lesson[]) => Lesson[]): void =>
+    onDecided((all) => ({ ...all, apart: change(all.apart) }));
+  const setFrom = (next: TextInput): void => onDecided((all) => ({ ...all, from: next }));
+  const setBeside = (next: boolean): void =>
+    onDecided((all) => ({ ...all, beside: next }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const close = useAppStore((s) => s.setTeachOpen);
   const setDraft = useAppStore((s) => s.setTeachDraft);
-  const lessons = useMemo(() => shown.map(lessonOf), [shown]);
-  const found: Learning = useMemo(() => learn(lessons, answers), [lessons, answers]);
 
   const make = (workflow: Workflow): void => {
     if (saving) return;
