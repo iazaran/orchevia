@@ -1067,8 +1067,10 @@ pub fn yes_no(text: &str) -> Found<bool> {
         return Ok(None);
     }
     match line.as_str() {
-        "yes" | "y" | "true" | "1" | "ja" | "oui" | "si" | "sí" | "sì" | "waar" => Ok(Some(true)),
-        "no" | "n" | "false" | "0" | "nein" | "nee" | "non" | "onwaar" => Ok(Some(false)),
+        "yes" | "y" | "true" | "1" | "ja" | "oui" | "si" | "sí" | "sì" | "waar" | "wahr"
+        | "vrai" | "verdadero" => Ok(Some(true)),
+        "no" | "n" | "false" | "0" | "nein" | "nee" | "non" | "onwaar" | "falsch" | "faux"
+        | "falso" => Ok(Some(false)),
         _ => Err(Unclear {
             why: format!("{} is neither yes nor no.", quoted(text)),
             may: vec!["yes".into(), "no".into()],
