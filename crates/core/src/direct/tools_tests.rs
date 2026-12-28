@@ -109,6 +109,39 @@ fn files_are_read_found_and_changed() {
     assert_eq!(text, "one\n2\nthree\n");
 }
 
+/// A model never sees `\\r`, so it cannot name it.
+#[test]
+fn a_file_with_lines_of_windows_keeps_them() {
+    let (dir, files) = files(FileAccess::Write);
+    let path = dir.path().join("a.txt");
+    let edit = |before: &str, old: &str, new: &str| {
+        std::fs::write(&path, before).unwrap();
+        files
+            .run(
+                "Edit",
+                &json!({"file_path": "a.txt", "old_string": old, "new_string": new}),
+            )
+            .map(|_| std::fs::read_to_string(&path).unwrap())
+    };
+    for (before, old, new, after) in [
+        ("a\r\nb\r\nc\r\n", "a\nb", "x\ny", "x\r\ny\r\nc\r\n"),
+        ("a\r\nb\r\n", "b", "b\nc", "a\r\nb\r\nc\r\n"),
+        ("a\r\nb\r\n", "a\r\nb", "a\nb", "a\nb\r\n"),
+        ("a\nb\n", "a\nb", "x\ny", "x\ny\n"),
+        // Both kinds in one file: the text as it is said comes first.
+        ("a\nb\r\nc\r\n", "a\nb", "x\ny", "x\ny\r\nc\r\n"),
+        ("a\nb\r\nc\r\n", "b\nc", "x\ny", "a\nx\r\ny\r\n"),
+    ] {
+        assert_eq!(edit(before, old, new).unwrap(), after, "{before:?}");
+    }
+    assert!(edit("a\r\nb\r\n", "b\nz", "c")
+        .unwrap_err()
+        .contains("not in the file"));
+    assert!(edit("a\r\na\r\n", "a", "b")
+        .unwrap_err()
+        .contains("2 times"));
+}
+
 #[test]
 fn reading_only_changes_nothing() {
     let (dir, files) = files(FileAccess::Read);
