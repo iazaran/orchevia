@@ -55,6 +55,7 @@ mod recording;
 mod rehearse;
 mod reply_draft;
 mod reviewing;
+pub(crate) mod saving;
 mod second_choice;
 mod sending;
 pub(crate) mod simulate;
@@ -400,6 +401,11 @@ enum TaskOutcome {
     UsageExhausted,
     /// Required work did not complete; stop without releasing failure edges.
     Incomplete,
+    /// It ended, and the database does not take its result. Nothing may build on
+    /// that, and nothing runs again because of it.
+    Unsaved {
+        done: bool,
+    },
     /// The person chose to stop at this step; the same.
     StoppedHere,
     /// An AI step asked the person questions (v0.5.3). Its visit goes on once
@@ -2440,6 +2446,7 @@ impl Engine {
 
     /// The last write about a run. Call with the registry lock held.
     fn write_ending(&self, run_id: &str, ending: &mut Ending) -> Result<(), DbError> {
+        self.db.save_last_results(run_id)?;
         let status = match &ending.result {
             Ok(RunOutcome::Finished(status)) => *status,
             Err(_) => RunStatus::Failed,
@@ -2494,8 +2501,11 @@ impl Engine {
             return Ok(false);
         };
         // Otherwise the first try did it after all, or the run is gone.
-        if !flags.contains_key(run_id) && self.db.is_own_running(run_id)? {
-            self.write_ending(run_id, ending)?;
+        if !flags.contains_key(run_id) {
+            if self.db.is_own_running(run_id)? {
+                self.write_ending(run_id, ending)?;
+            }
+            self.db.forget_unsaved(run_id);
         }
         unsaved.remove(run_id);
         Ok(true)
@@ -3292,7 +3302,12 @@ impl Engine {
                     set.spawn(crate::other_ais::mark::works(
                         run_id.to_string(),
                         async move {
-                            let outcome = execute_node_task(db, owned, task_flag).await;
+                            let run = owned.run_id.clone();
+                            let work =
+                                execute_node_task(Arc::clone(&db), owned, Arc::clone(&task_flag));
+                            let outcome = work.await;
+                            let step = (run.as_str(), id_owned.as_str());
+                            let outcome = saving::settled(&db, step, &task_flag, outcome).await;
                             (id_owned, outcome)
                         },
                     ));
@@ -3330,8 +3345,13 @@ impl Engine {
                             return Ok(RunOutcome::Finished(RunStatus::Cancelled));
                         }
                         FailFast::Failure(message) => {
-                            let _ =
-                                self.record_simple(run_id, "run", "failed", None, Some(&message));
+                            self.db.note_node_result(NewNodeResult::simple(
+                                run_id,
+                                "run",
+                                "failed",
+                                None,
+                                Some(&message),
+                            ));
                             return Ok(RunOutcome::Finished(RunStatus::Failed));
                         }
                     }
@@ -3433,8 +3453,16 @@ impl Engine {
                 asks_again = true;
                 continue;
             }
+            let task_outcome = match task_outcome {
+                // Somebody stopped the run, and it did not wait for that.
+                TaskOutcome::Unsaved { .. } if flag.load(Ordering::SeqCst) => {
+                    TaskOutcome::Cancelled
+                }
+                other => other,
+            };
             let ends_here = match task_outcome {
                 TaskOutcome::Incomplete => Some("The AI stopped before its work was complete, so the next steps did not start. Raise the limit of its program or give the step a smaller task, then go on with the run."),
+                TaskOutcome::Unsaved { .. } => Some("Orchevia could not save the result of a step, so the next steps did not start. Check that the disk of this computer is not full. Then look at what the step did before you go on with the run, because the step can do its work again."),
                 TaskOutcome::StoppedHere => Some(crate::second_opinion::STOPPED_HERE),
                 _ => None,
             };
@@ -3453,7 +3481,9 @@ impl Engine {
                 TaskOutcome::Cancelled => (NodeOutcome::Cancelled, None),
                 // Handled above (durable pause, no routing); unreachable here.
                 TaskOutcome::UsageExhausted => continue,
-                TaskOutcome::Incomplete | TaskOutcome::StoppedHere => continue,
+                TaskOutcome::Incomplete
+                | TaskOutcome::Unsaved { .. }
+                | TaskOutcome::StoppedHere => continue,
                 TaskOutcome::Asking => continue,
                 TaskOutcome::NextItem => continue,
                 TaskOutcome::AskAgain { .. } => continue,
@@ -4971,7 +5001,7 @@ fn execute_reused_task(
     let refuse = |reason: &str| {
         let (run, node) = (&task.run_id, &task.node.id);
         let result = NewNodeResult::simple(run, node, "failed", None, Some(reason));
-        let _ = db.record_node_result(result);
+        db.note_node_result(result);
         TaskOutcome::Failed
     };
     match found {
@@ -4998,7 +5028,7 @@ fn execute_reused_task(
             if task.execution.options.dry_run {
                 metadata["simulated"] = serde_json::json!(true);
             }
-            let recorded = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 run_id: &task.run_id,
                 node_id: &task.node.id,
                 status: "succeeded",
@@ -5010,11 +5040,7 @@ fn execute_reused_task(
                 duration_ms: 0,
                 structured_json: &metadata.to_string(),
             });
-            if recorded.is_ok() {
-                TaskOutcome::Succeeded
-            } else {
-                TaskOutcome::Failed
-            }
+            TaskOutcome::Succeeded
         }
         None => refuse("No reusable result for this visit; choose replay instead."),
     }
@@ -5055,7 +5081,7 @@ async fn execute_fixture_task(
     let max_attempts = retry.map(|r| r.max_attempts.clamp(1, 10)).unwrap_or(1);
     for attempt in 1..=max_attempts {
         if flag.load(Ordering::SeqCst) {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 &task.node.id,
                 "cancelled",
@@ -5066,7 +5092,7 @@ async fn execute_fixture_task(
         }
         let Some(fixture) = fixtures.and_then(|items| items.get(offset + attempt as usize - 1))
         else {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 &task.node.id,
                 "failed",
@@ -5144,7 +5170,7 @@ async fn execute_fixture_task(
             .map(|r| retry_delay(r.delay_ms.min(60000), r.backoff, attempt))
             .unwrap_or_default();
         if !sleep_interruptible(delay, flag).await {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 &task.node.id,
                 "cancelled",
@@ -5178,7 +5204,7 @@ async fn run_check_attempt(
 ) -> TaskOutcome {
     let node_id = task.node.id.as_str();
     let fail = |error: &str| {
-        let _ = db.record_node_result(NewNodeResult {
+        db.note_node_result(NewNodeResult {
             structured_json: &serde_json::json!({"notDispatched": true, "feedbackCheck": marker})
                 .to_string(),
             ..NewNodeResult::simple(&task.run_id, node_id, "checked", None, Some(error))
@@ -5315,7 +5341,7 @@ fn unfinished(db: &SqliteDb, task: &TaskInput) -> Option<TaskOutcome> {
         }
     }
     let why = crate::unfinished::stopped(&task.node);
-    let _ = db.record_node_result(NewNodeResult {
+    db.note_node_result(NewNodeResult {
         // Nothing was asked, so it uses up none of the allowed attempts.
         structured_json: r#"{"notDispatched":true}"#,
         ..NewNodeResult::simple(&task.run_id, &task.node.id, "failed", None, Some(&why))
@@ -5427,7 +5453,7 @@ async fn execute_node_task(
     let node_id = task.node.id.clone();
     // Nothing starts such a run, so this is only the last of several locks.
     if task.execution.alongside.is_some() && !task.execution.options.rehearsal {
-        let _ = db.record_node_result(NewNodeResult::simple(
+        db.note_node_result(NewNodeResult::simple(
             &task.run_id,
             &node_id,
             "failed",
@@ -5450,7 +5476,7 @@ async fn execute_node_task(
     if run_controls::effectful(task.node.kind) {
         if let Some(choice) = task.execution.recovery_choices.get(&node_id) {
             if *choice == RecoveryChoice::Skip {
-                let _ = db.record_node_result(NewNodeResult::simple(
+                db.note_node_result(NewNodeResult::simple(
                     &task.run_id,
                     &node_id,
                     "skipped",
@@ -5483,7 +5509,7 @@ async fn execute_node_task(
     }
     let privacy = task.privacy(&db);
     if let Some(conflict) = may_not_leave(&db, &task, &privacy) {
-        let _ = db.record_node_result(NewNodeResult {
+        db.note_node_result(NewNodeResult {
             structured_json: &serde_json::json!({
                 "notDispatched": true, "failureKind": "privacy", "privacyRule": conflict.code,
             })
@@ -5501,7 +5527,7 @@ async fn execute_node_task(
     if let Err(error) =
         crate::worktree::check_step(&db, &task.execution, &task.node, command_working_dir(&task))
     {
-        let _ = db.record_node_result(NewNodeResult::simple(
+        db.note_node_result(NewNodeResult::simple(
             &task.run_id,
             &node_id,
             "failed",
@@ -5522,7 +5548,7 @@ async fn execute_node_task(
                 return TaskOutcome::AskAgain { approval, why }
             }
             Err(exact::Refused::Failed(problem)) => {
-                let _ = db.record_node_result(NewNodeResult::simple(
+                db.note_node_result(NewNodeResult::simple(
                     &task.run_id,
                     &node_id,
                     "failed",
@@ -5539,14 +5565,14 @@ async fn execute_node_task(
                 sources if sources.is_empty() => "{}".to_string(),
                 sources => serde_json::json!({ "sources": sources }).to_string(),
             };
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 structured_json: &about,
                 ..NewNodeResult::simple(&task.run_id, &node_id, "succeeded", Some(0), None)
             });
             TaskOutcome::Succeeded
         }
         NodeKind::End => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 &node_id,
                 "succeeded",
@@ -5557,7 +5583,7 @@ async fn execute_node_task(
         }
         NodeKind::Approval => {
             // Scheduler never spawns approvals; defensive failure.
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 &node_id,
                 "failed",
@@ -5608,7 +5634,7 @@ async fn execute_node_task(
             let (exe, args) = match invocation {
                 Ok(invocation) => invocation,
                 Err(error) => {
-                    let _ = db.record_node_result(NewNodeResult::simple(
+                    db.note_node_result(NewNodeResult::simple(
                         &task.run_id,
                         &node_id,
                         "failed",
@@ -5643,7 +5669,7 @@ async fn execute_node_task(
                 }
                 Ok(program) => program,
                 Err(problem) => {
-                    let _ = db.record_node_result(NewNodeResult::simple(
+                    db.note_node_result(NewNodeResult::simple(
                         &task.run_id,
                         &node_id,
                         "failed",
@@ -5747,7 +5773,7 @@ async fn execute_workflow_task(
         Ok(StepOutcome::Stopped) => TaskOutcome::StoppedHere,
         Ok(StepOutcome::Cancelled) => TaskOutcome::Cancelled,
         Err(error) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 &task.node.id,
                 "failed",
@@ -5867,7 +5893,7 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
     let config = match task.node.config.condition.as_ref() {
         Some(config) => config,
         None => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -5887,7 +5913,7 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
         Ok(vars) => vars,
         Err(e) => {
             let message = e.to_string();
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -5904,7 +5930,7 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
             } else {
                 "{\"branch\":\"false\"}"
             };
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 run_id: &task.run_id,
                 node_id,
                 status: "succeeded",
@@ -5919,7 +5945,7 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
             TaskOutcome::ConditionBranch(branch)
         }
         Err(e) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -6153,7 +6179,7 @@ async fn execute_agent_turn(
             .clone();
         group_guard = Some(lock.lock_owned().await);
         if flag.load(Ordering::SeqCst) {
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 structured_json: r#"{"notDispatched":true}"#,
                 ..NewNodeResult::simple(
                     &task.run_id,
@@ -6405,7 +6431,7 @@ fn correction_context(
 }
 
 fn agent_failure(db: &SqliteDb, task: &TaskInput, node_id: &str, error: &str) -> TaskOutcome {
-    let _ = db.record_node_result(NewNodeResult {
+    db.note_node_result(NewNodeResult {
         structured_json: r#"{"notDispatched":true}"#,
         ..NewNodeResult::simple(&task.run_id, node_id, "failed", None, Some(error))
     });
@@ -6425,7 +6451,7 @@ fn agent_away(
     if let Some(why) = why {
         about[crate::no_answer::MARK] = second_choice::mark(why);
     }
-    let _ = db.record_node_result(NewNodeResult {
+    db.note_node_result(NewNodeResult {
         structured_json: &about.to_string(),
         ..NewNodeResult::simple(&task.run_id, node_id, "failed", None, Some(error))
     });
@@ -6818,7 +6844,7 @@ fn record_integration_result(
     match outcome {
         Ok((stdout, structured)) => {
             let with_provenance = merge_provenance(&structured, provenance);
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 run_id,
                 node_id,
                 status: "succeeded",
@@ -6833,7 +6859,7 @@ fn record_integration_result(
             TaskOutcome::Succeeded
         }
         Err(message) => {
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 run_id,
                 node_id,
                 status: "failed",
@@ -6876,7 +6902,7 @@ async fn execute_git_task(
     let op = match task.node.config.git_op.clone() {
         Some(op) => op,
         None => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -6889,7 +6915,7 @@ async fn execute_git_task(
     let root = match resolve_repo_root(task) {
         Ok(root) => root,
         Err(e) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -6909,7 +6935,7 @@ async fn execute_git_task(
         Ok(vars) => vars,
         Err(e) => {
             let message = e.to_string();
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -6926,7 +6952,7 @@ async fn execute_git_task(
     let op = match render_git_op(&op, &vars) {
         Ok(op) => apply_git_branch_default(op, task),
         Err(e) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -6958,7 +6984,7 @@ async fn execute_git_task(
             record_integration_result(db, &task.run_id, node_id, duration_ms, outcome, "git")
         }
         Err(_) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -7097,7 +7123,7 @@ async fn execute_github_task(
     let op = match task.node.config.github_op.clone() {
         Some(op) => op,
         None => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -7110,7 +7136,7 @@ async fn execute_github_task(
     let root = match resolve_repo_root(task) {
         Ok(root) => root,
         Err(e) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -7130,7 +7156,7 @@ async fn execute_github_task(
         Ok(vars) => vars,
         Err(e) => {
             let message = e.to_string();
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -7145,7 +7171,7 @@ async fn execute_github_task(
     let op = match resolve_pr_number(&op, &task.inputs) {
         Ok(op) => op,
         Err(e) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -7163,7 +7189,7 @@ async fn execute_github_task(
             None => apply_github_branch_default(op, task),
         },
         Err(e) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -7221,7 +7247,7 @@ async fn execute_github_task(
     // when the run was cancelled or failed fast meanwhile.
     match blocking {
         Ok(Ok((text, about, note))) if !note.is_empty() => {
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 stdout: &truncate_chars(text),
                 stderr: &note,
                 duration_ms,
@@ -7235,7 +7261,7 @@ async fn execute_github_task(
             record_integration_result(db, &task.run_id, node_id, duration_ms, outcome, "gh")
         }
         Err(_) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -7969,7 +7995,7 @@ fn record_ci_outcome(
     outcome: Result<Result<CiOutcome, String>, tokio::task::JoinError>,
 ) -> TaskOutcome {
     let failed = |stdout: &str, error: &str, structured: &str, status: &str| {
-        let _ = db.record_node_result(NewNodeResult {
+        db.note_node_result(NewNodeResult {
             run_id,
             node_id,
             status,
@@ -8473,7 +8499,7 @@ async fn execute_ticket_task(
     let server = match db.get_mcp_server(&server_id) {
         Ok(Some(server)) => server,
         _ => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -8484,7 +8510,7 @@ async fn execute_ticket_task(
         }
     };
     if !server.enabled {
-        let _ = db.record_node_result(NewNodeResult::simple(
+        db.note_node_result(NewNodeResult::simple(
             &task.run_id,
             node_id,
             "failed",
@@ -8503,7 +8529,7 @@ async fn execute_ticket_task(
         Ok(vars) => vars,
         Err(e) => {
             let message = e.to_string();
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -8515,7 +8541,7 @@ async fn execute_ticket_task(
     };
     let (rendered_key, missing) = render_prompt(&key_template, &vars);
     if !missing.is_empty() {
-        let _ = db.record_node_result(NewNodeResult::simple(
+        db.note_node_result(NewNodeResult::simple(
             &task.run_id,
             node_id,
             "failed",
@@ -8544,7 +8570,7 @@ async fn execute_ticket_task(
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     // A cancel interrupts the call; one that finished first keeps its result.
     if flag.load(Ordering::SeqCst) && !matches!(blocking, Ok(Ok(_))) {
-        let _ = db.record_node_result(NewNodeResult::simple(
+        db.note_node_result(NewNodeResult::simple(
             &task.run_id,
             node_id,
             "cancelled",
@@ -8558,7 +8584,7 @@ async fn execute_ticket_task(
             let structured = serde_json::json!({"ticket": ticket}).to_string();
             let with_provenance =
                 merge_provenance(&structured, crate::ticket::provider_of_tool(&tool));
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 run_id: &task.run_id,
                 node_id,
                 status: "succeeded",
@@ -8573,7 +8599,7 @@ async fn execute_ticket_task(
             TaskOutcome::Succeeded
         }
         Ok(Err(e)) => {
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 run_id: &task.run_id,
                 node_id,
                 status: "failed",
@@ -8588,7 +8614,7 @@ async fn execute_ticket_task(
             TaskOutcome::Failed
         }
         Err(_) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -8614,7 +8640,7 @@ async fn execute_mcp_task(
     let server = match db.get_mcp_server(&server_id) {
         Ok(Some(server)) => server,
         _ => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -8625,7 +8651,7 @@ async fn execute_mcp_task(
         }
     };
     if !server.enabled {
-        let _ = db.record_node_result(NewNodeResult::simple(
+        db.note_node_result(NewNodeResult::simple(
             &task.run_id,
             node_id,
             "failed",
@@ -8644,7 +8670,7 @@ async fn execute_mcp_task(
         Ok(vars) => vars,
         Err(e) => {
             let message = e.to_string();
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -8665,7 +8691,7 @@ async fn execute_mcp_task(
             return live.repeat(&action, said.as_deref(), serde_json::json!({}));
         }
         Ok(Some(crate::actions::Start::Ask(problem))) | Err(problem) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -8680,7 +8706,7 @@ async fn execute_mcp_task(
     for (key, template) in task.node.config.mcp_args.clone().unwrap_or_default() {
         let (rendered, missing) = render_prompt(&template, &vars);
         if !missing.is_empty() {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -8721,7 +8747,7 @@ async fn execute_mcp_task(
     }
     // A cancel interrupts the call; one that finished first keeps its result.
     if flag.load(Ordering::SeqCst) && !matches!(blocking, Ok(Ok(_))) {
-        let _ = db.record_node_result(NewNodeResult::simple(
+        db.note_node_result(NewNodeResult::simple(
             &task.run_id,
             node_id,
             "cancelled",
@@ -8745,7 +8771,7 @@ async fn execute_mcp_task(
             }
             let structured = structured.to_string();
             if result.is_error {
-                let _ = db.record_node_result(NewNodeResult {
+                db.note_node_result(NewNodeResult {
                     run_id: &task.run_id,
                     node_id,
                     status: "failed",
@@ -8759,7 +8785,7 @@ async fn execute_mcp_task(
                 });
                 TaskOutcome::Failed
             } else {
-                let _ = db.record_node_result(NewNodeResult {
+                db.note_node_result(NewNodeResult {
                     run_id: &task.run_id,
                     node_id,
                     status: "succeeded",
@@ -8775,7 +8801,7 @@ async fn execute_mcp_task(
             }
         }
         Ok(Err(e)) => {
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 run_id: &task.run_id,
                 node_id,
                 status: "failed",
@@ -8790,7 +8816,7 @@ async fn execute_mcp_task(
             TaskOutcome::Failed
         }
         Err(_) => {
-            let _ = db.record_node_result(NewNodeResult::simple(
+            db.note_node_result(NewNodeResult::simple(
                 &task.run_id,
                 node_id,
                 "failed",
@@ -9019,7 +9045,9 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
     };
     let (db, run_id, node_id) = (request.db, request.run_id, request.node_id);
     let before = second_choice::Before::look(&request).await;
+    let flag = request.flag;
     let outcome = run_attempts(request).await;
+    let outcome = saving::settled(db, (run_id, node_id), flag, outcome).await;
     if let Some(before) = before {
         before.note(db, run_id, node_id).await;
     }
@@ -9119,9 +9147,13 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
     }
     let mut attempt = (used + 1).min(max_attempts).saturating_sub(1);
     while attempt < max_attempts {
+        // The result of the try before.
+        if !saving::saved(db, run_id, node_id, flag).await {
+            return TaskOutcome::Unsaved { done: false };
+        }
         attempt += 1;
         if flag.load(Ordering::SeqCst) {
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 structured_json: r#"{"notDispatched":true}"#,
                 ..NewNodeResult::simple(
                     run_id,
@@ -9173,7 +9205,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         {
             Ok(spec) => spec,
             Err(error) => {
-                let _ = db.record_node_result(NewNodeResult {
+                db.note_node_result(NewNodeResult {
                     structured_json: r#"{"notDispatched":true}"#,
                     ..NewNodeResult::simple(run_id, node_id, closing("failed"), None, Some(&error))
                 });
@@ -9201,7 +9233,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 Ok(Some(id)) => Some(id),
                 Ok(None) => return TaskOutcome::UsageExhausted,
                 Err(error) => {
-                    let _ = db.record_node_result(NewNodeResult {
+                    db.note_node_result(NewNodeResult {
                         structured_json: r#"{"notDispatched":true}"#,
                         ..NewNodeResult::simple(
                             run_id,
@@ -9255,7 +9287,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
             {
                 Ok(spec) => spec,
                 Err(e) => {
-                    let _ = db.record_node_result(NewNodeResult::simple(
+                    db.note_node_result(NewNodeResult::simple(
                         run_id,
                         node_id,
                         closing("failed"),
@@ -9404,7 +9436,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 stamp(&mut metadata);
                 if incomplete {
                     metadata["incomplete"] = serde_json::json!(true);
-                    persist_command_result(db, live_id, NewNodeResult {
+                    db.finish_or_note(live_id, NewNodeResult {
                         run_id, node_id, status: closing("failed"), exit_code: code,
                         stdout: &stdout, stderr: &stderr,
                         error: Some("The AI stopped before its work was complete, so the next steps did not start."),
@@ -9430,8 +9462,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     if untouched {
                         metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
                     }
-                    persist_command_result(
-                        db,
+                    db.finish_or_note(
                         live_id,
                         NewNodeResult {
                             run_id,
@@ -9470,8 +9501,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     if let Some(mark) = draft {
                         metadata[crate::second_opinion::KEY] = mark.clone();
                     }
-                    persist_command_result(
-                        db,
+                    db.finish_or_note(
                         live_id,
                         NewNodeResult {
                             run_id,
@@ -9529,8 +9559,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         wait.as_millis()
                     )
                 };
-                persist_command_result(
-                    db,
+                db.finish_or_note(
                     live_id,
                     NewNodeResult {
                         run_id,
@@ -9549,7 +9578,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     return TaskOutcome::Failed;
                 }
                 if !sleep_interruptible(retry_delay(delay_ms, backoff, attempt), flag).await {
-                    let _ = db.record_node_result(NewNodeResult {
+                    db.note_node_result(NewNodeResult {
                         structured_json: r#"{"notDispatched":true}"#,
                         ..NewNodeResult::simple(
                             run_id,
@@ -9563,7 +9592,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 }
                 // Somebody can have committed something during the wait.
                 if let Some(why) = why_not() {
-                    let _ = db.record_node_result(NewNodeResult {
+                    db.note_node_result(NewNodeResult {
                         attempt,
                         structured_json: r#"{"notDispatched":true}"#,
                         ..NewNodeResult::simple(run_id, node_id, closing("failed"), None, Some(why))
@@ -9604,8 +9633,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 }
                 stamp(&mut metadata);
                 let metadata = metadata.to_string();
-                persist_command_result(
-                    db,
+                db.finish_or_note(
                     live_id,
                     NewNodeResult {
                         run_id,
@@ -9625,17 +9653,6 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         }
     }
     TaskOutcome::Failed
-}
-
-fn persist_command_result(db: &SqliteDb, live_id: Option<i64>, input: NewNodeResult<'_>) {
-    match live_id {
-        Some(id) => {
-            let _ = db.finish_node_result(id, input);
-        }
-        None => {
-            let _ = db.record_node_result(input);
-        }
-    }
 }
 
 fn retry_delay(base_ms: u64, backoff: bool, attempt: u32) -> Duration {
@@ -10881,6 +10898,156 @@ mod tests {
             db.get_run("full").unwrap().unwrap().status,
             RunStatus::Succeeded
         );
+    }
+
+    /// The disk has no place for a long result of a step.
+    #[cfg(unix)]
+    fn refuse_results(db: &SqliteDb) {
+        let when = "length(NEW.stdout) > 1000";
+        for (name, on) in [("no_new", "INSERT"), ("no_end", "UPDATE")] {
+            let sql = format!(
+                "CREATE TRIGGER {name} BEFORE {on} ON node_results WHEN {when}
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+            );
+            db.connection().unwrap().execute_batch(&sql).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    fn take_results_again(db: &SqliteDb) {
+        let sql = "DROP TRIGGER no_new; DROP TRIGGER no_end";
+        db.connection().unwrap().execute_batch(sql).unwrap();
+    }
+
+    /// A command with a long answer, a step after it, and one for a failure.
+    /// `code` is what the command ends with.
+    #[cfg(unix)]
+    fn one_long_answer(id: &str, folder: &std::path::Path, code: i32) -> Workflow {
+        let mut wf = start_and_end(id);
+        let work = format!("echo started >> began; printf %02000d 7; exit {code}");
+        let mut work = command_node("work", "sh", &["-c", &work], 50.0);
+        work.config.working_dir = Some(folder.to_string_lossy().into_owned());
+        work.config.retry = Some(RetryPolicy {
+            max_attempts: 3,
+            delay_ms: 0,
+            backoff: false,
+        });
+        wf.nodes.insert(1, work);
+        for name in ["next", "rescue"] {
+            wf.nodes.insert(2, command_node(name, "true", &[], 70.0));
+        }
+        wf.edges = vec![
+            edge("a", "start", "work", None),
+            edge("b", "work", "next", None),
+            edge("c", "work", "rescue", Some("failure")),
+            edge("d", "next", "end", None),
+            edge("e", "rescue", "end", None),
+        ];
+        wf
+    }
+
+    /// How often the command began.
+    #[cfg(unix)]
+    fn began(folder: &std::path::Path) -> usize {
+        let text = std::fs::read_to_string(folder.join("began")).unwrap_or_default();
+        text.lines().count()
+    }
+
+    #[cfg(unix)]
+    fn row_of(db: &SqliteDb, run: &str, node: &str) -> Option<StoredNodeResult> {
+        let mut rows = db.list_node_results(run).unwrap();
+        rows.retain(|row| row.node_id == node);
+        assert!(rows.len() < 2, "{rows:#?}");
+        rows.pop()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_result_that_was_not_saved_at_once_is_saved_a_moment_later() {
+        let (db, engine) = harness();
+        let dir = tempfile::tempdir().unwrap();
+        refuse_results(&db);
+        let again = async {
+            while !db.has_unsaved("late") {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            // Nothing goes on before that.
+            assert!(row_of(&db, "late", "next").is_none());
+            take_results_again(&db);
+        };
+        let run = run_to_end(&db, &engine, one_long_answer("wf", dir.path(), 0), "late");
+        tokio::join!(run, again);
+        let status = db.get_run("late").unwrap().unwrap().status;
+        assert_eq!(status, RunStatus::Succeeded);
+        let row = row_of(&db, "late", "work").unwrap();
+        assert_eq!((row.status.as_str(), row.stdout.len()), ("succeeded", 2000));
+        assert_eq!(row_of(&db, "late", "next").unwrap().status, "succeeded");
+        assert_eq!(began(dir.path()), 1);
+        assert!(!db.has_unsaved("late"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn no_step_goes_on_after_a_result_that_cannot_be_saved() {
+        let (db, engine) = harness();
+        refuse_results(&db);
+        for code in [0, 1] {
+            let dir = tempfile::tempdir().unwrap();
+            let run = format!("full-{code}");
+            let wf = one_long_answer("wf", dir.path(), code);
+            run_to_end(&db, &engine, wf, &run).await;
+            let status = db.get_run(&run).unwrap().unwrap().status;
+            assert_eq!(status, RunStatus::Failed);
+            // The command worked once, whatever the step says about tries.
+            assert_eq!(began(dir.path()), 1);
+            for other in ["next", "rescue", "end"] {
+                assert!(row_of(&db, &run, other).is_none(), "{other}");
+            }
+            // The person sees why, and nobody takes the empty text for an answer.
+            let row = row_of(&db, &run, "work").unwrap();
+            assert_eq!(row.stdout, "");
+            assert_ne!(row.status, "succeeded");
+            assert_ne!(row.status, "running");
+            if code == 0 {
+                let error = row.error.unwrap();
+                assert!(error.contains("could not save its result"), "{error}");
+                assert!(error.contains("disk full"), "{error}");
+            }
+            let why = row_of(&db, &run, "run").unwrap().error.unwrap();
+            assert!(why.contains("could not save the result"), "{why}");
+            assert!(!db.has_unsaved(&run));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_result_waits_until_the_database_can_be_written_again() {
+        let (db, engine) = harness();
+        let dir = tempfile::tempdir().unwrap();
+        let sql = |sql: &str| (db.connection().unwrap().execute_batch(sql)).unwrap();
+        let wf = one_long_answer("wf", dir.path(), 0);
+        sql(FULL);
+        sql("CREATE TRIGGER no_end BEFORE UPDATE ON node_results
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;
+             CREATE TRIGGER no_new BEFORE INSERT ON node_results
+             WHEN NEW.node_id = 'run' BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        run_to_end(&db, &engine, wf, "wait").await;
+        let status = || db.get_run("wait").unwrap().unwrap().status;
+        assert_eq!(status(), RunStatus::Running);
+        assert_eq!(row_of(&db, "wait", "work").unwrap().status, "running");
+        assert!(row_of(&db, "wait", "next").is_none());
+        engine.save_endings();
+        assert_eq!(status(), RunStatus::Running);
+        take_results_again(&db);
+        sql("DROP TRIGGER full");
+        engine.save_endings();
+        assert_eq!(status(), RunStatus::Failed);
+        let row = row_of(&db, "wait", "work").unwrap();
+        assert_eq!((row.status.as_str(), row.stdout.len()), ("succeeded", 2000));
+        let why = row_of(&db, "wait", "run").unwrap().error.unwrap();
+        assert!(why.contains("could not save the result"), "{why}");
+        assert_eq!(began(dir.path()), 1);
+        assert!(!db.has_unsaved("wait"));
     }
 
     #[tokio::test]

@@ -329,6 +329,7 @@ pub struct SqliteDb {
     /// Marks the runs this process works on. Absent in tests, for a database
     /// that is only checked, and where files cannot be locked.
     process: Option<Arc<Process>>,
+    pub(crate) unsaved: crate::engine::saving::Unsaved,
 }
 
 /// What a deletion of workflows did.
@@ -398,6 +399,7 @@ impl SqliteDb {
         let db = Self {
             conn: Mutex::new(conn),
             process: None,
+            unsaved: Default::default(),
         };
         db.migrate()?;
         Ok(db)

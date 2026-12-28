@@ -1050,7 +1050,7 @@ pub(super) fn program_ended(
     // Every try by itself, as one before the last can have done something.
     let idle = rows.iter().all(second_choice::did_nothing);
     let end = match outcome {
-        TaskOutcome::Succeeded => confirmed(),
+        TaskOutcome::Succeeded | TaskOutcome::Unsaved { done: true } => confirmed(),
         // Nothing starts any more once a limit is reached.
         TaskOutcome::UsageExhausted if idle => failed("The run reached one of its limits."),
         _ if idle && last.is_some() => match outcome {

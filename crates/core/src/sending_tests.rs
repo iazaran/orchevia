@@ -1346,6 +1346,28 @@ async fn a_program_whose_end_was_not_kept_is_a_doubt() {
     assert_eq!(lines(&bench)[0].state, State::Uncertain);
 }
 
+/// The same disk, but the program had said that all went well.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_is_done_is_not_started_again_for_a_result_that_was_not_saved() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let sql = |sql: &str| (bench.db.connection().unwrap().execute_batch(sql)).unwrap();
+    sql(
+        "CREATE TRIGGER full BEFORE UPDATE ON node_results WHEN NEW.status = 'succeeded'
+         BEGIN SELECT RAISE(ABORT, 'disk is full'); END",
+    );
+    let wf = flow("make", vec![publishes(dir.path(), "exit 0", json!({}))]);
+    assert_eq!(bench.run(&wf, "r1", "", json!({})).await, RunStatus::Failed);
+    assert_eq!(lines(&bench)[0].state, State::Confirmed);
+    sql("DROP TRIGGER full");
+    // The person hears that, and decides.
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Failed);
+    let problem = bench.row("r2", "make").error.unwrap();
+    assert!(problem.contains("already did this work"), "{problem}");
+    assert_eq!(made(dir.path()), 1);
+}
+
 /// The step of a run that ended well is not over after all.
 fn broke_off(bench: &Bench, run: &str, nodes: &[&str]) {
     cut_off(bench, run, nodes);
