@@ -3,6 +3,7 @@ import { APP_CHOICES, appStep, findAppChoices } from './app-choices';
 import type { AppConnection } from './business-apps';
 import { insertStep, stepPlaces } from './add-step';
 import { findChoices, materialAt, stepOf } from './step-choices';
+import { LANGUAGES, setLanguage, shown } from './language';
 import { createEmptyWorkflow } from './workflow';
 
 const connection = (app: string, name: string): AppConnection => ({
@@ -95,5 +96,119 @@ describe('actions of business apps by the words people use', () => {
     expect(findAppChoices('draft invoice odoo')).toMatchObject({ found: 3, known: true });
     expect(findChoices('draft invoice odoo').known).toBe(false);
     expect(findAppChoices('translate').choices).toEqual([]);
+  });
+
+  it.each([
+    'Who owes me money?',
+    'Qui me doit de l’argent ?',
+    'Wie moet mij nog betalen?',
+    'Wer schuldet mir Geld?',
+    '¿Quién me debe dinero?',
+  ])('leads “%s” to the unpaid invoices', (question) => {
+    const { choices, known } = findAppChoices(question);
+    expect(known).toBe(true);
+    for (const { deed, weak } of choices.slice(0, 5)) {
+      expect(deed.id).toBe('list-unpaid-invoices');
+      expect(weak).toBeUndefined();
+    }
+  });
+
+  it('starts with the apps of the country whose language it is', () => {
+    expect(ids('Wer schuldet mir Geld?')[0]).toBe('lexware/list-unpaid-invoices');
+    expect(ids('Qui me doit de l’argent ?')[0]).toBe('pennylane/list-unpaid-invoices');
+    // An app that is connected is still the first.
+    expect(ids('Wer schuldet mir Geld?', [connection('odoo', 'Shop')])[0]).toBe(
+      'odoo/list-unpaid-invoices',
+    );
+  });
+
+  it.each([
+    ['MS Excel', 'excel'],
+    ['To Do', 'todo'],
+    ['Hub Spot', 'hubspot'],
+    ['odoo.com', 'odoo'],
+    ['lexoffice', 'lexware'],
+    ['One Drive', 'onedrive'],
+    ['outlook agenda', 'calendar'],
+  ])('knows “%s”', (name, app) => {
+    const found = findAppChoices(name).choices;
+    expect(found.length).toBeGreaterThan(0);
+    expect(new Set(found.map((choice) => choice.app.id))).toEqual(new Set([app]));
+  });
+
+  it('lets an app that is named win', () => {
+    const { choices, named } = findAppChoices('Add a row to Excel');
+    expect(choices[0]?.id).toBe('excel/add-row');
+    expect(named.map((app) => app.id)).toEqual(['excel']);
+    const other = [connection('moneybird', 'Shop')];
+    expect(ids('unpaid invoices in Odoo', other)).toEqual(['odoo/list-unpaid-invoices']);
+  });
+
+  it.each([
+    ['Google Drive', 'Google Drive'],
+    ['google drive files', 'Google Drive'],
+    ['Google Calendar', 'Google Calendar'],
+    ['Termin im Google Kalender', 'Google Calendar'],
+    ['Google Sheets', 'Google Sheets'],
+    ['Sheets', 'Google Sheets'],
+    ['Add a row to Google Sheets', 'Google Sheets'],
+    ['Google Workspace', 'Google Workspace'],
+    ['List invoices in Xero', 'Xero'],
+    ['Put the invoice in Google Drive', 'Google Drive'],
+  ])('offers no other product for “%s”', (query, name) => {
+    const { choices, others, known } = findAppChoices(query);
+    expect(choices).toEqual([]);
+    expect(known).toBe(false);
+    expect(others.map((other) => other.name)).toEqual([name]);
+  });
+
+  it('still finds the part of a sentence that is about something else', () => {
+    const { choices, others } = findAppChoices('Copy a row from Google Sheets to Excel');
+    expect(choices.map((choice) => choice.app.id)).toEqual(['excel', 'excel']);
+    expect(others.map((other) => other.name)).toEqual(['Google Sheets']);
+  });
+
+  it('fills in what the words say, and only that', () => {
+    const fields = (query: string): Record<string, string> => {
+      const [choice] = findAppChoices(query).choices;
+      if (choice === undefined) throw new Error('nothing found');
+      return appStep(choice, []).config.appAction.fields;
+    };
+    expect(fields('overdue invoices in Odoo')).toEqual({ overdue: 'yes' });
+    expect(fields('unpaid invoices in Odoo')).toEqual({});
+    expect(fields('unpaid invoices in Stripe')).toEqual({ status: 'open' });
+    expect(fields('gewonnen deals in Pipedrive')).toEqual({ status: 'won' });
+    expect(fields('add a supplier in Sage')).toEqual({ kind: 'VENDOR' });
+  });
+
+  it('finds both parts of a sentence that wants two things', () => {
+    expect(
+      ids('Every morning read unpaid invoices in Odoo and add them to Excel'),
+    ).toEqual(['odoo/list-unpaid-invoices', 'excel/read-rows', 'excel/add-row']);
+    expect(ids('Add a task for each unpaid invoice').slice(0, 3)).toContain(
+      'todo/add-task',
+    );
+  });
+
+  it('marks a match that is only by the way', () => {
+    const { choices, known } = findAppChoices('Write a post about our customers');
+    expect(known).toBe(false);
+    expect(choices.every(({ weak }) => weak === true)).toBe(true);
+    expect(findAppChoices('unpaid invoices').choices[0]?.weak).toBeUndefined();
+  });
+
+  it('puts the action first whose title was typed, in every language', async () => {
+    try {
+      for (const { id: language } of LANGUAGES) {
+        await setLanguage(language);
+        for (const { id, title } of APP_CHOICES)
+          for (const typed of [title, shown(title)]) {
+            const { choices, known, exact } = findAppChoices(typed);
+            expect([choices[0]?.id, known, exact], typed).toEqual([id, true, true]);
+          }
+      }
+    } finally {
+      await setLanguage('en');
+    }
   });
 });
