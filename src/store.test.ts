@@ -614,6 +614,12 @@ it('keeps identical results, records the fetched status and replaces changed met
       { id: 'kept', workflowId: 'wf', status: 'succeeded', startedAt: first.startedAt },
     ],
   });
+  const later = resultRow('kept', { id: 2 });
+  results.mockResolvedValue([{ ...first }, later]);
+  await useAppStore.getState().selectRun('kept');
+  // Only what is new is drawn again.
+  expect(useAppStore.getState().runResults.kept?.[0]).toBe(cached?.[0]);
+  expect(useAppStore.getState().runResults.kept?.[1]).toEqual(later);
   results.mockResolvedValue([{ ...first, attempt: 2 }]);
   await useAppStore.getState().selectRun('kept');
   expect(useAppStore.getState().runResults.kept).not.toBe(cached);

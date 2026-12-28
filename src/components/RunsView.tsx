@@ -778,6 +778,15 @@ function ReviewRounds({
   );
 }
 
+const usageHints = new WeakMap<StoredNodeResult, string[]>();
+/** What a step says about its usage. The whole output is read for it, so once
+ * for each result: the steps are drawn again each second while a run works. */
+function usageHintsOf(row: StoredNodeResult): string[] {
+  const found = usageHints.get(row) ?? extractUsageHints(row.stdout, row.stderr);
+  usageHints.set(row, found);
+  return found;
+}
+
 export function RunsView(): React.JSX.Element {
   const runs = useAppStore((s) => s.runs);
   const activeRunId = useAppStore((s) => s.activeRunId);
@@ -2292,7 +2301,7 @@ export function RunsView(): React.JSX.Element {
                     const node = nodeFor(r.nodeId);
                     const context = agentContextDetails(r.structuredJson);
                     const denied = permissionDeniedFrom(r.structuredJson);
-                    const textUsageHints = extractUsageHints(r.stdout, r.stderr);
+                    const textUsageHints = usageHintsOf(r);
                     const standsIn = standsInOf(r);
                     const instead = insteadLine(r);
                     const profile = profileForNode(

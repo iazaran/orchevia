@@ -1478,8 +1478,8 @@ function withResults(
   status: RunStatus | undefined,
 ): Pick<AppState, 'runResults' | 'runResultStatus'> {
   // Identical results keep their identity so views and findings do not redo work.
-  const cached = runResults[id];
-  const same = cached !== undefined && sameNodeResults(cached, results);
+  const cached = runResults[id] ?? [];
+  const same = runResults[id] !== undefined && sameNodeResults(cached, results);
   const statuses =
     status === undefined || runResultStatus[id] === status
       ? runResultStatus
@@ -1499,8 +1499,15 @@ function withResults(
     );
   const { [id]: known } = statuses;
   return {
-    // The newest is the last one, so the oldest goes first.
-    runResults: { ...kept(runResults), [id]: results },
+    // The newest is the last one, so the oldest goes first. A step that did not
+    // change stays the same one.
+    runResults: {
+      ...kept(runResults),
+      [id]: results.map((row, at) => {
+        const before = cached[at];
+        return before !== undefined && sameNodeResults([before], [row]) ? before : row;
+      }),
+    },
     runResultStatus: { ...kept(statuses), ...(known !== undefined && { [id]: known }) },
   };
 }
