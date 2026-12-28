@@ -99,6 +99,22 @@ const NOT_NEEDED_BEFORE =
 const NOT_NEEDED_AFTER =
   /^["'`]?,?\s+(?:(?:must|should|may|can)\s*(?:not|never)\b|(?:is|are|stays?)\s+(?:not\b|as\b|unchanged|untouched|off limits)|(?:if|when)\s+(?:it|they|there|present)\b|exists?\b)/i;
 
+const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s/;
+const WRITES_THESE = /\b(?:create|write|save|store|put|produce|export|record)\b.*:$/i;
+
+/** The line above a list that starts with a file, such as `Write these files:`. */
+function aboveList(before: string): string {
+  const lines = before.split('\n');
+  if (!/^\s*(?:[-*•]|\d+[.)])\s+["'`]?$/.test(lines.pop() ?? '')) return '';
+  const above = lines.reverse().find((line) => line.trim() && !LIST_ITEM.test(line));
+  return above?.trim().endsWith(':')
+    ? (above
+        .trim()
+        .split(/[.!?;]\s/)
+        .pop() ?? '')
+    : '';
+}
+
 /** The files in a task or in the words of a command. They are only words: a
  * file that is not surely needed is left out. */
 function filesIn(text: string): Named {
@@ -112,13 +128,15 @@ function filesIn(text: string): Named {
     const before = text.slice(Math.max(0, from - 300), from);
     // From the start of its sentence. The dot of a name has no space after it.
     const sentence = before.split(/[.!?;]\s|\n/).pop() ?? '';
+    const above = aboveList(text.slice(0, from));
     // The folder can be a value of the run, and then nobody can look there.
     const known =
       /^[~./\w:-]+$/.test(file) &&
       edge !== '`' &&
       !NOT_NEEDED_BEFORE.test(sentence) &&
+      !NOT_NEEDED_BEFORE.test(above) &&
       !NOT_NEEDED_AFTER.test(text.slice(match.index + whole.length, from + 200));
-    if (WRITES.test(sentence)) {
+    if (WRITES.test(sentence) || WRITES_THESE.test(above)) {
       makes.add(basename(file));
       if (known) writes.add(file);
     } else if (known && !makes.has(basename(file))) reads.add(file);

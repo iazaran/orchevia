@@ -160,6 +160,24 @@ describe('a larger draft', () => {
     expect(needs(late, 'file')).toEqual(['plan.md']);
   });
 
+  it('reads the line above a list of files', () => {
+    const of = (prompt: string): string[] =>
+      needs(
+        said((p) => {
+          config(p, 'plan').prompt = prompt;
+        }),
+        'file',
+      ).filter((name) => name !== 'AGENTS.md');
+    const list = '\n- title.txt: one line\n- notes.txt: what changed';
+    expect(of(`Then write these files in ./work:\n${list}`)).toEqual([]);
+    expect(of(`Do not change these files:${list}`)).toEqual([]);
+    expect(of(`Read these files:${list}`)).toEqual(['title.txt', 'notes.txt']);
+    expect(of(`Write a plan.\nIt is based on:${list}`)).toEqual([
+      'title.txt',
+      'notes.txt',
+    ]);
+  });
+
   it('says in one line which steps stop the run, and what can be done', () => {
     const lines = said().risks.filter((line) => line.includes('fails'));
     expect(lines).toEqual([
