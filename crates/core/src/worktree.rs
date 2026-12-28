@@ -18,7 +18,7 @@
 use crate::agents::{AgentProfile, WorkingDirMode};
 pub use crate::budget::Leaving;
 use crate::db::{RunStatus, SqliteDb};
-use crate::git::git;
+use crate::git::{git, git_all};
 use crate::run_controls::RunExecution;
 use crate::workflow::{Node, NodeKind, Workflow};
 use serde::{Deserialize, Serialize};
@@ -117,6 +117,8 @@ const CARGO_WORK: &[&str] = &["deps", "build", "incremental", ".fingerprint"];
 const MAX_LOOKED_AT: usize = 100_000;
 /// More hidden or left commits than this are not looked at one by one.
 const MAX_COMPARED: usize = 500;
+/// A larger ignored file is not compared with the one of the project.
+const MAX_SAME: u64 = 1024 * 1024;
 
 /// The worktree of a run, kept in `RunExecution`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -974,6 +976,8 @@ struct Leftovers {
     changes: Vec<String>,
     /// Commits that nothing but this worktree holds.
     loose_commits: bool,
+    /// Git never removes a worktree whose submodules were fetched, unless forced.
+    submodules: bool,
     ignored: Vec<String>,
 }
 
@@ -992,6 +996,8 @@ impl Leftovers {
             ))
         } else if self.loose_commits {
             Some("It has commits that are not on any branch.".into())
+        } else if self.submodules {
+            Some("It has submodules, and Git does not remove such a folder. Check whether you still need something in it, then delete the folder yourself.".into())
         } else {
             None
         }
@@ -1101,7 +1107,7 @@ fn holds_results(path: PathBuf, made: bool, ignored: Ignored) -> bool {
 /// (`assume-unchanged`, `skip-worktree`). Neither `git status` nor
 /// `git worktree remove` sees their changes.
 fn hidden_changes(path: &str) -> Result<Vec<String>, String> {
-    let listed = git(path, &["ls-files", "-v", "-z"], STATUS_SECS)?;
+    let listed = git_all(path, &["ls-files", "-v", "-z"], STATUS_SECS)?;
     let files: Vec<&str> = listed
         .split('\0')
         .filter_map(|entry| entry.split_once(' '))
@@ -1127,7 +1133,7 @@ fn hidden_changes(path: &str) -> Result<Vec<String>, String> {
 fn has_loose_commits(worktree: &RunWorktree, head: &str) -> Result<bool, String> {
     let path = &worktree.path;
     let ids = |args: &[&str]| -> Result<Vec<String>, String> {
-        let text = git(path, args, STATUS_SECS)?;
+        let text = git_all(path, args, STATUS_SECS)?;
         let mut ids: Vec<String> = text.lines().map(|line| line.trim().to_string()).collect();
         ids.sort();
         ids.dedup();
@@ -1164,7 +1170,7 @@ fn has_loose_commits(worktree: &RunWorktree, head: &str) -> Result<bool, String>
 fn look(worktree: &RunWorktree, ignored: Ignored) -> Result<Leftovers, String> {
     let path = &worktree.path;
     // Explicit options: the person's Git settings may hide untracked files.
-    let status = git(
+    let status = git_all(
         path,
         &[
             "status",
@@ -1177,8 +1183,10 @@ fn look(worktree: &RunWorktree, ignored: Ignored) -> Result<Leftovers, String> {
         ],
         STATUS_SECS,
     )?;
-    let lock = admin_dir(Path::new(path)).map(|admin| admin.join("locked"));
+    let admin = admin_dir(Path::new(path));
+    let lock = admin.as_ref().map(|admin| admin.join("locked"));
     let mut found = Leftovers {
+        submodules: admin.is_some_and(|admin| admin.join("modules").is_dir()),
         locked: lock.filter(|lock| lock.exists()).map(|lock| {
             let why = std::fs::read_to_string(lock).unwrap_or_default();
             why.trim().trim_end_matches('.').to_string()
@@ -1203,6 +1211,30 @@ fn look(worktree: &RunWorktree, ignored: Ignored) -> Result<Leftovers, String> {
     found.changes.extend(hidden_changes(path)?);
     found.loose_commits = has_loose_commits(worktree, &found.commit)?;
     Ok(found)
+}
+
+/// Why a worktree must stay that a step of the person's own wants to remove, or
+/// `None` when Git has everything in it.
+pub(crate) fn why_it_stays(repo: &str, path: &str) -> Result<Option<String>, String> {
+    let real =
+        crate::paths::real(path).map_err(|_| format!("There is no worktree at '{path}'."))?;
+    let worktree = RunWorktree {
+        repo: repo.to_string(),
+        path: real.to_string_lossy().into_owned(),
+        ..RunWorktree::default()
+    };
+    let mut found = look(&worktree, Ignored::MadeAgain)?;
+    // A copy of a file that the project still has, such as its `.env`.
+    let same = |file: &String| {
+        let read = |folder: &Path| std::fs::read(folder.join(file)).ok();
+        let size = real
+            .join(file)
+            .metadata()
+            .map_or(u64::MAX, |meta| meta.len());
+        size <= MAX_SAME && read(&real).is_some_and(|here| read(Path::new(repo)) == Some(here))
+    };
+    found.ignored.retain(|file| !same(file));
+    Ok(found.reason())
 }
 
 /// Remove a worktree nobody works in. Git checks again and refuses a folder

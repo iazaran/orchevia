@@ -5,9 +5,10 @@
 //! repo; mutating operations refuse dirty/lossy states instead of forcing:
 //! no silent discards, no `--force`, no `reset --hard`, no `clean -fd`.
 
-use crate::process::{run_command, CommandSpec};
+use crate::process::{run_command, run_prepared, CommandSpec, ProcessResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::io::Read;
 use std::time::Duration;
 
 /// The project's own checks run before a commit, often its whole test suite.
@@ -57,12 +58,42 @@ pub struct RemoteInfo {
     pub url: String,
 }
 
-/// Run git with argv in `dir`. Short timeout; errors carry stderr.
+/// Run git with argv in `dir`. Short timeout; errors carry stderr. A very long
+/// answer is cut, see [`git_all`].
 pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
+    let spec = spec_of(dir, args)?;
+    let result = run_command(&spec, Some(Duration::from_secs(timeout_secs)))
+        .map_err(|e| format!("Failed to run git: {e}"))?;
+    answer(result, timeout_secs)
+}
+
+/// The same with the whole answer, for a list that must not miss anything.
+pub(crate) fn git_all(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
+    let failed = |e: &dyn std::fmt::Display| format!("Failed to run git: {e}");
+    let spec = spec_of(dir, args)?;
+    let (mut pipe, end) = std::io::pipe().map_err(|e| failed(&e))?;
+    let reading = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        pipe.read_to_end(&mut all).map(|_| all)
+    });
+    let limit = Some(Duration::from_secs(timeout_secs));
+    let result = run_prepared(&spec, limit, None, |command| {
+        command.stdout(end);
+    })
+    .map_err(|e| failed(&e))?;
+    answer(result, timeout_secs)?;
+    match reading.join() {
+        Ok(Ok(all)) => Ok(String::from_utf8_lossy(&all).into_owned()),
+        Ok(Err(error)) => Err(failed(&error)),
+        Err(_) => Err(failed(&"its answer could not be read")),
+    }
+}
+
+fn spec_of(dir: &str, args: &[&str]) -> Result<CommandSpec, String> {
     if !crate::paths::is_folder(dir) {
         return Err(format!("Directory does not exist: {dir}"));
     }
-    let spec = CommandSpec {
+    Ok(CommandSpec {
         executable: "git".to_string(),
         // The folder of a run's worktree is long, and Git for Windows stops at
         // 260 characters unless told otherwise. Looking at a repository never
@@ -78,9 +109,10 @@ pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String,
         .collect(),
         working_dir: Some(dir.to_string()),
         stdin: None,
-    };
-    let result = run_command(&spec, Some(Duration::from_secs(timeout_secs)))
-        .map_err(|e| format!("Failed to run git: {e}"))?;
+    })
+}
+
+fn answer(result: ProcessResult, timeout_secs: u64) -> Result<String, String> {
     if result.exit_code == Some(0) {
         return Ok(result.stdout);
     }
@@ -805,9 +837,9 @@ pub fn worktree_add(root: &str, path: &str, branch: Option<&str>) -> Result<Stri
     }
 }
 
-/// Remove a worktree. Only clean worktrees are removed: uncommitted changes
-/// (tracked or untracked) refuse removal so failed runs stay debuggable and
-/// no user work is ever deleted. There is intentionally no force flag — `git`
+/// Remove a worktree. It stays when anything in it is nowhere else: changes
+/// that are not committed, commits on no branch, and ignored files that no tool
+/// makes again. So failed runs stay debuggable and no user work is ever deleted. There is intentionally no force flag — `git`
 /// itself would require `--force`, which Orchevia never passes.
 pub fn worktree_remove(root: &str, path: &str) -> Result<String, String> {
     let path = worktree_path(root, path)?;
@@ -816,16 +848,15 @@ pub fn worktree_remove(root: &str, path: &str) -> Result<String, String> {
     if same_path(path, &main) {
         return Err("Refusing to remove the main worktree.".to_string());
     }
-    let dirty = git(path, &["status", "--porcelain=v1"], 15)
-        .map(|s| !s.trim().is_empty())
-        .unwrap_or(true);
-    if dirty {
-        return Err(
-            "Worktree has uncommitted changes; preserve or commit them first. Removal never deletes user work."
-                .to_string(),
-        );
+    if let Some(reason) = crate::worktree::why_it_stays(&main, path)? {
+        return Err(format!(
+            "The worktree '{path}' was not removed, so that nothing is lost. {reason}"
+        ));
     }
-    git(root, &["worktree", "remove", path], 60)?;
+    // The person's own settings may hide untracked files from Git's last look.
+    let shown = "status.showUntrackedFiles=normal";
+    let args = ["-c", shown, "worktree", "remove", path];
+    git(root, &args, FILES_SECS)?;
     Ok(format!("Removed worktree '{path}'."))
 }
 
@@ -1119,6 +1150,73 @@ mod tests {
         assert_eq!(relisted.len(), list.len() - 1);
         // Main worktree can never be removed through this path.
         assert!(worktree_remove(&root, &root).is_err());
+    }
+
+    #[test]
+    fn a_worktree_with_something_that_is_nowhere_else_stays() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        std::fs::write(dir.path().join(".gitignore"), ".env*\nnode_modules/\n").expect("write");
+        std::fs::write(dir.path().join(".env"), "KEY=1\n").expect("write");
+        stage(&root, &[".gitignore".to_string()]).expect("stage");
+        commit_staged(&root, "ignore").expect("commit");
+        // Git then says that a folder with new files is clean.
+        git(&root, &["config", "status.showUntrackedFiles", "no"], 10).expect("config");
+        let wt = dir.path().join("wt");
+        let at = wt.to_string_lossy().into_owned();
+        worktree_add(&root, &at, None).expect("add");
+        let stays = |why: &str| {
+            let problem = worktree_remove(&root, &at).expect_err(why);
+            assert!(problem.contains(why), "{problem}");
+            assert!(wt.join("a.txt").is_file(), "{why}");
+        };
+
+        std::fs::write(wt.join("new.txt"), "new\n").expect("write");
+        stays("not committed: new.txt");
+        std::fs::remove_file(wt.join("new.txt")).expect("remove");
+
+        std::fs::write(wt.join(".env"), "KEY=2\n").expect("write");
+        std::fs::write(wt.join(".env.local"), "MINE=1\n").expect("write");
+        stays(": .env, .env.local.");
+        std::fs::remove_file(wt.join(".env.local")).expect("remove");
+        stays(": .env.");
+        // A copy of the project's own file is not lost.
+        std::fs::write(wt.join(".env"), "KEY=1\n").expect("write");
+
+        git(&at, &["commit", "--allow-empty", "-m", "loose"], 10).expect("commit");
+        stays("not on any branch");
+        git(&at, &["branch", "kept"], 10).expect("branch");
+
+        std::fs::create_dir(wt.join("node_modules")).expect("mkdir");
+        std::fs::write(wt.join("node_modules").join("x.js"), "1").expect("write");
+        worktree_remove(&root, &at).expect("remove");
+        assert!(!wt.exists());
+        assert!(git(&root, &["log", "-1", "--format=%s", "kept"], 10)
+            .expect("log")
+            .contains("loose"));
+    }
+
+    #[test]
+    fn a_very_long_answer_is_whole() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        for number in 0..3_000 {
+            let name = format!("{number:04}-{}.txt", "n".repeat(100));
+            std::fs::write(dir.path().join(name), "").expect("write");
+        }
+        let args = ["ls-files", "--others", "-z"];
+        assert!(crate::process::is_cut(&git(&root, &args, 30).expect("git")));
+        let all = git_all(&root, &args, 30).expect("git");
+        assert_eq!(all.split_terminator('\0').count(), 3_000);
+        assert!(git_all(&root, &["no-such-command"], 30)
+            .expect_err("unknown")
+            .contains("no-such-command"));
     }
 
     #[test]

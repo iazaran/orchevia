@@ -25,8 +25,11 @@ Safety rules enforced by the adapter (not just the UI):
 - Dirty-checkout requires an explicit opt-in (and still never discards).
 - Commits refuse empty staging; staging requires explicit paths (no implicit `-A`).
 - Worktree paths must not exist yet; removal works **only on clean worktrees**
-  and never on the main checkout — failed runs stay debuggable. A relative path
-  is inside the repository (as git resolves it) and `~/` is your home folder.
+  and never on the main checkout — failed runs stay debuggable. A worktree also stays
+  when it has commits that are on no branch, or a file that Git ignores and no tool makes
+  again, such as a `.env` that is not the same as the one in the project. The step says which.
+  A relative path is inside the repository (as git resolves it) and `~/` is your home folder.
+- A commit may take 10 minutes, so that the project's own checks before a commit can finish.
 - Branch names are validated; conflicts block branch creation.
 
 ## A worktree for each run (v1.1.0)
@@ -41,7 +44,8 @@ work in its own copy** under **More settings**. It is off unless you choose it, 
 - The folder starts at the project's last commit, without a branch. A
   **Branch create** step makes the branch there. Changes you have not committed are not
   in it, and neither are files that Git ignores, such as `node_modules` or `.env`. Add
-  a step that installs what the run needs.
+  a step that installs what the run needs. The folders of submodules are empty. A step can
+  fetch them with `git submodule update --init`.
 - **Start from the newest state on the server** (v1.3.0), below that choice, starts the
   folder from what the server has right now instead. See
   [the next chapter](#start-from-the-newest-state-on-the-server-v130).
@@ -55,7 +59,8 @@ work in its own copy** under **More settings**. It is off unless you choose it, 
   is uncommitted, every commit is on a branch, a tag or a remote, and no ignored file
   would be lost, apart from ones that tools make again, such as `node_modules` or
   `target`. A document, a finished package or a recording in a folder such as `dist`
-  counts as lost. Otherwise it stays, and the run says why.
+  counts as lost. Otherwise it stays, and the run says why. A folder with fetched submodules
+  always stays, because Git only removes it by force. Delete it yourself when you do not need it.
 - A failed run keeps its folder. Remove it from the run's page once you do not need
   it. Orchevia never forces a removal and never deletes a branch.
 - **Settings → Tools & folders** shows every folder that is still there. See
@@ -108,7 +113,7 @@ once more, because you cannot bring a folder back.
   had to stay. A folder that only has such a name, or a worktree that you made yourself, is never on it.
 - **What stays, whatever you choose.** A folder with changes that are not committed, with commits
   that are on no branch, tag or remote, with files that Git ignores and that no tool makes
-  again, or with a lock (`git worktree lock`). In a folder such as `build`, only files that
+  again, with fetched submodules, or with a lock (`git worktree lock`). In a folder such as `build`, only files that
   tools are known to write may go, so an image or a JSON file of its own keeps the folder. So does the folder of a run that is going, waits for
   you, or failed and can still go on. The list says why. **Open folder** and **Open run** lead you
   there, and **Check again** looks once more after you saved the work.
@@ -144,6 +149,10 @@ configured / unavailable / error (see **Settings → Tools & folders**). Operati
 list PRs, PR details/files/checks/comments, create PR (draft supported),
 post comment, push the branch, ask for a review, wait for a review, and answer
 its conversations. Tolerant `--json` parsing: unknown fields ignored.
+
+**PR files:** the text names up to 300 changed files with their added and removed lines, and says
+how many more there are. The data (`files`) has all that GitHub lists, at most 3,000, and `total` is
+how many files the PR changes.
 
 **PR checks:** use the installed CLI's supported `name`, `state`, and `bucket`
 fields. Pending and failed checks are returned as data, including when `gh`
