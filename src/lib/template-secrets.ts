@@ -8,9 +8,11 @@ import type { WorkflowTemplate } from './generation';
  * without it, and `src/test/template-secrets.json` pins both.
  */
 
+/** Names whose value is a password, which can have several words. */
+const PASSWORD =
+  'pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|wachtwoord|mot de passe|contraseña';
 /** Names whose value is a password or a key. */
-const NAMED =
-  'pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|wachtwoord|mot de passe|contraseña|secret|token|(?:api|access|secret|private)[ _-]?key';
+const NAMED = `${PASSWORD}|secret|token|(?:api|access|secret|private)[ _-]?key`;
 const SPACE = '[ \\t]';
 const VALUE = '[^\\s"\'”,;<>&]';
 const START = '(?:^|[^A-Za-z0-9_])';
@@ -55,8 +57,11 @@ const isEmpty = (text: string): boolean =>
     text,
   );
 /** The value comes from another place: `$TOKEN`, `os.environ[`, `a.token`. */
+const isReference = (text: string): boolean =>
+  /^(?:[{$%@<]|[~.]?\/|(?:file|env):|id=)|\{\{/i.test(text);
 const isElsewhere = (text: string): boolean =>
-  /^(?:[{$%@<]|[~.]?\/|(?:file|env):|id=)|[([]|\{\{/i.test(text) ||
+  isReference(text) ||
+  /[([]/.test(text) ||
   /^[A-Z_]+$/.test(text) ||
   /^[A-Za-z_]+(?:\.[A-Za-z_]+)+$/.test(text);
 const filled = (text: string): boolean => !isEmpty(text) && !isElsewhere(text);
@@ -106,6 +111,7 @@ function inText(whole: string): string | undefined {
 }
 
 const IS_SECRET = new RegExp(`(?:^| )(?:${NAMED}|pass|authorization|cookie)$`, 'iu');
+const IS_PASSWORD = new RegExp(`(?:^| )(?:${PASSWORD}|pass)$`, 'iu');
 
 /** The value of a header, a field of an app or an option that is named so. */
 function inPair(name: string, whole: string): string | undefined {
@@ -115,7 +121,11 @@ function inPair(name: string, whole: string): string | undefined {
     .trim();
   if (!IS_SECRET.test(named)) return undefined;
   const value = whole.trim().replace(/^(?:bearer|basic|token)[ \t]+/i, '');
-  if (value.length < 4 || !filled(value)) return undefined;
+  if (value.length < 4) return undefined;
+  // A key has no spaces, so a text with some says what belongs there. A password can.
+  if (/\s/.test(value) && IS_PASSWORD.test(named))
+    return isReference(value) ? undefined : value;
+  if (!filled(value)) return undefined;
   // A cookie can hold several values, also harmless ones.
   const sure = /cookie$/i.test(named) ? digit(value) && letter(value) : !/\s/.test(value);
   return sure ? value : undefined;

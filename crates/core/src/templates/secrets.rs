@@ -10,8 +10,11 @@ use regex::Regex;
 use serde_json::Value;
 use std::sync::OnceLock;
 
-/// Names whose value is a password or a key.
-const NAMED: &str = r"pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|wachtwoord|mot de passe|contraseña|secret|token|(?:api|access|secret|private)[ _-]?key";
+/// Names whose value is a password, which can have several words.
+const PASSWORD: &str =
+    r"pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|wachtwoord|mot de passe|contraseña";
+/// Names whose value is a key.
+const KEY: &str = r"secret|token|(?:api|access|secret|private)[ _-]?key";
 const VALUE: &str = r#"[^\s"'”,;<>&]"#;
 const START: &str = "(?:^|[^A-Za-z0-9_])";
 
@@ -39,10 +42,12 @@ struct Rules {
     /// What stands there when nothing was filled in.
     empty: Regex,
     /// The value comes from another place: `$TOKEN`, `os.environ[`, `a.token`.
-    elsewhere: Regex,
+    is_reference: Regex,
+    in_code: Regex,
     constant: Regex,
     dotted: Regex,
     is_secret: Regex,
+    is_password: Regex,
     camel: Regex,
     between: Regex,
     scheme: Regex,
@@ -53,6 +58,7 @@ struct Rules {
 impl Rules {
     fn new() -> Result<Self, regex::Error> {
         let rule = |text: &str| Regex::new(text);
+        let named = format!("{PASSWORD}|{KEY}");
         Ok(Self {
             reference: rule(r"\{\{[^{}]*\}\}")?,
             private_key: rule("-----BEGIN [A-Z0-9 ]*PRIVATE KEY")?,
@@ -68,10 +74,10 @@ impl Rules {
             ))?,
             basic: rule(&format!(r"(?i){START}basic[ \t]+([A-Za-z0-9+/=]{{12,}})"))?,
             field: rule(&format!(
-                r#"(?i)(?:{NAMED})["'*]{{0,3}}[ \t]*[:=]([ \t]*["'“*]{{0,3}})({VALUE}{{4,}})"#
+                r#"(?i)(?:{named})["'*]{{0,3}}[ \t]*[:=]([ \t]*["'“*]{{0,3}})({VALUE}{{4,}})"#
             ))?,
             said: rule(&format!(
-                r#"(?i)(?:{NAMED})[ \t]+(?:is|est|ist|es)[ \t]+["'“]?({VALUE}{{6,}})"#
+                r#"(?i)(?:{named})[ \t]+(?:is|est|ist|es)[ \t]+["'“]?({VALUE}{{6,}})"#
             ))?,
             in_address: rule(r#"(?i)[?&](?:key|auth|sig|signature)=([^\s"'<>&#]{16,})"#)?,
             hook: rule(
@@ -83,12 +89,14 @@ impl Rules {
             empty: rule(
                 "(?i)^(?:null|none|true|false|string|required|optional|undefined|hidden|unknown|empty|password|secret|token)$",
             )?,
-            elsewhere: rule(r"(?i)^(?:[{$%@<]|[~.]?/|(?:file|env):|id=)|[(\[]|\{\{")?,
+            is_reference: rule(r"(?i)^(?:[{$%@<]|[~.]?/|(?:file|env):|id=)|\{\{")?,
+            in_code: rule(r"[(\[]")?,
             constant: rule("^[A-Z_]+$")?,
             dotted: rule(r"^[A-Za-z_]+(?:\.[A-Za-z_]+)+$")?,
             is_secret: rule(&format!(
-                "(?i)(?:^| )(?:{NAMED}|pass|authorization|(cookie))$"
+                "(?i)(?:^| )(?:{named}|pass|authorization|(cookie))$"
             ))?,
+            is_password: rule(&format!("(?i)(?:^| )(?:{PASSWORD}|pass)$"))?,
             camel: rule("([a-z])([A-Z])")?,
             between: rule(r"[^\p{L}\p{N}]+")?,
             scheme: rule(r"(?i)^(?:bearer|basic|token)[ \t]+")?,
@@ -99,7 +107,8 @@ impl Rules {
 
     fn filled(&self, value: &str) -> bool {
         !self.empty.is_match(value)
-            && !self.elsewhere.is_match(value)
+            && !self.is_reference.is_match(value)
+            && !self.in_code.is_match(value)
             && !self.constant.is_match(value)
             && !self.dotted.is_match(value)
     }
@@ -164,7 +173,15 @@ impl Rules {
         let name = self.between.replace_all(&name, " ");
         let named = self.is_secret.captures(name.trim())?;
         let value = self.scheme.replace(whole.trim(), "");
-        if value.chars().count() < 4 || !self.filled(&value) {
+        if value.chars().count() < 4 {
+            return None;
+        }
+        // A key has no spaces, so a text with some says what belongs there. A
+        // password can.
+        if value.contains(char::is_whitespace) && self.is_password.is_match(name.trim()) {
+            return (!self.is_reference.is_match(&value)).then(|| value.into_owned());
+        }
+        if !self.filled(&value) {
             return None;
         }
         // A cookie can hold several values, also harmless ones.
