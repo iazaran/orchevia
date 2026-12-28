@@ -39,6 +39,9 @@ pub struct AppState {
     pub engine: Engine,
     pub cancel: CancellationRegistry,
     pub scheduler_wake: Arc<tokio::sync::Notify>,
+    /// One change of a watcher after another. Turning one on can take a while, and
+    /// a pause or a deletion that comes meanwhile has to win.
+    pub watcher_turn: tokio::sync::Mutex<()>,
     /// Something for `keep_alongside` to look at now.
     pub alongside_wake: Arc<tokio::sync::Notify>,
     /// Whether the desktop shows tray icons, probed once off the UI thread at
@@ -69,6 +72,7 @@ impl AppState {
             cancel,
             scheduler_wake,
             alongside_wake: Arc::new(tokio::sync::Notify::new()),
+            watcher_turn: tokio::sync::Mutex::new(()),
             quit_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_available: Arc::new(std::sync::OnceLock::new()),
             background_notice_shown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -1857,8 +1861,16 @@ pub fn list_watchers(
 #[tauri::command]
 pub async fn save_watcher(
     state: State<'_, AppState>,
+    watcher: orchevia_core::schedule::Watcher,
+) -> Result<orchevia_core::schedule::Watcher, String> {
+    keep_watcher(&state, watcher).await
+}
+
+async fn keep_watcher(
+    state: &AppState,
     mut watcher: orchevia_core::schedule::Watcher,
 ) -> Result<orchevia_core::schedule::Watcher, String> {
+    let _turn = state.watcher_turn.lock().await;
     let stored = |id: &str| state.db.get_watcher(id).map_err(|e| e.to_string());
     // Enabling is the trust opt-in; declared repository bindings must agree.
     if watcher.enabled {
@@ -1918,7 +1930,8 @@ pub async fn watcher_scope_issues(
 }
 
 #[tauri::command]
-pub fn delete_watcher(state: State<AppState>, id: String) -> Result<bool, String> {
+pub async fn delete_watcher(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let _turn = state.watcher_turn.lock().await;
     state.db.delete_watcher(&id).map_err(|e| e.to_string())
 }
 
@@ -4249,6 +4262,29 @@ mod tests {
         assert!(results.iter().any(|result| result.node_id == node_id
             && result.status == "cancelled"
             && result.stdout.contains("scheduled")));
+    }
+
+    #[tokio::test]
+    async fn a_pause_right_after_turning_a_watcher_on_wins() {
+        let db = std::sync::Arc::new(orchevia_core::db::SqliteDb::open_in_memory().expect("db"));
+        let workflow = orchevia_core::workflow::sample_workflow();
+        db.upsert_workflow(&workflow).expect("workflow");
+        let state = AppState::new(std::sync::Arc::clone(&db));
+        let watcher = |enabled: bool| -> orchevia_core::schedule::Watcher {
+            serde_json::from_value(serde_json::json!({
+                "id": "news", "name": "News", "workflowId": workflow.id, "kind": "newEntry",
+                "address": "https://example.org/feed", "repoDir": "", "enabled": enabled,
+                "checkIntervalSecs": 3600,
+            }))
+            .expect("watcher")
+        };
+        let (on, off) = tokio::join!(
+            super::keep_watcher(&state, watcher(true)),
+            super::keep_watcher(&state, watcher(false)),
+        );
+        assert!(on.expect("on").enabled);
+        assert!(!off.expect("off").enabled);
+        assert!(!db.get_watcher("news").expect("db").expect("saved").enabled);
     }
 
     #[test]

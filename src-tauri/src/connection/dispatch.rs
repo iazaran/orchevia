@@ -446,7 +446,7 @@ pub(super) async fn dispatch(
         "watcher_scope_issues" => {
             encode(commands::watcher_scope_issues(state, arg!("watcher")).await?)
         }
-        "delete_watcher" => encode(commands::delete_watcher(state, arg!("id"))?),
+        "delete_watcher" => encode(commands::delete_watcher(state, arg!("id")).await?),
         "look_for_new" => {
             may_look(app, &state, args)?;
             encode(lookout::look_for_new(state, arg!("kind"), arg!("place")).await?)
