@@ -518,6 +518,44 @@ it('keeps malformed JSON in the editor without saving a crashing shape', async (
   expect(save).not.toHaveBeenCalled();
 });
 
+it('takes no typing in the JSON editor while it waits for the text', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Slow answer'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    validation: [],
+    overlayRunId: null,
+  });
+  const encode = backend.encodeWorkflowDocument.bind(backend);
+  let answer = (): void => undefined;
+  vi.spyOn(backend, 'encodeWorkflowDocument').mockImplementation(async (wf) => {
+    await new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    return encode(wf);
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  const open = async (): Promise<HTMLTextAreaElement> => {
+    await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit as JSON' }));
+    const editor = screen.getByLabelText<HTMLTextAreaElement>('Workflow JSON');
+    expect(editor.value).toBe('');
+    expect(editor).toHaveAttribute('readonly');
+    expect(editor).toHaveAttribute('aria-invalid', 'false');
+    act(() => answer());
+    await waitFor(() => expect(editor.value).toContain('Slow answer'));
+    expect(editor).not.toHaveAttribute('readonly');
+    return editor;
+  };
+  await open();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  // The text from before is not shown while the next one is on its way.
+  await open();
+});
+
 it('observes concrete command edits saved through the JSON editor', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -1169,8 +1207,24 @@ it('flushes an editor draft before saving it as a template', async () => {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
   await user.click(screen.getByRole('menuitem', { name: 'Save as template' }));
+  // Pressed twice while the answer takes its time, it is still one template.
+  const once = backend.saveWorkflowAsTemplate.bind(backend);
+  let go = (): void => undefined;
+  const wait = new Promise<void>((resolve) => {
+    go = resolve;
+  });
+  const saves = vi
+    .spyOn(backend, 'saveWorkflowAsTemplate')
+    .mockImplementation(async (...args) => {
+      await wait;
+      return once(...args);
+    });
+  await user.dblClick(screen.getByRole('button', { name: 'Save template' }));
+  await waitFor(() => expect(saves).toHaveBeenCalled());
   await user.click(screen.getByRole('button', { name: 'Save template' }));
+  go();
   await waitFor(async () => expect((await backend.listTemplates()).user).toHaveLength(1));
+  expect(saves).toHaveBeenCalledOnce();
   expect((await backend.listTemplates()).user[0]?.workflow.name).toBe(
     'Current edited name',
   );
@@ -1889,6 +1943,20 @@ it('starts unrelated goals without saved inputs, refinement text, folders or bra
     // The ready actions of apps that possibly fit.
     expect.any(Array),
   );
+});
+
+it('keeps its options open while another folder is typed', async () => {
+  const { user } = await draftFixture();
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
+  const options = screen.getByText(/More options: a folder/);
+  await user.click(options);
+  const folder = screen.getByLabelText('Folder of the project');
+  await user.type(folder, '/alpha');
+  await user.clear(folder);
+  expect(options.closest('details')).toHaveAttribute('open');
+  await user.click(options);
+  expect(options.closest('details')).not.toHaveAttribute('open');
 });
 
 it('drops a late branch result after changing folders or typing a branch', async () => {

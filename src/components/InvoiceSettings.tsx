@@ -18,6 +18,7 @@ import {
 import { isAnswerLanguage } from '../lib/answer-language';
 import type { Workflow } from '../lib/workflow';
 import { DirPicker, isDesktop } from './DirPicker';
+import { Fold } from './Fold';
 import { InsertValue } from './InsertValue';
 import { InvoiceCard } from './InvoiceResults';
 import { Notice } from './Notice';
@@ -290,10 +291,7 @@ export function MakeSettings({
           <option value="cii">CII, with the European rules</option>
         </select>
       </div>
-      <details
-        className="step-more"
-        open={Object.keys(own).length === 0 ? undefined : true}
-      >
+      <Fold className="step-more" open={Object.keys(own).length > 0}>
         <summary>Your company, the same on each invoice</summary>
         <div className="invoice-own">
           {OWN_FIELDS.map(({ name, label, example: such }) => (
@@ -318,7 +316,7 @@ export function MakeSettings({
           your company number. The data of an invoice can say the same, and then the data
           counts.
         </p>
-      </details>
+      </Fold>
       <TryMaking
         work={work}
         text={text}

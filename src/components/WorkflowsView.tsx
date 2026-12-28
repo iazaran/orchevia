@@ -124,6 +124,7 @@ import { setWorkflowLook, useSimple, useWorkflowLook } from '../lib/ui-mode';
 import { WorkflowCanvas, type WorkflowPanel } from './WorkflowCanvas';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
+import { Fold } from './Fold';
 import { Modal } from './Modal';
 import { readLocal, writeLocal } from '../lib/storage';
 import { errorMessage } from '../lib/errors';
@@ -886,6 +887,7 @@ export function WorkflowsView(): React.JSX.Element {
     setJsonRevision(active.updatedAt);
     setJsonError(null);
     setJsonEdited(false);
+    setJsonText('');
     setJsonModal(true);
     setJsonBusy(true);
     void (async () => {
@@ -1802,6 +1804,7 @@ export function WorkflowsView(): React.JSX.Element {
   };
 
   const [templateModal, setTemplateModal] = useState(false);
+  const [templateSaving, setTemplateSaving] = useState(false);
   const [jsonMode, setJsonMode] = useState<'simple' | 'raw'>('simple');
   const [jsonBase, setJsonBase] = useState<Workflow | null>(null);
   const [jsonRevision, setJsonRevision] = useState('');
@@ -1861,13 +1864,14 @@ export function WorkflowsView(): React.JSX.Element {
   };
 
   const saveAsTemplate = (): void => {
-    if (active === null) return;
+    if (active === null || templateSaving) return;
     if (templateName.trim() === '') {
       setRunMessage('Give the template a name first.');
       return;
     }
     const name = templateName.trim();
     const category = templateCategory.trim() === '' ? 'general' : templateCategory.trim();
+    setTemplateSaving(true);
     void saveActiveWorkflow(active.definition)
       .then((stored) => {
         if (!stored) throw new Error('This workflow cannot be changed any more.');
@@ -1895,7 +1899,8 @@ export function WorkflowsView(): React.JSX.Element {
       })
       .catch((err: unknown) => {
         setRunMessage(errorMessage(err), 'error');
-      });
+      })
+      .finally(() => setTemplateSaving(false));
   };
 
   const generationError = genError !== null && (
@@ -3035,7 +3040,7 @@ export function WorkflowsView(): React.JSX.Element {
                 language. The one that drafts sees the names of your AIs, their models,
                 their kind of work and your notes on what they are good at.
               </p>
-              <details
+              <Fold
                 className="gen-context"
                 open={assistanceBase === null && (genRepoDir !== '' || showGoalInputs)}
               >
@@ -3178,7 +3183,7 @@ export function WorkflowsView(): React.JSX.Element {
                     )}
                   </div>
                 )}
-              </details>
+              </Fold>
               {preview === null && !generating && (
                 <GenerationTimings history={progress.history} />
               )}
@@ -3880,6 +3885,9 @@ export function WorkflowsView(): React.JSX.Element {
                 id="wf-json"
                 rows={18}
                 value={jsonText}
+                // What is typed now would be lost when the answer comes.
+                readOnly={jsonBusy}
+                allowEmpty={jsonBusy}
                 onChange={(next) => {
                   setJsonText(next);
                   setJsonEdited(true);
@@ -4010,7 +4018,7 @@ export function WorkflowsView(): React.JSX.Element {
             </button>
             <button
               className="btn btn-primary"
-              disabled={templateName.trim() === ''}
+              disabled={templateName.trim() === '' || templateSaving}
               onClick={saveAsTemplate}
             >
               Save template
