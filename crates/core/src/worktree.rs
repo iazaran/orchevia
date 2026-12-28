@@ -960,7 +960,8 @@ enum Ignored {
     /// Those that tools make again, and no document or data.
     MadeAgain,
     /// Only those that tools are known to write. For the list of copies, where
-    /// a person removes many at once and may not know what is in each.
+    /// a person removes many at once and may not know what is in each, and for a
+    /// step that removes a worktree of the person's own.
     Known,
     /// All, because the person read their names and agreed.
     All,
@@ -1028,40 +1029,42 @@ fn names(files: &[String]) -> String {
     }
 }
 
-/// Whether a file or folder that Git ignores can go with the worktree: tools
-/// make it again, and nobody saved a document or data in it.
-fn made_again(root: &Path, file: &str, ignored: Ignored) -> bool {
+/// What speaks against losing a file or folder that Git ignores: it itself, or a
+/// document or data that somebody saved in it. `None` when tools make it again.
+fn in_the_way(root: &Path, file: &str, ignored: Ignored) -> Option<String> {
     let parts: Vec<&str> = file.split('/').filter(|part| !part.is_empty()).collect();
     if parts.iter().any(|part| REBUILDABLE.contains(part))
         || [".pyc", ".pyo", ".tsbuildinfo", ".class", ".o"]
             .iter()
             .any(|end| file.ends_with(end))
     {
-        return true;
+        return None;
     }
     let Some(at) = parts.iter().position(|part| OUTPUT_FOLDERS.contains(part)) else {
-        return false;
+        return Some(file.to_string());
     };
     let folder = root.join(parts[..=at].join("/"));
     let target = parts[at] == "target";
     let made = MADE_BY_TOOLS.iter().any(|name| folder.join(name).is_file());
     if made && !target {
-        return true;
+        return None;
     }
     let made = made || (target && folder.with_file_name("pom.xml").is_file());
-    !holds_results(root.join(file), made, ignored)
+    let found = result_in(root.join(file), made, ignored)?;
+    let inside = found.strip_prefix(root).ok();
+    Some(inside.map_or_else(|| file.to_string(), crate::paths::with_slashes))
 }
 
-/// Whether a folder, or the file itself, is or holds a finished package or, when
-/// no tool made the folder (`made`), a document, data or settings. Yes when that
-/// cannot be told.
-fn holds_results(path: PathBuf, made: bool, ignored: Ignored) -> bool {
+/// The first finished package in a folder, or the file itself. When no tool made
+/// the folder (`made`), also a document, data or settings. What cannot be looked
+/// at counts too.
+fn result_in(path: PathBuf, made: bool, ignored: Ignored) -> Option<PathBuf> {
     let mut open = vec![path];
     let mut seen = 0;
     while let Some(path) = open.pop() {
         seen += 1;
         let Ok(kind) = path.symlink_metadata() else {
-            return true;
+            return Some(path);
         };
         let name = path
             .file_name()
@@ -1073,11 +1076,11 @@ fn holds_results(path: PathBuf, made: bool, ignored: Ignored) -> bool {
                 continue;
             }
             let Ok(entries) = std::fs::read_dir(&path) else {
-                return true;
+                return Some(path);
             };
             for entry in entries {
                 let Ok(entry) = entry else {
-                    return true;
+                    return Some(path);
                 };
                 open.push(entry.path());
             }
@@ -1090,17 +1093,17 @@ fn holds_results(path: PathBuf, made: bool, ignored: Ignored) -> bool {
             let document = DOCUMENTS.contains(&end) && !copied;
             let built = copied || BUILT.contains(&end) || BUILT_NAMES.contains(&name.as_str());
             if ignored == Ignored::Known && !made && !built {
-                return true;
+                return Some(path);
             }
             if PACKAGES.contains(&end) || (!made && (document || name.starts_with(".env"))) {
-                return true;
+                return Some(path);
             }
         }
         if seen + open.len() > MAX_LOOKED_AT {
-            return true;
+            return Some(path);
         }
     }
-    false
+    None
 }
 
 /// Tracked files with content that Git was told not to compare
@@ -1197,7 +1200,7 @@ fn look(worktree: &RunWorktree, ignored: Ignored) -> Result<Leftovers, String> {
         let (code, file) = entry.split_at_checked(3).unwrap_or(("", entry));
         let file = file.to_string();
         if code.starts_with("!!") {
-            if !made_again(Path::new(path), &file, ignored) {
+            if in_the_way(Path::new(path), &file, ignored).is_some() {
                 found.ignored.push(file);
             }
         } else {
@@ -1223,17 +1226,26 @@ pub(crate) fn why_it_stays(repo: &str, path: &str) -> Result<Option<String>, Str
         path: real.to_string_lossy().into_owned(),
         ..RunWorktree::default()
     };
-    let mut found = look(&worktree, Ignored::MadeAgain)?;
-    // A copy of a file that the project still has, such as its `.env`.
+    let mut found = look(&worktree, Ignored::Known)?;
+    // A copy of a file that the project still has, such as its `.env`. A link in
+    // the project can lead back into this folder, and then there is only one.
     let same = |file: &String| {
-        let read = |folder: &Path| std::fs::read(folder.join(file)).ok();
-        let size = real
-            .join(file)
-            .metadata()
-            .map_or(u64::MAX, |meta| meta.len());
-        size <= MAX_SAME && read(&real).is_some_and(|here| read(Path::new(repo)) == Some(here))
+        let here = real.join(file);
+        let own = crate::paths::real(Path::new(repo).join(file)).ok();
+        let Some(own) = own.filter(|own| !own.starts_with(&real)) else {
+            return false;
+        };
+        let size = here.metadata().map_or(u64::MAX, |meta| meta.len());
+        let read = |path: &Path| std::fs::read(path).ok();
+        size <= MAX_SAME && read(&here).is_some_and(|here| read(&own) == Some(here))
     };
     found.ignored.retain(|file| !same(file));
+    // Not only the folder, such as `build/`: nobody would look for it there.
+    for file in &mut found.ignored {
+        if let Some(inside) = in_the_way(&real, file, Ignored::Known) {
+            *file = inside;
+        }
+    }
     Ok(found.reason())
 }
 

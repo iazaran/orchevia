@@ -1250,6 +1250,55 @@ mod tests {
     }
 
     #[test]
+    fn a_worktree_with_the_only_copy_of_a_file_stays() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        std::fs::write(dir.path().join(".gitignore"), "build/\n.env\n").expect("write");
+        stage(&root, &[".gitignore".to_string()]).expect("stage");
+        commit_staged(&root, "ignore", &NEVER).expect("commit");
+        let wt = dir.path().join("wt");
+        let at = wt.to_string_lossy().into_owned();
+        worktree_add(&root, &at, Some("work")).expect("add");
+        let stays = |file: &str| {
+            let problem = worktree_remove(&root, &at).expect_err(file);
+            assert!(
+                problem.contains(&format!("exist only there: {file}.")),
+                "{problem}"
+            );
+            assert!(wt.join(file).is_file());
+        };
+
+        // No tool is known to write this name.
+        std::fs::create_dir_all(wt.join("build/data")).expect("mkdir");
+        std::fs::write(wt.join("build/main.js"), "1").expect("write");
+        std::fs::write(wt.join("build/data/only-copy.json"), "{}").expect("write");
+        stays("build/data/only-copy.json");
+        std::fs::remove_file(wt.join("build/data/only-copy.json")).expect("remove");
+
+        // The project's file is only a link to the one in the worktree.
+        std::fs::write(wt.join(".env"), "KEY=1\n").expect("write");
+        #[cfg(unix)]
+        {
+            use crate::process::test_support::symlink;
+            symlink(wt.join(".env"), dir.path().join(".env")).expect("link");
+            stays(".env");
+            std::fs::remove_file(dir.path().join(".env")).expect("remove");
+            // The other way round nothing is lost.
+            std::fs::rename(wt.join(".env"), dir.path().join(".env")).expect("move");
+            symlink(dir.path().join(".env"), wt.join(".env")).expect("link");
+        }
+        #[cfg(not(unix))]
+        std::fs::copy(wt.join(".env"), dir.path().join(".env")).expect("copy");
+        worktree_remove(&root, &at).expect("remove");
+        assert!(!wt.exists());
+        let kept = std::fs::read_to_string(dir.path().join(".env")).expect("read");
+        assert_eq!(kept, "KEY=1\n");
+    }
+
+    #[test]
     fn a_very_long_answer_is_whole() {
         let Some(dir) = fresh_repo() else {
             eprintln!("SKIP: git not installed");
