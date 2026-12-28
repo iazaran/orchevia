@@ -1181,6 +1181,34 @@ fn runs_that_change_nothing_push_no_other_run_out() {
 }
 
 #[test]
+fn only_the_days_and_the_room_end_an_undo_however_many_runs_there_are() {
+    let many = 1_100;
+    let b = Bench::new();
+    let store = Store::of(&b.db).unwrap();
+    b.write("text.txt", "one");
+    b.run("first", RunOptions::default());
+    b.step("first", || b.write("text.txt", "two"));
+    b.run("later", RunOptions::default());
+    b.step("later", || b.write("other.txt", "new"));
+    let runs = format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {many})
+         INSERT INTO runs(id, workflow_id, status, started_at)
+         SELECT 'many-' || i, 'w', 'succeeded', '2026-12-28T10:00:00+00:00' FROM n;"
+    );
+    b.db.connection().unwrap().execute_batch(&runs).unwrap();
+    let mut record = store.record("later").unwrap().unwrap();
+    for number in 1..=many {
+        record.run = format!("many-{number}");
+        let note = serde_json::to_vec(&record).unwrap();
+        std::fs::write(store.run_path(&record.run), note).unwrap();
+    }
+    tidy(&b.db).unwrap();
+    assert_eq!(b.list("first"), [is("text.txt", Changed, Ready)]);
+    b.back("first", &["text.txt"], false);
+    assert_eq!(b.read("text.txt").as_deref(), Some("one"));
+}
+
+#[test]
 fn the_oldest_copies_go_when_there_is_no_room_and_never_the_own_work_of_a_run() {
     let b = Bench::new();
     let store = Store::of(&b.db).unwrap();

@@ -23,9 +23,6 @@ use std::time::{Duration, Instant, SystemTime};
 /// `0` turns it off.
 pub const SETTING: &str = "undo.files";
 pub const KEEP_DAYS: i64 = 14;
-/// Runs that changed files. The days and the room are the real limit; this only
-/// keeps reading what was noted about them quick.
-const KEEP_RUNS: usize = 1_000;
 /// What cleaning up leaves at most.
 const KEEP_BYTES: u64 = 1024 * 1024 * 1024;
 
@@ -2571,16 +2568,6 @@ pub fn tidy(db: &SqliteDb) -> Found<u64> {
     // What the person put back is the only copy of the run's work, so it
     // stays for its whole time.
     records.sort_by_key(|(_, record)| (!record.was_undone(), std::cmp::Reverse(record.at)));
-    let mut runs = 0;
-    records.retain(|(path, record)| {
-        // Without a change it takes no place from a run that has one.
-        runs += usize::from(!record.was_undone() && !record.changes.is_empty());
-        let stays = runs <= KEEP_RUNS;
-        if !stays {
-            let _ = std::fs::remove_file(path);
-        }
-        stays
-    });
     looks.sort_by_key(|(_, look)| std::cmp::Reverse(look.at));
     let sizes = store.sizes();
     let size = |hash: &String| sizes.get(hash).copied().unwrap_or(0);
