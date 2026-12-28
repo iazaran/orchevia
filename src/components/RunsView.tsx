@@ -778,6 +778,9 @@ function ReviewRounds({
   );
 }
 
+/** A run that works longer than this is asked about before it is cancelled. */
+const ASK_BEFORE_CANCEL_MS = 2 * 60_000;
+
 const usageHints = new WeakMap<StoredNodeResult, string[]>();
 /** What a step says about its usage. The whole output is read for it, so once
  * for each result: the steps are drawn again each second while a run works. */
@@ -1189,8 +1192,25 @@ export function RunsView(): React.JSX.Element {
     }
   };
 
-  const cancel = (runId: string): void => {
-    void actOnRun(runId, 'cancel', () => getBackend().cancelRun(runId));
+  const cancel = async (run: StoredRun): Promise<void> => {
+    // A run that only just started is quickly started again. One that waits for the
+    // person, or that worked for a while, cannot be brought back by one more click.
+    const worth =
+      run.status === 'paused' ||
+      Date.now() - new Date(run.startedAt).getTime() > ASK_BEFORE_CANCEL_MS;
+    if (
+      worth &&
+      !(await confirmDialog({
+        title: 'Cancel this run?',
+        message:
+          'What it did stays as it is, and the steps that are done keep their results. The other steps do not run.',
+        confirmLabel: 'Cancel run',
+        cancelLabel: 'Keep the run',
+        danger: true,
+      }))
+    )
+      return;
+    await actOnRun(run.id, 'cancel', () => getBackend().cancelRun(run.id));
   };
 
   const [expandedOutputState, setExpandedOutputState] = useState<{
@@ -1344,7 +1364,7 @@ export function RunsView(): React.JSX.Element {
   };
 
   // A run of a deleted workflow is named from the workflow saved with it,
-  // looked up once per run.
+  // looked up once per run. A run from a file has the name of the file.
   const [savedNames, setSavedNames] = useState<Record<string, string>>({});
   const requestedNames = useRef(new Set<string>());
   useEffect(() => {
@@ -1353,6 +1373,7 @@ export function RunsView(): React.JSX.Element {
       // The selected run's saved workflow is loaded already (runWorkflow).
       if (
         known.has(run.workflowId) ||
+        run.execution?.file !== undefined ||
         run.id === activeRunId ||
         requestedNames.current.has(run.id)
       )
@@ -1725,7 +1746,9 @@ export function RunsView(): React.JSX.Element {
                 role="status"
               >
                 {!late && <h2>{workflowName}</h2>}
-                <span className="status-pill">Last known · {activeRun.status}</span>
+                <span className="status-pill">
+                  Last known: {statusWords(activeRun.status)}
+                </span>
                 <p className="field-hint">
                   {offline
                     ? 'Reconnect the computer to check the latest steps.'
@@ -1995,7 +2018,7 @@ export function RunsView(): React.JSX.Element {
                             (activeRun.status === 'paused' &&
                               pendingRuns.includes(`decision:${activeRun.id}`))
                           }
-                          onClick={() => void cancel(activeRun.id)}
+                          onClick={() => void cancel(activeRun)}
                         >
                           Cancel run
                         </button>

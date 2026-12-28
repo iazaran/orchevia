@@ -212,7 +212,7 @@ it('hides cached live details and approvals through reconnect until fresh result
   await screen.findByRole('button', { name: 'Approve & continue' });
   act(() => state().setPairedConnection(false, seen));
   const details = screen.getByRole('region', { name: 'Run details' });
-  expect(within(details).getByText(/Last known · paused/i)).toBeVisible();
+  expect(within(details).getByText('Last known: Waiting')).toBeVisible();
   expect(screen.queryByText(/so far/i)).toBeNull();
   expect(screen.queryByRole('img', { name: 'Live run' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Cancel run' })).toBeNull();
@@ -257,7 +257,7 @@ it('keeps the steps in view while newer ones are late, and allows nothing', asyn
   expect(approve.closest('[inert]')).not.toBeNull();
   fireEvent.click(approve);
   expect(decide).not.toHaveBeenCalled();
-  expect(screen.getByText(/Last known · paused/i)).toBeVisible();
+  expect(screen.getByText('Last known: Waiting')).toBeVisible();
   expect(screen.getByText('Waiting for updated steps from the computer.')).toBeVisible();
   await act(async () => state().selectRun(paused.id));
   expect(screen.queryByText(/Last known/)).toBeNull();
@@ -268,7 +268,7 @@ it('keeps the steps in view while newer ones are late, and allows nothing', asyn
   await act(async () => {
     await expect(state().selectRun(paused.id)).rejects.toThrow('late');
   });
-  expect(screen.getByText(/Last known · paused/i)).toBeVisible();
+  expect(screen.getByText('Last known: Waiting')).toBeVisible();
 });
 
 it('keeps a loaded final report visible offline without persisting new step data', async () => {

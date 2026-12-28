@@ -15,6 +15,7 @@ import type {
 } from '../lib/workflow';
 import { createEmptyWorkflow, NODE_KIND_META } from '../lib/workflow';
 import { runMatches } from '../lib/run-search';
+import { ConfirmHost } from './ConfirmDialog';
 import { RunsView } from './RunsView';
 import { emptyUsageSummary } from '../lib/usage';
 
@@ -120,6 +121,70 @@ it('disables duplicate decisions and displays approval failures', async () => {
   expect(cancel).toHaveBeenCalledTimes(1);
   rejectRequest(new Error('Run is no longer paused.'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Run is no longer paused.');
+});
+
+it.each([
+  { what: 'waits for the person', status: 'paused' as const, minutes: 0, asks: true },
+  { what: 'worked for a while', status: 'running' as const, minutes: 3, asks: true },
+  { what: 'only just started', status: 'running' as const, minutes: 1, asks: false },
+])('cancels a run that $what: asks first is $asks', async ({ status, minutes, asks }) => {
+  const backend = __setMockBackendForTests();
+  const run: StoredRun = {
+    id: 'long',
+    workflowId: 'wf',
+    status,
+    startedAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+  };
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  const cancel = vi.spyOn(backend, 'cancelRun').mockResolvedValue(true);
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: run.id,
+    runResults: { long: [] },
+    workflows: [],
+    profiles: [],
+  });
+  render(
+    <>
+      <RunsView />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Cancel run' }));
+  if (asks) {
+    const question = await screen.findByRole('alertdialog', { name: 'Cancel this run?' });
+    expect(cancel).not.toHaveBeenCalled();
+    await user.click(within(question).getByRole('button', { name: 'Keep the run' }));
+    expect(cancel).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Cancel run' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Cancel this run?' });
+    await user.click(within(again).getByRole('button', { name: 'Cancel run' }));
+  }
+  await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+  expect(cancel).toHaveBeenCalledWith('long');
+});
+
+it('does not look up the workflow of a run from a file, which has its name', async () => {
+  const backend = __setMockBackendForTests();
+  const base = { status: 'succeeded' as const, startedAt: '2026-12-28T10:00:00Z' };
+  const runs = [
+    {
+      ...base,
+      id: 'from-file',
+      workflowId: 'file:1',
+      execution: { options: {}, file: { name: 'Offers' } },
+    },
+    { ...base, id: 'deleted', workflowId: 'gone' },
+  ] as StoredRun[];
+  vi.spyOn(backend, 'listRuns').mockResolvedValue(runs);
+  const look = vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  useAppStore.setState({ runs, activeRunId: null, runResults: {}, workflows: [] });
+  render(<RunsView />);
+  expect(await screen.findByText('Offers')).toBeVisible();
+  await waitFor(() => expect(look).toHaveBeenCalledWith('deleted'));
+  expect(look).not.toHaveBeenCalledWith('from-file');
 });
 
 it('promotes the successful snapshot command with run evidence only', async () => {

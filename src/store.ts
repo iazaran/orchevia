@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { unfinished } from './lib/dashboard';
 import { asWritten, entryWords } from './lib/language';
 import { copyName, newId, sameContent } from './lib/workflow';
 import { markExact, showsExactly } from './lib/exact-steps';
@@ -1485,11 +1486,7 @@ function withResults(
       ? runResultStatus
       : { ...runResultStatus, [id]: status };
   if (same) return { runResults, runResultStatus: statuses };
-  const live = new Set(
-    runs
-      .filter((run) => !['succeeded', 'failed', 'cancelled'].includes(run.status))
-      .map((run) => run.id),
-  );
+  const live = new Set(runs.filter(unfinished).map((run) => run.id));
   const ended = Object.keys(runResults).filter((one) => one !== id && !live.has(one));
   const most = pairedConnection === null ? KEPT_RESULTS.here : KEPT_RESULTS.elsewhere;
   const gone = new Set(ended.slice(0, Math.max(0, ended.length - most)));
