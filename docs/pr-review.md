@@ -111,6 +111,22 @@ The built-in **Review Pull Request** template fetches the PR's details and diff,
 runs Claude and Codex in parallel, and asks for your approval before posting one
 comment with both reviews. A clean review ends without posting.
 
+## Reviews by people and bots on GitHub
+
+Four GitHub steps cover the end of the work on a branch. [Integrations](integrations.md)
+describes each of them. A usual order is:
+
+1. **Push the branch**, then **Open a pull request** and **Wait until the checks are done**.
+2. **Ask for a review**, for example from `{{input.reviewers}}`.
+3. **Wait for a review** of a person or a bot, with **Go on when no review comes in time**.
+4. A Condition: `node.<id>.open` is greater than `0`.
+5. An AI step reads `{{node.<id>.conversations}}`, fixes the files and answers with a JSON
+   list of `id`, `answer` and `solved`. Another step commits the files.
+6. **Push the branch** again, then **Answer the conversations of a review**, and go back
+   to step 3. **How often it may run in one run** sets the end of the loop.
+
+Put an Approval before each step that sends something when you want to see it first.
+
 ## Formatted reports
 
 Runs renders Markdown tables (including alignment), headings, nested numbered

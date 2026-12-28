@@ -291,6 +291,10 @@ function configShape(value: unknown, raw = false): void {
         'issueDetails',
         'listIssues',
         'commentIssue',
+        'pushBranch',
+        'askReview',
+        'waitReview',
+        'answerConversations',
       ].includes(String(op.op))
     )
       throw new Error('Invalid GitHub operation.');
@@ -305,7 +309,14 @@ function configShape(value: unknown, raw = false): void {
       ].includes(String(op.op))
     )
       uintField(op, 'number', true);
-    if (op.op === 'waitChecks') uintField(op, 'number');
+    if (
+      ['waitChecks', 'askReview', 'waitReview', 'answerConversations'].includes(
+        String(op.op),
+      )
+    )
+      uintField(op, 'number');
+    for (const key of ['reviewers', 'reviewer', 'answers']) stringField(op, key);
+    for (const key of ['allowMain', 'again', 'goOn', 'markSolved']) boolField(op, key);
     if (op.op === 'createPr')
       for (const key of ['title', 'base', 'head']) stringField(op, key, true);
     stringField(op, 'state');

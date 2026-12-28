@@ -21,6 +21,7 @@ import {
   type StoredWorkflow,
   type Workflow,
   type WorkflowNode,
+  changesGitHub,
 } from './workflow';
 
 /**
@@ -213,12 +214,7 @@ export function shownReason(
         ? 'changes'
         : null;
     case 'github':
-      return includes(
-        'createPr postComment commentIssue runWorkflow',
-        config.githubOp?.op ?? '',
-      )
-        ? 'sends'
-        : null;
+      return changesGitHub(config.githubOp?.op) ? 'sends' : null;
     case 'agent':
       return profile !== undefined && !canOnlyRead(profile) ? 'program' : null;
     default:

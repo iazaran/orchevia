@@ -329,16 +329,9 @@ pub fn shown(node: &Node, profile: Option<&AgentProfile>) -> Option<Reason> {
             )
         )
         .then_some(Reason::Changes),
-        NodeKind::GitHub => matches!(
-            config.github_op,
-            Some(
-                GitHubOp::CreatePr { .. }
-                    | GitHubOp::PostComment { .. }
-                    | GitHubOp::CommentIssue { .. }
-                    | GitHubOp::RunWorkflow { .. }
-            )
-        )
-        .then_some(Reason::Sends),
+        NodeKind::GitHub => (config.github_op.as_ref())
+            .is_some_and(GitHubOp::changes)
+            .then_some(Reason::Sends),
         NodeKind::Agent => profile
             .is_some_and(|profile| !can_only_read(profile))
             .then_some(Reason::Program),

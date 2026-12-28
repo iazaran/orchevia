@@ -10,6 +10,7 @@
  */
 import { appActionTitle } from './business-apps';
 import { fileText } from './file-step';
+import { GITHUB_WORDS } from './git-words';
 import { connectionHost, isElsewhere, serviceName } from './ai-services';
 import { websiteText } from './web-export';
 import { dataChangeText } from './plain-steps';
@@ -142,7 +143,12 @@ function gitCommand(op: Exclude<GitOp, { op: 'activity' }>, q: Quote): string {
   }
 }
 
-function githubCommand(op: GitHubOp, q: Quote): string {
+/** These two need more than one command, so n8n gets a step to fill in. */
+type OnlyHere = Extract<GitHubOp, { op: 'waitReview' | 'answerConversations' }>;
+const isOnlyHere = (op: GitHubOp): op is OnlyHere =>
+  op.op === 'waitReview' || op.op === 'answerConversations';
+
+function githubCommand(op: Exclude<GitHubOp, OnlyHere>, q: Quote): string {
   // 0 is the run's `prNumber` input, as in the engine.
   const pr = (number: number): string =>
     number === 0 ? q('{{input.prNumber}}') : String(number);
@@ -194,6 +200,20 @@ function githubCommand(op: GitHubOp, q: Quote): string {
       return `gh issue list --state ${q(op.state ?? 'open')}${op.label ? ` --label ${q(op.label)}` : ''}`;
     case 'commentIssue':
       return `gh issue comment ${op.number === 0 ? q('{{input.issueNumber}}') : String(op.number)} --body ${q(op.body)}`;
+    case 'pushBranch': {
+      const push = 'git push --set-upstream origin "$branch"';
+      const mayGo =
+        op.allowMain === true
+          ? ''
+          : '[ "$branch" != main ] && [ "$branch" != master ] && ';
+      return `branch=$(git branch --show-current) && ${mayGo}${push}`;
+    }
+    case 'askReview': {
+      // Without a number, gh takes the pull request of the branch.
+      const which = (op.number ?? 0) === 0 ? '' : `${String(op.number)} `;
+      const names = op.reviewers.trim().replace(/\s*[,;\n]\s*/g, ',');
+      return `gh pr edit ${which}--add-reviewer ${q(names)}`;
+    }
   }
 }
 
@@ -492,7 +512,9 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
         nodes.push(
           c.githubOp === undefined
             ? placeholder(node, 'GitHub step without an operation.')
-            : execute(node, p.done(cdPrefix(c) + githubCommand(c.githubOp, p.q))),
+            : isOnlyHere(c.githubOp)
+              ? placeholder(node, `${GITHUB_WORDS[c.githubOp.op]}: Orchevia only.`)
+              : execute(node, p.done(cdPrefix(c) + githubCommand(c.githubOp, p.q))),
         );
         break;
       }

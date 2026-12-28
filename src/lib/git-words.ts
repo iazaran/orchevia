@@ -28,6 +28,10 @@ export const GITHUB_WORDS: Record<GitHubOp['op'], string> = {
   issueDetails: 'Read an issue',
   listIssues: 'List issues',
   commentIssue: 'Comment on an issue',
+  pushBranch: 'Push the branch',
+  askReview: 'Ask for a review',
+  waitReview: 'Wait for a review',
+  answerConversations: 'Answer the conversations of a review',
 };
 
 const NOT_CHOSEN = 'Nothing chosen yet';
@@ -101,6 +105,26 @@ export function githubText(op: GitHubOp | undefined): string {
       return `List issues (${op.state ?? 'open'})`;
     case 'commentIssue':
       return n === '' ? 'Comment on the issue of the run' : `Comment on issue #${n}`;
+    case 'askReview': {
+      const who = op.reviewers.trim() || '…';
+      return n === ''
+        ? `Ask for a review: ${who}`
+        : `Ask for a review of pull request #${n}: ${who}`;
+    }
+    case 'waitReview': {
+      const who = (op.reviewer ?? '').trim();
+      if (who === '')
+        return n === ''
+          ? 'Wait until somebody reviewed the pull request'
+          : `Wait until somebody reviewed pull request #${n}`;
+      return n === ''
+        ? `Wait until ${who} reviewed the pull request`
+        : `Wait until ${who} reviewed pull request #${n}`;
+    }
+    case 'answerConversations':
+      return n === ''
+        ? GITHUB_WORDS.answerConversations
+        : `Answer the conversations of pull request #${n}`;
     default:
       return GITHUB_WORDS[op.op];
   }

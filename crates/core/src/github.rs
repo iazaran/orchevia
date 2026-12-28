@@ -378,6 +378,35 @@ pub fn pr_for_branch(runner: &GhRunner, cwd: &str) -> Result<Option<PullRequest>
     Ok(prs.into_iter().find(|pr| pr.head_branch == branch))
 }
 
+/// The open pull request of the current branch, also in a project with many
+/// others. Forks can have a branch with the same name, so of several only the
+/// one with the commit of this folder counts.
+pub(crate) fn own_pr(runner: &GhRunner, cwd: &str) -> Result<PullRequest, String> {
+    let branch = crate::git::current_branch(cwd)?;
+    if branch == "HEAD" {
+        return Err("The folder is not on a branch, so nobody can tell which pull request is meant. Write its number in the step.".into());
+    }
+    let out = runner.run(
+        cwd,
+        &[
+            "pr", "list", "--head", &branch, "--state", "open", "--json", PR_FIELDS, "--limit",
+            "50",
+        ],
+    )?;
+    let values: Vec<serde_json::Value> =
+        serde_json::from_str(&out).map_err(|_| "Cannot parse `gh pr list` output.".to_string())?;
+    let mut all: Vec<PullRequest> = values.iter().filter_map(normalize_pr).collect();
+    all.retain(|pr| pr.head_branch == branch);
+    if all.len() > 1 {
+        let head = crate::git::head_sha(cwd)?;
+        all.retain(|pr| pr.head_sha == head);
+    }
+    let one = all.pop().filter(|_| all.is_empty());
+    one.ok_or_else(|| {
+        format!("There is no open pull request of the branch {branch}. Open one first, or write its number in the step.")
+    })
+}
+
 /// Changed files with add/del counts.
 /// The changed files, and the commit that they belong to when gh tells it.
 pub fn pr_files(
@@ -901,7 +930,9 @@ pub(crate) fn project_name(root: &str) -> String {
     }
 }
 
-/// Request reviewers (best-effort: some hosts forbid it via CLI).
+/// Ask people and teams (`owner/team`) for a review, all of them or nobody. It
+/// gives the address of the pull request. `gh pr edit` of older versions fails
+/// in every project, so this does not use it.
 pub fn request_reviewers(
     runner: &GhRunner,
     cwd: &str,
@@ -911,11 +942,16 @@ pub fn request_reviewers(
     if reviewers.is_empty() {
         return Err("At least one reviewer is required.".to_string());
     }
-    let num = number.to_string();
-    let mut args = vec!["pr", "edit", &num];
-    for reviewer in reviewers {
-        args.push("--add-reviewer");
-        args.push(reviewer.as_str());
+    let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/requested_reviewers");
+    let names: Vec<String> = (reviewers.iter())
+        .map(|name| match name.split_once('/') {
+            Some((_, team)) => format!("team_reviewers[]={team}"),
+            None => format!("reviewers[]={name}"),
+        })
+        .collect();
+    let mut args = vec!["api", "--method", "POST", &path, "--jq", ".html_url"];
+    for name in &names {
+        args.extend(["-f", name]);
     }
     runner.run(cwd, &args)
 }
@@ -972,10 +1008,6 @@ if [ "$1" = "pr" ] && [ "$2" = "create" ]; then
 fi
 if [ "$1" = "pr" ] && [ "$2" = "comment" ]; then
   echo "commented"
-  exit 0
-fi
-if [ "$1" = "pr" ] && [ "$2" = "edit" ]; then
-  echo "edited"
   exit 0
 fi
 echo "unexpected: $*" >&2
@@ -1216,13 +1248,18 @@ fn commit_sha_ok(sha: &str) -> bool {
 
 /// Every page of a commit's check runs or statuses, one compact JSON
 /// object per line (`--jq`), so hundreds of checks stay small.
-fn api_lines(
+pub(crate) fn api_lines(
     runner: &GhRunner,
     cwd: &str,
     path: &str,
     jq: &str,
 ) -> Result<Vec<serde_json::Value>, String> {
     let out = runner.run(cwd, &["api", "--paginate", path, "--jq", jq])?;
+    json_lines(&out, path)
+}
+
+/// The JSON of each line that `gh api` printed.
+pub(crate) fn json_lines(out: &str, path: &str) -> Result<Vec<serde_json::Value>, String> {
     out.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -1266,6 +1303,28 @@ pub fn branch_head(runner: &GhRunner, cwd: &str, branch: &str) -> Result<String,
 
 /// The check runs and commit statuses on one commit.
 pub fn commit_ci_checks(runner: &GhRunner, cwd: &str, sha: &str) -> Result<Vec<CiCheck>, String> {
+    let all = commit_checks(runner, cwd, sha)?;
+    Ok(all.into_iter().map(|one| one.check).collect())
+}
+
+/// A check of a commit, with who made it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CommitCheck {
+    pub check: CiCheck,
+    /// The app or the account, such as `coderabbitai`.
+    pub by: String,
+    /// How it ended, in the word of GitHub: `success`, `skipped`.
+    pub ended: String,
+    /// What it says about itself: `Review completed`.
+    pub says: String,
+}
+
+/// The same with who made each check.
+pub(crate) fn commit_checks(
+    runner: &GhRunner,
+    cwd: &str,
+    sha: &str,
+) -> Result<Vec<CommitCheck>, String> {
     if !commit_sha_ok(sha) {
         return Err(format!("Not a commit: {sha}"));
     }
@@ -1275,17 +1334,22 @@ pub fn commit_ci_checks(runner: &GhRunner, cwd: &str, sha: &str) -> Result<Vec<C
             .unwrap_or("")
             .to_string()
     };
-    let mut checks: Vec<CiCheck> = api_lines(
+    let mut checks: Vec<CommitCheck> = api_lines(
         runner,
         cwd,
         &format!("repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100"),
-        ".check_runs[] | {name, status, conclusion, html_url}",
+        ".check_runs[] | {name, status, conclusion, html_url, app: .app.slug, says: .output.title}",
     )?
     .iter()
-    .map(|run| CiCheck {
-        name: field(run, "name"),
-        bucket: bucket_of(&field(run, "status"), &field(run, "conclusion")).into(),
-        link: field(run, "html_url"),
+    .map(|run| CommitCheck {
+        check: CiCheck {
+            name: field(run, "name"),
+            bucket: bucket_of(&field(run, "status"), &field(run, "conclusion")).into(),
+            link: field(run, "html_url"),
+        },
+        by: field(run, "app"),
+        ended: field(run, "conclusion"),
+        says: field(run, "says"),
     })
     .collect();
     // Commit statuses (deploy previews and other services) next to Actions.
@@ -1293,7 +1357,7 @@ pub fn commit_ci_checks(runner: &GhRunner, cwd: &str, sha: &str) -> Result<Vec<C
         runner,
         cwd,
         &format!("repos/{{owner}}/{{repo}}/commits/{sha}/statuses?per_page=100"),
-        ".[] | {context, state, target_url}",
+        ".[] | {context, state, target_url, by: .creator.login, says: .description}",
     )?;
     // The statuses list has every update, newest first: keep each context's
     // latest one.
@@ -1303,15 +1367,21 @@ pub fn commit_ci_checks(runner: &GhRunner, cwd: &str, sha: &str) -> Result<Vec<C
         if !seen.insert(context.clone()) {
             continue;
         }
-        checks.push(CiCheck {
-            name: context,
-            bucket: match field(&item, "state").as_str() {
-                "success" => "pass",
-                "failure" | "error" => "fail",
-                _ => "pending",
-            }
-            .into(),
-            link: field(&item, "target_url"),
+        let state = field(&item, "state");
+        checks.push(CommitCheck {
+            check: CiCheck {
+                name: context,
+                bucket: match state.as_str() {
+                    "success" => "pass",
+                    "failure" | "error" => "fail",
+                    _ => "pending",
+                }
+                .into(),
+                link: field(&item, "target_url"),
+            },
+            by: field(&item, "by"),
+            ended: state,
+            says: field(&item, "says"),
         });
     }
     Ok(checks)

@@ -512,14 +512,34 @@ fresh Claude Code summary. Choose it only for dedicated reports. The optional
 `motifWorkflow`, `motifGitHub` and `motifLimit` values must be declared to
 use them. Export to n8n marks the local report and briefing as placeholders.
 
-Git push has no native `GitOp` variant. A goal that needs it can use a
-reviewable Command node with `executable: "git"` and explicit `args`; this is
-classified as a remote write. A newly created local branch needs that push
-before `createPr`. Generated MCP nodes preserve `mcpArgs` when supplied, while
+Git push has no native `GitOp` variant; the GitHub operation `pushBranch` does it.
+A Command node with `executable: "git"` and explicit `args` is for what that
+operation cannot do; it is classified as a remote write. A newly created local
+branch needs a push before `createPr`. Generated MCP nodes preserve `mcpArgs` when supplied, while
 the selected server and argument names need inspection on the canvas. Generation
 prefers Agent Profiles for AI work but honors a goal that explicitly excludes
 Agent nodes. Such a Command bypasses Agent Profiles and is flagged in preview.
 Accepting a generated workflow saves it for editing; it never runs the graph.
+
+## Steps around a review on GitHub
+
+Four operations of `config.githubOp` (schema stays 6). `number` is optional: 0 or
+absent is the `prNumber` run input, else the open pull request of the current branch.
+
+| `op`                  | Fields                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `pushBranch`          | `allowMain` (optional): also the main branch of the project                                  |
+| `askReview`           | `reviewers` (required text), `again` (optional): also who reviewed an older commit           |
+| `waitReview`          | `reviewer` (optional, absent is anybody), `goOn` (optional): the end of the time is a result |
+| `answerConversations` | `answers` (required text, a JSON list), `markSolved` (optional)                              |
+
+- Missing texts are `github-reviewers-required` and `github-answers-required`.
+- `pushBranch`, `askReview` and `answerConversations` publish. `waitReview` only reads.
+- `{{node.<id>.decision}}`, `{{node.<id>.open}}` and `{{node.<id>.conversations}}` exist only
+  for `waitReview`. What they mean is in [integrations.md](./integrations.md).
+  Versions before 1.3.0 do not know these operations and refuse a workflow with one of
+  them, as a file and from a paired browser. In a data folder that such a version opens,
+  the workflow is left out of the list and is not changed.
 
 ## A worktree for each run (v1.1.0)
 
@@ -917,8 +937,9 @@ MCP step uses nothing on the internet, so it may run with `limits.privacy.mayLea
 rule holds for files.
 
 `config.publishes` (optional boolean, schema stays 6) says a step publishes outside
-the machine: a push, a pull request, a comment, a release. GitHub `createPr` and
-`postComment` publish unless it is `false`; any other working step only when it is
+the machine: a push, a pull request, a comment, a release. GitHub steps that change something
+there (such as `createPr`, `postComment`, `pushBranch`, `askReview`, `answerConversations`)
+publish unless it is `false`; any other working step only when it is
 `true`. Start, End, Condition and Approval steps cannot set it
 (`publish-misplaced`). Feedback sent during a run is handled before the first
 publishing step starts. A Command step whose program and arguments plainly publish

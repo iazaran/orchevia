@@ -54,6 +54,8 @@
     "github-title-required",
     "github-branches-required",
     "github-body-required",
+    "github-reviewers-required",
+    "github-answers-required",
     "github-workflow-required",
     "github-artifacts-dir-invalid",
     "ticket-key-required",
@@ -2113,6 +2115,62 @@
           "severity": "error",
           "nodeId": "nodir"
         }
+      ]
+    },
+    {
+      "name": "steps around a review",
+      "workflow": {
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "push",
+            "type": "github",
+            "config": { "workingDir": "/repo", "githubOp": { "op": "pushBranch" } }
+          },
+          {
+            "id": "ask",
+            "type": "github",
+            "config": {
+              "workingDir": "/repo",
+              "githubOp": { "op": "askReview", "number": 0, "reviewers": " " }
+            }
+          },
+          {
+            "id": "wait",
+            "type": "github",
+            "config": { "workingDir": "/repo", "githubOp": { "op": "waitReview" } }
+          },
+          {
+            "id": "answer",
+            "type": "github",
+            "config": {
+              "workingDir": "/repo",
+              "githubOp": { "op": "answerConversations", "answers": "" }
+            }
+          },
+          {
+            "id": "say",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "ai",
+              "prompt": "{{node.wait.decision}} {{node.wait.open}} {{node.wait.conversations}} {{node.ask.decision}}"
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "push" },
+          { "id": "e2", "source": "push", "target": "ask" },
+          { "id": "e3", "source": "ask", "target": "wait" },
+          { "id": "e4", "source": "wait", "target": "answer" },
+          { "id": "e5", "source": "answer", "target": "say" },
+          { "id": "e6", "source": "say", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "github-reviewers-required", "severity": "error", "nodeId": "ask" },
+        { "code": "github-answers-required", "severity": "error", "nodeId": "answer" },
+        { "code": "prompt-unknown-variable", "severity": "error", "nodeId": "say" }
       ]
     },
     {

@@ -145,7 +145,53 @@ export type GitHubOp =
   /** A GitHub issue (0: the run's issueNumber input), also as ticket.* variables. */
   | { op: 'issueDetails'; number: number }
   | { op: 'listIssues'; state?: string | undefined; label?: string | undefined }
-  | { op: 'commentIssue'; number: number; body: string };
+  | { op: 'commentIssue'; number: number; body: string }
+  /** Push the current branch, never by force (v1.3.0). */
+  | { op: 'pushBranch'; allowMain?: boolean | undefined }
+  /**
+   * Ask people and teams for a review (v1.3.0). In this and the next two, number
+   * 0 is the run's prNumber input, else the open pull request of the branch.
+   */
+  | { op: 'askReview'; number?: number; reviewers: string; again?: boolean | undefined }
+  /** Wait until somebody reviewed the newest commit (v1.3.0). Blank: anybody. */
+  | {
+      op: 'waitReview';
+      number?: number;
+      reviewer?: string | undefined;
+      goOn?: boolean | undefined;
+    }
+  /** Answer open conversations with a JSON list of id, answer and solved (v1.3.0). */
+  | {
+      op: 'answerConversations';
+      number?: number;
+      answers: string;
+      markSolved?: boolean | undefined;
+    };
+
+/** Whether this changes something on GitHub (`GitHubOp::changes`). */
+export function changesGitHub(op: GitHubOp['op'] | undefined): boolean {
+  switch (op) {
+    case 'createPr':
+    case 'postComment':
+    case 'commentIssue':
+    case 'runWorkflow':
+    case 'pushBranch':
+    case 'askReview':
+    case 'answerConversations':
+      return true;
+    case 'prStatus':
+    case 'listPrs':
+    case 'prDetails':
+    case 'prFiles':
+    case 'prChecks':
+    case 'waitChecks':
+    case 'waitReview':
+    case 'issueDetails':
+    case 'listIssues':
+    case undefined:
+      return false;
+  }
+}
 
 export interface WorkflowInput {
   name: string;
@@ -1237,14 +1283,7 @@ export function isPublicationStep(node: WorkflowNode): boolean {
       (appAction !== undefined && appActionChanges(appAction))
     );
   }
-  const op = node.config.githubOp?.op;
-  return (
-    node.type === 'github' &&
-    (op === 'createPr' ||
-      op === 'postComment' ||
-      op === 'commentIssue' ||
-      op === 'runWorkflow')
-  );
+  return node.type === 'github' && changesGitHub(node.config.githubOp?.op);
 }
 
 const PUBLISHING = [
@@ -1390,6 +1429,8 @@ export const VALIDATION_CODES = [
   'github-title-required',
   'github-branches-required',
   'github-body-required',
+  'github-reviewers-required',
+  'github-answers-required',
   'github-workflow-required',
   'github-artifacts-dir-invalid',
   'ticket-key-required',
@@ -2022,6 +2063,10 @@ function githubOpIssues(op: GitHubOp, defaultBranch: string | undefined): GitIss
   }
   if ((op.op === 'postComment' || op.op === 'commentIssue') && op.body.trim() === '')
     return [['github-body-required', 'Comments need an explicit body.']];
+  if (op.op === 'askReview' && op.reviewers.trim() === '')
+    return [['github-reviewers-required', 'Write who should review the pull request.']];
+  if (op.op === 'answerConversations' && op.answers.trim() === '')
+    return [['github-answers-required', 'Choose the step that writes the answers.']];
   if (op.op === 'runWorkflow') {
     const found: GitIssue[] = [];
     if (op.workflow.trim() === '')

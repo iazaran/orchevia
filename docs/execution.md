@@ -1202,8 +1202,8 @@ configuration." It is stored at once and never reaches a CLI that is already
 running: the step finishes first. The feedback waits for the run's next
 **checkpoint**:
 
-- the first step that **publishes** (a GitHub `createPr` or `postComment`, or any
-  step whose `publishes` flag is on, such as the built-in templates' push);
+- the first step that **publishes** (a GitHub step that changes something there,
+  such as `createPr`, `postComment` or `pushBranch`, or any step whose `publishes` flag is on, such as the built-in templates' push);
 - an **Approval** step, so you approve the corrected work;
 - the **end** of the run.
 

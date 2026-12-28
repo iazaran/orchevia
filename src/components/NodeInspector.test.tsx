@@ -879,6 +879,41 @@ it('edits the CI and issue GitHub operations', async () => {
   expect(screen.getByText(/If one fails, the step fails/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText('What to do'), 'issueDetails');
   expect(screen.getByText(/\{\{ticket\.title\}\}/)).toBeInTheDocument();
+  // The steps around a review.
+  await user.selectOptions(screen.getByLabelText('What to do'), 'pushBranch');
+  expect(op()).toEqual({ op: 'pushBranch' });
+  await user.click(screen.getByLabelText(/main branch of the project/));
+  expect(op()).toEqual({ op: 'pushBranch', allowMain: true });
+  await user.selectOptions(screen.getByLabelText('What to do'), 'askReview');
+  await user.type(screen.getByLabelText('Who should review it'), 'ana, bob');
+  await user.click(screen.getByLabelText(/reviewed an older commit/));
+  expect(op()).toEqual({
+    op: 'askReview',
+    number: 0,
+    reviewers: 'ana, bob',
+    again: true,
+  });
+  await user.selectOptions(screen.getByLabelText('What to do'), 'waitReview');
+  await user.type(screen.getByLabelText('Whose review'), 'coderabbitai');
+  const goOn = screen.getByLabelText(/Go on when no review comes in time/);
+  await user.click(goOn);
+  expect(op()).toEqual({
+    op: 'waitReview',
+    number: 0,
+    reviewer: 'coderabbitai',
+    goOn: true,
+  });
+  await user.click(goOn);
+  await user.clear(screen.getByLabelText('Whose review'));
+  expect(op()).toEqual({ op: 'waitReview', number: 0 });
+  await user.selectOptions(screen.getByLabelText('What to do'), 'answerConversations');
+  await user.click(screen.getByLabelText(/Mark a conversation as solved/));
+  expect(op()).toEqual({
+    op: 'answerConversations',
+    number: 0,
+    answers: '',
+    markSolved: true,
+  });
 });
 
 it('sets the memory a workflow continues and lets an AI step leave it out', async () => {

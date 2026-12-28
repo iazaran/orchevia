@@ -1670,6 +1670,9 @@ pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, inpu
                             | GitHubOp::PrFiles { number: 0 }
                             | GitHubOp::PrChecks { number: 0 }
                             | GitHubOp::PostComment { number: 0, .. }
+                            | GitHubOp::AskReview { number: 0, .. }
+                            | GitHubOp::WaitReview { number: 0, .. }
+                            | GitHubOp::AnswerConversations { number: 0, .. }
                     )
                 )
             {

@@ -92,6 +92,7 @@ mod registry;
 pub mod rehearsal;
 pub mod repeated_work;
 pub mod review;
+mod reviews;
 pub mod routine;
 pub mod rows;
 pub mod run_controls;
@@ -170,6 +171,8 @@ mod records_engine_tests;
 mod rehearsal_tests;
 #[cfg(all(test, unix))]
 mod restart_tests;
+#[cfg(all(test, unix))]
+mod review_steps_tests;
 #[cfg(test)]
 mod run_control_tests;
 #[cfg(all(test, unix))]

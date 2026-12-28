@@ -1,7 +1,7 @@
 //! What the steps do outside Orchevia, each with a line in the record
 //! (`actions.rs`) around it (v1.2.0).
 
-use super::pushing::Sends;
+use super::pushing::{all_refused, Sends};
 use super::*;
 use crate::actions::{self, Action, Doing, End, Intent, Kind, Look, Proof, Start, State};
 use crate::exact::Planned;
@@ -30,10 +30,18 @@ pub(crate) fn kind_of(node: &Node) -> Option<Kind> {
     }
     match node.kind {
         NodeKind::GitHub => match config.github_op {
-            Some(GitHubOp::PostComment { .. } | GitHubOp::CommentIssue { .. }) => {
-                Some(Kind::Comment)
-            }
-            Some(GitHubOp::CreatePr { .. }) => Some(Kind::PullRequest),
+            Some(
+                GitHubOp::PostComment { .. }
+                | GitHubOp::CommentIssue { .. }
+                | GitHubOp::AnswerConversations { .. },
+            ) => Some(Kind::Comment),
+            // An older Orchevia cannot read a record with a kind of its own for
+            // the last two.
+            Some(
+                GitHubOp::CreatePr { .. }
+                | GitHubOp::PushBranch { .. }
+                | GitHubOp::AskReview { .. },
+            ) => Some(Kind::PullRequest),
             Some(GitHubOp::RunWorkflow { .. }) => Some(Kind::Job),
             _ => None,
         },
@@ -171,6 +179,13 @@ impl Sending {
             }
         }
         actions::begin(&self.db, doing, &intent, look)
+    }
+
+    /// What this step did before, at this time of its run and in every run of
+    /// the family.
+    pub fn lines(&self) -> Result<Vec<Action>, String> {
+        let lines = self.db.sent_before(&self.run_id, &self.node_id);
+        lines.map_err(|error| error.to_string())
     }
 
     /// Whether the approval showed this as done, so that nobody else may get it.
@@ -367,6 +382,28 @@ pub(super) fn describe(op: &GitHubOp, project: &str) -> Option<Planned> {
             fields: inputs.iter().map(field).collect(),
             ..base
         },
+        GitHubOp::AskReview {
+            number, reviewers, ..
+        } => Planned {
+            kind: Kind::PullRequest,
+            does: format!("Ask for a review of pull request {number}"),
+            target: format!("Pull request {number} of {project}"),
+            place: format!("{project}#{number}"),
+            content: crate::reviews::names_in(reviewers)
+                .map_or_else(|_| reviewers.trim().to_string(), |names| names.join(", ")),
+            limits: vec!["GitHub tells these people at once. A request can be removed later, but not the message.".into()],
+            ..base
+        },
+        GitHubOp::AnswerConversations {
+            number, answers, ..
+        } => Planned {
+            does: format!("Answer conversations of pull request {number}"),
+            target: format!("Pull request {number} of {project}"),
+            place: format!("{project}#{number}"),
+            fields: reviewing::fields(answers),
+            most: Some(65_536),
+            ..base
+        },
         _ => return None,
     })
 }
@@ -409,12 +446,26 @@ pub(super) fn with_words(op: GitHubOp, said: &Planned) -> GitHubOp {
                 .collect(),
             artifacts_dir,
         },
+        GitHubOp::AskReview { number, again, .. } => GitHubOp::AskReview {
+            number,
+            reviewers: said.content.clone(),
+            again,
+        },
+        GitHubOp::AnswerConversations {
+            number,
+            answers,
+            mark_solved,
+        } => GitHubOp::AnswerConversations {
+            number,
+            answers: reviewing::with_values(answers, &said.fields),
+            mark_solved,
+        },
         other => other,
     }
 }
 
 /// One thing on GitHub that can be found again after its answer got lost.
-struct Trace<'a> {
+pub(super) struct Trace<'a> {
     runner: &'a GhRunner,
     root: &'a str,
     op: &'a GitHubOp,
@@ -425,10 +476,41 @@ struct Trace<'a> {
     db: &'a SqliteDb,
 }
 
-impl Trace<'_> {
-    /// What GitHub shows of it since then.
-    fn find(&self, (title, text): (&str, &str), since: &chrono::DateTime<chrono::Utc>) -> Look {
+impl<'a> Trace<'a> {
+    pub fn new(
+        sending: &'a Sending,
+        (runner, root, op): (&'a GhRunner, &'a str, &'a GitHubOp),
+        target: &'a str,
+        me: &'a str,
+    ) -> Self {
+        Self {
+            runner,
+            root,
+            op,
+            target,
+            me,
+            db: &sending.db,
+        }
+    }
+
+    /// What GitHub shows of it since then. `part`: which one of several.
+    fn find(
+        &self,
+        part: &str,
+        (title, text): (&str, &str),
+        since: &chrono::DateTime<chrono::Utc>,
+    ) -> Look {
         let (runner, root, me) = (self.runner, self.root, self.me);
+        match self.op {
+            GitHubOp::PushBranch { .. } => return push_step::look(root, part),
+            GitHubOp::AskReview { number, again, .. } => {
+                return reviewing::look_asked((runner, root), (*number, *again), text, since)
+            }
+            GitHubOp::AnswerConversations { .. } => {
+                return reviewing::look_answered(runner, root, part, text)
+            }
+            _ => {}
+        }
         let Ok(known) = self.db.known_ids(Kind::Comment) else {
             return Look::Unknown;
         };
@@ -511,10 +593,16 @@ impl Trace<'_> {
         if action.target != self.target || !action.whole() {
             return Look::Unknown;
         }
-        if let Some(why) = not_as_then(action, self.me, "GitHub") {
+        // Whoever pushed it, the server says whether it has the commit.
+        let is_push = matches!(self.op, GitHubOp::PushBranch { .. });
+        if let Some(why) = not_as_then(action, self.me, "GitHub").filter(|_| !is_push) {
             return Look::unsure(why);
         }
-        self.find((&action.title, &action.content), &action.created_at)
+        self.find(
+            &action.part,
+            (&action.title, &action.content),
+            &action.created_at,
+        )
     }
 }
 
@@ -577,10 +665,12 @@ pub(super) fn look_on_github(
     let (id, name) = (&task.workflow_id, &task.workflow_name);
     let vars = build_vars(db, id, name, &task.run_id, &task.inputs);
     let vars = vars.map_err(|error| error.to_string())?;
+    let (runner, root) = (exact::runner(), resolve_repo_root(task)?);
+    let op = reviewing::with_number(exact::github_op(task, &vars)?, &root, &runner)?;
     let trace = Trace {
-        runner: &exact::runner(),
-        root: &resolve_repo_root(task)?,
-        op: &exact::github_op(task, &vars)?,
+        runner: &runner,
+        root: &root,
+        op: &op,
         target: &planned.target,
         me: &planned.account,
         db,
@@ -608,21 +698,27 @@ pub(super) fn on_github<T>(
 ) -> Result<OnGitHub<T>, String> {
     let plan = describe(op, &crate::github::project_name(root))
         .ok_or("This GitHub step does not change anything.")?;
-    let (content, title) = (plan.words(), plan.title.clone().unwrap_or_default());
     let me = crate::github::auth_status(runner).user.unwrap_or_default();
-    let trace = Trace {
-        runner,
-        root,
-        op,
-        target: &plan.target,
-        me: &me,
-        db: &sending.db,
-    };
-    let kind = plan.kind;
+    let trace = Trace::new(sending, (runner, root, op), &plan.target, &me);
     let intent = Intent {
         account: me.clone(),
         ..exact::in_words(&plan)
     };
+    once(sending, &trace, (plan.kind, intent), act)
+}
+
+/// The same for an action that the step describes itself.
+pub(super) fn once<T>(
+    sending: &Sending,
+    trace: &Trace<'_>,
+    (kind, intent): (Kind, Intent),
+    act: impl FnOnce() -> Result<(T, String, String), String>,
+) -> Result<OnGitHub<T>, String> {
+    let (part, title, content) = (
+        intent.part.clone(),
+        intent.title.clone(),
+        intent.content.clone(),
+    );
     let id = match sending.begin(kind, intent, |one| trace.look(one))? {
         Start::Done(action) => return Ok(OnGitHub::There(action)),
         Start::Ask(problem) => return Err(problem),
@@ -636,7 +732,7 @@ pub(super) fn on_github<T>(
         }
         Err(problem) => problem,
     };
-    if crate::github::refused(&problem) {
+    if crate::github::refused(&problem) || all_refused(&problem) {
         sending.end(id, &End::refused(&problem));
         return Err(problem);
     }
@@ -649,7 +745,7 @@ pub(super) fn on_github<T>(
     let mut seen = Look::Unknown;
     for wait in LOOKS {
         std::thread::sleep(wait);
-        seen = trace.find((&title, &content), &since);
+        seen = trace.find(&part, (&title, &content), &since);
         if matches!(seen, Look::There { .. }) {
             sending.end(id, &End::after(&problem, seen));
             let action = sending.db.outside_action(id).ok().flatten();
@@ -686,6 +782,15 @@ pub(super) fn github(
         executable: crate::github::default_executable(),
         timeout_secs: timeout.as_secs().max(5),
     };
+    let op = &reviewing::with_number(op.clone(), root, &runner)?;
+    match op {
+        GitHubOp::PushBranch { .. } => return push_step::run(sending, op, root, &runner),
+        GitHubOp::AskReview { .. } => return reviewing::ask(sending, op, root, &runner),
+        GitHubOp::AnswerConversations { .. } => {
+            return reviewing::answer(sending, op, root, &runner)
+        }
+        _ => {}
+    }
     let done = on_github(sending, op, root, &runner, || {
         let (text, about) = do_github_op(op, root, timeout)?;
         let url = text

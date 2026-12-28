@@ -688,6 +688,14 @@ import {
   tooLong,
   writesFile,
 } from './file-step';
+import {
+  isReviewOp,
+  mockReviewStep,
+  reviewVars,
+  sampleReviewed,
+  withReviewWords,
+  type ReviewOp,
+} from './review-step';
 import { inResults, languageOfResults, linesInResults } from './answer-language';
 import {
   currentLanguage,
@@ -4777,6 +4785,7 @@ class MockBackend implements Backend {
                   ...sampleMark(node, [...this.profiles.values()]),
                   ...sampleKept(node, row.stdout),
                   ...sampleChecked(node, row.stdout),
+                  ...sampleReviewed(node, row.stdout),
                 }
               : {}),
             ...(status === 'succeeded' && node.config.appAction !== undefined
@@ -5055,6 +5064,8 @@ class MockBackend implements Backend {
               acceptanceCriteria: [],
             },
           });
+        } else if (node.type === 'github' && isReviewOp(node.config.githubOp)) {
+          this.mockReview(workflow, run, node, node.config.githubOp);
         } else {
           if (node.type === 'github') this.mockOutsideWork(workflow, run, node);
           this.pushResult(
@@ -10736,6 +10747,35 @@ class MockBackend implements Backend {
     });
   }
 
+  /** The steps around the review of a pull request. */
+  private mockReview(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    op: ReviewOp,
+  ): void {
+    const rows = this.results.get(run.id) ?? [];
+    const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
+    const filled = (text: string): string => {
+      const made = renderPromptStrict(text, vars);
+      if ('error' in made) throw new Error(made.error);
+      return made.rendered;
+    };
+    try {
+      const said = this.approvedWords(run.id, node.id);
+      const now = withReviewWords(op, filled, said);
+      const { text, about } = mockReviewStep(
+        now,
+        run.execution?.options.rehearsal === true,
+      );
+      this.mockOutsideWork(workflow, run, node);
+      const row = this.pushResult(run.id, node.id, 'succeeded', text);
+      if (about !== undefined) row.structuredJson = JSON.stringify(about);
+    } catch (error) {
+      this.pushResult(run.id, node.id, 'failed', '').error = errorMessage(error);
+    }
+  }
+
   private mockFileStep(
     workflow: Workflow,
     run: StoredRun,
@@ -11913,6 +11953,7 @@ function mockVariables(
         invoicesChecked?: Record<string, unknown>;
       };
       Object.assign(vars, appVars(r.nodeId, appResult(r.structuredJson)?.values ?? {}));
+      Object.assign(vars, reviewVars(r.nodeId, data));
       for (const [names, about] of [
         [RECORD_VALUES, data.recordsKept],
         [INVOICE_VALUES, data.invoicesChecked],
