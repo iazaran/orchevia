@@ -18,17 +18,32 @@
 [Getting started](./docs/getting-started.md) · [Docs](./docs/architecture.md) ·
 [Changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 
-<img src="./docs/images/run-on-canvas.webp" alt="Ticket to Draft PR on the map. The deep review found that a discount was lost, and the review after the fix has no further findings." width="100%" />
-
 </div>
 
 Orchevia is a free desktop app for work that comes back: answering mails, putting invoices
 into a table, collecting news, checking a pull request. Say what you want in your own words,
 try it on real work without sending anything, and let it repeat when you trust it.
 
-It uses the AI you already have (**Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cursor
-CLI, OpenCode, Ollama** and 29 more), an AI service with a key, or an AI that runs only on your
-computer. Many jobs need no AI at all.
+**A list of invoices goes in**, here on 14 December:
+
+| Invoice | Customer    | Amount       | Due    | Paid |
+| ------- | ----------- | ------------ | ------ | ---- |
+| INV-204 | Ada Lind    | 1,250.50 EUR | 20 Nov |      |
+| INV-205 | Blue Harbor | 480.00 EUR   | 1 Dec  | yes  |
+| INV-206 | Tom Becker  | 86.40 EUR    | 10 Dec |      |
+| INV-207 | Pine Studio | 320.00 EUR   |        |      |
+| INV-208 | Lea Moreau  | 99.00 EUR    | 1 Dec  | open |
+
+**This comes out: 2 reminders ready · 1 invoice needs a due date · nothing was sent.** Ada Lind is 24
+days late and Lea Moreau 13, so there is a reminder for each. Tom Becker is late for only 4 days, and
+this workflow waits for 7. Pine Studio has no due date, so you decide. Fixed rules do this, without an
+AI and without an account. [Try it in your browser](https://orchevia.dev/demo#try-invoices), with
+these made-up invoices.
+
+**What you need:** a computer with macOS or Linux, or Windows 11 as a preview. For a job that needs an
+AI, use the one you already have (**Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cursor CLI,
+OpenCode, Ollama** and 29 more), an AI service with a key, or an AI that runs only on your computer.
+**Rehearse** shows what a workflow would do and sends nothing. **Run** does it.
 
 - **For any work.** A hotel, a shop, an office, a studio or a software team. Choose what you do
   and start with a real task from it.
@@ -40,6 +55,11 @@ computer. Many jobs need no AI at all.
 **Orchevia Desktop and Orchevia Web are free**, and the desktop app is open source. Your AI
 providers and connected apps may charge for their own services. English, French, Dutch, German
 and Spanish.
+
+**For developers:** a ticket becomes a draft pull request, with a review that finds a mistake and a fix
+before anybody else sees it. [See its steps](https://orchevia.dev/templates/ticket-to-pr).
+
+<img src="./docs/images/run-on-canvas.webp" alt="Ticket to Draft PR on the map. The deep review found that a discount was lost, and the review after the fix has no further findings." width="100%" />
 
 ## Take your work with you
 
