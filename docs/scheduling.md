@@ -114,8 +114,7 @@ written back with the current field name.
   start hours after it failed. A date that passed while the computer slept or Orchevia was
   closed has not been tried yet: **Start once when it is on again** still starts it.
 - When the clock of the computer was ahead and is set back, the next slots are
-  planned again from the new time. A slot that ran less than a day ago does not
-  run twice.
+  planned again from the new time. The slot of the last run does not run twice.
 - Missed one-time runs within 15 minutes still fire once (late boot grace);
   ancient ones retire (Skip) instead of surprising you. A one-time schedule is
   complete once it ran at or after its time, so an earlier **Run now** does not
