@@ -132,6 +132,14 @@ pub struct RunStamp {
     pub practice: bool,
 }
 
+/// What the usage report needs to know about a run.
+pub(crate) struct UsageRun {
+    pub id: String,
+    pub workflow_id: String,
+    pub started_at: DateTime<Utc>,
+    pub dry_run: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredRun {
@@ -348,6 +356,8 @@ const FOR_EVERY_AGENT: [&str; 2] = [
 ];
 /// When one of them was changed the last time.
 const AGENTS_CHANGED: &str = "agents.changedAt";
+/// The first start added the sample workflow, or there was no need to.
+const SAMPLE_ADDED: &str = "workflows.sampleAdded";
 
 /// What a run keeps about its execution. One that another version wrote in
 /// its own way must not hide all the others. A finished one is left out, and
@@ -1330,14 +1340,17 @@ impl SqliteDb {
     /// The first start adds a sample. It does not come back to a person who
     /// deleted it.
     pub fn add_first_sample(&self) -> DbResult<()> {
-        const ADDED: &str = "workflows.sampleAdded";
-        if self.get_setting(ADDED)?.is_some() {
+        if self.get_setting(SAMPLE_ADDED)?.is_some() {
             return Ok(());
         }
         if self.list_workflows()?.is_empty() {
             self.upsert_workflow(&crate::workflow::sample_workflow())?;
         }
-        self.set_setting(ADDED, "1")
+        self.sample_was_added()
+    }
+
+    pub(crate) fn sample_was_added(&self) -> DbResult<()> {
+        self.set_setting(SAMPLE_ADDED, "1")
     }
 
     pub fn list_workflows(&self) -> DbResult<Vec<StoredWorkflow>> {
@@ -2048,10 +2061,33 @@ impl SqliteDb {
         self.list_run_rows(limit, OWN_RUNS, None)
     }
 
-    /// Every stored run, newest first. Used by usage analytics, which must
-    /// never be built from a capped recent list.
-    pub fn list_all_runs(&self) -> DbResult<Vec<StoredRun>> {
+    #[cfg(test)]
+    pub(crate) fn list_all_runs(&self) -> DbResult<Vec<StoredRun>> {
         self.list_run_rows(i64::MAX, "1", None)
+    }
+
+    /// Every stored run, newest first, for the usage report, which must never
+    /// be built from a capped recent list. Only what it needs, so a run that
+    /// another version wrote in its own way counts too: its steps were paid.
+    pub(crate) fn list_runs_for_usage(&self) -> DbResult<Vec<UsageRun>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, workflow_id, started_at,
+                    CASE WHEN json_valid(execution_json)
+                         THEN COALESCE(json_extract(execution_json, '$.options.dryRun') = 1, 0)
+                         ELSE 0 END
+             FROM runs ORDER BY started_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let started_at: String = row.get(2)?;
+            Ok(UsageRun {
+                id: row.get(0)?,
+                workflow_id: row.get(1)?,
+                started_at: started_at.parse().unwrap_or_else(|_| Utc::now()),
+                dry_run: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Status and times of every run started at or after `since`, newest
@@ -4060,6 +4096,7 @@ impl SqliteDb {
     }
 
     pub fn delete_schedule(&self, id: &str) -> DbResult<bool> {
+        self.delete_settings(&crate::scheduler::trying_key(id))?;
         self.delete_definition("schedules", id)
     }
 
@@ -5037,6 +5074,23 @@ mod tests {
         db.delete_workflow(&all()[0].id).unwrap();
         db.add_first_sample().unwrap();
         assert!(all().is_empty());
+    }
+
+    #[test]
+    fn a_sample_that_was_deleted_before_an_update_does_not_come_back() {
+        let count = |db: &SqliteDb| db.list_workflows().unwrap().len();
+        // 1.3.0 noted its version, but not that it had added the sample.
+        let db = SqliteDb::open_in_memory().unwrap();
+        db.set_setting("app.lastVersion", "1.3.0").unwrap();
+        crate::backup::remember_version(&db, "1.3.1");
+        db.add_first_sample().unwrap();
+        assert_eq!(count(&db), 0);
+        // A new installation, also when a command came before the app.
+        let db = SqliteDb::open_in_memory().unwrap();
+        crate::backup::remember_version(&db, "1.3.1");
+        crate::backup::remember_version(&db, "1.3.1");
+        db.add_first_sample().unwrap();
+        assert_eq!(count(&db), 1);
     }
 
     #[test]

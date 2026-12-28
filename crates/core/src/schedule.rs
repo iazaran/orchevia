@@ -740,10 +740,14 @@ pub fn planned_too_late(schedule: &Schedule, now: DateTime<Utc>) -> Option<DateT
     }
     let planned = schedule.next_run_at?;
     let next = next_run(&schedule.kind, &schedule.timezone, now)?;
-    // A run further ahead says nothing: the clock was wrong by more than a day.
-    let ran = schedule
-        .last_run_at
-        .is_some_and(|last| last >= next && last - now < chrono::Duration::days(1));
+    // The last run was for this slot when no other one is between them. A run
+    // further ahead says nothing: the clock was wrong by more than a day.
+    let after = next_run(&schedule.kind, &schedule.timezone, next);
+    let ran = schedule.last_run_at.is_some_and(|last| {
+        last >= next
+            && after.is_none_or(|after| last < after)
+            && last - now < chrono::Duration::days(1)
+    });
     (next < planned && !ran).then_some(next)
 }
 
@@ -1687,6 +1691,31 @@ mod tests {
         daily.last_run_at = Some(at("2026-03-03T09:00:01Z"));
         daily.next_run_at = today;
         assert_eq!(planned_too_late(&daily, now), None);
+    }
+
+    #[test]
+    fn a_clock_that_was_hours_ahead_holds_back_only_the_slot_that_ran() {
+        let at =
+            |text: &str| -> DateTime<Utc> { format!("2026-03-04T{text}Z").parse().expect("time") };
+        let quarter = interval(900, None).kind;
+        let cron = |expr: &str| ScheduleKind::Cron { expr: expr.into() };
+        for kind in [quarter, cron("*/15 * * * *"), cron("0/15 8-20 * * *")] {
+            let mut often = interval(900, Some(at("16:15:00")));
+            often.kind = kind;
+            often.last_run_at = Some(at("16:00:02"));
+            // The clock said 16:00, and it is 10:00.
+            assert_eq!(
+                planned_too_late(&often, at("10:00:00")),
+                Some(at("10:15:00"))
+            );
+            assert_eq!(
+                planned_too_late(&often, at("15:40:00")),
+                Some(at("15:45:00"))
+            );
+            // Only a few minutes ahead: the slot of 16:00 is over.
+            assert_eq!(planned_too_late(&often, at("15:50:00")), None);
+            assert_eq!(planned_too_late(&often, at("16:01:00")), None);
+        }
     }
 
     #[test]

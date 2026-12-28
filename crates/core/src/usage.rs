@@ -9,7 +9,7 @@
 //! API-equivalent estimates, and optional labeled allocation between them.
 
 use crate::agents::{AdapterKind, AgentProfile};
-use crate::db::{RunStamp, SqliteDb, StoredNodeResult, StoredRun};
+use crate::db::{RunStamp, SqliteDb, StoredNodeResult};
 use crate::run_controls::ResolvedLimits;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -455,7 +455,7 @@ fn summary_of(
     filter: &UsageFilter,
     results: impl Fn(&SqliteDb, &str) -> crate::db::DbResult<Vec<StoredNodeResult>>,
 ) -> Result<UsageSummary, String> {
-    let runs: Vec<StoredRun> = db.list_all_runs().map_err(|e| e.to_string())?;
+    let runs = db.list_runs_for_usage().map_err(|e| e.to_string())?;
     let from = filter
         .from
         .as_deref()
@@ -500,7 +500,7 @@ fn summary_of(
         let in_scope = (filter.workflow_ids.is_empty()
             || filter.workflow_ids.contains(&run.workflow_id))
             && (filter.run_ids.is_empty() || filter.run_ids.contains(&run.id));
-        let dry = run.execution.options.dry_run;
+        let dry = run.dry_run;
         if dry && !in_scope {
             continue;
         }
@@ -1028,6 +1028,34 @@ mod tests {
             run_stamps(&db, "last week").unwrap_err(),
             "Invalid 'since' date; use RFC 3339."
         );
+    }
+
+    #[test]
+    fn a_run_of_another_version_was_paid_as_well() {
+        let db = analytics_db();
+        let cost = serde_json::json!({"adapter":"claude","model":"m","reported_cost_usd":2});
+        analytics_row(&db, "succeeded", cost);
+        db.finish_run("r", crate::db::RunStatus::Succeeded).unwrap();
+        let write = |execution: &str| {
+            db.connection()
+                .unwrap()
+                .execute("UPDATE runs SET execution_json = ?1", [execution])
+                .unwrap();
+        };
+        let paid = || {
+            let summary = usage_summary(&db, &UsageFilter::default()).unwrap();
+            (summary.totals.reported_usd, summary.runs_scanned)
+        };
+        write(r#"{"options":{"fromTomorrow":1}}"#);
+        assert!(db.list_runs(10).unwrap().is_empty());
+        assert_eq!(paid(), (2.0, 1));
+        let budget = crate::budget::status(&db, chrono::Utc::now()).unwrap();
+        assert_eq!(budget.spent_usd, 2.0);
+        write("not readable at all");
+        assert_eq!(paid(), (2.0, 1));
+        // A dry run costs nothing, whoever wrote it.
+        write(r#"{"options":{"dryRun":true,"fromTomorrow":1}}"#);
+        assert_eq!(paid(), (0.0, 1));
     }
 
     #[test]

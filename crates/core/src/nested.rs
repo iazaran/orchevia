@@ -1167,10 +1167,13 @@ impl SqliteDb {
     }
 
     /// The workflows that a run can start, as they were when the first run
-    /// began.
+    /// began. A change since then does not reach the run.
+    pub fn run_tree(&self, run_id: &str) -> DbResult<Tree> {
+        self.nested_definitions(&self.first_run(run_id)?)
+    }
+
     pub fn run_definitions(&self, run_id: &str) -> DbResult<Vec<Workflow>> {
-        let kept = self.nested_definitions(&self.first_run(run_id)?)?;
-        Ok(kept.into_values().collect())
+        Ok(self.run_tree(run_id)?.into_values().collect())
     }
 
     /// All workflows that a first run kept for the steps below it.

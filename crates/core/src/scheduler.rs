@@ -433,15 +433,24 @@ pub fn record_manual_run(
 const LOCAL_ZONE: &str = "scheduler.localZone";
 
 /// How long a single date that cannot start tries again, before it is turned
-/// off. One that was noticed late has this time too.
+/// off. One that was noticed late has this time too. It goes on while the
+/// computer sleeps and while Orchevia is closed.
 const ONE_TIME_TRIES: chrono::Duration = chrono::Duration::minutes(15);
+
+/// The date that could not start, and since when. A setting, because the time
+/// has to outlive a restart.
+pub(crate) fn trying_key(schedule_id: &str) -> String {
+    format!("schedule.{schedule_id}.trying")
+}
+
+fn is_one_time(schedule: &Schedule) -> bool {
+    matches!(schedule.kind, crate::schedule::ScheduleKind::OneTime { .. })
+}
 
 /// Scheduler driver state (cloned into the background task).
 pub struct Scheduler {
     pub db: Arc<SqliteDb>,
     pub max_concurrent_runs: usize,
-    /// Since when a schedule with a single date tries to start.
-    trying: std::sync::Mutex<HashMap<String, DateTime<Utc>>>,
 }
 
 impl Scheduler {
@@ -449,21 +458,43 @@ impl Scheduler {
         Self {
             db,
             max_concurrent_runs: 2,
-            trying: std::sync::Mutex::default(),
+        }
+    }
+
+    /// Since when this single date could not start.
+    fn trying_since(&self, schedule: &Schedule, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let slot = crate::schedule::due_slot(schedule)?;
+        let noted = self.db.get_setting(&trying_key(&schedule.id)).ok()??;
+        let (date, since): (DateTime<Utc>, DateTime<Utc>) = serde_json::from_str(&noted).ok()?;
+        // Noted for another date, or by a clock that was ahead.
+        (date == slot && since <= now).then_some(since)
+    }
+
+    fn stop_trying(&self, schedule: &Schedule) {
+        let key = trying_key(&schedule.id);
+        if is_one_time(schedule) && matches!(self.db.get_setting(&key), Ok(Some(_))) {
+            let _ = self.db.delete_settings(&key);
         }
     }
 
     /// A single date could not start. It tries again at the next checks, and
     /// after some time it is turned off: its card tells why.
     fn give_up_later(&self, schedule: &mut Schedule, now: DateTime<Utc>) {
-        if !matches!(schedule.kind, crate::schedule::ScheduleKind::OneTime { .. }) {
+        let Some(slot) = crate::schedule::due_slot(schedule).filter(|_| is_one_time(schedule))
+        else {
             return;
-        }
-        let mut trying = self.trying.lock().unwrap_or_else(|e| e.into_inner());
-        let since = *trying.entry(schedule.id.clone()).or_insert(now);
-        if now - since >= ONE_TIME_TRIES {
-            schedule.enabled = false;
-            trying.remove(&schedule.id);
+        };
+        match self.trying_since(schedule, now) {
+            Some(since) if now - since >= ONE_TIME_TRIES => {
+                schedule.enabled = false;
+                self.stop_trying(schedule);
+            }
+            Some(_) => {}
+            None => {
+                if let Ok(noted) = serde_json::to_string(&(slot, now)) {
+                    let _ = self.db.set_setting(&trying_key(&schedule.id), &noted);
+                }
+            }
         }
     }
 
@@ -573,8 +604,7 @@ impl Scheduler {
             let (decision, next) =
                 crate::schedule::evaluate_with_grace(&schedule, now, window.grace);
             if decision != ScheduleDecision::Fire {
-                let mut trying = self.trying.lock().unwrap_or_else(|e| e.into_inner());
-                trying.remove(&schedule.id);
+                self.stop_trying(&schedule);
             }
             match decision {
                 ScheduleDecision::Wait | ScheduleDecision::Retire => {
@@ -598,6 +628,17 @@ impl Scheduler {
                     ));
                 }
                 ScheduleDecision::Fire => {
+                    // Its time to try ended while nobody looked. Hours later is
+                    // no time to start. One that was held back did not fail.
+                    let failed = is_one_time(&schedule) && before.deferred_slot.is_none();
+                    let since = self.trying_since(&schedule, now).filter(|_| failed);
+                    if since.is_some_and(|since| now - since > ONE_TIME_TRIES) {
+                        schedule.next_run_at = next;
+                        schedule.enabled = false;
+                        self.stop_trying(&schedule);
+                        self.record_schedule(&before, &schedule, false);
+                        continue;
+                    }
                     // Held back slots keep their place and run once capacity
                     // frees, however long that takes (see `deferred_slot`).
                     let defer = |schedule: &mut crate::schedule::Schedule, reason: &str| {
@@ -662,6 +703,7 @@ impl Scheduler {
                             schedule.deferred_slot = None;
                             schedule.last_run_at = Some(now);
                             schedule.last_status = Some(format!("started {run_id}"));
+                            self.stop_trying(&schedule);
                             self.record_schedule(&before, &schedule, true);
                             notes.push(format!("schedule '{}' started {run_id}", schedule.name));
                         }
@@ -2824,6 +2866,86 @@ fi
         let (on, tried) = tried_at(MissedPolicy::RunOnce, true, &late).await;
         assert_eq!(on, [true, true, true, false, false]);
         assert_eq!(tried, 4);
+    }
+
+    #[tokio::test]
+    async fn a_single_date_that_failed_does_not_start_hours_later() {
+        struct Starter(std::sync::atomic::AtomicBool);
+        impl RunStarter for Starter {
+            fn start_workflow_run(
+                &self,
+                _workflow_id: &str,
+                _inputs: &HashMap<String, String>,
+            ) -> Result<String, String> {
+                match self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                    true => Ok("run".into()),
+                    false => Err("The folder of the workflow is gone.".into()),
+                }
+            }
+        }
+        let at: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
+        let minutes = chrono::Duration::minutes;
+        // The checks that failed, whether the last one was held back instead,
+        // and whether it starts at a check hours later, when all is well.
+        for (failed, held, starts) in [
+            (vec![0, 14], false, false),
+            (vec![0], false, false),
+            // It passed while the computer slept, so it starts once now.
+            (vec![], false, true),
+            // It waited for another run, and did not fail.
+            (vec![0], true, true),
+        ] {
+            let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
+            db.upsert_workflow(&Workflow::new("wf", "Workflow"))
+                .expect("workflow");
+            let mut once = due_schedule("once", "wf", at);
+            once.kind = ScheduleKind::OneTime { at };
+            once.missed_policy = MissedPolicy::RunOnce;
+            db.upsert_schedule(&once).expect("schedule");
+            let works = Arc::new(Starter(false.into()));
+            let starter: Arc<dyn RunStarter> = works.clone();
+            let scheduler = Scheduler::new(Arc::clone(&db));
+            for minute in &failed {
+                scheduler.tick_once(&starter, at + minutes(*minute)).await;
+            }
+            let saved = || db.get_schedule("once").expect("read").expect("one");
+            if held {
+                let window = CheckWindow {
+                    grace: minutes(5),
+                    continuous: true,
+                };
+                scheduler
+                    .tick_schedules(&starter, at + minutes(5), window, &mut 0)
+                    .await;
+                assert!(saved().deferred_slot.is_some());
+            }
+            // Orchevia was closed, or the computer slept.
+            works.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            let slept = CheckWindow {
+                grace: minutes(5),
+                continuous: false,
+            };
+            let later = at + minutes(300);
+            Scheduler::new(Arc::clone(&db))
+                .tick(&starter, later, slept)
+                .await;
+            let after = saved();
+            assert_eq!(after.last_run_at.is_some(), starts, "{failed:?}");
+            assert_eq!(after.enabled, starts, "{failed:?}");
+            if !starts {
+                // The card says why, and turning it on again starts it.
+                assert_eq!(
+                    after.last_status.as_deref(),
+                    Some("failed to start: The folder of the workflow is gone.")
+                );
+                let mut on = after;
+                on.enabled = true;
+                save_schedule(&db, &on, later).expect("on again");
+                scheduler.tick_once(&starter, later).await;
+                assert!(saved().last_run_at.is_some());
+            }
+            assert_eq!(db.get_setting(&trying_key("once")).expect("read"), None);
+        }
     }
 
     #[tokio::test]
