@@ -7281,6 +7281,28 @@ impl FailedLooks {
     }
 }
 
+/// Ask GitHub what a wait needs to know before it can begin, with the same
+/// patience as during the wait. `None`: the person stopped it.
+fn ask_patiently<T>(
+    deadline: Instant,
+    flag: &AtomicBool,
+    ask: impl Fn() -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    let mut failed = FailedLooks::default();
+    while !flag.load(Ordering::SeqCst) {
+        match ask() {
+            Ok(answer) => return Ok(Some(answer)),
+            Err(problem) if failed.is_enough(&problem) || Instant::now() >= deadline => {
+                return Err(problem);
+            }
+            Err(_) => {
+                sleep_unless_cancelled(flag, CI_POLL);
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// What a stopped wait for CI says.
 const CI_CANCELLED: &str = "Cancelled while waiting for CI.";
 /// How long a push may take by default.
@@ -7335,18 +7357,26 @@ fn wait_github_op(
     let deadline = Instant::now() + timeout;
     match op {
         Op::WaitChecks { number } => wait_for_checks(&runner, root, *number, deadline, flag),
-        Op::WaitReview { .. } => {
-            let op = reviewing::with_number(op.clone(), root, &runner)?;
-            let Op::WaitReview {
-                number,
-                reviewer,
-                go_on,
-            } = &op
-            else {
-                return Err("Not a waiting GitHub step.".into());
+        Op::WaitReview {
+            number,
+            reviewer,
+            go_on,
+        } => {
+            let number = match *number {
+                0 => {
+                    let owner = push_step::owner_of(root);
+                    let look = || crate::github::own_pr(&runner, root, owner.as_deref());
+                    // A rehearsal looks once and does not wait.
+                    let until = if rehearsal { Instant::now() } else { deadline };
+                    match ask_patiently(until, flag, look)? {
+                        Some(found) => found?.number,
+                        None => return Ok(reviewing::stopped(String::new())),
+                    }
+                }
+                number => number,
             };
             let awaited = reviewing::Awaited {
-                number: *number,
+                number,
                 who: reviewer,
                 go_on: *go_on,
                 once: rehearsal,
@@ -7587,9 +7617,15 @@ fn wait_for_checks(
     } else {
         let sha = crate::git::head_sha(root)?;
         // GitHub runs nothing for a commit it does not have.
-        match pushed(runner, root, &sha) {
-            Ok(true) => {}
-            Ok(false) => {
+        match ask_patiently(deadline, flag, || pushed(runner, root, &sha)) {
+            Ok(Some(true)) => {}
+            Ok(None) => {
+                return Ok(CiOutcome::Cancelled {
+                    report: String::new(),
+                    error: CI_CANCELLED,
+                })
+            }
+            Ok(Some(false)) => {
                 return Err(format!(
                     "Commit {} is not on GitHub: push it before waiting for its CI.",
                     short_sha(&sha)
@@ -17750,6 +17786,38 @@ esac
             Instant::now() + Duration::from_secs(10),
             &flag,
         )
+    }
+
+    /// The network is away while GitHub is asked whether it has the commit.
+    #[test]
+    fn a_wait_for_a_commit_begins_after_a_break_of_the_network() {
+        let Some((_repo, root)) = two_commit_repo(false) else {
+            return;
+        };
+        let dir = tempfile::tempdir().expect("dir");
+        let body = |back: u32| {
+            format!(
+                r#"
+case "$*" in
+  *"--jq .sha"*)
+    n=$(cat $state/n 2>/dev/null || echo 0); n=$((n+1)); echo $n > $state/n
+    [ "$n" -lt {back} ] && {{ echo 'error connecting to api.github.com' >&2; exit 1; }}
+    echo abc ;;
+  "run list"*) echo '[]' ;;
+  *check-runs*) echo '{{"name":"test","status":"completed","conclusion":"success","html_url":"u"}}' ;;
+  *statuses*) ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+"#
+            )
+        };
+        let report = report_of(wait_now(&scripted_gh(dir.path(), &body(4)), &root, 0));
+        assert!(report.contains("✓ test"), "{report}");
+        // It does not come back.
+        let Err(problem) = wait_now(&scripted_gh(dir.path(), &body(1000)), &root, 0) else {
+            panic!("nobody answered");
+        };
+        assert!(problem.contains("Could not tell whether"), "{problem}");
     }
 
     fn report_of(outcome: Result<CiOutcome, String>) -> String {

@@ -29,7 +29,7 @@ pub(super) fn with_number(
     {
         if *number == 0 {
             let owner = push_step::owner_of(root);
-            *number = crate::github::own_pr(runner, root, owner.as_deref())?.number;
+            *number = crate::github::own_pr(runner, root, owner.as_deref())??.number;
         }
     }
     Ok(op)
@@ -453,6 +453,14 @@ fn reviewed(
     })
 }
 
+/// The person stopped the wait.
+pub(super) fn stopped(report: String) -> CiOutcome {
+    CiOutcome::Cancelled {
+        report,
+        error: "Cancelled while waiting for a review.",
+    }
+}
+
 /// Wait until the reviewer is done with the newest commit.
 pub(super) fn wait(
     runner: &GhRunner,
@@ -477,10 +485,9 @@ pub(super) fn wait(
     let mut is_known = name.is_empty();
     loop {
         if flag.load(Ordering::SeqCst) {
-            return Ok(CiOutcome::Cancelled {
-                report: format!("Stopped waiting for the review of pull request #{number}.\n"),
-                error: "Cancelled while waiting for a review.",
-            });
+            return Ok(stopped(format!(
+                "Stopped waiting for the review of pull request #{number}.\n"
+            )));
         }
         let mut look = || {
             // Nobody waits for a name with a mistake in it.

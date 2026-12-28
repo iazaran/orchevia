@@ -150,6 +150,8 @@ pub(crate) fn stays(problem: &str) -> bool {
         "Bad credentials",
         "HTTP 404",
         "Could not resolve to a",
+        "no git remotes found",
+        "not a git repository",
         "Failed to run",
         "Directory does not exist",
     ]
@@ -398,15 +400,21 @@ pub fn pr_for_branch(runner: &GhRunner, cwd: &str) -> Result<Option<PullRequest>
 /// The open pull request of the current branch, also in a project with many
 /// others. A fork of somebody else can have a branch with the same name. So it
 /// has to come from `owner`, where this branch is pushed to, or have the commit
-/// of this folder.
+/// of this folder. The outer error is a look at GitHub that failed. The inner one
+/// is an answer, and the next look would find the same.
 pub(crate) fn own_pr(
     runner: &GhRunner,
     cwd: &str,
     owner: Option<&str>,
-) -> Result<PullRequest, String> {
-    let branch = crate::git::current_branch(cwd)?;
+) -> Result<Result<PullRequest, String>, String> {
+    let here =
+        crate::git::current_branch(cwd).and_then(|branch| Ok((branch, crate::git::head_sha(cwd)?)));
+    let (branch, head) = match here {
+        Ok(here) => here,
+        Err(problem) => return Ok(Err(problem)),
+    };
     if branch == "HEAD" {
-        return Err("The folder is not on a branch, so nobody can tell which pull request is meant. Write its number in the step.".into());
+        return Ok(Err("The folder is not on a branch, so nobody can tell which pull request is meant. Write its number in the step.".into()));
     }
     let fields = format!("{PR_FIELDS},headRepositoryOwner");
     let out = runner.run(
@@ -417,7 +425,6 @@ pub(crate) fn own_pr(
     )?;
     let values: Vec<serde_json::Value> =
         serde_json::from_str(&out).map_err(|_| "Cannot parse `gh pr list` output.".to_string())?;
-    let head = crate::git::head_sha(cwd)?;
     let (mut ours, mut same) = (Vec::new(), Vec::new());
     for value in &values {
         let Some(pr) = normalize_pr(value).filter(|pr| pr.head_branch == branch) else {
@@ -432,13 +439,13 @@ pub(crate) fn own_pr(
     }
     let mut all = if ours.is_empty() { same } else { ours };
     if all.len() > 1 {
-        return Err(format!(
+        return Ok(Err(format!(
             "There are several open pull requests of the branch {branch}. Write the number of one in the step."
-        ));
+        )));
     }
-    all.pop().ok_or_else(|| {
+    Ok(all.pop().ok_or_else(|| {
         format!("There is no open pull request of the branch {branch}. Open one first, or write its number in the step.")
-    })
+    }))
 }
 
 /// The changed files of a pull request.

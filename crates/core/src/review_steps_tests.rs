@@ -46,6 +46,8 @@ elif args[:2] == ["pr", "view"]:
     if state["then"]: state.update(state["then"].pop(0)); save()
     say(pull())
 elif args[:2] == ["pr", "list"]:
+    if state.get("away"):
+        state["away"] -= 1; save(); fail("error connecting to api.github.com")
     say([pull()] if args[args.index("--head") + 1] == "fix" else [])
 elif args[:2] == ["repo", "view"]:
     say({"nameWithOwner": "acme/shop", "owner": {"login": "acme"}, "name": "shop"})
@@ -202,6 +204,12 @@ impl Shop {
         let calls = std::fs::read_to_string(self.file("calls")).unwrap_or_default();
         let changes = |line: &&str| line.contains("mutation(") || line.contains("\"POST\"");
         calls.lines().filter(changes).count()
+    }
+
+    /// How often somebody looked for the pull request of a branch.
+    fn looks(&self) -> usize {
+        let calls = std::fs::read_to_string(self.file("calls")).unwrap_or_default();
+        calls.matches("[\"pr\", \"list\"").count()
     }
 
     fn flow(&self, steps: Vec<Value>) -> Workflow {
@@ -787,6 +795,34 @@ async fn a_wait_that_leads_to_nothing_ends_at_once() {
         let problem = shop.problem(who, "wait");
         assert!(problem.contains(why), "{problem}");
     }
+}
+
+/// The network is away while the step looks for the pull request.
+#[tokio::test]
+async fn a_wait_finds_its_pull_request_after_a_break_of_the_network() {
+    let shop = Shop::new();
+    let reviews = json!([review("bob", "APPROVED", &shop.head())]);
+    shop.say(json!({"reviews": reviews, "away": 3}));
+    let wf = shop.flow(vec![wait("bob", false, 20)]);
+    let status = shop.run(&wf, "back").await;
+    assert_eq!(
+        status,
+        RunStatus::Succeeded,
+        "{}",
+        shop.problem("back", "wait")
+    );
+    assert_eq!(values(&shop, "back").0, "approved");
+    // It does not come back.
+    shop.say(json!({"away": 1000}));
+    assert_eq!(shop.run(&wf, "gone").await, RunStatus::Failed);
+    assert!(shop.problem("gone", "wait").contains("error connecting"));
+    // That there is none is an answer.
+    shop.git(&["checkout", "-q", "-b", "other"]);
+    shop.say(json!({"away": 0}));
+    let before = shop.looks();
+    assert_eq!(shop.run(&wf, "none").await, RunStatus::Failed);
+    assert!(shop.problem("none", "wait").contains("no open pull"));
+    assert_eq!(shop.looks(), before + 1);
 }
 
 // -- Answer conversations ----------------------------------------------------
