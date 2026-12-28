@@ -66,7 +66,8 @@ you type stays, long workflows and long histories are faster, and many errors ar
   in the list, and you can cancel it.
 - Links in the answers of an AI work when the address has brackets or a title.
 - Amounts and counts in reports follow your language, such as 1.250,50 in German.
-- Usage, "What it brought" and "Sent and changed" never show the numbers of an earlier choice.
+- Usage, "What it brought" and "Sent and changed" never show the numbers of an earlier choice. Usage
+  also counts what a run cost that another version of Orchevia wrote.
 
 **AIs and what they cost**
 

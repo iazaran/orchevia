@@ -24,7 +24,14 @@ website were read again from the start, and what did not hold was repaired with 
   other one.
 - **After Stop a commit gets ten more seconds.** Then Git is ended as at a time limit, so that it takes
   its lock away. Every other Git command finishes first.
-- **Undo keeps 14 days and 1 GB.** The number of runs is only a safety limit now.
+- **Undo keeps 14 days and 1 GB.** The number of runs is no limit any more.
+- **A form asks before it brings back what was deleted.** Only what was saved before counts
+  (`toChange` in `mayReplace.ts`). Another page can open a form for something new that already has an id.
+- **"Start with the newest one" is a person's choice until the first check.** After it, while the watcher is
+  on, the program unticks it. Both the form and `paired.rs` use this rule.
+- **A yes of a browser is checked with the workflows that its run kept** (`run_tree`), not with the saved
+  ones, because the run uses the kept ones.
+- **The 15 minutes of a single date go on** during sleep and after a restart (`schedule.<id>.trying`).
 
 ## Traps
 
@@ -35,9 +42,14 @@ website were read again from the start, and what did not hold was repaired with 
   replaced after 30 seconds.
 - A page that asks something for every step of a workflow must not look at all other steps each time. Work
   that is the same for all of them is done once for the drawing.
+- A worktree can hold the only copy of a file in a folder such as `build/`, or the project's own file can be
+  a link into it. The list of copies and the step look for both.
 
 ## Left for later
 
+- Only the last run of a schedule is stored. After a clock that was many hours ahead, an earlier time of the
+  same day can run twice.
+- An update straight from before 1.1.0 can bring the sample workflow back once.
 - The rules for private texts have a limit of length for mail addresses. Without it, a long text takes
   seconds in a browser.
 - The word "copy" in the name of a copied step is not translated.
