@@ -331,6 +331,68 @@ it('keeps the draft from before when a new try fails', async () => {
   expect(generate.mock.lastCall?.[1]).not.toContain('limit of your plan');
 });
 
+it('keeps a typed request while another page is open, until it became a workflow', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const generator = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    role: 'workflowGenerator',
+  });
+  const saved = await backend.saveWorkflow(createEmptyWorkflow('Mine'));
+  const workflow = createEmptyWorkflow('Good draft');
+  vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
+    generationId: 'good',
+    proposalName: workflow.name,
+    explanation: '',
+    workflow,
+    issues: [],
+    unavailable: [],
+    riskLabels: [],
+    riskyNodes: [],
+    blocking: [],
+    repairs: [],
+    setupNeeded: [],
+    unmappedRoles: [],
+  });
+  useAppStore.setState({
+    workflows: [saved],
+    activeWorkflowId: saved.id,
+    profiles: [generator],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  const user = userEvent.setup();
+  const goal = 'Describe what you want to do';
+  const change = 'What should change? (optional)';
+  const openNew = (): Promise<void> =>
+    user.click(screen.getByRole('button', { name: '✦ Generate' }));
+  const openChange = (): Promise<void> =>
+    user.click(screen.getByRole('button', { name: '✦ Refine' }));
+  const first = render(<WorkflowsView />);
+  await openNew();
+  await user.type(screen.getByLabelText(goal), 'Draft a plan');
+  await user.keyboard('{Escape}');
+  await openChange();
+  expect(screen.getByLabelText(change)).toHaveValue('');
+  await user.type(screen.getByLabelText(change), 'Ask me first');
+  await user.keyboard('{Escape}');
+  // Settings is another page.
+  first.unmount();
+  render(<WorkflowsView />);
+  await openChange();
+  expect(screen.getByLabelText(change)).toHaveValue('Ask me first');
+  await user.keyboard('{Escape}');
+  await openNew();
+  expect(screen.getByLabelText(goal)).toHaveValue('Draft a plan');
+  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
+  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  await user.click(await within(dialog).findByRole('button', { name: 'Use this draft' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await openNew();
+  expect(screen.getByLabelText(goal)).toHaveValue('');
+});
+
 it('reviews each workflow inputs and never carries another workflow values into a run', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();

@@ -20,7 +20,7 @@ import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls
 import { PreflightDialog } from './Preflight';
 import { OtherAiDialog } from './OtherAis';
 import { TouchDetails, TouchDialog } from './TouchLabel';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADAPTER_LABELS,
   agentInstall,
@@ -114,6 +114,7 @@ import {
   selectActiveWorkflow,
   useAppStore,
   type WorkflowIntent,
+  type TypedRequest,
 } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
@@ -170,6 +171,11 @@ function explainGenerationError(raw: string): string {
   }
   return raw;
 }
+
+const NO_REQUEST: TypedRequest = { goal: '', dir: '', branch: '', inputs: '' };
+/** A new workflow, a change of one, or its repair after a failed run. */
+const requestKey = (workflowId = '', runId: string | null = null): string =>
+  `${workflowId} ${runId ?? ''}`;
 
 /// Max generator-goal length in characters — mirrors `MAX_GOAL_CHARS` in the
 /// desktop backend (which also counts the inputs/repair context appended here).
@@ -459,14 +465,25 @@ export function WorkflowsView(): React.JSX.Element {
       ? workflows.find((w) => w.id === intent.workflowId)?.definition
       : undefined,
   );
-  const [goal, setGoal] = useState(intent?.kind === 'generate' ? intent.goal : '');
+  /** The request that was typed before another page was opened. */
+  const [kept] = useState(() => {
+    const { typedRequests } = useAppStore.getState();
+    if (intent?.kind === 'repair')
+      return typedRequests[requestKey(intent.workflowId, intent.runId)];
+    return intent?.kind === 'generate' ? undefined : typedRequests[requestKey()];
+  });
+  const [goal, setGoal] = useState(
+    intent?.kind === 'generate' ? intent.goal : (kept?.goal ?? ''),
+  );
   // A new goal always starts without local project data. Only editing the
   // same request retains its folder, branch and input values.
   const [genRepoDir, setGenRepoDir] = useState(
-    toRepair === undefined ? '' : assistanceRepoDir(toRepair),
+    toRepair === undefined ? (kept?.dir ?? '') : assistanceRepoDir(toRepair),
   );
   const branchRequest = useRef(0);
-  const [genBranch, setGenBranch] = useState(toRepair?.defaults?.branch ?? '');
+  const [genBranch, setGenBranch] = useState(
+    toRepair === undefined ? (kept?.branch ?? '') : (toRepair.defaults?.branch ?? ''),
+  );
   const [detectingGenBranch, setDetectingGenBranch] = useState(false);
   const [genRepoMsg, setGenRepoMsg, , genRepoMsgEvent] = useNoticeMessage('warn');
   const [memoryContext, setMemoryContext] = useState<ProjectMemoryContext | null>(null);
@@ -550,8 +567,8 @@ export function WorkflowsView(): React.JSX.Element {
       : drafterPreset?.setup;
   const [generating, setGenerating] = useState(false);
   const [acceptingPreview, setAcceptingPreview] = useState(false);
-  const [showGoalInputs, setShowGoalInputs] = useState(false);
-  const [goalInputs, setGoalInputs] = useState('');
+  const [goalInputs, setGoalInputs] = useState(kept?.inputs ?? '');
+  const [showGoalInputs, setShowGoalInputs] = useState(goalInputs !== '');
   const progress = useGenerationProgress();
   const [lastGenError, setLastGenError] = useState<string | null>(null);
   const [genError, setGenError, , genErrorEvent] = useNoticeMessage('error');
@@ -624,9 +641,32 @@ export function WorkflowsView(): React.JSX.Element {
     setRepairHint('');
     setRepairRound(0);
   };
+  const typedRequest = useRef({ key: '', request: NO_REQUEST });
+  useEffect(() => {
+    typedRequest.current = {
+      key: requestKey(assistanceBase?.id, repairedRun),
+      request: { goal, dir: genRepoDir, branch: genBranch, inputs: goalInputs },
+    };
+  });
+  const keepRequest = useCallback((request?: TypedRequest): void => {
+    const now = typedRequest.current;
+    useAppStore.setState(({ typedRequests }) => ({
+      typedRequests: { ...typedRequests, [now.key]: request ?? now.request },
+    }));
+  }, []);
+  // Settings, where the AI is repaired, is another page.
+  useEffect(() => () => keepRequest(), [keepRequest]);
+  /** Back to what is typed for a new workflow, after a change of another one. */
+  const openNewRequest = (): void => {
+    const typed = useAppStore.getState().typedRequests[requestKey()] ?? NO_REQUEST;
+    resetRequest(typed.goal, typed.dir, typed.branch);
+    setGoalInputs(typed.inputs);
+    setShowGoalInputs(typed.inputs !== '');
+  };
   const closeGenerator = (): void => {
     if (generating || acceptingPreview) return;
-    if (assistanceBase) resetRequest();
+    keepRequest();
+    if (assistanceBase) openNewRequest();
     else cancelBranchLookup();
     setShowGenerator(false);
     progress.reset();
@@ -1067,10 +1107,17 @@ export function WorkflowsView(): React.JSX.Element {
 
   /** Ask an AI to change this workflow, or to repair it after a failed run. */
   const improve = (workflow: Workflow, failedRun: string | null): void => {
+    keepRequest();
     setAssistanceBase(structuredClone(workflow));
     setAssistanceMode(failedRun === null ? 'optimize' : 'repair');
     setRepairedRun(failedRun);
-    resetRequest('', assistanceRepoDir(workflow), workflow.defaults?.branch ?? '');
+    const typed =
+      useAppStore.getState().typedRequests[requestKey(workflow.id, failedRun)];
+    resetRequest(
+      typed?.goal,
+      assistanceRepoDir(workflow),
+      workflow.defaults?.branch ?? '',
+    );
     setPreview(null);
     setDrafterPick(null);
     setShowGenerator(true);
@@ -1686,7 +1733,8 @@ export function WorkflowsView(): React.JSX.Element {
         }
         if (bound.length > 0) notes.push('connected the selected apps');
         setPreview(null);
-        resetRequest();
+        keepRequest(NO_REQUEST);
+        openNewRequest();
         // Back to the canvas: the new workflow is selected and ready to edit.
         setShowGenerator(false);
         setAssistanceBase(null);

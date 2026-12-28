@@ -10,7 +10,7 @@ import { useAppStore } from '../store';
 configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
-  useAppStore.setState({ uiNotices: [] });
+  useAppStore.setState({ uiNotices: [], typedRequests: {} });
   if (expect.getState().testPath?.includes('/components/'))
     render(createElement(NoticeHost));
 });
