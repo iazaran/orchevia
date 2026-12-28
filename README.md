@@ -209,21 +209,18 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.2** is made for everyone who has work that comes back, not only for developers.
+**Version 1.3** helps you find what fits your work, and shows what it does before you set anything up.
 
-- **Begin at once.** The first screen offers real tasks from your work. [Do it now](./docs/getting-started.md#do-a-task-once-then-let-it-repeat)
-  does a task once, and **Let it repeat** keeps it.
-- **Read a workflow like a plan.** Steps go from top to bottom, also on a phone. **Simple** shows
-  what most people need, **Advanced** shows everything.
-- **[Assistants](./docs/assistants.md)** for the front desk, bookkeeping, the office, sales,
-  customer care, deliveries and recruitment prepare work and leave the decision to you.
-- **[Business apps](./docs/business-apps.md) and [e-invoices](./docs/e-invoices.md)**: Odoo, Pennylane,
-  Billit, Excel, HubSpot and more, in small forms.
-- **[Teach by example](./docs/teach-by-example.md)** and [work alongside me](./docs/work-alongside-me.md):
-  show what you want, or let Orchevia prepare in private for a week and compare.
-- **Know before it runs.** [Rehearse](./docs/execution.md#rehearse-a-workflow) with real data, see what a
-  workflow can touch, [test a change on past work](./docs/execution.md#test-a-change-on-past-work), and
-  [undo](./docs/execution.md#undo-file-changes) what it did to your files.
+- **Try an example** on Home: made-up invoices go in, reminders come out, without an AI or an account.
+- **Search in your own words.** Write "Which customers are overdue?" and see
+  [ready actions of your apps](./docs/business-apps.md#find-an-action). They need no AI.
+- **[Reminders for unpaid invoices](./docs/business-apps.md#reminders-for-the-invoices-in-your-app)** from
+  Odoo, Pennylane, Billit, Lexware Office, sevdesk, Moneybird, Sage Accounting or Holded. You read them
+  before they go out.
+- **Better drafts.** They use the actions of the apps that you name, and say how many steps ask an AI
+  each time. [Rules for every AI step](./docs/agents.md#the-rules-of-a-workflow-v130) are written once.
+- **A pull request to its end.** Steps [push the branch, ask for a review, wait for it and answer its
+  conversations](./docs/workflow-schema.md#steps-around-a-review-on-github).
 
 From 1.0.0 to 1.0.2, install it once by hand or with apt: these versions could not check for
 updates. See the [changelog](./CHANGELOG.md) for everything else and for earlier releases.
@@ -376,20 +373,20 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 
 ## What you can build
 
-| Your work                 | For example                                                                         | It needs                                 |
-| ------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------- |
-| Mails that come in        | Draft a reply for each one, checked against your prices and opening hours           | A mailbox, an AI                         |
-| Invoices                  | Read each one, add it to your table once, and show you what is not clear            | A folder. E-invoices need no AI          |
-| Who arrives tomorrow      | Make the list from your bookings each evening                                       | A table, no AI                           |
-| Unpaid invoices           | Prepare friendly reminders in your words                                            | Your list of invoices                    |
-| News and changed pages    | Tell you what is new, or sum it up each morning                                     | Addresses. The sum-up needs an AI        |
-| A post, a video, a launch | Outline → Draft → Check the facts → You approve → Posts for each channel            | An AI, your notes                        |
-| A question to research    | Research with sources → A second AI checks every source                             | An AI that may search the web            |
-| Applications              | Put the facts of each one side by side. It decides nothing                          | A mailbox or a folder, an AI             |
-| A change in your code     | Plan → You approve → Implement → Test → Review                                      | A project folder, an AI program          |
-| A ticket                  | Read the ticket → Plan → You approve → Implement → Test → Draft pull request        | Jira, Shortcut or GitHub, `git` and `gh` |
-| A pull request            | Independent reviews → Summary → You approve the exact comment                       | `gh`, one or more AIs                    |
-| A failed check            | Wait for the checks → on failure, fix and push again, at most as often as you allow | `gh`, a pushed branch                    |
+| Your work                 | For example                                                                         | It needs                                    |
+| ------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------- |
+| Mails that come in        | Draft a reply for each one, checked against your prices and opening hours           | A mailbox, an AI                            |
+| Invoices                  | Read each one, add it to your table once, and show you what is not clear            | A folder. E-invoices need no AI             |
+| Who arrives tomorrow      | Make the list from your bookings each evening                                       | A table, no AI                              |
+| Unpaid invoices           | Prepare friendly reminders in your words                                            | Your list of invoices, or your business app |
+| News and changed pages    | Tell you what is new, or sum it up each morning                                     | Addresses. The sum-up needs an AI           |
+| A post, a video, a launch | Outline → Draft → Check the facts → You approve → Posts for each channel            | An AI, your notes                           |
+| A question to research    | Research with sources → A second AI checks every source                             | An AI that may search the web               |
+| Applications              | Put the facts of each one side by side. It decides nothing                          | A mailbox or a folder, an AI                |
+| A change in your code     | Plan → You approve → Implement → Test → Review                                      | A project folder, an AI program             |
+| A ticket                  | Read the ticket → Plan → You approve → Implement → Test → Draft pull request        | Jira, Shortcut or GitHub, `git` and `gh`    |
+| A pull request            | Independent reviews → Summary → You approve the exact comment                       | `gh`, one or more AIs                       |
+| A failed check            | Wait for the checks → on failure, fix and push again, at most as often as you allow | `gh`, a pushed branch                       |
 
 Workflows [start by themselves](./docs/scheduling.md) at a time you choose, on a new mail, post or file,
 on a changed page, or when something happens on GitHub. They wait for you where you want to

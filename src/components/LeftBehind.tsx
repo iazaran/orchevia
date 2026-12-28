@@ -181,7 +181,7 @@ export function LeftBehindSection(): React.JSX.Element {
       <p className="field-hint section-hint">
         A workflow can let each run work in its own copy of a project. Orchevia removes
         that copy after the run, but not while something in it is saved nowhere else.
-        These copies are still on this computer.
+        {copies !== null && copies.length > 0 && <> These copies are still there.</>}
       </p>
       {message !== null && (
         <Notice variant={variant} eventId={event} onDismiss={() => setMessage(null)}>

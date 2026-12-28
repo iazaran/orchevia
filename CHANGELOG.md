@@ -6,21 +6,35 @@ All notable changes are recorded here, following
 
 ## [1.3.0] - 2026-12-28
 
-Find the right action with your own words, draft better workflows, and let a pull request go all the
-way to its review.
+Find the right action with your own words, get better drafts, and see what a workflow does before you
+set anything up.
 
 ### Added
 
+- **Try an example** on Home: see the reminders for made-up invoices, without an AI, an account or an
+  app. Nothing of it is kept.
+- **Reminders for unpaid invoices from your business app**
+  ([guide](./docs/business-apps.md#reminders-for-the-invoices-in-your-app)). They can come from Odoo,
+  Pennylane, Billit, Lexware Office, sevdesk, Moneybird, Sage Accounting or Holded. A table file works
+  as before. Nothing is sent: you read the reminders first.
 - **Find an action in your own words** ([guide](./docs/business-apps.md#find-an-action)). Write "Which
   customers are overdue?" on Home and Orchevia shows the actions that fit, in five languages and
   without asking an AI. **Apps** on Home and Ctrl+K show every business app. Choosing an action opens a
   new workflow with it, and nothing runs yet.
-- **Four steps around a review on GitHub** ([guide](./docs/pr-review.md#steps-around-a-review-on-github)):
+- **Four steps around a review on GitHub** ([guide](./docs/workflow-schema.md#steps-around-a-review-on-github)):
   push the branch, ask people for a review, wait for it, and answer its conversations. A push is never
   by force, and an answer is never written twice. An AI that drafts a workflow knows these steps.
 - **Choose the tools of an app** ([guide](./docs/agents.md)). An AI service or a model on your own
   computer can get single tools of an app instead of all. That also makes apps usable that have more
   tools than a model can take.
+- **Rules for every AI step** ([guide](./docs/agents.md#the-rules-of-a-workflow-v130)). Write the
+  background, the style and what never to do once for the whole workflow. A step can do without them.
+- **Start a copy of your project from the newest state on the server**
+  ([guide](./docs/integrations.md#start-from-the-newest-state-on-the-server-v130)). When Orchevia
+  cannot get it, the run stops before its first step and says why.
+- **What runs left behind**, under **Settings → Tools & folders**: the copies of projects that are still
+  on your computer, with their size and age, and why one has to stay. Remove the ones that Git has all
+  the work of.
 - **Add an alert service where you choose who gets a message**, without leaving your workflow.
 - **Missing environment variables**: when a script uses an environment variable that
   Orchevia does not see, Preflight names it and says how to set it on your system. It also says when a
@@ -28,6 +42,11 @@ way to its review.
 
 ### Changed
 
+- **Better drafts.** Name your apps and the draft uses their ready actions. Name none, and it gets the
+  ones that fit your words. It puts what changes on the start form, corrects only what a review found,
+  and ends every way in a report. For work on code, each run can have its own copy of the project.
+- **The page of a draft** says how many steps ask an AI each time, and which other steps send or fetch
+  something. You choose the connections there, once for each app.
 - **A review of a draft names what matters.** It lists only the programs and files that a workflow
   really needs, and warns about steps at the same time only when both can run. Steps that stop the run
   when they fail are one line, which also says how to let another AI take over.
@@ -43,6 +62,7 @@ way to its review.
 - **Opened parts** have a soft background of their own, so you see what belongs together and can be
   closed again.
 - **What is certain** in a run explains itself.
+- When an app has more entries than a step reads, later steps and messages can say so.
 
 ### Fixed
 
@@ -51,6 +71,9 @@ way to its review.
 - Every **Copy** button shows a check mark, or says that nothing was copied. One of them looked like an
   alert.
 - The exact command of a step and hidden words can be hidden again after you showed them.
+- Unpaid invoices from Pennylane and sevdesk name the customer, and those from sevdesk have a due day.
+- A copy of a project that somebody locked in Git is kept, and Orchevia says so.
+- An optional question of a drafted workflow no longer stops a run that starts by itself.
 
 ## [1.2.1] - 2026-12-25
 

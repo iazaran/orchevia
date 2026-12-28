@@ -2103,6 +2103,9 @@ details[open] > .gen-summary::after {
   display: block;
   margin: 2px 0 0;
 }
+fieldset > .check-row + .field {
+  margin-top: 14px;
+}
 .topic-bars {
   display: grid;
   gap: 4px;
