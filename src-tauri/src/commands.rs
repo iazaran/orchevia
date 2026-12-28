@@ -2120,7 +2120,7 @@ pub fn set_setting(
 }
 
 /// The monthly budget for AI steps and what this month has cost so far.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn budget_status(
     state: State<AppState>,
 ) -> Result<orchevia_core::budget::BudgetStatus, String> {

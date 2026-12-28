@@ -446,6 +446,15 @@ pub fn run_stamps(db: &SqliteDb, since: &str) -> Result<Vec<RunStamp>, String> {
 }
 
 pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary, String> {
+    summary_of(db, filter, SqliteDb::list_node_usage)
+}
+
+/// `results` reads the results of one run.
+fn summary_of(
+    db: &SqliteDb,
+    filter: &UsageFilter,
+    results: impl Fn(&SqliteDb, &str) -> crate::db::DbResult<Vec<StoredNodeResult>>,
+) -> Result<UsageSummary, String> {
     let runs: Vec<StoredRun> = db.list_all_runs().map_err(|e| e.to_string())?;
     let from = filter
         .from
@@ -532,7 +541,7 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
                     .collect()
             })
             .unwrap_or_default();
-        let rows = db.list_node_results(&run.id).map_err(|e| e.to_string())?;
+        let rows = results(db, &run.id).map_err(|e| e.to_string())?;
         // A persisted result id identifies one dispatch. Loop visits can
         // share node/attempt/status; they must each contribute consumption.
         let mut seen_results = std::collections::HashSet::new();
@@ -1037,6 +1046,48 @@ mod tests {
         assert_eq!(summary.totals.agent_attempts, 2);
         assert_eq!(summary.totals.reported_usd, 4.0);
         assert_eq!(summary.totals.unknown_usd_attempts, 0);
+    }
+
+    /// The numbers are those of the whole rows, whatever stands in them.
+    #[test]
+    fn analytics_needs_no_text_of_the_programs() {
+        let db = analytics_db();
+        let long = "x".repeat(50_000);
+        let used = |adapter: &str, cost: f64| serde_json::json!({"adapter":adapter,"model":"m","reported_cost_usd":cost,"input_tokens":3,"observed_tool_calls":2});
+        let checked = serde_json::json!({"by":"other","part":"opinion"});
+        for (status, about) in [
+            ("succeeded", serde_json::json!({"agentUsage":used("claude", 0.1),"agentActivity":long,"agentDigest":{"doing":long}}).to_string()),
+            ("failed", serde_json::json!({"agentUsage":used("codex", 0.7),"agentActivity":"\"quoted\" \u{1F642}"}).to_string()),
+            ("checked", serde_json::json!({"agentUsage":used("claude", 1e-7),"secondOpinion":checked}).to_string()),
+            ("retrying", serde_json::json!({"agentSession":{"turn":1}}).to_string()),
+            ("succeeded", serde_json::json!({"agentUsage":used("claude", 9.0),"reusedFrom":{"runId":"q"}}).to_string()),
+            ("succeeded", serde_json::json!({"agentUsage":used("claude", 9.0),"simulated":true}).to_string()),
+            ("cancelled", r#"{"notDispatched":true}"#.to_string()),
+            ("succeeded", "{half a json".to_string()),
+            ("succeeded", String::new()),
+        ] {
+            db.record_node_result(crate::db::NewNodeResult {
+                stdout: &long,
+                stderr: "warning",
+                structured_json: &about,
+                duration_ms: 7,
+                ..crate::db::NewNodeResult::simple("r", "a", status, Some(0), Some("why"))
+            })
+            .unwrap();
+        }
+        let filter = UsageFilter::default();
+        let now = usage_summary(&db, &filter).unwrap();
+        let whole = summary_of(&db, &filter, SqliteDb::list_node_results).unwrap();
+        assert_eq!(now.totals.agent_attempts, 6);
+        assert!((now.totals.reported_usd - 0.800_000_1).abs() < 1e-12);
+        assert_eq!(
+            serde_json::to_value(&now).unwrap(),
+            serde_json::to_value(&whole).unwrap()
+        );
+        let rows = db.list_node_usage("r").unwrap();
+        assert!(rows.iter().all(|row| row.stdout.is_empty()
+            && row.structured_json.len() < 1_000
+            && row.duration_ms == 7));
     }
 
     #[test]
