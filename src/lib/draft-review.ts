@@ -738,7 +738,7 @@ export function reviewDraft(
   if (safe.length)
     details.add(
       safe.length === 1
-        ? t('When an AI step before {0} fails, it does not start.', quoted(safe))
+        ? t('{0} does not start when an AI step before it fails.', quoted(safe))
         : t('When an AI step fails, these later steps do not start: {0}.', [
             quoted(safe).join(', '),
           ]),

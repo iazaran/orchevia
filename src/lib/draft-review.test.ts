@@ -78,7 +78,7 @@ it('separates local exports from earlier writes, checks the assigned CLI, and te
     'When “draft” fails, the run stops. Another AI can do the step when its AI does not answer: choose one in the settings of the AI, under “If it does not answer, ask”. You can also add a step for “If the step fails”.',
   );
   expect(first.details).toContain(
-    'When an AI step before “publish” fails, it does not start.',
+    '“publish” does not start when an AI step before it fails.',
   );
   expect(first.risks.join(' ')).not.toContain('checks codex');
   const changed = reviewAssignments(
@@ -114,7 +114,7 @@ it('halts unhandled failures before a join and separates parallel publication', 
   p.workflow.edges.push(edge('start', 'sibling'), edge('sibling', 'publish'));
   expect(review(p).risks.join(' ')).not.toMatch(/send something|sent something/);
   expect(review(p).details).toContain(
-    'When an AI step before “publish” fails, it does not start.',
+    '“publish” does not start when an AI step before it fails.',
   );
   p.workflow.edges = p.workflow.edges.filter((e) => e.source !== 'draft');
   expect(review(p).risks).toContain(

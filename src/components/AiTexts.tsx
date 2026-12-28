@@ -53,7 +53,7 @@ function HiddenValues({
             load().then(setValues, (reason: unknown) => setError(errorMessage(reason)));
         }}
       >
-        {values === null ? 'Show the hidden words' : 'Hide the hidden words'}
+        {values === null ? 'Show the hidden words' : 'Hide these words again'}
       </button>
       {error !== null && (
         <Notice variant="error" inline>
