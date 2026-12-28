@@ -20,10 +20,13 @@ const settings = (record: object, checked: boolean): object =>
     ),
   );
 const wasChecked = (record: object): boolean =>
-  'lastCheckedAt' in record && typeof record.lastCheckedAt === 'string';
+  'enabled' in record &&
+  record.enabled === true &&
+  'lastCheckedAt' in record &&
+  typeof record.lastCheckedAt === 'string';
 
 /** What a form began with that was saved before, and is not a new one. */
-const stored = new WeakSet<object>();
+const stored = new WeakSet();
 /** A copy of something saved, for a form that changes it. */
 export function toChange<T extends object>(one: T): T {
   const copy = { ...one };

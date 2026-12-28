@@ -147,7 +147,7 @@ it('asks before an open form brings back what another device deleted', async () 
 });
 
 it('sees that somebody else took back the start with the newest one', async () => {
-  const watcher = { id: 'w', name: 'News', startWithNewest: true };
+  const watcher = { id: 'w', name: 'News', enabled: true, startWithNewest: true };
   const form = { ...watcher, name: 'All news' };
   render(<ConfirmHost />);
   const save = (now: object): Promise<boolean> =>
@@ -156,7 +156,10 @@ it('sees that somebody else took back the start with the newest one', async () =
   await expect(
     save({ startWithNewest: undefined, lastCheckedAt: '2026-12-28T09:00:00Z' }),
   ).resolves.toBe(true);
-  const saving = save({ startWithNewest: undefined });
-  await userEvent.click(within(await question()).getByRole('button', { name: 'Cancel' }));
-  await expect(saving).resolves.toBe(false);
+  for (const person of [{}, { enabled: false, lastCheckedAt: '2026-12-28T09:00:00Z' }]) {
+    const saving = save({ startWithNewest: undefined, ...person });
+    const cancel = within(await question()).getByRole('button', { name: 'Cancel' });
+    await userEvent.click(cancel);
+    await expect(saving).resolves.toBe(false);
+  }
 });
