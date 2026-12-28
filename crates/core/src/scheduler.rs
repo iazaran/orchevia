@@ -921,7 +921,7 @@ impl Scheduler {
         // Auth once for own-login filtering (bot-loop guard).
         let auth = crate::github::auth_status(&runner);
         if !auth.authenticated {
-            return Err("gh is not authenticated; run `gh auth login`.".to_string());
+            return Err("The GitHub program is not signed in, or it did not answer. Sign in with `gh auth login`.".into());
         }
         match watcher.kind {
             WatcherKind::ChecksFailed => self.poll_checks(starter, watcher, &runner, budget),

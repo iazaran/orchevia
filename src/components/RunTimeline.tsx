@@ -101,8 +101,9 @@ export function RunTimeline({
         ? 'Timing unknown'
         : entry.durationMs === 0
           ? '0ms'
-          : formatDurationMs(entry.durationMs) +
-            (entry.offsetMs === null ? ' (position unknown)' : '');
+          : entry.offsetMs === null
+            ? `${formatDurationMs(entry.durationMs)} (position unknown)`
+            : formatDurationMs(entry.durationMs);
     return (
       <div
         key={entry.id}

@@ -2790,7 +2790,8 @@ impl SqliteDb {
         )?;
         let mut execution: RunExecution = serde_json::from_str(&value)?;
         let now = Utc::now().to_rfc3339();
-        tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at,error) VALUES (?1,'__spend_guard','guardPaused',?2,?2,?3)",params![run_id,now,format!("Reported spend reached USD {reported_usd:.4}. In-flight work and missing reports can exceed the limit.")])?;
+        let why = format!("Reported spend reached USD {reported_usd:.4}. In-flight work and missing reports can exceed the limit.");
+        tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at,error) VALUES (?1,'__spend_guard','guardPaused',?2,?2,?3)",params![run_id,now,why])?;
         execution.spend_pause = Some(SpendPause {
             id: tx.last_insert_rowid(),
             reported_usd,

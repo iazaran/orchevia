@@ -539,7 +539,7 @@ fn list_output(
             .chain(result.stdout.lines())
             .map(str::trim)
             .find(|line| !line.is_empty())
-            .unwrap_or("no output")
+            .unwrap_or("it did not say why")
             .chars()
             .take(200)
             .collect::<String>();
