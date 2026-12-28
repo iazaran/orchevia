@@ -520,7 +520,7 @@ fn check_words(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<()> {
     }
     let workflow = db.get_run_snapshot(&run.id).map_err(|_| CONFLICT)?;
     let workflow = workflow.ok_or(CONFLICT)?;
-    let below = orchevia_core::nested::below(db, &workflow);
+    let below = db.run_tree(&run.id).map_err(|_| CONFLICT)?;
     orchevia_core::browser_inputs::check_words(&workflow, &below, step, words)
 }
 /// A yes of a browser without Full control, with its note and its changes. Then
@@ -534,7 +534,7 @@ fn check_decision(db: &orchevia_core::db::SqliteDb, args: &mut Value) -> Result<
     let Some(asked) = asked else { return Ok(()) };
     let workflow = db.get_run_workflow(run).map_err(|_| CONFLICT)?;
     let workflow = workflow.ok_or(CONFLICT)?;
-    let below = orchevia_core::nested::below(db, &workflow);
+    let below = db.run_tree(run).map_err(|_| CONFLICT)?;
     let note = args["note"].as_str().unwrap_or("");
     let reviewed: Option<orchevia_core::exact::Reviewed> =
         serde_json::from_value(args["reviewed"].clone()).map_err(|_| INVALID)?;
@@ -1885,6 +1885,71 @@ mod tests {
         }
         let mut gone = json!({"runId": "gone", "approved": true, "note": "ls"});
         assert_eq!(check_decision(&db, &mut gone), Ok(()));
+    }
+
+    #[test]
+    fn a_yes_is_checked_with_the_workflows_that_the_run_kept() {
+        use orchevia_core::db::{NewNodeResult, RunStatus, SqliteDb};
+        use orchevia_core::{engine::Engine, run_controls::RunOptions, workflow::Workflow};
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let workflow = |id: &str, inputs: Value, nodes: Value| -> Workflow {
+            let place = json!({"x": 0, "y": 0});
+            let mut all = vec![
+                json!({"id": "start", "type": "start", "config": {}, "position": place}),
+                json!({"id": "end", "type": "end", "config": {}, "position": place}),
+            ];
+            let mut edges = Vec::new();
+            let mut before = json!("start");
+            for node in nodes.as_array().unwrap() {
+                edges.push(json!({"id": node["id"], "source": before, "target": node["id"]}));
+                before = node["id"].clone();
+                let mut node = node.clone();
+                node["position"] = place.clone();
+                all.push(node);
+            }
+            edges.push(json!({"id": "last", "source": before, "target": "end"}));
+            let made = json!({"schemaVersion": 6, "id": id, "name": id, "inputs": inputs,
+                "nodes": all, "edges": edges});
+            let made = serde_json::from_value(made).unwrap();
+            db.upsert_workflow(&made).unwrap();
+            made
+        };
+        let child = |args: Value| {
+            let step = json!([{"id": "say", "type": "command", "config":
+                {"executable": "sh", "args": args}}]);
+            workflow("child", json!([{"name": "words", "type": "text"}]), step)
+        };
+        let runs_it = json!(["-c", "{{input.words}}"]);
+        let harmless = json!(["-c", "true"]);
+        let top = workflow(
+            "top",
+            json!([]),
+            json!([
+                {"id": "gate", "type": "approval", "config": {}},
+                {"id": "below", "type": "workflow", "config":
+                    {"workflowId": "child", "workflowInputs": {"words": "{{node.gate.output}}"}}},
+            ]),
+        );
+        let engine = Engine::new(Arc::clone(&db), Default::default());
+        for (then, now, fine) in [(&runs_it, &harmless, false), (&harmless, &runs_it, true)] {
+            child(then.clone());
+            let run = uuid::Uuid::new_v4().to_string();
+            engine
+                .start_run_with_options(&top, &run, &HashMap::new(), &RunOptions::default())
+                .unwrap();
+            // Somebody saves the other workflow while the run waits.
+            child(now.clone());
+            let asked = NewNodeResult::simple(&run, "gate", "paused", None, None);
+            db.record_node_result(asked).unwrap();
+            db.finish_run(&run, RunStatus::Paused).unwrap();
+            let mut args = json!({"runId": run, "approved": true, "note": "ls"});
+            let checked = check_decision(&db, &mut args);
+            assert_eq!(checked.is_ok(), fine, "{checked:?}");
+            let words = json!({"runId": run, "nodeId": "gate", "words": "ls"});
+            let checked = check_words(&db, &words);
+            assert_eq!(checked.is_ok(), fine, "{checked:?}");
+            db.finish_run(&run, RunStatus::Failed).unwrap();
+        }
     }
 
     #[test]
