@@ -621,6 +621,63 @@ it('keeps identical results, records the fetched status and replaces changed met
   expect(useAppStore.getState().runResultStatus.kept).toBe('succeeded');
 });
 
+it('forgets the steps of runs that ended long ago, and keeps those that still work', async () => {
+  const backend = __setMockBackendForTests();
+  vi.spyOn(backend, 'getRunResults').mockImplementation((id) =>
+    Promise.resolve([resultRow(id)]),
+  );
+  const ids = ['live', ...Array.from({ length: 9 }, (_, i) => `ended-${String(i)}`)];
+  useAppStore.setState({
+    runs: ids.map((id) => ({
+      id,
+      workflowId: 'wf',
+      status: id === 'live' ? 'running' : 'succeeded',
+      startedAt: '2026-10-08T10:00:00Z',
+    })),
+    activeRunId: null,
+    runResults: {},
+    runResultStatus: {},
+  });
+  for (const id of ids) await useAppStore.getState().selectRun(id);
+  const kept = ['live', 'ended-3', 'ended-4', 'ended-5', 'ended-6', 'ended-7', 'ended-8'];
+  expect(Object.keys(useAppStore.getState().runResults)).toEqual(kept);
+  expect(Object.keys(useAppStore.getState().runResultStatus)).toEqual(kept);
+  // Opened again, it is read again.
+  await useAppStore.getState().selectRun('ended-0');
+  expect(useAppStore.getState().runResults['ended-0']).toHaveLength(1);
+});
+
+it('keeps the lists that are there when a refresh says the same', async () => {
+  const backend = __setMockBackendForTests();
+  const run = {
+    id: 'same',
+    workflowId: 'wf',
+    status: 'running' as const,
+    startedAt: '2026-10-08T10:00:00Z',
+  };
+  const runs = vi
+    .spyOn(backend, 'listRuns')
+    .mockImplementation(() => Promise.resolve([{ ...run }]));
+  vi.spyOn(backend, 'listActiveRuns').mockImplementation(() =>
+    Promise.resolve([{ ...run }]),
+  );
+  useAppStore.setState({ runs: [], activeRuns: [], activeRunId: null });
+  const refresh = async (): Promise<ReturnType<typeof useAppStore.getState>> => {
+    const store = useAppStore.getState();
+    await store.refreshRuns();
+    await store.refreshActiveRuns();
+    await store.refreshNotifications();
+    return useAppStore.getState();
+  };
+  const first = await refresh();
+  const second = await refresh();
+  expect(second.runs).toBe(first.runs);
+  expect(second.activeRuns).toBe(first.activeRuns);
+  expect(second.notifications).toBe(first.notifications);
+  runs.mockResolvedValue([{ ...run, status: 'succeeded' }]);
+  expect((await refresh()).runs[0]?.status).toBe('succeeded');
+});
+
 it('rapid run selection keeps the newest selection and ignores late responses', async () => {
   const backend = __setMockBackendForTests();
   const pending = new Map<string, (rows: ReturnType<typeof resultRow>[]) => void>();

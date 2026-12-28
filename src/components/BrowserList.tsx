@@ -213,6 +213,8 @@ function Activity({ browsers }: { browsers: BrowserMember[] }): React.JSX.Elemen
   const [browser, setBrowser] = useState('');
   const [entries, setEntries] = useState<BrowserActivity[] | null>(null);
   const [issue, setIssue] = useState('');
+  // Every look at the workspace brings a new list that mostly says the same.
+  const known = JSON.stringify(browsers);
   useEffect(() => {
     if (!open) return;
     let current = true;
@@ -229,8 +231,9 @@ function Activity({ browsers }: { browsers: BrowserMember[] }): React.JSX.Elemen
     return () => {
       current = false;
     };
-    // The list of browsers changes with each approval, which is also an entry.
-  }, [open, browser, browsers]);
+    // It changes with each approval, which is also an entry, and when one of them
+    // was here.
+  }, [open, browser, known]);
   return (
     <details
       className="browser-history"
