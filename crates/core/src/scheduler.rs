@@ -100,16 +100,21 @@ pub fn feedback_updates<'a>(
             if comment.body.contains(orchevia_marker) {
                 return false;
             }
-            if handled.contains(&comment_key(comment)) || handled.contains(&text_key(comment)) {
-                return false;
-            }
-            match (since, parse_time(&comment.created_at)) {
-                (Some(since), Some(at)) => at > since,
-                (Some(_), None) => false,
-                (None, _) => true,
-            }
+            !is_handled(comment, handled) && is_after(comment, since)
         })
         .collect()
+}
+
+fn is_handled(comment: &PrComment, handled: &HashSet<String>) -> bool {
+    handled.contains(&comment_key(comment)) || handled.contains(&text_key(comment))
+}
+
+fn is_after(comment: &PrComment, since: Option<DateTime<Utc>>) -> bool {
+    match (since, parse_time(&comment.created_at)) {
+        (Some(since), Some(at)) => at > since,
+        (Some(_), None) => false,
+        (None, _) => true,
+    }
 }
 
 /// Its id, which stays the same when somebody edits it.
@@ -139,7 +144,7 @@ pub const DUE_RECHECK_SECS: u64 = 30;
 /// Feedback is looked at again for this long: GitHub gives its time in whole
 /// seconds and by another clock. What was handled is known by its id.
 const OVERLAP: chrono::Duration = chrono::Duration::minutes(5);
-/// Handled feedback that a watcher remembers.
+/// Handled feedback that a watcher remembers, next to all that can show up again.
 const MAX_HANDLED: usize = 500;
 /// After this time the other watchers wait for the next check.
 const MAX_WATCHING: std::time::Duration = std::time::Duration::from_secs(40);
@@ -1110,10 +1115,11 @@ impl Scheduler {
                 // Feedback: comments newer than the last handled state.
                 let comments = crate::github::pr_comments(&runner, &watcher.repo_dir, number)?;
                 let handled = self.handled_comments(watcher)?.into_iter().collect();
+                // The clock can have been set back since then.
+                let since = self.feedback_since(watcher).map(|at| at.min(now) - OVERLAP);
                 let fresh = feedback_updates(
                     &comments,
-                    // The clock can have been set back since then.
-                    self.feedback_since(watcher).map(|at| at.min(now) - OVERLAP),
+                    since,
                     &handled,
                     auth.user.as_deref(),
                     crate::github::OWN_MARKER,
@@ -1133,7 +1139,11 @@ impl Scheduler {
                     ));
                 }
                 let shas = HashMap::from([(number, pr.head_sha.clone())]);
-                let run_id = self.start_seen(starter, watcher, inputs, &shas, &fresh)?;
+                // The next check can get the handled ones of this time again.
+                let again = |one: &&PrComment| is_after(one, since) && is_handled(one, &handled);
+                let mut seen = fresh.clone();
+                seen.extend(comments.iter().filter(again));
+                let run_id = self.start_seen(starter, watcher, inputs, &shas, &seen)?;
                 *budget -= 1;
                 Ok((
                     WatcherAction::Trigger {
@@ -1357,7 +1367,7 @@ impl Scheduler {
     }
 
     /// Note revisions and feedback as handled, all or nothing, and remove the
-    /// setting `done` with it.
+    /// setting `done` with it. `comments` has all that can show up again.
     fn remember(
         &self,
         watcher: &Watcher,
@@ -1368,10 +1378,12 @@ impl Scheduler {
         let mut known = self.known_shas(watcher)?;
         known.extend(shas.clone());
         let mut handled = self.handled_comments(watcher)?;
-        handled.retain(|key| !comments.contains(key));
-        handled.extend(comments);
-        // The newest are the ones that can still show up.
-        handled.drain(..handled.len().saturating_sub(MAX_HANDLED));
+        if !comments.is_empty() {
+            let again: HashSet<&String> = comments.iter().collect();
+            handled.retain(|key| !again.contains(key));
+            handled.drain(..handled.len().saturating_sub(MAX_HANDLED));
+            handled.extend(comments);
+        }
         let notes = [
             (
                 watcher_setting_key(watcher, "shas"),
@@ -3765,6 +3777,47 @@ fi
         }
         std::env::remove_var("ORCHEVIA_GH_BIN");
         assert_eq!(counts, [0, 1, 1, 1]);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_lot_of_feedback_starts_one_run_only() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
+        let (dir, db) = watched_pull_request(now);
+        let many = |from: usize, to: usize, time: &str| -> String {
+            (from..to)
+                .map(|n| said(&format!("IC_{n}"), "bob", time, "Please fix"))
+                .collect()
+        };
+        // The clock of GitHub is a little ahead.
+        let first = many(0, 700, "2026-03-04T10:00:30Z");
+        let second = first.clone() + &many(700, 701, "2026-03-04T10:04:00Z");
+        let third = second.clone() + &many(701, 702, "2026-03-04T10:30:00Z");
+        let watcher = db.list_watchers().expect("watchers").remove(0);
+        let concrete = noting(&db, "nothing");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let mut counts = Vec::new();
+        for (minutes, comments) in [
+            (0, &first),
+            (5, &second),
+            (10, &second),
+            (15, &second),
+            (35, &third),
+            (40, &third),
+        ] {
+            gh_says(&dir, "stable", "", comments);
+            let at = now + chrono::Duration::minutes(minutes);
+            scheduler.tick_once(&starter, at).await;
+            counts.push(concrete.started.lock().expect("runs").len());
+        }
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert_eq!(counts, [1, 2, 2, 2, 3, 3]);
+        // What cannot show up again is forgotten one day.
+        let handled = scheduler.handled_comments(&watcher).expect("handled");
+        assert_eq!(handled.len(), MAX_HANDLED + 1);
+        assert_eq!(handled.last().map(String::as_str), Some("IC_701"));
     }
 
     /// A watcher for the feedback of pull request 7. It looked an hour ago.
