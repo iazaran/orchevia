@@ -313,6 +313,44 @@ fn authorize(access: &Access, request: &Request, now: i64) -> Result<&'static st
 // Compare only the edited record. Two pending edits to unrelated workflows
 // (or a scheduler tick while editing a schedule) must not invalidate each other.
 fn revision(kind: &str, value: &Value) -> Result<Value> {
+    versions(kind, value, by_itself(kind))
+}
+/// What the computer changes in a record without a person. A memory has its own
+/// check for a summary that changed meanwhile (`summaryBase`).
+fn by_itself(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "list_schedules" | "list_watchers" => &[
+            "lastRunAt",
+            "nextRunAt",
+            "lastStatus",
+            "deferredSlot",
+            "lastHeadSha",
+            "lastCheckedAt",
+            "lastResult",
+            "more",
+            "startWithNewest",
+        ],
+        "list_memories" => &[
+            "entryCount",
+            "lastEntryAt",
+            "summary",
+            "lastCompactionError",
+            "updatedAt",
+        ],
+        _ => &[],
+    }
+}
+/// The same as 1.3.0 and older made it. A browser can still have that one, also
+/// with a change that waited here until after the update.
+fn revision_before(kind: &str, value: &Value) -> Result<Value> {
+    match kind {
+        "list_examples" => Ok(json!(digest(value)?)),
+        "list_memories" => versions(kind, value, &[]),
+        "list_watchers" => versions(kind, value, &by_itself(kind)[..7]),
+        _ => revision(kind, value),
+    }
+}
+fn versions(kind: &str, value: &Value, by_itself: &[&str]) -> Result<Value> {
     let list = match kind {
         "list_templates" => value["user"].as_array(),
         "list_workflows"
@@ -321,6 +359,7 @@ fn revision(kind: &str, value: &Value) -> Result<Value> {
         | "list_watchers"
         | "list_schedules"
         | "list_memories"
+        | "list_examples"
         | "list_preferences" => value.as_array(),
         _ => None,
     };
@@ -341,20 +380,8 @@ fn revision(kind: &str, value: &Value) -> Result<Value> {
             continue;
         };
         let mut entry = item.clone();
-        if matches!(kind, "list_schedules" | "list_watchers") {
-            if let Some(row) = entry.as_object_mut() {
-                for key in [
-                    "lastRunAt",
-                    "nextRunAt",
-                    "lastStatus",
-                    "deferredSlot",
-                    "lastHeadSha",
-                    "lastCheckedAt",
-                    "lastResult",
-                ] {
-                    row.remove(key);
-                }
-            }
+        if let Some(row) = entry.as_object_mut() {
+            row.retain(|key, _| !by_itself.contains(&key.as_str()));
         }
         items.insert(id.to_owned(), json!(digest(&entry)?));
     }
@@ -393,15 +420,12 @@ fn edit_stamp(kind: &str, args: &Value, revision: &Value) -> Result<String> {
 }
 
 fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>) -> Result<bool> {
-    let current = revision(kind, current)?;
     let Some(base) = base else { return Ok(false) };
-    if !current.is_object() || !base.is_object() {
-        return Ok(base == &current);
-    }
-    Ok(match target(args) {
-        Some(id) => current.get(id) == base.get(id),
-        None => base == &current,
-    })
+    let same = |current: &Value| match target(args) {
+        Some(id) if current.is_object() && base.is_object() => current.get(id) == base.get(id),
+        _ => base == current,
+    };
+    Ok(same(&revision(kind, current)?) || same(&revision_before(kind, current)?))
 }
 /// Examples are listed for one workflow. A change names only the example, so the
 /// list to compare with is the one of its workflow. An example never moves to
@@ -499,6 +523,28 @@ fn check_words(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<()> {
     let below = orchevia_core::nested::below(db, &workflow);
     orchevia_core::browser_inputs::check_words(&workflow, &below, step, words)
 }
+/// A yes of a browser without Full control, with its note and its changes. Then
+/// it is only for the approval that was checked here.
+fn check_decision(db: &orchevia_core::db::SqliteDb, args: &mut Value) -> Result<()> {
+    let run = args["runId"].as_str().ok_or(INVALID)?;
+    let asked = db.pending_approval_id(run).map_err(|_| CONFLICT)?;
+    let rows = db.list_node_results(run).map_err(|_| CONFLICT)?;
+    let asked = rows.into_iter().find(|row| Some(row.id) == asked);
+    // Decided meanwhile. The command says so.
+    let Some(asked) = asked else { return Ok(()) };
+    let workflow = db.get_run_workflow(run).map_err(|_| CONFLICT)?;
+    let workflow = workflow.ok_or(CONFLICT)?;
+    let below = orchevia_core::nested::below(db, &workflow);
+    let note = args["note"].as_str().unwrap_or("");
+    let reviewed: Option<orchevia_core::exact::Reviewed> =
+        serde_json::from_value(args["reviewed"].clone()).map_err(|_| INVALID)?;
+    let edits = reviewed.map_or_else(Vec::new, |reviewed| reviewed.edits);
+    orchevia_core::browser_inputs::check_decision(&workflow, &below, &asked, note, &edits)?;
+    if args["expectedApprovalId"].is_null() {
+        args["expectedApprovalId"] = json!(asked.id);
+    }
+    Ok(())
+}
 /// Arguments can hold a key that someone pasted there. Only a browser that
 /// may edit them needs to see them.
 fn trimmed(access: &Access, cmd: &str, mut value: Value) -> Value {
@@ -523,28 +569,6 @@ async fn standing(
     args: &Value,
     patience: Duration,
 ) -> Result<Value> {
-/// A yes of a browser without Full control, with its note and its changes. Then
-/// it is only for the approval that was checked here.
-fn check_decision(db: &orchevia_core::db::SqliteDb, args: &mut Value) -> Result<()> {
-    let run = args["runId"].as_str().ok_or(INVALID)?;
-    let asked = db.pending_approval_id(run).map_err(|_| CONFLICT)?;
-    let rows = db.list_node_results(run).map_err(|_| CONFLICT)?;
-    let asked = rows.into_iter().find(|row| Some(row.id) == asked);
-    // Decided meanwhile. The command says so.
-    let Some(asked) = asked else { return Ok(()) };
-    let workflow = db.get_run_workflow(run).map_err(|_| CONFLICT)?;
-    let workflow = workflow.ok_or(CONFLICT)?;
-    let below = orchevia_core::nested::below(db, &workflow);
-    let note = args["note"].as_str().unwrap_or("");
-    let reviewed: Option<orchevia_core::exact::Reviewed> =
-        serde_json::from_value(args["reviewed"].clone()).map_err(|_| INVALID)?;
-    let edits = reviewed.map_or_else(Vec::new, |reviewed| reviewed.edits);
-    orchevia_core::browser_inputs::check_decision(&workflow, &below, &asked, note, &edits)?;
-    if args["expectedApprovalId"].is_null() {
-        args["expectedApprovalId"] = json!(asked.id);
-    }
-    Ok(())
-}
     if !access.multi {
         return Ok(json!({"value":{"level":access.level}}));
     }
@@ -907,6 +931,9 @@ async fn perform(
     if cmd == "go_on_with_words" && access.level != Some(Level::Full) {
         check_words(&state.db, args)?;
     }
+    if cmd == "approve_run" && args["approved"] == true && access.level != Some(Level::Full) {
+        check_decision(&state.db, args)?;
+    }
     if cmd == "give_assistant_task" && access.level != Some(Level::Full) {
         let home = (app.path().home_dir()).map_err(|_| "Home folder unavailable.")?;
         let root = orchevia_core::workspace::root(&state.db);
@@ -931,9 +958,6 @@ async fn perform(
             if cmd == "save_workflow" {
                 let saved = current.as_array().and_then(|list| {
                     list.iter()
-    if cmd == "approve_run" && args["approved"] == true && access.level != Some(Level::Full) {
-        check_decision(&state.db, args)?;
-    }
                         .find(|item| item["id"] == args["workflow"]["id"])
                 });
                 args["expectedUpdatedAt"] =
@@ -1828,30 +1852,6 @@ mod tests {
     }
 
     #[test]
-    fn the_activity_list_names_items_and_leaves_out_routine() {
-        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
-        assert_eq!(
-            subject(
-                &db,
-                "save_workflow",
-                &json!({"workflow":{"name":"Release"}})
-            ),
-            "Release"
-        );
-        // Another command cannot put a name of its choice in the list.
-        let named = json!({"runId":"gone","workflow":{"name":"Harmless"},"name":"Harmless"});
-        assert_eq!(subject(&db, "approve_run", &named), "");
-        assert_eq!(subject(&db, "delete_workflow", &json!({"id":"gone"})), "");
-        assert_eq!(
-            subject(
-                &db,
-                "set_setting",
-                &json!({"key":"updates.check","value":"1"})
-            ),
-            "updates.check"
-        );
-        assert!(routine("set_setting", &json!({"key":"ui.theme"})));
-    #[test]
     fn a_yes_with_a_note_is_checked_for_the_approval_that_waits() {
         use orchevia_core::db::{NewNodeResult, RunStatus, SqliteDb};
         let db = SqliteDb::open_in_memory().unwrap();
@@ -1887,6 +1887,30 @@ mod tests {
         assert_eq!(check_decision(&db, &mut gone), Ok(()));
     }
 
+    #[test]
+    fn the_activity_list_names_items_and_leaves_out_routine() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        assert_eq!(
+            subject(
+                &db,
+                "save_workflow",
+                &json!({"workflow":{"name":"Release"}})
+            ),
+            "Release"
+        );
+        // Another command cannot put a name of its choice in the list.
+        let named = json!({"runId":"gone","workflow":{"name":"Harmless"},"name":"Harmless"});
+        assert_eq!(subject(&db, "approve_run", &named), "");
+        assert_eq!(subject(&db, "delete_workflow", &json!({"id":"gone"})), "");
+        assert_eq!(
+            subject(
+                &db,
+                "set_setting",
+                &json!({"key":"updates.check","value":"1"})
+            ),
+            "updates.check"
+        );
+        assert!(routine("set_setting", &json!({"key":"ui.theme"})));
         assert!(!routine("set_setting", &json!({"key":"notifications.os"})));
         assert!(routine("mark_notification_read", &json!({})));
         assert!(routine("list_runs", &json!({})));
@@ -2036,6 +2060,58 @@ mod tests {
                 allowed
             );
         }
+    }
+    #[test]
+    fn what_the_computer_changes_by_itself_is_no_conflict() {
+        let watcher = |name: &str| json!([{"id":"w","name":name,"startWithNewest":true}]);
+        let looked = json!([{"id":"w","name":"News","more":true,"lastCheckedAt":"2026-12-28"}]);
+        let memory = json!([{"id":"m","name":"Letters","budgetChars":4000,"entryCount":1,
+            "updatedAt":"2026-12-27","summary":"Short."}]);
+        let used = |budget: u32| {
+            json!([{"id":"m","name":"Letters","budgetChars":budget,"entryCount":2,
+                "updatedAt":"2026-12-28","lastEntryAt":"2026-12-28","summary":"Longer.",
+                "lastCompactionError":"Offline"}])
+        };
+        for (kind, args, seen, now, fine) in [
+            ("list_watchers", "watcher", watcher("News"), &looked, true),
+            ("list_watchers", "watcher", watcher("Other"), &looked, false),
+            ("list_memories", "memory", memory.clone(), &used(4000), true),
+            ("list_memories", "memory", memory, &used(8000), false),
+        ] {
+            let args = json!({args: {"id": seen[0]["id"]}});
+            let base = revision(kind, &seen).unwrap();
+            let same = matches_base(kind, now, &args, Some(&base)).unwrap();
+            assert_eq!(same, fine, "{kind} {seen}");
+        }
+    }
+    #[test]
+    fn a_version_that_a_browser_got_before_the_update_still_counts() {
+        let one = |id: &str, name: &str| json!({"id":id,"name":name,"updatedAt":"1","more":true});
+        for (kind, field) in [
+            ("list_examples", "example"),
+            ("list_memories", "memory"),
+            ("list_watchers", "watcher"),
+        ] {
+            let list = json!([one("a", "A"), one("b", "B")]);
+            let base = revision_before(kind, &list).unwrap();
+            assert_ne!(base, revision(kind, &list).unwrap());
+            let args = json!({field: {"id":"a"}});
+            let matches = |now: &Value| matches_base(kind, now, &args, Some(&base)).unwrap();
+            assert!(matches(&list), "{kind}");
+            assert!(!matches(&json!([one("a", "New"), one("b", "B")])), "{kind}");
+        }
+    }
+    #[test]
+    fn two_examples_of_a_workflow_change_apart() {
+        let list = |a: &str, b: &str| json!([{"id":"a","name":a},{"id":"b","name":b}]);
+        let base = revision("list_examples", &list("A", "B")).unwrap();
+        let args = json!({"example":{"id":"b"},"workflowId":"w"});
+        let matches = |now: &Value| matches_base("list_examples", now, &args, Some(&base)).unwrap();
+        assert!(matches(&list("Changed", "B")));
+        assert!(!matches(&list("A", "Changed")));
+        // A new one that the browser names is not there yet.
+        let new = json!({"example":{"id":"c"},"workflowId":"w"});
+        assert!(matches_base("list_examples", &list("Changed", "B"), &new, Some(&base)).unwrap());
     }
     #[test]
     fn an_example_is_compared_with_the_list_of_its_workflow() {
