@@ -177,6 +177,56 @@ fn a_table_keeps_its_own_signs_and_its_last_line() {
 }
 
 #[test]
+fn a_file_with_old_letters_keeps_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("prices.csv");
+    let add = |file: &Path, text: &str| add(&typed(file), text, true, now, nobody);
+    let bytes = |file: &Path| std::fs::read(file).unwrap();
+    // As Excel for Windows saves a plain “CSV”: Größe;Preis;Kunde
+    let head = b"Gr\xf6\xdfe;Preis;Kunde\r\n".to_vec();
+    std::fs::write(&file, &head).unwrap();
+    let row = r#"{"Größe":"XL","Preis":3,"Kunde":"Müller €"}"#;
+    let done = add(&file, row).unwrap();
+    assert_eq!((done.rows, done.note.as_str()), (Some(1), ""));
+    let with_row = [&head[..], b"XL;3;M\xfcller \x80\n"].concat();
+    assert_eq!(bytes(&file), with_row);
+    // A later try finds its own row.
+    let before = Way::AtEnd(head.len() as u64);
+    assert_eq!(is_there(&file, before, row, true), Some(Some(file.clone())));
+    // A letter that has no place there would come out as something else.
+    let problem = add(&file, r#"{"Größe":"L","Kunde":"Łukasz"}"#).unwrap_err();
+    assert!(
+        problem.contains("prices.csv") && problem.contains("Łukasz"),
+        "{problem}"
+    );
+    assert_eq!(bytes(&file), with_row);
+
+    // The first such letter can be far behind the head.
+    let long = dir.path().join("long.csv");
+    let many = [
+        &b"Name;Ort\n"[..],
+        &b"Tee;Ulm\n".repeat(40_000),
+        b"K\xe4se;Ulm\n",
+    ]
+    .concat();
+    std::fs::write(&long, &many).unwrap();
+    add(&long, r#"{"Name":"Brötchen"}"#).unwrap();
+    assert!(bytes(&long).ends_with(b"\nBr\xf6tchen;\n"));
+
+    // A letter of UTF-8 that is cut in two at the end of the head is none.
+    let new = dir.path().join("new.csv");
+    let cut = "Name;Ort\n".to_string() + &"a".repeat(MAX_HEAD as usize - 10) + "é;x\n";
+    std::fs::write(&new, &cut).unwrap();
+    add(&new, r#"{"Name":"Brötchen"}"#).unwrap();
+    assert_eq!(text(&new), cut + "Brötchen;\n");
+
+    let log = dir.path().join("log.txt");
+    std::fs::write(&log, b"Caf\xe9").unwrap();
+    add(&log, "Thé").unwrap();
+    assert_eq!(bytes(&log), b"Caf\xe9\nTh\xe9\n");
+}
+
+#[test]
 fn a_list_becomes_a_table_when_its_file_is_one() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("people.csv");
@@ -551,7 +601,7 @@ fn what_a_write_left_behind_is_taken_back() {
     let file = dir.path().join("a.csv");
     let left = |now: &str, before: u64, block: &str| {
         std::fs::write(&file, now).unwrap();
-        (take_back(&file, before, block), text(&file))
+        (take_back(&file, before, block.as_bytes()), text(&file))
     };
     assert_eq!(left("a\n1\n2,", 4, "2,3\n"), (true, "a\n1\n".into()));
     assert_eq!(left("a\n1\n", 4, "2,3\n"), (true, "a\n1\n".into()));
@@ -559,8 +609,8 @@ fn what_a_write_left_behind_is_taken_back() {
     let both = "a\n1\n2,theirs\n";
     assert_eq!(left(both, 4, "2,3\n"), (false, both.into()));
     std::fs::remove_file(&file).unwrap();
-    assert!(take_back(&file, 0, "x"));
-    assert!(!take_back(&file, 4, "x"));
+    assert!(take_back(&file, 0, b"x"));
+    assert!(!take_back(&file, 4, b"x"));
 }
 
 #[test]
