@@ -5053,6 +5053,7 @@ async fn run_check_attempt(
         Ok(prompt) => prompt,
         Err(e) => return fail(&e),
     };
+    crate::codex_options::look(&profile, command_working_dir(task)).await;
     let spec = match build_agent_command(&profile, &prompt, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => return fail(&e),
@@ -5869,6 +5870,7 @@ async fn execute_agent_turn(
         Err(e) => return agent_failure(db, task, node_id, &e),
     };
     to.language = language;
+    crate::codex_options::look(&profile, command_working_dir(task)).await;
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => {

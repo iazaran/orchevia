@@ -8813,6 +8813,7 @@ class MockBackend implements Backend {
         `${ADAPTERS[profile.adapter].name} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.`,
       );
     }
+    const codex = profileTool(profile, await this.detectTools())?.catalog?.codexOptions;
     // Mirrors agents.rs build_agent_command: Claude/Codex read the prompt from
     // stdin, structured unless the profile's own arguments pick a format.
     const structured =
@@ -8841,8 +8842,8 @@ class MockBackend implements Backend {
       args.push('--model', (profile.model ?? '').trim());
     }
     args.push(
-      ...effortArgs(profile),
-      ...speedArgs(profile),
+      ...effortArgs(profile, codex),
+      ...speedArgs(profile, codex),
       ...permissionArgs(profile),
       ...browserArgs(profile),
     );

@@ -585,12 +585,15 @@ pub(super) async fn dispatch(
         }
         "save_agent_profile" => encode(commands::save_agent_profile(state, arg!("profile")).await?),
         "delete_agent_profile" => encode(commands::delete_agent_profile(state, arg!("id"))?),
-        "preview_agent_command" => encode(commands::preview_agent_command(
-            state,
-            arg!("profileId"),
-            arg!("promptTemplate"),
-            arg!("workingDir"),
-        )?),
+        "preview_agent_command" => encode(
+            commands::preview_agent_command(
+                state,
+                arg!("profileId"),
+                arg!("promptTemplate"),
+                arg!("workingDir"),
+            )
+            .await?,
+        ),
         "check_agent_setup" => encode(commands::check_agent_setup(state, arg!("profileId")).await?),
         "detect_agent_abilities" => {
             encode(commands::detect_agent_abilities(state, arg!("adapter")).await?)

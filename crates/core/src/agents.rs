@@ -469,13 +469,11 @@ pub enum AgentSpeed {
 }
 
 impl AgentSpeed {
-    pub(crate) fn arguments(self, adapter: AdapterKind) -> Option<[&'static str; 2]> {
-        match (adapter, self) {
-            (AdapterKind::Claude, Self::Normal) => Some(["--settings", r#"{"fastMode":false}"#]),
-            (AdapterKind::Claude, Self::Fast) => Some(["--settings", r#"{"fastMode":true}"#]),
-            (AdapterKind::Codex, Self::Normal) => Some(["-c", r#"service_tier="default""#]),
-            (AdapterKind::Codex, Self::Fast) => Some(["-c", r#"service_tier="fast""#]),
-            _ => None,
+    /// For Claude Code. Those of Codex are in `codex_options.rs`.
+    pub(crate) fn claude_arguments(self) -> [&'static str; 2] {
+        match self {
+            Self::Normal => ["--settings", r#"{"fastMode":false}"#],
+            Self::Fast => ["--settings", r#"{"fastMode":true}"#],
         }
     }
 }
@@ -733,7 +731,8 @@ impl AgentProfile {
                 let flag = arg.split('=').next().unwrap_or_default();
                 match self.adapter {
                     AdapterKind::Codex => {
-                        self.codex_config_key(i) == Some("model_reasoning_effort")
+                        flag == "--effort"
+                            || self.codex_config_key(i) == Some("model_reasoning_effort")
                     }
                     AdapterKind::Claude | AdapterKind::Antigravity => flag == "--effort",
                     AdapterKind::Muse => flag == "--reasoning-effort",
@@ -997,6 +996,15 @@ impl AgentProfile {
         })
     }
 
+    /// The folder that a step with this AI works in.
+    pub(crate) fn step_folder(&self, node_working_dir: Option<&str>) -> Option<String> {
+        match self.working_dir_mode {
+            WorkingDirMode::Node => node_working_dir.map(str::to_string),
+            WorkingDirMode::Profile => self.working_dir.clone(),
+            WorkingDirMode::Inherit => None,
+        }
+    }
+
     /// Effective executable: explicit override or adapter default.
     pub fn effective_executable(&self) -> String {
         self.executable
@@ -1120,11 +1128,7 @@ fn prepare(
     if let Some(problem) = crate::tools::wrong_program(&profile.effective_executable()) {
         return Err(problem);
     }
-    let working_dir = match profile.working_dir_mode {
-        WorkingDirMode::Node => node_working_dir.map(str::to_string),
-        WorkingDirMode::Profile => profile.working_dir.clone(),
-        WorkingDirMode::Inherit => None,
-    };
+    let working_dir = profile.step_folder(node_working_dir);
     if let Some(dir) = working_dir.as_deref() {
         if !crate::paths::is_folder(dir) {
             return Err(format!("Working directory does not exist: {dir}"));
@@ -1184,11 +1188,15 @@ fn push_codex_outside_repository(
 /// Codex's flag for working outside a Git repository.
 pub(crate) const CODEX_SKIP_GIT_CHECK: &str = "--skip-git-repo-check";
 
-fn push_model_options(args: &mut Vec<String>, profile: &AgentProfile, effort: Option<&str>) {
+fn push_model(args: &mut Vec<String>, profile: &AgentProfile) {
     if let Some(model) = profile.model.as_deref().filter(|m| !m.trim().is_empty()) {
         args.push("--model".to_string());
         args.push(model.trim().to_string());
     }
+}
+
+fn push_model_options(args: &mut Vec<String>, profile: &AgentProfile, effort: Option<&str>) {
+    push_model(args, profile);
     if let Some(effort) = effort {
         if matches!(
             profile.adapter,
@@ -1198,13 +1206,32 @@ fn push_model_options(args: &mut Vec<String>, profile: &AgentProfile, effort: Op
             args.push(effort.to_string());
         } else if profile.adapter == AdapterKind::Muse {
             args.extend(["--reasoning-effort".into(), effort.to_owned()]);
-        } else if profile.adapter == AdapterKind::Codex {
-            args.push("-c".to_string());
-            args.push(format!("model_reasoning_effort=\"{effort}\""));
         }
     }
-    if let Some(flags) = profile.speed.and_then(|s| s.arguments(profile.adapter)) {
-        args.extend(flags.map(str::to_string));
+    if let Some(speed) = profile
+        .speed
+        .filter(|_| profile.adapter == AdapterKind::Claude)
+    {
+        args.extend(speed.claude_arguments().map(str::to_string));
+    }
+}
+
+/// [`push_model_options`] for Codex, whose versions take different options.
+/// `goes_on` is a turn that resumes a conversation.
+fn push_codex_options(
+    args: &mut Vec<String>,
+    profile: &AgentProfile,
+    effort: Option<&str>,
+    folder: Option<&str>,
+    goes_on: bool,
+) {
+    push_model(args, profile);
+    let takes = crate::codex_options::of(profile, folder);
+    if let Some(effort) = effort {
+        args.extend(takes.thinking(effort));
+    }
+    if let Some(speed) = profile.speed {
+        args.extend(takes.speed(speed, goes_on));
     }
 }
 
@@ -1316,7 +1343,13 @@ pub fn build_text_agent_command(
         AdapterKind::Codex => {
             args.push("exec".to_string());
             push_codex_outside_repository(&mut args, profile, working_dir.as_deref());
-            push_model_options(&mut args, profile, effort.as_deref());
+            push_codex_options(
+                &mut args,
+                profile,
+                effort.as_deref(),
+                working_dir.as_deref(),
+                false,
+            );
             push_permissions(&mut args, profile);
             args.push("-".to_string());
             args.extend(profile.extra_args.iter().cloned());
@@ -1421,8 +1454,16 @@ fn build_structured_command(
     };
     if profile.adapter == AdapterKind::Codex {
         push_codex_outside_repository(&mut args, profile, working_dir.as_deref());
+        push_codex_options(
+            &mut args,
+            profile,
+            effort.as_deref(),
+            working_dir.as_deref(),
+            resume_id.is_some(),
+        );
+    } else {
+        push_model_options(&mut args, profile, effort.as_deref());
     }
-    push_model_options(&mut args, profile, effort.as_deref());
     push_permissions(&mut args, profile);
     push_browser(&mut args, profile);
     args.extend(profile.extra_args.iter().cloned());
@@ -1513,6 +1554,8 @@ pub fn validate_session_profile(profile: &AgentProfile) -> Result<(), String> {
             "--cd",
             "-C",
             "--worktree",
+            // Only where a conversation begins. The speed of the AI goes on.
+            "--service-tier",
         ],
     };
     for arg in &profile.extra_args {
@@ -1777,6 +1820,14 @@ mod tests {
                 .unwrap()
                 .get("speed")
                 .is_none());
+            if adapter == "codex" {
+                let own = ["--service-tier", "fast"];
+                let twice: AgentProfile = serde_json::from_value(serde_json::json!({
+                    "id":"p","name":"test","adapter":adapter,"speed":"normal","extraArgs":own
+                }))
+                .unwrap();
+                assert!(twice.validate()[0].contains("sets the speed too"));
+            }
             let mut conflicting = json;
             conflicting["speed"] = "normal".into();
             let profile = serde_json::from_value(conflicting).unwrap();
@@ -2244,7 +2295,14 @@ mod tests {
                     "--worktree",
                 ]
             } else {
-                vec!["--last", "--ephemeral", "--json", "--cd=/other", "resume"]
+                vec![
+                    "--last",
+                    "--ephemeral",
+                    "--json",
+                    "--cd=/other",
+                    "resume",
+                    "--service-tier=fast",
+                ]
             } {
                 p.extra_args = vec![flag.into()];
                 assert!(
@@ -2469,6 +2527,8 @@ mod tests {
         for (adapter, flag) in [
             (AdapterKind::Claude, "--effort=low"),
             (AdapterKind::Codex, "-cmodel_reasoning_effort=low"),
+            (AdapterKind::Codex, "--effort"),
+            (AdapterKind::Codex, "--effort=low"),
             (AdapterKind::Muse, "--reasoning-effort=low"),
         ] {
             p.adapter = adapter;

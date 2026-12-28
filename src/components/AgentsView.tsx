@@ -1848,7 +1848,7 @@ function ProfileEditor({
             <span className="field-hint" id="prof-effort-hint">
               {currentEffort && !unsupported && (
                 <>
-                  <code>{effortArgs(form).join(' ')}</code> ·{' '}
+                  <code>{effortArgs(form, catalog?.codexOptions).join(' ')}</code> ·{' '}
                 </>
               )}
               {unsupported

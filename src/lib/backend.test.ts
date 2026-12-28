@@ -1,6 +1,6 @@
 import { NEEDS_A_READER } from './rehearsal';
 import { UNDO_SETTING } from './file-changes';
-import { claudeTool } from '../test/cli-models';
+import { claudeTool, codexTool } from '../test/cli-models';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, mockTicketKey } from './backend';
 import { createDefaultProfile } from './agents';
@@ -1146,6 +1146,31 @@ describe('mock backend (browser dev)', () => {
     expect(preview.preview).toContain('<prompt via stdin, 23 chars>');
     expect(preview.preview).not.toContain('{{input.task}}');
     expect(preview.referencedVariables).toEqual(['input.task']);
+  });
+
+  it('previews the options of a newer Codex', async () => {
+    const backend = __setMockBackendForTests();
+    vi.spyOn(backend, 'detectTools').mockResolvedValue([
+      {
+        ...codexTool,
+        catalog: {
+          signedIn: true,
+          models: [],
+          codexOptions: { effort: true, serviceTier: true },
+        },
+      },
+    ]);
+    const profile = { ...createDefaultProfile('codex'), effort: 'high' };
+    await backend.saveAgentProfile(profile);
+    expect((await backend.previewAgentCommand(profile.id, 'Review')).args).toEqual([
+      'exec',
+      '--json',
+      '--effort',
+      'high',
+      '--service-tier',
+      'default',
+      '-',
+    ]);
   });
 
   it('previews structured Claude and Codex invocations with the prompt on stdin', async () => {

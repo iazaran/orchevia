@@ -46,7 +46,7 @@ moves from manual to automated, or when an installer is added.
   the matrix: its [manual checks](../implementation-plan/v110-windows.md) are still to do.
 - **Weekly**: [`cli-canary.yml`](../.github/workflows/cli-canary.yml) installs the
   newest Claude Code and Codex and runs, signed out, every command Orchevia builds
-  for them (Agent nodes at each permission level and effort, text output, workflow
+  for them (Agent nodes at each permission level, effort and speed, text output, workflow
   generation, a session group's first and resumed turn). It fails when a flag is
   refused or ignored, when `--version` stops showing a version, or when Orchevia's
   decoder cannot read the structured output, and names the CLI version and flag.

@@ -8,8 +8,8 @@ use orchevia_core::scheduler::RunStarter;
 use orchevia_core::worktree::Leaving;
 use orchevia_core::{
     agents::{
-        build_agent_command, discover_agent_skills, preview_agent_command as format_agent_preview,
-        AdapterInfo, AdapterKind, AgentProfile, AgentSkillInfo,
+        build_agent_command, discover_agent_skills, AdapterInfo, AdapterKind, AgentProfile,
+        AgentSkillInfo,
     },
     benefit,
     db::{SqliteDb, StoredNodeResult, StoredRun, StoredWorkflow},
@@ -390,6 +390,7 @@ pub fn validate_workflow_cmd(
 pub async fn detect_tools() -> Result<Vec<ToolStatus>, String> {
     let mut tools = tauri::async_runtime::spawn_blocking(|| {
         orchevia_core::tools::refresh_search_environment();
+        orchevia_core::codex_options::forget();
         discover_tools(&default_tools())
     })
     .await
@@ -2645,8 +2646,8 @@ pub struct AgentPreview {
 }
 
 #[tauri::command]
-pub fn preview_agent_command(
-    state: State<AppState>,
+pub async fn preview_agent_command(
+    state: State<'_, AppState>,
     profile_id: String,
     prompt_template: String,
     working_dir: Option<String>,
@@ -2656,6 +2657,7 @@ pub fn preview_agent_command(
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
+    orchevia_core::codex_options::look(&profile, working_dir.as_deref()).await;
     // Render a note, not secrets: placeholders stay unresolved in preview.
     // Fallible throughout: a profile whose directory vanished reports the
     // problem instead of panicking (no expect() on production paths).
@@ -2672,7 +2674,7 @@ pub fn preview_agent_command(
     Ok(AgentPreview {
         executable: spec.executable.clone(),
         args: spec.args.clone(),
-        preview: format_agent_preview(&profile, &prompt_template),
+        preview: spec.preview(),
         referenced_variables: referenced_variables(&prompt_template),
     })
 }

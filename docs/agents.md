@@ -80,9 +80,10 @@ no agent of its own.
 - **As usual** sends no effort flag. A model default is a reference point,
   since CLI settings can override it. Use the descriptions for that provider
   and model to choose an explicit level. The editor shows its CLI argument.
-  For example, **Extra High (xhigh)** sends `--effort xhigh` to Claude Code
-  or `-c model_reasoning_effort="xhigh"` to Codex. Each model defines its
-  own levels and what they mean. Codex may offer `persistent` while Claude
+  For example, **Extra High (xhigh)** sends `--effort xhigh` to Claude Code and
+  to Codex, or `-c model_reasoning_effort="xhigh"` to a
+  [Codex that does not have this option yet](#new-and-old-versions-of-codex).
+  Each model defines its own levels and what they mean. Codex may offer `persistent` while Claude
   Code may omit `xhigh` on an older model.
   Review a flagged level or select **As usual** before saving. A refresh
   leaves existing commands unchanged. The CLI can still reject a saved choice.
@@ -261,7 +262,8 @@ before saving. Existing workflows retain their saved bindings.
 Command shapes (built by the adapter, never by the engine or UI):
 
 - Claude: `claude -p --output-format stream-json --verbose [--model <model>] [--effort <level>] [--settings <speed JSON>] [permission flags] [extra args…]`, prompt on stdin
-- Codex: `codex exec --json [--model <model>] [-c model_reasoning_effort="high"] [-c service_tier=<tier>] [permission flag] [extra args…] -`, prompt on stdin
+- Codex: `codex exec --json [--model <model>] [--effort <level>] [--service-tier <tier>] [permission flag] [extra args…] -`, prompt on stdin
+  ([older versions](#new-and-old-versions-of-codex) get `-c model_reasoning_effort="<level>"` and `-c service_tier="<tier>"`)
 - Muse Code: `muse exec [--model <model>] [--reasoning-effort <level>] [extra args…] -- <prompt>`
 - Antigravity: `agy [--model <model>] [--effort <level>] [extra args…] --output-format text --print=<prompt>`
 - Gemini CLI: `gemini [--model <model>] [extra args…] --output-format text --prompt=<prompt>`
@@ -282,7 +284,7 @@ and assistance always use the text form.
 
 Optional effort maps to `--effort` for Claude and [Antigravity](https://antigravity.google/docs/cli/commands/effort/),
 `--reasoning-effort` for [Muse Code](https://dev.meta.ai/docs/muse-code/configuration/)
-and `model_reasoning_effort` for Codex. Custom adapters leave effort to the CLI. Selected skills are prefixed
+and `--effort` or `model_reasoning_effort` for [Codex](#new-and-old-versions-of-codex). Custom adapters leave effort to the CLI. Selected skills are prefixed
 to the prompt as `/skill-name` (Claude) or `$skill-name` (Codex).
 **Check setup** sends one short prompt with the profile, in a temporary folder,
 at its effective permission level: program installed (and its version), signed in
@@ -298,6 +300,24 @@ Orchevia keeps the outcome and time of the last check of each profile on this co
 **Check again** appears when the profile, the path or version of its CLI, or the
 signed-in account changed since. Only the outcome, the time and short codes for those
 settings are kept. A remembered check never replaces the checks before a run.
+
+### New and old versions of Codex
+
+Codex 0.180 has `--effort` and `--service-tier` for how much it thinks and for its speed. It warns
+about the settings that did the same before, `-c model_reasoning_effort="high"` and
+`-c service_tier="fast"`. An older Codex refuses the new options.
+
+So Orchevia asks the program with `codex exec --help` before the first command that needs one of
+them, and sends the new option only when the program lists it. This starts no task and asks no
+model. The answer is kept while Orchevia runs. Orchevia asks again when the program file changed,
+and after **Look again**. The starters of version managers such as mise, asdf and Volta can start
+another version for each folder, so Orchevia asks them again after a minute. When the program does
+not answer within five seconds, the command has the older settings.
+
+Codex takes `--service-tier` only for a new conversation. When steps share a conversation, its next
+turns get `-c service_tier="…"`, which Codex still takes there.
+
+An additional argument that sets the same thing twice is refused before the run, in both forms.
 
 ### Files that you choose for a run
 
@@ -343,7 +363,9 @@ The adapter applies these choices to each invocation, including new and resumed
 sessions, without writing CLI configuration. [Claude Code](https://code.claude.com/docs/en/fast-mode)
 gets `--settings '{"fastMode":false}'` for Normal or `--settings '{"fastMode":true}'`
 for Fast. [Codex](https://learn.chatgpt.com/docs/config-file/config-reference)
-gets `-c 'service_tier="default"'` or `-c 'service_tier="fast"'`.
+gets `--service-tier default` or `--service-tier fast`, and an
+[older version](#new-and-old-versions-of-codex) `-c 'service_tier="default"'` or
+`-c 'service_tier="fast"'`.
 A provider may fall back to standard service. **Runs** shows the requested and
 reported speeds separately. The effective speed is unknown when the CLI omits
 it, including in Codex JSONL output that reports only token counts.
