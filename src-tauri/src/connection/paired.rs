@@ -328,7 +328,6 @@ fn by_itself(kind: &str) -> &'static [&'static str] {
             "lastCheckedAt",
             "lastResult",
             "more",
-            "startWithNewest",
         ],
         "list_memories" => &[
             "entryCount",
@@ -349,6 +348,25 @@ fn revision_before(kind: &str, value: &Value) -> Result<Value> {
         "list_watchers" => versions(kind, value, &by_itself(kind)[..7]),
         _ => revision(kind, value),
     }
+}
+/// Every version that a browser can have of what is saved now.
+fn seen_as(kind: &str, value: &Value) -> Result<Vec<Value>> {
+    let mut all = vec![revision(kind, value)?, revision_before(kind, value)?];
+    if kind == "list_watchers" {
+        // The first check unticks "start with the newest one". From then on a
+        // form cannot tick it again (`Watcher::prepare_save`), so a browser
+        // that did not hear of it loses nothing. Without that check, only a
+        // person can have unticked it.
+        let mut before = value.clone();
+        for row in before.as_array_mut().into_iter().flatten() {
+            if row["enabled"] == true && row["lastCheckedAt"].is_string() {
+                row["startWithNewest"] = json!(true);
+            }
+        }
+        all.push(revision(kind, &before)?);
+        all.push(revision_before(kind, &before)?);
+    }
+    Ok(all)
 }
 fn versions(kind: &str, value: &Value, by_itself: &[&str]) -> Result<Value> {
     let list = match kind {
@@ -425,7 +443,7 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
         Some(id) if current.is_object() && base.is_object() => current.get(id) == base.get(id),
         _ => base == current,
     };
-    Ok(same(&revision(kind, current)?) || same(&revision_before(kind, current)?))
+    Ok(seen_as(kind, current)?.iter().any(same))
 }
 /// Examples are listed for one workflow. A change names only the example, so the
 /// list to compare with is the one of its workflow. An example never moves to
@@ -2128,8 +2146,10 @@ mod tests {
     }
     #[test]
     fn what_the_computer_changes_by_itself_is_no_conflict() {
-        let watcher = |name: &str| json!([{"id":"w","name":name,"startWithNewest":true}]);
-        let looked = json!([{"id":"w","name":"News","more":true,"lastCheckedAt":"2026-12-28"}]);
+        let watcher =
+            |name: &str| json!([{"id":"w","name":name,"enabled":true,"startWithNewest":true}]);
+        let looked = json!([{"id":"w","name":"News","enabled":true,"more":true,
+            "lastCheckedAt":"2026-12-28"}]);
         let memory = json!([{"id":"m","name":"Letters","budgetChars":4000,"entryCount":1,
             "updatedAt":"2026-12-27","summary":"Short."}]);
         let used = |budget: u32| {
@@ -2147,6 +2167,57 @@ mod tests {
             let base = revision(kind, &seen).unwrap();
             let same = matches_base(kind, now, &args, Some(&base)).unwrap();
             assert_eq!(same, fine, "{kind} {seen}");
+        }
+    }
+    #[test]
+    fn a_person_who_unticks_the_newest_one_is_not_overruled() {
+        let watcher = |on: bool, checked: bool, newest: bool| {
+            let mut one = json!({"id":"w","name":"News","enabled":on});
+            if checked {
+                one["lastCheckedAt"] = json!("2026-12-28");
+            }
+            if newest {
+                one["startWithNewest"] = json!(true);
+            }
+            json!([one])
+        };
+        let args = json!({"watcher":{"id":"w"}});
+        for (seen, now, fine) in [
+            // Off, so only a person changes it, also after earlier checks.
+            (
+                watcher(false, false, true),
+                watcher(false, false, false),
+                false,
+            ),
+            (
+                watcher(false, false, false),
+                watcher(false, false, true),
+                false,
+            ),
+            (
+                watcher(false, true, true),
+                watcher(false, true, false),
+                false,
+            ),
+            // On, and the first check comes in a moment.
+            (
+                watcher(true, false, true),
+                watcher(true, false, false),
+                false,
+            ),
+            // The first check did it.
+            (watcher(true, false, true), watcher(true, true, false), true),
+            (
+                watcher(true, false, false),
+                watcher(true, true, false),
+                true,
+            ),
+        ] {
+            for version in [revision, revision_before] {
+                let base = version("list_watchers", &seen).unwrap();
+                let same = matches_base("list_watchers", &now, &args, Some(&base)).unwrap();
+                assert_eq!(same, fine, "{seen} {now}");
+            }
         }
     }
     #[test]
