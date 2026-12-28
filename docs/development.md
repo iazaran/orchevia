@@ -461,8 +461,10 @@ mismatch to get a green build.
 The desktop generator reads configured Agent Profile mappings and probes enabled
 MCP servers for actual tool names and required argument keys. Its prompt must
 use discovered tool names rather than a hard-coded Jira example. This is read-only and
-bounded (up to four servers, 12 seconds each). Generated previews highlight
-shell-required environment variables. Orchevia's Jira MCP setup uses
+bounded (up to four servers, 12 seconds each). Generated previews name the environment
+variables that a script needs and that are not set (`crates/core/src/shell_variables.rs`).
+The programs and files of a script are found by `src/lib/shell-text.ts`. Both say nothing
+when a script is not clear to them. Orchevia's Jira MCP setup uses
 `JIRA_URL`, `JIRA_USERNAME`, and `JIRA_API_TOKEN` for Cloud; if a proposal
 contains `JIRA_BASE_URL` or `JIRA_EMAIL`, inspect and replace that raw Command
 with the configured MCP tool before running.

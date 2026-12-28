@@ -770,28 +770,7 @@ fn compile_proposal_inner(
         })
         .map(|i| issue_line(&workflow, i))
         .collect();
-    for node in &workflow.nodes {
-        if node.kind == NodeKind::Command {
-            for variable in required_shell_variables(&node.config.args) {
-                if variable == "JIRA_BASE_URL" || variable == "JIRA_EMAIL" {
-                    let mismatch = format!(
-                        "{} uses {variable}, which differs from the Jira MCP guide (JIRA_URL and JIRA_USERNAME). Replace this shell step with your configured Jira MCP tool or edit its variables before Run.",
-                        node.label.as_deref().unwrap_or(&node.id)
-                    );
-                    if !setup_needed.contains(&mismatch) {
-                        setup_needed.push(mismatch);
-                    }
-                }
-                let message = format!(
-                    "{} needs environment variable {variable} in Orchevia’s process before Run.",
-                    node.label.as_deref().unwrap_or(&node.id)
-                );
-                if !setup_needed.contains(&message) {
-                    setup_needed.push(message);
-                }
-            }
-        }
-    }
+    setup_needed.extend(crate::shell_variables::setup_lines(&workflow));
     let unmapped_roles: Vec<String> = unmapped;
     Ok(CompiledPreview {
         workflow,
@@ -805,32 +784,6 @@ fn compile_proposal_inner(
         unmapped_roles,
         carried_over: Vec::new(),
     })
-}
-
-/// Find explicit shell-required variables (`${NAME:?message}`) so generated
-/// commands cannot hide external setup inside a long script.
-fn required_shell_variables(args: &[String]) -> Vec<String> {
-    let mut names = std::collections::BTreeSet::new();
-    for arg in args {
-        let mut remaining = arg.as_str();
-        while let Some(start) = remaining.find("${") {
-            remaining = &remaining[start + 2..];
-            let Some(end) = remaining.find('}') else {
-                break;
-            };
-            let expression = &remaining[..end];
-            if let Some((name, _)) = expression.split_once(":?") {
-                if !name.is_empty()
-                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                    && !name.starts_with(|c: char| c.is_ascii_digit())
-                {
-                    names.insert(name.to_string());
-                }
-            }
-            remaining = &remaining[end + 1..];
-        }
-    }
-    names.into_iter().collect()
 }
 
 /// Machine-local wiring the user fills in after preview (repo dirs, MCP
@@ -4348,26 +4301,19 @@ Good luck!"#;
     }
 
     #[test]
-    fn generated_shell_guards_become_visible_setup_items() {
-        let proposal = parse_proposal(r#"{"name":"Jira","nodes":[
+    fn a_draft_names_only_the_variables_that_are_not_there() {
+        // Cargo sets the first one for each test.
+        let proposal = parse_proposal(r#"{"name":"Orders","nodes":[
             {"key":"start","type":"start"},
-            {"key":"jira","type":"command","label":"Find Jira ticket","config":{
-                "executable":"bash","args":["-c","set -u; : \"${JIRA_BASE_URL:?SETUP: export JIRA_BASE_URL}\"; : \"${JIRA_EMAIL:?SETUP}\""]}},
+            {"key":"read","type":"command","label":"Read the orders","config":{
+                "executable":"bash","args":["-c","set -u; : \"${CARGO_MANIFEST_DIR:?SETUP}\" \"${ORDER_TEST_KEY_THAT_IS_NOT_SET:?SETUP}\"; curl \"${ORDER_TEST_URL:-https://orders.example}\""]}},
             {"key":"end","type":"end"}],"edges":[
-                {"from":"start","to":"jira"},{"from":"jira","to":"end"}]}
+                {"from":"start","to":"read"},{"from":"read","to":"end"}]}
         "#).expect("proposal");
-        let preview = compile_proposal(&proposal, &role_map(), "wf-jira", None).expect("compile");
-        assert!(preview
-            .setup_needed
-            .iter()
-            .any(|s| s.contains("JIRA_BASE_URL")));
-        assert!(preview
-            .setup_needed
-            .iter()
-            .any(|s| s.contains("JIRA_EMAIL")));
-        assert!(preview
-            .setup_needed
-            .iter()
-            .any(|s| s.contains("differs from the Jira MCP guide")));
+        let preview = compile_proposal(&proposal, &role_map(), "wf-orders", None).expect("compile");
+        let about = |text: &str| preview.setup_needed.iter().any(|line| line.contains(text));
+        assert!(about("Read the orders: A script needs the environment variable “ORDER_TEST_KEY_THAT_IS_NOT_SET”"));
+        assert!(!about("CARGO_MANIFEST_DIR"), "{:?}", preview.setup_needed);
+        assert!(!about("ORDER_TEST_URL"), "{:?}", preview.setup_needed);
     }
 }

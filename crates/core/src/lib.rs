@@ -103,6 +103,7 @@ pub mod second_opinion;
 pub mod services;
 pub mod setup_check;
 pub mod shared_reports;
+pub mod shell_variables;
 pub mod standing;
 pub mod start_problem;
 pub mod templates;
