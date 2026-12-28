@@ -8,7 +8,15 @@ const TO_AN_AI = {
   'crates/core/src/advisor/steps.rs': ['question'],
   'crates/core/src/ai_rules.rs': ['HEADING', 'TASK'],
   'crates/core/src/answer_language.rs': ['section', 'english', 'to_person'],
-  'crates/core/src/business/draft.rs': true,
+  'crates/core/src/business/draft.rs': [
+    'HOW',
+    'field',
+    'line',
+    'short_line',
+    'head',
+    'named_text',
+    'likely_text',
+  ],
   'crates/core/src/checks.rs': ['section', 'again'],
   'crates/core/src/direct.rs': ['system', 'say', 'text'],
   'crates/core/src/direct/tools.rs': [

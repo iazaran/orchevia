@@ -3036,6 +3036,10 @@ pub struct GenerationRequest {
 pub async fn generate_workflow(
     state: State<'_, AppState>,
     request: GenerationRequest,
+    // Ready actions of apps that share words with the goal, as the interface
+    // finds them ("odoo/list-orders"). Only those that exist are used. Not a
+    // part of the request, as an older Orchevia refuses what it does not know there.
+    likely: Option<Vec<String>>,
     progress: tauri::ipc::Channel<&'static str>,
 ) -> Result<GenerationPreview, String> {
     let GenerationRequest {
@@ -3283,6 +3287,13 @@ pub async fn generate_workflow(
         let stored = state.db.list_workflows().map_err(|e| e.to_string())?;
         stored.into_iter().map(|stored| stored.definition).collect()
     };
+    // An arrangement keeps its steps, so it needs no actions.
+    let app_actions = if arrange {
+        Default::default()
+    } else {
+        let connected = orchevia_core::business::connected_apps(&state.db);
+        orchevia_core::business::actions_for(goal.trim(), &likely.unwrap_or_default(), &connected)
+    };
     let compose = |max_chars: usize| {
         let mut context = profile_context.clone();
         if max_chars > 0 {
@@ -3323,6 +3334,7 @@ pub async fn generate_workflow(
             ],
             repo.as_ref(),
             &context,
+            &app_actions.text,
         )
     };
     // Help with an existing workflow already carries that workflow.
@@ -3460,7 +3472,11 @@ pub async fn generate_workflow(
                 risk_labels: preview.risk_labels,
                 risky_nodes: preview.risky_nodes,
                 blocking,
-                repairs: preview.repairs,
+                repairs: app_actions
+                    .short
+                    .into_iter()
+                    .chain(preview.repairs)
+                    .collect(),
                 setup_needed: preview.setup_needed,
                 unmapped_roles: preview.unmapped_roles,
                 mcp_tools,

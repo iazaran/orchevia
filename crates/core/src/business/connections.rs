@@ -177,6 +177,19 @@ pub(crate) fn rights(db: &SqliteDb) -> serde_json::Value {
         .collect()
 }
 
+/// The ids of the apps that a step can use on this computer. An account of
+/// Microsoft counts for the apps that it allows.
+pub fn connected_apps(db: &SqliteDb) -> Vec<String> {
+    let all = list(db).unwrap_or_default();
+    let allows = |app: &App, one: &ConnectionInfo| {
+        one.app == app.family() && app.sign_in.scopes.iter().all(|s| one.allowed.contains(s))
+    };
+    (super::catalog().apps.iter())
+        .filter(|app| all.iter().any(|one| allows(app, one)))
+        .map(|app| app.id.clone())
+        .collect()
+}
+
 /// The saved key behind a connection.
 pub(crate) fn key_of(db: &SqliteDb, app: &App, name: &str) -> Option<String> {
     kept(db, app, name).ok().map(|one| one.key)

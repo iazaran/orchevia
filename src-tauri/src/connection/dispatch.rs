@@ -622,9 +622,9 @@ pub(super) async fn dispatch(
             encode(commands::check_draft_resources(arg!("repoDir"), arg!("resources")).await?)
         }
         "cancel_generation" => encode(commands::cancel_generation(state, arg!("requestId"))),
-        "generate_workflow" => {
-            encode(commands::generate_workflow(state, arg!("request"), progress).await?)
-        }
+        "generate_workflow" => encode(
+            commands::generate_workflow(state, arg!("request"), arg!("likely"), progress).await?,
+        ),
         "mark_generation_status" => encode(commands::mark_generation_status(
             state,
             arg!("id"),

@@ -1405,6 +1405,8 @@ export interface Backend {
     repo?: { dir?: string; branch?: string },
     assistance?: WorkflowAssistance,
     control?: GenerationControl,
+    /** Ready actions of apps that share words with the goal: `likelyActions`. */
+    likely?: readonly string[],
   ): Promise<GenerationPreview>;
   cancelGeneration(requestId: string): Promise<boolean>;
   markGenerationStatus(id: string, status: string): Promise<void>;
@@ -2620,6 +2622,7 @@ class TauriBackend implements Backend {
     repo?: { dir?: string; branch?: string },
     assistance?: WorkflowAssistance,
     control?: GenerationControl,
+    likely: readonly string[] = [],
   ): Promise<GenerationPreview> {
     const request = {
       requestId: control?.requestId ?? null,
@@ -2632,13 +2635,14 @@ class TauriBackend implements Backend {
     if (paired)
       return (await paired.invoke(
         'generate_workflow',
-        { request },
+        // Beside the request: an older Orchevia refuses what it does not know there.
+        { request, likely },
         control?.onProgress,
       )) as GenerationPreview;
     const { Channel } = await import('@tauri-apps/api/core');
     const progress = new Channel<GenerationEvent>();
     if (control) progress.onmessage = control.onProgress;
-    return this.invoke('generate_workflow', { request, progress });
+    return this.invoke('generate_workflow', { request, likely, progress });
   }
   markGenerationStatus(id: string, status: string): Promise<void> {
     return this.invoke('mark_generation_status', { id, status });
@@ -11308,6 +11312,7 @@ class MockBackend implements Backend {
     _repo?: { dir?: string; branch?: string },
     assistance?: WorkflowAssistance,
     _control?: GenerationControl,
+    _likely?: readonly string[],
   ): Promise<GenerationPreview> {
     const profile = this.profiles.get(profileId);
     if (assistance?.runId !== undefined && profile && !canOnlyRead(profile))

@@ -27,7 +27,9 @@ unlimited loops, hidden triggers/schedules, or path-like commands (bare tool
 names only — edit explicitly if you mean otherwise). Generated Command nodes
 surface as risky writes in the preview. Ticket/MCP nodes are never generated
 with servers bound. [Choose the app](./integrations.md#choose-an-app-in-a-draft)
-yourself in the preview or in the workflow.
+yourself in the preview or in the workflow. The same goes for the connection of a
+[business app](./business-apps.md#add-a-step): one choice in the preview counts for
+all steps of that app.
 
 ## Role resolution
 

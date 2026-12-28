@@ -21,11 +21,12 @@ pub use catalog::{app, catalog, Again, App, Deed, Kind, SignInKind};
 #[cfg(test)]
 pub(crate) use connections::connect;
 pub use connections::{
-    check, choose_company, find, list, missing, remove, save, Company, ConnectionInfo,
-    NewConnection, Saved,
+    check, choose_company, connected_apps, find, list, missing, remove, save, Company,
+    ConnectionInfo, NewConnection, Saved,
 };
 pub(crate) use connections::{host_of, key_of, rights};
-pub use draft::actions_for;
+pub(crate) use draft::every_line;
+pub use draft::{actions_for, AppActions, MOST_LIKELY};
 pub use fields::Given;
 pub(crate) use fill::{text_of, Scope};
 pub use sage::{

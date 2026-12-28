@@ -423,6 +423,8 @@ does not need to look for it:
 - your apps (MCP) and the tools they offer;
 - your other workflows with their inputs, for the step **Run a workflow**;
 - programs that are ready on this computer, such as Git, Docker or `pandoc`;
+- ready actions of [business apps](./business-apps.md) that you name or that fit your words, and which
+  of these apps are connected, but not the names of the connections;
 - in the folder you chose: the project type, its scripts and top-level names, the
   current Git branch and where its remotes are hosted.
 

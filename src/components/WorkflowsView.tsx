@@ -10,6 +10,10 @@ import { isElsewhere } from '../lib/ai-services';
 import { HelpMark } from './HelpMark';
 import { AlongsideCard } from './Alongside';
 import { DraftChecks } from './DraftChecks';
+import { DraftConnections } from './DraftConnections';
+import { useAppConnections } from './useAppConnections';
+import { withConnections } from '../lib/draft-connections';
+import { likelyActions } from '../lib/likely-actions';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
 import { PreflightDialog } from './Preflight';
 import { OtherAiDialog } from './OtherAis';
@@ -653,9 +657,12 @@ export function WorkflowsView(): React.JSX.Element {
       else next.set(nodeId, id);
       return next;
     });
+  // The connection of each app in the draft, by the id of the app.
+  const [accounts, setAccounts] = useState(new Map<string, string>());
+  const { connections, reload: reloadConnections } = useAppConnections();
   const resetChoice = (nodeId: string): void =>
     setPicks((before) => new Map([...before].filter(([id]) => id !== nodeId)));
-  const preview = useMemo(
+  const reviewed = useMemo(
     () =>
       proposal === null
         ? null
@@ -669,6 +676,21 @@ export function WorkflowsView(): React.JSX.Element {
             workflows,
           ),
     [proposal, picks, suggested, draftedBy, profiles, servers, assistanceBase, workflows],
+  );
+  const preview = useMemo(
+    () =>
+      reviewed === null
+        ? null
+        : {
+            ...reviewed,
+            workflow: withConnections(
+              reviewed.workflow,
+              assistanceBase,
+              connections ?? [],
+              accounts,
+            ),
+          },
+    [reviewed, assistanceBase, connections, accounts],
   );
   const [appMessage, setAppMessage] = useState<{
     draft: GenerationPreview;
@@ -1397,10 +1419,15 @@ export function WorkflowsView(): React.JSX.Element {
                 ...(repairedRun !== null && { runId: repairedRun }),
               },
           attempt.control,
+          savedBase !== null && assistanceMode === 'arrange'
+            ? []
+            : likelyActions(`${goal}\n${repair ? repairHint : ''}`, connections ?? []),
         );
         if (attempt.cancelled()) return;
         success = true;
         setPicks(new Map());
+        setAccounts(new Map());
+        void reloadConnections();
         setDraftedBy(useAppStore.getState().profiles.find((p) => p.id === profileId));
         setPreview({ ...result, mcpSources: result.mcpSources ?? servers });
       } catch (err) {
@@ -3224,6 +3251,19 @@ export function WorkflowsView(): React.JSX.Element {
                       ))}
                     </ul>
                   </Notice>
+                )}
+                {connections !== null && (
+                  <DraftConnections
+                    draft={preview.workflow}
+                    base={assistanceBase}
+                    connections={connections}
+                    chosen={accounts}
+                    busy={acceptingPreview}
+                    reload={reloadConnections}
+                    onChoose={(app, connection) =>
+                      setAccounts((before) => new Map(before).set(app, connection))
+                    }
+                  />
                 )}
                 <TouchDetails workflow={preview.workflow} />
                 {refinementChanges !== null && (

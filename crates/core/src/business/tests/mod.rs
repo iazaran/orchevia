@@ -1103,6 +1103,16 @@ fn microsoft(app_id: &str, office: &Arc<Mutex<apps::Office>>, more: &[&str]) -> 
     (bench, address)
 }
 
+/// The AI that drafts learns the ids of the apps, and nothing else about them.
+#[test]
+fn an_account_of_microsoft_counts_only_for_the_apps_that_it_allows() {
+    let office = Arc::new(Mutex::new(apps::Office::default()));
+    let (bench, _) = microsoft("excel", &office, &["Files.ReadWrite"]);
+    assert_eq!(connected_apps(&bench.db), ["excel", "onedrive"]);
+    connect(&bench.db, "stripe", "Our shop", "x", &[], None, "good-key");
+    assert_eq!(connected_apps(&bench.db), ["excel", "onedrive", "stripe"]);
+}
+
 #[tokio::test]
 async fn excel_rows_follow_the_columns() {
     let office = Arc::new(Mutex::new(apps::Office::default()));

@@ -241,6 +241,8 @@ it('keeps repair reachable, shows progress and caps repair attempts', async () =
     {},
     undefined,
     expect.any(Object),
+    // The ready actions of apps that possibly fit.
+    expect.any(Array),
   );
   await act(async () => {
     finishRepair?.();
@@ -587,6 +589,8 @@ it('reviews the help of an AI before replacing the current workflow and never ru
     { dir: '/project', branch: 'feature/current' },
     { workflowId: stored.id, mode: 'optimize' },
     expect.any(Object),
+    // The ready actions of apps that possibly fit.
+    expect.any(Array),
   );
   act(() =>
     useAppStore.setState({
@@ -679,6 +683,8 @@ it('repairs a workflow after a failed run and goes on with that run', async () =
     {},
     { workflowId: stored.id, mode: 'repair', runId: 'failed-run' },
     expect.any(Object),
+    // The ready actions of apps that possibly fit.
+    expect.any(Array),
   );
   // An AI that finds nothing to change only says what to do.
   expect(await screen.findByText(/a changed workflow would not help/)).toBeVisible();
@@ -1701,6 +1707,8 @@ it('starts unrelated goals without saved inputs, refinement text, folders or bra
     {},
     undefined,
     expect.any(Object),
+    // The ready actions of apps that possibly fit.
+    expect.any(Array),
   );
 });
 
