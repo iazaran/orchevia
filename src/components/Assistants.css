@@ -28,6 +28,13 @@
   color: var(--text-1);
   line-height: 1.5;
 }
+.assistants-none h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.assistants-none .home-ideas {
+  margin-bottom: 14px;
+}
 .assistants-none-ways {
   display: flex;
   flex-wrap: wrap;

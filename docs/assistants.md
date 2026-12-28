@@ -9,7 +9,8 @@ It is not a chat bot. Behind every job is a normal workflow that you can open an
 ## Set one up
 
 Assistants for the work that you chose in the setup come first, and **Show the other** opens the rest.
-When none fits, the page says so and lets you describe your own work instead.
+When none is made for what you do, the page says so. It then shows the ready-made workflows for
+your kind of work, and an AI can draft a new one from an idea for it.
 
 Open **Assistants** and choose **Set it up**. There are three short steps:
 
