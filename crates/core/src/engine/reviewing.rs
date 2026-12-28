@@ -240,10 +240,15 @@ fn still_open(pr: &PullRequest) -> Result<(), String> {
     if pr.state.eq_ignore_ascii_case("open") {
         return Ok(());
     }
+    if pr.state.eq_ignore_ascii_case("merged") {
+        return Err(format!(
+            "Pull request {} is merged already, so nobody reviews it any more.",
+            pr.number
+        ));
+    }
     Err(format!(
-        "Pull request {} is {}, so nobody reviews it any more.",
-        pr.number,
-        pr.state.to_ascii_lowercase()
+        "Pull request {} is closed, so nobody reviews it any more.",
+        pr.number
     ))
 }
 

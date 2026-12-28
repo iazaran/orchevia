@@ -103,6 +103,7 @@ const TO_AN_AI = {
 /** For a program, or words that are looked for in texts of others. */
 const TO_A_PROGRAM = {
   'crates/core/src/reviews.rs': [/^\.data\./, /^\{solved: /],
+  'src/components/AppTools.tsx': [/^(?:all|some)$/],
   'src/lib/shell-text.ts': true,
   'src/lib/use-media.ts': ['TOUCH'],
   'crates/core/src/abilities.rs': ['browser_host_dirs'],

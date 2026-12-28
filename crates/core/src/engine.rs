@@ -7258,10 +7258,15 @@ fn not_shown_yet(
     };
     let head = short_sha(&checkout.head);
     Ok(Some(if !pushed(runner, root, &checkout.head)? {
-        Behind::Stop(format!(
-            "Commit {head} is not pushed: push it to {} before waiting for pull request #{number}'s {what}.",
-            pr.head_branch
-        ))
+        let branch = &pr.head_branch;
+        Behind::Stop(match what {
+            "CI" => format!(
+                "Commit {head} is not pushed: push it to {branch} before waiting for pull request #{number}'s CI."
+            ),
+            _ => format!(
+                "Commit {head} is not pushed: push it to {branch} before waiting for a review of pull request #{number}."
+            ),
+        })
     } else if past_grace {
         Behind::Stop(format!(
             "Pull request #{number} still shows commit {}, not this checkout's {head}: push {head} to {}.",

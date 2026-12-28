@@ -353,16 +353,15 @@ pub(super) fn run(
         OnGitHub::There(action) => already(&action),
     };
     let short: String = push.head.chars().take(10).collect();
-    let commits = match push.commits.len() {
-        _ if !note.is_empty() => "The newest commit".to_string(),
-        1 => "1 commit".into(),
-        many => format!("{many} commits"),
+    let (branch, server) = (&push.branch, without_sign_in(&push.server));
+    let what = match push.commits.len() {
+        _ if !note.is_empty() => {
+            format!("The newest commit of {branch}, {short}, is on {server} already.")
+        }
+        1 => format!("1 commit of {branch} pushed to {server}: {short}."),
+        many => format!("{many} commits of {branch} pushed to {server}. The newest is {short}."),
     };
-    let text = format!(
-        "{commits} of {} pushed to {}. The newest is {short}.\n{page}\n",
-        push.branch,
-        without_sign_in(&push.server)
-    );
+    let text = format!("{what}\n{page}\n");
     let about = serde_json::json!({
         "op": "pushBranch",
         "branch": push.branch,
