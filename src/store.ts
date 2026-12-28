@@ -301,7 +301,7 @@ interface AppState {
   seenNotificationIds: number[];
   notificationPrefs: NotificationPrefs | null;
   backgroundMode: boolean;
-  /** Last update check (Environment → Updates and the app banner). */
+  /** Last update check (Settings → General → Updates and the app banner). */
   updateCheck: UpdateCheck | null;
   updateError: string | null;
   updateChecking: boolean;

@@ -21,6 +21,7 @@ import { KINDS } from '../lib/watch-kinds';
 import { scheduleWhen } from '../lib/time-zones';
 import { useNow } from '../lib/use-now';
 import {
+  findLoopEdges,
   shownName,
   stepMeta,
   type ValidationIssue,
@@ -90,6 +91,7 @@ export function PlanView({
   const schedules = useAppStore((s) => s.schedules);
   const watchers = useAppStore((s) => s.watchers);
   const plan = useMemo(() => planOf(workflow), [workflow]);
+  const loops = useMemo(() => findLoopEdges(workflow), [workflow]);
   const places = useMemo(() => stepPlaces(workflow), [workflow]);
   const nodes = useMemo(
     () => new Map(workflow.nodes.map((node) => [node.id, node])),
@@ -163,7 +165,7 @@ export function PlanView({
 
   const menu = (node: WorkflowNode, loose: boolean): MenuItem[] => {
     const move = (by: -1 | 1): MenuItem => {
-      const problem = moveProblem(workflow, node.id, by);
+      const problem = moveProblem(workflow, node.id, by, loops);
       return {
         id: by === -1 ? 'up' : 'down',
         label: by === -1 ? 'Move up' : 'Move down',
