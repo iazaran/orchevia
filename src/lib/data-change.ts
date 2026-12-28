@@ -424,6 +424,17 @@ export function looksLikeTable(raw: string): boolean {
   });
 }
 
+/** The text begins with JSON whose end is missing: it is not whole itself, or the ```
+ * fence around it never closes. */
+function isHalfJson(text: string): boolean {
+  if (/^[{[]/.test(text)) return true;
+  const fence = text.indexOf('```');
+  const line = fence < 0 ? -1 : text.indexOf('\n', fence);
+  if (line < 0) return false;
+  const body = text.slice(line + 1);
+  return /^\s*[{[]/.test(body) && !body.includes('```');
+}
+
 function read(raw: string, how: ReadAs): { value: Value; lines: boolean } {
   const text = raw.replace(/^\uFEFF+/, '').trim();
   if (how === 'csv') return { value: readCsv(text), lines: false };
@@ -440,7 +451,7 @@ function read(raw: string, how: ReadAs): { value: Value; lines: boolean } {
       // Not JSON: try the next reading.
     }
   }
-  if (how === 'json' || /^[{[]/.test(text))
+  if (how === 'json' || isHalfJson(text))
     throw new Error(
       'The data is not complete JSON. It may have been cut off: ask the step before for fewer items.',
     );
@@ -495,7 +506,7 @@ export function tableOf(
     }
     if (value !== null && typeof value === 'object') return table(value);
   }
-  if (/^[{[]/.test(text))
+  if (isHalfJson(text))
     throw new Error('The data is not complete JSON. It may have been cut off.');
   const sign =
     own !== undefined && firstLine(inner).includes(own) ? own : cellSign(inner);

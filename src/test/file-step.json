@@ -138,6 +138,12 @@
       "head": "a,b\n",
       "text": "[{\"a\":1},",
       "error": "The data is not complete JSON. It may have been cut off."
+    },
+    {
+      "about": "and neither is one between ``` that was cut off",
+      "head": "a,b\n",
+      "text": "```json\n[{\"a\":1},\n… [truncated]",
+      "error": "The data is not complete JSON. It may have been cut off."
     }
   ],
   "tables": [
