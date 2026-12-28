@@ -12,7 +12,7 @@ use crate::workflow::Workflow;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::{Arc, MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard};
 
 const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -104,9 +104,7 @@ impl Drop for Bench {
 
 impl Bench {
     fn new() -> Self {
-        let alone = crate::github::GH_BIN_TEST_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let alone = crate::github::gh_bin_test_lock();
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("gh");
         std::fs::write(&script, GITHUB).unwrap();

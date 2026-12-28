@@ -3342,9 +3342,7 @@ mod tests {
         use std::path::Path;
         use std::sync::Arc;
 
-        let _gh_guard = crate::github::GH_BIN_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _gh_guard = crate::github::gh_bin_test_lock();
         let root = tempfile::tempdir().unwrap();
         let root = crate::paths::real(root.path()).unwrap();
         let state = root.join("state");

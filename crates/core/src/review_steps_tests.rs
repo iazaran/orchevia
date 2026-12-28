@@ -11,7 +11,7 @@ use crate::workflow::Workflow;
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::MutexGuard;
 
 /// GitHub with one pull request. What it knows is in `state`. `withhold` names
 /// an action whose answer gets lost, and each part of `then` is news that
@@ -130,9 +130,7 @@ impl Drop for Shop {
 
 impl Shop {
     fn new() -> Self {
-        let alone = crate::github::GH_BIN_TEST_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let alone = crate::github::gh_bin_test_lock();
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("gh");
         std::fs::write(&script, GITHUB).unwrap();

@@ -12,7 +12,6 @@ use crate::templates::instantiate;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::PoisonError;
 
 #[path = "business_samples.rs"]
 mod business;
@@ -606,9 +605,7 @@ fn no_template_compares_a_reason_or_writes_an_amount_that_nobody_read() {
 // One test at a time names the stand-in for `gh`.
 #[allow(clippy::await_holding_lock)]
 async fn write_template_samples() {
-    let _alone = crate::github::GH_BIN_TEST_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _alone = crate::github::gh_bin_test_lock();
     // No step may reach the real GitHub. Orchevia looks up the places of
     // programs once, so this stand-in comes first and stays there.
     let github = tempfile::tempdir().unwrap();

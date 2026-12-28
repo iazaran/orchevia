@@ -2376,7 +2376,7 @@ mod tick_tests {
             }
         }
 
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         let dir = tempfile::tempdir().expect("tempdir");
         let script = dir.path().join("gh");
         std::fs::write(
@@ -2498,7 +2498,7 @@ fi
     #[allow(clippy::await_holding_lock)] // test-only serialization lock; see engine test note
     async fn unauthenticated_watcher_backs_off_without_runs() {
         // Serialized with other ORCHEVIA_GH_BIN mutators (process-global key).
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         use crate::schedule::{Watcher, WatcherKind};
         let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
         db.upsert_workflow(&linear_workflow("wf-w")).expect("wf");
@@ -2636,7 +2636,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn disabling_a_watcher_during_dispatch_stops_the_remaining_batch() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, watcher) = setup(true);
         struct DisableStarter {
             db: Arc<SqliteDb>,
@@ -3342,7 +3342,7 @@ fi
 
     #[test]
     fn a_second_choice_works_in_the_watched_folder_too() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (dir, db, watcher) = setup(false);
         std::env::remove_var("ORCHEVIA_GH_BIN");
         let other = tempfile::tempdir().expect("other");
@@ -3392,7 +3392,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn a_workflow_pointing_to_another_repository_is_not_dispatched() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, watcher) = setup(true);
         let other = tempfile::tempdir().expect("other repo");
         let mut wf = db.get_workflow("wf").expect("get").expect("wf").definition;
@@ -3423,7 +3423,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn manual_runs_started_during_github_poll_reduce_the_dispatch_budget() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (dir, db, mut watcher) = setup(false);
         watcher.kind = WatcherKind::PrUpdated;
         watcher.pr_number = Some(7);
@@ -3471,7 +3471,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn pr_scoped_watchers_recheck_saved_scope_after_slow_github_reads() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         for kind in [WatcherKind::PrUpdated, WatcherKind::Feedback] {
             let (dir, db, mut watcher) = setup(false);
             watcher.kind = kind;
@@ -3595,7 +3595,7 @@ fi
                 "waiting: an update is installing",
             ),
         ] {
-            let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+            let _guard = crate::github::gh_bin_test_lock();
             let (_dir, db, watcher) = setup(true);
             let starter: Arc<dyn RunStarter> = Arc::new(Refusing(refusal));
             let scheduler = Scheduler::new(Arc::clone(&db));
@@ -3661,7 +3661,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn automation_inputs_keep_watcher_values_under_trigger_fields() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, watcher) = setup(true);
         let mut wf = db
             .get_workflow("wf")
@@ -3707,7 +3707,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn requested_reviews_are_scoped_bounded_and_initially_eligible() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, _) = setup(true);
         let concrete = Arc::new(Recorder {
             inputs: Mutex::new(vec![]),
@@ -3740,7 +3740,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn repository_scanner_dispatches_once_for_the_batch() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, _) = setup(false);
         let concrete = Arc::new(Recorder {
             inputs: Mutex::new(vec![]),
@@ -3759,7 +3759,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn partial_dispatch_failure_retains_successful_revision() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, watcher) = setup(true);
         let concrete = Arc::new(Recorder {
             inputs: Mutex::new(vec![]),
@@ -3828,7 +3828,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn a_revision_that_was_recovered_does_not_start_again() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, mut watcher) = setup(true);
         // The app ended before the watcher's own row knew the newest one.
         watcher.pr_number = Some(1);
@@ -3846,7 +3846,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn a_run_that_could_not_be_noted_does_not_start_again() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, mut watcher) = setup(true);
         watcher.pr_number = Some(1);
         db.upsert_watcher(&watcher).expect("watcher");
@@ -3873,7 +3873,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn feedback_of_the_second_of_the_last_check_is_not_lost() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let now: DateTime<Utc> = "2026-03-04T10:00:00.300Z".parse().expect("now");
         let (dir, db) = watched_pull_request(now);
         let gh = |comments: &str| gh_says(&dir, "stable", "", comments);
@@ -3904,7 +3904,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn a_lot_of_feedback_starts_one_run_only() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
         let (dir, db) = watched_pull_request(now);
         let many = |from: usize, to: usize, time: &str| -> String {
@@ -3982,7 +3982,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn only_new_feedback_of_others_starts_a_run() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
         let (dir, db) = watched_pull_request(now);
         let concrete = noting(&db, "nothing");

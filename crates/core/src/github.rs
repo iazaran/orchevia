@@ -112,8 +112,13 @@ pub fn cli_available() -> bool {
 
 /// Process-global lock for tests that mutate `ORCHEVIA_GH_BIN`: the key is
 /// shared process state, so holders must serialize (parallel test threads).
+/// A test that failed while holding it does not fail the others.
 #[cfg(test)]
-pub static GH_BIN_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub fn gh_bin_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 impl GhRunner {
     pub(crate) fn run(&self, cwd: &str, args: &[&str]) -> Result<String, String> {

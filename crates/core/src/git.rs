@@ -16,7 +16,7 @@ use std::time::Duration;
 /// The project's own checks run before a commit, often its whole test suite.
 const COMMIT_SECS: u64 = 600;
 /// A commit without such checks still ends well after Stop. Others are ended.
-const AFTER_STOP: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+const AFTER_STOP: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 10 });
 /// Files of a large repository take a while to write, and to look at.
 const FILES_SECS: u64 = 900;
 

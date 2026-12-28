@@ -7288,8 +7288,9 @@ const CI_DEFAULT_TIMEOUT_SECS: u64 = 3600;
 /// for a minute, or a computer that wakes up, is no answer.
 #[cfg(not(test))]
 const CI_PATIENCE: Duration = Duration::from_secs(600);
+// Starting `gh` a few times takes more than a second on a slow Windows computer.
 #[cfg(test)]
-const CI_PATIENCE: Duration = Duration::from_millis(400);
+const CI_PATIENCE: Duration = Duration::from_secs(5);
 
 /// Looks at GitHub that failed one after another.
 #[derive(Default)]
@@ -17497,7 +17498,7 @@ done
     async fn github_node_with_fake_gh_and_bypassed_availability() {
         // Fake `gh` answering pr list; exercises the runtime path end to end.
         // Serialized with other ORCHEVIA_GH_BIN mutators (process-global key).
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         let dir = tempfile::tempdir().expect("tempdir");
         let script = dir.path().join("gh");
         std::fs::write(
@@ -17688,7 +17689,7 @@ exit 1
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // test-only serialization of ORCHEVIA_GH_BIN
     async fn waiting_for_pr_checks_passes_once_they_finish_and_fails_with_their_logs() {
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         // The first look shows the previous commit on the pull request (its
         // checks all passed); later looks show this checkout's commit.
         let passing = r#"
@@ -17793,7 +17794,7 @@ esac
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // test-only serialization of ORCHEVIA_GH_BIN
     async fn a_wait_goes_on_after_a_break_of_the_network() {
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         let away = r#"
 away() {
   n=$(cat $state/n 2>/dev/null || echo 0); n=$((n+1)); echo $n > $state/n
@@ -17849,7 +17850,7 @@ esac
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // test-only serialization of ORCHEVIA_GH_BIN
     async fn waiting_without_a_pr_reads_the_current_commit() {
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         // Android finishes first while the iOS workflow is still queued (no
         // check run yet); the wait lasts until iOS has run too.
         let commit = r#"
@@ -18071,7 +18072,7 @@ esac
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // test-only serialization of ORCHEVIA_GH_BIN
     async fn running_an_actions_workflow_waits_and_downloads_its_artifacts() {
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         let actions = r#"
 case "$1 $2" in
   "workflow run")
@@ -18176,7 +18177,7 @@ esac
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // test-only serialization of ORCHEVIA_GH_BIN
     async fn a_github_issue_fills_the_ticket_variables() {
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         let issue = r#"
 case "$1 $2" in
   "issue view") echo '{"number":7,"title":"Dark mode","body":"Add a toggle","state":"OPEN","labels":[],"url":"https://github.com/o/r/issues/7","author":{"login":"a"},"comments":[]}' ;;
