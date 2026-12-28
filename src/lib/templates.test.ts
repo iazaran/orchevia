@@ -133,9 +133,15 @@ it('persists user templates and uses simple portable documents', async () => {
   expect(await backend.deleteUserTemplate(saved.id)).toBe(true);
   await expect(
     backend.importTemplate(
-      json.replace('Read the repository', 'password Read the repository'),
+      json.replace('Read the repository', 'password: hunter22 Read the repository'),
     ),
-  ).rejects.toThrow(/credential/i);
+  ).rejects.toThrow('looks like a password or a key');
+  // A text about passwords is no password.
+  await expect(
+    backend.importTemplate(
+      json.replace('Read the repository', 'Never print a password. Read the repository'),
+    ),
+  ).resolves.toBeTruthy();
 });
 
 it('imports plain Simple JSON directly into a template with portable roles and configuration', async () => {
@@ -346,9 +352,11 @@ it('imports declared tools and reports which ones the mapped profiles lack', asy
   await expect(backend.importTemplate(JSON.stringify(invalid))).rejects.toThrow(
     'Invalid allowed tool',
   );
-  node.config.requiredTools = ["Bash(curl -H 'Authorization: Bearer x' *)"];
+  node.config.requiredTools = [
+    "Bash(curl -H 'Authorization: Bearer 9f8e7d6c5b4a39281716' *)",
+  ];
   await expect(backend.importTemplate(JSON.stringify(invalid))).rejects.toThrow(
-    /credential/i,
+    'looks like it carries a credential',
   );
 });
 

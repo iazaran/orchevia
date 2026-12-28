@@ -136,6 +136,31 @@ test('texts of the core are found with whole words', () => {
   ]);
 });
 
+test('a sentence is found also where a word would be a name', () => {
+  const code = `
+    fn read(name: &str) -> Result<(), Stop> {
+        let git = Command::new("git").arg("Not a text here.");
+        let kind = kind.unwrap_or("some kind");
+        let why = said.unwrap_or_else(|| "It did not answer in time.".into());
+        self.blocked.get_or_insert(format!("Orchevia could not read {name}."));
+        let account = format!("the connection “{name}”");
+        Err(Stop::new(Why::Changed, format!("{name} is not on the page any more.")))
+    }
+  `;
+  assert.deepEqual(texts(collectRust, code, 'a.rs'), [
+    'It did not answer in time.',
+    'Orchevia could not read {0}.',
+    'the connection “{0}”',
+    '{0} is not on the page any more.',
+  ]);
+});
+
+test('a command alone is code, a sentence with one is a text', () => {
+  assert.ok(technical('sudo apt update && sudo apt upgrade'));
+  assert.ok(technical('ready && open'));
+  assert.ok(!technical('Update it with apt: sudo apt update && sudo apt upgrade.'));
+});
+
 test('a translation keeps numbers, tags, names and code', () => {
   assert.equal(problem('Save {0} in <1>{1}</1>.', '<1>{1}</1>: {0} sichern.'), null);
   assert.match(problem('Save {0}.', 'Sichern.'), /needs the numbers \{0\}/);

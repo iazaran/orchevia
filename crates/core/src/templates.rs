@@ -2,8 +2,8 @@
 //!
 //! Built-in templates ship as versioned constructors (role refs, never
 //! profile ids or secrets). Users clone them, save their own, and
-//! import/export portable JSON. Import validates shape + bounds and scans
-//! for credential-like content; local-only material (profile ids bound to
+//! import/export portable JSON. Import validates shape + bounds and looks for
+//! passwords and keys (`secrets.rs`); local-only material (profile ids bound to
 //! this machine) is stripped to role refs where unambiguous, else rejected
 //! with guidance.
 
@@ -18,6 +18,7 @@ use std::collections::HashMap;
 mod business;
 mod everyday;
 pub mod samples;
+mod secrets;
 mod sources;
 
 pub use sources::{ChosenSource, TemplateSource};
@@ -126,17 +127,8 @@ impl Template {
                 self.version, TEMPLATE_SCHEMA_VERSION
             ));
         }
-        // Credential scan: templates must never carry secrets.
-        let flat = serde_json::to_string(&(&self.workflow, &self.start, &self.sources))
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        for marker in ["api-key", "apikey", "bearer", "password"] {
-            if flat.contains(marker) {
-                errors.push(format!(
-                    "Template contains credential-like text ('{marker}'); refused."
-                ));
-            }
-        }
+        // Others may get a template as a file, so it never has a key in it.
+        errors.extend(secrets::problem(self));
         errors.extend(self.start.as_ref().and_then(TemplateStart::problem));
         errors
     }
@@ -3200,8 +3192,7 @@ mod tests {
             "mcp__claude_ai_Atlassian_Rovo_2".into(),
             "Bash(git status *)".into(),
         ];
-        // Both export forms keep version 1 and carry the declaration; the
-        // field name trips none of the credential markers.
+        // Both export forms keep version 1 and carry the declaration.
         for json in [
             export_developer_template(&template, &[]).unwrap(),
             export_template(&template).unwrap(),
@@ -3232,7 +3223,7 @@ mod tests {
         let legacy = export_developer_template(&before, &[]).unwrap();
         assert!(!legacy.contains("requiredTools"));
         assert!(import_developer_template(&legacy, &[]).is_ok());
-        // A declared tool can never smuggle a credential past the scan.
+        // A declared tool can have no key in it either.
         let mut secret = template.clone();
         secret
             .workflow
@@ -3241,7 +3232,8 @@ mod tests {
             .find(|node| node.kind == NodeKind::Agent)
             .unwrap()
             .config
-            .required_tools = vec!["Bash(curl -H 'Authorization: Bearer x' *)".into()];
+            .required_tools =
+            vec!["Bash(curl -H 'Authorization: Bearer 9f8e7d6c5b4a39281716' *)".into()];
         assert!(import_developer_template(&serde_json::to_string(&secret).unwrap(), &[]).is_err());
     }
 
@@ -4670,6 +4662,27 @@ done
         });
         assert!(export_template(&template).is_err());
         assert!(import_template(&serde_json::to_string(&template).expect("json")).is_err());
+    }
+
+    #[test]
+    fn a_template_can_sign_in_with_a_saved_key_and_speak_of_passwords() {
+        let mut template = builtin_templates().remove(0);
+        template.workflow.nodes.push(Node {
+            id: "get".into(),
+            kind: NodeKind::Http,
+            position: Position::default(),
+            config: serde_json::from_value(serde_json::json!({
+                "http": {
+                    "url": "https://api.example.com/news",
+                    "auth": {"type": "bearer", "key": "The API-Key of the shop"},
+                },
+                "message": "Never show a password.",
+            }))
+            .unwrap(),
+            label: None,
+        });
+        assert_eq!(template.validate(), Vec::<String>::new());
+        assert!(import_template(&export_template(&template).unwrap()).is_ok());
     }
 }
 

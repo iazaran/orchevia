@@ -77,7 +77,11 @@
   },
   { "start": { "by": "event", "kind": "newMail", "folder": "yes" }, "ok": false },
   { "start": { "by": "event", "kind": "newMail", "words": 3 }, "ok": false },
-  { "start": { "by": "event", "kind": "newMail", "words": "my password" }, "ok": false },
+  { "start": { "by": "event", "kind": "newMail", "words": "my password" }, "ok": true },
+  {
+    "start": { "by": "event", "kind": "newMail", "words": "password: hunter22" },
+    "ok": false
+  },
   { "start": { "by": "event", "kind": "somethingElse" }, "ok": false },
   { "start": { "by": "magic" }, "ok": false },
   { "start": { "kind": "newMail" }, "ok": false },

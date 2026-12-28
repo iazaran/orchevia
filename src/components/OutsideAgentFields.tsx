@@ -18,7 +18,7 @@ import './OutsideAgentFields.css';
 interface Place {
   example: string;
   hint: string;
-  key?: string;
+  keyHint?: string;
 }
 
 const PLACES: Partial<Record<string, Place>> = {
@@ -33,7 +33,8 @@ const PLACES: Partial<Record<string, Place>> = {
   'n8n-agent': {
     example: 'https://n8n.example.com/webhook/…/chat',
     hint: 'The chat address that the Chat Trigger of your n8n workflow shows.',
-    key: 'Does the chat ask for a name and a password? Save both as one key, with a colon between them.',
+    keyHint:
+      'Does the chat ask for a name and a password? Save both as one key, with a colon between them.',
   },
   flowise: {
     example: 'https://flowise.example.com/api/v1/prediction/…',
@@ -176,7 +177,7 @@ export function OutsideAgentFields({
         empty={place === undefined ? 'Choose a key' : 'No key'}
         onChange={(next) => onChange({ key: next === '' ? undefined : next })}
       />
-      {place?.key !== undefined && <p className="field-hint">{place.key}</p>}
+      {place?.keyHint !== undefined && <p className="field-hint">{place.keyHint}</p>}
       {service.agent === 'a2a' && (
         <div className="field">
           <div className="step-row">

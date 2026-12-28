@@ -13,9 +13,10 @@ project accepts. Honest limitations beat aspirational claims.
   may explicitly run an interpreter. Cancellation and timeouts stop the direct
   child; independently spawned descendants are not guaranteed to stop.
 - **Secrets:** no credential configuration fields; `gh` authentication stays
-  in `gh`; MCP stores command+args only. GitHub errors scrub token-shaped runs,
-  and template/memory imports scan credential markers. Stored command output
-  is not generally scrubbed and must be reviewed before sharing.
+  in `gh`; MCP stores command+args only. GitHub errors scrub token-shaped runs.
+  A template with something that looks like a password or a key is refused, and
+  memory imports scan credential markers. Stored command output is not
+  generally scrubbed and must be reviewed before sharing.
 - **Persistence:** idempotent migrations (new tables + added columns);
   corrupt definition rows are skipped loudly instead of failing whole lists;
   run history retains captured output; interrupted `running` runs are failed honestly

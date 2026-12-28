@@ -1580,7 +1580,7 @@ pub async fn install_update(
     let kind = orchevia_core::desktop::install_kind();
     if !orchevia_core::desktop::supports_in_place_update(kind) || !updater_configured(&app) {
         return Err(match kind {
-            "apt" => "apt updates this copy: run sudo apt update && sudo apt upgrade.".into(),
+            "apt" => "Update it with apt: sudo apt update && sudo apt upgrade. Restart Orchevia afterwards.".into(),
             "deb" => "Download the new .deb and install it over this one.".into(),
             _ => "This copy cannot update itself; download the new version instead.".into(),
         });

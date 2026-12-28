@@ -176,7 +176,7 @@ pub struct ProposalNodeConfig {
     pub send_to: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<crate::outlook::ReplyDraft>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<crate::file_step::FileWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
@@ -1601,6 +1601,9 @@ pub fn compile_assistance_proposal(
             if mode == AssistanceMode::Arrange {
                 node.config = old.config.clone();
                 node.label = old.label.clone();
+            } else if patch.config == ProposalNodeConfig::default() {
+                // Not even tidied up: the draft says nothing about it.
+                node.config = old.config.clone();
             } else {
                 if patch.config.executable.is_none()
                     || patch.config.executable == old.config.executable
@@ -1668,6 +1671,9 @@ pub fn compile_assistance_proposal(
                 node.config.max_subagents = old.config.max_subagents;
                 node.config.required_tools = old.config.required_tools.clone();
                 node.config.language = old.config.language.clone();
+                // `keep_marks` below takes them back from a changed step.
+                node.config.only_reads = old.config.only_reads;
+                node.config.stays_local = old.config.stays_local;
                 if let Some(mut retry) = old.config.retry.clone() {
                     if let Some(attempts) = patch.config.max_attempts {
                         retry.max_attempts = attempts;

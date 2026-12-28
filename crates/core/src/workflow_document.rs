@@ -121,13 +121,15 @@ fn readable_key(node: &Node) -> String {
             key.push('-');
         }
     }
-    let key = key.trim_matches('-');
+    // A key has at most 64 letters, also with `step-` before it and a number
+    // after it.
+    let key: String = key.trim_matches('-').chars().take(55).collect();
     if key.is_empty() {
         "step".into()
     } else if !key.starts_with(|c: char| c.is_ascii_alphabetic()) {
         format!("step-{key}")
     } else {
-        key.chars().take(55).collect()
+        key
     }
 }
 fn reference(text: &str, map: &HashMap<String, String>) -> Result<String, String> {
@@ -860,6 +862,38 @@ mod tests {
         let wf = crate::workflow::sample_workflow();
         let exported = export_document(&wf, &[]).unwrap();
         assert!(!exported.json.contains("position"));
+        let decoded = import_document(
+            &exported.json,
+            Some(&wf),
+            &exported.node_ids,
+            &[],
+            &HashMap::new(),
+            &wf.id,
+        )
+        .unwrap();
+        assert_eq!(decoded, wf);
+    }
+    #[test]
+    fn a_long_name_that_starts_with_a_number_gives_a_key_that_can_be_read_again() {
+        let mut wf = crate::workflow::sample_workflow();
+        let long = "1. Read all the new mails of today and put them in a table for me please";
+        let old = std::mem::replace(&mut wf.nodes[1].id, "node-0f3a9c1d".into());
+        wf.nodes[1].label = Some(long.into());
+        for edge in &mut wf.edges {
+            for end in [&mut edge.source, &mut edge.target] {
+                if *end == old {
+                    *end = "node-0f3a9c1d".into();
+                }
+            }
+        }
+        // A second step with the same name gets a number after it.
+        let mut twin = wf.nodes[1].clone();
+        twin.id = "node-7e48269a".into();
+        wf.nodes.push(twin);
+        let exported = export_document(&wf, &[]).unwrap();
+        for (key, id) in &exported.node_ids {
+            assert!(is_valid_input_name(key), "{key} of {id}");
+        }
         let decoded = import_document(
             &exported.json,
             Some(&wf),
