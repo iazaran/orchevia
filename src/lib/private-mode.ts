@@ -252,7 +252,8 @@ export interface Conflict {
     | 'local-ai-outside'
     | 'local-ai-reaches-out'
     | 'local-step-outside'
-    | 'local-step-unknown';
+    | 'local-step-unknown'
+    | 'local-copy-from-server';
   problem: string;
   fix: string;
 }
@@ -459,6 +460,24 @@ export const conflictsIn = (
         null;
       return conflict === null ? [] : [{ node, conflict }];
     });
+
+/** The same for the own copy of a run (`copy_conflict`). Practice gets none. */
+export const copyConflict = (
+  { mayLeave }: Privacy,
+  { defaults }: Workflow,
+  practice = false,
+): Conflict | null =>
+  mayLeave === 'local' &&
+  !practice &&
+  defaults?.worktree === true &&
+  defaults.worktreeFresh === true
+    ? {
+        code: 'local-copy-from-server',
+        problem:
+          'Its own copy of the project shall start from the newest state on the server, and nothing may leave this computer.',
+        fix: 'Turn off “Start from the newest state on the server”, or change “What may leave this computer” for this workflow.',
+      }
+    : null;
 
 /** The text of the choice for a workflow that uses the one for all. */
 export const likeForAll = (forAll: Privacy): string =>

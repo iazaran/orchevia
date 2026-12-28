@@ -31,8 +31,8 @@ Safety rules enforced by the adapter (not just the UI):
 
 ## A worktree for each run (v1.1.0)
 
-Press the start in **Steps**, or the background of the **Map**, and turn on **Give each run its
-own Git worktree** below the project folder. It is off unless you choose it, create a workflow from the
+Press the start in **Steps**, or the background of the **Map**, and turn on **Let each run
+work in its own copy** under **More settings**. It is off unless you choose it, create a workflow from the
 **Ticket to Draft PR** template, or use a draft for work on code that turns it on.
 
 - Each run works in its own folder:
@@ -42,6 +42,9 @@ own Git worktree** below the project folder. It is off unless you choose it, cre
   **Branch create** step makes the branch there. Changes you have not committed are not
   in it, and neither are files that Git ignores, such as `node_modules` or `.env`. Add
   a step that installs what the run needs.
+- **Start from the newest state on the server** (v1.3.0), below that choice, starts the
+  folder from what the server has right now instead. See
+  [the next chapter](#start-from-the-newest-state-on-the-server-v130).
 - Every step that works in the project folder, or in a folder inside it, uses the
   worktree. Folders elsewhere stay as they are. A **Read or save a file** step does the
   same, also when you wrote the whole path of a file in the project. A file that Git
@@ -55,6 +58,8 @@ own Git worktree** below the project folder. It is off unless you choose it, cre
   counts as lost. Otherwise it stays, and the run says why.
 - A failed run keeps its folder. Remove it from the run's page once you do not need
   it. Orchevia never forces a removal and never deletes a branch.
+- **Settings → Tools & folders** shows every folder that is still there. See
+  [what runs left behind](#what-runs-left-behind-v130).
 - A run that a **Run a workflow** step starts has its own worktree when its workflow
   has this setting. Otherwise it works in the worktree of the nearest run above that uses
   the same repository. See [Folders](./execution.md#running-another-workflow-v110).
@@ -68,6 +73,56 @@ own Git worktree** below the project folder. It is off unless you choose it, cre
   folder is inside a repository, the run does not start.
 - An AI profile that always works in its own folder cannot work in the repository of
   such a workflow, because it would leave the worktree.
+
+### Start from the newest state on the server (v1.3.0)
+
+Without this choice, a run starts from the last commit that is on your computer, which can be
+old. With it, Orchevia fetches first, right before the first step.
+
+- It fetches the **Branch** of the workflow. Without one it takes the main branch of the
+  server. It does so too when a **Branch create** step makes that branch, because the server
+  does not have it yet.
+- The server is the one that Git notes for that branch, else `origin`, else the only one
+  that the project has.
+- Your own branches, your files and what you have checked out stay as they are. In your
+  repository only Git's note of that branch on the server changes, as with every
+  `git fetch`.
+- Git signs in with what your computer has already, such as an SSH key or a saved password.
+  It never asks for one, so a run that starts at night does not wait for you. An SSH key with a
+  passphrase has to be in your SSH agent.
+- When fetching fails, the run stops before its first step and says why. It never goes on
+  with an old state. The same counts for a project without a server, and for a folder that is
+  not a Git repository.
+- Practice and test runs make no copy, so they fetch nothing. With **Nothing leaves this
+  computer**, the start is refused.
+
+### What runs left behind (v1.3.0)
+
+**Settings → Tools & folders → What runs left behind** lists the folders of runs that are
+still on your computer. For each one it shows the workflow, the project, the folder, how old it is,
+its size, and whether it can go. Choose the ones that you do not need, then **Remove**. Orchevia asks
+once more, because you cannot bring a folder back.
+
+- **What is on the list.** Folders that a run in the history has, and folders with Orchevia's mark
+  in Git's own data about them. The second kind is left when you delete a run whose folder
+  had to stay. A folder that only has such a name, or a worktree that you made yourself, is never on it.
+- **What stays, whatever you choose.** A folder with changes that are not committed, with commits
+  that are on no branch, tag or remote, with files that Git ignores and that no tool makes
+  again, or with a lock (`git worktree lock`). So does the folder of a run that is going, waits for
+  you, or failed and can still go on. The list says why. **Open folder** and **Open run** lead you
+  there, and **Check again** looks once more after you saved the work.
+- **What goes.** The folder and Git's own record of it, with the packages and other files that tools
+  make again. Branches and commits stay in your project. Orchevia looks at everything again right
+  before it removes a folder, and it never uses force. It never follows a link out of the folder.
+- **Folders without a run.** When the run is not in the history any more, the folder stays until
+  nothing has changed in Git there for 24 hours. Another Orchevia on this computer, for example with
+  other data, may still use it.
+- Orchevia stops counting the size of a very large folder and then says "more than". A browser
+  that is paired with your computer does not show this list.
+
+Copies for undoing changes are not on the list. They go
+[by themselves](./execution.md#undo-file-changes). Results in the workspace folder are not
+either: they are yours, and Orchevia never removes them.
 
 ## Worktree steps
 

@@ -4,7 +4,7 @@ import { uniqueName } from '../lib/unique-name';
 import { argsWithKeys, argsWithoutKeys, type RegistryApp } from '../lib/app-registry';
 import { findAppChoices, isConnected } from '../lib/app-choices';
 import { appCategories } from '../lib/app-words';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import {
   BUSINESS_APPS,
   type AppConnection,
@@ -35,6 +35,7 @@ import { useSimple } from '../lib/ui-mode';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { confirmDialog } from './ConfirmDialog';
+import { LeftBehindSection } from './LeftBehind';
 import { UndoSetting } from './UndoFiles';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -565,6 +566,7 @@ export function ToolsView(): React.JSX.Element {
         )}
         <WorkspaceSection />
         <UndoSetting />
+        {!pairedBrowser() && <LeftBehindSection />}
         {/* Most people never need these two. */}
         {simple && developer}
       </div>

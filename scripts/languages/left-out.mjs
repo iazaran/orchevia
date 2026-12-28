@@ -292,6 +292,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/web_text.rs': true,
   'crates/core/src/workflow.rs': ['PUBLISHING', 'classify_edge_label', /^not contains$/],
   'crates/core/src/work_signals.rs': true,
+  'crates/core/src/worktree/newest.rs': ['ssh_without_questions'],
   'src-tauri/src/push.rs': [/^(?:Content-Encoding|WebPush): /],
   'src/lib/backend.ts': [
     'MockBackend',

@@ -377,6 +377,7 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     stringField(defaults, 'branch');
     stringField(defaults, 'memory');
     boolField(defaults, 'worktree');
+    boolField(defaults, 'worktreeFresh');
     stringField(defaults, 'language');
     stringField(defaults, 'aiRules');
   }

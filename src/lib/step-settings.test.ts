@@ -58,6 +58,9 @@ it('names what is set behind More settings, and nothing that is as usual', () =>
       limits: { maxAgentAttempts: 3 },
     }),
   ).toEqual(['branch', 'own copy', 'memory', 'limits']);
+  expect(
+    workflowSettings({ ...workflow, defaults: { worktree: true, worktreeFresh: true } }),
+  ).toEqual(['own copy', 'newest state']);
 });
 
 it('names a new question after its words, unless a step uses it', () => {

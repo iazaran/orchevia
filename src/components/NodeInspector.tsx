@@ -1545,6 +1545,29 @@ export function NodeInspector(): React.JSX.Element | null {
               </span>
             </div>
           )}
+          {workflow.defaults?.worktree === true && (
+            <div className="field">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={workflow.defaults.worktreeFresh === true}
+                  aria-describedby="wf-worktree-fresh-hint"
+                  onChange={(e) => {
+                    updateActiveWorkflow(
+                      setWorkflowWorktree(workflow, true, e.target.checked),
+                    );
+                  }}
+                />
+                Start from the newest state on the server
+              </label>
+              <span className="field-hint" id="wf-worktree-fresh-hint">
+                Right before each run, Orchevia gets the newest state of the branch above
+                from the server, or of the server’s main branch when you chose none. Your
+                own branches and files stay as they are. When that fails, for example
+                without a connection, the run stops before its first step.
+              </span>
+            </div>
+          )}
           <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
           <div className="field">
             <span className="field-label">Limits for its runs</span>

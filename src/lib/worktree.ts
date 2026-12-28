@@ -1,5 +1,5 @@
 import type { RunWorktree } from './run-controls';
-import type { RunStatus, Workflow } from './workflow';
+import { branchNameProblem, type RunStatus, type Workflow } from './workflow';
 
 const PROJECT_STEPS = ['agent', 'command', 'file', 'git', 'github'];
 
@@ -30,6 +30,37 @@ export function bindWorktree(workflow: Workflow, worktree?: RunWorktree): Workfl
   return bound;
 }
 
+/**
+ * The branch that a fresh copy starts from. Undefined: the main branch of the
+ * server. A branch that a step makes is not on the server yet.
+ */
+function chosenBranch(workflow: Workflow): string | undefined {
+  const chosen = workflow.defaults?.branch?.trim() ?? '';
+  const made = workflow.nodes.some(({ type, config }) => {
+    if (type !== 'git' || config.gitOp?.op !== 'branchCreate') return false;
+    const name = config.gitOp.name.trim();
+    return name === '' || name === chosen;
+  });
+  return chosen === '' || made ? undefined : chosen;
+}
+
+/** What is wrong with `defaults.worktreeFresh`. Mirrors `fresh_problem`. */
+export function freshProblems(
+  workflow: Workflow,
+): ['worktree-fresh-alone' | 'git-branch-invalid', string][] {
+  if (workflow.defaults?.worktreeFresh !== true) return [];
+  if (workflow.defaults.worktree !== true)
+    return [
+      [
+        'worktree-fresh-alone',
+        'Only a run with its own copy can start from the newest state on the server. Turn on “Let each run work in its own copy” too.',
+      ],
+    ];
+  const branch = chosenBranch(workflow);
+  const problem = branch === undefined ? null : branchNameProblem(branch);
+  return problem === null ? [] : [['git-branch-invalid', problem]];
+}
+
 const slug = (name: string): string =>
   name
     .replace(/[^\w.]+/g, '-')
@@ -56,6 +87,10 @@ export function previewWorktree(
       .sort((a, b) => Number(a.type === 'file') - Number(b.type === 'file'))
       .map((n) => filled(n.config.workingDir))
       .find((dir) => dir !== '');
+  if ((project === undefined || project === '') && workflow.defaults.worktreeFresh)
+    throw new Error(
+      'This workflow has no project folder, so a run cannot start from the newest state on the server. Choose the folder of a project that uses Git, or turn off “Start from the newest state on the server” in the settings of the workflow.',
+    );
   if (project === undefined || project === '')
     return {
       note: 'This workflow has no project folder, so the run has no worktree of its own.',
