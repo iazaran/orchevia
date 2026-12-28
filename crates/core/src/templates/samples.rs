@@ -7,8 +7,11 @@
 
 use super::{builtin_templates, Template};
 use crate::engine::Engine;
+use crate::language::Language;
 use crate::routine::{proof, Sample};
 use crate::workflow::Workflow;
+use crate::your_words::in_your_words;
+use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
@@ -111,6 +114,47 @@ pub async fn add(engine: &Engine, workflow_id: &str, template_id: &str) -> Resul
         added += 1;
     }
     Ok(added)
+}
+
+/// The first example of a template, gone through.
+#[derive(Debug, Serialize)]
+pub struct Tried {
+    /// What the example has in it, in a few words.
+    pub name: String,
+    /// The day on which it takes place.
+    pub day: String,
+    /// What each step of the template gave, by its id.
+    pub results: BTreeMap<String, String>,
+}
+
+/// Go through the first example of a template, to show somebody what it does.
+/// This happens apart from everything else on this computer: no workflow and no
+/// run is saved, nothing is read, asked, sent or written.
+pub async fn try_first(template_id: &str, language: Language) -> Result<Tried, String> {
+    let templates = builtin_templates();
+    let template = templates.iter().find(|one| one.id == template_id);
+    let sample = of(template_id).first();
+    let (template, sample) = (template.zip(sample)).ok_or("This template has no example.")?;
+    let mut workflow = template.workflow.clone();
+    in_your_words(&mut workflow, language);
+    let mut sample = sample.clone();
+    chosen_here(&mut sample, &template.workflow, &workflow);
+    sample.language = Some(language.code().into());
+    let engine = proof::apart(&workflow)?;
+    let example = proof::example(&sample, "example-1", &workflow.id);
+    let example = example.ok_or("The day of this example is not a date.")?;
+    let saved = engine.db().save_example(example.clone());
+    saved.map_err(|error| error.to_string())?;
+    let gone = engine.go_free(&workflow, &example, true).await;
+    let gone = gone.map_err(crate::engine::plainly)?;
+    if !gone.outcome.problem.is_empty() {
+        return Err(gone.outcome.problem);
+    }
+    Ok(Tried {
+        name: sample.name,
+        day: sample.day,
+        results: gone.results,
+    })
 }
 
 #[cfg(all(test, unix))]

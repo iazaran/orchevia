@@ -147,6 +147,7 @@ import {
   importTemplateDocument,
   validateTemplate,
 } from './templates';
+import type { TriedSample } from './template-example';
 import { takenFrom, type ChosenSource } from './template-source';
 import { readLocal, writeLocal } from './storage';
 import {
@@ -917,6 +918,9 @@ export interface Backend {
   /** Give a workflow that a template just made its made-up examples. Says how
    * many there are. */
   addTemplateSamples(workflowId: string, templateId: string): Promise<number>;
+  /** Go through the first made-up example of a template. Nothing is saved, asked
+   * or sent. */
+  tryTemplateSample(templateId: string): Promise<TriedSample>;
   /** The file that a workflow came from. */
   routineFile(workflowId: string): Promise<string | null>;
   /** The values of an example that look private, with a made-up one for each. */
@@ -1846,6 +1850,9 @@ class TauriBackend implements Backend {
   }
   addTemplateSamples(workflowId: string, templateId: string): Promise<number> {
     return this.invoke('add_template_samples', { workflowId, templateId });
+  }
+  tryTemplateSample(templateId: string): Promise<TriedSample> {
+    return this.invoke('try_template_sample', { templateId });
   }
   routineFile(workflowId: string): Promise<string | null> {
     return this.invoke('routine_file', { workflowId });
@@ -10170,6 +10177,9 @@ class MockBackend implements Backend {
   }
   async addRoutine(file: string): Promise<StoredWorkflow> {
     return this.routines.add(file);
+  }
+  async tryTemplateSample(templateId: string): Promise<TriedSample> {
+    return this.routines.trySample(templateId);
   }
   async addTemplateSamples(workflowId: string, templateId: string): Promise<number> {
     return this.routines.addSamples(workflowId, templateId);

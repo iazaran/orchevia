@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   profilesForRole,
   profileInstalled,
@@ -32,6 +32,7 @@ import { Notice, useNoticeMessage } from './Notice';
 import { sourceMissing, TemplateSourceField } from './TemplateSourceField';
 import { ToolGrantNotice } from './ToolGrantNotice';
 import { TouchDetails } from './TouchLabel';
+import { TryExampleButton } from './TryExample';
 import { withRoles } from '../lib/touch';
 import { errorMessage } from '../lib/errors';
 import { messageTarget } from '../lib/plain-steps';
@@ -419,6 +420,21 @@ export function TemplatesView(): React.JSX.Element {
     if (templateRoleSteps(template).length) loadProfiles();
     else setUseRoleMap({});
   };
+  // Another page asked for the setup of a template.
+  const wanted = useAppStore((s) =>
+    s.templateSetup === null
+      ? undefined
+      : s.builtinTemplates.find((one) => one.id === s.templateSetup),
+  );
+  const openWanted = useEffectEvent((template: WorkflowTemplate) => {
+    useAppStore.setState({ templateSetup: null });
+    openUse(template, true);
+  });
+  useEffect(() => {
+    if (wanted === undefined) return;
+    const soon = setTimeout(() => openWanted(wanted));
+    return () => clearTimeout(soon);
+  }, [wanted]);
 
   const instantiate = (): void => {
     if (!useTarget || creating || recheckingSelection || useRoleMap === undefined) return;
@@ -833,16 +849,19 @@ export function TemplatesView(): React.JSX.Element {
           <p className="field-hint">
             These are starting points. Build your own workflow for any field.
           </p>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              useAppStore.getState().setPendingIntent({ kind: 'new' });
-              setView('workflows');
-            }}
-          >
-            <Icon name="plus" size={14} /> Start from scratch
-          </button>
+          <div className="step-row">
+            <TryExampleButton />
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                useAppStore.getState().setPendingIntent({ kind: 'new' });
+                setView('workflows');
+              }}
+            >
+              <Icon name="plus" size={14} /> Start from scratch
+            </button>
+          </div>
         </div>
         {domain === 'all' && query.trim() === '' && (
           <div className="template-quick" role="group" aria-label="Quick start">

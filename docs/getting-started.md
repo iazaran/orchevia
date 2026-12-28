@@ -60,6 +60,17 @@ names the workflow, the tool, the folder and what it may do.
   **Get set up** on Home. Until you answer, each AI tool follows its own permission
   settings, system notifications are off and no app is connected.
 
+## Try an example with made-up invoices
+
+**Try an example** is on **Home** until you have a run of your own, and always on the page
+**Templates**. It needs no AI, no account and no app. Orchevia goes through five made-up invoices with
+fixed rules and shows at once what came of it: two reminders are ready, one invoice needs a due date,
+and nothing was sent.
+
+Nothing of the example is kept: no workflow, no run and no file. **Use it with your own invoices** opens
+the setup of the template. There you choose where they are: in a table file or in
+[a business app](./business-apps.md#reminders-for-the-invoices-in-your-app).
+
 ## See what is new, without any setup
 
 **Show what is new in a folder** and **Collect new headlines** need no AI, no account

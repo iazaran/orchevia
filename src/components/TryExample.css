@@ -1,0 +1,35 @@
+.home-card.example-offer {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 12px;
+}
+.example-offer p {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--text-1);
+}
+.example-result {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+}
+.example-drafts {
+  max-height: 300px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-s);
+  background: var(--bg-2);
+  font-family: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.example-given :is(th, td) {
+  overflow-wrap: normal;
+}
