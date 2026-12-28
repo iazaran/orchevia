@@ -125,7 +125,12 @@ estimates are available in the closed part **What the AI used** on each step; th
 any attempt has reported or finished without a report, the empty summary is hidden.
 A missing USD report stays unknown; it is never converted to zero.
 
-Claude's `total_cost_usd` is preserved as `agentUsage.reported_cost_usd`. It is the
+Claude's `total_cost_usd` is kept as `agentUsage.reported_cost_usd`. Since version
+2.1.277 Claude Code adds what a conversation cost before to every turn that continues
+it, and Codex does the same with its tokens. Orchevia keeps only what each turn added
+(v1.3.1), so a shared conversation is not counted twice in the run, the spend limit or
+the monthly budget. When the two numbers do not fit together, for example because the
+program was updated in between, the reported number stays as it is. The dollars are the
 **API value**: what pay-as-you-go API pricing would charge for the same tokens, not a
 subscription charge. Claude documents that its session dollar figure is computed from
 token pricing and is not relevant to billing for Pro, Max and Ultra plans. Codex

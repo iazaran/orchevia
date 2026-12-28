@@ -14,6 +14,17 @@ pub(crate) const NOT_COMPLETED: &str =
 
 const MAX_TEXT: usize = 200_000;
 const MAX_EVENT_BYTES: usize = 4_000_000;
+/// Since this version a conversation of Claude Code that goes on begins with the
+/// dollars it cost before. Until then every turn began at zero.
+const CLAUDE_COUNTS_ON: (u64, u64, u64) = (2, 1, 277);
+/// What Codex counts for the whole conversation, in every turn again.
+const CODEX_TOTALS: &[&str] = &[
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+];
 const MAX_DIGEST_FILES: usize = 100;
 const MAX_DIGEST_COMMANDS: usize = 60;
 const MAX_DIGEST_TASKS: usize = 40;
@@ -104,6 +115,16 @@ fn listed_errors(errors: &Value) -> Option<String> {
         .filter(|text| !text.is_empty())
         .collect();
     (!texts.is_empty()).then(|| texts.join("\n"))
+}
+
+/// `total` without `before`, and nothing when that would be less than zero.
+fn less(total: &Value, before: &Value) -> Option<Value> {
+    if let (Some(total), Some(before)) = (total.as_u64(), before.as_u64()) {
+        return total.checked_sub(before).map(Value::from);
+    }
+    let left = total.as_f64()? - before.as_f64()?;
+    // 0.3 - 0.1 is 0.19999999999999998 for a computer.
+    (left >= 0.0).then(|| serde_json::json!((left * 1e9).round() / 1e9))
 }
 
 /// A tool call waiting for its result.
@@ -613,6 +634,8 @@ pub(crate) struct AgentOutput {
     spoke: bool,
     /// Why an AI service gave no answer, as Orchevia itself found out.
     no_answer: Option<Why>,
+    /// The version of Claude Code, as it says itself.
+    version: Option<(u64, u64, u64)>,
     /// What the CLI did, from its own events (see [`AgentDigest`]).
     pub digest: AgentDigest,
     pending_tools: HashMap<String, PendingTool>,
@@ -650,6 +673,7 @@ impl AgentOutput {
             touched: false,
             spoke: false,
             no_answer: None,
+            version: None,
             digest: AgentDigest::default(),
             pending_tools: HashMap::new(),
         }
@@ -752,6 +776,47 @@ impl AgentOutput {
         self.background |= value["is_backgrounded"] == true
             || value["patch"]["is_backgrounded"] == true
             || value["tool_use_result"]["backgroundTaskId"].is_string();
+    }
+
+    /// What the whole conversation used until now, when it is certain that its
+    /// program counts on from there in the next turn. Claude Code says its
+    /// version. Codex does not, but it has reported the tokens of its thinking
+    /// only since a version that counts on. A program that was ended may not
+    /// have saved its totals.
+    pub fn totals(&self) -> Option<Value> {
+        if self.stayed_open {
+            return None;
+        }
+        let names: &[&str] = match self.adapter {
+            AdapterKind::Claude if self.version.is_some_and(|v| v >= CLAUDE_COUNTS_ON) => {
+                &["reported_cost_usd"]
+            }
+            AdapterKind::Codex if self.usage["reasoning_output_tokens"].is_u64() => CODEX_TOTALS,
+            _ => return None,
+        };
+        let found: serde_json::Map<String, Value> = names
+            .iter()
+            .filter_map(|name| Some(((*name).to_string(), self.usage.get(*name)?.clone())))
+            .collect();
+        (!found.is_empty()).then_some(Value::Object(found))
+    }
+
+    /// Leave only what this turn used. `before` are the [`totals`] of the turn
+    /// that it goes on from. When the two do not fit together, everything stays
+    /// as the program reported it.
+    ///
+    /// [`totals`]: Self::totals
+    pub fn leave_out(&mut self, before: &Value) {
+        let Some(Value::Object(now)) = self.totals() else {
+            return;
+        };
+        let own: Option<Vec<(String, Value)>> = now
+            .into_iter()
+            .map(|(name, total)| Some((name.clone(), less(&total, before.get(&name)?)?)))
+            .collect();
+        for (name, value) in own.unwrap_or_default() {
+            self.usage[name] = value;
+        }
     }
 
     /// Copy observed in-CLI counts into the usage envelope. Called when a
@@ -1244,6 +1309,9 @@ impl AgentOutput {
             .filter(|id| uuid::Uuid::parse_str(id).is_ok())
         {
             self.session_id = Some(id.to_string());
+        }
+        if let Some(version) = value["claude_code_version"].as_str() {
+            self.version = crate::updates::parse_version(version);
         }
         match (self.adapter, kind) {
             (AdapterKind::Claude, "assistant") => {

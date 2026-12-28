@@ -5337,7 +5337,24 @@ struct ManagedAgent {
     key: String,
     group: String,
     resume_id: Option<String>,
+    /// What the conversation used before this turn, when that is certain.
+    used_before: Option<serde_json::Value>,
     turn: u32,
+}
+
+impl ManagedAgent {
+    /// Some programs report what the whole conversation used. Keep that for the
+    /// next turn, and count only what this attempt added.
+    fn settle_usage(&self, decoded: &mut AgentOutput, attempt: u32) -> Option<serde_json::Value> {
+        let totals = decoded.totals();
+        let goes_on = attempt == 1
+            && self.resume_id.is_some()
+            && decoded.session_id.as_deref() == self.resume_id.as_deref();
+        if let Some(before) = self.used_before.as_ref().filter(|_| goes_on) {
+            decoded.leave_out(before);
+        }
+        totals
+    }
 }
 
 impl TaskInput {
@@ -6157,6 +6174,7 @@ async fn execute_agent_turn(
             (metadata["agentSession"]["key"].as_str() == Some(&key)).then_some((row, metadata))
         });
         let mut resume_id = None;
+        let mut used_before = None;
         let mut turn = 1;
         if let Some((row, value)) = previous {
             let session = &value["agentSession"];
@@ -6173,6 +6191,7 @@ async fn execute_agent_turn(
                     .filter(|id| uuid::Uuid::parse_str(id).is_ok())
                 {
                     resume_id = Some(id.to_string());
+                    used_before = session.get("totals").cloned();
                     turn = count as u32 + 1;
                     if let Some(note) = opinion::since_then(row, &value) {
                         let note = match &to.veil {
@@ -6204,6 +6223,7 @@ async fn execute_agent_turn(
             key,
             group,
             resume_id,
+            used_before,
             turn,
         });
     }
@@ -9277,6 +9297,9 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     }
                     if let Some(a) = agent {
                         metadata["agentSession"] = serde_json::json!({"key":a.key,"group":a.group,"id":decoded.session_id,"turn":if attempt == 1 {a.turn}else{1},"reused":expected_id.is_some(),"usable":code == Some(0) && decoded.success() && decoded.session_id.is_some()});
+                        if let Some(totals) = a.settle_usage(&mut decoded, attempt) {
+                            metadata["agentSession"]["totals"] = totals;
+                        }
                     }
                     if decoded.stayed_open {
                         metadata["agentOutputNote"] = serde_json::json!(STAYED_OPEN);
@@ -9518,6 +9541,9 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 }
                 if let Some(mut decoded) = stream.as_ref().and_then(|s| s.lock().ok()) {
                     decoded.finish();
+                    if let Some(a) = agent {
+                        a.settle_usage(&mut decoded, attempt);
+                    }
                     metadata["agentUsage"] = decoded.usage.clone();
                     metadata["agentActivity"] = serde_json::json!(decoded.activity);
                     if !decoded.digest.is_empty() {
