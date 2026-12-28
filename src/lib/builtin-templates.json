@@ -6955,7 +6955,7 @@
     "start": {
       "by": "event",
       "kind": "newMail",
-      "words": "invoice, receipt, bill, rechnung, facture, factura, fattura, factuur",
+      "words": "invoice, receipt, bill, rechnung, quittung, kassenbon, zahlungsbeleg, facture, votre reçu, reçu de paiement, factura, recibo, fattura, factuur, kassabon, betaalbewijs",
       "folder": true
     },
     "samples": [
@@ -7624,7 +7624,7 @@
     "start": {
       "by": "event",
       "kind": "newMail",
-      "words": "booking, reservation, buchung, réservation, reserva, prenotazione"
+      "words": "booking, reservation, reservierung, buchung, réservation, reserva, prenotazione, boeking, reservering"
     },
     "samples": ["A new booking", "A mail that is no booking"]
   },
@@ -7777,6 +7777,11 @@
           "config": {
             "args": [],
             "extendOnOutput": false,
+            "retry": {
+              "maxAttempts": 3,
+              "delayMs": 60000,
+              "backoff": false
+            },
             "http": {
               "method": "get",
               "url": "{{input.site}}"
@@ -7838,7 +7843,7 @@
           },
           "config": {
             "args": [],
-            "message": "{{input.site}} could not be opened. Orchevia looks again by itself, and you hear about it once a day at most.",
+            "message": "{{input.site}} could not be opened. You see the reason in this run. Orchevia looks again by itself, and you hear about it once a day at most.",
             "extendOnOutput": false,
             "subject": "Your website does not answer",
             "sendTo": "inbox"
