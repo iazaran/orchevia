@@ -62,6 +62,9 @@ function renderLine(pieces: Piece[]): React.ReactNode {
   );
 }
 
+/** Characters. A longer text has no colors: drawing them again takes too long. */
+export const COLORED_UP_TO = 30_000;
+
 /**
  * JSON text area with syntax colors, line numbers and a live syntax check
  * that points at the line and column of the first problem. The textarea
@@ -96,7 +99,17 @@ export function JsonEditor({
     () => (allowEmpty === true && value.trim() === '' ? null : checkJsonSyntax(value)),
     [value, allowEmpty],
   );
-  const lines = useMemo(() => highlightLines(value, error?.offset), [value, error]);
+  const colored = value.length <= COLORED_UP_TO;
+  const lines = useMemo(
+    () => (colored ? highlightLines(value, error?.offset) : []),
+    [colored, value, error],
+  );
+  const lineCount = colored ? lines.length : value.split('\n').length;
+  const numbers = useMemo(
+    () =>
+      colored ? '' : Array.from({ length: lineCount }, (_, at) => at + 1).join('\n'),
+    [colored, lineCount],
+  );
   // Move the colored copy and the line numbers with the textarea. A
   // transform (not scrollTop) keeps them aligned even when the textarea's
   // horizontal scroll bar makes it scroll further than they could.
@@ -122,7 +135,7 @@ export function JsonEditor({
   const empty = value.trim() === '';
   return (
     <div
-      className={`json-editor${error !== null ? ' has-error' : ''}${readOnly === true ? ' is-readonly' : ''}`}
+      className={`json-editor${colored ? '' : ' is-plain'}${error !== null ? ' has-error' : ''}${readOnly === true ? ' is-readonly' : ''}`}
       style={{ '--json-rows': rows } as React.CSSProperties}
     >
       <div className="json-editor-body">
@@ -136,6 +149,7 @@ export function JsonEditor({
                 {index + 1}
               </span>
             ))}
+            {numbers}
           </span>
         </div>
         <div className="json-editor-text">
@@ -149,6 +163,7 @@ export function JsonEditor({
                   {renderLine(line)}
                 </span>
               ))}
+              {!colored && value}
             </span>
           </pre>
           <textarea
@@ -178,7 +193,7 @@ export function JsonEditor({
             ? describeJsonError(error)
             : empty
               ? 'Paste or type JSON.'
-              : `Valid JSON · ${String(lines.length)} ${lines.length === 1 ? 'line' : 'lines'}`}
+              : `Valid JSON · ${String(lineCount)} ${lineCount === 1 ? 'line' : 'lines'}`}
         </span>
         {readOnly !== true && (
           <button
