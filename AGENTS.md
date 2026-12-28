@@ -71,6 +71,8 @@ an installed Orchevia first, or the dev build just focuses it and exits.
 - Dark-first via CSS vars in `src/styles.css`; light theme is
   `[data-theme='light']` overrides only. Long text: capped scroll regions,
   `<details>` expansion, ellipsis + `title` tooltips — never an unbounded wall.
+- An opened `<details>` gets its soft background from one rule in
+  `src/styles.css`. One that is a box of its own goes on the list there.
 - Timestamps: `formatTime`/`formatDate` from `src/lib/time.ts` (exact value in
   `title`). Destructive actions always confirm; empty/loading/error states on
   every view; `aria` labels on icon-only buttons.

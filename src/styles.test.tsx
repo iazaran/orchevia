@@ -417,3 +417,77 @@ it('keeps the tools of the map on a phone', () => {
   expect(shown()).toBe('none');
   layout.remove();
 });
+
+it('shows with a soft background where an opened part begins and ends', () => {
+  const { container } = render(
+    <>
+      <details>
+        <summary>Closed</summary>
+      </details>
+      <details open>
+        <summary>Open</summary>
+      </details>
+      <details open className="input-details">
+        <summary>Open, with a style of its own</summary>
+      </details>
+      <details open className="playbook-section">
+        <summary>A box already</summary>
+      </details>
+      <details open className="field-hint">
+        <summary>Only some more words</summary>
+      </details>
+    </>,
+  );
+  // The test page has no colours of a variable, so the padding tells where it counts.
+  const area = [...container.querySelectorAll('details')].map(
+    (one) => getComputedStyle(one).paddingBottom === '10px',
+  );
+  expect(area).toEqual([false, true, true, false, false]);
+  expect(css).toMatch(
+    /details\[open\]:where\([^{]*\{[^}]*background: var\(--opened-bg\)/,
+  );
+});
+
+/** A colour of the theme as red, green, blue and how much it covers. */
+function colour(name: string, theme: ':root' | "[data-theme='light']"): number[] {
+  const all = readFileSync('src/brand.css', 'utf8') + css;
+  const own = theme === ':root' ? '' : rule(theme);
+  const value = (key: string): string => {
+    const found =
+      new RegExp(`--${key}: ([^;]+);`).exec(own) ??
+      new RegExp(`--${key}: ([^;]+);`).exec(all);
+    if (found?.[1] === undefined) throw new Error(`No colour ${key}`);
+    const other = /^var\(--([\w-]+)\)$/.exec(found[1]);
+    return other?.[1] === undefined ? found[1] : value(other[1]);
+  };
+  const text = value(name);
+  if (text.startsWith('rgba(')) return text.slice(5, -1).split(',').map(Number);
+  const hex = /^#([\da-f]{6})$/i.exec(text)?.[1] ?? '';
+  if (hex === '') throw new Error(`Cannot read ${text}`);
+  return [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)).concat(1);
+}
+
+it.each([':root', "[data-theme='light']"] as const)(
+  'keeps hints easy to read on an opened part inside another in %s',
+  (theme) => {
+    const over = (top: number[], under: number[]): number[] =>
+      [0, 1, 2].map(
+        (at) => (top[at] ?? 0) * (top[3] ?? 1) + (under[at] ?? 0) * (1 - (top[3] ?? 1)),
+      );
+    const light = (one: number[]): number => {
+      const [r = 0, g = 0, b = 0] = one.slice(0, 3).map((part) => {
+        const share = part / 255;
+        return share <= 0.03928 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const soft = colour('opened-bg', theme);
+    for (const surface of ['bg-0', 'bg-1', 'bg-2']) {
+      const twice = over(soft, over(soft, colour(surface, theme)));
+      const [high = 0, low = 0] = [light(colour('text-2', theme)), light(twice)].sort(
+        (a, b) => b - a,
+      );
+      expect((high + 0.05) / (low + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+  },
+);
