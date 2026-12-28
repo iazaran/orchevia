@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConfirmHost } from './ConfirmDialog';
 import { InboxView } from './InboxView';
+import { ALERTS_CARD } from './AlertChannels';
 import { PreflightDialog, StartCheck } from './Preflight';
 import * as backendModule from '../lib/backend';
 import { __setMockBackendForTests } from '../lib/backend';
@@ -180,6 +181,23 @@ it('says the offer in the start form too, and nothing to a browser that may not 
   render(<StartCheck workflow={workflow} by={byHand} />);
   expect(await screen.findByText('Ready')).toBeVisible();
   expect(screen.queryByText(offer.problem)).toBeNull();
+});
+
+it('leads to the card of the alerts, which only the computer has', async () => {
+  vi.spyOn(backend, 'preflight').mockResolvedValue(finds([service]));
+  const lead = async (): Promise<string | null> => {
+    useAppStore.setState({ view: 'workflows', pendingSettingsSection: null });
+    const { unmount } = render(
+      <PreflightDialog workflow={workflow} by={byHand} onClose={vi.fn()} />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Alerts' }));
+    unmount();
+    expect(useAppStore.getState().view).toBe('automations');
+    return useAppStore.getState().pendingSettingsSection;
+  };
+  expect(await lead()).toBe(ALERTS_CARD);
+  vi.spyOn(backendModule, 'pairedBrowser').mockReturnValue({} as never);
+  expect(await lead()).toBeNull();
 });
 
 it('never shows a paired browser what was true before the last change', async () => {

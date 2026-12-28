@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ALERTS_CARD } from './AlertChannels';
 import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
@@ -574,6 +575,8 @@ function openPlace(finding: Finding, workflow: Workflow, by: Starter): void {
       store.setView('automations');
       return;
     case 'alerts':
+      // A browser has no such card: the services stay on the computer.
+      if (pairedBrowser() === null) store.setPendingSettingsSection(ALERTS_CARD);
       store.setView('automations');
       return;
     case 'mailboxes':

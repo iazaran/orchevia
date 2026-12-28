@@ -1,5 +1,6 @@
 import type { WorkflowTemplate } from '../lib/generation';
 import type { AgentProfile } from '../lib/agents';
+import type { AlertChannel } from '../lib/alerts';
 import type { McpServerConfig } from '../lib/integrations';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -974,6 +975,53 @@ it('keeps drafts and invoices for the person, unless they choose a service', asy
   expect(await sent()).toEqual(['inbox']);
   expect(await sent('Team')).toEqual([team.id]);
   expect(await sent('My Inbox and every service I turned on')).toEqual([undefined]);
+});
+
+it('adds a service on top of the window, chooses it and loses nothing', async () => {
+  const { backend, user, open } = await templateSetup();
+  const saved: AlertChannel[] = [];
+  backend.listAlertChannels = () => Promise.resolve([...saved]);
+  backend.saveAlertChannel = (channel) => {
+    const next = { ...channel, id: `s${String(saved.length + 1)}` };
+    saved.push(next);
+    return Promise.resolve(next);
+  };
+  const test = vi.fn(() => Promise.resolve());
+  backend.testAlertChannel = test;
+  render(<TemplatesView />);
+  useAppStore.setState({ view: 'templates' });
+  const dialog = within(await open('Morning News Brief'));
+  await user.selectOptions(dialog.getByLabelText('Language of the results'), 'fr');
+  const add = async (name: string): Promise<void> => {
+    await user.click(await dialog.findByRole('button', { name: 'Add a service' }));
+    const form = within(
+      await screen.findByRole('dialog', { name: 'Add a service for alerts' }),
+    );
+    await user.type(form.getByLabelText('Name (optional)'), name);
+    await user.click(form.getByRole('button', { name: 'Save and send a test' }));
+  };
+  expect(
+    await dialog.findByText(/reach your phone.*not about a mailbox that a workflow/),
+  ).toBeVisible();
+  await add('My phone');
+  const to = dialog.getByLabelText('Where should it tell you?');
+  await waitFor(() => expect(to).toHaveDisplayValue('My phone'));
+  expect(await dialog.findByText('Sent a test to My phone.')).toBeVisible();
+  expect(test).toHaveBeenLastCalledWith('s1');
+  expect(useAppStore.getState().view).toBe('templates');
+  expect(dialog.getByLabelText('Language of the results')).toHaveValue('fr');
+  expect(dialog.queryByText(/reach your phone/)).toBeNull();
+
+  // The next one too, and a test that does not arrive is told here.
+  test.mockRejectedValueOnce('The server does not know this address.');
+  await add('Team');
+  await waitFor(() => expect(to).toHaveDisplayValue('Team'));
+  expect(
+    await dialog.findByText(
+      /^The test to Team did not arrive\. The server does not know/,
+    ),
+  ).toBeVisible();
+  expect(dialog.getByRole('option', { name: 'My phone' })).toBeInTheDocument();
 });
 
 it('ships no message that goes to a service nobody chose', async () => {
