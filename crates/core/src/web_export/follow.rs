@@ -529,7 +529,7 @@ pub async fn repeat<S: Site>(
                 .rows
                 .push(cells.map(Option::unwrap_or_default).collect());
         }
-        let more = next_page(site, pace, export).await?;
+        let (more, has_button) = next_page(site, pace, export).await?;
         if cut || (reading.rows.len() == most && more.is_some()) {
             notes.push(format!(
                 "It stopped after {most} rows, as you set. The list has more."
@@ -538,9 +538,17 @@ pub async fn repeat<S: Site>(
         }
         let Some(next) = more else {
             let read = reading.rows.len() + odd;
+            // A short list has no button for more. Nor has a long one after the
+            // website gave it another name.
+            let unsure = reading.pages == 1 && !has_button && read > 0;
             if total > read {
                 notes.push(format!(
                     "The website says that this list has {total} rows, and it showed only {read}. Some lists show more only when a person scrolls. A filter can make the list shorter."
+                ));
+            } else if let Some(next) = export.next.as_ref().filter(|_| unsure) {
+                notes.push(format!(
+                    "There was no {} on the page, so it read only one page. If the list has more, show it again.",
+                    shown(&next.name)
                 ));
             }
             break;
@@ -595,22 +603,23 @@ pub(super) fn columns_of(export: &WebsiteExport) -> Vec<String> {
 }
 
 /// What leads to the next page, when there is one. The last page has none, or
-/// one that cannot be pressed.
+/// one that cannot be pressed: then the second answer is `true`.
 async fn next_page<'a, S: Site>(
     site: &mut S,
     pace: Pace,
     export: &'a WebsiteExport,
-) -> Result<Option<&'a Target>, Stop> {
+) -> Result<(Option<&'a Target>, bool), Stop> {
     let Some(next) = &export.next else {
-        return Ok(None);
+        return Ok((None, false));
     };
     let began = Instant::now();
     loop {
         let mut things = answered(site, pace, next).await?;
+        let has_button = !matches!(pick(next, &things), Way::Missing);
         things.retain(|thing| !thing.disabled);
         match the_one(next, &things) {
-            Ok(_) => return Ok(Some(next)),
-            Err(stop) if stop.why == Why::Changed => return Ok(None),
+            Ok(_) => return Ok((Some(next), true)),
+            Err(stop) if stop.why == Why::Changed => return Ok((None, has_button)),
             // Two of them for a moment, while the page changes.
             Err(stop) if began.elapsed() >= pace.gone => return Err(stop),
             Err(_) => tokio::time::sleep(pace.look).await,

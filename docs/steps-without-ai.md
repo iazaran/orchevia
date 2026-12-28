@@ -112,7 +112,9 @@ pages that you showed and further pages of the list.
 - the website leads somewhere else or wants a new sign-in. Press **Sign in again** in **Settings →
   Websites**. You do not have to show the list again.
 
-A new column does not stop it. You only read about it.
+A new column does not stop it. You only read about it. The same counts when the first page has no
+button to the next one: that is so for a short list, and also after the website gave the button
+another name.
 
 **Your sign-in** stays on this computer, apart from your browser and from every other list, and
 goes when you delete the list. Orchevia never sees or writes down your password. Workflows,
