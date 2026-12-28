@@ -76,7 +76,9 @@ elif args[:2] == ["api", "graphql"]:
     elif "viewerDidAuthor" in query:
         for one in state["threads"]:
             if one["id"] == given["id"]:
-                for answer in one.get("answers", []): say(answer)
+                answers = one.get("answers", [])
+                if "--paginate" not in args: answers = answers[:100]
+                for answer in answers: say(answer)
 elif args[0] == "api" and "POST" in args:
     names = [value for name, value in fields if name == "reviewers[]"]
     teams = [value for name, value in fields if name == "team_reviewers[]"]
@@ -737,6 +739,25 @@ async fn each_conversation_gets_its_answer_once_also_after_a_lost_one() {
     let before = shop.changes();
     shop.run(&wf, "two").await;
     assert_eq!(shop.changes(), before);
+}
+
+#[tokio::test]
+async fn an_answer_is_found_however_long_the_conversation_is() {
+    let shop = Shop::new();
+    let mut long = thread(1, false);
+    let said = |words: String| json!({"body": words, "url": "https://github.com/acme/shop"});
+    let mut said: Vec<Value> = (0..120).map(|at| said(format!("Answer {at}."))).collect();
+    for at in [0, 110] {
+        said[at]["body"] = json!(format!("Fixed in {at}."));
+    }
+    long["answers"] = json!(said);
+    shop.say(json!({"threads": [long]}));
+    for (run, at) in [("one", 0), ("two", 110)] {
+        let answers = json!([{"id": "T1", "answer": format!("Fixed in {at}."), "solved": false}]);
+        let wf = shop.flow(vec![answer(&answers.to_string())]);
+        assert_eq!(shop.run(&wf, run).await, RunStatus::Succeeded);
+    }
+    assert_eq!(shop.changes(), 0);
 }
 
 #[tokio::test]

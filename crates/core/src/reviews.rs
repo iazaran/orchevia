@@ -322,9 +322,9 @@ pub(crate) fn own_answer(
     id: &str,
     answer: &str,
 ) -> Result<Option<String>, String> {
-    let query = "query($id:ID!){node(id:$id){... on PullRequestReviewThread{comments(last:50){nodes{viewerDidAuthor body url}}}}}";
+    let query = "query($id:ID!,$endCursor:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{viewerDidAuthor body url}}}}}";
     let jq = ".data.node.comments.nodes[] | select(.viewerDidAuthor) | {body, url}";
-    let lines = ask(runner, cwd, (query, jq), &[], &[("id", id)], false)?;
+    let lines = ask(runner, cwd, (query, jq), &[], &[("id", id)], true)?;
     let plain = |text: &str| text.replace("\r\n", "\n").trim().to_string();
     let mut own = lines.iter().rev();
     let same = own.find(|line| plain(line["body"].as_str().unwrap_or("")) == plain(answer));
