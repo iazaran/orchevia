@@ -598,6 +598,8 @@ function OutputBlock({
       if (justOpened) setFollowing(true);
     }
   }, [text, open, live, following]);
+  // Runs draws every step again each second while something works.
+  const formatted = useMemo(() => rich === true && isMarkdown(text), [rich, text]);
   if (text === '') return null;
   const shown = open ? text : lines.slice(0, 8).join('\n').slice(0, 1200) + '\n…';
   const where = `step ${String(step)}`;
@@ -615,7 +617,7 @@ function OutputBlock({
           setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 32);
         }}
       >
-        {rich === true && isMarkdown(text) ? (
+        {formatted ? (
           <MarkdownText text={shown} allowRaw={open} />
         ) : (
           <div dir="auto" className="log-block">
