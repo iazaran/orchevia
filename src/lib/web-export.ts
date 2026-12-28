@@ -94,6 +94,10 @@ export interface WebsiteShowing {
   steps: string[];
   /** Another website that this one wants to open, usually to sign in. */
   asks: string | null;
+  /** `asks` is only a part of this page: the check that nobody is a robot. */
+  robotCheck: boolean;
+  /** The website says that it does not work in this window. */
+  refused: boolean;
   /** Websites that only want to show a part of this page. */
   parts: string[];
   signIn: boolean;
@@ -117,9 +121,10 @@ export type ShowingAction =
   | 'next'
   | 'keepNext'
   | 'onePage'
-  | 'allow'
-  | 'refuse'
   | 'front'
+  /** The answer about this website, the one that the person read. */
+  | { allow: string }
+  | { refuse: string }
   | { allowPart: string };
 
 /** What the person decided at the end. */

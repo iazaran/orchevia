@@ -119,8 +119,8 @@ function LookedAt({ evidence }: { evidence: Evidence }): React.JSX.Element {
       {evidence.canAsk &&
         (mayRun()
           ? asked === undefined
-            ? ' GitHub was not asked yet. “Look again” asks it too.'
-            : ' “Look again” asks GitHub too.'
+            ? ' GitHub was not asked yet. “Look for changes” asks it too.'
+            : ' “Look for changes” asks GitHub too.'
           : ' This browser may only look, so it cannot ask GitHub.')}
       {evidence.hidden > 0 &&
         (evidence.hidden === 1
@@ -200,6 +200,9 @@ export function RunProof({
           <span className="status-pill status-paused">{practice.label}</span>
         )}
       </div>
+      <p className="field-hint">
+        What Orchevia itself saw in this run, kept apart from what an AI only says.
+      </p>
       {evidence === null ? (
         problem === null && <p className="field-hint">Looking at the run…</p>
       ) : (
@@ -217,7 +220,7 @@ export function RunProof({
           disabled={busy || offline}
           onClick={() => look(evidence?.canAsk === true && mayRun())}
         >
-          {busy && evidence !== null ? 'Looking…' : 'Look again'}
+          {busy && evidence !== null ? 'Looking…' : 'Look for changes'}
         </button>
         {evidence !== null && (
           <button type="button" className="btn" onClick={() => setSharing(true)}>

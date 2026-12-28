@@ -1,11 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import { ASSISTANTS, type AssistantView } from '../lib/assistants';
 import * as access from '../lib/backend';
 import { __setMockBackendForTests } from '../lib/backend';
-import { PERSONAL_SETTING } from '../lib/personal';
+import { PERSONAL_SETTING, WORK_ROLES } from '../lib/personal';
 import { useAppStore } from '../store';
 import { expectNoAxeViolations } from '../test/axe';
 import { AssistantsOffer } from './AssistantsOffer';
@@ -425,21 +425,68 @@ it('begins with the one for the work, also for somebody with a business of their
   });
 });
 
-it('says honestly when none fits, and offers to describe the work', async () => {
-  await backend.setSetting(
-    PERSONAL_SETTING,
-    JSON.stringify({ roles: ['developer'], tasks: [] }),
-  );
-  const { container } = render(<AssistantsView />);
-  expect(await screen.findByText('No assistant is made for your work yet')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Set it up' })).toBeNull();
-  await expectNoAxeViolations(container);
-  await userEvent.click(button('Show all assistants'));
-  expect(screen.getAllByRole('button', { name: 'Set it up' })).toHaveLength(7);
-  await userEvent.click(button('Describe your work'));
-  expect(useAppStore.getState()).toMatchObject({
-    view: 'workflows',
-    pendingIntent: { kind: 'generate' },
+describe('for work that has no assistant', () => {
+  const show = async (profile: object): Promise<HTMLElement> => {
+    await backend.setSetting(PERSONAL_SETTING, JSON.stringify(profile));
+    const { container } = render(<AssistantsView />);
+    await screen.findByText('The assistants here are for small businesses');
+    return container;
+  };
+
+  it('says what it knows, and offers what is ready for that work first', async () => {
+    const container = await show({ roles: ['developer', 'writer'], tasks: [] });
+    expect(
+      screen.getByText(/^Settings says what you do: Developer, Writer or editor\./),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Set it up' })).toBeNull();
+    const ready = within(
+      screen.getByRole('list', { name: 'Ready-made workflows for what you do' }),
+    );
+    expect(ready.getAllByRole('listitem')).toHaveLength(4);
+    await expectNoAxeViolations(container);
+    await userEvent.click(button('Show all assistants'));
+    expect(screen.getAllByRole('button', { name: 'Set it up' })).toHaveLength(7);
+    expect(screen.queryByRole('button', { name: 'Show all assistants' })).toBeNull();
+    await userEvent.click(button('Look at Implement a Task in Templates'));
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'templates',
+      templateQuery: 'Implement a Task',
+    });
+  });
+
+  it('drafts another one from an idea for that work, or from the own idea', async () => {
+    await show({ roles: ['designer'], tasks: [] });
+    const idea = WORK_ROLES.find(({ id }) => id === 'designer')?.ideas[0] ?? '';
+    expect(screen.getByText(new RegExp(idea.slice(0, 40)))).toBeVisible();
+    await userEvent.click(button('Draft a workflow with AI'));
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'workflows',
+      pendingIntent: { kind: 'generate', goal: idea },
+    });
+    cleanup();
+    await show({ roles: ['designer'], tasks: [], ideas: ['Sort my photos'] });
+    await userEvent.click(button('Draft a workflow with AI'));
+    expect(useAppStore.getState().pendingIntent).toEqual({
+      kind: 'generate',
+      goal: 'Sort my photos',
+    });
+  });
+
+  it('leaves out what was added already', async () => {
+    const [first] = WORK_ROLES.find(({ id }) => id === 'designer')?.templates ?? [];
+    const template = useAppStore
+      .getState()
+      .builtinTemplates.find(({ id }) => id === first);
+    if (template === undefined) throw new Error('no template');
+    await backend.saveWorkflow({ ...template.workflow, name: template.name });
+    await act(() => useAppStore.getState().refreshWorkflows());
+    await show({ roles: ['designer'], tasks: [] });
+    expect(
+      screen.queryByRole('button', { name: `Look at ${template.name} in Templates` }),
+    ).toBeNull();
+    expect(
+      screen.getAllByRole('button', { name: /^Look at .* in Templates$/ }),
+    ).toHaveLength(2);
   });
 });
 

@@ -88,6 +88,7 @@ describe('Settings, Websites', () => {
     await press(user, 'Read only this page');
     await screen.findByText(/reads this page only: 10 rows/);
     expect(screen.queryByLabelText('Pages at most')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Go to the website' })).toBeEnabled();
     await press(user, 'Show the next page');
     await screen.findByText(/presses “Next”/);
     expect(screen.getByLabelText('Name')).toHaveValue('Mine');
@@ -105,9 +106,67 @@ describe('Settings, Websites', () => {
     await press(user, 'Open the website');
     expect(await screen.findByText('login.example.org')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Start showing' })).toBeNull();
+    // The website may be behind this window.
+    await press(user, 'Go to the website');
+    expect(act).toHaveBeenLastCalledWith('front');
     await press(user, 'Open it');
     await screen.findByRole('button', { name: 'Start showing' });
-    expect(act).toHaveBeenCalledWith('allow');
+    expect(act).toHaveBeenCalledWith({ allow: 'https://login.example.org' });
+  });
+
+  const open = async (
+    user: ReturnType<typeof userEvent.setup>,
+    address: string,
+  ): Promise<void> => {
+    render(<WebsitesView />);
+    await press(user, 'Show a list');
+    await user.type(await screen.findByLabelText('Address of the website'), address);
+    await press(user, 'Open the website');
+  };
+
+  it('tells why it ends when the only way was refused', async () => {
+    const user = userEvent.setup();
+    await open(user, 'sso.example.com');
+    await press(user, 'Do not open it');
+    expect(
+      await screen.findByText(/leads to login.example.org at once/),
+    ).toBeInTheDocument();
+    // The address is still there, to try it once more.
+    expect(screen.getByLabelText('Address of the website')).toHaveValue(
+      'sso.example.com',
+    );
+  });
+
+  it('does not call a robot check a page to sign in', async () => {
+    const user = userEvent.setup();
+    await open(user, 'robot.example.com');
+    const question = await screen.findByText(/check that you are not a robot/);
+    expect(question).toHaveTextContent('challenges.cloudflare.com');
+    expect(question).not.toHaveTextContent('sign in');
+    await press(user, 'Leave it out');
+    // It can still be shown.
+    await press(user, 'Show this part');
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Show this part' })).toBeNull(),
+    );
+  });
+
+  it('says what it means when the check never ends, or the window is refused', async () => {
+    const user = userEvent.setup();
+    await open(user, 'robot.example.com');
+    await press(user, 'Show the check');
+    expect(await screen.findByText(/If the check never ends/)).toBeVisible();
+    await press(user, 'Cancel');
+    await press(user, 'Show a list');
+    await user.type(
+      await screen.findByLabelText('Address of the website'),
+      'refuses.example.com',
+    );
+    await press(user, 'Open the website');
+    expect(
+      await screen.findByText(/says that it does not work in this window/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Start showing' })).toBeEnabled();
   });
 
   it('says when the website wants a sign-in, and signs in again', async () => {

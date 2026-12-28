@@ -79,6 +79,12 @@ it('shows the exact text, who gets it and where, and the hidden words on demand'
   await userEvent.click(screen.getByRole('button', { name: 'Show the hidden words' }));
   expect(await screen.findByText('Jan Peeters')).toBeVisible();
   await expectNoAxeViolations(container);
+  // The same button takes them away again, and asks anew the next time.
+  await userEvent.click(screen.getByRole('button', { name: 'Hide the hidden words' }));
+  expect(screen.queryByText('Jan Peeters')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Show the hidden words' }));
+  expect(await screen.findByText('Jan Peeters')).toBeVisible();
+  expect(words).toHaveBeenCalledTimes(2);
 });
 
 it('says that a step does not start instead of showing a text', async () => {

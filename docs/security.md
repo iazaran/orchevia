@@ -202,7 +202,14 @@ can read the configuration, including any embedded secrets.
   - While a person shows the way it opens the website where they started, and another one only after
     they said yes. When it repeats, it opens only the recorded pages and further pages of the list.
     Pictures and scripts of a page load as in a browser. On Linux and macOS a frame of another
-    website loads only after a yes; Windows does not ask the app about frames.
+    website loads only after a yes; Windows does not ask the app about frames. After a yes, only an
+    address that the page itself wanted to go to opens in the window. What is a frame, or could be
+    one, makes the page load again.
+  - The question stands in the bar at the bottom of the website and in the window of Orchevia, and
+    each yes counts only for the website that it names. The bar is drawn in the page of the website.
+    It takes only presses of a real mouse or keyboard, and none in the first moment, but a website
+    could still cover it and get a yes that nobody meant. Such a yes opens one more website in this
+    window. It gives no website anything of Orchevia, and nothing on your computer.
   - Downloads, uploads, second windows, camera, microphone, place and notifications are refused.
     Questions of the page (`confirm`, `prompt`) are answered with no. One gap for uploads: on macOS
     and Windows a frame inside the page can still open the window to choose a file while the person

@@ -9,10 +9,14 @@ import {
   type AlertKind,
 } from '../lib/alerts';
 import { errorMessage } from '../lib/errors';
+import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { Switch } from './Switch';
+
+/** The title of the card, where another page can lead to. */
+export const ALERTS_CARD = 'alert-channels-title';
 
 type Say = (message: string | null, variant?: 'info' | 'warn' | 'error') => void;
 
@@ -40,6 +44,17 @@ export function AlertChannels({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Another page leads here, and what stands above the card is there by now.
+  const wanted = useAppStore((s) => s.pendingSettingsSection === ALERTS_CARD);
+  const ready = channels !== null;
+  useEffect(() => {
+    if (!wanted || !ready) return;
+    useAppStore.getState().setPendingSettingsSection(null);
+    const card = document.getElementById(ALERTS_CARD);
+    (card as Partial<Element> | null)?.scrollIntoView?.({ block: 'start' });
+    card?.focus({ preventScroll: true });
+  }, [wanted, ready]);
 
   const act = async (work: () => Promise<unknown>, done?: string): Promise<void> => {
     onMessage(null);
@@ -72,9 +87,9 @@ export function AlertChannels({
   };
 
   return (
-    <section aria-labelledby="alert-channels-title" className="tool-card alert-card">
+    <section aria-labelledby={ALERTS_CARD} className="tool-card alert-card">
       <div className="background-card-head">
-        <h3 id="alert-channels-title" className="card-title">
+        <h3 id={ALERTS_CARD} className="card-title" tabIndex={-1}>
           Alerts on your phone and in chat
         </h3>
         <button
@@ -182,7 +197,8 @@ const EMPTY_EMAIL = {
   to: '',
 };
 
-function AlertForm({
+/** Adds or changes a service, on this page and from where one is chosen. */
+export function AlertForm({
   channel,
   onClose,
   onSaved,
@@ -267,6 +283,8 @@ function AlertForm({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          // It can lie over another form, which must not be sent with it.
+          event.stopPropagation();
           void save();
         }}
       >

@@ -12,10 +12,15 @@ import {
 import { getBackend, mayEdit, mayRefresh } from '../lib/backend';
 import { computerMessage } from '../lib/lookout';
 import { shown } from '../lib/language';
-import { parsePersonalProfile, PERSONAL_SETTING } from '../lib/personal';
+import {
+  parsePersonalProfile,
+  PERSONAL_SETTING,
+  type PersonalProfile,
+} from '../lib/personal';
 import { useAppStore } from '../store';
 import { HelpMark } from './HelpMark';
 import { AssistantPage } from './AssistantPage';
+import { AssistantsNone } from './AssistantsNone';
 import { AssistantSetUpWindow } from './AssistantSetUp';
 import { Icon } from './Icon';
 import { Notice } from './Notice';
@@ -98,12 +103,17 @@ export function AssistantsView(): React.JSX.Element {
   const [setUp, setSetUp] = useState<string | null>(null);
   // `null` until it is known, so that the page does not jump.
   const [work, setWork] = useState<readonly string[] | null>(null);
+  const [personal, setPersonal] = useState<PersonalProfile | null>(null);
   const [everyone, setEveryone] = useState(false);
   const others = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     getBackend()
       .getSetting(PERSONAL_SETTING)
-      .then((raw) => setWork(parsePersonalProfile(raw)?.roles ?? []))
+      .then((raw) => {
+        const profile = parsePersonalProfile(raw);
+        setPersonal(profile);
+        setWork(profile?.roles ?? []);
+      })
       .catch(() => setWork([]));
   }, []);
   useEffect(() => {
@@ -226,39 +236,11 @@ export function AssistantsView(): React.JSX.Element {
         )}
         {all !== null && work !== null && (
           <>
-            {fitting?.length === 0 && (
-              <section className="home-card assistants-none">
-                <h2 className="section-title">No assistant is made for your work yet</h2>
-                <p>
-                  The seven here are for small businesses, such as a guest house, a shop
-                  or an office. Say in your own words what you do again and again, and
-                  Orchevia drafts a workflow for it.
-                </p>
-                <div className="assistants-none-ways">
-                  {mayEdit() && (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const store = useAppStore.getState();
-                        store.setPendingIntent({ kind: 'generate', goal: '' });
-                        store.setView('workflows');
-                      }}
-                    >
-                      Describe your work
-                    </button>
-                  )}
-                  {!everyone && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => setEveryone(true)}
-                    >
-                      Show all assistants
-                    </button>
-                  )}
-                </div>
-              </section>
+            {fitting?.length === 0 && personal !== null && (
+              <AssistantsNone
+                profile={personal}
+                {...(!everyone && { onShowAll: () => setEveryone(true) })}
+              />
             )}
             {(own.length > 0 || everyone) && (
               <p className="assistants-lead">

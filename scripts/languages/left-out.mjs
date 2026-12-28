@@ -236,6 +236,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/github.rs': ['refused', 'api_lines', /^review-requested/],
   'crates/core/src/login_start.rs': ['desktop_entry'],
   'crates/core/src/watch.rs': ['found'],
+  'crates/core/src/web_export/asked.rs': ['REFUSED_WORDS'],
   'crates/core/src/web_export/columns.rs': [
     'MONTH_WORDS',
     'DAY_WORDS',

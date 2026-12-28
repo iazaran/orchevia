@@ -1131,20 +1131,23 @@ v0.2.0 have no digest; their agent steps keep the earlier layout.
 
 ### What is certain (v1.2.0)
 
-Every run that waits or is over has a part **What is certain**. Its first line says
-in a few words what was checked and what is open, such as "3 checks ran, 1 was
-skipped. 1 thing is open." The details open below it:
+Every run that waits or is over has a part **What is certain**: what Orchevia itself saw
+in the run, kept apart from what an AI only says. Its first line says in a few words what
+was checked and what is open, such as "3 checks ran, 1 was skipped. 1 thing is open."
+It counts a check once, with its last result. The list below also has the earlier tries
+and the results of an earlier run, and the first line then says how many. The details
+open below it:
 
-| Part                                   | What is in it                                                                                                                                                                                                                                                                                             |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **What is still open**                 | What nobody knows, such as a message without an answer; entries, questions and approvals that wait; checks that failed or did not run; facts without a source; problems that a person let through, with their note; steps that did not finish; feedback that is not solved                                |
-| **What was checked**                   | Each check that really ran, with how it ended: test commands and other checking commands with their exit code, decisions of condition steps, facts compared with sources, entries for a table, checks on GitHub. A check that did not run says why. A failure that a later try repaired stays in the list |
-| **What other AIs say about an answer** | Each [opinion of another AI](./second-opinion.md) with its quotes, whether Orchevia found them, what the first AI replied and what a person decided                                                                                                                                                       |
-| **Where reviewers disagree**           | What each side says, whose answer the run went on with, and what a person decided after it. [Review findings guide](./pr-review.md#when-reviewers-disagree)                                                                                                                                               |
-| **What an AI says**                    | The words of AI steps, always as statements                                                                                                                                                                                                                                                               |
-| **What people decided**                | Approvals with their words, changed words, answers, feedback with the steps that were done again, entries, approvals that went on by themselves, and on which device                                                                                                                                      |
-| **What the outside confirmed**         | The lines of [Sent and changed](#sent-and-changed), with the id and the address that the service gave                                                                                                                                                                                                     |
-| **What this is about**                 | Files that the run read, made, changed or deleted, with their size and checksum; commits; pull requests with the commit that was read; tables with the number of rows; messages, drafts and comments                                                                                                      |
+| Part                                               | What is in it                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **What is still open**                             | What nobody knows, such as a message without an answer; entries, questions and approvals that wait; checks that failed or did not run; facts without a source; problems that a person let through, with their note; steps that did not finish; feedback that is not solved                                |
+| **What was checked**                               | Each check that really ran, with how it ended: test commands and other checking commands with their exit code, decisions of condition steps, facts compared with sources, entries for a table, checks on GitHub. A check that did not run says why. A failure that a later try repaired stays in the list |
+| **What other AIs say about an answer**             | Each [opinion of another AI](./second-opinion.md) with its quotes, whether Orchevia found them, what the first AI replied and what a person decided                                                                                                                                                       |
+| **Where reviewers disagree**                       | What each side says, whose answer the run went on with, and what a person decided after it. [Review findings guide](./pr-review.md#when-reviewers-disagree)                                                                                                                                               |
+| **What an AI says**                                | The words of AI steps, always as statements                                                                                                                                                                                                                                                               |
+| **What people decided**                            | Approvals with their words, changed words, answers, feedback with the steps that were done again, entries, approvals that went on by themselves, and on which device                                                                                                                                      |
+| **What this run sent or changed outside Orchevia** | The lines of [Sent and changed](#sent-and-changed): whether each one happened, how Orchevia knows, and the id and the address that the service gave                                                                                                                                                       |
+| **What this is about**                             | Files that the run read, made, changed or deleted, with their size and checksum; commits; pull requests with the commit that was read; tables with the number of rows; messages, drafts and comments                                                                                                      |
 
 No AI is asked for this. It comes from what Orchevia recorded while the run worked:
 
@@ -1162,9 +1165,9 @@ No AI is asked for this. It comes from what Orchevia recorded while the run work
   Steps that only showed something, or used a sample result, count as skipped.
 
 **Changed since** marks a line whose file, folder or commit is not the same any more.
-Orchevia compares when you open the run and when you press **Look again**, and the
-last line says when that was. It reads files and Git on the computer. Only **Look
-again** also asks GitHub whether a pull request has newer commits. A check is compared
+Orchevia compares when you open the run and when you press **Look for changes**, and the
+last line says when that was. It reads files and Git on the computer. Only **Look for
+changes** also asks GitHub whether a pull request has newer commits. A check is compared
 with the files of its folder in Git: when they changed after it ran, its result is
 about an older version. A mix of files from before and after the check counts as changed
 too, because nobody tested it. Mails, web pages and folders without Git cannot be compared

@@ -20,6 +20,7 @@ import { BackupSection } from './BackupSection';
 import { PrivacySection } from './PrivacyChoice';
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
+import { CopyButton } from './CopyButton';
 import { SharedReports } from './SharedReports';
 import { Notice, useNoticeMessage } from './Notice';
 import { ModeSwitch } from './ModeSwitch';
@@ -483,21 +484,6 @@ function DiagnosticsModal({
   bundle: string;
   onClose: () => void;
 }): React.JSX.Element {
-  const [copied, setCopied] = useState(false);
-  const copy = (): void => {
-    try {
-      void navigator.clipboard
-        .writeText(bundle)
-        .then(() => {
-          setCopied(true);
-        })
-        .catch(() => {
-          setCopied(false);
-        });
-    } catch {
-      setCopied(false);
-    }
-  };
   return (
     <Modal
       label="Report about a problem"
@@ -523,9 +509,7 @@ function DiagnosticsModal({
         <button className="btn" onClick={onClose}>
           Close
         </button>
-        <button className="btn btn-primary" onClick={copy}>
-          {copied ? 'Copied ✓' : 'Copy'}
-        </button>
+        <CopyButton className="btn btn-primary" text={bundle} />
       </div>
     </Modal>
   );

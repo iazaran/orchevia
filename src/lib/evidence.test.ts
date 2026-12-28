@@ -23,7 +23,7 @@ const words = (line: ProofLine | undefined): string =>
 
 it('says in the first line what is certain and what is open', () => {
   const say = (some: Partial<Evidence['counts']>, status = evidence.status): string =>
-    firstLine({ ...evidence, status, counts: { ...counts, ...some } });
+    firstLine({ ...evidence, status, checks: [], counts: { ...counts, ...some } });
   expect(say({ ran: 3, skipped: 1, open: 1 })).toBe(
     '3 checks ran, 1 was skipped. 1 thing is open.',
   );
@@ -38,6 +38,21 @@ it('says in the first line what is certain and what is open', () => {
   );
   expect(say({ ran: 2 }, 'paused')).toBe(
     'This run is not over yet. This is what is known so far. 2 checks ran. Nothing is open.',
+  );
+});
+
+it('says why the list has more checks than the first line counts', () => {
+  const { ran, skipped } = evidence.counts;
+  expect(lines('checks')).toHaveLength(ran + skipped + 2);
+  expect(firstLine(evidence)).toContain(
+    '4 checks ran, 2 were skipped. The list also has 1 earlier try of one of these checks. 1 result in the list comes from an earlier run.',
+  );
+  const again = evidence.checks.flatMap((check) => [
+    check,
+    { ...check, key: check.key + '2' },
+  ]);
+  expect(firstLine({ ...evidence, checks: again })).toContain(
+    'The list also has 2 earlier tries of these checks. 2 results in the list come from an earlier run.',
   );
 });
 

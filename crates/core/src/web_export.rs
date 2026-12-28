@@ -10,6 +10,7 @@
 //! [`step_problems`]; `src/test/web-export.json` pins both.
 
 mod address;
+mod asked;
 mod columns;
 mod follow;
 mod showing;
@@ -20,9 +21,10 @@ pub use address::{
     clean_start, may_open, next_page_fits, page_of, same_site, site_name, site_of, typed_address,
     QueryValue, Start,
 };
+pub use asked::{refuses_window, who_asked, Around, Asker, Away};
 pub use columns::{kind_of, table_of, ColumnKind, RawList, Table};
 pub use follow::{after_step, repeat, settle, Look, Pace, Settled, Site, Way, NO_ANSWER};
-pub use showing::{Draft, Event, Preview, Showing, ShowingView, Stage};
+pub use showing::{Bar, Draft, Event, GoOn, Place, Preview, Question, Showing, ShowingView, Stage};
 pub(crate) use store::{not_here, OLD_SIGN_INS, TABLE};
 pub use store::{ExportInfo, LastRead, SavedExport};
 pub use words::{refusal, NO_FILES};

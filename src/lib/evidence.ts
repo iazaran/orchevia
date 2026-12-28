@@ -290,7 +290,7 @@ export const PRACTICE_WORDS: Record<Practice, { label: string; hint: string }> =
 };
 
 /** What is certain and what is open, in a few short sentences. */
-export function firstLine({ counts, status }: Evidence): string {
+export function firstLine({ counts, status, checks }: Evidence): string {
   const { ran, failed, skipped, repaired, outdated, open } = counts;
   const said: string[] = [];
   if (status === 'running' || status === 'paused')
@@ -321,6 +321,28 @@ export function firstLine({ counts, status }: Evidence): string {
         skipped,
         `${String(ran)} checks ran, 1 was skipped.`,
         (n) => `${String(ran)} checks ran, ${n} were skipped.`,
+      ),
+    );
+  // The list below has more lines than this number, and says so here.
+  const replaced = checks.filter((check) => check.superseded === true).length;
+  if (replaced > 0)
+    said.push(
+      either(
+        replaced,
+        'The list also has 1 earlier try of one of these checks.',
+        (n) => `The list also has ${n} earlier tries of these checks.`,
+      ),
+    );
+  const before = checks.filter(
+    ({ superseded, earlier, outcome }) =>
+      superseded !== true && earlier === true && outcome !== 'skipped',
+  ).length;
+  if (before > 0)
+    said.push(
+      either(
+        before,
+        '1 result in the list comes from an earlier run.',
+        (n) => `${n} results in the list come from an earlier run.`,
       ),
     );
   if (failed > 0)
@@ -1091,7 +1113,8 @@ export function proofGroups(evidence: Evidence): ProofGroup[] {
     },
     {
       id: 'outside',
-      title: 'What the outside confirmed',
+      title: 'What this run sent or changed outside Orchevia',
+      hint: 'Each line says whether it happened, and how Orchevia knows.',
       lines: evidence.outside.map(sentLine),
     },
     {
