@@ -28,7 +28,8 @@ pub(super) fn with_number(
     | GitHubOp::AnswerConversations { number, .. } = &mut op
     {
         if *number == 0 {
-            *number = crate::github::own_pr(runner, root)?.number;
+            let owner = push_step::owner_of(root);
+            *number = crate::github::own_pr(runner, root, owner.as_deref())?.number;
         }
     }
     Ok(op)
@@ -105,17 +106,14 @@ fn already_reviewed<'a>(
     again: bool,
 ) -> Option<&'static str> {
     let own: Vec<&Review> = own.filter(|one| one.is_of(&one.commit)).collect();
-    let mut here = own.iter().rev().filter(|one| one.commit == head);
-    if here.any(|one| one.state == "APPROVED") {
-        return Some("The newest commit is approved already.");
+    let mut here = own.iter().filter(|one| one.commit == head).peekable();
+    if here.peek().is_some() {
+        return Some(match here.any(|one| one.state == "APPROVED") {
+            true => "The newest commit is approved already.",
+            false => "There is a review of the newest commit already.",
+        });
     }
-    match own.last() {
-        Some(last) if !again && last.commit == head => {
-            Some("There is a review of the newest commit already.")
-        }
-        Some(_) if !again => Some("There is a review of an older commit already."),
-        _ => None,
-    }
+    (!own.is_empty() && !again).then_some("There is a review of an older commit already.")
 }
 
 /// The names as the record keeps them.
@@ -392,13 +390,12 @@ fn look_at_reviews(
             },
         ));
     }
-    let seen = checked.unwrap_or_else(|| {
-        Seen::NotYet(format!(
-            "There is no review of commit {}.",
-            short_sha(&pr.head_sha)
-        ))
-    });
+    let seen = checked.unwrap_or_else(|| Seen::NotYet(no_review_of(&pr.head_sha)));
     Ok((pr, seen))
+}
+
+fn no_review_of(commit: &str) -> String {
+    format!("There is no review of commit {}.", short_sha(commit))
 }
 
 /// Mirrored by `DECISION_WORDS` in `src/lib/review-step.ts`.
@@ -472,7 +469,11 @@ pub(super) fn wait(
         Checkout::read(root)
     };
     let started = Instant::now();
-    let (mut errors, mut settled) = (0u32, 0u32);
+    let mut errors = 0u32;
+    // What a check said at the last look, and about which commit.
+    let mut settled: Option<(String, String)> = None;
+    // One more look after the end of the time, when the last one left a doubt.
+    let mut late = false;
     let mut is_known = name.is_empty();
     loop {
         if flag.load(Ordering::SeqCst) {
@@ -493,21 +494,55 @@ pub(super) fn wait(
             let (pr, seen) =
                 look_at_reviews((runner, root), awaited, checkout.as_ref(), past_grace)?;
             let is_over = awaited.once || Instant::now() >= deadline;
+            let mut once_more =
+                || !awaited.once && (!is_over || !std::mem::replace(&mut late, true));
+            let seen = match seen {
+                // A review can come a moment after the check of its bot. So the
+                // next look has to find the same for the same commit.
+                Seen::Done {
+                    sure: false, says, ..
+                }
+                | Seen::Never(says)
+                    if !awaited.once
+                        && !settled.as_ref().is_some_and(|(commit, said)| {
+                            *commit == pr.head_sha && *said == says
+                        }) =>
+                {
+                    settled = Some((pr.head_sha.clone(), says.clone()));
+                    if once_more() {
+                        return Ok(Ok(None));
+                    }
+                    Seen::NotYet(says)
+                }
+                seen => seen,
+            };
+            let seen = match seen {
+                Seen::Done { decision, says, .. } => {
+                    let done = reviewed((runner, root), &pr, decision, &says)?;
+                    // The reviews and the conversations are read one after the
+                    // other, and a commit can come between them.
+                    let now = match awaited.once {
+                        true => pr.head_sha.clone(),
+                        false => crate::github::pr_details(runner, root, number)?.head_sha,
+                    };
+                    if now == pr.head_sha {
+                        return Ok(Ok(Some(done)));
+                    }
+                    settled = None;
+                    if once_more() {
+                        return Ok(Ok(None));
+                    }
+                    Seen::NotYet(no_review_of(&now))
+                }
+                seen => seen,
+            };
             match seen {
                 Seen::Stop(why) => Ok(Err(why)),
-                // A review can come a moment after the check of its bot.
-                Seen::Done { sure: false, .. } | Seen::Never(_) if settled == 0 && !is_over => {
-                    settled = 1;
-                    Ok(Ok(None))
-                }
-                Seen::Done { decision, says, .. } => {
-                    reviewed((runner, root), &pr, decision, &says).map(|done| Ok(Some(done)))
-                }
                 Seen::NotYet(_) if !is_over => {
-                    settled = 0;
+                    settled = None;
                     Ok(Ok(None))
                 }
-                Seen::NotYet(why) | Seen::Never(why) => {
+                Seen::Done { says: why, .. } | Seen::NotYet(why) | Seen::Never(why) => {
                     let says = if awaited.once {
                         format!("{why} A rehearsal looks once and does not wait.")
                     } else if is_over {

@@ -38,6 +38,7 @@ def pull():
     return {"number": state["number"], "title": "Free shipping", "state": state["state"],
         "author": {"login": state["author"]}, "headRefName": "fix", "baseRefName": "main",
         "headRefOid": state["head"], "url": url, "isDraft": False,
+        "headRepositoryOwner": {"login": state.get("from", "acme")},
         "reviewRequests": [], "labels": []}
 if args[:2] == ["auth", "status"]:
     say(f"Logged in to github.com account {state['me']} (keyring)")
@@ -359,6 +360,33 @@ async fn the_main_branch_is_only_pushed_when_the_step_allows_it() {
     assert_eq!(shop.on_server("main"), shop.head());
 }
 
+/// Git can push to several addresses at once, and the approval names one place.
+#[tokio::test]
+async fn a_push_goes_to_the_one_place_that_was_shown() {
+    let shop = Shop::new();
+    let fork = shop.path("ana/shop.git");
+    shop.git(&["clone", "-q", "--bare", &shop.path("acme/shop.git"), &fork]);
+    shop.git(&["remote", "add", "own", &fork]);
+    shop.git(&["config", "remote.pushDefault", "own"]);
+    let wf = shop.flow(vec![gate(), push()]);
+    assert_eq!(shop.run(&wf, "one").await, RunStatus::Paused);
+    let (_, exact) = asked(&shop.bench, "one");
+    assert_eq!(exact.actions[0].target, "Branch fix of ana/shop");
+    // Another place than the one of the yes.
+    shop.git(&["config", "remote.pushDefault", "origin"]);
+    approve(&shop.bench, &wf, "one", Vec::new()).await;
+    assert_eq!(shop.on_server("fix"), "");
+
+    shop.git(&["remote", "set-url", "--add", "--push", "origin", &fork]);
+    let both = shop.path("acme/shop.git");
+    shop.git(&["remote", "set-url", "--add", "--push", "origin", &both]);
+    let wf = shop.flow(vec![push()]);
+    assert_eq!(shop.run(&wf, "two").await, RunStatus::Failed);
+    let problem = shop.problem("two", "push");
+    assert!(problem.contains("several addresses at once"), "{problem}");
+    assert_eq!(shop.on_server("fix"), "");
+}
+
 /// The computer stopped before it knew how something ended.
 fn broke_off(bench: &Bench, sql: &str) {
     let conn = bench.db.connection().unwrap();
@@ -537,6 +565,43 @@ async fn the_person_can_change_who_is_asked() {
     assert_eq!(shop.state()["asked"], json!(["carla"]), "{problem}");
 }
 
+#[tokio::test]
+async fn the_pull_request_of_a_stranger_is_never_the_own_one() {
+    let shop = Shop::new();
+    shop.say(json!({"from": "stranger", "head": "0ther"}));
+    let mut own = ask("bob", false);
+    own["config"]["githubOp"]["number"] = json!(0);
+    let wf = shop.flow(vec![own]);
+    assert_eq!(shop.run(&wf, "one").await, RunStatus::Failed);
+    let problem = shop.problem("one", "ask");
+    assert!(
+        problem.contains("no open pull request of the branch fix"),
+        "{problem}"
+    );
+    // GitHub can be a moment behind with the commit of the own one.
+    shop.say(json!({"from": "Acme"}));
+    assert_eq!(shop.run(&wf, "two").await, RunStatus::Succeeded);
+    // A fork with exactly these commits, from which the folder came.
+    shop.say(json!({"from": "stranger", "head": shop.head(), "asked": []}));
+    assert_eq!(shop.run(&wf, "three").await, RunStatus::Succeeded);
+}
+
+#[tokio::test]
+async fn nobody_is_asked_again_about_the_commit_that_they_reviewed() {
+    let shop = Shop::new();
+    let head = shop.head();
+    shop.say(json!({"reviews": [
+        review("bob", "COMMENTED", &head),
+        review("carla", "CHANGES_REQUESTED", &head),
+    ]}));
+    let wf = shop.flow(vec![ask("bob, carla", true)]);
+    assert_eq!(shop.run(&wf, "one").await, RunStatus::Succeeded);
+    let output = shop.output("one", "ask");
+    let why = "Not asked: carla. There is a review of the newest commit already.";
+    assert!(output.contains(why), "{output}");
+    assert_eq!(shop.changes(), 0);
+}
+
 // -- Wait for a review -------------------------------------------------------
 
 fn values(shop: &Shop, run: &str) -> (String, u64, Value) {
@@ -625,6 +690,40 @@ async fn a_bot_that_is_done_and_wrote_nothing_found_nothing() {
     ]}));
     assert_eq!(shop.run(&wf, "job").await, RunStatus::Succeeded);
     assert_eq!(values(&shop, "job").0, "none");
+}
+
+/// One look at a check is no proof, and neither are two at different commits.
+#[tokio::test]
+async fn a_result_counts_for_one_and_the_same_commit() {
+    let check = |conclusion: &str| {
+        json!([{"name": "CodeRabbit", "status": "completed", "conclusion": conclusion,
+                "app": "coderabbitai"}])
+    };
+    let shop = Shop::new();
+    let head = shop.head();
+    shop.say(json!({"checks": check("skipped"), "then": [
+        {},
+        {"checks": check("success")},
+        {"reviews": [review("coderabbitai", "CHANGES_REQUESTED", &head)]},
+    ]}));
+    let wf = shop.flow(vec![wait("coderabbitai", false, 20)]);
+    assert_eq!(shop.run(&wf, "checks").await, RunStatus::Succeeded);
+    assert_eq!(values(&shop, "checks").0, "changesAsked");
+
+    // A commit comes while the reviews of the one before it are read.
+    shop.commit("Another one");
+    let newer = shop.head();
+    shop.git(&["push", "-q", "origin", "fix"]);
+    shop.git(&["reset", "-q", "--hard", &head]);
+    shop.say(
+        json!({"checks": [], "head": head, "reviews": [review("bob", "APPROVED", &head)],
+        "then": [{}, {"head": newer}, {}, {"reviews": [review("bob", "COMMENTED", &newer)]}]}),
+    );
+    let wf = shop.flow(vec![wait("bob", false, 20)]);
+    let status = shop.run(&wf, "moved").await;
+    let problem = shop.problem("moved", "wait");
+    assert_eq!(status, RunStatus::Succeeded, "{problem}");
+    assert_eq!(values(&shop, "moved").0, "commented");
 }
 
 #[tokio::test]

@@ -752,6 +752,12 @@ pub enum GitHubOp {
     },
 }
 
+/// Whether this step runs `gh`. A push only needs Git, with any server.
+pub(crate) fn needs_gh(node: &Node) -> bool {
+    let op = node.config.github_op.as_ref();
+    node.kind == NodeKind::GitHub && !matches!(op, Some(GitHubOp::PushBranch { .. }))
+}
+
 impl GitHubOp {
     /// Whether it changes something on GitHub. A new operation has to be decided
     /// here. Mirrored by `changesGitHub` in `src/lib/workflow.ts`.

@@ -379,30 +379,47 @@ pub fn pr_for_branch(runner: &GhRunner, cwd: &str) -> Result<Option<PullRequest>
 }
 
 /// The open pull request of the current branch, also in a project with many
-/// others. Forks can have a branch with the same name, so of several only the
-/// one with the commit of this folder counts.
-pub(crate) fn own_pr(runner: &GhRunner, cwd: &str) -> Result<PullRequest, String> {
+/// others. A fork of somebody else can have a branch with the same name. So it
+/// has to come from `owner`, where this branch is pushed to, or have the commit
+/// of this folder.
+pub(crate) fn own_pr(
+    runner: &GhRunner,
+    cwd: &str,
+    owner: Option<&str>,
+) -> Result<PullRequest, String> {
     let branch = crate::git::current_branch(cwd)?;
     if branch == "HEAD" {
         return Err("The folder is not on a branch, so nobody can tell which pull request is meant. Write its number in the step.".into());
     }
+    let fields = format!("{PR_FIELDS},headRepositoryOwner");
     let out = runner.run(
         cwd,
         &[
-            "pr", "list", "--head", &branch, "--state", "open", "--json", PR_FIELDS, "--limit",
-            "50",
+            "pr", "list", "--head", &branch, "--state", "open", "--json", &fields, "--limit", "50",
         ],
     )?;
     let values: Vec<serde_json::Value> =
         serde_json::from_str(&out).map_err(|_| "Cannot parse `gh pr list` output.".to_string())?;
-    let mut all: Vec<PullRequest> = values.iter().filter_map(normalize_pr).collect();
-    all.retain(|pr| pr.head_branch == branch);
-    if all.len() > 1 {
-        let head = crate::git::head_sha(cwd)?;
-        all.retain(|pr| pr.head_sha == head);
+    let head = crate::git::head_sha(cwd)?;
+    let (mut ours, mut same) = (Vec::new(), Vec::new());
+    for value in &values {
+        let Some(pr) = normalize_pr(value).filter(|pr| pr.head_branch == branch) else {
+            continue;
+        };
+        let from = value["headRepositoryOwner"]["login"].as_str();
+        if from.is_some_and(|from| owner.is_some_and(|owner| same_name(from, owner))) {
+            ours.push(pr);
+        } else if pr.head_sha == head {
+            same.push(pr);
+        }
     }
-    let one = all.pop().filter(|_| all.is_empty());
-    one.ok_or_else(|| {
+    let mut all = if ours.is_empty() { same } else { ours };
+    if all.len() > 1 {
+        return Err(format!(
+            "There are several open pull requests of the branch {branch}. Write the number of one in the step."
+        ));
+    }
+    all.pop().ok_or_else(|| {
         format!("There is no open pull request of the branch {branch}. Open one first, or write its number in the step.")
     })
 }
@@ -919,14 +936,23 @@ pub(crate) fn find_new_pr(
 pub(crate) fn project_name(root: &str) -> String {
     let remotes = crate::git::remotes(root).unwrap_or_default();
     let remote = remotes.iter().find(|one| one.name == "origin");
-    let url = remote.or(remotes.first()).map_or("", |one| one.url.trim());
-    let url = url.trim_end_matches('/').trim_end_matches(".git");
+    let url = remote
+        .or(remotes.first())
+        .map_or("", |one| one.url.as_str());
+    project_at(url).unwrap_or_else(|| {
+        std::path::Path::new(root)
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+    })
+}
+
+/// `owner/name` of the project at an address of a server.
+pub(crate) fn project_at(url: &str) -> Option<String> {
+    let url = url.trim().trim_end_matches('/').trim_end_matches(".git");
     let parts: Vec<&str> = url.rsplit(['/', ':']).take(2).collect();
     match parts.as_slice() {
-        [name, owner] if !name.is_empty() && !owner.is_empty() => format!("{owner}/{name}"),
-        _ => std::path::Path::new(root)
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+        [name, owner] if !name.is_empty() && !owner.is_empty() => Some(format!("{owner}/{name}")),
+        _ => None,
     }
 }
 

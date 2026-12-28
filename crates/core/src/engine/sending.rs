@@ -124,6 +124,7 @@ pub(super) struct Sending {
     /// The answer that the exact text comes from.
     approval_id: Option<i64>,
     revision: String,
+    place: String,
     /// The approval said that this is done already, so nobody said yes to
     /// doing it now.
     done: bool,
@@ -141,6 +142,7 @@ impl Sending {
             step: step_name(&task.node),
             approval_id: approved.map(|one| one.row),
             revision: approved.map_or_else(String::new, |one| one.action.revision.clone()),
+            place: approved.map_or_else(String::new, |one| one.action.place.clone()),
             done: approved.is_some_and(|one| one.action.done),
             second: approved.map_or_else(Vec::new, |one| one.action.second.clone()),
         }
@@ -186,6 +188,14 @@ impl Sending {
     pub fn lines(&self) -> Result<Vec<Action>, String> {
         let lines = self.db.sent_before(&self.run_id, &self.node_id);
         lines.map_err(|error| error.to_string())
+    }
+
+    /// Whether this is still the version and the place that a person said yes to.
+    /// Without an approval, everything is.
+    pub fn agrees(&self, now: &Planned) -> bool {
+        self.approval_id.is_none()
+            || self.done
+            || (self.revision == now.revision && self.place == now.place)
     }
 
     /// Whether the approval showed this as done, so that nobody else may get it.

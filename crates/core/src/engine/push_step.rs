@@ -79,19 +79,39 @@ fn server_of(root: &str, branch: &str) -> Result<String, String> {
     }
 }
 
-/// Where the commits really go, when Git reads from another place.
-fn address_of(root: &str, server: &str) -> String {
-    let args = ["remote", "get-url", "--push", server];
-    let address = crate::git::git(root, &args, 10).ok();
-    let address = address.map(|url| url.trim().to_string());
-    address
-        .filter(|url| !url.is_empty())
-        .unwrap_or_else(|| server.to_string())
+/// Where the commits really go, when Git reads from another place. Git can push
+/// to several addresses at once, and then a look at one says nothing of the others.
+fn address_of(root: &str, server: &str) -> Result<String, String> {
+    let args = ["remote", "get-url", "--push", "--all", server];
+    let listed = crate::git::git(root, &args, 10).unwrap_or_default();
+    let lines = listed.lines().map(str::trim);
+    let mut all: Vec<&str> = lines.filter(|url| !url.is_empty()).collect();
+    all.dedup();
+    match all.as_slice() {
+        // The person can also write an address where the name of a server stands.
+        [] => Ok(server.to_string()),
+        [one] => Ok((*one).to_string()),
+        _ => Err(format!(
+            "Git pushes to several addresses at once for the server {server}. This step only pushes to one, so that it can look there first. Nothing was pushed."
+        )),
+    }
 }
 
-fn ask_server(root: &str, server: &str, branch: &str) -> Result<OnServer, String> {
-    let (address, name) = (address_of(root, server), format!("refs/heads/{branch}"));
-    let args = ["ls-remote", "--symref", "--", &address, "HEAD", &name];
+/// Who owns the project that the current branch is pushed to.
+pub(super) fn owner_of(root: &str) -> Option<String> {
+    let server = server_of(root, &crate::git::current_branch(root).ok()?).ok()?;
+    let project = crate::github::project_at(&address_of(root, &server).ok()?)?;
+    let (owner, _) = project.split_once('/')?;
+    Some(owner.to_string())
+}
+
+fn ask_server(
+    root: &str,
+    (server, address): (&str, &str),
+    branch: &str,
+) -> Result<OnServer, String> {
+    let name = format!("refs/heads/{branch}");
+    let args = ["ls-remote", "--symref", "--", address, "HEAD", &name];
     match crate::git::git(root, &args, PATIENCE_SECS) {
         Ok(listed) => Ok(on_server(&listed, branch)),
         Err(problem) => Err(format!(
@@ -120,6 +140,7 @@ fn without_sign_in(text: &str) -> String {
 struct Push {
     branch: String,
     server: String,
+    address: String,
     /// The commit that goes out.
     head: String,
     /// The new commits with the first line of each, the newest first. At least
@@ -149,7 +170,8 @@ impl Push {
             ));
         }
         let server = server_of(root, &branch)?;
-        let there = ask_server(root, &server, &branch)?;
+        let address = address_of(root, &server)?;
+        let there = ask_server(root, (&server, &address), &branch)?;
         let is_main = match &there.main {
             Some(main) => *main == branch,
             None => matches!(branch.as_str(), "main" | "master"),
@@ -208,6 +230,7 @@ impl Push {
             is_new,
             branch,
             server,
+            address,
             head,
             commits,
             is_there,
@@ -215,8 +238,9 @@ impl Push {
     }
 
     fn planned(&self, root: &str) -> Planned {
-        let project = crate::github::project_name(root);
-        let branch = &self.branch;
+        let project = crate::github::project_at(&self.address)
+            .unwrap_or_else(|| crate::github::project_name(root));
+        let (branch, address) = (&self.branch, without_sign_in(&self.address));
         let lines = self.commits.iter().map(|(_, line)| line.clone());
         let mut content: Vec<String> = lines.take(MAX_NAMED).collect();
         let more = self.commits.len() - content.len();
@@ -226,7 +250,7 @@ impl Push {
         Planned {
             does: format!("Push the branch {branch}"),
             target: format!("Branch {branch} of {project}"),
-            place: format!("{project}:{branch}:{}", self.server),
+            place: format!("{branch}:{}:{address}", self.server),
             content: content.join("\n"),
             revision: self.head.clone(),
             editable: false,
@@ -307,7 +331,7 @@ pub(super) fn look(root: &str, commit: &str) -> Look {
     let seen = || {
         let branch = crate::git::current_branch(root)?;
         let server = server_of(root, &branch)?;
-        ask_server(root, &server, &branch)
+        ask_server(root, (&server, &address_of(root, &server)?), &branch)
     };
     match seen() {
         Ok(there) => match there.at {
@@ -323,14 +347,14 @@ pub(super) fn look(root: &str, commit: &str) -> Look {
 }
 
 /// The page of the branch, for a project on github.com.
-fn page_of(root: &str, branch: &str) -> String {
+fn page_of(address: &str, branch: &str) -> String {
     let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_./".contains(c);
-    let remotes = crate::git::remotes(root).unwrap_or_default();
-    if remotes.iter().any(|one| one.url.contains("github.com")) && branch.chars().all(is_plain) {
-        let project = crate::github::project_name(root);
-        return format!("https://github.com/{project}/tree/{branch}");
+    match crate::github::project_at(address) {
+        Some(project) if address.contains("github.com") && branch.chars().all(is_plain) => {
+            format!("https://github.com/{project}/tree/{branch}")
+        }
+        _ => String::new(),
     }
-    String::new()
 }
 
 /// Push the branch: what the step says, its data, and a note.
@@ -344,7 +368,14 @@ pub(super) fn run(
         return Err("This step does not push.".into());
     };
     let push = Push::look(root, *allow_main)?;
-    let intent = intent(&push.planned(root));
+    let planned = push.planned(root);
+    if !sending.agrees(&planned) {
+        return Err(format!(
+            "The branch {} or its server changed right after your yes, so nothing was pushed. Go on with the run to look at it again.",
+            push.branch
+        ));
+    }
+    let intent = intent(&planned);
     // An earlier try can have done it, and then the run goes on.
     if push.is_there && !sending.has_line(&intent.part)? {
         return Err(format!(
@@ -352,7 +383,7 @@ pub(super) fn run(
             push.branch
         ));
     }
-    let page = page_of(root, &push.branch);
+    let page = page_of(&push.address, &push.branch);
     let done = sending::once(
         sending,
         &sending::Trace::new(sending, (runner, root, op), &intent.target, ""),

@@ -963,7 +963,11 @@ pub(super) fn still(
         Some(why) => Err(ask(why)),
         None => match facts {
             Err(problem) => Err(cannot(problem)),
-            Ok(_) => Ok(Some(approved)),
+            Ok(_) => {
+                let mut approved = approved;
+                approved.action.revision = then.action.revision;
+                Ok(Some(approved))
+            }
         },
     }
 }

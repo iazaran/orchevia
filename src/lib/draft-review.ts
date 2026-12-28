@@ -407,7 +407,9 @@ export function reviewDraft(
         step + ' uses a program that Orchevia does not know. Check what it may do.',
       );
     if (node.type === 'git') commands.add('git');
-    if (node.type === 'github') commands.add('gh');
+    // A push only needs Git, with any server.
+    if (node.type === 'github')
+      commands.add(c.githubOp?.op === 'pushBranch' ? 'git' : 'gh');
     if (node.type === 'workflow')
       risks.add(
         c.workflowId === undefined

@@ -6352,11 +6352,11 @@ pub(crate) fn missing_for_steps(
     let needs_git = workflow
         .nodes
         .iter()
-        .any(|n| n.kind == NodeKind::Git && done(n));
+        .any(|n| (n.kind == NodeKind::Git || push_step::pushes(n)) && done(n));
     let needs_gh = workflow
         .nodes
         .iter()
-        .any(|n| n.kind == NodeKind::GitHub && done(n));
+        .any(|n| crate::workflow::needs_gh(n) && done(n));
     if needs_git && !is_executable_available("git") {
         issues.push(crate::workflow::ValidationIssue {
             code: "git-cli-unavailable".to_string(),

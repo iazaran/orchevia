@@ -1509,7 +1509,7 @@ impl<'a> Look<'a> {
     }
 
     fn git(&mut self, here: Here<'_>, node: &Node) {
-        if node.kind == NodeKind::GitHub {
+        if crate::workflow::needs_gh(node) {
             self.github(self.finding(here, "github-cli-missing", Kind::Program, Place::Tools));
         } else if crate::engine::is_executable_available("git") {
             let finding = self.finding(here, "program-missing", Kind::Program, Place::Tools);
