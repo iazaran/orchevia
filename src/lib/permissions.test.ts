@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultProfile, type AgentProfile } from './agents';
+import shared from '../test/permission-rules.json';
 import { createEmptyWorkflow, type NodeConfig, type WorkflowNode } from './workflow';
 import {
   ruleText,
@@ -92,6 +93,8 @@ describe('tool permissions', () => {
     expect(ruleCovers('Bash(git *)', 'Bash(gitk *)')).toBe(false);
     expect(ruleCovers('Bash(git status *)', 'Bash(git *)')).toBe(false);
     expect(ruleCovers('Edit', 'Write')).toBe(false);
+    for (const { granted, asked, yes } of shared.covers)
+      expect(ruleCovers(granted, asked), `${granted} for ${asked}`).toBe(yes);
   });
 
   it('adds rules by switching a settings profile to allowed tools', () => {

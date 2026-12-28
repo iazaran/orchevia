@@ -460,6 +460,26 @@ fn permission_flags(adapter: AdapterKind) -> &'static [&'static str] {
     }
 }
 
+/// The value that a `-c sandbox_mode="…"` of Codex sets, and the argument that
+/// says so. `at` is where the option begins.
+fn sandbox_setting(args: &[String], at: usize) -> Option<(&str, &String)> {
+    let arg = args.get(at)?;
+    let (setting, whole) = match arg.as_str() {
+        "-c" | "--config" => {
+            let next = args.get(at + 1)?;
+            (next.as_str(), next)
+        }
+        text => {
+            let setting = ["--config=", "-c=", "-c"]
+                .iter()
+                .find_map(|option| text.strip_prefix(option))?;
+            (setting, arg)
+        }
+    };
+    let (name, value) = setting.split_once('=')?;
+    (name.trim() == "sandbox_mode").then(|| (value.trim().trim_matches(['"', '\'']), whole))
+}
+
 /// A profile requests a tier. Only the provider can report the effective speed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -832,10 +852,20 @@ impl AgentProfile {
 
     /// The first extra argument that sets permissions itself, if any.
     fn permission_argument(&self) -> Option<&String> {
-        self.extra_args.iter().find(|arg| {
-            permission_flags(self.adapter)
+        let args = &self.extra_args;
+        args.iter().enumerate().find_map(|(at, arg)| {
+            let is_flag = permission_flags(self.adapter)
                 .iter()
-                .any(|flag| *arg == flag || arg.starts_with(&format!("{flag}=")))
+                .any(|flag| arg == flag || arg.starts_with(&format!("{flag}=")));
+            if is_flag {
+                return Some(arg);
+            }
+            // One that opens everything takes nothing back from Full access.
+            sandbox_setting(args, at)
+                .filter(|(mode, _)| {
+                    self.adapter == AdapterKind::Codex && *mode != "danger-full-access"
+                })
+                .map(|(_, whole)| whole)
         })
     }
 
@@ -977,6 +1007,8 @@ impl AgentProfile {
                             | "-sdanger-full-access"
                     ) || (matches!(arg.as_str(), "--sandbox" | "-s")
                         && next == Some("danger-full-access"))
+                        || sandbox_setting(args, i)
+                            .is_some_and(|(mode, _)| mode == "danger-full-access")
                 }
                 AdapterKind::Muse => matches!(
                     arg.as_str(),
@@ -2160,6 +2192,33 @@ mod tests {
         }
         codex.extra_args = vec!["--sandbox".into(), "workspace-write".into()];
         assert!(!codex.has_full_access());
+    }
+
+    #[test]
+    fn own_options_that_set_permissions_match_the_shared_list() {
+        let shared: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/test/permission-rules.json")).unwrap();
+        for case in shared["arguments"].as_array().unwrap() {
+            let mut profile = claude_profile();
+            profile.adapter = serde_json::from_value(case["adapter"].clone()).unwrap();
+            profile.extra_args = serde_json::from_value(case["args"].clone()).unwrap();
+            profile.permission_level = PermissionLevel::AppDefault;
+            assert_eq!(profile.has_full_access(), case["full"] == true, "{case}");
+            assert_eq!(
+                profile.permission_argument().map(String::as_str),
+                case["sets"].as_str(),
+                "{case}"
+            );
+            // Its own option stays in charge, also when all AIs may do everything.
+            let level = profile
+                .with_app_default(PermissionLevel::FullAccess)
+                .permission_level;
+            assert_eq!(
+                level == PermissionLevel::FullAccess,
+                case["sets"].is_null(),
+                "{case}"
+            );
+        }
     }
 
     #[test]
