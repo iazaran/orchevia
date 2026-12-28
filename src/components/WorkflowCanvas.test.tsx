@@ -224,6 +224,29 @@ it('selects a duplicated step for React Flow too, so Delete removes the copy', a
   );
 });
 
+it('makes no second Start', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const wf = createEmptyWorkflow('One start');
+  useAppStore.setState({
+    selectedNodeId: wf.nodes[0]?.id ?? '',
+    selectedEdgeId: null,
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+  });
+  render(<WorkflowCanvas workflow={wf} />);
+  expect(screen.getByRole('button', { name: /Duplicate/ })).toBeDisabled();
+  act(() => useAppStore.setState({ selectedNodeId: wf.nodes[1]?.id ?? '' }));
+  expect(screen.getByRole('button', { name: /Duplicate/ })).toBeEnabled();
+});
+
 it('can shrink and hide the minimap on small canvases without editing a snapshot', async () => {
   let measure: (() => void) | undefined;
   vi.stubGlobal(

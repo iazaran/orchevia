@@ -834,7 +834,7 @@ export function WorkflowCanvas({
 
   const duplicateSelected = useCallback(() => {
     const def = workflow.nodes.find((n) => n.id === selectedNodeId);
-    if (def === undefined) return;
+    if (def === undefined || def.type === 'start') return;
     const id = newId('node');
     const copy: WorkflowNode = {
       ...def,
@@ -865,6 +865,7 @@ export function WorkflowCanvas({
     revalidate(updated);
   }, [workflow, selectedNodeId, setNodes, updateActiveWorkflow, selectNode, revalidate]);
 
+  const selectedKind = workflow.nodes.find(({ id }) => id === selectedNodeId)?.type;
   const tools = (
     <fieldset
       disabled={readOnly}
@@ -888,8 +889,12 @@ export function WorkflowCanvas({
           duplicateSelected();
           closeTools();
         }}
-        disabled={selectedNodeId === null}
-        title="Make a copy of the selected step"
+        disabled={selectedNodeId === null || selectedKind === 'start'}
+        title={
+          selectedKind === 'start'
+            ? 'A workflow has one Start, so it cannot be copied'
+            : 'Make a copy of the selected step'
+        }
       >
         ⧉ Duplicate
       </button>
