@@ -4,6 +4,54 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-28
+
+Find the right action with your own words, draft better workflows, and let a pull request go all the
+way to its review.
+
+### Added
+
+- **Find an action in your own words** ([guide](./docs/business-apps.md#find-an-action)). Write "Which
+  customers are overdue?" on Home and Orchevia shows the actions that fit, in five languages and
+  without asking an AI. **Apps** on Home and Ctrl+K show every business app. Choosing an action opens a
+  new workflow with it, and nothing runs yet.
+- **Four steps around a review on GitHub** ([guide](./docs/pr-review.md#steps-around-a-review-on-github)):
+  push the branch, ask people for a review, wait for it, and answer its conversations. A push is never
+  by force, and an answer is never written twice. An AI that drafts a workflow knows these steps.
+- **Choose the tools of an app** ([guide](./docs/agents.md)). An AI service or a model on your own
+  computer can get single tools of an app instead of all. That also makes apps usable that have more
+  tools than a model can take.
+- **Add an alert service where you choose who gets a message**, without leaving your workflow.
+- **Missing environment variables**: when a script uses an environment variable that
+  Orchevia does not see, Preflight names it and says how to set it on your system. It also says when a
+  tool of an app wants other fields than the step fills in.
+
+### Changed
+
+- **A review of a draft names what matters.** It lists only the programs and files that a workflow
+  really needs, and warns about steps at the same time only when both can run. Steps that stop the run
+  when they fail are one line, which also says how to let another AI take over.
+- **Add a step** shows a ready action before an AI step, when one fits your words.
+- **The list of apps** says which ones are set up and which work without AI. When a product has no
+  ready action, it says so and shows the other ways.
+- **Honest about what was tried.** An action that was made from the documentation of a service and not
+  yet tested with a real account says so.
+- **The window for websites** ([guide](./docs/integrations.md)) asks its questions in its own bar, so
+  they no longer open behind it. It tells a check for robots from a page to sign in, and says when a
+  website does not work there.
+- **Assistants** says why none of them fits your work, and offers ready-made workflows or a draft.
+- **Opened parts** have a soft background of their own, so you see what belongs together and can be
+  closed again.
+- **What is certain** in a run explains itself.
+
+### Fixed
+
+- **Codex 0.180** wants two options written in another way. Orchevia asks the installed Codex what it
+  knows, so older versions still work.
+- Every **Copy** button shows a check mark, or says that nothing was copied. One of them looked like an
+  alert.
+- The exact command of a step and hidden words can be hidden again after you showed them.
+
 ## [1.2.1] - 2026-12-25
 
 A small release that makes 1.2.0 easier to understand. All of it comes from people who used it.
