@@ -644,6 +644,7 @@ fn a_draft_gets_the_answer_as_plain_text_and_can_be_stopped() {
     assert!(result.timed_out);
     let cancel = AtomicBool::new(true);
     let observer = CommandObserver {
+        grace: None,
         cancel: &cancel,
         activity: &|| {},
     };

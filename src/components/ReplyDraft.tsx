@@ -1,7 +1,7 @@
 // A reply draft in Outlook: its settings in a step, and what became of it in a
 // run (v1.2.0).
 import { useId, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   DRAFT_ACCOUNT,
@@ -137,25 +137,27 @@ export function WrittenReplyDraft({
             Open the draft in Outlook
           </button>
         )}
-        <button
-          type="button"
-          className="btn"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            setError(null);
-            getBackend()
-              .lookAtReplyDraft(runId, resultId)
-              .then(setNow)
-              .catch((err: unknown) => {
-                setNow(null);
-                setError(errorMessage(err));
-              })
-              .finally(() => setBusy(false));
-          }}
-        >
-          {busy ? 'Looking…' : 'Is it still there?'}
-        </button>
+        {mayRun() && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              getBackend()
+                .lookAtReplyDraft(runId, resultId)
+                .then(setNow)
+                .catch((err: unknown) => {
+                  setNow(null);
+                  setError(errorMessage(err));
+                })
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? 'Looking…' : 'Is it still there?'}
+          </button>
+        )}
         <span className="field-hint" role="status">
           {now === null
             ? link === ''

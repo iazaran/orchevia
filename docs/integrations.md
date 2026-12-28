@@ -25,8 +25,11 @@ Safety rules enforced by the adapter (not just the UI):
 - Dirty-checkout requires an explicit opt-in (and still never discards).
 - Commits refuse empty staging; staging requires explicit paths (no implicit `-A`).
 - Worktree paths must not exist yet; removal works **only on clean worktrees**
-  and never on the main checkout — failed runs stay debuggable. A relative path
-  is inside the repository (as git resolves it) and `~/` is your home folder.
+  and never on the main checkout — failed runs stay debuggable. A worktree also stays
+  when it has commits that are on no branch, or a file that Git ignores and no tool makes
+  again, such as a `.env` that is not the same as the one in the project. The step says which.
+  A relative path is inside the repository (as git resolves it) and `~/` is your home folder.
+- A commit may take 10 minutes, so that the project's own checks before a commit can finish.
 - Branch names are validated; conflicts block branch creation.
 
 ## A worktree for each run (v1.1.0)
@@ -41,7 +44,8 @@ work in its own copy** under **More settings**. It is off unless you choose it, 
 - The folder starts at the project's last commit, without a branch. A
   **Branch create** step makes the branch there. Changes you have not committed are not
   in it, and neither are files that Git ignores, such as `node_modules` or `.env`. Add
-  a step that installs what the run needs.
+  a step that installs what the run needs. The folders of submodules are empty. A step can
+  fetch them with `git submodule update --init`.
 - **Start from the newest state on the server** (v1.3.0), below that choice, starts the
   folder from what the server has right now instead. See
   [the next chapter](#start-from-the-newest-state-on-the-server-v130).
@@ -55,7 +59,8 @@ work in its own copy** under **More settings**. It is off unless you choose it, 
   is uncommitted, every commit is on a branch, a tag or a remote, and no ignored file
   would be lost, apart from ones that tools make again, such as `node_modules` or
   `target`. A document, a finished package or a recording in a folder such as `dist`
-  counts as lost. Otherwise it stays, and the run says why.
+  counts as lost. Otherwise it stays, and the run says why. A folder with fetched submodules
+  always stays, because Git only removes it by force. Delete it yourself when you do not need it.
 - A failed run keeps its folder. Remove it from the run's page once you do not need
   it. Orchevia never forces a removal and never deletes a branch.
 - **Settings → Tools & folders** shows every folder that is still there. See
@@ -108,7 +113,7 @@ once more, because you cannot bring a folder back.
   had to stay. A folder that only has such a name, or a worktree that you made yourself, is never on it.
 - **What stays, whatever you choose.** A folder with changes that are not committed, with commits
   that are on no branch, tag or remote, with files that Git ignores and that no tool makes
-  again, or with a lock (`git worktree lock`). In a folder such as `build`, only files that
+  again, with fetched submodules, or with a lock (`git worktree lock`). In a folder such as `build`, only files that
   tools are known to write may go, so an image or a JSON file of its own keeps the folder. So does the folder of a run that is going, waits for
   you, or failed and can still go on. The list says why. **Open folder** and **Open run** lead you
   there, and **Check again** looks once more after you saved the work.
@@ -133,7 +138,9 @@ worktree cannot have them (`git-worktree-managed`).
 A workflow can `worktreeAdd` (named `wt-<branch>` by convention, stored wherever
 you choose, e.g. `/tmp/orchevia-wt-*`), run agent implementation inside it, then
 `worktreeRemove` on success. On failure the worktree is preserved with its
-uncommitted state for inspection. Tradeoff: worktrees share the object database
+uncommitted state for inspection. It also stays, and the step says why, while it
+holds a commit or a file that is nowhere else. Files in folders such as `build/`
+count too, unless their names are those that build tools write. Tradeoff: worktrees share the object database
 (fast, cheap) but run the same hooks/environment — review configuration before
 executing untrusted branches.
 
@@ -144,6 +151,10 @@ configured / unavailable / error (see **Settings → Tools & folders**). Operati
 list PRs, PR details/files/checks/comments, create PR (draft supported),
 post comment, push the branch, ask for a review, wait for a review, and answer
 its conversations. Tolerant `--json` parsing: unknown fields ignored.
+
+**PR files:** the text names up to 300 changed files with their added and removed lines, and says
+how many more there are. The data (`files`) has all that GitHub lists, at most 3,000, and `total` is
+how many files the PR changes.
 
 **PR checks:** use the installed CLI's supported `name`, `state`, and `bucket`
 fields. Pending and failed checks are returned as data, including when `gh`
@@ -170,6 +181,11 @@ and the end of each failed job's log (`gh run view --job <id> --log-failed`, up 
 two jobs; a log longer than Orchevia reads says so): give it a failure edge to an
 Agent step that reads `{{node.<id>.output}}`, fixes, commits and pushes, then wait
 again in a bounded loop.
+
+When GitHub cannot be read, because the network is away or the computer wakes up, this
+step and the two other waits (**Run a workflow**, **Wait for a review**) ask again for
+10 minutes before they fail. They fail after three looks when `gh` is not signed in or
+GitHub does not have what they ask for.
 
 **Push the branch (`pushBranch`):** pushes the current branch of the project
 folder, or of the run's own worktree, and nothing else: no tags, no submodules and
@@ -317,7 +333,15 @@ instead of a fabricated MCP method. Argument values are typed as text. Since 0.5
 step lists the server's tools first and sends each value as the type the tool's input
 schema asks for when it reads as one: `5` for a number, `true` for true/false,
 `["a","b"]` or a single value for a list, `{"key": 1}` for an object. Properties the
-schema allows as text, and values that do not read as the asked type, stay text.
+schema allows as text, and values that do not read as the asked type, stay text. A
+value with more lines is written with `|` at the start of each further line.
+
+The output of the step is the text of the answer. Since 1.3.1 that includes the text of
+the files an app sends and the addresses of files it only names. A picture or another
+file cannot be passed on; when an app sends nothing else, the output says so. An answer
+that is JSON stays alone, so the next step can read it. Of an answer longer than 100,000
+characters the output keeps the beginning and ends with `… [truncated]`. Lines of a
+server that are no MCP messages, such as a greeting, are passed over.
 
 **Settings → Apps → Check this app** checks one app when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and

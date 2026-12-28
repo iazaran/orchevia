@@ -155,7 +155,15 @@ pub(super) struct Value {
     pub half: bool,
     /// Why this cannot be read for sure.
     pub unsure: &'static str,
+    /// Whether an amount is below zero. `None`: the words say what its sign means,
+    /// as in "paid: -50 EUR".
+    pub below: Option<bool>,
 }
+
+/// Words right before a value: "the balance is 50 EUR".
+pub(super) const LEADS: &[&str] = &[
+    "is", "are", "of", "est", "de", "van", "ist", "von", "sind", "be", "es", "son",
+];
 
 #[derive(Debug, Clone)]
 pub(super) struct Worth {
@@ -170,6 +178,8 @@ pub(super) struct Worth {
     pub loose: bool,
     /// "-20 %".
     pub minus: bool,
+    /// "Balance: -50 EUR".
+    pub below: bool,
     /// The bound was "before", which "not" turns around.
     pub strict: bool,
 }
@@ -186,6 +196,7 @@ impl Worth {
             approx: false,
             loose: false,
             minus: false,
+            below: false,
             strict: false,
         }
     }
@@ -1210,6 +1221,7 @@ impl Text {
             ..Value::default()
         };
         let mut worth = Worth::new(Base::Price, value, from, to);
+        worth.below = self.is_below(from);
         self.add_per(&mut worth);
         Some(worth)
     }
@@ -1260,14 +1272,41 @@ impl Text {
         Worth::new(base, value, from, to)
     }
 
-    /// The unit that begins here, past one word such as "double".
+    /// Whether this is an amount below zero: "Balance: -50", "is -€50". The dash of
+    /// a list, of a range or between two words is none.
+    fn is_below(&self, from: usize) -> bool {
+        let (Some(dash), Some(before)) = (from.checked_sub(1), from.checked_sub(2)) else {
+            return false;
+        };
+        if self.sign(dash) != Some('-') || !self.glued(from) {
+            return false;
+        }
+        match self.sign(before) {
+            Some(':' | '=' | '|') => true,
+            Some(',' | ';') => self.glued(dash),
+            Some(_) => false,
+            None => {
+                self.word(before).is_some_and(|word| LEADS.contains(&word)) && !self.glued(dash)
+            }
+        }
+    }
+
+    /// "free" or "available", which can stand between a number and its noun.
+    fn is_offered(&self, at: usize) -> bool {
+        let all = self.signs.within(at, at + 1);
+        let is_one = |hit: &Hit| matches!(hit.name, "free" | "available");
+        !all.is_empty() && all.iter().all(is_one)
+    }
+
+    /// The unit that begins here, past one word such as "double" or "free".
     fn unit(&self, at: usize) -> Option<(String, usize)> {
         for skip in 0..2 {
             let word = self.word(at + skip)?;
             if let Some(hit) = self.units.any_at(at + skip) {
                 return Some((hit.name.to_string(), hit.to));
             }
-            let plain = self.signs.any_at(at + skip).is_none()
+            let is_sign = self.signs.any_at(at + skip).is_some();
+            let plain = (!is_sign || self.is_offered(at + skip))
                 && self.topics.any_at(at + skip).is_none()
                 && Words::get().month(word).is_none()
                 && word.len() > 2;
@@ -1329,7 +1368,11 @@ impl Text {
 
     fn thing(&self, at: usize) -> Option<Worth> {
         let amount = self.amount(at).filter(|amount| !amount.text.is_empty())?;
-        let next = amount.last + 1;
+        let mut next = amount.last + 1;
+        // "5 available seats"
+        if self.is_offered(next) && self.things.any_at(next + 1).is_some() {
+            next += 1;
+        }
         let word = self.word(next)?;
         if self.glued(next) || amount.text.len() > 4 {
             return None;
@@ -1400,7 +1443,12 @@ impl Text {
                     text: amount.text,
                     ..Value::default()
                 };
-                (!value.text.is_empty()).then(|| Worth::new(Base::Bare, value, at, amount.last))
+                if value.text.is_empty() {
+                    return None;
+                }
+                let mut bare = Worth::new(Base::Bare, value, at, amount.last);
+                bare.below = self.is_below(at);
+                Some(bare)
             }
             Kind::Word => self.worth_in_words(at),
             _ => None,

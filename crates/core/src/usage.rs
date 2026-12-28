@@ -9,7 +9,7 @@
 //! API-equivalent estimates, and optional labeled allocation between them.
 
 use crate::agents::{AdapterKind, AgentProfile};
-use crate::db::{RunStamp, SqliteDb, StoredNodeResult, StoredRun};
+use crate::db::{RunStamp, SqliteDb, StoredNodeResult};
 use crate::run_controls::ResolvedLimits;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -446,7 +446,16 @@ pub fn run_stamps(db: &SqliteDb, since: &str) -> Result<Vec<RunStamp>, String> {
 }
 
 pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary, String> {
-    let runs: Vec<StoredRun> = db.list_all_runs().map_err(|e| e.to_string())?;
+    summary_of(db, filter, SqliteDb::list_node_usage)
+}
+
+/// `results` reads the results of one run.
+fn summary_of(
+    db: &SqliteDb,
+    filter: &UsageFilter,
+    results: impl Fn(&SqliteDb, &str) -> crate::db::DbResult<Vec<StoredNodeResult>>,
+) -> Result<UsageSummary, String> {
+    let runs = db.list_runs_for_usage().map_err(|e| e.to_string())?;
     let from = filter
         .from
         .as_deref()
@@ -491,7 +500,7 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
         let in_scope = (filter.workflow_ids.is_empty()
             || filter.workflow_ids.contains(&run.workflow_id))
             && (filter.run_ids.is_empty() || filter.run_ids.contains(&run.id));
-        let dry = run.execution.options.dry_run;
+        let dry = run.dry_run;
         if dry && !in_scope {
             continue;
         }
@@ -532,7 +541,7 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
                     .collect()
             })
             .unwrap_or_default();
-        let rows = db.list_node_results(&run.id).map_err(|e| e.to_string())?;
+        let rows = results(db, &run.id).map_err(|e| e.to_string())?;
         // A persisted result id identifies one dispatch. Loop visits can
         // share node/attempt/status; they must each contribute consumption.
         let mut seen_results = std::collections::HashSet::new();
@@ -1022,6 +1031,34 @@ mod tests {
     }
 
     #[test]
+    fn a_run_of_another_version_was_paid_as_well() {
+        let db = analytics_db();
+        let cost = serde_json::json!({"adapter":"claude","model":"m","reported_cost_usd":2});
+        analytics_row(&db, "succeeded", cost);
+        db.finish_run("r", crate::db::RunStatus::Succeeded).unwrap();
+        let write = |execution: &str| {
+            db.connection()
+                .unwrap()
+                .execute("UPDATE runs SET execution_json = ?1", [execution])
+                .unwrap();
+        };
+        let paid = || {
+            let summary = usage_summary(&db, &UsageFilter::default()).unwrap();
+            (summary.totals.reported_usd, summary.runs_scanned)
+        };
+        write(r#"{"options":{"fromTomorrow":1}}"#);
+        assert!(db.list_runs(10).unwrap().is_empty());
+        assert_eq!(paid(), (2.0, 1));
+        let budget = crate::budget::status(&db, chrono::Utc::now()).unwrap();
+        assert_eq!(budget.spent_usd, 2.0);
+        write("not readable at all");
+        assert_eq!(paid(), (2.0, 1));
+        // A dry run costs nothing, whoever wrote it.
+        write(r#"{"options":{"dryRun":true,"fromTomorrow":1}}"#);
+        assert_eq!(paid(), (0.0, 1));
+    }
+
+    #[test]
     fn analytics_counts_distinct_loop_visits_and_excludes_undispatched_rows() {
         let db = analytics_db();
         for _ in 0..2 {
@@ -1037,6 +1074,48 @@ mod tests {
         assert_eq!(summary.totals.agent_attempts, 2);
         assert_eq!(summary.totals.reported_usd, 4.0);
         assert_eq!(summary.totals.unknown_usd_attempts, 0);
+    }
+
+    /// The numbers are those of the whole rows, whatever stands in them.
+    #[test]
+    fn analytics_needs_no_text_of_the_programs() {
+        let db = analytics_db();
+        let long = "x".repeat(50_000);
+        let used = |adapter: &str, cost: f64| serde_json::json!({"adapter":adapter,"model":"m","reported_cost_usd":cost,"input_tokens":3,"observed_tool_calls":2});
+        let checked = serde_json::json!({"by":"other","part":"opinion"});
+        for (status, about) in [
+            ("succeeded", serde_json::json!({"agentUsage":used("claude", 0.1),"agentActivity":long,"agentDigest":{"doing":long}}).to_string()),
+            ("failed", serde_json::json!({"agentUsage":used("codex", 0.7),"agentActivity":"\"quoted\" \u{1F642}"}).to_string()),
+            ("checked", serde_json::json!({"agentUsage":used("claude", 1e-7),"secondOpinion":checked}).to_string()),
+            ("retrying", serde_json::json!({"agentSession":{"turn":1}}).to_string()),
+            ("succeeded", serde_json::json!({"agentUsage":used("claude", 9.0),"reusedFrom":{"runId":"q"}}).to_string()),
+            ("succeeded", serde_json::json!({"agentUsage":used("claude", 9.0),"simulated":true}).to_string()),
+            ("cancelled", r#"{"notDispatched":true}"#.to_string()),
+            ("succeeded", "{half a json".to_string()),
+            ("succeeded", String::new()),
+        ] {
+            db.record_node_result(crate::db::NewNodeResult {
+                stdout: &long,
+                stderr: "warning",
+                structured_json: &about,
+                duration_ms: 7,
+                ..crate::db::NewNodeResult::simple("r", "a", status, Some(0), Some("why"))
+            })
+            .unwrap();
+        }
+        let filter = UsageFilter::default();
+        let now = usage_summary(&db, &filter).unwrap();
+        let whole = summary_of(&db, &filter, SqliteDb::list_node_results).unwrap();
+        assert_eq!(now.totals.agent_attempts, 6);
+        assert!((now.totals.reported_usd - 0.800_000_1).abs() < 1e-12);
+        assert_eq!(
+            serde_json::to_value(&now).unwrap(),
+            serde_json::to_value(&whole).unwrap()
+        );
+        let rows = db.list_node_usage("r").unwrap();
+        assert!(rows.iter().all(|row| row.stdout.is_empty()
+            && row.structured_json.len() < 1_000
+            && row.duration_ms == 7));
     }
 
     #[test]

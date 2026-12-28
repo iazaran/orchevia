@@ -207,7 +207,7 @@ export function mailsOf(
 }
 
 /** What is known without a workflow. */
-export const NO_STEPS: Mails = mailsOf({ nodes: [] });
+export const NO_STEPS = mailsOf({ nodes: [] });
 
 /** Why a text may be what the other side wrote. */
 export type Doubt =

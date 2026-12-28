@@ -2,7 +2,7 @@
 //! given times. Nothing here uses the network or the real database.
 
 use crate::db::{RunStatus, SqliteDb};
-use crate::github::GH_BIN_TEST_LOCK;
+use crate::github::gh_bin_test_lock;
 use crate::process::test_support::PermissionsExt;
 use crate::schedule::{Watcher, WatcherKind};
 use crate::scheduler::{
@@ -574,7 +574,7 @@ async fn a_file_that_waited_before_a_pause_still_starts_a_run() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn an_issue_that_waited_before_a_pause_still_starts_a_run() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::NewIssue, "issueNumber", |_| {});
     bench.github();
     let old = Utc::now() - Duration::days(1);
@@ -603,7 +603,7 @@ async fn an_issue_that_waited_before_a_pause_still_starts_a_run() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn a_failure_that_waited_before_a_pause_still_starts_a_run() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::ChecksFailed, "branch", |w| {
         w.branch = Some("main".into());
     });
@@ -1041,7 +1041,7 @@ fn a_folder_watcher_needs_no_repository_or_github() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn a_failed_branch_starts_one_run_for_each_commit() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::ChecksFailed, "branch", |w| {
         w.branch = Some("feat/x#1".into());
     });
@@ -1093,7 +1093,7 @@ async fn a_failed_branch_starts_one_run_for_each_commit() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn own_prs_are_followed_one_by_one() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::ChecksFailed, "prNumber", |_| {});
     bench.github();
     let (a, b, c) = (sha('a'), sha('b'), sha('c'));
@@ -1141,7 +1141,7 @@ async fn own_prs_are_followed_one_by_one() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn runs_that_never_fix_the_checks_stop_after_three() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::ChecksFailed, "branch", |w| {
         w.branch = Some("main".into());
     });
@@ -1172,7 +1172,7 @@ async fn runs_that_never_fix_the_checks_stop_after_three() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn a_missing_branch_is_a_clear_error() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::ChecksFailed, "branch", |w| {
         w.branch = Some("gone".into());
     });
@@ -1202,7 +1202,7 @@ fn issue(number: u64, author: &str, created: DateTime<Utc>) -> String {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn each_new_issue_starts_one_run_oldest_first() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::NewIssue, "issueNumber", |w| {
         w.label = Some("bug".into());
     });
@@ -1237,7 +1237,7 @@ async fn each_new_issue_starts_one_run_oldest_first() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn an_issue_the_run_opens_does_not_start_another_run() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::NewIssue, "issueNumber", |_| {});
     bench.github();
     bench.answer("newest", "[]");
@@ -1277,7 +1277,7 @@ async fn an_issue_the_run_opens_does_not_start_another_run() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn an_issue_address_that_is_not_one_is_refused() {
-    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let _guard = gh_bin_test_lock();
     let bench = Bench::new(WatcherKind::NewIssue, "issueNumber", |_| {});
     bench.github();
     bench.answer("newest", "[]");

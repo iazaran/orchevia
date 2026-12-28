@@ -14,6 +14,7 @@ import {
   type Question,
   type QuestionRound,
 } from '../lib/questions';
+import { useTypedDraft } from '../lib/typed-drafts';
 import { MarkdownText } from './Markdown';
 import { Notice } from './Notice';
 
@@ -23,6 +24,7 @@ interface Draft {
 }
 
 const EMPTY: Draft = { choices: [], text: '' };
+const NOTHING: Record<string, Draft> = {};
 
 const isAnswered = (draft: Draft | undefined): boolean =>
   draft !== undefined && (draft.choices.length > 0 || draft.text.trim() !== '');
@@ -73,7 +75,10 @@ export function QuestionsPanel({
 }): React.JSX.Element {
   const items = pending.round.items;
   const [index, setIndex] = useState(0);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [kept, setDrafts] = useTypedDraft<Record<string, Draft>>(
+    `answers/${runId}/${String(pending.resultId)}`,
+  );
+  const drafts = kept ?? NOTHING;
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reviewing = index >= items.length;
@@ -95,7 +100,7 @@ export function QuestionsPanel({
   const update = (id: string, next: Partial<Draft>): void => {
     setDrafts((previous) => ({
       ...previous,
-      [id]: { ...(previous[id] ?? EMPTY), ...next },
+      [id]: { ...(previous?.[id] ?? EMPTY), ...next },
     }));
   };
   const toggle = (q: Question, label: string): void => {
@@ -134,6 +139,7 @@ export function QuestionsPanel({
     try {
       await getBackend().answerQuestions(runId, pending.resultId, answers);
       onAnswered();
+      setDrafts(undefined);
     } catch (err) {
       setError(errorMessage(err));
       setSending(false);

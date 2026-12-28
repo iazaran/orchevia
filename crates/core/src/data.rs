@@ -9,6 +9,7 @@
 use crate::answer_language::forms;
 use crate::language::Language;
 use crate::rows::MAX_DECIMALS;
+use crate::values::Money;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -217,6 +218,13 @@ impl DataTest {
     /// Whether it compares with a value.
     pub fn needs_value(self) -> bool {
         !matches!(self, Self::Empty | Self::NotEmpty)
+    }
+
+    fn compares_size(self) -> bool {
+        matches!(
+            self,
+            Self::Greater | Self::Less | Self::AtLeast | Self::AtMost
+        )
     }
 }
 
@@ -537,8 +545,26 @@ pub(crate) fn fenced(text: &str) -> Option<&str> {
     body.get(..body.find("```")?)
 }
 
+/// The text begins with JSON whose end is missing: it is not whole itself, or
+/// the ``` fence around it never closes.
+fn is_half_json(text: &str) -> bool {
+    let inside = text
+        .split_once("```")
+        .and_then(|(_, rest)| rest.split_once('\n'))
+        .map(|(_, body)| body.trim_start())
+        .filter(|body| !body.contains("```"));
+    [Some(text), inside]
+        .into_iter()
+        .flatten()
+        .any(|text| text.starts_with(['{', '[']))
+}
+
 /// The data, and whether it was plain text with one item for each line.
-fn read(text: &str, how: ReadAs) -> Result<(Value, bool), String> {
+/// `is_shown`: its rows are only written for people.
+fn read(text: &str, how: ReadAs, is_shown: bool) -> Result<(Value, bool), String> {
+    if how == ReadAs::Csv && !is_shown {
+        is_whole(text)?;
+    }
     let text = text.trim_start_matches('\u{feff}').trim();
     match how {
         ReadAs::Csv => Ok((read_csv(text), false)),
@@ -551,7 +577,7 @@ fn read(text: &str, how: ReadAs) -> Result<(Value, bool), String> {
             if let Some(value) = fenced(text).and_then(|t| serde_json::from_str(t.trim()).ok()) {
                 return Ok((value, false));
             }
-            if how == ReadAs::Json || text.starts_with(['{', '[']) {
+            if how == ReadAs::Json || is_half_json(text) {
                 return Err(
                     "The data is not complete JSON. It may have been cut off: ask the step before for fewer items."
                         .into(),
@@ -599,11 +625,59 @@ fn first_line(text: &str) -> String {
     head.split('"').step_by(2).collect()
 }
 
+/// Where a table begins, and the sign between its cells. A first line with only
+/// `sep=;` tells Excel the sign.
+fn table_start(text: &str) -> (&str, char) {
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let mut signs = first.trim_end_matches('\r').chars();
+    let word: String = signs.by_ref().take(4).collect();
+    match (signs.next(), signs.next()) {
+        (Some(sign @ (',' | ';' | '\t' | '|')), None) if word.eq_ignore_ascii_case("sep=") => {
+            (rest, sign)
+        }
+        _ => (text, cell_sign(text)),
+    }
+}
+
+/// Why nobody can tell which value of a table is which.
+fn is_whole(text: &str) -> Result<(), String> {
+    let text = text.trim_start_matches('\u{feff}').trim_end();
+    let (table, sign) = table_start(text.trim_start());
+    let (rows, open) = split_cells(table, sign);
+    if let Some(at) = open {
+        // The table is the end of the text, below empty lines and `sep=;`.
+        let above = text.get(..text.len() - table.len()).unwrap_or("");
+        let line = above.matches('\n').count() + at + 1;
+        return Err(format!(
+            "A quotation mark in line {line} of the table is never closed, so nobody can tell where its rows end. Correct the table first."
+        ));
+    }
+    let mut rows = rows.into_iter().filter(has_content);
+    let names = rows.next().map_or(0, |names| names.len());
+    // In a list with one column, no value can stand under another name.
+    let is_moved =
+        |row: &Cells| names > 1 && row.iter().skip(names).any(|cell| !cell.trim().is_empty());
+    match rows.find(is_moved) {
+        None => Ok(()),
+        Some(row) => Err(format!(
+            "The line {} has more cells than the first line has names. If a cell has a comma or a semicolon in it, put quotation marks around that cell.",
+            crate::values::quoted(&csv_line(&row, sign))
+        )),
+    }
+}
+
 /// The rows of a table that are not empty, the first line too.
 pub(crate) fn cells_of(text: &str, split: char) -> Vec<Vec<String>> {
+    split_cells(text, split).0
+}
+
+/// [`cells_of`], and the line, counted from 0, with a quotation mark that is never
+/// closed.
+fn split_cells(text: &str, split: char) -> (Vec<Cells>, Option<usize>) {
     let mut rows: Vec<Vec<String>> = vec![Vec::new()];
     let mut cell = String::new();
     let mut quoted = false;
+    let (mut line, mut opened) = (0, 0);
     let mut chars = text.chars().peekable();
     let end_cell = |rows: &mut Vec<Vec<String>>, cell: &mut String| {
         if let Some(row) = rows.last_mut() {
@@ -611,6 +685,7 @@ pub(crate) fn cells_of(text: &str, split: char) -> Vec<Vec<String>> {
         }
     };
     while let Some(c) = chars.next() {
+        line += usize::from(c == '\n');
         if quoted {
             match c {
                 '"' if chars.peek() == Some(&'"') => {
@@ -622,6 +697,7 @@ pub(crate) fn cells_of(text: &str, split: char) -> Vec<Vec<String>> {
             }
         } else if c == '"' && cell.is_empty() {
             quoted = true;
+            opened = line;
         } else if c == split {
             end_cell(&mut rows, &mut cell);
         } else if c == '\n' {
@@ -634,7 +710,7 @@ pub(crate) fn cells_of(text: &str, split: char) -> Vec<Vec<String>> {
     end_cell(&mut rows, &mut cell);
     // An empty line is no row. One with empty cells is.
     rows.retain(|row| row.len() > 1 || row.iter().any(|cell| !cell.trim().is_empty()));
-    rows
+    (rows, quoted.then_some(opened))
 }
 
 fn has_content(row: &Cells) -> bool {
@@ -643,10 +719,8 @@ fn has_content(row: &Cells) -> bool {
 
 /// The names of the columns, which the first line has, and the other rows.
 pub(crate) fn table_of(text: &str) -> (Vec<String>, Vec<Vec<String>>) {
-    let text = text.trim_start_matches('\u{feff}').trim();
-    let mut rows = cells_of(text, cell_sign(text))
-        .into_iter()
-        .filter(has_content);
+    let (text, sign) = table_start(text.trim_start_matches('\u{feff}').trim());
+    let mut rows = cells_of(text, sign).into_iter().filter(has_content);
     let names = (rows.next().unwrap_or_default().into_iter().enumerate())
         .map(|(i, name)| match name.trim() {
             "" => format!("column{}", i + 1),
@@ -905,7 +979,7 @@ fn as_table(text: &str, own: Option<char>) -> Result<(Option<Cells>, Vec<Cells>)
         let (names, rows) = table(&value)?;
         return Ok((Some(names), rows));
     }
-    if text.starts_with(['{', '[']) {
+    if is_half_json(text) {
         return Err("The data is not complete JSON. It may have been cut off.".into());
     }
     let sign = own
@@ -919,13 +993,12 @@ fn as_table(text: &str, own: Option<char>) -> Result<(Option<Cells>, Vec<Cells>)
 pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Result<NewRows, String> {
     let head = head.trim_start_matches('\u{feff}');
     let clean = |cell: String| if guard { no_formula(cell) } else { cell };
+    let is_empty = head.trim().is_empty();
+    // The names stand below a `sep=;` for Excel.
+    let (head, own) = table_start(head.trim_start());
+    let own = if sign == '\t' || is_empty { sign } else { own };
     let is_new = head.trim().is_empty();
-    let own = if sign == '\t' || is_new {
-        sign
-    } else {
-        cell_sign(head)
-    };
-    let (names, mut rows) = as_table(text, (sign == '\t' || !is_new).then_some(own))?;
+    let (names, mut rows) = as_table(text, (sign == '\t' || !is_empty).then_some(own))?;
     if names.is_none() {
         rows.retain(has_content);
     }
@@ -933,7 +1006,7 @@ pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Resul
         let rows: Vec<Vec<String>> = (names.into_iter().chain(rows))
             .map(|row| row.into_iter().map(clean).collect())
             .collect();
-        let lines: Vec<String> = rows.iter().map(|row| csv_line(row, sign)).collect();
+        let lines: Vec<String> = rows.iter().map(|row| csv_line(row, own)).collect();
         return Ok(NewRows {
             lines: lines.join("\n"),
             // The first line names the columns.
@@ -1066,6 +1139,20 @@ pub struct Changed {
 }
 
 impl DataChange {
+    /// It writes the rows for people, and neither compares nor works out a value.
+    fn only_shows(&self) -> bool {
+        let orders = |op: &DataOp| {
+            matches!(
+                op,
+                DataOp::Fields { .. } | DataOp::Sort { .. } | DataOp::First { .. }
+            )
+        };
+        match self.changes.split_last() {
+            Some((DataOp::Text { .. }, before)) => before.iter().all(orders),
+            _ => self.write == WriteAs::Table && self.changes.iter().all(orders),
+        }
+    }
+
     /// The settings of a step that checks facts.
     pub fn check(&self) -> Option<&crate::fact_check::FactCheck> {
         self.changes.iter().find_map(|op| match op {
@@ -1128,7 +1215,7 @@ pub fn run_in(
         });
     }
     let source = crate::prompt::render_prompt_strict(&change.source, vars)?;
-    let (mut value, lines) = read(&source, change.read)?;
+    let (mut value, lines) = read(&source, change.read, change.only_shows())?;
     let count = |value: &Value| match value {
         Value::List(items) => Some(items.len()),
         _ => None,
@@ -1352,6 +1439,10 @@ fn pick(
             } else {
                 String::new()
             };
+            let wanted = match test.compares_size() {
+                true => size_to_compare(wanted, field, items)?,
+                false => wanted,
+            };
             let wanted = crate::language::forms_of_reason(&wanted, handled.language);
             let mut kept = Vec::new();
             for (at, item) in all() {
@@ -1527,7 +1618,7 @@ fn apply(
         }),
         DataOp::Match(how) => {
             let source = crate::prompt::render_prompt_strict(&how.with, vars)?;
-            let others = list(read(&source, how.read)?.0)?;
+            let others = list(read(&source, how.read, false)?.0)?;
             if others.len() > MAX_ITEMS {
                 return Err(format!("a list can have up to {MAX_ITEMS} items."));
             }
@@ -1651,6 +1742,62 @@ fn key_of(item: &Value, field: &str) -> Result<String, String> {
     Ok(look_up(item, field)?.map(Value::text).unwrap_or_default())
 }
 
+/// Words for days, as in `7 days`.
+const DAYS: &[&str] = &[
+    "day", "days", "dag", "dagen", "tag", "tage", "tagen", "jour", "jours", "día", "días", "dia",
+    "dias",
+];
+
+/// Two amounts beside each other: `90.00 EUR` and `100 EUR`, or only `100`. Two
+/// currencies have no order.
+fn compare_amounts(found: &Money, wanted: &Money) -> Option<Ordering> {
+    let same = wanted.currencies.is_empty() || found.currencies == wanted.currencies;
+    same.then(|| found.amount.cmp(&wanted.amount))
+}
+
+/// What a size is compared with: the number in `7 days`. Numbers beside something
+/// that is no number would leave out every item without a word, so that is an
+/// error.
+fn size_to_compare(wanted: String, field: &str, items: &[Value]) -> Result<String, String> {
+    if text_number(&wanted).is_some() {
+        return Ok(wanted);
+    }
+    let (mut has_number, mut has_text, mut in_currency) = (false, false, false);
+    for item in items {
+        let found = look_up(item, field)?.map(Value::text).unwrap_or_default();
+        if found.trim().is_empty() {
+            continue;
+        }
+        match Money::of_plain(&found) {
+            Some(money) => {
+                has_number = true;
+                in_currency |= !money.currencies.is_empty();
+            }
+            None => has_text = true,
+        }
+    }
+    // Texts such as dates are compared as texts.
+    if !has_number {
+        return Ok(wanted);
+    }
+    let text = wanted.trim();
+    let word = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    let number = text.strip_suffix(word).unwrap_or("");
+    if !number.is_empty() && DAYS.contains(&&*word.trim().to_lowercase()) {
+        return Ok(number.to_string());
+    }
+    if has_text || (in_currency && Money::of_plain(&wanted).is_some()) {
+        return Ok(wanted);
+    }
+    if text.is_empty() {
+        return Err("there is no number to compare with. Write one, such as 7.".into());
+    }
+    Err(format!(
+        "{} is not a number. Write only the number, such as 7.",
+        crate::values::quoted(text)
+    ))
+}
+
 /// `forms`: the text to compare with, and the other ways to write a reason of a
 /// step before.
 fn passes(found: &Value, test: DataTest, forms: &[String], exact: bool) -> bool {
@@ -1664,9 +1811,14 @@ fn passes(found: &Value, test: DataTest, forms: &[String], exact: bool) -> bool 
     };
     let order = || match (found.as_number(), text_number(wanted)) {
         (Some(a), Some(b)) => a.partial_cmp(&b),
-        // Dates such as 2026-12-24 compare as text. A number and a word do not.
-        (None, None) if !found.is_empty() => Some(found.text().as_str().cmp(wanted)),
-        _ => None,
+        (a, b) => match (Money::of_plain(&found.text()), Money::of_plain(wanted)) {
+            (Some(found), Some(wanted)) => compare_amounts(&found, &wanted),
+            // Dates such as 2026-12-24 compare as text. A number and a word do not.
+            _ if a.is_none() && b.is_none() && !found.is_empty() => {
+                Some(found.text().as_str().cmp(wanted))
+            }
+            _ => None,
+        },
     };
     let same = || match (found.as_number(), text_number(wanted)) {
         (Some(a), Some(b)) if !exact => a == b,
@@ -1921,6 +2073,7 @@ mod tests {
             let vars = HashMap::from([
                 ("node.a.output".to_string(), case.input),
                 ("input.limit".to_string(), "10".to_string()),
+                ("input.nothing".to_string(), String::new()),
                 ("run.date".to_string(), "2026-12-14".to_string()),
                 (
                     "input.payments".to_string(),

@@ -368,11 +368,16 @@ it('offers a copy of a file, and more only with full control', async () => {
 
 it('looks less often when little is left, and never on a hidden page', () => {
   const now = Date.now();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   expect(mayRefresh(now)).toBe(true);
+  // The computer's own window rests too while nobody can see it.
+  hidden.mockReturnValue(true);
+  expect(mayRefresh(0)).toBe(false);
+  hidden.mockReturnValue(false);
   pairWith({ ...browser, refreshDelayMs: () => 60_000 });
   expect(mayRefresh(now)).toBe(false);
   expect(mayRefresh(now - 60_001)).toBe(true);
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  hidden.mockReturnValue(true);
   expect(mayRefresh(0)).toBe(false);
   hidden.mockRestore();
 });

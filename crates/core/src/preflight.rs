@@ -2121,6 +2121,12 @@ fn needs(rules: &[String], tools: &[&str]) -> bool {
 /// Whether a rule allows what another one asks for. Mirrors `ruleCovers` in
 /// `src/lib/permissions.ts`.
 fn covers(granted: &str, asked: &str) -> bool {
+    // Claude Code reads both as every command.
+    let granted = if granted == "Bash(*)" {
+        "Bash"
+    } else {
+        granted
+    };
     if granted == asked {
         return true;
     }

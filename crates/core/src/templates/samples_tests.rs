@@ -12,7 +12,6 @@ use crate::templates::instantiate;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::PoisonError;
 
 #[path = "business_samples.rs"]
 mod business;
@@ -457,6 +456,23 @@ async fn a_renamed_column_makes_no_reminder_for_a_paid_invoice() {
     );
 }
 
+/// Nobody gets a reminder to pay a credit note, and the result says that it was
+/// left out.
+#[tokio::test]
+async fn a_credit_note_gets_no_reminder() {
+    let table = "Invoice;Customer;Email;Amount;Due;Paid\nINV-1;Ada Lind;ada@example.test;75,00 EUR;2026-01-05;\nCN-2;Tom Becker;tom@example.test;-121,00 EUR;2026-01-05;\nINV-3;Blue Harbor;;0,00;2026-01-05;\nCN-4;Tom Becker;tom@example.test;-5,00 EUR;2099-01-05;\n";
+    let text = said("payment-reminders", &[("Table.csv", table)]).await;
+    assert!(text.contains("Late: 1\n"), "{text}");
+    assert!(
+        text.contains("(a credit note or an amount of zero): 2\n"),
+        "{text}"
+    );
+    assert!(text.contains("INV-1: 75.00 EUR, "), "{text}");
+    for gone in ["CN-2", "INV-3", "CN-4"] {
+        assert!(!text.contains(gone), "{gone}: {text}");
+    }
+}
+
 /// `1.234` can be 1234. In front of a customer it would be 1,000 times too small.
 #[tokio::test]
 async fn a_reminder_never_shows_an_amount_that_can_mean_two_things() {
@@ -589,9 +605,7 @@ fn no_template_compares_a_reason_or_writes_an_amount_that_nobody_read() {
 // One test at a time names the stand-in for `gh`.
 #[allow(clippy::await_holding_lock)]
 async fn write_template_samples() {
-    let _alone = crate::github::GH_BIN_TEST_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _alone = crate::github::gh_bin_test_lock();
     // No step may reach the real GitHub. Orchevia looks up the places of
     // programs once, so this stand-in comes first and stays there.
     let github = tempfile::tempdir().unwrap();

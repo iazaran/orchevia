@@ -676,6 +676,30 @@ export function recoveryPlan(
   };
 }
 
+/** `node` names the work of `source` in its settings. `text` is `node.config` as JSON. */
+function namesWork(node: WorkflowNode, source: WorkflowNode, text: string): boolean {
+  return (
+    node.id !== source.id &&
+    (node.config.contextRefs?.includes(source.id) === true ||
+      node.config.inputRefs?.includes(source.id) === true ||
+      (source.type === 'ticket' && text.includes('ticket.')) ||
+      text.includes(`node.${source.id}.`) ||
+      text.includes(`node.${source.id}"`) ||
+      text.includes(`node.${source.id}}}`))
+  );
+}
+
+/** One step uses the work of another by its settings, whatever the arrows say. */
+export function usesWorkOf(workflow: Workflow, id: string, source: string): boolean {
+  const node = workflow.nodes.find((one) => one.id === id);
+  const from = workflow.nodes.find((one) => one.id === source);
+  return (
+    node !== undefined &&
+    from !== undefined &&
+    namesWork(node, from, JSON.stringify(node.config))
+  );
+}
+
 /**
  * Every "B uses A's work" pair: edges, `contextRefs`, `inputRefs`,
  * `{{node.A…}}` references and ticket variables. Mirrors `dependency_pairs`.
@@ -688,16 +712,7 @@ export function dependencyPairs(workflow: Workflow): [string, string][] {
   for (const node of workflow.nodes) {
     const text = JSON.stringify(node.config);
     for (const source of workflow.nodes)
-      if (
-        node.id !== source.id &&
-        (node.config.contextRefs?.includes(source.id) ||
-          node.config.inputRefs?.includes(source.id) ||
-          (source.type === 'ticket' && text.includes('ticket.')) ||
-          text.includes(`node.${source.id}.`) ||
-          text.includes(`node.${source.id}"`) ||
-          text.includes(`node.${source.id}}}`))
-      )
-        dependencies.push([source.id, node.id]);
+      if (namesWork(node, source, text)) dependencies.push([source.id, node.id]);
   }
   return dependencies;
 }

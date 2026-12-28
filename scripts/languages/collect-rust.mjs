@@ -84,7 +84,9 @@ const spelled = (list, from, to) =>
 
 /** Calls whose text is a name, a command, a query or a word to look for. */
 const QUIET =
-  /^(?:contains(?:_key)?|starts_with|ends_with|strip_(?:prefix|suffix)|r?split\w*|trim_\w+|r?find|matches|replace\w*|eq\w*|get\w*|set_setting|args?|new|prepare\w*|execute\w*|query\w*|column|column_\w+|expect\w*|unwrap_\w+|vars?|var_os|join|header\w*|env\w*|insert|remove|entry|is_\w+|has_\w+|with_extension|open|create|write_all|read\w*|parse\w*|from_str|bind|method|path|current_dir|program|spawn|which|sql|field|key|kind|pragma\w*|from_static|as_\w+|pointer|with_id|rename|alias|filter|position|any|all|count_of|table|start_element|tag|attribute|local_name|element|child|text_of|named|append|mime|content_type|emit\w*|listen|set)$/;
+  /^(?:contains(?:_key)?|starts_with|ends_with|strip_(?:prefix|suffix)|r?split\w*|trim_\w+|r?find|matches|replace\w*|eq\w*|get\w*|set_setting|args?|prepare\w*|execute\w*|query\w*|column|column_\w+|expect\w*|vars?|var_os|join|header\w*|env\w*|insert|remove|entry|is_\w+|has_\w+|with_extension|open|create|write_all|read\w*|parse\w*|from_str|bind|method|path|current_dir|program|spawn|which|sql|field|key|kind|pragma\w*|from_static|as_\w+|pointer|with_id|rename|alias|filter|position|any|all|count_of|table|start_element|tag|attribute|local_name|element|child|text_of|named|append|mime|content_type|emit\w*|listen|set)$/;
+/** What something is made of or falls back to: a sentence there is for people. */
+const HALF_QUIET = /^(?:new|unwrap_\w+|get_or_insert\w*)$/;
 const QUIET_MACROS =
   /^(?:eprintln|println|eprint|print|panic|unreachable|todo|unimplemented|(?:debug_)?assert\w*|matches|include\w*|concat|env|option_env|stringify|cfg|params|regex|trace|debug|info|warn|error|log|select|compile_error)!$/;
 const NEVER =
@@ -292,11 +294,13 @@ export function collectRust(code, file, { found, left = () => {}, skip = [] }) {
     if (texts.length === 0) return;
     const fits = ({ text }) => {
       if (technical(text)) return false;
-      if (where.how === 'call' && QUIET.test(where.name)) return false;
+      const half = where.how === 'call' && HALF_QUIET.test(where.name);
+      if (where.how === 'call' && !half && QUIET.test(where.name)) return false;
       if (where.how === 'macro' && QUIET_MACROS.test(where.name)) return false;
       if (where.how === 'field' && NEVER.test(where.name)) return false;
       if (where.compared) return false;
       if (isSentence(text)) return true;
+      if (half) return false;
       if (where.how === 'macro' && where.name === 'json!') return false;
       const small = isPhrase(text) && !/^[A-Z][A-Z_]+$/.test(scopes.at(-1)?.name ?? '');
       return (

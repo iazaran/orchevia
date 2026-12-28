@@ -160,6 +160,7 @@ fn git(repo: &str, args: &[&str], limit: u64, cancelled: &AtomicBool) -> Result<
     };
     let ssh = ssh_without_questions(repo);
     let observer = CommandObserver {
+        grace: None,
         cancel: cancelled,
         activity: &|| {},
     };

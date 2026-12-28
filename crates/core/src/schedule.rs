@@ -498,7 +498,8 @@ fn parse_cron_field(text: &str, min: u32, max: u32) -> Result<Vec<u32>, String> 
             let v: u32 = range
                 .parse()
                 .map_err(|_| format!("Bad value '{range}' in '{text}'."))?;
-            (v, v)
+            // As in other crons, `5/15` goes on from 5 to the end.
+            (v, if step.is_some() { max.max(v) } else { v })
         };
         if low < min || high > max {
             return Err(format!("Value out of range {min}-{max} in '{text}'."));
@@ -728,6 +729,26 @@ pub fn check_grace(
     now: DateTime<Utc>,
 ) -> chrono::Duration {
     check_window(previous, monotonic_elapsed, now).grace
+}
+
+/// The next slot of a repeating schedule that was planned while the clock was
+/// ahead: without it, nothing would run until that time comes. `None` when the
+/// plan is right, and when the schedule ran for this slot already.
+pub fn planned_too_late(schedule: &Schedule, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    if !schedule.enabled || matches!(schedule.kind, ScheduleKind::OneTime { .. }) {
+        return None;
+    }
+    let planned = schedule.next_run_at?;
+    let next = next_run(&schedule.kind, &schedule.timezone, now)?;
+    // The last run was for this slot when no other one is between them. A run
+    // further ahead says nothing: the clock was wrong by more than a day.
+    let after = next_run(&schedule.kind, &schedule.timezone, next);
+    let ran = schedule.last_run_at.is_some_and(|last| {
+        last >= next
+            && after.is_none_or(|after| last < after)
+            && last - now < chrono::Duration::days(1)
+    });
+    (next < planned && !ran).then_some(next)
 }
 
 /// The slot a `Fire` decision is about: the one-time instant, or the stored
@@ -1123,6 +1144,10 @@ impl Watcher {
                     self.more = false;
                     self.last_checked_at = None;
                     self.last_result = Some("waiting: first check after enabling".into());
+                } else if previous.enabled && previous.last_checked_at.is_some() {
+                    // Only a first check starts with the newest one. A page that
+                    // did not hear of it yet must not ask for that again.
+                    self.start_with_newest = previous.start_with_newest;
                 }
             } else {
                 self.last_head_sha = None;
@@ -1140,9 +1165,11 @@ impl Watcher {
         }
         match self.last_checked_at {
             None => true,
+            // A check in the future: the clock was set back since then.
             Some(last) => {
-                now.signed_duration_since(last)
-                    >= chrono::Duration::seconds(self.interval_secs() as i64)
+                last > now
+                    || now.signed_duration_since(last)
+                        >= chrono::Duration::seconds(self.interval_secs() as i64)
             }
         }
     }
@@ -1628,6 +1655,69 @@ mod tests {
         );
     }
 
+    /// The same cases as in `schedule-times.test.ts`.
+    #[test]
+    fn a_cron_step_after_one_number_goes_on_to_the_end() {
+        for (field, min, max, all) in [
+            ("5/15", 0, 59, vec![5, 20, 35, 50]),
+            ("9/4", 0, 23, vec![9, 13, 17, 21]),
+            ("20/5", 1, 31, vec![20, 25, 30]),
+            ("5", 0, 59, vec![5]),
+            ("5,30/20", 0, 59, vec![5, 30, 50]),
+        ] {
+            assert_eq!(parse_cron_field(field, min, max), Ok(all), "{field}");
+        }
+        assert!(parse_cron_field("70/5", 0, 59).is_err());
+    }
+
+    #[test]
+    fn a_clock_that_was_ahead_does_not_stop_a_schedule() {
+        let at = |text: &str| -> DateTime<Utc> { text.parse().expect("time") };
+        let mut daily = interval(60, None);
+        daily.kind = ScheduleKind::Daily { hour: 9, minute: 0 };
+        daily.timezone = "utc".into();
+        let now = at("2026-03-04T08:00:00Z");
+        // Planned while the clock was a year ahead, also when it ran then.
+        daily.next_run_at = Some(at("2027-03-05T09:00:00Z"));
+        let today = Some(at("2026-03-04T09:00:00Z"));
+        assert_eq!(planned_too_late(&daily, now), today);
+        daily.last_run_at = Some(at("2027-03-04T09:00:01Z"));
+        assert_eq!(planned_too_late(&daily, now), today);
+        // The clock was corrected by an hour, and the run of today is over.
+        daily.next_run_at = Some(at("2026-03-05T09:00:00Z"));
+        daily.last_run_at = Some(at("2026-03-04T09:00:01Z"));
+        assert_eq!(planned_too_late(&daily, now), None);
+        // Nothing was wrong.
+        daily.last_run_at = Some(at("2026-03-03T09:00:01Z"));
+        daily.next_run_at = today;
+        assert_eq!(planned_too_late(&daily, now), None);
+    }
+
+    #[test]
+    fn a_clock_that_was_hours_ahead_holds_back_only_the_slot_that_ran() {
+        let at =
+            |text: &str| -> DateTime<Utc> { format!("2026-03-04T{text}Z").parse().expect("time") };
+        let quarter = interval(900, None).kind;
+        let cron = |expr: &str| ScheduleKind::Cron { expr: expr.into() };
+        for kind in [quarter, cron("*/15 * * * *"), cron("0/15 8-20 * * *")] {
+            let mut often = interval(900, Some(at("16:15:00")));
+            often.kind = kind;
+            often.last_run_at = Some(at("16:00:02"));
+            // The clock said 16:00, and it is 10:00.
+            assert_eq!(
+                planned_too_late(&often, at("10:00:00")),
+                Some(at("10:15:00"))
+            );
+            assert_eq!(
+                planned_too_late(&often, at("15:40:00")),
+                Some(at("15:45:00"))
+            );
+            // Only a few minutes ahead: the slot of 16:00 is over.
+            assert_eq!(planned_too_late(&often, at("15:50:00")), None);
+            assert_eq!(planned_too_late(&often, at("16:01:00")), None);
+        }
+    }
+
     #[test]
     fn a_huge_cron_step_matches_only_its_start() {
         // Wrapping around u32 used to turn this into "every minute"; the
@@ -1788,6 +1878,40 @@ mod tests {
         let mut created = interval(300, None);
         created.prepare_save(None, utc(2026, 10, 22, 14, 1));
         assert_eq!(created.next_run_at, Some(utc(2026, 10, 22, 14, 5)));
+    }
+
+    #[test]
+    fn only_a_first_check_can_start_with_the_newest() {
+        let new: Watcher = serde_json::from_value(serde_json::json!({
+            "id": "w", "name": "News", "workflowId": "flow", "repoDir": "", "kind": "newEntry",
+            "address": "https://example.org/feed", "startWithNewest": true, "enabled": true,
+        }))
+        .unwrap();
+        let checked = Watcher {
+            start_with_newest: false,
+            last_checked_at: Some(utc(2026, 12, 28, 9, 0)),
+            ..new.clone()
+        };
+        let saved = |mut page: Watcher, stored: &Watcher| {
+            page.prepare_save(Some(stored));
+            page.start_with_newest
+        };
+        let paused = |watcher: &Watcher| Watcher {
+            enabled: false,
+            ..watcher.clone()
+        };
+        // The page still shows it as it was before the first check.
+        assert!(!saved(new.clone(), &checked));
+        assert!(!saved(paused(&new), &checked));
+        // Then the person can choose it once more, also before it is on again.
+        assert!(saved(new.clone(), &paused(&checked)));
+        assert!(saved(paused(&new), &paused(&checked)));
+        assert!(saved(new.clone(), &new));
+        let elsewhere = Watcher {
+            address: Some("https://example.org/other".into()),
+            ..new
+        };
+        assert!(saved(elsewhere, &checked));
     }
 
     #[test]

@@ -441,12 +441,12 @@ pub(super) async fn dispatch(
             arg!("count"),
         )?),
         "list_watchers" => encode(commands::list_watchers(state)?),
-        "save_watcher" => encode(commands::save_watcher(state, arg!("watcher"))?),
+        "save_watcher" => encode(commands::save_watcher(state, arg!("watcher")).await?),
         "try_watcher" => encode(commands::try_watcher(state, arg!("watcher")).await?),
         "watcher_scope_issues" => {
             encode(commands::watcher_scope_issues(state, arg!("watcher")).await?)
         }
-        "delete_watcher" => encode(commands::delete_watcher(state, arg!("id"))?),
+        "delete_watcher" => encode(commands::delete_watcher(state, arg!("id")).await?),
         "look_for_new" => {
             may_look(app, &state, args)?;
             encode(lookout::look_for_new(state, arg!("kind"), arg!("place")).await?)

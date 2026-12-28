@@ -130,7 +130,9 @@ export function validateToolRules(rules: string[], what: string): string[] {
  * admits its tools (`mcp__jira` admits `mcp__jira__getIssue`); a prefix rule
  * admits narrower prefixes (`Bash(git *)` admits `Bash(git status *)`).
  */
-export function ruleCovers(granted: string, required: string): boolean {
+export function ruleCovers(rule: string, required: string): boolean {
+  // Claude Code reads both as every command.
+  const granted = rule === 'Bash(*)' ? 'Bash' : rule;
   if (granted === required) return true;
   const grantedOpen = granted.indexOf('(');
   const requiredOpen = required.indexOf('(');

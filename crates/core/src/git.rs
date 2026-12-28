@@ -5,10 +5,20 @@
 //! repo; mutating operations refuse dirty/lossy states instead of forcing:
 //! no silent discards, no `--force`, no `reset --hard`, no `clean -fd`.
 
-use crate::process::{run_command, CommandSpec};
+use crate::process::{run_command, run_observed, run_prepared};
+use crate::process::{CommandObserver, CommandSpec, ProcessResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+/// The project's own checks run before a commit, often its whole test suite.
+const COMMIT_SECS: u64 = 600;
+/// A commit without such checks still ends well after Stop. Others are ended.
+const AFTER_STOP: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 10 });
+/// Files of a large repository take a while to write, and to look at.
+const FILES_SECS: u64 = 900;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,12 +62,42 @@ pub struct RemoteInfo {
     pub url: String,
 }
 
-/// Run git with argv in `dir`. Short timeout; errors carry stderr.
+/// Run git with argv in `dir`. Short timeout; errors carry stderr. A very long
+/// answer is cut, see [`git_all`].
 pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
+    let spec = spec_of(dir, args)?;
+    let result = run_command(&spec, Some(Duration::from_secs(timeout_secs)))
+        .map_err(|e| format!("Failed to run git: {e}"))?;
+    answer(result, timeout_secs)
+}
+
+/// The same with the whole answer, for a list that must not miss anything.
+pub(crate) fn git_all(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String, String> {
+    let failed = |e: &dyn std::fmt::Display| format!("Failed to run git: {e}");
+    let spec = spec_of(dir, args)?;
+    let (mut pipe, end) = std::io::pipe().map_err(|e| failed(&e))?;
+    let reading = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        pipe.read_to_end(&mut all).map(|_| all)
+    });
+    let limit = Some(Duration::from_secs(timeout_secs));
+    let result = run_prepared(&spec, limit, None, |command| {
+        command.stdout(end);
+    })
+    .map_err(|e| failed(&e))?;
+    answer(result, timeout_secs)?;
+    match reading.join() {
+        Ok(Ok(all)) => Ok(String::from_utf8_lossy(&all).into_owned()),
+        Ok(Err(error)) => Err(failed(&error)),
+        Err(_) => Err(failed(&"its answer could not be read")),
+    }
+}
+
+fn spec_of(dir: &str, args: &[&str]) -> Result<CommandSpec, String> {
     if !crate::paths::is_folder(dir) {
         return Err(format!("Directory does not exist: {dir}"));
     }
-    let spec = CommandSpec {
+    Ok(CommandSpec {
         executable: "git".to_string(),
         // The folder of a run's worktree is long, and Git for Windows stops at
         // 260 characters unless told otherwise. Looking at a repository never
@@ -73,14 +113,19 @@ pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String,
         .collect(),
         working_dir: Some(dir.to_string()),
         stdin: None,
-    };
-    let result = run_command(&spec, Some(Duration::from_secs(timeout_secs)))
-        .map_err(|e| format!("Failed to run git: {e}"))?;
+    })
+}
+
+fn answer(result: ProcessResult, timeout_secs: u64) -> Result<String, String> {
     if result.exit_code == Some(0) {
-        Ok(result.stdout)
-    } else {
-        Err(result.stderr.trim().to_string())
+        return Ok(result.stdout);
     }
+    let said = result.stderr.trim();
+    if result.timed_out {
+        let why = format!("Git was stopped after {timeout_secs} s, before it finished.");
+        return Err(format!("{why}\n{said}").trim_end().to_string());
+    }
+    Err(said.to_string())
 }
 
 /// Find the repository root for `dir` (empty when not in a repo).
@@ -564,7 +609,7 @@ pub fn branch_create(root: &str, name: &str) -> Result<String, String> {
     if !conflict_files(root)?.is_empty() {
         return Err("Repository has unresolved merge conflicts; resolve them first.".to_string());
     }
-    git(root, &["checkout", "-b", name], 30)?;
+    git(root, &["checkout", "-b", name], FILES_SECS)?;
     Ok(format!("Created and switched to branch '{name}'."))
 }
 
@@ -585,6 +630,9 @@ pub fn branches(root: &str) -> Result<(String, Vec<String>), String> {
 
 /// Switch branch. Refuses with dirty worktree unless `allow_dirty` — and even
 /// then only switches (never discards); checkout itself may refuse.
+///
+/// The `--` matters: without it Git takes a name that is no branch for a file
+/// or folder, and `checkout docs` sets every change in `docs` back.
 pub fn checkout(root: &str, name: &str, allow_dirty: bool) -> Result<String, String> {
     validate_branch_name(name)?;
     if !allow_dirty && !status(root)?.clean {
@@ -593,7 +641,7 @@ pub fn checkout(root: &str, name: &str, allow_dirty: bool) -> Result<String, Str
                 .to_string(),
         );
     }
-    git(root, &["checkout", name], 30)?;
+    git(root, &["checkout", name, "--"], FILES_SECS)?;
     Ok(format!("Switched to branch '{name}'."))
 }
 
@@ -623,12 +671,13 @@ pub fn stage(root: &str, paths: &[String]) -> Result<String, String> {
     }
     let mut args = vec!["add", "--"];
     args.extend(paths.iter().map(String::as_str));
-    git(root, &args, 30)?;
+    git(root, &args, COMMIT_SECS)?;
     Ok(format!("Staged {} path(s).", paths.len()))
 }
 
 /// Commit what is staged. Refuses when nothing is staged (no empty commits).
-pub fn commit_staged(root: &str, message: &str) -> Result<String, String> {
+/// `stop` ends the project's own checks, which can take long.
+pub fn commit_staged(root: &str, message: &str, stop: &AtomicBool) -> Result<String, String> {
     if message.trim().is_empty() {
         return Err("Commit message must not be empty.".to_string());
     }
@@ -636,7 +685,22 @@ pub fn commit_staged(root: &str, message: &str) -> Result<String, String> {
     if staged.trim().is_empty() {
         return Err("Nothing staged; stage explicit paths first (no implicit -A).".to_string());
     }
-    git(root, &["commit", "-m", message.trim()], 60)?;
+    let spec = spec_of(root, &["commit", "-m", message.trim()])?;
+    let observer = CommandObserver {
+        cancel: stop,
+        activity: &|| (),
+        grace: Some(AFTER_STOP),
+    };
+    let result = run_observed(
+        &spec,
+        Some(Duration::from_secs(COMMIT_SECS)),
+        Some(observer),
+    )
+    .map_err(|e| format!("Failed to run git: {e}"))?;
+    if result.timed_out && result.exit_code != Some(0) && stop.load(Ordering::SeqCst) {
+        return Err("The run was stopped, so the commit was not finished.".to_string());
+    }
+    answer(result, COMMIT_SECS)?;
     Ok("Committed staged changes.".to_string())
 }
 
@@ -780,23 +844,24 @@ pub fn worktree_add(root: &str, path: &str, branch: Option<&str>) -> Result<Stri
             )
             .is_ok();
             if exists {
-                git(root, &["worktree", "add", path, name], 60)?;
+                git(root, &["worktree", "add", path, name], FILES_SECS)?;
             } else {
-                git(root, &["worktree", "add", "-b", name, path], 60)?;
+                git(root, &["worktree", "add", "-b", name, path], FILES_SECS)?;
             }
             Ok(format!("Worktree ready at '{path}' on branch '{name}'."))
         }
         None => {
-            git(root, &["worktree", "add", "--detach", path], 60)?;
+            git(root, &["worktree", "add", "--detach", path], FILES_SECS)?;
             Ok(format!("Detached worktree ready at '{path}'."))
         }
     }
 }
 
-/// Remove a worktree. Only clean worktrees are removed: uncommitted changes
-/// (tracked or untracked) refuse removal so failed runs stay debuggable and
-/// no user work is ever deleted. There is intentionally no force flag — `git`
-/// itself would require `--force`, which Orchevia never passes.
+/// Remove a worktree. It stays when anything in it is nowhere else: changes
+/// that are not committed, commits on no branch, and ignored files that no tool
+/// makes again. So failed runs stay debuggable and no user work is ever deleted.
+/// There is intentionally no force flag — `git` itself would require `--force`,
+/// which Orchevia never passes.
 pub fn worktree_remove(root: &str, path: &str) -> Result<String, String> {
     let path = worktree_path(root, path)?;
     let path = path.as_str();
@@ -804,16 +869,15 @@ pub fn worktree_remove(root: &str, path: &str) -> Result<String, String> {
     if same_path(path, &main) {
         return Err("Refusing to remove the main worktree.".to_string());
     }
-    let dirty = git(path, &["status", "--porcelain=v1"], 15)
-        .map(|s| !s.trim().is_empty())
-        .unwrap_or(true);
-    if dirty {
-        return Err(
-            "Worktree has uncommitted changes; preserve or commit them first. Removal never deletes user work."
-                .to_string(),
-        );
+    if let Some(reason) = crate::worktree::why_it_stays(&main, path)? {
+        return Err(format!(
+            "The worktree '{path}' was not removed, so that nothing is lost. {reason}"
+        ));
     }
-    git(root, &["worktree", "remove", path], 60)?;
+    // The person's own settings may hide untracked files from Git's last look.
+    let shown = "status.showUntrackedFiles=normal";
+    let args = ["-c", shown, "worktree", "remove", path];
+    git(root, &args, FILES_SECS)?;
     Ok(format!("Removed worktree '{path}'."))
 }
 
@@ -829,6 +893,8 @@ fn same_path(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    static NEVER: AtomicBool = AtomicBool::new(false);
 
     fn git_available() -> bool {
         std::process::Command::new("git")
@@ -936,12 +1002,12 @@ mod tests {
         assert_eq!(status(&root).expect("aligned").ahead, 0);
         std::fs::write(dir.path().join("local.txt"), "local\n").expect("local write");
         stage(&root, &["local.txt".into()]).expect("local stage");
-        commit_staged(&root, "local commit").expect("local commit");
+        commit_staged(&root, "local commit", &NEVER).expect("local commit");
         assert_eq!(status(&root).expect("ahead").ahead, 1);
         checkout(&root, "upstream", false).expect("checkout upstream");
         std::fs::write(dir.path().join("remote.txt"), "remote\n").expect("remote write");
         stage(&root, &["remote.txt".into()]).expect("remote stage");
-        commit_staged(&root, "upstream commit").expect("upstream commit");
+        commit_staged(&root, "upstream commit", &NEVER).expect("upstream commit");
         checkout(&root, "main", false).expect("checkout main");
         let porcelain =
             git(&root, &["status", "--porcelain=v1", "--branch"], 15).expect("porcelain fixture");
@@ -985,16 +1051,93 @@ mod tests {
     }
 
     #[test]
+    fn checkout_of_a_name_that_is_no_branch_keeps_every_change() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        let page = dir.path().join("docs").join("page.md");
+        std::fs::create_dir(dir.path().join("docs")).expect("mkdir");
+        std::fs::write(&page, "saved\n").expect("write");
+        stage(&root, &["docs/page.md".to_string()]).expect("stage");
+        commit_staged(&root, "docs", &NEVER).expect("commit");
+        // A folder has the name, and no branch does.
+        assert!(checkout(&root, "docs", false).is_err());
+        std::fs::write(&page, "not saved yet\n").expect("write");
+        for name in ["docs", ".", "a.txt", "docs/page.md"] {
+            let problem = checkout(&root, name, true).expect_err(name);
+            assert!(problem.contains(name), "{problem}");
+            let now = std::fs::read_to_string(&page).expect("read");
+            assert_eq!(now, "not saved yet\n", "{name}");
+        }
+        // With both, the branch is what is meant.
+        git(&root, &["branch", "docs"], 10).expect("branch");
+        checkout(&root, "docs", true).expect("switch");
+        assert_eq!(current_branch(&root).expect("branch"), "docs");
+        let now = std::fs::read_to_string(&page).expect("read");
+        assert_eq!(now, "not saved yet\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_that_is_stopped_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        let hook = dir.path().join(".git").join("hooks").join("pre-commit");
+        std::fs::create_dir_all(hook.parent().expect("folder")).expect("mkdir");
+        std::fs::write(&hook, "#!/bin/sh\nsleep 20\n").expect("write");
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let commit = ["commit", "--allow-empty", "-m", "slow"];
+        let problem = git(&root, &commit, 1).expect_err("too slow");
+        assert!(
+            problem.starts_with("Git was stopped after 1 s, before it finished."),
+            "{problem}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_the_checks_before_a_commit_and_leaves_no_lock() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        let hook = dir.path().join(".git").join("hooks").join("pre-commit");
+        std::fs::create_dir_all(hook.parent().expect("folder")).expect("mkdir");
+        let commit = |body: &str| {
+            std::fs::write(&hook, format!("#!/bin/sh\n{body}\n")).expect("write");
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("mode");
+            std::fs::write(dir.path().join("a.txt"), body).expect("write");
+            stage(&root, &["a.txt".to_string()]).expect("stage");
+            commit_staged(&root, body, &AtomicBool::new(true))
+        };
+        let since = std::time::Instant::now();
+        let problem = commit("sleep 60").expect_err("stopped");
+        assert!(problem.contains("was stopped"), "{problem}");
+        assert!(since.elapsed() < Duration::from_secs(20));
+        assert!(!dir.path().join(".git").join("index.lock").exists());
+        // One that is quick still ends well.
+        commit("exit 0").expect("commit");
+    }
+
+    #[test]
     fn commit_requires_staged_changes() {
         let Some(dir) = fresh_repo() else {
             eprintln!("SKIP: git not installed");
             return;
         };
         let root = dir.path().to_string_lossy().into_owned();
-        assert!(commit_staged(&root, "nothing").is_err());
+        assert!(commit_staged(&root, "nothing", &NEVER).is_err());
         std::fs::write(dir.path().join("a.txt"), "v2\n").expect("write");
         stage(&root, &["a.txt".to_string()]).expect("stage");
-        commit_staged(&root, "second").expect("commit");
+        commit_staged(&root, "second", &NEVER).expect("commit");
         assert!(status(&root).expect("status").clean);
     }
 
@@ -1057,6 +1200,122 @@ mod tests {
         assert_eq!(relisted.len(), list.len() - 1);
         // Main worktree can never be removed through this path.
         assert!(worktree_remove(&root, &root).is_err());
+    }
+
+    #[test]
+    fn a_worktree_with_something_that_is_nowhere_else_stays() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        std::fs::write(dir.path().join(".gitignore"), ".env*\nnode_modules/\n").expect("write");
+        std::fs::write(dir.path().join(".env"), "KEY=1\n").expect("write");
+        stage(&root, &[".gitignore".to_string()]).expect("stage");
+        commit_staged(&root, "ignore", &NEVER).expect("commit");
+        // Git then says that a folder with new files is clean.
+        git(&root, &["config", "status.showUntrackedFiles", "no"], 10).expect("config");
+        let wt = dir.path().join("wt");
+        let at = wt.to_string_lossy().into_owned();
+        worktree_add(&root, &at, None).expect("add");
+        let stays = |why: &str| {
+            let problem = worktree_remove(&root, &at).expect_err(why);
+            assert!(problem.contains(why), "{problem}");
+            assert!(wt.join("a.txt").is_file(), "{why}");
+        };
+
+        std::fs::write(wt.join("new.txt"), "new\n").expect("write");
+        stays("not committed: new.txt");
+        std::fs::remove_file(wt.join("new.txt")).expect("remove");
+
+        std::fs::write(wt.join(".env"), "KEY=2\n").expect("write");
+        std::fs::write(wt.join(".env.local"), "MINE=1\n").expect("write");
+        stays(": .env, .env.local.");
+        std::fs::remove_file(wt.join(".env.local")).expect("remove");
+        stays(": .env.");
+        // A copy of the project's own file is not lost.
+        std::fs::write(wt.join(".env"), "KEY=1\n").expect("write");
+
+        git(&at, &["commit", "--allow-empty", "-m", "loose"], 10).expect("commit");
+        stays("not on any branch");
+        git(&at, &["branch", "kept"], 10).expect("branch");
+
+        std::fs::create_dir(wt.join("node_modules")).expect("mkdir");
+        std::fs::write(wt.join("node_modules").join("x.js"), "1").expect("write");
+        worktree_remove(&root, &at).expect("remove");
+        assert!(!wt.exists());
+        assert!(git(&root, &["log", "-1", "--format=%s", "kept"], 10)
+            .expect("log")
+            .contains("loose"));
+    }
+
+    #[test]
+    fn a_worktree_with_the_only_copy_of_a_file_stays() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        std::fs::write(dir.path().join(".gitignore"), "build/\n.env\n").expect("write");
+        stage(&root, &[".gitignore".to_string()]).expect("stage");
+        commit_staged(&root, "ignore", &NEVER).expect("commit");
+        let wt = dir.path().join("wt");
+        let at = wt.to_string_lossy().into_owned();
+        worktree_add(&root, &at, Some("work")).expect("add");
+        let stays = |file: &str| {
+            let problem = worktree_remove(&root, &at).expect_err(file);
+            assert!(
+                problem.contains(&format!("exist only there: {file}.")),
+                "{problem}"
+            );
+            assert!(wt.join(file).is_file());
+        };
+
+        // No tool is known to write this name.
+        std::fs::create_dir_all(wt.join("build/data")).expect("mkdir");
+        std::fs::write(wt.join("build/main.js"), "1").expect("write");
+        std::fs::write(wt.join("build/data/only-copy.json"), "{}").expect("write");
+        stays("build/data/only-copy.json");
+        std::fs::remove_file(wt.join("build/data/only-copy.json")).expect("remove");
+
+        // The project's file is only a link to the one in the worktree.
+        std::fs::write(wt.join(".env"), "KEY=1\n").expect("write");
+        #[cfg(unix)]
+        {
+            use crate::process::test_support::symlink;
+            symlink(wt.join(".env"), dir.path().join(".env")).expect("link");
+            stays(".env");
+            std::fs::remove_file(dir.path().join(".env")).expect("remove");
+            // The other way round nothing is lost.
+            std::fs::rename(wt.join(".env"), dir.path().join(".env")).expect("move");
+            symlink(dir.path().join(".env"), wt.join(".env")).expect("link");
+        }
+        #[cfg(not(unix))]
+        std::fs::copy(wt.join(".env"), dir.path().join(".env")).expect("copy");
+        worktree_remove(&root, &at).expect("remove");
+        assert!(!wt.exists());
+        let kept = std::fs::read_to_string(dir.path().join(".env")).expect("read");
+        assert_eq!(kept, "KEY=1\n");
+    }
+
+    #[test]
+    fn a_very_long_answer_is_whole() {
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        for number in 0..3_000 {
+            let name = format!("{number:04}-{}.txt", "n".repeat(100));
+            std::fs::write(dir.path().join(name), "").expect("write");
+        }
+        let args = ["ls-files", "--others", "-z"];
+        assert!(crate::process::is_cut(&git(&root, &args, 30).expect("git")));
+        let all = git_all(&root, &args, 30).expect("git");
+        assert_eq!(all.split_terminator('\0').count(), 3_000);
+        assert!(git_all(&root, &["no-such-command"], 30)
+            .expect_err("unknown")
+            .contains("no-such-command"));
     }
 
     #[test]

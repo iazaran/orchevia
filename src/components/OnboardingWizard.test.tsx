@@ -485,6 +485,101 @@ it('adds any MCP server without leaving setup, and shows GitHub to developers', 
   expect(screen.getByText(/Saved '.*'\. Choose Check this app/)).toBeInTheDocument();
 });
 
+it('asks before setup goes on without the app that was chosen', async () => {
+  const backend = setup();
+  const onClose = vi.fn();
+  render(
+    <>
+      <ConfirmHost />
+      <OnboardingWizard onClose={onClose} />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+  const preset = MCP_PRESETS.find((p) => p.placeholder === undefined);
+  if (preset === undefined) throw new Error('needs a setup without a placeholder');
+  await user.click(screen.getByRole('button', { name: '+ Connect an app' }));
+  await user.click(screen.getByRole('button', { name: `Set up ${preset.name}` }));
+  for (const name of ['Next', 'Back', 'Step 2: Your work', 'Skip setup']) {
+    await user.click(screen.getByRole('button', { name }));
+    expect(await screen.findByText('Go on without this app?')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(screen.getByLabelText('Name')).toHaveValue(preset.name);
+  }
+  expect(onClose).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Save app' }));
+  await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
+  await screen.findByRole('button', { name: 'Check this app' });
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(heading()).toHaveTextContent('You’re ready');
+});
+
+it('goes on at once while no app is chosen, or after a question', async () => {
+  setup();
+  render(
+    <>
+      <ConfirmHost />
+      <OnboardingWizard onClose={() => {}} />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Step 6: Apps' }));
+  await user.click(screen.getByRole('button', { name: '+ Connect an app' }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(heading()).toHaveTextContent('You’re ready');
+  await user.type(screen.getByLabelText('What you want done'), 'Sum up my sales');
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  const preset = MCP_PRESETS.find((p) => p.placeholder === undefined);
+  await user.click(screen.getByRole('button', { name: '+ Connect an app' }));
+  await user.click(screen.getByRole('button', { name: `Set up ${preset?.name ?? ''}` }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(await screen.findByRole('button', { name: 'Go on without it' }));
+  await waitFor(() => expect(heading()).toHaveTextContent('You’re ready'));
+  // What was typed there before is still there.
+  expect(screen.getByLabelText('What you want done')).toHaveValue('Sum up my sales');
+});
+
+it('never replaces saved answers that make no sense to it', async () => {
+  const backend = setup();
+  const read = backend.getSetting.bind(backend);
+  vi.spyOn(backend, 'getSetting').mockImplementation((key) =>
+    key === PERSONAL_SETTING ? Promise.resolve('{"roles": ["trav') : read(key),
+  );
+  const save = vi.spyOn(backend, 'setSetting');
+  const onClose = vi.fn();
+  render(<OnboardingWizard onClose={onClose} />);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save).not.toHaveBeenCalledWith(PERSONAL_SETTING, expect.anything());
+});
+
+it('never replaces saved answers that could not be read', async () => {
+  const backend = setup();
+  const saved = JSON.stringify({ roles: ['travel'], tasks: [], apps: [], ideas: [] });
+  await backend.setSetting(PERSONAL_SETTING, saved);
+  const read = backend.getSetting.bind(backend);
+  const failing = vi
+    .spyOn(backend, 'getSetting')
+    .mockImplementation((key) =>
+      key === PERSONAL_SETTING ? Promise.reject(new Error('No answer')) : read(key),
+    );
+  const onClose = vi.fn();
+  const view = render(<OnboardingWizard onClose={onClose} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(await read(PERSONAL_SETTING)).toBe(saved);
+  view.unmount();
+  // What the person says now counts.
+  render(<OnboardingWizard onClose={onClose} />);
+  await user.click(screen.getByRole('button', { name: 'Step 2: Your work' }));
+  await user.click(screen.getByRole('button', { name: /^Designer/ }));
+  await user.click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
+  failing.mockRestore();
+  expect(parsePersonalProfile(await read(PERSONAL_SETTING))?.roles).toEqual(['designer']);
+});
+
 it('creates and opens the First Workflow from the last step', async () => {
   const backend = setup({ view: 'home' });
   const onClose = vi.fn();

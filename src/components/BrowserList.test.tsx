@@ -25,20 +25,22 @@ function browser(more: Partial<BrowserMember>): BrowserMember {
 function show(browsers: BrowserMember[]): {
   act: ReturnType<typeof vi.fn>;
   user: ReturnType<typeof userEvent.setup>;
+  look: (browsers: BrowserMember[]) => void;
 } {
   const act = vi.fn(() => Promise.resolve());
-  render(
+  const page = (now: BrowserMember[]): React.JSX.Element => (
     <>
       <BrowserList
-        members={{ accepting: true, browsers }}
+        members={{ accepting: true, browsers: now }}
         grant="epoch"
         busy={false}
         act={act}
       />
       <ConfirmHost />
-    </>,
+    </>
   );
-  return { act, user: userEvent.setup() };
+  const { rerender } = render(page(browsers));
+  return { act, user: userEvent.setup(), look: (now) => rerender(page(now)) };
 }
 
 it('lets a new browser in only after its code was compared', async () => {
@@ -110,13 +112,20 @@ it('shows what browsers did in plain words', async () => {
       ok: true,
     },
   ]);
-  const { user } = show([browser({ level: 'operate' })]);
+  const phone = browser({ level: 'operate' });
+  const { user, look } = show([phone]);
   expect(list).not.toHaveBeenCalled();
   await user.click(screen.getByText('What browsers did here'));
   expect(await screen.findByText('Started a run')).toBeVisible();
   expect(screen.getByText(/Release/)).toHaveTextContent('Did not work');
   expect(screen.getByText('Was approved')).toBeVisible();
   expect(list).toHaveBeenCalledWith(null, 100);
+  // The workspace is looked at every few seconds. This is read again when a
+  // browser was here, and not each time.
+  look([{ ...phone }]);
+  expect(list).toHaveBeenCalledTimes(1);
+  look([{ ...phone, seen: 5 }]);
+  await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
 });
 
 it('drops an old error once the list of what browsers did is there', async () => {

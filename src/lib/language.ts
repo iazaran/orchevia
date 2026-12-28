@@ -217,6 +217,10 @@ export function locale(): string {
 
 readDatesAs(locale);
 
+/** A number as people here write it: `1,234.5`, in German `1.234,5`. */
+export const plainNumber = (value: number, mostDigits = 2): string =>
+  value.toLocaleString(locale(), { maximumFractionDigits: mostDigits });
+
 /** A number with a fixed count of decimals: `0.50`, in German `0,50`. */
 export const decimals = (value: number, digits: number): string =>
   snapshot().language === 'en'

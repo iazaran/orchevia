@@ -1,6 +1,13 @@
 // The assumptions behind the ranges. Everybody can see and change them.
 import { useId, useState } from 'react';
-import type { AdvisorMeasured, AdvisorNumbers, Range } from '../lib/advisor';
+import {
+  checkNumbers,
+  type AdvisorMeasured,
+  type AdvisorNumbers,
+  type Range,
+} from '../lib/advisor';
+import { errorMessage } from '../lib/errors';
+import { locale } from '../lib/language';
 import { Notice } from './Notice';
 
 const ROWS: {
@@ -24,13 +31,35 @@ const ROWS: {
 ];
 
 type Typed = Record<keyof AdvisorNumbers, { low: string; high: string }>;
+/** Without groups, because it is typed on: `1.5`, in German `1,5`. */
+const shown = (value: number): string =>
+  value.toLocaleString(locale(), { useGrouping: false });
 const typedOf = (numbers: AdvisorNumbers): Typed =>
   Object.fromEntries(
     ROWS.map(({ key, by }) => [
       key,
-      { low: String(numbers[key].low / by), high: String(numbers[key].high / by) },
+      { low: shown(numbers[key].low / by), high: shown(numbers[key].high / by) },
     ]),
   ) as Typed;
+
+/** What was typed, with a point or a comma. Throws what the person should correct. */
+function readNumbers(typed: Typed): AdvisorNumbers {
+  const numbers = Object.fromEntries(
+    ROWS.map(({ key, by }): [string, Range] => {
+      const end = (text: string): number => {
+        const value = text.trim() === '' ? NaN : Number(text.replace(',', '.'));
+        if (by === 1 && Number.isFinite(value) && !Number.isInteger(value))
+          throw new Error(
+            'Enter whole numbers. Only the minutes for looking at one result can have a part of a minute.',
+          );
+        return by === 1 ? value : Math.round(value * by);
+      };
+      return [key, { low: end(typed[key].low), high: end(typed[key].high) }];
+    }),
+  ) as unknown as AdvisorNumbers;
+  checkNumbers(numbers);
+  return numbers;
+}
 
 export function AdvisorAssumptions({
   numbers,
@@ -58,14 +87,6 @@ export function AdvisorAssumptions({
       setProblem(wrong);
     });
   };
-  const read = (): AdvisorNumbers =>
-    Object.fromEntries(
-      ROWS.map(({ key, by }): [string, Range] => {
-        const end = (text: string): number =>
-          text.trim() === '' ? NaN : Math.round(Number(text) * by * 1e6) / 1e6;
-        return [key, { low: end(typed[key].low), high: end(typed[key].high) }];
-      }),
-    ) as unknown as AdvisorNumbers;
   return (
     <details className="settings-card advisor-numbers">
       <summary>The assumptions</summary>
@@ -86,7 +107,11 @@ export function AdvisorAssumptions({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          save(read());
+          try {
+            save(readNumbers(typed));
+          } catch (err) {
+            setProblem(errorMessage(err));
+          }
         }}
       >
         <ul>

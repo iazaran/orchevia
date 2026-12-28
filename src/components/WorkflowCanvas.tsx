@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import {
   Background,
@@ -19,7 +20,9 @@ import {
   type FitViewOptions,
   type Edge,
   type Node,
+  type NodeChange,
   type ReactFlowInstance,
+  type XYPosition,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
@@ -61,6 +64,16 @@ import { StepPicker, type StepPickerStart } from './StepPicker';
 
 const nodeTypes = { orchevia: OrcheviaFlowNode };
 const edgeTypes = { default: RoutedEdge };
+const edgeOptions = { interactionWidth: 32 };
+
+/** The same function at every render: a new one draws every step on the map again. */
+function useStable<A extends unknown[]>(run: (...args: A) => void): (...args: A) => void {
+  const latest = useRef(run);
+  useEffect(() => {
+    latest.current = run;
+  });
+  return useCallback((...args: A) => latest.current(...args), []);
+}
 
 const nodeDetail = (workflow: Workflow, node: WorkflowNode): string =>
   stepDetail(workflow, node, useAppStore.getState().workflows);
@@ -85,8 +98,9 @@ function toFlowNodes(
   selectedId: string | null,
   overlay: Record<string, string>,
   issues: Record<string, 'error' | 'warning'>,
+  direction: 'vertical' | 'horizontal',
 ): Node<CanvasNodeData>[] {
-  return wf.nodes.map((n: WorkflowNode) => ({
+  return wf.nodes.map((n) => ({
     ...asFlowNode(wf, n),
     id: n.id,
     type: 'orchevia',
@@ -100,6 +114,7 @@ function toFlowNodes(
       selected: n.id === selectedId,
       runStatus: overlay[n.id],
       issueSeverity: issues[n.id],
+      direction,
     },
   }));
 }
@@ -151,7 +166,7 @@ export function toFlowEdges(
   }
   const upper = new Map(wf.edges.map((e) => [key(e), e.id]));
   const steps = new Map(wf.nodes.map((node) => [node.id, stepName(node.id, node)]));
-  return wf.edges.map((e: WorkflowEdge) => ({
+  return wf.edges.map((e) => ({
     id: e.id,
     source: e.source,
     target: e.target,
@@ -172,6 +187,45 @@ export function toFlowEdges(
     ...(connected !== null && connected.has(e.id) ? { className: 'edge-connected' } : {}),
   }));
 }
+
+const sameFields = (a: object, b: object): boolean => {
+  const [before, after] = [Object.entries(a), Object.entries(b)];
+  const known = new Map<string, unknown>(before);
+  return (
+    before.length === after.length &&
+    after.every(([key, value]) => known.has(key) && Object.is(known.get(key), value))
+  );
+};
+
+/**
+ * `next`, or the same object as before when it says the same. Only what is another
+ * object is drawn again, which a map with many steps feels at every move and key.
+ */
+function unlessSame<T extends Node | Edge>(before: T | undefined, next: T): T {
+  if (before === undefined) return next;
+  const flat = (one: T): object => ({
+    ...one,
+    domAttributes: null,
+    data: null,
+    position: null,
+  });
+  const inside = (key: 'domAttributes' | 'data' | 'position'): boolean => {
+    const [a, b] = [before, next].map((one) => (one as Partial<Node>)[key]);
+    return a === b || (a !== undefined && b !== undefined && sameFields(a, b));
+  };
+  return inside('position') &&
+    inside('data') &&
+    inside('domAttributes') &&
+    sameFields(flat(before), flat(next))
+    ? before
+    : next;
+}
+
+/** The list from before when each entry in it is still the same object. */
+const unlessSameList = <T,>(before: T[], next: T[]): T[] =>
+  before.length === next.length && next.every((one, at) => one === before[at])
+    ? before
+    : next;
 
 /** Per-workflow canvas viewport persistence (guarded localStorage map). */
 const VIEWPORT_STORAGE_KEY = 'orchevia.canvasViewport.v1';
@@ -435,25 +489,28 @@ export function WorkflowCanvas({
   // NOTE: parent remounts this component per workflow (`key={workflow.id}`),
   // so initializing canvas state from the workflow is safe here.
   const [nodes, setNodes, onNodesChange] = useNodesState(
-    toFlowNodes(workflow, selectedNodeId, overlay, issues),
+    toFlowNodes(workflow, selectedNodeId, overlay, issues, appliedDirection),
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(
     toFlowEdges(workflow, selectedEdgeId, connectedEdgeIds),
   );
 
   // Measured on the canvas: a step's size depends on what it says.
+  const places = JSON.stringify(
+    nodes.flatMap(({ id, position, measured }) =>
+      measured?.width === undefined || measured.height === undefined
+        ? []
+        : [{ id, ...position, width: measured.width, height: measured.height }],
+    ),
+  );
   const routes = useMemo(
     () =>
       edgeRoutes(
-        nodes.flatMap(({ id, position, measured }) =>
-          measured?.width === undefined || measured.height === undefined
-            ? []
-            : [{ id, ...position, width: measured.width, height: measured.height }],
-        ),
+        JSON.parse(places) as Parameters<typeof edgeRoutes>[0],
         workflow.edges,
         appliedDirection === 'horizontal',
       ),
-    [nodes, workflow.edges, appliedDirection],
+    [places, workflow.edges, appliedDirection],
   );
 
   const previousDefinition = useRef(workflow.nodes);
@@ -477,6 +534,7 @@ export function WorkflowCanvas({
     previousDefinition.current = workflow.nodes;
     setNodes((current) => {
       const known = new Map(current.map((n) => [n.id, n]));
+      const old = new Map(prior.map((n) => [n.id, n]));
       // React Flow deletes what *it* has selected, so its selection follows the
       // app's: the highlighted step. A multi-selection made on the canvas
       // (shift-click, a selection box) around the step last clicked there is
@@ -485,16 +543,16 @@ export function WorkflowCanvas({
         selectedNodeId !== null &&
         canvasSelection.current === selectedNodeId &&
         current.some((n) => n.selected === true && n.id === selectedNodeId);
-      return workflow.nodes.map((def) => {
+      const next = workflow.nodes.map((def) => {
         const existing = known.get(def.id);
-        const oldDefinition = prior.find((n) => n.id === def.id);
+        const oldDefinition = old.get(def.id);
         const moved =
           oldDefinition?.position.x !== def.position.x ||
           oldDefinition.position.y !== def.position.y;
         const selected = keepMulti
           ? existing?.selected === true
           : def.id === selectedNodeId;
-        return {
+        return unlessSame(existing, {
           ...existing,
           ...asFlowNode(workflow, def),
           selected,
@@ -512,23 +570,34 @@ export function WorkflowCanvas({
             runStatus: overlay[def.id],
             issueSeverity: issues[def.id],
           },
-        };
+        });
       });
+      return unlessSameList(current, next);
     });
-    setEdges(toFlowEdges(workflow, selectedEdgeId, connectedEdgeIds));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     workflow.nodes,
     workflow.edges,
     selectedNodeId,
-    selectedEdgeId,
     overlayResults,
     validation,
     appliedDirection,
-    connectedEdgeIds,
     readOnly,
     language,
   ]);
+  // Apart from the steps: the pointer over a step changes only connections.
+  useEffect(() => {
+    setEdges((current) => {
+      const known = new Map(current.map((e) => [e.id, e]));
+      return unlessSameList(
+        current,
+        toFlowEdges(workflow, selectedEdgeId, connectedEdgeIds).map((edge) =>
+          unlessSame(known.get(edge.id), edge),
+        ),
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workflow.nodes, workflow.edges, selectedEdgeId, connectedEdgeIds, language]);
 
   const revalidate = useCallback(
     (updated: Workflow) => {
@@ -556,6 +625,48 @@ export function WorkflowCanvas({
     validatedOnOpen.current = workflow.id;
     revalidate(workflow);
   }, [readOnly, revalidate, workflow]);
+
+  const enterStep = useStable((_: unknown, node: Node) => setHoveredNodeId(node.id));
+  const leaveStep = useStable(() => setHoveredNodeId(null));
+  const clickStep = useStable((event: ReactMouseEvent, node: Node) => {
+    canvasSelection.current = node.id;
+    selectNode(node.id);
+    if (!(event.target instanceof Element && event.target.closest('.react-flow__handle')))
+      compact?.show('details');
+  });
+  const clickEdge = useStable((_: unknown, edge: Edge) => {
+    selectEdge(edge.id);
+    if (!readOnly) compact?.show('details');
+  });
+  const placeSteps = (positions: ReadonlyMap<string, XYPosition>): void => {
+    updateActiveWorkflow({
+      ...workflow,
+      nodes: workflow.nodes.map((n) => {
+        const position = positions.get(n.id);
+        return position ? { ...n, position: { ...position } } : n;
+      }),
+    });
+  };
+  const dragging = useRef(false);
+  // Where the arrow keys brought steps. It is saved when the key is let go, so
+  // that a long press is one change to undo.
+  const movedByKeys = useRef(new Map<string, XYPosition>());
+  const noteMoves = (changes: readonly NodeChange<Node>[]): void => {
+    const moves = changes.filter((change) => change.type === 'position');
+    if (moves.length === 0) return;
+    const byPointer = dragging.current;
+    dragging.current = moves.some((move) => move.dragging === true);
+    // `onNodeDragStop` saves what a pointer moved.
+    if (byPointer || dragging.current) return;
+    for (const { id, position } of moves)
+      if (position) movedByKeys.current.set(id, position);
+  };
+  const saveKeyMoves = (): void => {
+    if (movedByKeys.current.size === 0) return;
+    const positions = movedByKeys.current;
+    movedByKeys.current = new Map();
+    if (canMove) placeSteps(positions);
+  };
 
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -723,7 +834,7 @@ export function WorkflowCanvas({
 
   const duplicateSelected = useCallback(() => {
     const def = workflow.nodes.find((n) => n.id === selectedNodeId);
-    if (def === undefined) return;
+    if (def === undefined || def.type === 'start') return;
     const id = newId('node');
     const copy: WorkflowNode = {
       ...def,
@@ -754,6 +865,7 @@ export function WorkflowCanvas({
     revalidate(updated);
   }, [workflow, selectedNodeId, setNodes, updateActiveWorkflow, selectNode, revalidate]);
 
+  const selectedKind = workflow.nodes.find(({ id }) => id === selectedNodeId)?.type;
   const tools = (
     <fieldset
       disabled={readOnly}
@@ -777,8 +889,12 @@ export function WorkflowCanvas({
           duplicateSelected();
           closeTools();
         }}
-        disabled={selectedNodeId === null}
-        title="Make a copy of the selected step"
+        disabled={selectedNodeId === null || selectedKind === 'start'}
+        title={
+          selectedKind === 'start'
+            ? 'A workflow has one Start, so it cannot be copied'
+            : 'Make a copy of the selected step'
+        }
       >
         ⧉ Duplicate
       </button>
@@ -948,39 +1064,29 @@ export function WorkflowCanvas({
                 writeWorkflowViewport(workflow.id, { ...viewport });
               byPerson.current = false;
             }}
-            onNodeMouseEnter={(_, node) => {
-              setHoveredNodeId(node.id);
-            }}
-            onNodeMouseLeave={() => {
-              setHoveredNodeId(null);
-            }}
-            onNodesChange={(changes) =>
+            onNodeMouseEnter={enterStep}
+            onNodeMouseLeave={leaveStep}
+            onNodesChange={(changes) => {
+              if (!readOnly) noteMoves(changes);
               onNodesChange(
                 readOnly
                   ? changes.filter((c) => c.type === 'dimensions' || c.type === 'select')
                   : changes,
-              )
-            }
+              );
+            }}
+            onKeyUp={(event) => {
+              if (event.key.startsWith('Arrow')) saveKeyMoves();
+            }}
+            onBlur={saveKeyMoves}
             onEdgesChange={(changes) =>
               onEdgesChange(
                 readOnly ? changes.filter((c) => c.type === 'select') : changes,
               )
             }
             onConnect={onConnect}
-            onNodeClick={(event, node) => {
-              canvasSelection.current = node.id;
-              selectNode(node.id);
-              if (!(
-                event.target instanceof Element &&
-                event.target.closest('.react-flow__handle')
-              ))
-                compact?.show('details');
-            }}
+            onNodeClick={clickStep}
             onSelectionChange={onSelectionChange}
-            onEdgeClick={(_, edge) => {
-              selectEdge(edge.id);
-              if (!readOnly) compact?.show('details');
-            }}
+            onEdgeClick={clickEdge}
             onPaneClick={() => {
               selectNode(null);
             }}
@@ -1037,19 +1143,14 @@ export function WorkflowCanvas({
             }}
             onNodeDragStop={(_, node, movedNodes) => {
               if (!canMove) return;
-              const positions = new Map(
-                (movedNodes.length ? movedNodes : [node]).map((moved) => [
-                  moved.id,
-                  moved.position,
-                ]),
+              placeSteps(
+                new Map(
+                  (movedNodes.length ? movedNodes : [node]).map((moved) => [
+                    moved.id,
+                    moved.position,
+                  ]),
+                ),
               );
-              updateActiveWorkflow({
-                ...workflow,
-                nodes: workflow.nodes.map((n) => {
-                  const position = positions.get(n.id);
-                  return position ? { ...n, position: { ...position } } : n;
-                }),
-              });
             }}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
@@ -1066,7 +1167,7 @@ export function WorkflowCanvas({
                 ? null
                 : ['Backspace', 'Delete']
             }
-            defaultEdgeOptions={{ interactionWidth: 32 }}
+            defaultEdgeOptions={edgeOptions}
             connectionRadius={32}
             // Restored viewports arrive synchronously; otherwise the graph opens
             // with a measurement-aware centered fit (empty graphs stay put).

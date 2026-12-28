@@ -277,3 +277,31 @@ it('says whether workflows last, and copies numbers without names', async () => 
   );
   Reflect.deleteProperty(navigator, 'clipboard');
 });
+
+it('never shows the numbers of other days, also when the new ones do not come', async () => {
+  const dates = (from: number): React.JSX.Element => (
+    <WhatItBrought from={day(from)} to={day(0)} workflowId="" asked={0} />
+  );
+  const { rerender } = render(dates(80));
+  await screen.findByText(/^23 pieces of work were finished\./);
+  let fail: (reason: Error) => void = () => {};
+  vi.spyOn(getBackend(), 'whatItBrought').mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  rerender(dates(3));
+  expect(screen.queryByText(/^23 pieces of work were finished\./)).toBeNull();
+  expect(screen.getByText('Counting the work of these days…')).toBeVisible();
+  await act(async () => {
+    fail(new Error('The computer is away.'));
+    await Promise.resolve();
+  });
+  expect(screen.getByText('The computer is away.')).toBeVisible();
+  expect(screen.queryByText(/pieces of work were finished/)).toBeNull();
+  // The earlier choice again: its own numbers, without the error of the other.
+  rerender(dates(80));
+  expect(await screen.findByText(/^23 pieces of work were finished\./)).toBeVisible();
+  expect(screen.queryByText('The computer is away.')).toBeNull();
+});

@@ -100,16 +100,21 @@ pub fn feedback_updates<'a>(
             if comment.body.contains(orchevia_marker) {
                 return false;
             }
-            if handled.contains(&comment_key(comment)) || handled.contains(&text_key(comment)) {
-                return false;
-            }
-            match (since, parse_time(&comment.created_at)) {
-                (Some(since), Some(at)) => at > since,
-                (Some(_), None) => false,
-                (None, _) => true,
-            }
+            !is_handled(comment, handled) && is_after(comment, since)
         })
         .collect()
+}
+
+fn is_handled(comment: &PrComment, handled: &HashSet<String>) -> bool {
+    handled.contains(&comment_key(comment)) || handled.contains(&text_key(comment))
+}
+
+fn is_after(comment: &PrComment, since: Option<DateTime<Utc>>) -> bool {
+    match (since, parse_time(&comment.created_at)) {
+        (Some(since), Some(at)) => at > since,
+        (Some(_), None) => false,
+        (None, _) => true,
+    }
 }
 
 /// Its id, which stays the same when somebody edits it.
@@ -139,7 +144,7 @@ pub const DUE_RECHECK_SECS: u64 = 30;
 /// Feedback is looked at again for this long: GitHub gives its time in whole
 /// seconds and by another clock. What was handled is known by its id.
 const OVERLAP: chrono::Duration = chrono::Duration::minutes(5);
-/// Handled feedback that a watcher remembers.
+/// Handled feedback that a watcher remembers, next to all that can show up again.
 const MAX_HANDLED: usize = 500;
 /// After this time the other watchers wait for the next check.
 const MAX_WATCHING: std::time::Duration = std::time::Duration::from_secs(40);
@@ -159,8 +164,11 @@ pub fn next_wait_for(
             .iter()
             .filter(|watcher| watcher.enabled)
             .map(|watcher| match watcher.last_checked_at {
-                None => now,
-                Some(last) => last + chrono::Duration::seconds(watcher.interval_secs() as i64),
+                Some(last) if last <= now => {
+                    last + chrono::Duration::seconds(watcher.interval_secs() as i64)
+                }
+                // Never, or before the clock was set back ([`Watcher::poll_due`]).
+                _ => now,
             });
     let wait_secs = schedule_due
         .chain(watcher_due)
@@ -429,6 +437,21 @@ pub fn record_manual_run(
 /// The time zone of this computer at the last check.
 const LOCAL_ZONE: &str = "scheduler.localZone";
 
+/// How long a single date that cannot start tries again, before it is turned
+/// off. One that was noticed late has this time too. It goes on while the
+/// computer sleeps and while Orchevia is closed.
+const ONE_TIME_TRIES: chrono::Duration = chrono::Duration::minutes(15);
+
+/// The date that could not start, and since when. A setting, because the time
+/// has to outlive a restart.
+pub(crate) fn trying_key(schedule_id: &str) -> String {
+    format!("schedule.{schedule_id}.trying")
+}
+
+fn is_one_time(schedule: &Schedule) -> bool {
+    matches!(schedule.kind, crate::schedule::ScheduleKind::OneTime { .. })
+}
+
 /// Scheduler driver state (cloned into the background task).
 pub struct Scheduler {
     pub db: Arc<SqliteDb>,
@@ -440,6 +463,43 @@ impl Scheduler {
         Self {
             db,
             max_concurrent_runs: 2,
+        }
+    }
+
+    /// Since when this single date could not start.
+    fn trying_since(&self, schedule: &Schedule, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let slot = crate::schedule::due_slot(schedule)?;
+        let noted = self.db.get_setting(&trying_key(&schedule.id)).ok()??;
+        let (date, since): (DateTime<Utc>, DateTime<Utc>) = serde_json::from_str(&noted).ok()?;
+        // Noted for another date, or by a clock that was ahead.
+        (date == slot && since <= now).then_some(since)
+    }
+
+    fn stop_trying(&self, schedule: &Schedule) {
+        let key = trying_key(&schedule.id);
+        if is_one_time(schedule) && matches!(self.db.get_setting(&key), Ok(Some(_))) {
+            let _ = self.db.delete_settings(&key);
+        }
+    }
+
+    /// A single date could not start. It tries again at the next checks, and
+    /// after some time it is turned off: its card tells why.
+    fn give_up_later(&self, schedule: &mut Schedule, now: DateTime<Utc>) {
+        let Some(slot) = crate::schedule::due_slot(schedule).filter(|_| is_one_time(schedule))
+        else {
+            return;
+        };
+        match self.trying_since(schedule, now) {
+            Some(since) if now - since >= ONE_TIME_TRIES => {
+                schedule.enabled = false;
+                self.stop_trying(schedule);
+            }
+            Some(_) => {}
+            None => {
+                if let Ok(noted) = serde_json::to_string(&(slot, now)) {
+                    let _ = self.db.set_setting(&trying_key(&schedule.id), &noted);
+                }
+            }
         }
     }
 
@@ -538,11 +598,19 @@ impl Scheduler {
                 .last_status
                 .as_deref()
                 .is_some_and(|status| status.ends_with(crate::budget::HELD));
-            if !window.continuous && !held {
-                schedule.deferred_slot = None;
+            if !window.continuous {
+                if !held {
+                    schedule.deferred_slot = None;
+                }
+                if let Some(slot) = crate::schedule::planned_too_late(&schedule, now) {
+                    schedule.next_run_at = Some(slot);
+                }
             }
             let (decision, next) =
                 crate::schedule::evaluate_with_grace(&schedule, now, window.grace);
+            if decision != ScheduleDecision::Fire {
+                self.stop_trying(&schedule);
+            }
             match decision {
                 ScheduleDecision::Wait | ScheduleDecision::Retire => {
                     schedule.next_run_at = next;
@@ -565,6 +633,17 @@ impl Scheduler {
                     ));
                 }
                 ScheduleDecision::Fire => {
+                    // Its time to try ended while nobody looked. Hours later is
+                    // no time to start. One that was held back did not fail.
+                    let failed = is_one_time(&schedule) && before.deferred_slot.is_none();
+                    let since = self.trying_since(&schedule, now).filter(|_| failed);
+                    if since.is_some_and(|since| now - since > ONE_TIME_TRIES) {
+                        schedule.next_run_at = next;
+                        schedule.enabled = false;
+                        self.stop_trying(&schedule);
+                        self.record_schedule(&before, &schedule, false);
+                        continue;
+                    }
                     // Held back slots keep their place and run once capacity
                     // frees, however long that takes (see `deferred_slot`).
                     let defer = |schedule: &mut crate::schedule::Schedule, reason: &str| {
@@ -598,6 +677,7 @@ impl Scheduler {
                             schedule.next_run_at = next;
                             schedule.deferred_slot = None;
                             schedule.last_status = Some(format!("blocked: {message}"));
+                            self.give_up_later(&mut schedule, now);
                             let changed = before.last_status != schedule.last_status;
                             self.record_schedule(&before, &schedule, false);
                             if changed {
@@ -628,6 +708,7 @@ impl Scheduler {
                             schedule.deferred_slot = None;
                             schedule.last_run_at = Some(now);
                             schedule.last_status = Some(format!("started {run_id}"));
+                            self.stop_trying(&schedule);
                             self.record_schedule(&before, &schedule, true);
                             notes.push(format!("schedule '{}' started {run_id}", schedule.name));
                         }
@@ -653,6 +734,7 @@ impl Scheduler {
                             schedule.next_run_at = next;
                             schedule.deferred_slot = None;
                             schedule.last_status = Some(format!("failed to start: {e}"));
+                            self.give_up_later(&mut schedule, now);
                             let changed = before.last_status != schedule.last_status;
                             self.record_schedule(&before, &schedule, false);
                             notes.push(format!("schedule '{}' failed: {e}", schedule.name));
@@ -921,7 +1003,7 @@ impl Scheduler {
         // Auth once for own-login filtering (bot-loop guard).
         let auth = crate::github::auth_status(&runner);
         if !auth.authenticated {
-            return Err("gh is not authenticated; run `gh auth login`.".to_string());
+            return Err("The GitHub program is not signed in, or it did not answer. Sign in with `gh auth login`.".into());
         }
         match watcher.kind {
             WatcherKind::ChecksFailed => self.poll_checks(starter, watcher, &runner, budget),
@@ -1072,17 +1154,20 @@ impl Scheduler {
                         ),
                     ));
                 }
-                // Feedback: comments/checks newer than the last handled state.
+                // Feedback: comments newer than the last handled state.
                 let comments = crate::github::pr_comments(&runner, &watcher.repo_dir, number)?;
                 let handled = self.handled_comments(watcher)?.into_iter().collect();
+                // The clock can have been set back since then.
+                let since = self.feedback_since(watcher).map(|at| at.min(now) - OVERLAP);
                 let fresh = feedback_updates(
                     &comments,
-                    self.feedback_since(watcher).map(|since| since - OVERLAP),
+                    since,
                     &handled,
                     auth.user.as_deref(),
-                    "posted by Orchevia",
+                    crate::github::OWN_MARKER,
                 );
-                if fresh.is_empty() && !changed {
+                // A new commit alone is no feedback.
+                if fresh.is_empty() {
                     return Ok((WatcherAction::Quiet, "quiet".to_string()));
                 }
                 let mut inputs = HashMap::new();
@@ -1096,7 +1181,11 @@ impl Scheduler {
                     ));
                 }
                 let shas = HashMap::from([(number, pr.head_sha.clone())]);
-                let run_id = self.start_seen(starter, watcher, inputs, &shas, &fresh)?;
+                // The next check can get the handled ones of this time again.
+                let again = |one: &&PrComment| is_after(one, since) && is_handled(one, &handled);
+                let mut seen = fresh.clone();
+                seen.extend(comments.iter().filter(again));
+                let run_id = self.start_seen(starter, watcher, inputs, &shas, &seen)?;
                 *budget -= 1;
                 Ok((
                     WatcherAction::Trigger {
@@ -1320,7 +1409,7 @@ impl Scheduler {
     }
 
     /// Note revisions and feedback as handled, all or nothing, and remove the
-    /// setting `done` with it.
+    /// setting `done` with it. `comments` has all that can show up again.
     fn remember(
         &self,
         watcher: &Watcher,
@@ -1331,10 +1420,12 @@ impl Scheduler {
         let mut known = self.known_shas(watcher)?;
         known.extend(shas.clone());
         let mut handled = self.handled_comments(watcher)?;
-        handled.retain(|key| !comments.contains(key));
-        handled.extend(comments);
-        // The newest are the ones that can still show up.
-        handled.drain(..handled.len().saturating_sub(MAX_HANDLED));
+        if !comments.is_empty() {
+            let again: HashSet<&String> = comments.iter().collect();
+            handled.retain(|key| !again.contains(key));
+            handled.drain(..handled.len().saturating_sub(MAX_HANDLED));
+            handled.extend(comments);
+        }
         let notes = [
             (
                 watcher_setting_key(watcher, "shas"),
@@ -2285,7 +2376,7 @@ mod tick_tests {
             }
         }
 
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         let dir = tempfile::tempdir().expect("tempdir");
         let script = dir.path().join("gh");
         std::fs::write(
@@ -2293,8 +2384,10 @@ mod tick_tests {
             r#"#!/bin/sh
 if [ "$1" = "auth" ]; then
   echo 'Logged in to github.com account alice (keyring)'
-elif [ "$5" = "reviews,comments" ]; then
-  echo '{"reviews":[],"comments":[{"author":{"login":"carol"},"body":"old feedback","createdAt":"2026-03-04T08:00:00Z"},{"author":{"login":"bob"},"body":"please fix","createdAt":"2026-03-04T09:30:00Z"}]}'
+elif [ "$1" = "api" ]; then
+  case "$*" in *"reviews(first"*) exit 0 ;; esac
+  echo '{"who":"carol","body":"old feedback","at":"2026-03-04T08:00:00Z"}'
+  echo '{"who":"bob","body":"please fix","at":"2026-03-04T09:30:00Z"}'
 else
   echo '{"number":7,"headRefOid":"stable"}'
 fi
@@ -2405,7 +2498,7 @@ fi
     #[allow(clippy::await_holding_lock)] // test-only serialization lock; see engine test note
     async fn unauthenticated_watcher_backs_off_without_runs() {
         // Serialized with other ORCHEVIA_GH_BIN mutators (process-global key).
-        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _bin_guard = crate::github::gh_bin_test_lock();
         use crate::schedule::{Watcher, WatcherKind};
         let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
         db.upsert_workflow(&linear_workflow("wf-w")).expect("wf");
@@ -2543,7 +2636,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn disabling_a_watcher_during_dispatch_stops_the_remaining_batch() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, watcher) = setup(true);
         struct DisableStarter {
             db: Arc<SqliteDb>,
@@ -2728,6 +2821,174 @@ fi
     }
 
     use crate::schedule::{MissedPolicy, Schedule, ScheduleKind};
+
+    /// A single date with this policy, tried at these minutes after it: whether
+    /// it is still on after each check, and how often it tried.
+    async fn tried_at(policy: MissedPolicy, first: bool, minutes: &[i64]) -> (Vec<bool>, usize) {
+        struct Refuses(std::sync::atomic::AtomicUsize);
+        impl RunStarter for Refuses {
+            fn start_workflow_run(
+                &self,
+                _workflow_id: &str,
+                _inputs: &HashMap<String, String>,
+            ) -> Result<String, String> {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Err("The folder of the workflow is gone.".into())
+            }
+        }
+        let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
+        db.upsert_workflow(&Workflow::new("wf", "Workflow"))
+            .expect("workflow");
+        let at: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
+        let mut once = due_schedule("once", "wf", at);
+        once.kind = ScheduleKind::OneTime { at };
+        once.missed_policy = policy;
+        db.upsert_schedule(&once).expect("schedule");
+        let refuses = Arc::new(Refuses(Default::default()));
+        let starter: Arc<dyn RunStarter> = refuses.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let mut on = Vec::new();
+        for (index, minute) in minutes.iter().enumerate() {
+            let window = CheckWindow {
+                grace: crate::schedule::default_missed_grace(),
+                continuous: !(first && index == 0),
+            };
+            let now = at + chrono::Duration::minutes(*minute);
+            scheduler.tick(&starter, now, window).await;
+            let now = db.get_schedule("once").expect("read").expect("one");
+            assert_eq!(
+                now.last_status.as_deref(),
+                Some("failed to start: The folder of the workflow is gone.")
+            );
+            on.push(now.enabled);
+        }
+        assert_eq!(db.list_notifications(10, false).expect("notes").len(), 1);
+        (on, refuses.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_single_date_that_cannot_start_does_not_try_for_ever() {
+        for policy in [MissedPolicy::RunOnce, MissedPolicy::Skip] {
+            let (on, tried) = tried_at(policy, false, &[0, 1, 14, 15, 16, 900]).await;
+            assert_eq!(on, [true, true, true, false, false, false], "{policy:?}");
+            assert_eq!(tried, 4, "{policy:?}");
+        }
+        // Noticed days later, at a start of Orchevia: it has the same time.
+        let late = [4000, 4001, 4014, 4015, 4016];
+        let (on, tried) = tried_at(MissedPolicy::RunOnce, true, &late).await;
+        assert_eq!(on, [true, true, true, false, false]);
+        assert_eq!(tried, 4);
+    }
+
+    #[tokio::test]
+    async fn a_single_date_that_failed_does_not_start_hours_later() {
+        struct Starter(std::sync::atomic::AtomicBool);
+        impl RunStarter for Starter {
+            fn start_workflow_run(
+                &self,
+                _workflow_id: &str,
+                _inputs: &HashMap<String, String>,
+            ) -> Result<String, String> {
+                match self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                    true => Ok("run".into()),
+                    false => Err("The folder of the workflow is gone.".into()),
+                }
+            }
+        }
+        let at: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
+        let minutes = chrono::Duration::minutes;
+        // The checks that failed, whether the last one was held back instead,
+        // and whether it starts at a check hours later, when all is well.
+        for (failed, held, starts) in [
+            (vec![0, 14], false, false),
+            (vec![0], false, false),
+            // It passed while the computer slept, so it starts once now.
+            (vec![], false, true),
+            // It waited for another run, and did not fail.
+            (vec![0], true, true),
+        ] {
+            let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
+            db.upsert_workflow(&Workflow::new("wf", "Workflow"))
+                .expect("workflow");
+            let mut once = due_schedule("once", "wf", at);
+            once.kind = ScheduleKind::OneTime { at };
+            once.missed_policy = MissedPolicy::RunOnce;
+            db.upsert_schedule(&once).expect("schedule");
+            let works = Arc::new(Starter(false.into()));
+            let starter: Arc<dyn RunStarter> = works.clone();
+            let scheduler = Scheduler::new(Arc::clone(&db));
+            for minute in &failed {
+                scheduler.tick_once(&starter, at + minutes(*minute)).await;
+            }
+            let saved = || db.get_schedule("once").expect("read").expect("one");
+            if held {
+                let window = CheckWindow {
+                    grace: minutes(5),
+                    continuous: true,
+                };
+                scheduler
+                    .tick_schedules(&starter, at + minutes(5), window, &mut 0)
+                    .await;
+                assert!(saved().deferred_slot.is_some());
+            }
+            // Orchevia was closed, or the computer slept.
+            works.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            let slept = CheckWindow {
+                grace: minutes(5),
+                continuous: false,
+            };
+            let later = at + minutes(300);
+            Scheduler::new(Arc::clone(&db))
+                .tick(&starter, later, slept)
+                .await;
+            let after = saved();
+            assert_eq!(after.last_run_at.is_some(), starts, "{failed:?}");
+            assert_eq!(after.enabled, starts, "{failed:?}");
+            if !starts {
+                // The card says why, and turning it on again starts it.
+                assert_eq!(
+                    after.last_status.as_deref(),
+                    Some("failed to start: The folder of the workflow is gone.")
+                );
+                let mut on = after;
+                on.enabled = true;
+                save_schedule(&db, &on, later).expect("on again");
+                scheduler.tick_once(&starter, later).await;
+                assert!(saved().last_run_at.is_some());
+            }
+            assert_eq!(db.get_setting(&trying_key("once")).expect("read"), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn schedules_and_watchers_go_on_after_the_clock_is_set_back() {
+        let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
+        let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
+        let ahead = now + chrono::Duration::days(300);
+        db.upsert_schedule(&due_schedule("ahead", "wf", ahead))
+            .expect("schedule");
+        let starter: Arc<dyn RunStarter> = noting(&db, "nothing");
+        let window =
+            crate::schedule::check_window(Some(ahead), std::time::Duration::from_secs(60), now);
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        scheduler.tick(&starter, now, window).await;
+        let planned = db.get_schedule("ahead").expect("read").expect("one");
+        assert_eq!(
+            planned.next_run_at,
+            Some(now + chrono::Duration::minutes(15))
+        );
+        let watcher: Watcher = serde_json::from_value(serde_json::json!({
+            "id": "w", "name": "W", "workflowId": "wf", "kind": "prUpdated",
+            "repoDir": "/repo", "prNumber": 7, "enabled": true,
+            "checkIntervalSecs": 900, "lastCheckedAt": ahead
+        }))
+        .expect("watcher");
+        assert!(watcher.poll_due(now));
+        assert_eq!(
+            next_wait_for(&[], &[watcher], now).as_secs(),
+            DUE_RECHECK_SECS
+        );
+    }
 
     #[tokio::test]
     async fn a_slot_waits_while_its_workspace_folder_is_busy() {
@@ -3081,7 +3342,7 @@ fi
 
     #[test]
     fn a_second_choice_works_in_the_watched_folder_too() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (dir, db, watcher) = setup(false);
         std::env::remove_var("ORCHEVIA_GH_BIN");
         let other = tempfile::tempdir().expect("other");
@@ -3131,7 +3392,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn a_workflow_pointing_to_another_repository_is_not_dispatched() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, watcher) = setup(true);
         let other = tempfile::tempdir().expect("other repo");
         let mut wf = db.get_workflow("wf").expect("get").expect("wf").definition;
@@ -3162,7 +3423,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn manual_runs_started_during_github_poll_reduce_the_dispatch_budget() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (dir, db, mut watcher) = setup(false);
         watcher.kind = WatcherKind::PrUpdated;
         watcher.pr_number = Some(7);
@@ -3210,7 +3471,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn pr_scoped_watchers_recheck_saved_scope_after_slow_github_reads() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         for kind in [WatcherKind::PrUpdated, WatcherKind::Feedback] {
             let (dir, db, mut watcher) = setup(false);
             watcher.kind = kind;
@@ -3218,17 +3479,21 @@ fi
             db.upsert_watcher(&watcher).expect("watcher");
             let script = dir.path().join("gh");
             let marker = dir.path().join("started");
-            std::fs::write(&script, r#"#!/bin/sh
+            std::fs::write(
+                &script,
+                r#"#!/bin/sh
 if [ "$1" = "auth" ]; then
   echo 'Logged in to github.com account alice (keyring)'
-elif [ "$5" = "reviews,comments" ]; then
-  echo '{"reviews":[],"comments":[{"author":{"login":"bob"},"body":"please fix","createdAt":"2026-03-04T09:30:00Z"}]}'
+elif [ "$1" = "api" ]; then
+  echo '{"who":"bob","body":"please fix","at":"2026-03-04T09:30:00Z"}'
 else
   touch "$(dirname "$0")/started"
   sleep 0.3
   echo '{"number":7,"headRefOid":"a"}'
 fi
-"#).expect("script");
+"#,
+            )
+            .expect("script");
             let editing_db = Arc::clone(&db);
             let mut changed = watcher;
             if kind == WatcherKind::PrUpdated {
@@ -3330,7 +3595,7 @@ fi
                 "waiting: an update is installing",
             ),
         ] {
-            let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+            let _guard = crate::github::gh_bin_test_lock();
             let (_dir, db, watcher) = setup(true);
             let starter: Arc<dyn RunStarter> = Arc::new(Refusing(refusal));
             let scheduler = Scheduler::new(Arc::clone(&db));
@@ -3396,7 +3661,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn automation_inputs_keep_watcher_values_under_trigger_fields() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, watcher) = setup(true);
         let mut wf = db
             .get_workflow("wf")
@@ -3442,7 +3707,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn requested_reviews_are_scoped_bounded_and_initially_eligible() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, _) = setup(true);
         let concrete = Arc::new(Recorder {
             inputs: Mutex::new(vec![]),
@@ -3475,7 +3740,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn repository_scanner_dispatches_once_for_the_batch() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, _) = setup(false);
         let concrete = Arc::new(Recorder {
             inputs: Mutex::new(vec![]),
@@ -3494,7 +3759,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn partial_dispatch_failure_retains_successful_revision() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, watcher) = setup(true);
         let concrete = Arc::new(Recorder {
             inputs: Mutex::new(vec![]),
@@ -3563,7 +3828,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn a_revision_that_was_recovered_does_not_start_again() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, mut watcher) = setup(true);
         // The app ended before the watcher's own row knew the newest one.
         watcher.pr_number = Some(1);
@@ -3581,7 +3846,7 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn a_run_that_could_not_be_noted_does_not_start_again() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let _guard = crate::github::gh_bin_test_lock();
         let (_dir, db, mut watcher) = setup(true);
         watcher.pr_number = Some(1);
         db.upsert_watcher(&watcher).expect("watcher");
@@ -3608,36 +3873,11 @@ fi
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn feedback_of_the_second_of_the_last_check_is_not_lost() {
-        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
-        let (dir, db, mut watcher) = setup(true);
-        let gh = |comments: &str| {
-            let text = format!(
-                r#"#!/bin/sh
-if [ "$1" = "auth" ]; then
-  echo 'Logged in to github.com account alice (keyring)'
-elif [ "$5" = "reviews,comments" ]; then
-  echo '{{"reviews":[],"comments":[{comments}]}}'
-else
-  echo '{{"number":7,"headRefOid":"stable"}}'
-fi
-"#
-            );
-            std::fs::write(dir.path().join("gh"), text).expect("script");
-        };
-        let said = |id: &str, body: &str| {
-            format!(
-                r#"{{"id":"{id}","author":{{"login":"bob"}},"body":"{body}","createdAt":"2026-03-04T10:00:00Z"}}"#
-            )
-        };
+        let _guard = crate::github::gh_bin_test_lock();
         let now: DateTime<Utc> = "2026-03-04T10:00:00.300Z".parse().expect("now");
-        watcher.kind = crate::schedule::WatcherKind::Feedback;
-        watcher.pr_number = Some(7);
-        watcher.last_head_sha = Some("stable".into());
-        watcher.last_checked_at = Some(now - chrono::Duration::hours(1));
-        watcher.last_result = Some("quiet".into());
-        db.upsert_watcher(&watcher).expect("watcher");
-        db.set_setting(&watcher_setting_key(&watcher, "shas"), r#"{"7":"stable"}"#)
-            .expect("known");
+        let (dir, db) = watched_pull_request(now);
+        let gh = |comments: &str| gh_says(&dir, "stable", "", comments);
+        let said = |id: &str, body: &str| said(id, "bob", "2026-03-04T10:00:00Z", body);
         let concrete = noting(&db, "nothing");
         let starter: Arc<dyn RunStarter> = concrete.clone();
         let scheduler = Scheduler::new(Arc::clone(&db));
@@ -3649,7 +3889,7 @@ fi
             (10, said("IC_1", "Please fix this, too")),
             (
                 15,
-                format!("{},{}", said("IC_1", "Please"), said("IC_2", "Second")),
+                format!("{}{}", said("IC_1", "Please"), said("IC_2", "Second")),
             ),
         ] {
             gh(&comments);
@@ -3659,5 +3899,122 @@ fi
         }
         std::env::remove_var("ORCHEVIA_GH_BIN");
         assert_eq!(counts, [0, 1, 1, 1]);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_lot_of_feedback_starts_one_run_only() {
+        let _guard = crate::github::gh_bin_test_lock();
+        let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
+        let (dir, db) = watched_pull_request(now);
+        let many = |from: usize, to: usize, time: &str| -> String {
+            (from..to)
+                .map(|n| said(&format!("IC_{n}"), "bob", time, "Please fix"))
+                .collect()
+        };
+        // The clock of GitHub is a little ahead.
+        let first = many(0, 700, "2026-03-04T10:00:30Z");
+        let second = first.clone() + &many(700, 701, "2026-03-04T10:04:00Z");
+        let third = second.clone() + &many(701, 702, "2026-03-04T10:30:00Z");
+        let watcher = db.list_watchers().expect("watchers").remove(0);
+        let concrete = noting(&db, "nothing");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let mut counts = Vec::new();
+        for (minutes, comments) in [
+            (0, &first),
+            (5, &second),
+            (10, &second),
+            (15, &second),
+            (35, &third),
+            (40, &third),
+        ] {
+            gh_says(&dir, "stable", "", comments);
+            let at = now + chrono::Duration::minutes(minutes);
+            scheduler.tick_once(&starter, at).await;
+            counts.push(concrete.started.lock().expect("runs").len());
+        }
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert_eq!(counts, [1, 2, 2, 2, 3, 3]);
+        // What cannot show up again is forgotten one day.
+        let handled = scheduler.handled_comments(&watcher).expect("handled");
+        assert_eq!(handled.len(), MAX_HANDLED + 1);
+        assert_eq!(handled.last().map(String::as_str), Some("IC_701"));
+    }
+
+    /// A watcher for the feedback of pull request 7. It looked an hour ago.
+    fn watched_pull_request(now: DateTime<Utc>) -> (tempfile::TempDir, Arc<SqliteDb>) {
+        let (dir, db, mut watcher) = setup(true);
+        watcher.kind = crate::schedule::WatcherKind::Feedback;
+        watcher.pr_number = Some(7);
+        watcher.last_head_sha = Some("stable".into());
+        watcher.last_checked_at = Some(now - chrono::Duration::hours(1));
+        watcher.last_result = Some("quiet".into());
+        db.upsert_watcher(&watcher).expect("watcher");
+        db.set_setting(&watcher_setting_key(&watcher, "shas"), r#"{"7":"stable"}"#)
+            .expect("known");
+        (dir, db)
+    }
+
+    /// A `gh` for one pull request, with the lines of its reviews and of the
+    /// comments below it.
+    fn gh_says(dir: &tempfile::TempDir, commit: &str, reviews: &str, below: &str) {
+        let text = format!(
+            r#"#!/bin/sh
+if [ "$1" = "auth" ]; then
+  echo 'Logged in to github.com account alice (keyring)'
+elif [ "$1" = "api" ]; then
+  case "$*" in *"reviews(first"*) printf '%s' '{reviews}' ;; *) printf '%s' '{below}' ;; esac
+else
+  echo '{{"number":7,"headRefOid":"{commit}"}}'
+fi
+"#
+        );
+        std::fs::write(dir.path().join("gh"), text).expect("script");
+    }
+
+    fn said(id: &str, who: &str, at: &str, body: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","who":"{who}","at":"{at}","file":"a.ts","line":3,"body":"{body}"}}"#
+        ) + "\n"
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn only_new_feedback_of_others_starts_a_run() {
+        let _guard = crate::github::gh_bin_test_lock();
+        let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
+        let (dir, db) = watched_pull_request(now);
+        let concrete = noting(&db, "nothing");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        // Before 1.3.1 comments on lines were not seen, so nothing is noted
+        // about these.
+        let old = said("PRRC_1", "bob", "2026-03-04T08:00:00Z", "Rename this")
+            + &said("PRRC_2", "carol", "2026-03-03T08:00:00Z", "Why?");
+        let mine = said("PRRC_3", "alice", "2026-03-04T10:01:00Z", "I will")
+            + &said(
+                "PRRC_4",
+                "helper",
+                "2026-03-04T10:01:00Z",
+                "Found one … posted by Orchevia",
+            );
+        let new = said("PRRC_5", "bob", "2026-03-04T10:12:00Z", "Can be empty");
+        let mut counts = Vec::new();
+        for (minutes, commit, reviews) in [
+            (0, "stable", old.clone()),
+            (5, "stable", format!("{old}{mine}")),
+            // Somebody pushed, and nobody said anything.
+            (10, "newer", format!("{old}{mine}")),
+            (15, "newer", format!("{old}{mine}{new}")),
+            (20, "newest", format!("{old}{mine}{new}")),
+        ] {
+            gh_says(&dir, commit, &reviews, "");
+            let at = now + chrono::Duration::minutes(minutes);
+            scheduler.tick_once(&starter, at).await;
+            counts.push(concrete.started.lock().expect("runs").len());
+        }
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert_eq!(counts, [0, 0, 0, 1, 1]);
     }
 }

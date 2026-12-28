@@ -132,6 +132,14 @@ pub struct RunStamp {
     pub practice: bool,
 }
 
+/// What the usage report needs to know about a run.
+pub(crate) struct UsageRun {
+    pub id: String,
+    pub workflow_id: String,
+    pub started_at: DateTime<Utc>,
+    pub dry_run: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredRun {
@@ -158,6 +166,17 @@ const NOT_READY: &str = "CASE WHEN runs.status = 'paused' THEN (
     SELECT CASE WHEN json_valid(n.structured_json)
                 THEN json_extract(n.structured_json, '$.exact.notReady') END
     FROM node_results n WHERE n.run_id = runs.id ORDER BY n.id DESC LIMIT 1) END";
+
+/// The runs that lists show: not those that a step of another run or a trial
+/// started.
+const OWN_RUNS: &str = "parent_run_id IS NULL AND trial_id IS NULL";
+
+/// The newest runs of this kind: `?1` is how many, `?2` a workflow or nothing.
+fn run_rows_sql(condition: &str) -> String {
+    format!(
+        "SELECT id, workflow_id, status, started_at, finished_at, inputs, execution_json, {NOT_READY} FROM runs WHERE ({condition}) AND (?2 IS NULL OR workflow_id = ?2) ORDER BY started_at DESC LIMIT ?1"
+    )
+}
 
 fn not_ready(found: Option<String>) -> Option<crate::fact_check::NotReady> {
     serde_json::from_str(&found?).ok()
@@ -318,6 +337,7 @@ pub struct SqliteDb {
     /// Marks the runs this process works on. Absent in tests, for a database
     /// that is only checked, and where files cannot be locked.
     process: Option<Arc<Process>>,
+    pub(crate) unsaved: crate::engine::saving::Unsaved,
 }
 
 /// What a deletion of workflows did.
@@ -337,6 +357,27 @@ const FOR_EVERY_AGENT: [&str; 2] = [
 ];
 /// When one of them was changed the last time.
 const AGENTS_CHANGED: &str = "agents.changedAt";
+/// The first start added the sample workflow, or there was no need to.
+const SAMPLE_ADDED: &str = "workflows.sampleAdded";
+
+/// What a run keeps about its execution. One that another version wrote in
+/// its own way must not hide all the others. A finished one is left out, and
+/// the log says so. An open one stays without its details: it still holds its
+/// folder and its place, and a person can cancel it.
+fn readable(id: &str, status: &str, execution: &str) -> Option<RunExecution> {
+    match serde_json::from_str(execution) {
+        Ok(execution) => Some(execution),
+        Err(e) => {
+            eprintln!("[orchevia] run '{id}' cannot be read: {e}");
+            matches!(status, "pending" | "running" | "paused").then(RunExecution::default)
+        }
+    }
+}
+
+/// The file is made smaller when this much of it is empty, and a quarter.
+const MIN_EMPTY_BYTES: i64 = 10 * 1024 * 1024;
+/// More than this takes too long for a start.
+const MOST_KEPT_BYTES: i64 = 256 * 1024 * 1024;
 
 impl SqliteDb {
     /// The connection, for modules that keep their own tables (run memory).
@@ -368,9 +409,29 @@ impl SqliteDb {
         let db = Self {
             conn: Mutex::new(conn),
             process: None,
+            unsaved: Default::default(),
         };
         db.migrate()?;
         Ok(db)
+    }
+
+    /// SQLite keeps the place of deleted history in the file. Give it back once
+    /// that is a large part. Only for a moment when no other process has the
+    /// file open. An error changes nothing.
+    pub(crate) fn give_back_space(&self) -> DbResult<bool> {
+        let conn = self.connection()?;
+        let read =
+            |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get::<_, i64>(0));
+        let (pages, empty) = (read("page_count")?, read("freelist_count")?);
+        let size = read("page_size")?;
+        if empty * size < MIN_EMPTY_BYTES
+            || empty * 4 < pages
+            || (pages - empty) * size > MOST_KEPT_BYTES
+        {
+            return Ok(false);
+        }
+        conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(true)
     }
 
     pub(crate) fn set_process(&mut self, process: Arc<Process>) {
@@ -409,6 +470,7 @@ impl SqliteDb {
                finished_at TEXT
              );
              CREATE INDEX IF NOT EXISTS idx_runs_workflow ON runs(workflow_id);
+             CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
              CREATE TABLE IF NOT EXISTS node_results (
                id INTEGER PRIMARY KEY AUTOINCREMENT,
                run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -634,9 +696,11 @@ impl SqliteDb {
                 conn.execute(&add, [])?;
             }
         }
-        // One run for one item of one visit of a step, whatever happens.
+        // One run for one item of one visit of a step, whatever happens. The newest
+        // runs are read every few seconds, so they come from an index, in order.
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_runs_parent ON runs(parent_run_id);
+             CREATE INDEX IF NOT EXISTS idx_runs_recent ON runs(parent_run_id, trial_id, started_at);
              CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_item ON runs(parent_result_id, item_index)
                WHERE parent_result_id IS NOT NULL;",
         )?;
@@ -1273,6 +1337,22 @@ impl SqliteDb {
             },
         )
         .transpose()
+    }
+
+    /// The first start adds a sample. It does not come back to a person who
+    /// deleted it.
+    pub fn add_first_sample(&self) -> DbResult<()> {
+        if self.get_setting(SAMPLE_ADDED)?.is_some() {
+            return Ok(());
+        }
+        if self.list_workflows()?.is_empty() {
+            self.upsert_workflow(&crate::workflow::sample_workflow())?;
+        }
+        self.sample_was_added()
+    }
+
+    pub(crate) fn sample_was_added(&self) -> DbResult<()> {
+        self.set_setting(SAMPLE_ADDED, "1")
     }
 
     pub fn list_workflows(&self) -> DbResult<Vec<StoredWorkflow>> {
@@ -1980,13 +2060,36 @@ impl SqliteDb {
     /// The newest runs, without those a step of another run started: they
     /// show in that run.
     pub fn list_runs(&self, limit: i64) -> DbResult<Vec<StoredRun>> {
-        self.list_run_rows(limit, "parent_run_id IS NULL AND trial_id IS NULL", None)
+        self.list_run_rows(limit, OWN_RUNS, None)
     }
 
-    /// Every stored run, newest first. Used by usage analytics, which must
-    /// never be built from a capped recent list.
-    pub fn list_all_runs(&self) -> DbResult<Vec<StoredRun>> {
+    #[cfg(test)]
+    pub(crate) fn list_all_runs(&self) -> DbResult<Vec<StoredRun>> {
         self.list_run_rows(i64::MAX, "1", None)
+    }
+
+    /// Every stored run, newest first, for the usage report, which must never
+    /// be built from a capped recent list. Only what it needs, so a run that
+    /// another version wrote in its own way counts too: its steps were paid.
+    pub(crate) fn list_runs_for_usage(&self) -> DbResult<Vec<UsageRun>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, workflow_id, started_at,
+                    CASE WHEN json_valid(execution_json)
+                         THEN COALESCE(json_extract(execution_json, '$.options.dryRun') = 1, 0)
+                         ELSE 0 END
+             FROM runs ORDER BY started_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let started_at: String = row.get(2)?;
+            Ok(UsageRun {
+                id: row.get(0)?,
+                workflow_id: row.get(1)?,
+                started_at: started_at.parse().unwrap_or_else(|_| Utc::now()),
+                dry_run: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Status and times of every run started at or after `since`, newest
@@ -2091,7 +2194,10 @@ impl SqliteDb {
                     continue;
                 }
             }
-            let mut execution: RunExecution = serde_json::from_str(&row.get::<_, String>(6)?)?;
+            let status: String = row.get(2)?;
+            let Some(mut execution) = readable(&id, &status, &row.get::<_, String>(6)?) else {
+                continue;
+            };
             if let Some(memory) = execution.memory.as_mut() {
                 memory.text.clear();
             }
@@ -2099,7 +2205,7 @@ impl SqliteDb {
                 execution,
                 id,
                 workflow_id: row.get(1)?,
-                status: RunStatus::parse_status(&row.get::<_, String>(2)?),
+                status: RunStatus::parse_status(&status),
                 started_at: row
                     .get::<_, String>(3)?
                     .parse()
@@ -2316,9 +2422,7 @@ impl SqliteDb {
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let mut stmt = conn.prepare(&format!(
-            "SELECT id, workflow_id, status, started_at, finished_at, inputs, execution_json, {NOT_READY} FROM runs WHERE ({condition}) AND (?2 IS NULL OR workflow_id = ?2) ORDER BY started_at DESC LIMIT ?1",
-        ))?;
+        let mut stmt = conn.prepare(&run_rows_sql(condition))?;
         let rows = stmt.query_map(params![limit, workflow_id], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -2334,7 +2438,9 @@ impl SqliteDb {
         let mut out = Vec::new();
         for row in rows {
             let (id, workflow_id, status, started_at, finished_at, inputs, execution, open) = row?;
-            let mut execution: RunExecution = serde_json::from_str(&execution)?;
+            let Some(mut execution) = readable(&id, &status, &execution) else {
+                continue;
+            };
             // Lists show which memory a run continued, never its text (up to
             // 32,000 characters a run): `get_run` and the engine keep it.
             if let Some(memory) = execution.memory.as_mut() {
@@ -2790,7 +2896,8 @@ impl SqliteDb {
         )?;
         let mut execution: RunExecution = serde_json::from_str(&value)?;
         let now = Utc::now().to_rfc3339();
-        tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at,error) VALUES (?1,'__spend_guard','guardPaused',?2,?2,?3)",params![run_id,now,format!("Reported spend reached USD {reported_usd:.4}. In-flight work and missing reports can exceed the limit.")])?;
+        let why = format!("Reported spend reached USD {reported_usd:.4}. In-flight work and missing reports can exceed the limit.");
+        tx.execute("INSERT INTO node_results (run_id,node_id,status,started_at,finished_at,error) VALUES (?1,'__spend_guard','guardPaused',?2,?2,?3)",params![run_id,now,why])?;
         execution.spend_pause = Some(SpendPause {
             id: tx.last_insert_rowid(),
             reported_usd,
@@ -3200,7 +3307,7 @@ impl SqliteDb {
         Ok(())
     }
 
-    /// Close process rows that were still running when the desktop app exited.
+    /// Close the steps of a run that ended while they were still running.
     pub fn fail_running_node_results(&self, run_id: &str, reason: &str) -> DbResult<usize> {
         let conn = self.connection()?;
         Ok(Self::fail_results_in(
@@ -3267,6 +3374,11 @@ impl SqliteDb {
             }
         }
         Ok(closed)
+    }
+
+    /// Whether a run is open, and this process is the one that works on it.
+    pub(crate) fn is_own_running(&self, run_id: &str) -> DbResult<bool> {
+        self.is_running_for(run_id, self.owner())
     }
 
     fn is_running_for(&self, run_id: &str, owner: Option<&str>) -> DbResult<bool> {
@@ -3515,14 +3627,36 @@ impl SqliteDb {
         Self::node_results_in(&*self.connection()?, run_id)
     }
 
+    /// The same without what the programs printed: to add up what AIs used.
+    /// Those texts are most of the database, and nothing there is counted.
+    pub(crate) fn list_node_usage(&self, run_id: &str) -> DbResult<Vec<StoredNodeResult>> {
+        Self::node_results_with(
+            &*self.connection()?,
+            run_id,
+            "'', '', NULL",
+            "CASE WHEN json_valid(structured_json)
+                  THEN json_remove(structured_json, '$.agentActivity', '$.agentDigest')
+                  ELSE structured_json END",
+        )
+    }
+
     pub(crate) fn node_results_in(
         conn: &Connection,
         run_id: &str,
     ) -> DbResult<Vec<StoredNodeResult>> {
-        let mut stmt = conn.prepare(
-            "SELECT id, run_id, node_id, status, exit_code, stdout, stderr, error, started_at, finished_at, attempt, duration_ms, structured_json
+        Self::node_results_with(conn, run_id, "stdout, stderr, error", "structured_json")
+    }
+
+    fn node_results_with(
+        conn: &Connection,
+        run_id: &str,
+        texts: &str,
+        about: &str,
+    ) -> DbResult<Vec<StoredNodeResult>> {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT id, run_id, node_id, status, exit_code, {texts}, started_at, finished_at, attempt, duration_ms, {about}
              FROM node_results WHERE run_id = ?1 ORDER BY id ASC",
-        )?;
+        ))?;
         let rows = stmt.query_map(params![run_id], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
@@ -3964,6 +4098,7 @@ impl SqliteDb {
     }
 
     pub fn delete_schedule(&self, id: &str) -> DbResult<bool> {
+        self.delete_settings(&crate::scheduler::trying_key(id))?;
         self.delete_definition("schedules", id)
     }
 
@@ -4903,6 +5038,74 @@ pub struct StoredGeneration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list is read every few seconds: it may not sort the whole history.
+    #[test]
+    fn the_newest_runs_come_from_an_index_in_order() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let conn = db.conn.lock().unwrap();
+        let mut plan = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", run_rows_sql(OWN_RUNS)))
+            .unwrap();
+        let steps: Vec<String> = plan
+            .query_map(params![100, None::<&str>], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            steps
+                .iter()
+                .any(|step| step.contains("USING INDEX idx_runs_recent")),
+            "{steps:?}"
+        );
+        // The one sort is that of the last question of a run that waits.
+        assert!(
+            !steps
+                .iter()
+                .any(|step| step.contains("TEMP B-TREE FOR ORDER BY")),
+            "{steps:?}"
+        );
+    }
+
+    #[test]
+    fn a_deleted_sample_does_not_come_back_at_the_next_start() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let all = || db.list_workflows().unwrap();
+        db.add_first_sample().unwrap();
+        assert_eq!(all().len(), 1);
+        db.delete_workflow(&all()[0].id).unwrap();
+        db.add_first_sample().unwrap();
+        assert!(all().is_empty());
+    }
+
+    #[test]
+    fn a_sample_that_was_deleted_before_an_update_does_not_come_back() {
+        let count = |db: &SqliteDb| db.list_workflows().unwrap().len();
+        // 1.3.0 noted its version, but not that it had added the sample.
+        let db = SqliteDb::open_in_memory().unwrap();
+        db.set_setting("app.lastVersion", "1.3.0").unwrap();
+        crate::backup::remember_version(&db, "1.3.1");
+        db.add_first_sample().unwrap();
+        assert_eq!(count(&db), 0);
+        // A new installation, also when a command came before the app.
+        let db = SqliteDb::open_in_memory().unwrap();
+        crate::backup::remember_version(&db, "1.3.1");
+        crate::backup::remember_version(&db, "1.3.1");
+        db.add_first_sample().unwrap();
+        assert_eq!(count(&db), 1);
+    }
+
+    #[test]
+    fn a_person_with_own_workflows_gets_no_sample_after_an_update() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mut own = crate::workflow::sample_workflow();
+        own.id = "own".into();
+        db.upsert_workflow(&own).unwrap();
+        db.add_first_sample().unwrap();
+        db.delete_workflow("own").unwrap();
+        db.add_first_sample().unwrap();
+        assert!(db.list_workflows().unwrap().is_empty());
+    }
 
     #[test]
     fn generation_status_changes_in_place() {
@@ -5967,6 +6170,34 @@ mod feedback_tests {
             db.get_run("run-1").expect("get").expect("run").status,
             RunStatus::Running
         );
+    }
+
+    #[test]
+    fn one_run_of_another_version_does_not_hide_the_others() {
+        let db = db_with_run(RunStatus::Succeeded);
+        let workflow = crate::workflow::sample_workflow().id;
+        db.create_run("run-2", &workflow, &Default::default())
+            .expect("run");
+        let ids = |runs: Vec<StoredRun>| runs.into_iter().map(|run| run.id).collect::<Vec<_>>();
+        assert_eq!(ids(db.list_runs(10).expect("runs")).len(), 2);
+        db.connection()
+            .expect("db")
+            .execute(
+                "UPDATE runs SET execution_json = json_set(execution_json, '$.options.fromTomorrow', 1)
+                 WHERE id = 'run-2'",
+                [],
+            )
+            .expect("newer");
+        // It still works or waits, so it still holds its folder.
+        db.connection()
+            .expect("db")
+            .execute("UPDATE runs SET status = 'paused' WHERE id = 'run-2'", [])
+            .expect("paused");
+        assert_eq!(ids(db.list_active_runs().expect("active")), ["run-2"]);
+        assert_eq!(ids(db.list_runs(10).expect("runs")).len(), 2);
+        assert!(db.cancel_paused_run("run-2").expect("cancelled"));
+        assert_eq!(ids(db.list_runs(10).expect("runs")), ["run-1"]);
+        assert!(db.list_active_runs().expect("active").is_empty());
     }
 
     #[test]

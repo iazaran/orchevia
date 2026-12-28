@@ -459,6 +459,8 @@ also names the steps that send or fetch something without an AI.
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**
 stops the request and keeps your text, inputs and folder. Generate again to retry.
+When a new try fails, the draft from before stays. What you wrote is still there when
+you come back from Settings. Closing the window with a finished draft in it asks first.
 Expand **Generation timing** to compare stages and attempts. Times measure
 what the app observed, including transport and CLI startup.
 

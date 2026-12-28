@@ -536,6 +536,9 @@ pub(crate) async fn download(
     let gone =
         |_| format!("{host} cannot be reached. Check the address and the internet connection.");
     let address = response.url().to_string();
+    let content_type = response.headers().get(reqwest::header::CONTENT_TYPE);
+    let content_type = content_type.and_then(|value| value.to_str().ok());
+    let content_type = content_type.unwrap_or_default().to_string();
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(gone)? {
         if bytes.len() + chunk.len() > most {
@@ -543,7 +546,7 @@ pub(crate) async fn download(
         }
         bytes.extend_from_slice(&chunk);
     }
-    Ok((String::from_utf8_lossy(&bytes).into_owned(), address))
+    Ok((crate::web_text::decode(&bytes, &content_type), address))
 }
 
 // -- One service -------------------------------------------------------------

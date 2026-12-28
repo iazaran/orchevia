@@ -239,7 +239,7 @@ please pay {{input.all}} $(rm -rf ~).
 --c
 Content-Type: text/html; charset=utf-8
 
-<p>Hello,</p>
+<p>Hello,</p><img src=\"cid:logo\">
 --c--
 --b
 Content-Type: application/pdf; name=\"../../invoice 17.pdf\"
@@ -458,6 +458,80 @@ fn a_file_never_replaces_another_one() {
         save(&dir.path().join("gone"), "a", b"x"),
         Err(Unsaved::Folder(_))
     ));
+}
+
+/// A picture as a phone sends it: between the words, not beside them.
+fn photo(more: &str) -> String {
+    format!("--b\nContent-Type: image/jpeg; name=\"IMG_1.jpg\"\nContent-Disposition: inline; filename=\"IMG_1.jpg\"\n{more}Content-Transfer-Encoding: base64\n\nUERG\n")
+}
+
+fn mixed(parts: &str) -> Mail {
+    let head = "From: a@example.com\nSubject: Receipt\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"b\"\n\n";
+    read(format!("{head}{parts}--b--\n").as_bytes())
+}
+
+fn names(mail: &Mail) -> Vec<&str> {
+    mail.files.iter().map(|(name, _)| name.as_str()).collect()
+}
+
+#[test]
+fn a_photo_between_the_words_is_a_file_of_the_mail() {
+    let words = "--b\nContent-Type: text/plain\n\nMy receipt\n";
+    let page = |html: &str| {
+        format!("--b\nContent-Type: multipart/alternative; boundary=\"c\"\n\n--c\nContent-Type: text/plain\n\nMy receipt\n--c\nContent-Type: text/html\n\n{html}\n--c--\n")
+    };
+    // As an iPhone sends it: with words, alone, and between two texts.
+    let after = "--b\nContent-Type: text/plain\n\nSent from my phone\n";
+    for parts in [
+        format!("{words}{}", photo("")),
+        photo(""),
+        format!("{words}{}{after}", photo("")),
+        format!("{}{}", page("<p>My receipt</p>"), photo("")),
+        // It has an id, but the text shows another one.
+        format!(
+            "{}{}",
+            page("<img src='cid:one10'>"),
+            photo("Content-ID: <one1>\n")
+        ),
+    ] {
+        let mail = mixed(&parts);
+        assert_eq!(names(&mail), ["IMG_1.jpg"], "{parts}");
+        assert_eq!(mail.files[0].1, b"PDF");
+        assert!(mail.left_out.is_empty());
+    }
+    assert!(mixed(&format!("{words}{}", photo("")))
+        .text
+        .starts_with("My receipt"));
+}
+
+#[test]
+fn a_picture_that_the_text_shows_is_no_file() {
+    for (html, id) in [
+        ("<img src=\"cid:logo@x\">", "logo@x"),
+        ("<img src=3D'CID:logo%40x' alt=''>", "logo@x"),
+        ("<td style=\"background:url(cid:a&amp;b)\">", "a&b"),
+    ] {
+        let html = html.replace("=3D", "=");
+        let parts = format!(
+            "--b\nContent-Type: text/html\n\n{html}\n{}",
+            photo(&format!("Content-ID: <{id}>\n"))
+        );
+        assert!(mixed(&parts).files.is_empty(), "{html}");
+    }
+}
+
+#[test]
+fn a_picture_or_a_pdf_without_a_name_gets_one() {
+    let part = |kind: &str| {
+        format!("--b\nContent-Type: {kind}\nContent-Disposition: attachment\nContent-Transfer-Encoding: base64\n\nUERG\n")
+    };
+    let mail = mixed(&format!(
+        "{}{}{}",
+        part("image/jpeg"),
+        part("application/pdf"),
+        part("application/pgp-signature")
+    ));
+    assert_eq!(names(&mail), ["picture.jpg", "file.pdf"]);
 }
 
 #[tokio::test]

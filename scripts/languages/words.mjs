@@ -26,7 +26,9 @@ export function technical(text) {
       text,
     ) ||
     /^(?:\d+fr ?)+$|^xM\w+YM\w+ (?:meet|slice)$/.test(text) ||
-    /\[\] \| \{|=>|&&|\|\||\d+px\b|^[\w-]+:\s*[\w#%.-]+;|^\w+\(/.test(text) ||
+    // A command inside a sentence is for people: `Run this: a && b.`
+    (/&&/.test(text) && !/^\p{Lu}[^]*\.$/u.test(text)) ||
+    /\[\] \| \{|=>|\|\||\d+px\b|^[\w-]+:\s*[\w#%.-]+;|^\w+\(/.test(text) ||
     /^(?:git|gh|npm|npx|pnpm|yarn|bun|cargo|go|node|curl|echo|brew|sudo|cd|winget|irm|btn|pip|uv|docker) [\w.-]|^<(?!\d+\/?>)/.test(
       text,
     )
@@ -50,7 +52,7 @@ export const isWord = (text) => /^\p{Lu}\p{Ll}+[…:.?]?$/u.test(text);
 
 /** A few small words, such as `yesterday {0}`. No list of classes or ids. */
 export const isPhrase = (text) =>
-  /^(?:\{\d+\}|[\p{L}\d’'.,()“”]+)(?: (?:\{\d+\}|[\p{L}\d’'.,()“”]+))+$/u.test(text) &&
+  /^(?:\{\d+\}|[\p{L}\d’'.,()“”])+(?: (?:\{\d+\}|[\p{L}\d’'.,()“”])+)+$/u.test(text) &&
   !technical(text);
 
 /** Names that hold ids, icons and states next to texts for people. */

@@ -67,12 +67,13 @@ import { BrowseButton, DirPicker } from './DirPicker';
 import { DurationField } from './DurationField';
 import { ToolRulesField } from './ToolRulesField';
 import { confirmDialog } from './ConfirmDialog';
+import { KEPT_NEWER, mayReplace, toChange } from './mayReplace';
 import { SettingsHeader } from './SettingsView';
 import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
 import { Segmented } from './Segmented';
 import { isPlanProvider, planSectionId, profilePlanProvider } from '../lib/usage';
-import { MAX_TIMEOUT_SECS, type ToolStatus } from '../lib/workflow';
+import { MAX_TIMEOUT_SECS, sameContent, type ToolStatus } from '../lib/workflow';
 import { AgentRulesSection } from './EnvironmentView';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -96,6 +97,7 @@ import {
   type SetupCheckState,
 } from './SetupCheck';
 import { useSystem } from './useSystem';
+import { useUnsaved } from './useUnsaved';
 
 /** The observed field of each role a preference can set (Rust `preference_key`). */
 const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
@@ -317,10 +319,15 @@ export function AgentsView(): React.JSX.Element {
       });
     }
     void (async () => {
+      const saved = (): Promise<AgentProfile[]> => getBackend().listAgentProfiles();
+      if (!(await mayReplace(profile, editing, saved))) {
+        setMessage(KEPT_NEWER, 'error');
+        return;
+      }
       for (const confirmation of confirmations)
         if (!(await confirmDialog({ ...confirmation, danger: true }))) return;
       persist(profile, onFailure);
-    })();
+    })().catch((err: unknown) => setMessage(errorMessage(err), 'error'));
   };
 
   const persist = (profile: AgentProfile, onFailure: () => void): void => {
@@ -637,7 +644,7 @@ export function AgentsView(): React.JSX.Element {
           </div>
 
           <div className="profile-actions">
-            <button className="btn" onClick={() => openEditor(p)}>
+            <button className="btn" onClick={() => openEditor(toChange(p))}>
               Edit
             </button>
             <button
@@ -1367,6 +1374,13 @@ function ProfileEditor({
     error: string | null;
   } | null>(null);
   const [manualSkill, setManualSkill] = useState('');
+  useUnsaved(
+    manualSkill.trim() !== '' ||
+      !sameContent(
+        { ...form, skills: form.skills ?? [] },
+        { ...initial, skills: initial.skills ?? [] },
+      ),
+  );
   const skillDirectory = form.workingDirMode === 'profile' ? form.workingDir : undefined;
   const currentSkills =
     skillsResult?.adapter === form.adapter && skillsResult.directory === skillDirectory

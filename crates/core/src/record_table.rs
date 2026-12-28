@@ -72,6 +72,18 @@ pub(crate) fn name_of(path: &Path) -> String {
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
+/// Text in the letters of Windows, for the table `name` that has them.
+pub(crate) fn old_letters(text: &str, name: &str) -> Result<Vec<u8>, String> {
+    let (bytes, _, odd) = encoding_rs::WINDOWS_1252.encode(text);
+    if odd {
+        return Err(format!(
+            "“{name}” is stored with old letters that have no place for “{}”. Open it in your spreadsheet program and save it as “CSV UTF-8”. Nothing was written.",
+            text.trim().chars().take(60).collect::<String>()
+        ));
+    }
+    Ok(bytes.into_owned())
+}
+
 fn unfit(name: &str, meta: &std::fs::Metadata) -> Option<String> {
     if !meta.is_file() {
         return Some(format!("“{name}” is not a file."));
@@ -401,14 +413,7 @@ impl Table {
             if self.letters == Letters::Utf8 {
                 return Ok(text.as_bytes().to_vec());
             }
-            let (bytes, _, odd) = encoding_rs::WINDOWS_1252.encode(text);
-            if odd {
-                return Err(format!(
-                    "“{name}” is stored with old letters that have no place for “{}”. Open it in your spreadsheet program and save it as “CSV UTF-8”. Nothing was written.",
-                    text.chars().take(60).collect::<String>()
-                ));
-            }
-            Ok(bytes.into_owned())
+            old_letters(text, name)
         };
         let mut all = Vec::with_capacity(self.bytes.len() + 256 * added.len());
         let mut from = 0;

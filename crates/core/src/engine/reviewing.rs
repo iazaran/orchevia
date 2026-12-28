@@ -29,7 +29,7 @@ pub(super) fn with_number(
     {
         if *number == 0 {
             let owner = push_step::owner_of(root);
-            *number = crate::github::own_pr(runner, root, owner.as_deref())?.number;
+            *number = crate::github::own_pr(runner, root, owner.as_deref())??.number;
         }
     }
     Ok(op)
@@ -453,6 +453,14 @@ fn reviewed(
     })
 }
 
+/// The person stopped the wait.
+pub(super) fn stopped(report: String) -> CiOutcome {
+    CiOutcome::Cancelled {
+        report,
+        error: "Cancelled while waiting for a review.",
+    }
+}
+
 /// Wait until the reviewer is done with the newest commit.
 pub(super) fn wait(
     runner: &GhRunner,
@@ -469,7 +477,7 @@ pub(super) fn wait(
         Checkout::read(root)
     };
     let started = Instant::now();
-    let mut errors = 0u32;
+    let mut failed = FailedLooks::default();
     // What a check said at the last look, and about which commit.
     let mut settled: Option<(String, String)> = None;
     // One more look after the end of the time, when the last one left a doubt.
@@ -477,10 +485,9 @@ pub(super) fn wait(
     let mut is_known = name.is_empty();
     loop {
         if flag.load(Ordering::SeqCst) {
-            return Ok(CiOutcome::Cancelled {
-                report: format!("Stopped waiting for the review of pull request #{number}.\n"),
-                error: "Cancelled while waiting for a review.",
-            });
+            return Ok(stopped(format!(
+                "Stopped waiting for the review of pull request #{number}.\n"
+            )));
         }
         let mut look = || {
             // Nobody waits for a name with a mistake in it.
@@ -570,11 +577,10 @@ pub(super) fn wait(
         match looked {
             Ok(Err(stop)) => return Err(stop),
             Ok(Ok(Some(done))) => return Ok(done),
-            Ok(Ok(None)) => errors = 0,
-            // A short break of the network is no answer: try a few times.
+            Ok(Ok(None)) => failed = FailedLooks::default(),
+            // A break of the network is no answer.
             Err(problem) => {
-                errors += 1;
-                if errors >= 3 || awaited.once || Instant::now() >= deadline {
+                if failed.is_enough(&problem) || awaited.once || Instant::now() >= deadline {
                     return Err(format!(
                         "Could not read the review of pull request #{number}: {problem}"
                     ));

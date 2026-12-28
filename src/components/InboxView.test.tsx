@@ -5,7 +5,11 @@ import { InboxView } from './InboxView';
 import { RunsView } from './RunsView';
 import { __setMockBackendForTests } from '../lib/backend';
 import { setWordsForTests } from '../lib/language';
-import { createEmptyWorkflow, type StoredRun } from '../lib/workflow';
+import {
+  createEmptyWorkflow,
+  type StoredNodeResult,
+  type StoredRun,
+} from '../lib/workflow';
 import { useAppStore } from '../store';
 const notification = {
   id: 1,
@@ -267,4 +271,49 @@ it('counts what waits for the person, also when nothing else is new', async () =
   useAppStore.setState({ runs: [run] });
   render(<InboxView />);
   expect(screen.getByText(/^Nothing new\./)).toBeVisible();
+});
+
+it('names a run from a file by its file, and keeps the newer answer of two looks', async () => {
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Ask first'));
+  const { runId } = await backend.runWorkflow(stored.id);
+  const run = await backend.getRun(runId);
+  if (run === null) throw new Error('fixture');
+  const paused = {
+    ...run,
+    workflowId: 'file:9f2c',
+    status: 'paused',
+    finishedAt: '2026-12-28T10:00:00Z',
+    execution: { ...run.execution, file: { name: 'Weekly offers' } },
+  } as StoredRun;
+  const gate = (id: number, error: string): StoredNodeResult => ({
+    id,
+    runId,
+    nodeId: 'gate',
+    status: 'paused',
+    stdout: '',
+    stderr: '',
+    error,
+    startedAt: '2026-12-28T10:00:00Z',
+  });
+  const answers: ((rows: StoredNodeResult[]) => void)[] = [];
+  vi.spyOn(backend, 'getRunResults').mockImplementation(
+    () => new Promise((resolve) => answers.push(resolve)),
+  );
+  useAppStore.setState({ notifications: [], runs: [paused], activeRuns: [] });
+  render(<InboxView />);
+  expect(screen.getByText('Weekly offers')).toBeVisible();
+  // It asks again while the first look is still on its way.
+  act(() => {
+    useAppStore.setState({ runs: [{ ...paused, finishedAt: '2026-12-28T10:05:00Z' }] });
+  });
+  await waitFor(() => expect(answers).toHaveLength(2));
+  await act(async () => {
+    answers[1]?.([gate(2, 'Send the second offer?')]);
+    await Promise.resolve();
+    answers[0]?.([gate(1, 'Send the first offer?')]);
+    await Promise.resolve();
+  });
+  expect(screen.getByText('Send the second offer?')).toBeVisible();
+  expect(screen.queryByText('Send the first offer?')).toBeNull();
 });

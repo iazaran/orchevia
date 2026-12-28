@@ -97,6 +97,45 @@ it('highlights incoming and outgoing edges on hover and restores on exit', () =>
   expect(edges().filter((e) => e.className === 'edge-connected')).toHaveLength(0);
 });
 
+it('draws only what changed, so a map with many steps stays quick', () => {
+  useAppStore.setState({
+    selectedNodeId: null,
+    selectedEdgeId: null,
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+    updateActiveWorkflow: vi.fn(),
+  });
+  const wf = hoverWorkflow();
+  const { rerender } = render(<WorkflowCanvas workflow={wf} />);
+  const before = { ...flow.current };
+  const same = (): void => {
+    // A new handler would draw every step and connection again.
+    expect(flow.current?.onNodeMouseEnter).toBe(before.onNodeMouseEnter);
+    expect(flow.current?.onNodeMouseLeave).toBe(before.onNodeMouseLeave);
+  };
+  const start = wf.nodes[0]?.id ?? '';
+  act(() => flow.current?.onNodeMouseEnter?.({}, { id: start }));
+  same();
+  expect(flow.current?.nodes).toBe(before.nodes);
+  const [lit, other] = edges();
+  expect(lit?.className).toBe('edge-connected');
+  expect(other).toBe(before.edges?.[1]);
+  act(() => flow.current?.onNodeMouseLeave?.());
+
+  // Another name for one step leaves the others as they are.
+  const named = wf.nodes.map((n) =>
+    n.id === 'middle' ? { ...n, label: 'New name' } : n,
+  );
+  rerender(<WorkflowCanvas workflow={{ ...wf, nodes: named }} />);
+  same();
+  const at = named.findIndex(({ id }) => id === 'middle');
+  expect(flow.current?.nodes[at]?.data).toMatchObject({ label: 'New name' });
+  flow.current?.nodes.forEach((node, index) => {
+    if (index !== at) expect(node).toBe(before.nodes?.[index]);
+  });
+});
+
 it('composes the highlight with selection instead of overwriting it', () => {
   const wf = hoverWorkflow();
   useAppStore.setState({

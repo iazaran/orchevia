@@ -424,7 +424,6 @@ const BREAKDOWN_TABS: [BreakdownTab, string][] = [
 ];
 
 type UsagePart = 'costs' | 'results' | 'plans';
-const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
 export function UsageView(): React.JSX.Element {
   const simple = useSimple();
@@ -459,6 +458,8 @@ export function UsageView(): React.JSX.Element {
   const [model, setModel] = useState('');
   const [breakdown, setBreakdown] = useState<BreakdownTab>('workflow');
   const [summary, setSummary] = useState<UsageSummary>(emptyUsageSummary());
+  // What `summary` counts. Numbers of another choice never stand under this one.
+  const [counted, setCounted] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError, , errorEvent] = useNoticeMessage('error');
   const filterError = dateRangeError(from, to);
@@ -523,6 +524,14 @@ export function UsageView(): React.JSX.Element {
     }));
   };
 
+  const chosen = JSON.stringify([
+    from,
+    to,
+    workflowId,
+    adapter,
+    selectedProvider?.key,
+    model.trim(),
+  ]);
   const refresh = useCallback(() => {
     // Invalid or reversed dates show inline validation; no request is built.
     if (filterError !== null) return;
@@ -547,14 +556,26 @@ export function UsageView(): React.JSX.Element {
       if (model.trim() !== '') filter.models = [model.trim()];
       try {
         const result = await getBackend().usageSummary(filter);
-        if (refreshGeneration.current === generation) setSummary(result);
+        if (refreshGeneration.current !== generation) return;
+        setSummary(result);
+        setCounted(chosen);
       } catch (err: unknown) {
         if (refreshGeneration.current === generation) setError(errorMessage(err));
       } finally {
         if (refreshGeneration.current === generation) setLoading(false);
       }
     })();
-  }, [from, to, workflowId, adapter, selectedProvider, model, setError, filterError]);
+  }, [
+    from,
+    to,
+    workflowId,
+    adapter,
+    selectedProvider,
+    model,
+    chosen,
+    setError,
+    filterError,
+  ]);
 
   useEffect(() => {
     refresh();
@@ -874,7 +895,7 @@ export function UsageView(): React.JSX.Element {
         )}
         {part !== 'costs' ? null : loading ? (
           <WorkspaceLoader>Loading usage…</WorkspaceLoader>
-        ) : summary.runsScanned === 0 ? (
+        ) : counted !== chosen ? null : summary.runsScanned === 0 ? (
           <Notice inline>
             No runs on these days. Every run shows here, but a dry run does not count.
           </Notice>
@@ -1796,10 +1817,14 @@ export function UsageView(): React.JSX.Element {
             )}
           </section>
         )}
-        {part === 'costs' && !loading && (
+        {part === 'costs' && !loading && counted === chosen && (
           <p className="field-hint">
-            Looked up at {clock.format(new Date())}, from{' '}
-            {formatCount(summary.runsScanned)}{' '}
+            Looked up at{' '}
+            {new Date().toLocaleTimeString(locale(), {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+            , from {formatCount(summary.runsScanned)}{' '}
             {summary.runsScanned === 1 ? 'run' : 'runs'}.
           </p>
         )}

@@ -565,12 +565,13 @@ function SampleRun({
       last = Date.now();
     };
     void read();
-    const timer = setInterval(() => {
-      void read();
-    }, 1000);
+    const again = (): void => void read();
+    const timer = setInterval(again, 1000);
+    document.addEventListener('visibilitychange', again);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', again);
     };
   }, [runId, finished]);
   // Home and Runs show the finished run as soon as this closes.

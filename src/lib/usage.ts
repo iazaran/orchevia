@@ -631,7 +631,7 @@ export function formatUsd(value: number): string {
 
 /** Exact reported precision for tooltips and detail rows. */
 export function formatUsdExact(value: number): string {
-  return `USD ${value.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 20, useGrouping: false })}`;
+  return `USD ${value.toLocaleString(locale(), { minimumFractionDigits: 4, maximumFractionDigits: 20, useGrouping: false })}`;
 }
 
 export function formatDurationMs(ms: number): string {
@@ -657,7 +657,8 @@ export function agentContextDetails(structuredJson?: string): {
   requestedSpeed: AgentSpeed | null;
   effectiveSpeed: AgentSpeed | null;
   activity: string;
-  /** Why the CLI ran in text mode and reported no usage, when it did. */
+  /** Why the CLI ran in text mode and reported no usage, or that it was ended
+   * after its answer. */
   outputNote: string;
   simulated: boolean;
 } | null {
@@ -681,11 +682,11 @@ export function agentContextDetails(structuredJson?: string): {
       ['reported_cost_usd', 'estimated API USD'],
     ]) {
       if (!key || !label) continue;
-      const value: unknown = usage?.[key];
+      const value = usage?.[key];
       if (typeof value === 'number' && Number.isFinite(value) && value >= 0)
         hints.push(`${label}: ${String(value)}`);
     }
-    const turn: unknown = session?.turn;
+    const turn = session?.turn;
     const simulated = data.simulated === true;
     return {
       sessionLabel:

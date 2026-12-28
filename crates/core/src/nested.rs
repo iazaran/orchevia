@@ -1167,10 +1167,13 @@ impl SqliteDb {
     }
 
     /// The workflows that a run can start, as they were when the first run
-    /// began.
+    /// began. A change since then does not reach the run.
+    pub fn run_tree(&self, run_id: &str) -> DbResult<Tree> {
+        self.nested_definitions(&self.first_run(run_id)?)
+    }
+
     pub fn run_definitions(&self, run_id: &str) -> DbResult<Vec<Workflow>> {
-        let kept = self.nested_definitions(&self.first_run(run_id)?)?;
-        Ok(kept.into_values().collect())
+        Ok(self.run_tree(run_id)?.into_values().collect())
     }
 
     /// All workflows that a first run kept for the steps below it.
@@ -1305,7 +1308,7 @@ impl SqliteDb {
     }
 
     /// The rows a run that ended left behind for steps it did not finish.
-    fn close_nested_rows(&self, run_id: &str) -> DbResult<()> {
+    pub(crate) fn close_nested_rows(&self, run_id: &str) -> DbResult<()> {
         let now = chrono::Utc::now().to_rfc3339();
         Ok(Self::close_nested_rows_in(
             &*self.connection()?,
@@ -1918,8 +1921,7 @@ fn close(
     status: &str,
     stdout: &str,
     error: Option<&str>,
-) -> Result<(), EngineError> {
-    save(db, open)?;
+) {
     let took = chrono::Utc::now() - open.row.started_at;
     let mut metadata = serde_json::json!({ "nested": open.progress });
     if step.execution.options.dry_run {
@@ -1938,8 +1940,8 @@ fn close(
     });
     let ais = ais.unwrap_or_else(|| format!("{MIXED} {}", open.row.id));
     metadata[AI] = serde_json::json!(ais);
-    db.finish_node_result(
-        open.row.id,
+    db.finish_or_note(
+        Some(open.row.id),
         NewNodeResult {
             run_id: step.run_id,
             node_id: &step.node.id,
@@ -1952,12 +1954,11 @@ fn close(
             duration_ms: took.num_milliseconds().max(0) as u64,
             structured_json: &metadata.to_string(),
         },
-    )?;
-    Ok(())
+    );
 }
 
 fn cancelled(db: &SqliteDb, step: &Step<'_>, open: &Open) -> Result<StepOutcome, EngineError> {
-    close(db, step, open, "cancelled", "", Some("Cancelled by user."))?;
+    close(db, step, open, "cancelled", "", Some("Cancelled by user."));
     Ok(StepOutcome::Cancelled)
 }
 
@@ -2006,7 +2007,7 @@ fn finish(db: &SqliteDb, step: &Step<'_>, open: &mut Open) -> Result<StepOutcome
         Some(_) if open.progress.stopped() => ("failed", StepOutcome::Stopped),
         Some(_) => ("failed", StepOutcome::Failed),
     };
-    close(db, step, open, status, &output, error.as_deref())?;
+    close(db, step, open, status, &output, error.as_deref());
     Ok(outcome)
 }
 

@@ -9,7 +9,7 @@ import {
   type Assistants,
   type AssistantView,
 } from '../lib/assistants';
-import { getBackend, mayEdit, mayRefresh } from '../lib/backend';
+import { getBackend, lookAgain, mayEdit } from '../lib/backend';
 import { computerMessage } from '../lib/lookout';
 import { shown } from '../lib/language';
 import {
@@ -135,15 +135,7 @@ export function AssistantsView(): React.JSX.Element {
   useEffect(() => {
     void load();
   }, [load, workflows, runs]);
-  useEffect(() => {
-    let last = Date.now();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'hidden' || !mayRefresh(last)) return;
-      last = Date.now();
-      void load();
-    }, LOOK_EVERY);
-    return () => clearInterval(timer);
-  }, [load]);
+  useEffect(() => lookAgain(() => void load(), LOOK_EVERY), [load]);
 
   // Those that are there come first, then those for the work of the person: for a hotel
   // of one's own the front desk, and then all others.

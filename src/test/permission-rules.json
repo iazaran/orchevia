@@ -1,0 +1,80 @@
+{
+  "about": "Which rule of an AI allows what a step asks for, and which own options of a program say what it may do. Read by `preflight.rs`, `agents.rs`, `permissions.ts` and `agents.ts`.",
+  "covers": [
+    { "granted": "Bash", "asked": "Bash(git status *)", "yes": true },
+    { "granted": "Bash(*)", "asked": "Bash", "yes": true },
+    { "granted": "Bash(*)", "asked": "Bash(git status *)", "yes": true },
+    { "granted": "Bash", "asked": "Bash(*)", "yes": true },
+    { "granted": "Bash(*)", "asked": "Write", "yes": false },
+    { "granted": "Bash(git *)", "asked": "Bash", "yes": false },
+    { "granted": "Bash(git *)", "asked": "Bash(*)", "yes": false },
+    { "granted": "Bash(git *)", "asked": "Bash(git status *)", "yes": true },
+    { "granted": "Bash(git *)", "asked": "Bash(gitk *)", "yes": false },
+    { "granted": "Read(*)", "asked": "Read", "yes": false },
+    { "granted": "mcp__jira", "asked": "mcp__jira__getIssue", "yes": true }
+  ],
+  "arguments": [
+    { "adapter": "codex", "args": [], "full": false, "sets": null },
+    {
+      "adapter": "codex",
+      "args": ["-c", "sandbox_mode=\"danger-full-access\""],
+      "full": true,
+      "sets": null
+    },
+    {
+      "adapter": "codex",
+      "args": ["--config", "sandbox_mode = 'danger-full-access'"],
+      "full": true,
+      "sets": null
+    },
+    {
+      "adapter": "codex",
+      "args": ["--config=sandbox_mode=danger-full-access"],
+      "full": true,
+      "sets": null
+    },
+    {
+      "adapter": "codex",
+      "args": ["-csandbox_mode=danger-full-access"],
+      "full": true,
+      "sets": null
+    },
+    {
+      "adapter": "codex",
+      "args": ["-c", "sandbox_mode=\"read-only\""],
+      "full": false,
+      "sets": "sandbox_mode=\"read-only\""
+    },
+    {
+      "adapter": "codex",
+      "args": ["--config=sandbox_mode=\"workspace-write\""],
+      "full": false,
+      "sets": "--config=sandbox_mode=\"workspace-write\""
+    },
+    {
+      "adapter": "codex",
+      "args": ["-c", "approval_policy=\"never\""],
+      "full": false,
+      "sets": null
+    },
+    {
+      "adapter": "codex",
+      "args": ["-c", "model=\"sandbox_mode=danger-full-access\""],
+      "full": false,
+      "sets": null
+    },
+    {
+      "adapter": "claude",
+      "args": ["-c", "sandbox_mode=\"danger-full-access\""],
+      "full": false,
+      "sets": null
+    },
+    {
+      "adapter": "codex",
+      "args": ["--sandbox", "read-only"],
+      "full": false,
+      "sets": "--sandbox"
+    },
+    { "adapter": "codex", "args": ["--yolo"], "full": true, "sets": "--yolo" }
+  ]
+}

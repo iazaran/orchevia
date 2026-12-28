@@ -386,11 +386,15 @@ it('hides what this computer cannot do', async () => {
 
 it('shows and edits a one-time schedule in local time', async () => {
   localStorage.clear();
-  __setMockBackendForTests();
+  const backend = __setMockBackendForTests();
   await storedReadOnlyWorkflow();
   const at = new Date(2030, 0, 2, 9, 30).toISOString();
+  await backend.saveSchedule({
+    ...readOnlySchedule(false),
+    kind: { kind: 'oneTime', at },
+  });
   useAppStore.setState({
-    schedules: [{ ...readOnlySchedule(false), kind: { kind: 'oneTime', at } }],
+    schedules: await backend.listSchedules(),
     watchers: [],
     notifications: [],
     notificationPrefs: null,

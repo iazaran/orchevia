@@ -4,6 +4,143 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-28
+
+A careful look at everything that the last big releases brought. There is nothing new to learn: what
+you type stays, long workflows and long histories are faster, and many errors are gone.
+
+### Changed
+
+- **Large workflows open and react faster**, on the plan and on the map. Typing in a very long workflow
+  JSON is faster too. It has no colours there.
+- **A long run history no longer slows the window down.** Costs on Home and **Usage** load with less
+  work, and Orchevia rests while its window is hidden.
+- **Less memory while Orchevia waits**, and a smaller database file at the next start after you deleted
+  many runs.
+- **You can undo the file changes of a run for the whole 14 days**, also when many other runs came
+  after it, as long as the copies fit into 1 GB. Before, only the last 20 runs were kept.
+- **Questions before something is lost.** A form with changes asks before it closes, and so do the
+  window of an assistant and a finished draft of the AI. **Cancel run** asks when the run waits for you
+  or has worked for more than two minutes.
+- **A step that reads a table stops when the table cannot be read right** and names the line, for example
+  when a row has too many cells or a quotation mark stays open. Before, values could end up under the
+  wrong name. A saved workflow that reads such a table can stop now.
+- **A cron such as `5/15 * * * *` runs every 15 minutes** from minute 5 on, as in other programs and as
+  the preview says. Before, it ran once an hour.
+- **A schedule for a single date** that cannot start tries for 15 minutes. Then it is turned off, and its
+  card says why.
+- **A commit may take 10 minutes**, so the checks of your project can finish. Stop ends them.
+
+### Fixed
+
+**Building a workflow**
+
+- What you typed for the AI is still there after a visit to Settings, and the draft from before stays
+  when a new try fails.
+- "Improve" and "Repair" with AI no longer empty a File step that the AI did not mention. The marks
+  "This step only reads" and "stays on this computer" stay on steps that the AI did not change.
+- Changing one value of an app step no longer cuts other values that have more than one line.
+- Steps that you move on the map with the arrow keys stay where you put them, and Start can no longer be
+  duplicated.
+- Sections with more options stay open while you empty a field in them. The JSON editor waits for the
+  text before you can type.
+- "Teach by example" keeps what you decided when you go back to the examples.
+- A workflow that signs in with a saved key can be saved and shared as a template. One with a password
+  or a key in it is still refused, also when the password has several words, and the message names the
+  step.
+- Pressing "Save template" or "Import into my library" twice makes only one.
+- When an AI cannot draft your workflow, you read why, for example that nobody is signed in.
+- Setup asks before it goes on without an app that you were filling in, and keeps your answers when it
+  could not read the saved ones.
+
+**Runs**
+
+- What you typed as an answer, a decision or feedback stays when you open another run or page. Feedback
+  that was not sent before the run ended is still there to copy, and so is a task for an assistant that
+  did not start.
+- A run that ended while the disk was full no longer shows as running until the next start. When a run
+  fails, none of its steps shows as running any more.
+- When the result of a step cannot be saved, for example because the disk is full, Orchevia tries again
+  without doing the work twice. If that does not help, the run stops and says why. Before, it could go on
+  and end as a success without the result.
+- Very long outputs without line breaks no longer stop the window, and what a long step is doing keeps
+  moving until its end.
+- One run that this version cannot read no longer hides all the others. While it works or waits, it stays
+  in the list, and you can cancel it.
+- Links in the answers of an AI work when the address has brackets or a title.
+- Amounts and counts in reports follow your language, such as 1.250,50 in German.
+- Usage, "What it brought" and "Sent and changed" never show the numbers of an earlier choice. Usage
+  also counts what a run cost that another version of Orchevia wrote.
+
+**AIs and what they cost**
+
+- A conversation that goes on over several steps is no longer counted again in each step. Costs, the
+  spend limit and the monthly budget count only what each step added.
+- When the program of an AI stays open after its answer, the step takes the answer after a minute
+  instead of failing at its time limit.
+- A step no longer fails because Claude Code looked at a very large picture.
+- An app step passes on the text of files that the app sends with its text, and the addresses of files
+  that it names. An answer in JSON stays as it is. A very long answer says that it was cut.
+- Apps that print a greeting or other lines work too.
+- AI services can change several lines in a Windows file, and its line ends stay.
+- A Codex agent with full access through its own options is shown as one, and `Bash(*)` counts as
+  allowed.
+
+**Schedules, Git and GitHub**
+
+- Schedules and watchers go on after the clock of the computer was wrong.
+- "A pull request gets feedback" also starts for comments on lines of code, and "Address Review Feedback"
+  gives them to the AI, all of them also in a large review. A new commit alone no longer starts it, and
+  very much feedback no longer stops it or starts it twice.
+- Waiting for GitHub goes on for 10 minutes when the network is away, not only for half a minute. When
+  GitHub says that something went wrong, Orchevia looks whether your comment or pull request is there
+  before it says that it failed.
+- A Git step that switches to a branch that does not exist never touches a folder with the same name.
+  Before, changes in it that were not committed could be lost.
+- The step that removes a worktree keeps it when a file or a commit in it is nowhere else, and says
+  which one. This also counts for files in folders such as `build`, when they do not look like the work
+  of a build.
+- The changed files of a pull request are all listed, not only the first 100, and the step says when
+  some are missing. They belong to the commit that the step names, also when somebody pushes meanwhile.
+
+**Files, tables and mail**
+
+- Rows that are added to an older CSV file from Excel keep its letters, such as ö and é, and find their
+  columns. Tables that start with the line `sep=;` are read, and rows are added to them. True and false from a German, French or
+  Spanish Excel are read as yes and no.
+- Photos that a phone puts between the words of a mail are saved with its other files.
+- "Reminders for Unpaid Invoices" writes no reminder for a credit note and says how many were left out.
+- "Keep what matches" compares amounts with their currency, such as 1250.50 EUR. Comparing with "7 days"
+  works like 7, and a value that is no number is an error, not an empty list.
+- "Check the facts" compares the number in "3 free rooms" and sees the minus of an amount.
+- "Is My Website Up?" tries three times before it says that your website does not answer.
+- The welcome letter for bookings also starts for Dutch and more German mails, and invoices from mail
+  for more words for receipts.
+- Reading a website says when the button to the next page was not on the first page. Two website steps
+  in a row no longer fail now and then.
+- Linux shows notifications whose text starts with a dash.
+
+**Connected devices**
+
+- A browser that may only run and approve can no longer bring its own words into a command, through the
+  note or the changed words of an approval, or through the tool of an app.
+- On a slow connection, large workflows and results arrive. Before, they were given up after 10 to 15
+  seconds.
+- Changing an example, an automation or a memory in the browser no longer fails because the computer
+  worked with it in the meantime.
+- A form that was open for a while asks before it replaces a newer version of an AI, schedule or watcher,
+  or brings back one that was deleted meanwhile.
+- "Is it still there?" for a reply draft also works in a browser that may run and approve.
+- On a phone, the number at the Inbox is easy to read in the dark theme.
+
+**The app itself**
+
+- An update that gets no more data stops after a minute and says so. Before, it could wait forever.
+- The sample workflow no longer comes back after you delete all workflows.
+- The search window keeps the chosen result in view.
+- More messages are translated, for example why a website could not be read.
+- The two buttons about Home in "New in Orchevia 1.3" open the example and the field.
+
 ## [1.3.0] - 2026-12-28
 
 Find the right action with your own words, get better drafts, and see what a workflow does before you

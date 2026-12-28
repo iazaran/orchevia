@@ -77,6 +77,63 @@ describe('KeyValueTextarea', () => {
   it('parses only lines with a key', () => {
     expect(parseKeyValueLines('key=a\nhalf\n=x\n b = c ')).toEqual({ key: 'a', b: 'c' });
   });
+
+  it('keeps every line of a value when another one changes', async () => {
+    const before = {
+      channel: '#a',
+      text: 'Summary:  \n\n  {{node.write.output}}\n| a | table |\nLink: https://x.test/?a=b\n',
+      windows: 'one\r\ntwo',
+      folder: 'C:\\new\\table',
+      quoted: '| not a further line',
+    };
+    let pairs: Record<string, string> = before;
+    function Pairs(): React.JSX.Element {
+      const [value, setValue] = useState<Record<string, string>>(before);
+      return (
+        <KeyValueTextarea
+          aria-label="Values"
+          value={value}
+          onChange={(next) => {
+            pairs = next;
+            setValue(next);
+          }}
+        />
+      );
+    }
+    render(<Pairs />);
+    const field = screen.getByLabelText<HTMLTextAreaElement>('Values');
+    expect(field.value).toContain(
+      'text=Summary:  \n|\n|   {{node.write.output}}\n| | a |',
+    );
+    expect(field.value).toContain('\nfolder=C:\\new\\table\n');
+    await userEvent.type(field, 'b', {
+      initialSelectionStart: 10,
+      initialSelectionEnd: 10,
+    });
+    expect(pairs).toEqual({ ...before, channel: '#ab', windows: 'one\ntwo' });
+  });
+
+  it('takes further lines as they are typed', async () => {
+    let pairs: Record<string, string> = {};
+    function Pairs(): React.JSX.Element {
+      const [value, setValue] = useState<Record<string, string>>({});
+      return (
+        <KeyValueTextarea
+          aria-label="Values"
+          value={value}
+          onChange={(next) => {
+            pairs = next;
+            setValue(next);
+          }}
+        />
+      );
+    }
+    render(<Pairs />);
+    const field = screen.getByLabelText('Values');
+    await userEvent.type(field, '| no key yet{Enter}text=Hello{Enter}| a=b{Enter}to=me');
+    expect(pairs).toEqual({ text: 'Hello\na=b', to: 'me' });
+    expect(field).toHaveValue('| no key yet\ntext=Hello\n| a=b\nto=me');
+  });
 });
 
 describe('DirPicker', () => {

@@ -218,6 +218,8 @@ enum Stop {
     /// A limit is reached. The run waits, and goes on here.
     Limit,
     Cancelled,
+    /// The database does not take what an AI said.
+    Unsaved,
     /// A test may not ask this AI, and this says why.
     Untested(&'static str),
     Failed(String),
@@ -236,7 +238,7 @@ async fn check(db: &Arc<SqliteDb>, task: &TaskInput, flag: &Arc<AtomicBool>) -> 
         // The scheduler sees the same limit and lets the run wait.
         Err(Stop::Limit) => TaskOutcome::UsageExhausted,
         Err(Stop::Cancelled) => {
-            let _ = db.record_node_result(NewNodeResult {
+            db.note_node_result(NewNodeResult {
                 structured_json: r#"{"notDispatched":true}"#,
                 ..NewNodeResult::simple(
                     &task.run_id,
@@ -248,6 +250,7 @@ async fn check(db: &Arc<SqliteDb>, task: &TaskInput, flag: &Arc<AtomicBool>) -> 
             });
             TaskOutcome::Cancelled
         }
+        Err(Stop::Unsaved) => TaskOutcome::Unsaved { done: false },
         Err(Stop::Untested(why)) => rehearse::untested(db, task, why),
         Err(Stop::Failed(problem)) => agent_failure(db, task, &task.node.id, &problem),
     }
@@ -590,7 +593,7 @@ impl<'a> Look<'a> {
                     "notDispatched": true,
                     KEY: mark,
                 });
-                self.db.record_node_result(NewNodeResult {
+                self.db.note_node_result(NewNodeResult {
                     stdout: answer,
                     structured_json: &row.to_string(),
                     ..NewNodeResult::simple(
@@ -600,7 +603,7 @@ impl<'a> Look<'a> {
                         Some(0),
                         None,
                     )
-                })?;
+                });
                 Ok(TaskOutcome::Asking)
             }
         }
@@ -668,7 +671,7 @@ impl<'a> Look<'a> {
         } else {
             "succeeded"
         };
-        self.db.record_node_result(NewNodeResult {
+        self.db.note_node_result(NewNodeResult {
             stdout: answer,
             structured_json: &mark.to_string(),
             ..NewNodeResult::simple(
@@ -678,7 +681,7 @@ impl<'a> Look<'a> {
                 Some(0),
                 problem,
             )
-        })?;
+        });
         Ok(match problem {
             Some(_) => TaskOutcome::Failed,
             None => TaskOutcome::Succeeded,
@@ -981,6 +984,7 @@ impl Line {
         match outcome {
             TaskOutcome::UsageExhausted => return Err(Stop::Limit),
             TaskOutcome::Cancelled => return Err(Stop::Cancelled),
+            TaskOutcome::Unsaved { .. } => return Err(Stop::Unsaved),
             _ => {}
         }
         let rows = db.list_node_results(&self.run_id)?;

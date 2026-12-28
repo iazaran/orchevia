@@ -142,6 +142,8 @@ pub use workflow::{
 
 pub mod workflow_document;
 
+#[cfg(test)]
+mod ai_program_engine_tests;
 #[cfg(all(test, unix))]
 mod ai_rules_engine_tests;
 #[cfg(all(test, unix))]

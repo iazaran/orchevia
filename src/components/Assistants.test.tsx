@@ -10,6 +10,7 @@ import { useAppStore } from '../store';
 import { expectNoAxeViolations } from '../test/axe';
 import { AssistantsOffer } from './AssistantsOffer';
 import { AssistantsView } from './AssistantsView';
+import { ConfirmHost } from './ConfirmDialog';
 
 let backend: ReturnType<typeof __setMockBackendForTests>;
 const pristine = useAppStore.getState();
@@ -85,6 +86,32 @@ it('is set up in three steps, and nothing starts', async () => {
   expect(screen.getByText(/Parking: Free/)).toBeInTheDocument();
   expect(await backend.listRuns()).toEqual([]);
   await expectNoAxeViolations(container);
+});
+
+it('asks before the set-up of an assistant closes with something in it', async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <AssistantsView />
+      <ConfirmHost />
+    </>,
+  );
+  const open = async (): Promise<void> => {
+    const card = within(await cardOf('Front desk'));
+    await user.click(card.getByRole('button', { name: 'Set it up' }));
+    await screen.findByRole('dialog', { name: 'Set up Front desk' });
+    await user.click(button('Next'));
+  };
+  await open();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await open();
+  await user.type(screen.getByLabelText('About your business'), 'Nine rooms.');
+  await user.click(button('Next'));
+  await user.keyboard('{Escape}');
+  await user.click(await screen.findByRole('button', { name: 'Stay' }));
+  await user.click(button('Back'));
+  expect(screen.getByLabelText('About your business')).toHaveValue('Nine rooms.');
 });
 
 it('asks for a job, and for an AI only when a job needs one', async () => {
@@ -232,6 +259,82 @@ describe('the page of one', () => {
     await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
     const [run] = await backend.listRuns();
     expect(run?.inputs?.['task']).toBe('Write a sign for the pool');
+  });
+
+  it('keeps a task that did not start, also when its window was closed', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    let fail = (): void => undefined;
+    vi.spyOn(backend, 'giveAssistantTask').mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('The computer does not answer.'));
+        }),
+    );
+    render(<AssistantsView />);
+    const open = async (): Promise<HTMLElement> => {
+      await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+      return screen.getByLabelText('What should it prepare?');
+    };
+    const text = await open();
+    await user.type(text, 'Write a sign for the pool');
+    const window = within(screen.getByRole('dialog'));
+    await user.click(window.getByRole('button', { name: 'Do it now' }));
+    expect(text).toHaveAttribute('readonly');
+    await user.click(window.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(fail);
+    expect(await open()).toHaveValue('Write a sign for the pool');
+  });
+
+  it('keeps a task that was left for the job that fits', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    const page = render(<AssistantsView />);
+    const open = async (): Promise<HTMLElement> => {
+      await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+      return screen.getByLabelText('What should it prepare?');
+    };
+    await user.type(await open(), 'Who arrives tomorrow, all arrivals');
+    await user.type(screen.getByLabelText(/Files that it may read/), '/work/list.txt');
+    await user.click(screen.getByRole('button', { name: 'Use this job' }));
+    expect(useAppStore.getState().view).toBe('workflows');
+    page.unmount();
+    render(<AssistantsView />);
+    expect(await open()).toHaveValue('Who arrives tomorrow, all arrivals');
+    expect(screen.getByLabelText(/Files that it may read/)).toHaveValue('/work/list.txt');
+    await user.click(button('Cancel'));
+    expect(await open()).toHaveValue('');
+  });
+
+  it('asks before a window with something typed in it closes', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    render(
+      <>
+        <AssistantsView />
+        <ConfirmHost />
+      </>,
+    );
+    for (const [opener, field] of [
+      ['Give it a task', 'What should it prepare?'],
+      ['Change what it knows', 'About your business'],
+    ] as const) {
+      await user.click(await screen.findByRole('button', { name: opener }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await user.click(screen.getByRole('button', { name: opener }));
+      await user.type(screen.getByLabelText(field), ' and more');
+      await user.keyboard('{Escape}');
+      await user.click(await screen.findByRole('button', { name: 'Stay' }));
+      expect(screen.getByLabelText<HTMLInputElement>(field).value).toMatch(/ and more$/);
+      await user.keyboard('{Escape}');
+      await user.click(await screen.findByRole('button', { name: 'Leave' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+    // It was thrown away on purpose, so it does not come back.
+    await user.click(screen.getByRole('button', { name: 'Give it a task' }));
+    expect(screen.getByLabelText('What should it prepare?')).toHaveValue('');
   });
 
   it('changes what it knows and removes itself', async () => {

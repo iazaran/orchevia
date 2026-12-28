@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, lookAgain, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { shown } from '../lib/language';
 import {
@@ -37,6 +37,7 @@ import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { AlongsideLines, useHandOver } from './Alongside';
 import { useResume } from './ResumeQuestion';
+import { KEPT_NEWER, mayReplace, toChange } from './mayReplace';
 import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
 import { Switch } from './Switch';
 import { TouchDialog } from './TouchLabel';
@@ -245,17 +246,15 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   useEffect(() => {
     // The scheduler runs independently; refresh visible status while this
     // view is open, including quiet checks that create no run or notification.
-    let refreshed = Date.now();
-    const timer = setInterval(() => {
-      if (!mayRefresh(refreshed)) return;
-      refreshed = Date.now();
-      void refreshAutomations();
-    }, 5000);
-    return () => clearInterval(timer);
+    return lookAgain(() => void refreshAutomations(), 5000);
   }, [refreshAutomations]);
 
   // A problem is shown in the form, where it can be corrected.
   const saveSchedule = async (schedule: Schedule): Promise<void> => {
+    if (
+      !(await mayReplace(schedule, editingSchedule, () => getBackend().listSchedules()))
+    )
+      throw new Error(KEPT_NEWER);
     await getBackend().saveSchedule(schedule);
     setEditingSchedule(null);
     setMessage(
@@ -266,6 +265,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     reload();
   };
   const saveWatcher = async (watcher: Watcher): Promise<void> => {
+    if (!(await mayReplace(watcher, editingWatcher, () => getBackend().listWatchers())))
+      throw new Error(KEPT_NEWER);
     const paused = watchers.some((one) => one.id === watcher.id && !one.enabled);
     if (watcher.enabled && paused && asksAboutPause(watcher)) {
       // Save the rest first: turning it on asks what to do with the pause.
@@ -550,7 +551,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               saving={saving.has(s.id)}
               firing={firing.has(s.id)}
               onToggle={(on) => setScheduleEnabled(s, on)}
-              onEdit={() => setEditingSchedule({ ...s })}
+              onEdit={() => setEditingSchedule(toChange(s))}
               onFire={() => fireNow(s.id)}
               onDelete={() => {
                 void confirmDialog({
@@ -678,7 +679,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                 </div>
                 <div>
                   <dt>Last check</dt>
-                  <dd title={w.lastCheckedAt ?? undefined}>
+                  <dd title={w.lastCheckedAt}>
                     {w.lastCheckedAt !== undefined
                       ? formatTime(w.lastCheckedAt)
                       : 'never'}
@@ -706,7 +707,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               )}
               <div className="profile-actions">
                 {mayEdit() && (
-                  <button className="btn" onClick={() => setEditingWatcher({ ...w })}>
+                  <button className="btn" onClick={() => setEditingWatcher(toChange(w))}>
                     Edit
                   </button>
                 )}

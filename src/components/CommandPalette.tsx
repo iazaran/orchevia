@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { choiceTitle, findAppChoices } from '../lib/app-choices';
 import { startWithAction } from '../lib/app-start';
 import { appNames } from '../lib/app-words';
@@ -421,6 +421,15 @@ export function CommandPalette({
       : [...usual, ...draft, ...inApps.more];
   }, [commands, trimmed, inApps]);
   const current = Math.min(active, Math.max(0, matches.length - 1));
+  // The focus stays in the field, so nothing else brings the row into view.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const row = list.current?.querySelector('[aria-selected="true"]');
+    if (typeof row?.scrollIntoView === 'function')
+      row.scrollIntoView({ block: 'nearest' });
+  }, [current, query]);
+  // Rows that move under a resting mouse look like a move of the mouse.
+  const pointer = useRef<string | null>(null);
 
   const choose = (command: PaletteCommand | undefined): void => {
     if (command === undefined) return;
@@ -469,7 +478,13 @@ export function CommandPalette({
           }}
         />
       </div>
-      <ul className="palette-list" id={listId} role="listbox" aria-label="Results">
+      <ul
+        className="palette-list"
+        id={listId}
+        role="listbox"
+        aria-label="Results"
+        ref={list}
+      >
         {matches.length === 0 && (
           <li className="palette-empty" role="presentation">
             Nothing found. Type a longer text to let an AI do it or to draft a workflow.
@@ -482,7 +497,10 @@ export function CommandPalette({
             role="option"
             aria-selected={index === current}
             className={`palette-item${index === current ? ' active' : ''}`}
-            onMouseMove={() => {
+            onMouseMove={(e) => {
+              const before = pointer.current;
+              pointer.current = `${String(e.screenX)} ${String(e.screenY)}`;
+              if (before === null || before === pointer.current) return;
               if (index !== current) setActive(index);
             }}
             onMouseDown={(e) => {

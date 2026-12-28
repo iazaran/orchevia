@@ -8,7 +8,7 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
@@ -180,6 +180,29 @@ describe('the decision in Inbox', () => {
       await within(form).findByText('These questions were already answered.'),
     ).toBeVisible();
     expect(send).toBeEnabled();
+  });
+
+  it('keeps own words when the page is left before they are sent', async () => {
+    const answer = show().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    const mine = (): Promise<HTMLElement> =>
+      screen.findByRole('radio', { name: /Write the answer myself/ });
+    await user.click(await mine());
+    const own = screen.getByRole('textbox', { name: 'Your answer' });
+    await user.clear(own);
+    await user.type(own, 'It is 140 euros.');
+    cleanup();
+
+    render(<WaitingRuns onOpenRun={() => undefined} />);
+    expect(await mine()).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toHaveValue(
+      'It is 140 euros.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send my decision' }));
+    await waitFor(() => expect(answer).toHaveBeenCalledOnce());
+    cleanup();
+    render(<WaitingRuns onOpenRun={() => undefined} />);
+    expect(await mine()).not.toBeChecked();
   });
 
   it('leaves other questions to the page of the run', async () => {

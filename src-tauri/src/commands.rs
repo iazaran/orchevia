@@ -39,6 +39,9 @@ pub struct AppState {
     pub engine: Engine,
     pub cancel: CancellationRegistry,
     pub scheduler_wake: Arc<tokio::sync::Notify>,
+    /// One change of a watcher after another. Turning one on can take a while, and
+    /// a pause or a deletion that comes meanwhile has to win.
+    pub watcher_turn: tokio::sync::Mutex<()>,
     /// Something for `keep_alongside` to look at now.
     pub alongside_wake: Arc<tokio::sync::Notify>,
     /// Whether the desktop shows tray icons, probed once off the UI thread at
@@ -69,6 +72,7 @@ impl AppState {
             cancel,
             scheduler_wake,
             alongside_wake: Arc::new(tokio::sync::Notify::new()),
+            watcher_turn: tokio::sync::Mutex::new(()),
             quit_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_available: Arc::new(std::sync::OnceLock::new()),
             background_notice_shown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -1567,6 +1571,14 @@ fn updater_configured(app: &tauri::AppHandle) -> bool {
         .is_some_and(|key| !key.trim().is_empty())
 }
 
+/// Give up when nothing arrives for this long, as after another Wi-Fi or a
+/// night asleep. The whole download has no limit: a slow line needs its time.
+const UPDATE_QUIET: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn gives_up(client: reqwest::ClientBuilder, quiet: std::time::Duration) -> reqwest::ClientBuilder {
+    client.connect_timeout(quiet / 2).read_timeout(quiet)
+}
+
 /// Download the signed update for `version`, replace this copy and restart.
 /// Refused for installs a package manager owns and while a run is running:
 /// a restart would stop its CLIs and the run could not resume.
@@ -1580,7 +1592,7 @@ pub async fn install_update(
     let kind = orchevia_core::desktop::install_kind();
     if !orchevia_core::desktop::supports_in_place_update(kind) || !updater_configured(&app) {
         return Err(match kind {
-            "apt" => "apt updates this copy: run sudo apt update && sudo apt upgrade.".into(),
+            "apt" => "Update it with apt: sudo apt update && sudo apt upgrade. Restart Orchevia afterwards.".into(),
             "deb" => "Download the new .deb and install it over this one.".into(),
             _ => "This copy cannot update itself; download the new version instead.".into(),
         });
@@ -1588,7 +1600,9 @@ pub async fn install_update(
     orchevia_core::login_start::stays_here()?;
     no_running_runs(&state)?;
     let update = app
-        .updater()
+        .updater_builder()
+        .configure_client(|client| gives_up(client, UPDATE_QUIET))
+        .build()
         .map_err(|e| format!("Could not prepare the update: {e}"))?
         .check()
         .await
@@ -1605,7 +1619,9 @@ pub async fn install_update(
     let bytes = update
         .download(|_, _| {}, || {})
         .await
-        .map_err(|e| format!("Could not download the update: {e}"))?;
+        .map_err(|e| {
+            format!("Could not download the update: {e}. Nothing was changed. Check your connection and try again.")
+        })?;
     // A schedule or the user may have started a run during the download.
     // From here no run or continuation is admitted, and any admitted before
     // is already recorded; the hold lifts if this returns early.
@@ -1843,29 +1859,56 @@ pub fn list_watchers(
 }
 
 #[tauri::command]
-pub fn save_watcher(
-    state: State<AppState>,
+pub async fn save_watcher(
+    state: State<'_, AppState>,
+    watcher: orchevia_core::schedule::Watcher,
+) -> Result<orchevia_core::schedule::Watcher, String> {
+    keep_watcher(&state, watcher).await
+}
+
+async fn keep_watcher(
+    state: &AppState,
     mut watcher: orchevia_core::schedule::Watcher,
 ) -> Result<orchevia_core::schedule::Watcher, String> {
-    let previous = state
-        .db
-        .get_watcher(&watcher.id)
-        .map_err(|e| e.to_string())?;
-    watcher.prepare_save(previous.as_ref());
+    let _turn = state.watcher_turn.lock().await;
+    let stored = |id: &str| state.db.get_watcher(id).map_err(|e| e.to_string());
     // Enabling is the trust opt-in; declared repository bindings must agree.
     if watcher.enabled {
-        orchevia_core::scheduler::validate_watcher_workflow(&state.db, &watcher)?;
+        let known = stored(&watcher.id)?.is_some();
+        let problems = watcher_problems(&state.db, watcher.clone()).await?;
+        if let Some(problem) = problems.into_iter().next() {
+            return Err(problem);
+        }
+        if known && stored(&watcher.id)?.is_none() {
+            return Err("This watcher was deleted in the meantime.".into());
+        }
     }
+    // Read after that: it can have checked for something new meanwhile.
+    watcher.prepare_save(stored(&watcher.id)?.as_ref());
     state
         .db
         .upsert_watcher(&watcher)
         .map_err(|e| e.to_string())?;
     state.scheduler_wake.notify_one();
-    state
-        .db
-        .get_watcher(&watcher.id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Failed to read back saved watcher.".to_string())
+    stored(&watcher.id)?.ok_or_else(|| "Failed to read back saved watcher.".to_string())
+}
+
+/// Why this watcher cannot be on. It asks Git about its folders, which takes a
+/// while on a slow drive, so never on the thread of the window.
+async fn watcher_problems(
+    db: &Arc<orchevia_core::db::SqliteDb>,
+    mut watcher: orchevia_core::schedule::Watcher,
+) -> Result<Vec<String>, String> {
+    watcher.normalize();
+    let db = Arc::clone(db);
+    tokio::task::spawn_blocking(move || {
+        match orchevia_core::scheduler::validate_watcher_workflow(&db, &watcher) {
+            Ok(()) => Vec::new(),
+            Err(message) => vec![message],
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Look once at the site, page or mailbox of a watcher, to see what it finds
@@ -1881,22 +1924,14 @@ pub async fn try_watcher(
 #[tauri::command]
 pub async fn watcher_scope_issues(
     state: State<'_, AppState>,
-    mut watcher: orchevia_core::schedule::Watcher,
+    watcher: orchevia_core::schedule::Watcher,
 ) -> Result<Vec<String>, String> {
-    watcher.normalize();
-    let db = Arc::clone(&state.db);
-    tokio::task::spawn_blocking(move || {
-        match orchevia_core::scheduler::validate_watcher_workflow(&db, &watcher) {
-            Ok(()) => Vec::new(),
-            Err(message) => vec![message],
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())
+    watcher_problems(&state.db, watcher).await
 }
 
 #[tauri::command]
-pub fn delete_watcher(state: State<AppState>, id: String) -> Result<bool, String> {
+pub async fn delete_watcher(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let _turn = state.watcher_turn.lock().await;
     state.db.delete_watcher(&id).map_err(|e| e.to_string())
 }
 
@@ -1915,7 +1950,7 @@ pub fn workflow_risks(
     Ok(risks.into_iter().collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run_findings(
     state: State<AppState>,
     run_id: String,
@@ -1951,7 +1986,7 @@ pub fn get_run_findings(
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_notifications(
     state: State<AppState>,
     limit: Option<i64>,
@@ -2120,7 +2155,7 @@ pub fn set_setting(
 }
 
 /// The monthly budget for AI steps and what this month has cost so far.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn budget_status(
     state: State<AppState>,
 ) -> Result<orchevia_core::budget::BudgetStatus, String> {
@@ -2202,7 +2237,7 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     db.set_setting(key, value).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_runs(state: State<AppState>, limit: Option<i64>) -> Result<Vec<StoredRun>, String> {
     state
         .db
@@ -2221,16 +2256,17 @@ pub fn search_runs(
 
 /// Runs still pending, running or waiting, however old: they stay on Home and
 /// in the sidebar count when many newer runs push them out of `list_runs`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_active_runs(state: State<AppState>) -> Result<Vec<StoredRun>, String> {
     state.db.list_active_runs().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run(state: State<AppState>, run_id: String) -> Result<Option<StoredRun>, String> {
     state.db.get_run(&run_id).map_err(|e| e.to_string())
 }
-#[tauri::command]
+
+#[tauri::command(async)]
 pub fn get_run_workflow(
     state: State<AppState>,
     run_id: String,
@@ -2247,7 +2283,7 @@ pub fn run_definitions(state: State<AppState>, run_id: String) -> Result<Vec<Wor
     state.db.run_definitions(&run_id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run_results(
     state: State<AppState>,
     run_id: String,
@@ -3888,6 +3924,43 @@ pub fn diagnostics_bundle(state: State<AppState>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    /// A server that sends one byte of five every `pace`, but only `most`.
+    async fn slow_file(most: usize, pace: std::time::Duration) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 4096]).await.unwrap();
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n";
+            stream.write_all(head.as_bytes()).await.unwrap();
+            for _ in 0..most {
+                tokio::time::sleep(pace).await;
+                stream.write_all(b"x").await.unwrap();
+            }
+            std::future::pending::<()>().await;
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn an_update_gives_up_on_a_dead_line_and_waits_for_a_slow_one() {
+        use std::time::Duration;
+        let load = |address: String| async move {
+            let quiet = Duration::from_millis(1500);
+            let client = super::gives_up(reqwest::Client::builder(), quiet)
+                .build()
+                .unwrap();
+            client.get(address).send().await?.bytes().await
+        };
+        // Longer than `quiet` in all, but never without news for so long.
+        let pace = Duration::from_millis(400);
+        assert_eq!(&load(slow_file(5, pace).await).await.unwrap()[..], b"xxxxx");
+        let dead = load(slow_file(2, pace).await);
+        let given_up = tokio::time::timeout(Duration::from_secs(20), dead).await;
+        assert!(given_up.unwrap().is_err());
+    }
+
     #[test]
     fn a_run_starts_only_the_version_the_person_saw() {
         let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
@@ -4189,6 +4262,29 @@ mod tests {
         assert!(results.iter().any(|result| result.node_id == node_id
             && result.status == "cancelled"
             && result.stdout.contains("scheduled")));
+    }
+
+    #[tokio::test]
+    async fn a_pause_right_after_turning_a_watcher_on_wins() {
+        let db = std::sync::Arc::new(orchevia_core::db::SqliteDb::open_in_memory().expect("db"));
+        let workflow = orchevia_core::workflow::sample_workflow();
+        db.upsert_workflow(&workflow).expect("workflow");
+        let state = AppState::new(std::sync::Arc::clone(&db));
+        let watcher = |enabled: bool| -> orchevia_core::schedule::Watcher {
+            serde_json::from_value(serde_json::json!({
+                "id": "news", "name": "News", "workflowId": workflow.id, "kind": "newEntry",
+                "address": "https://example.org/feed", "repoDir": "", "enabled": enabled,
+                "checkIntervalSecs": 3600,
+            }))
+            .expect("watcher")
+        };
+        let (on, off) = tokio::join!(
+            super::keep_watcher(&state, watcher(true)),
+            super::keep_watcher(&state, watcher(false)),
+        );
+        assert!(on.expect("on").enabled);
+        assert!(!off.expect("off").enabled);
+        assert!(!db.get_watcher("news").expect("db").expect("saved").enabled);
     }
 
     #[test]

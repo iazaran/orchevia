@@ -231,6 +231,13 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
     }
 }
 
+/// What `notify-send` gets. Without `--`, a text such as `- Noor: 10:00` would be
+/// read as an option and nothing would be shown.
+#[cfg(target_os = "linux")]
+fn notify_send<'a>(title: &'a str, body: &'a str) -> [&'a str; 4] {
+    ["--app-name=Orchevia", "--", title, body]
+}
+
 /// Best-effort OS dispatch. Never fails the caller: returns false when no
 /// supported notifier exists. No new dependencies: `notify-send` (Linux) or
 /// `osascript` (macOS) with argv, short timeout. Windows shows notifications
@@ -239,9 +246,7 @@ pub fn dispatch_os(title: &str, body: &str) -> bool {
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("notify-send")
-            .arg("--app-name=Orchevia")
-            .arg(title)
-            .arg(body)
+            .args(notify_send(title, body))
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false)
@@ -620,6 +625,15 @@ fn kind_label(event: &NotifyEvent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_text_that_starts_with_a_dash_is_no_option() {
+        let given = notify_send("Arrivals", "- Noor: 10:00");
+        let end = given.iter().position(|one| *one == "--");
+        assert_eq!(end, Some(1));
+        assert_eq!(given[2..], ["Arrivals", "- Noor: 10:00"]);
+    }
 
     #[test]
     fn any_text_fits_in_a_windows_notification() {

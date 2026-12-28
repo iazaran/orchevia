@@ -283,6 +283,8 @@ function comparePrices(ours: Fact, theirs: Fact): Match {
     return a.text === b.text && (a.unit === b.unit || vague) ? unsure('per') : 'skip';
   }
   if (a.text !== b.text || (a.unit !== b.unit && !vague)) return 'differs';
+  if (a.below !== null && b.below !== null && a.below !== b.below)
+    return unsure('included');
   if (a.unit !== b.unit || a.unit === '?') return unsure('currency');
   if (ours.tax !== null && theirs.tax !== null && ours.tax !== theirs.tax)
     return 'differs';
@@ -1269,6 +1271,13 @@ function shownAs(draft: Reading, fact: Fact, beside: Fact[]): Said | null {
     signs.within(clause.from, clause.to).filter(booked).forEach(reach);
     if (fact.base === 'available') {
       beside.filter((day) => day.base === 'date').forEach(reach);
+      // "We have 3 free rooms": their number is a point of its own, so that a wrong
+      // one never stands in words that have a source.
+      const counted = beside.find(
+        (other) => other.base === 'quantity' && other.from >= from && other.from < to,
+      );
+      if (counted) from = counted.from + 1;
+      while (counted && from < to && draft.text.word(from) === null) from += 1;
     }
     if (fact.base === 'guarantee') to = Math.min(clause.to - 1, fact.to + 8);
   }
@@ -1279,7 +1288,9 @@ function valueOf({ fact }: Said): string {
   const { base, value } = fact;
   const about = fact.about.join(' + ');
   let text = value.text;
-  if (base === 'price') text = [`${value.text} ${value.unit}`, ...fact.per].join(' / ');
+  const minus = value.below === true ? '-' : '';
+  if (base === 'price')
+    text = [`${minus}${value.text} ${value.unit}`, ...fact.per].join(' / ');
   else if (['percent', 'period', 'quantity'].includes(base)) {
     text = `${value.text} ${value.unit}`;
   } else if (['free', 'included', 'available'].includes(base)) {

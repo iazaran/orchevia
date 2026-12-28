@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { aiShare, type AiShare } from './asks-ai';
+import { aiShare } from './asks-ai';
 import {
   createEmptyWorkflow,
   type NodeConfig,
@@ -39,7 +39,7 @@ function flow(steps: Step[], ways?: [string, string?][]): Workflow {
 }
 
 const read = (workflow: Workflow, others: Workflow[] = []): Record<string, unknown> => {
-  const share: AiShare = aiShare(workflow, (id) => others.find((w) => w.id === id), []);
+  const share = aiShare(workflow, (id) => others.find((w) => w.id === id), []);
   return Object.fromEntries(
     Object.entries(share)
       .map(([name, value]): [string, unknown] => [

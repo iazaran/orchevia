@@ -336,7 +336,7 @@ pub(super) fn rows(text: &str, lines: &str, names: Names) -> Result<Vec<Row>, St
             let more = cells.iter().skip(columns.len());
             if more.clone().any(|cell| !cell.trim().is_empty()) {
                 return Err(format!(
-                    "The line {} has more cells than the first line has names.",
+                    "The line {} has more cells than the first line has names. If a cell has a comma or a semicolon in it, put quotation marks around that cell.",
                     quoted(&crate::data::csv_line(&cells, sign))
                 ));
             }

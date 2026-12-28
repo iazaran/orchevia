@@ -4,7 +4,7 @@
  * map shows the same steps with their connections (v1.2.0).
  */
 import { textBetween, type StepPlace } from './add-step';
-import { dependencyPairs } from './run-controls';
+import { usesWorkOf } from './run-controls';
 import {
   classifyEdgeLabel,
   findLoopEdges,
@@ -569,8 +569,8 @@ function neighbours(
   workflow: Workflow,
   id: string,
   by: -1 | 1,
+  loops: ReadonlySet<string>,
 ): { first: string; second: string } | MoveProblem {
-  const loops = findLoopEdges(workflow);
   const out = (of: string): WorkflowEdge[] =>
     workflow.edges.filter((e) => e.source === of);
   const into = (of: string): WorkflowEdge[] =>
@@ -593,25 +593,25 @@ function neighbours(
     );
   };
   if (!plain(first) || !plain(second) || into(second).length !== 1) return 'way';
-  const uses = dependencyPairs({ ...workflow, edges: [] }).some(
-    ([source, target]) => source === first && target === second,
-  );
-  return uses ? 'uses' : { first, second };
+  // Only this pair: a page asks this for every step, on every key.
+  return usesWorkOf(workflow, second, first) ? 'uses' : { first, second };
 }
 
-/** Why a step cannot move up (-1) or down (1), or `null` when it can. */
+/** Why a step cannot move up (-1) or down (1), or `null` when it can. Who asks for
+ * many steps looks for the ways back (`loops`) once. */
 export function moveProblem(
   workflow: Workflow,
   id: string,
   by: -1 | 1,
+  loops: ReadonlySet<string> = findLoopEdges(workflow),
 ): MoveProblem | null {
-  const found = neighbours(workflow, id, by);
+  const found = neighbours(workflow, id, by, loops);
   return typeof found === 'string' ? found : null;
 }
 
 /** The workflow with the step one place higher or lower. */
 export function moveInPlan(workflow: Workflow, id: string, by: -1 | 1): Workflow {
-  const found = neighbours(workflow, id, by);
+  const found = neighbours(workflow, id, by, findLoopEdges(workflow));
   if (typeof found === 'string') return workflow;
   const { first, second } = found;
   const at = (of: string): WorkflowNode['position'] | undefined =>

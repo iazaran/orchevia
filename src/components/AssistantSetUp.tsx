@@ -19,6 +19,7 @@ import { useAppStore } from '../store';
 import { KnowledgeFields } from './AssistantKnowledge';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+import { Unsaved } from './useUnsaved';
 
 const AI_LABEL = 'AI that writes the drafts';
 
@@ -142,6 +143,8 @@ export function AssistantSetUpWindow({
         ? (profiles[0]?.id ?? '')
         : '',
   );
+  const typed = JSON.stringify([[...jobs].sort(), business, extra, profile]);
+  const [opened] = useState(typed);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -192,6 +195,7 @@ export function AssistantSetUpWindow({
   const title = view === undefined ? `Set up ${kind.name}` : `More jobs for ${kind.name}`;
   return (
     <Modal label={title} maxWidth={680} className="assistant-window" onClose={onClose}>
+      <Unsaved changed={!busy && typed !== opened} />
       <h2 className="modal-title">{title}</h2>
       <div className="modal-body assistant-form" key={step}>
         <p className="field-hint" role="status">

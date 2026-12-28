@@ -20,6 +20,7 @@ import {
   type Counted,
 } from '../lib/benefit-text';
 import { errorMessage } from '../lib/errors';
+import { plainNumber } from '../lib/language';
 import { formatDate } from '../lib/time';
 import { BY_HAND_SETTING, readByHand } from '../lib/time-back';
 import { formatUsd } from '../lib/usage';
@@ -75,7 +76,7 @@ export function RunsBehind({
             </button>{' '}
             <span className="field-hint">
               {ENDED[piece.ended]}
-              {of(piece) === 1 ? '' : ` · ${of(piece).toLocaleString('en-US')}`}
+              {of(piece) === 1 ? '' : ` · ${plainNumber(of(piece))}`}
             </span>
           </li>
         ))}
@@ -125,7 +126,7 @@ export function CountedList({
               ) : (
                 <details>
                   <summary className="benefit-line">
-                    <span>{label}</span> <strong>{value.toLocaleString('en-US')}</strong>
+                    <span>{label}</span> <strong>{plainNumber(value)}</strong>
                   </summary>
                   <RunsBehind of={of} {...behind} />
                 </details>
@@ -155,7 +156,7 @@ function Estimates({ found }: { found: Benefit }): React.JSX.Element {
           By hand{' '}
           {all.estimated === 1
             ? 'this work'
-            : `these ${all.estimated.toLocaleString('en-US')} pieces of work`}{' '}
+            : `these ${plainNumber(all.estimated)} pieces of work`}{' '}
           would have taken
         </span>{' '}
         <strong>{roughMinutes(all.byHandMinutes ?? 0)}</strong>
@@ -173,7 +174,7 @@ function Estimates({ found }: { found: Benefit }): React.JSX.Element {
       {all.worth !== undefined && (
         <li className="benefit-line">
           <span>
-            Worth at {currency} {value.hourly} for an hour
+            Worth at {currency} {plainNumber(value.hourly ?? 0)} for an hour
           </span>{' '}
           <strong>{roughMoney(all.worth, currency)}</strong>
         </li>
@@ -397,8 +398,8 @@ export function WhatItBrought({
   /** Counts how often the person asked for new numbers. */
   asked: number;
 }): React.JSX.Element {
-  const [found, setFound] = useState<Benefit | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ of: string; found: Benefit } | null>(null);
+  const [failed, setFailed] = useState<{ of: string; why: string } | null>(null);
   const [saved, setSaved] = useState(0);
   const [open, setOpen] = useState<'numbers' | 'copy' | null>(null);
   const latest = useRef(0);
@@ -406,6 +407,10 @@ export function WhatItBrought({
   const [today] = useState(() => Math.floor(Date.now() / DAY) * DAY);
   const end = to === '' ? today : Date.parse(`${to}T00:00:00Z`);
   const fine = start <= end;
+  // Numbers of other days or of another workflow never stand under this choice.
+  const chosen = `${String(start)} ${String(end)} ${workflowId}`;
+  const found = result?.of === chosen ? result.found : null;
+  const error = failed?.of === chosen ? failed.why : null;
   useEffect(() => {
     if (!fine) return;
     const number = ++latest.current;
@@ -415,15 +420,15 @@ export function WhatItBrought({
         to: new Date(end + DAY).toISOString(),
         workflowIds: workflowId === '' ? [] : [workflowId],
       })
-      .then((result) => {
+      .then((benefit) => {
         if (number !== latest.current) return;
-        setFound(result);
-        setError(null);
+        setResult({ of: chosen, found: benefit });
+        setFailed(null);
       })
       .catch((err: unknown) => {
-        if (number === latest.current) setError(errorMessage(err));
+        if (number === latest.current) setFailed({ of: chosen, why: errorMessage(err) });
       });
-  }, [start, end, fine, workflowId, asked, saved]);
+  }, [start, end, fine, workflowId, chosen, asked, saved]);
   const names = useMemo(
     () => new Map(found?.workflows.map((one) => [one.workflowId, one.workflow])),
     [found],

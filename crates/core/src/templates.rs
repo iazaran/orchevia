@@ -2,8 +2,8 @@
 //!
 //! Built-in templates ship as versioned constructors (role refs, never
 //! profile ids or secrets). Users clone them, save their own, and
-//! import/export portable JSON. Import validates shape + bounds and scans
-//! for credential-like content; local-only material (profile ids bound to
+//! import/export portable JSON. Import validates shape + bounds and looks for
+//! passwords and keys (`secrets.rs`); local-only material (profile ids bound to
 //! this machine) is stripped to role refs where unambiguous, else rejected
 //! with guidance.
 
@@ -18,6 +18,7 @@ use std::collections::HashMap;
 mod business;
 mod everyday;
 pub mod samples;
+mod secrets;
 mod sources;
 
 pub use sources::{ChosenSource, TemplateSource};
@@ -126,17 +127,8 @@ impl Template {
                 self.version, TEMPLATE_SCHEMA_VERSION
             ));
         }
-        // Credential scan: templates must never carry secrets.
-        let flat = serde_json::to_string(&(&self.workflow, &self.start, &self.sources))
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        for marker in ["api-key", "apikey", "bearer", "password"] {
-            if flat.contains(marker) {
-                errors.push(format!(
-                    "Template contains credential-like text ('{marker}'); refused."
-                ));
-            }
-        }
+        // Others may get a template as a file, so it never has a key in it.
+        errors.extend(secrets::problem(self));
         errors.extend(self.start.as_ref().and_then(TemplateStart::problem));
         errors
     }
@@ -2859,39 +2851,55 @@ fn address_feedback() -> Template {
                     "title,body,reviews,comments",
                 ],
             ),
+            // Most reviewers write on the lines, and `gh pr view` leaves that out.
+            command(
+                "lines",
+                MAIN,
+                row(3),
+                "Load comments on lines",
+                "gh",
+                &[
+                    "api",
+                    "--paginate",
+                    "repos/{owner}/{repo}/pulls/{{input.prNumber}}/comments",
+                    "--jq",
+                    ".[] | \"\\(.path), line \\(.line // .original_line), \\(.user.login): \\(.body)\\n\"",
+                ],
+            ),
             implementer(
                 "address",
                 MAIN,
-                row(3),
+                row(4),
                 "Address feedback",
                 "Address the review feedback on pull request #{{input.prNumber}} shown above. Change only what the feedback asks for and add tests where needed.",
-                &["feedback"],
+                &["feedback", "lines"],
             ),
-            run_tests("tests", row(4), "Run tests"),
+            run_tests("tests", row(5), "Run tests"),
             reviewer(
                 "review",
-                (MAIN, row(5)),
+                (MAIN, row(6)),
                 "Re-review",
                 "fastReview",
                 "Review the uncommitted changes (run `git diff`) against the PR feedback above.",
-                &["feedback", "tests"],
+                &["feedback", "lines", "tests"],
                 12000,
             ),
-            severity_gate("gate", row(6), &["review"]),
+            severity_gate("gate", row(7), &["review"]),
             implementer(
                 "fix",
                 LEFT,
-                row(6),
+                row(7),
                 "Fix findings",
                 "Verify and address the P0/P1 findings against the original PR feedback and the current diff.",
-                &["review", "feedback"],
+                &["review", "feedback", "lines"],
             ),
-            end(row(7)),
+            end(row(8)),
         ],
         edges(&[
             ("start", "checkout", None),
             ("checkout", "feedback", None),
-            ("feedback", "address", None),
+            ("feedback", "lines", None),
+            ("lines", "address", None),
             ("address", "tests", None),
             ("tests", "review", None),
             ("review", "gate", None),
@@ -3200,8 +3208,7 @@ mod tests {
             "mcp__claude_ai_Atlassian_Rovo_2".into(),
             "Bash(git status *)".into(),
         ];
-        // Both export forms keep version 1 and carry the declaration; the
-        // field name trips none of the credential markers.
+        // Both export forms keep version 1 and carry the declaration.
         for json in [
             export_developer_template(&template, &[]).unwrap(),
             export_template(&template).unwrap(),
@@ -3232,7 +3239,7 @@ mod tests {
         let legacy = export_developer_template(&before, &[]).unwrap();
         assert!(!legacy.contains("requiredTools"));
         assert!(import_developer_template(&legacy, &[]).is_ok());
-        // A declared tool can never smuggle a credential past the scan.
+        // A declared tool can have no key in it either.
         let mut secret = template.clone();
         secret
             .workflow
@@ -3241,7 +3248,8 @@ mod tests {
             .find(|node| node.kind == NodeKind::Agent)
             .unwrap()
             .config
-            .required_tools = vec!["Bash(curl -H 'Authorization: Bearer x' *)".into()];
+            .required_tools =
+            vec!["Bash(curl -H 'Authorization: Bearer 9f8e7d6c5b4a39281716' *)".into()];
         assert!(import_developer_template(&serde_json::to_string(&secret).unwrap(), &[]).is_err());
     }
 
@@ -3284,6 +3292,40 @@ mod tests {
         assert_eq!(read.start, known.start);
     }
 
+    #[test]
+    fn a_mail_in_each_language_starts_its_template() {
+        let mails = [
+            ("guest-welcome", "New booking from Ada Lind"),
+            ("guest-welcome", "Your reservation is confirmed"),
+            ("guest-welcome", "Nieuwe boeking voor 12 mei"),
+            ("guest-welcome", "Uw reservering"),
+            ("guest-welcome", "Neue Reservierung"),
+            ("guest-welcome", "Buchungsbestätigung"),
+            ("guest-welcome", "Nouvelle réservation"),
+            ("guest-welcome", "Nueva reserva"),
+            ("mail-invoices", "Your receipt from the shop"),
+            ("mail-invoices", "Ihre Quittung"),
+            ("mail-invoices", "Zahlungsbeleg Nr. 12"),
+            ("mail-invoices", "Votre reçu"),
+            ("mail-invoices", "Tu recibo de compra"),
+            ("mail-invoices", "Uw kassabon"),
+        ];
+        let all = builtin_templates();
+        for (id, subject) in mails {
+            let found = all.iter().find(|template| template.id == id).unwrap();
+            let Some(TemplateStart::Event { words, .. }) = &found.start else {
+                panic!("{id}");
+            };
+            assert!(
+                crate::watch::mentions(subject, words.as_deref()),
+                "{subject}"
+            );
+            // What a person writes about a mail that came is no receipt.
+            let thanks = "Merci, j'ai bien reçu votre message. Das Zimmer ist belegt.";
+            assert!(!crate::watch::mentions(thanks, words.as_deref()), "{id}");
+        }
+    }
+
     /// Replays every built-in template in the real engine: stub Claude/Codex,
     /// a fake Jira MCP server, a fake `gh`, and a temp repository with a local
     /// `origin`. Each must finish as a new user would run it after "Use
@@ -3300,9 +3342,7 @@ mod tests {
         use std::path::Path;
         use std::sync::Arc;
 
-        let _gh_guard = crate::github::GH_BIN_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _gh_guard = crate::github::gh_bin_test_lock();
         let root = tempfile::tempdir().unwrap();
         let root = crate::paths::real(root.path()).unwrap();
         let state = root.join("state");
@@ -3363,8 +3403,9 @@ case "$1 $2" in
   "api --hostname") echo '[{{"number":41,"title":"Handle retries","state":"open","updated_at":"2026-12-01"}}]' ;;
   "auth status") echo 'Logged in to github.com account reviewer (keyring)' ;;
   "pr view")
-    if [ "$5" = files,headRefOid ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
+    if [ "$5" = files,headRefOid,changedFiles ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
     echo '{{"number":7,"title":"Fix cart","state":"open","author":{{"login":"bob"}},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc","url":"https://github.com/acme/shop/pull/7","isDraft":false,"reviewRequests":[],"labels":[],"reviews":[{{"author":{{"login":"alice"}},"body":"Please handle an empty cart.","submittedAt":"2026-10-01T00:00:00Z"}}],"comments":[]}}' ;;
+  "api --paginate") echo 'src/cart.ts, line 2, alice: Rename total.' ;;
   "pr diff") printf 'diff --git a/src/cart.ts b/src/cart.ts\n+export const total = 0;\n' ;;
   "pr checkout") echo "Switched to fix-cart" ;;
   "pr create") printf '%s\n' "$@" > {state_dir}/created; echo https://github.com/acme/shop/pull/8 ;;
@@ -3902,6 +3943,13 @@ done
                     // It tells once a day that nobody answers.
                     let gone =
                         HashMap::from([("site".to_string(), "http://127.0.0.1:9/".to_string())]);
+                    // Only after three tries: a computer that wakes up has no
+                    // network yet. The test does not wait between them.
+                    let mut workflow = workflow.clone();
+                    let looks = workflow.nodes.iter_mut().find(|node| node.id == "look");
+                    let retry = looks.unwrap().config.retry.as_mut().unwrap();
+                    assert_eq!((retry.max_attempts, retry.delay_ms), (3, 60_000));
+                    retry.delay_ms = 0;
                     for (id, told) in [("down-1", 1), ("down-2", 0)] {
                         engine.start_run(&workflow, id, &gone).unwrap();
                         engine.execute(workflow.clone(), id.into()).await;
@@ -4022,7 +4070,8 @@ done
                     // The PR's review feedback reaches the agent that addresses it.
                     let prompts = std::fs::read_to_string(state.join("prompts")).unwrap();
                     assert!(
-                        prompts.contains("Please handle an empty cart."),
+                        prompts.contains("Please handle an empty cart.")
+                            && prompts.contains("line 2, alice: Rename total."),
                         "{prompts}"
                     );
                 }
@@ -4670,6 +4719,27 @@ done
         });
         assert!(export_template(&template).is_err());
         assert!(import_template(&serde_json::to_string(&template).expect("json")).is_err());
+    }
+
+    #[test]
+    fn a_template_can_sign_in_with_a_saved_key_and_speak_of_passwords() {
+        let mut template = builtin_templates().remove(0);
+        template.workflow.nodes.push(Node {
+            id: "get".into(),
+            kind: NodeKind::Http,
+            position: Position::default(),
+            config: serde_json::from_value(serde_json::json!({
+                "http": {
+                    "url": "https://api.example.com/news",
+                    "auth": {"type": "bearer", "key": "The API-Key of the shop"},
+                },
+                "message": "Never show a password.",
+            }))
+            .unwrap(),
+            label: None,
+        });
+        assert_eq!(template.validate(), Vec::<String>::new());
+        assert!(import_template(&export_template(&template).unwrap()).is_ok());
     }
 }
 

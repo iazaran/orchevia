@@ -87,7 +87,7 @@ impl<'a> Live<'a> {
             duration_ms: self.started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
             ..row
         };
-        persist_command_result(self.db, self.id, row);
+        self.db.finish_or_note(self.id, row);
     }
 
     fn succeed(self, text: &str, about: &serde_json::Value) -> TaskOutcome {

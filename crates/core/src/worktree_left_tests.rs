@@ -153,6 +153,62 @@ async fn an_ignored_file_that_no_tool_is_known_to_write_keeps_a_copy() {
     assert!(take_away(&b, &copy).unwrap().removed);
 }
 
+/// Git refuses to remove such a folder, and Orchevia never forces it.
+#[tokio::test]
+async fn a_copy_with_submodules_stays_and_says_what_to_do() {
+    let b = Bench::new();
+    let library = tempfile::tempdir().unwrap();
+    sh(
+        library.path(),
+        "git init -q -b main && git config user.email t@example.com && git config user.name T \
+         && echo code > lib.txt && git add . && git commit -qm Library",
+    );
+    let from = in_script(library.path());
+    let files = "git -c protocol.file.allow=always submodule";
+    sh(
+        b.project.path(),
+        &format!("{files} --quiet add {from} lib && git commit -qm Submodule -- .gitmodules lib"),
+    );
+    // Its folder is empty in a copy, and then the copy goes.
+    let copy = left(&b, "empty", "test ! -e lib/lib.txt").await;
+    assert!(!copy.exists());
+
+    let fetch = format!("{files} --quiet update --init && test -e lib/lib.txt");
+    let copy = left(&b, "fetched", &fetch).await;
+    let kept = b.worktree("fetched").kept.unwrap();
+    assert!(kept.starts_with("It has submodules"), "{kept}");
+    assert_eq!(look_now(&b, &copy).stays.as_deref(), Some(kept.as_str()));
+    let answer = take_away(&b, &copy).unwrap();
+    assert_eq!((answer.removed, answer.reason), (false, Some(kept)));
+    assert!(copy.join("lib/lib.txt").is_file());
+    // Work in it comes first.
+    std::fs::write(copy.join("lib/lib.txt"), "mine").unwrap();
+    let stays = look_now(&b, &copy).stays.unwrap();
+    assert!(stays.contains("not committed: lib"), "{stays}");
+    std::fs::remove_dir_all(&copy).unwrap();
+    assert_eq!(item(&b, &copy), None);
+}
+
+/// Git's list of the files is longer than what one answer keeps.
+#[tokio::test]
+async fn a_hidden_change_is_found_in_a_project_with_many_files() {
+    let b = Bench::new();
+    let name = "n".repeat(100);
+    let script = format!(
+        "mkdir many; i=1000; while [ $i -lt 4000 ]; do : > many/{name}$i.txt; i=$((i+1)); done; \
+         git checkout -qb many; git add many; git commit -qm Many; \
+         git update-index --skip-worktree many/{name}3999.txt; echo secret > many/{name}3999.txt"
+    );
+    let copy = left(&b, "run-one", &script).await;
+    let stays = look_now(&b, &copy).stays.unwrap_or_default();
+    assert!(stays.contains("3999.txt"), "{stays}");
+    assert!(!take_away(&b, &copy).unwrap().removed);
+    // Without the change it goes, however many files there are.
+    std::fs::write(copy.join(format!("many/{name}3999.txt")), "").unwrap();
+    assert!(take_away(&b, &copy).unwrap().removed);
+    assert!(!copy.exists());
+}
+
 #[tokio::test]
 async fn what_changed_after_the_list_was_made_counts() {
     let b = Bench::new();

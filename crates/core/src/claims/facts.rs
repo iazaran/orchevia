@@ -1,7 +1,7 @@
 //! Puts the values of a text into sentences: what each one is about, for
 //! whom, and whether the text says it, denies it or leaves it open.
 
-use super::read::{stem, Base, Bound, Kind, Marks, Text, Value, Worth};
+use super::read::{stem, Base, Bound, Kind, Marks, Text, Value, Worth, LEADS};
 use super::words::{Hit, Words};
 
 /// A part of a sentence, or a cell of a table. Ends are not included.
@@ -96,6 +96,8 @@ struct Table {
 /// long line stays fast.
 const MOST_CLAUSES: usize = 64;
 
+/// What people write with a minus and mean without it: "Paid: -50 EUR".
+const TURNED: [&str; 4] = ["payment", "deposit", "refund", "discount"];
 const PRICED: [&str; 6] = ["total", "deposit", "fee", "shipping", "tax", "refund"];
 
 impl Reading {
@@ -735,6 +737,9 @@ impl Reading {
         }
         let off = text.signs.at(worth.to + 1, "off").is_some() || worth.minus;
         let reduced = off && matches!(worth.base, Base::Percent | Base::Price);
+        if worth.base == Base::Price && !reduced && !TURNED.iter().any(|name| has_topic(name)) {
+            worth.value.below = Some(worth.below);
+        }
         Some(Fact {
             base: worth.base,
             value: worth.value,
@@ -776,22 +781,7 @@ impl Reading {
         while at > clause.from {
             let before = at - 1;
             let step = matches!(text.sign(before), Some(':' | '='))
-                || matches!(
-                    text.word(before),
-                    Some(
-                        "is" | "are"
-                            | "of"
-                            | "est"
-                            | "de"
-                            | "van"
-                            | "ist"
-                            | "von"
-                            | "sind"
-                            | "be"
-                            | "es"
-                            | "son"
-                    )
-                );
+                || text.word(before).is_some_and(|word| LEADS.contains(&word));
             if !step {
                 break;
             }

@@ -12,7 +12,9 @@ import {
   type FeedbackState,
   type RunFeedback,
 } from '../lib/feedback';
+import { useTypedDraft } from '../lib/typed-drafts';
 import type { Workflow } from '../lib/workflow';
+import { CopyButton } from './CopyButton';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 
@@ -27,7 +29,8 @@ const STATUS_PILL: Record<RunFeedback['status'], string> = {
   'not-processed': 'status-cancelled',
 };
 
-/** Write feedback on one step of a running or paused run. */
+/** Write feedback on one step of a running or paused run. In one that ended, only
+ * words that were never sent are shown. */
 export function FeedbackComposer({
   runId,
   nodeId,
@@ -36,6 +39,7 @@ export function FeedbackComposer({
   step,
   workflow,
   state,
+  over = null,
   onSent,
   onClose,
 }: {
@@ -46,26 +50,36 @@ export function FeedbackComposer({
   step: number;
   workflow: Workflow;
   state: FeedbackState | undefined;
+  /** Why this result takes no feedback any more: the step went on, or the run
+   * ended. */
+  over?: 'moved' | 'ended' | null;
   onSent: (item: RunFeedback) => void;
   onClose: () => void;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const id = useId();
-  const [text, setText] = useState('');
+  // Kept by the step, so that its newest result opens with the same words.
+  const [kept, setText] = useTypedDraft<string>(`feedback/${runId}/${nodeId}`);
+  const text = kept ?? '';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = (): void => {
-    if (busy) return;
+    if (busy || over !== null) return;
     setBusy(true);
     setError(null);
     void getBackend()
       .submitStepFeedback(runId, nodeId, text, resultId)
       .then((item) => {
-        setText('');
+        setText(undefined);
         onSent(item);
       })
       .catch((e: unknown) => setError(errorMessage(e)))
       .finally(() => setBusy(false));
   };
+  const drop = (): void => {
+    setText(undefined);
+    onClose();
+  };
+  if (over !== null && text.trim() === '') return null;
   return (
     <div className="feedback-composer">
       <label className="field-label" htmlFor={`${id}-text`}>
@@ -76,11 +90,12 @@ export function FeedbackComposer({
         id={`${id}-text`}
         className="textarea"
         // Opened by its button to type into at once.
-        autoFocus
+        autoFocus={over === null}
         rows={3}
         maxLength={MAX_FEEDBACK_CHARS}
         placeholder="e.g. Keep compatibility with the old configuration."
         value={text}
+        readOnly={over !== null || busy}
         aria-describedby={`${id}-timing`}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -89,8 +104,16 @@ export function FeedbackComposer({
         }}
       />
       <p id={`${id}-timing`} className="field-hint">
-        {feedbackTiming(workflow, state)} The step that is running now finishes first;
-        nothing is sent to it.
+        {over === null ? (
+          <>
+            {feedbackTiming(workflow, state)} The step that is running now finishes first;
+            nothing is sent to it.
+          </>
+        ) : over === 'moved' ? (
+          'This was not sent, because the step went on. Choose Feedback at its newest result, and your words are there.'
+        ) : (
+          'This was not sent, because the run ended first. Copy your words if you still need them.'
+        )}
       </p>
       {error !== null && (
         <Notice inline variant="error">
@@ -98,16 +121,27 @@ export function FeedbackComposer({
         </Notice>
       )}
       <div className="feedback-composer-actions">
-        <button className="btn btn-ghost" onClick={onClose} disabled={busy}>
-          Cancel
-        </button>
-        <button
-          className="btn btn-primary"
-          onClick={send}
-          disabled={busy || text.trim() === ''}
-        >
-          {busy ? 'Sending…' : 'Send feedback'}
-        </button>
+        {over === null ? (
+          <>
+            <button className="btn btn-ghost" onClick={drop} disabled={busy}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={send}
+              disabled={busy || text.trim() === ''}
+            >
+              {busy ? 'Sending…' : 'Send feedback'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="btn btn-ghost" onClick={over === 'ended' ? drop : onClose}>
+              Close
+            </button>
+            <CopyButton text={text} />
+          </>
+        )}
       </div>
     </div>
   );

@@ -90,3 +90,43 @@ it('keeps a wide table with short rows about as large as its text', () => {
   expect(html.match(/<t[dh][ >]/g)?.length).toBe(columns + 1000);
   expect(html).toContain('<td colspan="99"></td>');
 });
+
+it('keeps an address with brackets and one with a title whole', () => {
+  const wiki = renderMarkdown('See [Rust](https://en.wikipedia.org/wiki/Rust_(film)).');
+  expect(wiki).toContain('href="https://en.wikipedia.org/wiki/Rust_(film)"');
+  expect(wiki).toMatch(/<\/a>\.<\/p>$/);
+  // An address in round brackets does not take the last one with it.
+  expect(renderMarkdown('(see [it](https://example.com/a))')).toContain(
+    '<a href="https://example.com/a" target="_blank" rel="noopener noreferrer">it</a>)',
+  );
+  for (const title of ['"The page"', "'The page'"]) {
+    const html = renderMarkdown(`[it](https://example.com/a ${title}) and more`);
+    expect(html).toContain('href="https://example.com/a"');
+    expect(html).toContain('</a> and more');
+  }
+  expect(renderMarkdown('[it](javascript:alert(1))')).not.toContain('<a');
+  expect(isMarkdown('[Rust](https://en.wikipedia.org/wiki/Rust_(film))')).toBe(true);
+});
+
+it('reads long logs without waiting', () => {
+  const logs = {
+    'progress in one line': '\u001b[32m12%'.repeat(40_000),
+    'empty lines': '\n'.repeat(60_000),
+    'open brackets': '['.repeat(200_000),
+    'half links': '[x]('.repeat(50_000),
+  };
+  for (const [name, log] of Object.entries(logs)) {
+    const from = performance.now();
+    expect(isMarkdown(log), name).toBe(false);
+    expect(performance.now() - from, name).toBeLessThan(500);
+  }
+  const from = performance.now();
+  renderMarkdown(`- one${'\n'.repeat(60_000)}  two`);
+  expect(performance.now() - from).toBeLessThan(1000);
+});
+
+it('shows a line of dashes as text instead of thousands of lists', () => {
+  const html = renderMarkdown('- '.repeat(3000) + 'end');
+  expect(html.match(/<ul>/g)?.length).toBeLessThanOrEqual(20);
+  expect(html).toContain('end');
+});

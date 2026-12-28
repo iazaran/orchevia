@@ -36,7 +36,11 @@ const TO_AN_AI = {
   ],
   'crates/core/src/draft_context.rs': true,
   'crates/core/src/earlier.rs': true,
-  'crates/core/src/engine.rs': ['correction_context', 'current_agent_prompt'],
+  'crates/core/src/engine.rs': [
+    'correction_context',
+    'current_agent_prompt',
+    /^\(no result yet\)$/,
+  ],
   'crates/core/src/engine/asking.rs': ['NO_VALUE'],
   'crates/core/src/engine/opinion.rs': ['since_then'],
   'crates/core/src/engine/steps.rs': ['composed'],
@@ -113,7 +117,13 @@ const TO_AN_AI = {
 
 /** For a program, or words that are looked for in texts of others. */
 const TO_A_PROGRAM = {
-  'crates/core/src/reviews.rs': [/^\.data\./, /^\{solved: /],
+  'crates/core/src/reviews.rs': [
+    /^\.data\./,
+    /^\{solved: /,
+    /^\.body\[/,
+    /^\{next: /,
+    /^"\\\(\.author/,
+  ],
   'src/components/AppTools.tsx': [/^(?:all|some)$/],
   'src/lib/shell-text.ts': true,
   'src/lib/use-media.ts': ['TOUCH'],
@@ -137,6 +147,9 @@ const TO_A_PROGRAM = {
   'crates/core/src/cli_canary.rs': true,
   'crates/core/src/conditions.rs': [/^not contains$/],
   'crates/core/src/db.rs': [
+    'OWN_RUNS',
+    'node_results_with',
+    'list_node_usage',
     'finished_runs',
     'list_run_rows',
     'real_runs',
@@ -247,7 +260,13 @@ const TO_A_PROGRAM = {
   'crates/core/src/outputs.rs': ['SKIPPED_DIRS', 'requested_paths'],
   'crates/core/src/process/launch.rs': true,
   'crates/core/src/project_detect.rs': ['add', 'run_script', 'detect_from_files'],
-  'crates/core/src/github.rs': ['refused', 'api_lines', /^review-requested/],
+  'crates/core/src/github.rs': [
+    'refused',
+    'stays',
+    'OWN_MARKER',
+    'api_lines',
+    /^review-requested/,
+  ],
   'crates/core/src/login_start.rs': ['desktop_entry'],
   'crates/core/src/watch.rs': ['found'],
   'crates/core/src/web_export/asked.rs': ['REFUSED_WORDS'],
@@ -261,6 +280,7 @@ const TO_A_PROGRAM = {
     'JOINING',
     'COUNTED',
   ],
+  'crates/core/src/templates/secrets.rs': ['KEY', 'Rules'],
   'crates/core/src/tools.rs': [/^echo /],
   'crates/core/src/tools/windows.rs': ['COMPUTER'],
   'crates/core/src/app_registry.rs': ['header_value'],
@@ -280,7 +300,11 @@ const TO_A_PROGRAM = {
   'crates/core/src/routine/made_up.rs': true,
   'crates/core/src/run_memory.rs': ['ENTRY_COLUMNS', 'MEMORY_COLUMNS'],
   'crates/core/src/routine/pack.rs': [/^” (?:of|to)$/],
-  'crates/core/src/scheduler.rs': [/^posted by Orchevia$/, /^watcher '/],
+  'crates/core/src/scheduler.rs': [
+    /^posted by Orchevia$/,
+    // Only in the log.
+    /^(?:schedule|watcher) '/,
+  ],
   'crates/core/src/setup_check.rs': [
     'probe_command',
     'PROBE_PROMPT',
@@ -293,6 +317,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/workflow.rs': ['PUBLISHING', 'classify_edge_label', /^not contains$/],
   'crates/core/src/work_signals.rs': true,
   'crates/core/src/worktree/newest.rs': ['ssh_without_questions'],
+  'src-tauri/src/connection/paired/live.rs': [/^orchevia\.live\.v1, /],
   'src-tauri/src/push.rs': [/^(?:Content-Encoding|WebPush): /],
   'src/lib/backend.ts': [
     'MockBackend',
@@ -324,11 +349,12 @@ const TO_A_PROGRAM = {
   'src/lib/claims-read.ts': true,
   'src/lib/local-form.ts': true,
   'src/lib/supplier-columns.ts': true,
+  'src/lib/template-secrets.ts': ['NAMED', 'inText'],
   'src/lib/values.ts': ['MONTHS', 'MONTH_NAMES', 'CURRENCIES', 'FILLERS', /^EUR$/],
   'crates/core/src/templates/business_samples.rs': [
     /^(?:Find|Read|Somebody|Summarize|When|Write|may|take) [^.]*$/,
   ],
-  'crates/core/src/mcp.rs': ['REFUSED'],
+  'crates/core/src/mcp.rs': ['REFUSED', 'answer'],
   'crates/core/src/web_request.rs': [/^text\/plain/],
   'crates/core/src/other_ais/names.rs': ['app_name'],
   'src/lib/alongside-judge.ts': ['WROTE'],
@@ -404,6 +430,7 @@ export const ALSO = {
     'passwords and keys',
   ],
   'crates/core/src/einvoice/check.rs': ['Seller', 'Buyer'],
+  'src/components/WhatIfChange.tsx': ['People answer faster or slower'],
   'crates/core/src/engine/asking.rs': ['(the value of “{0}”)'],
   // Of a value in a list: `Amount is not clear: “12 or 13”.`
   'crates/core/src/pick.rs': ['{0} is not clear: {1}.', '{0} is not clear: {1}'],

@@ -213,7 +213,9 @@ function parseCronField(text: string, min: number, max: number): number[] {
       [low, high] = [number(range.slice(0, dash)), number(range.slice(dash + 1))];
       if (low > high) throw new Error(`Reversed range '${range}' in '${text}'.`);
     } else {
-      low = high = number(range);
+      low = number(range);
+      // As in other crons, `5/15` goes on from 5 to the end.
+      high = slash === -1 ? low : Math.max(low, max);
     }
     if (low < min || high > max)
       throw new Error(`Value out of range ${String(min)}-${String(max)} in '${text}'.`);

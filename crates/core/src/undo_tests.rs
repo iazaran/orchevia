@@ -1155,6 +1155,100 @@ fn copies_go_with_the_run_and_with_time() {
     assert_eq!(tidy(&b.db).unwrap(), 10 + 7);
 }
 
+#[test]
+fn runs_that_change_nothing_push_no_other_run_out() {
+    let b = Bench::new();
+    let store = Store::of(&b.db).unwrap();
+    b.write("text.txt", "one");
+    b.run("changed", RunOptions::default());
+    b.step("changed", || b.write("text.txt", "two"));
+    for number in 0..30 {
+        let run = format!("watch-{number}");
+        b.run(&run, RunOptions::default());
+        b.step(&run, || ());
+        assert!(store.record(&run).unwrap().is_none());
+    }
+    // More runs with changes than there were places for before.
+    for number in 0..30 {
+        let run = format!("other-{number}");
+        b.run(&run, RunOptions::default());
+        b.step(&run, || b.write("other.txt", &run));
+    }
+    tidy(&b.db).unwrap();
+    assert_eq!(b.list("changed"), [is("text.txt", Changed, Ready)]);
+    b.back("changed", &["text.txt"], false);
+    assert_eq!(b.read("text.txt").as_deref(), Some("one"));
+}
+
+#[test]
+fn only_the_days_and_the_room_end_an_undo_however_many_runs_there_are() {
+    let many = 1_100;
+    let b = Bench::new();
+    let store = Store::of(&b.db).unwrap();
+    b.write("text.txt", "one");
+    b.run("first", RunOptions::default());
+    b.step("first", || b.write("text.txt", "two"));
+    b.run("later", RunOptions::default());
+    b.step("later", || b.write("other.txt", "new"));
+    let runs = format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {many})
+         INSERT INTO runs(id, workflow_id, status, started_at)
+         SELECT 'many-' || i, 'w', 'succeeded', '2026-12-28T10:00:00+00:00' FROM n;"
+    );
+    b.db.connection().unwrap().execute_batch(&runs).unwrap();
+    let mut record = store.record("later").unwrap().unwrap();
+    for number in 1..=many {
+        record.run = format!("many-{number}");
+        let note = serde_json::to_vec(&record).unwrap();
+        std::fs::write(store.run_path(&record.run), note).unwrap();
+    }
+    tidy(&b.db).unwrap();
+    assert_eq!(b.list("first"), [is("text.txt", Changed, Ready)]);
+    b.back("first", &["text.txt"], false);
+    assert_eq!(b.read("text.txt").as_deref(), Some("one"));
+}
+
+#[test]
+fn the_oldest_copies_go_when_there_is_no_room_and_never_the_own_work_of_a_run() {
+    let b = Bench::new();
+    let store = Store::of(&b.db).unwrap();
+    let mut copies = Vec::new();
+    for (number, run) in ["undone", "oldest", "middle", "newest"].iter().enumerate() {
+        let name = format!("{run}.txt");
+        b.write(&name, &format!("before {run}"));
+        b.run(run, RunOptions::default());
+        b.step(run, || b.write(&name, &format!("by {run}")));
+        if number == 0 {
+            b.back("undone", &["undone.txt"], false);
+        }
+        let record = store.record(run).unwrap().unwrap();
+        let before = record.changes.values().next().unwrap().before.clone();
+        copies.push(store.copy_path(&before.unwrap().hash.unwrap()));
+    }
+    // Two of these fit, with nothing else. No byte of them is on the disk.
+    for copy in &copies[1..] {
+        let file = std::fs::OpenOptions::new().write(true).open(copy).unwrap();
+        file.set_len(KEEP_BYTES / 2 - 100_000).unwrap();
+    }
+    assert!(tidy(&b.db).unwrap() < KEEP_BYTES);
+    let there = |run: &str| store.record(run).unwrap().is_some();
+    assert_eq!(
+        ["undone", "oldest", "middle", "newest"].map(there),
+        [true, false, true, true]
+    );
+    assert_eq!(copies.iter().filter(|copy| copy.is_file()).count(), 3);
+    // Without any room, only what a person put back stays.
+    let file = std::fs::OpenOptions::new().write(true).open(&copies[3]);
+    file.unwrap().set_len(KEEP_BYTES + 1).unwrap();
+    tidy(&b.db).unwrap();
+    assert_eq!(
+        ["undone", "middle", "newest"].map(there),
+        [true, false, false]
+    );
+    b.back("undone", &["undone.txt"], true);
+    assert_eq!(b.read("undone.txt").as_deref(), Some("by undone"));
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn real_steps_are_looked_at_also_in_the_workflows_they_run() {

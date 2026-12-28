@@ -4785,6 +4785,182 @@
       "claims": [
         "contradicted | commitment | included: breakfast | breakfast is included | A source says something else. | Booking: Noor, 11 May, price EUR 90, breakfast EUR 12"
       ]
+    },
+    {
+      "name": "more free rooms than there are",
+      "text": "We have 3 free rooms.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "We have 1 free room."
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 does not match a source.",
+      "claims": [
+        "supported | availability | available: room | free rooms |  | House: We have 1 free room.",
+        "contradicted | quantity | 3 rooms | 3 free rooms | A source says something else. | House: We have 1 free room."
+      ]
+    },
+    {
+      "name": "the same free rooms",
+      "text": "We have three free rooms.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "We have 3 free rooms."
+        }
+      ],
+      "pass": true,
+      "summary": "2 facts checked, all have a source.",
+      "claims": [
+        "supported | availability | available: room | free rooms |  | House: We have 3 free rooms.",
+        "supported | quantity | 3 rooms | three free rooms |  | House: We have 3 free rooms."
+      ]
+    },
+    {
+      "name": "more available seats than there are",
+      "text": "There are 5 available seats.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "There are 2 available seats."
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 does not match a source.",
+      "claims": [
+        "contradicted | quantity | 5 table | 5 available seats | A source says something else. | House: There are 2 available seats.",
+        "supported | availability | available: table | available seats |  | House: There are 2 available seats."
+      ]
+    },
+    {
+      "name": "de: more free rooms than there are",
+      "text": "Wir haben 3 freie Zimmer.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Wir haben 1 freies Zimmer."
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 does not match a source.",
+      "claims": [
+        "supported | availability | available: room | freie Zimmer |  | House: Wir haben 1 freies Zimmer.",
+        "contradicted | quantity | 3 rooms | 3 freie Zimmer | A source says something else. | House: Wir haben 1 freies Zimmer."
+      ]
+    },
+    {
+      "name": "a word after available is no noun",
+      "text": "We have 3 available from Monday.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "We have 3 available from Monday."
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | availability | available | available from Monday |  | House: We have 3 available from Monday."
+      ]
+    },
+    {
+      "name": "a balance below zero",
+      "text": "Your balance is -50 euros.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Balance: 50 euros"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 is unclear.",
+      "claims": [
+        "unclear | price | -50 EUR | 50 euros | The source says something close to this, but not the same. | House: Balance: 50 euros"
+      ]
+    },
+    {
+      "name": "a source with a balance below zero",
+      "text": "Your balance is 50 euros.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Name;Balance\nAda;-50,00 EUR"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 is unclear.",
+      "claims": [
+        "unclear | price | 50 EUR | 50 euros | The source says something close to this, but not the same. | House: -50,00 EUR"
+      ]
+    },
+    {
+      "name": "the same balance below zero",
+      "text": "Your balance is -€50.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Balance: −50,00 EUR"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": ["supported | price | -50 EUR | €50 |  | House: Balance: −50,00 EUR"]
+    },
+    {
+      "name": "a payment that is written with a minus",
+      "text": "You paid 50 euros.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Already paid: -50 EUR"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | price | 50 EUR | 50 euros |  | House: Already paid: -50 EUR"
+      ]
+    },
+    {
+      "name": "a refund that is written with a minus",
+      "text": "We refund you 50 euros.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Refund: -50 EUR"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": ["supported | price | 50 EUR | 50 euros |  | House: Refund: -50 EUR"]
+    },
+    {
+      "name": "the dash of a list is no minus",
+      "text": "The room costs 50 euros.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Prices\n-50 EUR for the room"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": ["supported | price | 50 EUR | 50 euros |  | House: -50 EUR for the room"]
+    },
+    {
+      "name": "a dash in front of a price is no minus",
+      "text": "The room costs 50 euros.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Room -50 EUR"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": ["supported | price | 50 EUR | 50 euros |  | House: Room -50 EUR"]
     }
   ]
 }

@@ -158,6 +158,30 @@ describe('newer watcher kinds', () => {
     ).toBeUndefined();
   });
 
+  it('starts with the newest one only at a first check', () => {
+    const page = prepareWatcherSave(
+      watcher({
+        kind: 'newEntry',
+        address: 'https://example.org/feed',
+        startWithNewest: true,
+        enabled: true,
+      }),
+    );
+    const { startWithNewest: _done, ...rest } = page;
+    const checked = { ...rest, lastCheckedAt: '2026-12-28T09:00:00Z' };
+    const newest = (now: Watcher, stored: Watcher): boolean =>
+      prepareWatcherSave(now, stored).startWithNewest === true;
+    // The page still shows it as it was before the first check.
+    expect(newest(page, checked)).toBe(false);
+    expect(newest({ ...page, enabled: false }, checked)).toBe(false);
+    // Then the person can choose it once more, also before it is on again.
+    const paused = { ...checked, enabled: false };
+    expect(newest(page, paused)).toBe(true);
+    expect(newest({ ...page, enabled: false }, paused)).toBe(true);
+    expect(newest(page, page)).toBe(true);
+    expect(newest({ ...page, address: 'https://example.org/other' }, checked)).toBe(true);
+  });
+
   it('lets a folder watcher run a workflow that works elsewhere', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();

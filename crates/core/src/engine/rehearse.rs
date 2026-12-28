@@ -238,7 +238,7 @@ pub(super) fn show_with(
         Err(problem) => {
             let row =
                 NewNodeResult::simple(&task.run_id, &task.node.id, "failed", None, Some(&problem));
-            let _ = db.record_node_result(row);
+            db.note_node_result(row);
             TaskOutcome::Failed
         }
     }

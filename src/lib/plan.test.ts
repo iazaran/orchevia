@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import templates from './builtin-templates.json';
 import { insertStep, placeOnEdge, stepPlaces, type NewStep } from './add-step';
 import {
@@ -381,6 +381,21 @@ describe('changing the plan', () => {
     };
     expect(moveProblem(uses, 'b', -1)).toBe('uses');
     expect(moveProblem(uses, 'b', 1)).toBeNull();
+  });
+
+  // A page asks this for every step on every key. When each answer read all steps,
+  // a workflow with 60 steps took more than five seconds to open.
+  it('looks only at the two steps that would change places', () => {
+    const names = Array.from({ length: 40 }, (_, index) => `s${String(index)}`);
+    const long = flow(
+      'start>s0',
+      ...names.slice(1).map((name, index) => `s${String(index)}>${name}`),
+      's39>end',
+    );
+    const read = vi.spyOn(JSON, 'stringify');
+    expect(moveProblem(long, 's20', 1)).toBeNull();
+    expect(read.mock.calls.length).toBeLessThanOrEqual(1);
+    read.mockRestore();
   });
 
   it('copies a step right behind itself', () => {

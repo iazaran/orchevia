@@ -4,6 +4,7 @@
  * `claims/facts.rs` in the core.
  */
 import {
+  LEADS,
   noValue,
   stem,
   Text,
@@ -96,6 +97,8 @@ type Range = [number, number];
 
 /** A sentence with more parts than this is read in pieces. */
 const MOST_CLAUSES = 64;
+/** What people write with a minus and mean without it: "Paid: -50 EUR". */
+const TURNED = ['payment', 'deposit', 'refund', 'discount'];
 const PRICED = ['total', 'deposit', 'fee', 'shipping', 'tax', 'refund'];
 
 const lengthOf = (word: string): number => Array.from(word).length;
@@ -621,6 +624,8 @@ export class Reading {
     }
     const off = signs.at(worth.to + 1, 'off') !== undefined || worth.minus;
     const reduced = off && (worth.base === 'percent' || worth.base === 'price');
+    if (worth.base === 'price' && !reduced && !TURNED.some(hasTopic))
+      worth.value.below = worth.below;
     return {
       ...this.fact(worth.base, worth, sentence, number),
       value: worth.value,
@@ -640,25 +645,11 @@ export class Reading {
       this.headerHas(clause, text.signs, 'price') ||
       PRICED.some((name) => this.headerHas(clause, text.topics, name));
     if (inHeader) return true;
-    const steps = [
-      'is',
-      'are',
-      'of',
-      'est',
-      'de',
-      'van',
-      'ist',
-      'von',
-      'sind',
-      'be',
-      'es',
-      'son',
-    ];
     let at = worth.from;
     while (at > clause.from) {
       const step =
         [':', '='].includes(text.sign(at - 1) ?? '') ||
-        steps.includes(text.word(at - 1) ?? '');
+        LEADS.has(text.word(at - 1) ?? '');
       if (!step) break;
       at -= 1;
     }

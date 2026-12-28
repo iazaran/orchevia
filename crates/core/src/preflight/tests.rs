@@ -490,6 +490,24 @@ fn an_ai_that_may_too_little_is_named_before_it_fails() {
         None
     );
     assert!(not_allowed(&claude("allowedTools", &["Bash(gh *)"]), &run).is_some());
+    assert_eq!(
+        not_allowed(&claude("allowedTools", &["Bash(*)"]), &run),
+        None
+    );
+}
+
+#[test]
+fn rules_cover_each_other_as_in_the_page() {
+    let shared: Value =
+        serde_json::from_str(include_str!("../../../../src/test/permission-rules.json")).unwrap();
+    for case in shared["covers"].as_array().unwrap() {
+        let (granted, asked) = (case["granted"].as_str(), case["asked"].as_str());
+        assert_eq!(
+            super::covers(granted.unwrap(), asked.unwrap()),
+            case["yes"] == true,
+            "{case}"
+        );
+    }
 }
 
 #[test]

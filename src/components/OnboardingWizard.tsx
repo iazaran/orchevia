@@ -57,6 +57,7 @@ import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { completeOnboarding } from '../lib/onboarding';
+import { LeaveQuestions, type LeaveQuestion } from '../lib/windows';
 import { findable, locale, shown } from '../lib/language';
 import { inYourWords, madeFrom } from '../lib/your-words';
 import { AgentAbilitiesPanel } from './AgentAbilities';
@@ -1269,6 +1270,14 @@ function SafetyStep({ onMessage }: { onMessage: OnMessage }): React.JSX.Element 
 
 // --------------------------------------------------------------------- Apps
 
+const askWithoutApp = (): Promise<boolean> =>
+  confirmDialog({
+    title: 'Go on without this app?',
+    message: 'It is not connected yet. To connect it, choose Save app first.',
+    confirmLabel: 'Go on without it',
+    cancelLabel: 'Stay',
+  });
+
 function ConnectStep({
   apps,
   tools,
@@ -1453,6 +1462,7 @@ function ConnectStep({
                 setEditing(null);
               }}
               onSave={save}
+              notAdded={askWithoutApp}
             />
           </div>
         ) : mcpServers.length === 0 ? (
@@ -1505,11 +1515,15 @@ function ConnectStep({
 function ReadyStep({
   result,
   ideas,
+  goal,
+  onGoal,
   onDone,
   onMessage,
 }: {
   result: SetupResult | null;
   ideas: string[];
+  goal: string;
+  onGoal: (goal: string) => void;
   onDone: () => Promise<boolean>;
   onMessage: OnMessage;
 }): React.JSX.Element {
@@ -1518,7 +1532,6 @@ function ReadyStep({
   const setPendingIntent = useAppStore((s) => s.setPendingIntent);
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
-  const [goal, setGoal] = useState('');
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState(false);
   const tools = useAppStore((s) => s.tools);
@@ -1630,7 +1643,7 @@ function ReadyStep({
               className="btn btn-inline btn-ghost"
               type="button"
               onClick={() =>
-                setGoal(
+                onGoal(
                   'Ask me for my meeting notes. Turn them into a friendly follow-up email and an action list with owners and dates. Flag missing details and let me review the draft without sending it.',
                 )
               }
@@ -1653,7 +1666,7 @@ function ReadyStep({
             value={goal}
             placeholder="e.g. Every Friday, sum up this week’s sales from my sheet and draft a short update"
             onChange={(e) => {
-              setGoal(e.target.value);
+              onGoal(e.target.value);
             }}
           />
           <button
@@ -1716,6 +1729,7 @@ export function OnboardingWizard({
   const [pickedTemplates, setPickedTemplates] = useState<string[] | null>(null);
   const [pickedIdeas, setPickedIdeas] = useState<string[] | null>(null);
   const [result, setResult] = useState<SetupResult | null>(null);
+  const [goal, setGoal] = useState('');
   // Kept here, not in the steps, so leaving a step and coming back neither
   // starts a second setup nor lets an old scan overwrite newer answers.
   const [settingUp, setSettingUp] = useState(false);
@@ -1726,6 +1740,10 @@ export function OnboardingWizard({
     error: null,
   });
   const edited = useRef(false);
+  // Whether it is known what the person said last time.
+  const savedRead = useRef(false);
+  // What the forms of this step ask before their text is lost.
+  const questions = useRef(new Set<LeaveQuestion>());
   const setupApi = useRef<SetupStepApi | null>(null);
   const latest = useRef({ profile, tasksTouched });
   useEffect(() => {
@@ -1749,6 +1767,7 @@ export function OnboardingWizard({
       .getSetting(PERSONAL_SETTING)
       .then((raw) => {
         const saved = parsePersonalProfile(raw);
+        savedRead.current = raw === null || saved !== null;
         if (!alive || saved === null || edited.current) return;
         setTasksTouched(saved.tasks.length > 0);
         setProfile(saved);
@@ -1858,11 +1877,13 @@ export function OnboardingWizard({
   /** Save the choices and close; false (with a message) when saving failed. */
   const complete = async (): Promise<boolean> => {
     try {
-      // Saved even when emptied, so clearing every answer clears the profile.
-      await getBackend().setSetting(
-        PERSONAL_SETTING,
-        serializePersonalProfile({ ...profile, ideas }),
-      );
+      // Saved even when emptied, so clearing every answer clears the profile. Empty
+      // answers never replace saved ones that could not be read.
+      if (savedRead.current || edited.current)
+        await getBackend().setSetting(
+          PERSONAL_SETTING,
+          serializePersonalProfile({ ...profile, ideas }),
+        );
       await completeOnboarding();
       onClose();
       return true;
@@ -1879,6 +1900,15 @@ export function OnboardingWizard({
     stepMoved.current = true;
     if (!keepMessage) setMessage(null);
     setStep(Math.max(0, Math.min(STEPS.length - 1, next)));
+  };
+  /** A form that is still open in this step asks first. */
+  const leave = (then: () => void): void => {
+    const [ask] = questions.current;
+    if (ask === undefined) then();
+    else
+      void ask().then((yes) => {
+        if (yes) then();
+      });
   };
   const onMessage: OnMessage = (text, variant) => {
     setMessage(text, variant);
@@ -1927,9 +1957,7 @@ export function OnboardingWizard({
       <button
         className="btn btn-ghost"
         disabled={step === 0}
-        onClick={() => {
-          go(step - 1);
-        }}
+        onClick={() => leave(() => go(step - 1))}
       >
         Back
       </button>
@@ -1937,10 +1965,12 @@ export function OnboardingWizard({
       {step < STEPS.length - 1 ? (
         <button
           className={submit && !result ? 'btn' : 'btn btn-primary'}
-          onClick={() => {
-            if (current === 'Your setup') void leaveSetup(step + 1);
-            else go(step + 1);
-          }}
+          onClick={() =>
+            leave(() => {
+              if (current === 'Your setup') void leaveSetup(step + 1);
+              else go(step + 1);
+            })
+          }
         >
           {step === 0 ? 'Get started' : 'Next'}
         </button>
@@ -1952,7 +1982,7 @@ export function OnboardingWizard({
       <button
         className="btn btn-ghost"
         style={{ marginInlineStart: 'auto' }}
-        onClick={finish}
+        onClick={() => leave(finish)}
       >
         Skip setup
       </button>
@@ -1971,10 +2001,12 @@ export function OnboardingWizard({
                 type="button"
                 aria-label={`Step ${String(i + 1)}: ${shown(name)}`}
                 aria-current={i === step ? 'step' : undefined}
-                onClick={() => {
-                  if (current === 'Your setup' && i > step) void leaveSetup(i);
-                  else go(i);
-                }}
+                onClick={() =>
+                  leave(() => {
+                    if (current === 'Your setup' && i > step) void leaveSetup(i);
+                    else go(i);
+                  })
+                }
               >
                 <span className="wizard-progress-dot" aria-hidden="true">
                   {i < step ? <Icon name="check" size={12} /> : String(i + 1)}
@@ -2095,18 +2127,22 @@ export function OnboardingWizard({
             {current === 'Safety' && <SafetyStep onMessage={onMessage} />}
 
             {current === 'Apps' && (
-              <ConnectStep
-                apps={profile.apps}
-                tools={recs.tools}
-                showGitHub={developer}
-                onMessage={onMessage}
-              />
+              <LeaveQuestions.Provider value={questions}>
+                <ConnectStep
+                  apps={profile.apps}
+                  tools={recs.tools}
+                  showGitHub={developer}
+                  onMessage={onMessage}
+                />
+              </LeaveQuestions.Provider>
             )}
 
             {current === 'Ready' && (
               <ReadyStep
                 result={result}
                 ideas={ideas}
+                goal={goal}
+                onGoal={setGoal}
                 onDone={complete}
                 onMessage={onMessage}
               />

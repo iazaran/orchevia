@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
@@ -15,6 +23,7 @@ import type {
 } from '../lib/workflow';
 import { createEmptyWorkflow, NODE_KIND_META } from '../lib/workflow';
 import { runMatches } from '../lib/run-search';
+import { ConfirmHost } from './ConfirmDialog';
 import { RunsView } from './RunsView';
 import { emptyUsageSummary } from '../lib/usage';
 
@@ -120,6 +129,70 @@ it('disables duplicate decisions and displays approval failures', async () => {
   expect(cancel).toHaveBeenCalledTimes(1);
   rejectRequest(new Error('Run is no longer paused.'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Run is no longer paused.');
+});
+
+it.each([
+  { what: 'waits for the person', status: 'paused' as const, minutes: 0, asks: true },
+  { what: 'worked for a while', status: 'running' as const, minutes: 3, asks: true },
+  { what: 'only just started', status: 'running' as const, minutes: 1, asks: false },
+])('cancels a run that $what: asks first is $asks', async ({ status, minutes, asks }) => {
+  const backend = __setMockBackendForTests();
+  const run: StoredRun = {
+    id: 'long',
+    workflowId: 'wf',
+    status,
+    startedAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+  };
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
+  vi.spyOn(backend, 'getRunResults').mockResolvedValue([]);
+  const cancel = vi.spyOn(backend, 'cancelRun').mockResolvedValue(true);
+  useAppStore.setState({
+    runs: [run],
+    activeRunId: run.id,
+    runResults: { long: [] },
+    workflows: [],
+    profiles: [],
+  });
+  render(
+    <>
+      <RunsView />
+      <ConfirmHost />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Cancel run' }));
+  if (asks) {
+    const question = await screen.findByRole('alertdialog', { name: 'Cancel this run?' });
+    expect(cancel).not.toHaveBeenCalled();
+    await user.click(within(question).getByRole('button', { name: 'Keep the run' }));
+    expect(cancel).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Cancel run' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Cancel this run?' });
+    await user.click(within(again).getByRole('button', { name: 'Cancel run' }));
+  }
+  await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+  expect(cancel).toHaveBeenCalledWith('long');
+});
+
+it('does not look up the workflow of a run from a file, which has its name', async () => {
+  const backend = __setMockBackendForTests();
+  const base = { status: 'succeeded' as const, startedAt: '2026-12-28T10:00:00Z' };
+  const runs = [
+    {
+      ...base,
+      id: 'from-file',
+      workflowId: 'file:1',
+      execution: { options: {}, file: { name: 'Offers' } },
+    },
+    { ...base, id: 'deleted', workflowId: 'gone' },
+  ] as StoredRun[];
+  vi.spyOn(backend, 'listRuns').mockResolvedValue(runs);
+  const look = vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  useAppStore.setState({ runs, activeRunId: null, runResults: {}, workflows: [] });
+  render(<RunsView />);
+  expect(await screen.findByText('Offers')).toBeVisible();
+  await waitFor(() => expect(look).toHaveBeenCalledWith('deleted'));
+  expect(look).not.toHaveBeenCalledWith('from-file');
 });
 
 it('promotes the successful snapshot command with run evidence only', async () => {
@@ -567,16 +640,57 @@ it('keeps paused runs and spend pauses current without refetching unchanged find
     profiles: [],
   });
   render(<RunsView />);
+  // Nothing moves in it, so it is read less often than a run that works.
   await advance(4500);
+  expect(results).toHaveBeenCalledTimes(1);
+  await advance(10_500);
   expect(results).toHaveBeenCalledTimes(4);
   expect(findings).toHaveBeenCalledTimes(1);
   expect(
     screen.getByRole('button', { name: 'Decide about the limit' }),
   ).toBeInTheDocument();
   rows = [...rows, resultRow('paused', 2)];
-  await advance(1500);
+  await advance(5000);
   expect(findings).toHaveBeenCalledTimes(2);
   expect(screen.getAllByText('output 2').length).toBeGreaterThan(0);
+});
+
+it('looks at no run while the window is hidden, and at once when it is seen again', async () => {
+  vi.useFakeTimers();
+  const backend = __setMockBackendForTests();
+  let runs = [liveRun('live', 'running')];
+  const list = vi
+    .spyOn(backend, 'listRuns')
+    .mockImplementation(() => Promise.resolve(runs));
+  const results = vi
+    .spyOn(backend, 'getRunResults')
+    .mockImplementation((id) => Promise.resolve([resultRow(id, 1)]));
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  useAppStore.setState({
+    runs,
+    activeRunId: 'live',
+    runResults: {},
+    runResultStatus: {},
+    workflows: [],
+    profiles: [],
+  });
+  render(<RunsView />);
+  await advance(0);
+  expect(list).toHaveBeenCalledTimes(1);
+
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  await advance(60_000);
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(results).toHaveBeenCalledTimes(1);
+
+  // It ended in the meantime.
+  runs = [liveRun('live', 'succeeded')];
+  hidden.mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await advance(0);
+  expect(useAppStore.getState().runs[0]?.status).toBe('succeeded');
+  expect(results).toHaveBeenCalledTimes(2);
 });
 
 it('keeps cached results and reports a failed poll', async () => {
@@ -2388,6 +2502,94 @@ it('sends feedback on a step of a live run and lists what became of it', async (
     within(list).getByText('Keep compatibility with the old configuration.'),
   ).toBeInTheDocument();
   expect(screen.getByText(/1 waiting/)).toBeInTheDocument();
+});
+
+it('keeps feedback in view when the step goes on or the run ends before it is sent', async () => {
+  const run: StoredRun = {
+    id: 'readable',
+    workflowId: 'readable-wf',
+    status: 'running',
+    startedAt: '2026-11-11T10:00:00Z',
+  };
+  const show = (next: StoredRun, rows: StoredNodeResult[]): void =>
+    act(() => useAppStore.setState({ runs: [next], runResults: { readable: rows } }));
+  await renderRun(run, [readableRow({ stdout: 'v1' })], readableWorkflow);
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Send feedback on Implement, step 1' }),
+  );
+  const box = (): HTMLElement => screen.getByLabelText(/Feedback on Implement/);
+  fireEvent.change(box(), { target: { value: 'Keep the old names.' } });
+
+  // The step works again, so its first result takes no feedback any more.
+  const again = [
+    readableRow({ stdout: 'v1' }),
+    readableRow({ id: 2, stdout: 'v2', status: 'running' }),
+  ];
+  show(run, again);
+  expect(box()).toHaveValue('Keep the old names.');
+  expect(screen.getByText(/not sent, because the step went on/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Send feedback' })).toBeNull();
+
+  // Its newest result opens with the same words.
+  fireEvent.click(screen.getByRole('button', { name: /^Send feedback on Implement/ }));
+  expect(box()).toHaveValue('Keep the old names.');
+  expect(screen.getByRole('button', { name: 'Send feedback' })).toBeEnabled();
+
+  show({ ...run, status: 'succeeded', finishedAt: '2026-11-11T10:05:00Z' }, again);
+  expect(box()).toHaveValue('Keep the old names.');
+  expect(screen.getByText(/not sent, because the run ended first/)).toBeVisible();
+  fireEvent.click(
+    within(box().closest('.feedback-composer') as HTMLElement).getByRole('button', {
+      name: 'Close',
+    }),
+  );
+  expect(screen.queryByLabelText(/Feedback on Implement/)).toBeNull();
+});
+
+it('sends the words that are shown, and keeps those of a run that ended meanwhile', async () => {
+  const run: StoredRun = {
+    id: 'readable',
+    workflowId: 'readable-wf',
+    status: 'running',
+    startedAt: '2026-11-11T10:00:00Z',
+  };
+  const rows = [readableRow({ stdout: 'v1' })];
+  let answer = (): void => undefined;
+  await renderRun(run, rows, readableWorkflow);
+  const submit = vi.spyOn(getBackend(), 'submitStepFeedback').mockImplementation(
+    () =>
+      new Promise((_, reject) => {
+        answer = () => reject(new Error('The computer does not answer.'));
+      }),
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Send feedback on Implement, step 1' }),
+  );
+  const box = (): HTMLElement => screen.getByLabelText(/Feedback on Implement/);
+  fireEvent.change(box(), { target: { value: 'Keep the old names.' } });
+  expect(box()).not.toHaveAttribute('readonly');
+  fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+  expect(box()).toHaveAttribute('readonly');
+  expect(submit).toHaveBeenCalledOnce();
+  act(answer);
+  expect(await screen.findByText('The computer does not answer.')).toBeVisible();
+  expect(box()).not.toHaveAttribute('readonly');
+
+  // Somebody leaves the page, and the run ends.
+  cleanup();
+  await renderRun(
+    { ...run, status: 'succeeded', finishedAt: '2026-11-11T10:05:00Z' },
+    rows,
+    readableWorkflow,
+  );
+  await waitFor(() => expect(box()).toHaveValue('Keep the old names.'));
+  expect(box()).not.toHaveFocus();
+  fireEvent.click(
+    within(box().closest('.feedback-composer') as HTMLElement).getByRole('button', {
+      name: 'Close',
+    }),
+  );
+  expect(screen.queryByLabelText(/Feedback on Implement/)).toBeNull();
 });
 
 it('offers no feedback on finished runs and links checks and corrections', async () => {

@@ -609,8 +609,10 @@ export function dayOrderOf(text: string): DayOrder {
 export function readYesNo(text: string): Found<boolean> {
   const line = plainSigns(text).toLowerCase();
   if (isNoValue(line)) return MISSING;
-  if (/^(?:yes|y|true|1|ja|oui|si|sí|sì|waar)$/.test(line)) return { value: true };
-  if (/^(?:no|n|false|0|nein|nee|non|onwaar)$/.test(line)) return { value: false };
+  if (/^(?:yes|y|true|1|ja|oui|si|sí|sì|waar|wahr|vrai|verdadero)$/.test(line))
+    return { value: true };
+  if (/^(?:no|n|false|0|nein|nee|non|onwaar|falsch|faux|falso)$/.test(line))
+    return { value: false };
   return unclear(`${quoted(text)} is neither yes nor no.`, ['yes', 'no']);
 }
 

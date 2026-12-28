@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { getBackend } from '../lib/backend';
+import { getBackend, mayEdit } from '../lib/backend';
 import { WHATS_NEW, WHATS_NEW_SETTING, showWhatsNew } from '../lib/whats-new';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
+import { ExampleWindow } from './TryExample';
 import { version } from '../../package.json';
 
 /**
@@ -16,6 +17,7 @@ export function WhatsNew(): React.JSX.Element | null {
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   // undefined while the setting loads, so nothing flashes.
   const [seen, setSeen] = useState<string | null | undefined>(undefined);
+  const [example, setExample] = useState(false);
   useEffect(() => {
     let alive = true;
     void getBackend()
@@ -60,7 +62,7 @@ export function WhatsNew(): React.JSX.Element | null {
             <div className="whats-new-text">
               <strong>{item.title}</strong>
               <span>{item.text}</span>
-              {item.action !== undefined && (
+              {item.action !== undefined && (!('here' in item.action) || mayEdit()) && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-inline"
@@ -68,7 +70,11 @@ export function WhatsNew(): React.JSX.Element | null {
                     const action = item.action;
                     if (action === undefined) return;
                     if ('view' in action) setView(action.view);
-                    else setShortcutsOpen(true);
+                    else if ('here' in action) {
+                      if (action.here === 'example') setExample(true);
+                      // The page shows a field that gets the focus.
+                      else document.getElementById('home-goal')?.focus();
+                    } else setShortcutsOpen(true);
                   }}
                 >
                   {item.action.label}
@@ -78,6 +84,7 @@ export function WhatsNew(): React.JSX.Element | null {
           </li>
         ))}
       </ul>
+      {example && <ExampleWindow onClose={() => setExample(false)} />}
     </section>
   );
 }

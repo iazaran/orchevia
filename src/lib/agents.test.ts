@@ -1,6 +1,7 @@
 import { codexTool, claudeTool } from '../test/cli-models';
 import { recommendedModel, effortChoices, modelNotice } from './agents';
 import { describe, expect, it } from 'vitest';
+import permissionRules from '../test/permission-rules.json';
 import profileNameRoles from '../test/profile-name-roles.json';
 import {
   adapterFromProfileName,
@@ -28,6 +29,7 @@ import {
   hasFullAccess,
   parsePermissionDefault,
   permissionArgs,
+  permissionArgument,
   permissionLevelLabel,
   permissionLevels,
   readPermissionDefault,
@@ -870,6 +872,22 @@ describe('profile permissions', () => {
     expect(hasFullAccess({ ...codex, extraArgs: ['--sandbox', 'workspace-write'] })).toBe(
       false,
     );
+  });
+
+  it('reads own options that set permissions like the engine', () => {
+    for (const one of permissionRules.arguments) {
+      const about = one.args.join(' ');
+      const own: AgentProfile = {
+        ...createDefaultProfile(one.adapter as AdapterKind),
+        extraArgs: one.args,
+      };
+      expect(hasFullAccess(own), about).toBe(one.full);
+      expect(permissionArgument(own), about).toBe(one.sets);
+      // Its own option stays in charge, also when all AIs may do everything.
+      expect(withAppDefault(own, 'fullAccess').permissionLevel, about).toBe(
+        one.sets === null ? 'fullAccess' : 'cliSettings',
+      );
+    }
   });
 });
 

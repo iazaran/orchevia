@@ -9,8 +9,12 @@ export interface WhatsNewItem {
   icon: IconName;
   title: string;
   text: string;
-  /** Where the item's button goes: a page, or the shortcuts sheet. */
-  action?: { label: string; view: View } | { label: string; shortcuts: true };
+  /** Where the item's button goes: a page, the shortcuts sheet, or what is meant
+   * on Home. The notes stand on Home, so a button that opens Home does nothing. */
+  action?:
+    | { label: string; view: Exclude<View, 'home'> }
+    | { label: string; shortcuts: true }
+    | { label: string; here: 'example' | 'task' };
 }
 
 /**
@@ -26,15 +30,15 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
       id: 'try-an-example',
       icon: 'play',
       title: 'See it work before you set anything up',
-      text: 'Try an example on Home: made-up invoices go in, and reminders come out. You need no AI and no account.',
-      action: { label: 'Open Home', view: 'home' },
+      text: 'Try an example: made-up invoices go in, and reminders come out. You need no AI and no account.',
+      action: { label: 'Try an example', here: 'example' },
     },
     {
       id: 'your-own-words',
       icon: 'search',
       title: 'Find an action in your own words',
       text: 'Write “Which customers are overdue?” on Home, and Orchevia shows what your apps can do for that, without an AI.',
-      action: { label: 'Open Home', view: 'home' },
+      action: { label: 'Go to the field', here: 'task' },
     },
     {
       id: 'reminders-from-an-app',

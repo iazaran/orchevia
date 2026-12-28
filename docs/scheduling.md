@@ -58,6 +58,8 @@ local run history. Clearing history also clears those records.
 
 Kinds: one-time, fixed interval (60 s – 30 days), daily, weekly on any set of
 days, cron (5-field: minute hour day month weekday, with lists/ranges/steps).
+In a cron, `5/15` means from 5 to the end in steps of 15: `5/15 * * * *` runs at
+5, 20, 35 and 50 minutes past each hour.
 
 A weekly schedule on several days is stored as a cron such as `0 9 * * 1,3,5`, so
 versions before 1.1 run it on the same days and only show it as a cron.
@@ -106,7 +108,13 @@ written back with the current field name.
   interval, it runs once and continues from the next slot, never a backlog.
 - A slot that cannot start (the workflow now needs trust, it was deleted, or the
   start failed) is skipped; the Inbox reports it once per change, not on every
-  check.
+  check. A one-time schedule has no next slot, so it tries again for 15 minutes.
+  After that it is turned off, and its card says why. The 15 minutes begin with the
+  first try and go on while the computer sleeps or Orchevia is closed, so it does not
+  start hours after it failed. A date that passed while the computer slept or Orchevia was
+  closed has not been tried yet: **Start once when it is on again** still starts it.
+- When the clock of the computer was ahead and is set back, the next slots are
+  planned again from the new time. The slot of the last run does not run twice.
 - Missed one-time runs within 15 minutes still fire once (late boot grace);
   ancient ones retire (Skip) instead of surprising you. A one-time schedule is
   complete once it ran at or after its time, so an earlier **Run now** does not
@@ -311,7 +319,9 @@ The run gets these inputs:
   words. Pages that need a sign-in cannot be read.
 - **Mails** are read at Microsoft for an [Outlook mailbox](#outlook-and-microsoft-365), and over IMAP
   with TLS (port 993) for every other one. They stay unread, and nothing is moved or
-  deleted. Attached files are saved only when you choose a folder. Programs, scripts, installers
+  deleted. Attached files are saved only when you choose a folder. So are the photos that a phone
+  puts between the words. A picture that the text itself shows, such as the logo under a name, is
+  not saved. Programs, scripts, installers
   and documents with macros are left out, and the Inbox names them. A mail that the workflow sent to
   yourself does not start it again. When ten runs in a row are each followed at once by the next
   mail of the same sender, the watcher slows down to one run an hour and tells you: the workflow
@@ -371,9 +381,11 @@ minutes for sites, pages and GitHub.
   are excluded. New PRs and new head SHAs trigger; unchanged revisions never
   re-fire.
 - **PR updated** — a pinned PR number; fires on new head SHA.
-- **Feedback** — review/comments newer than the last handled state: ignores
-  your own comments, Orchevia's own comments (marker footer), and already
-  handled items (dedupe store, capped at 500).
+- **Feedback** — what others say on a pinned PR: the text of a review, its comments
+  on lines of code, and comments below the PR. It starts for what is newer than the
+  last handled state and ignores your own comments, Orchevia's own comments (marker
+  footer), and already handled items (dedupe store, capped at 500). A new commit or
+  a failed check is no feedback and starts nothing.
 - **Checks failed** — checks that fail on one branch, or on your own open PRs
   when **Branch** is empty. See [below](#failed-checks-issues-and-folders).
 - **New issue** — an issue opened in the repository, optionally with a label.
@@ -512,13 +524,13 @@ never from Orchevia-owned AI. Unchanged revisions are not re-reviewed.
 
 ## CodeRabbit-style feedback loop
 
-Treat CodeRabbit as one feedback source over generic comment/check polling
+Treat CodeRabbit as one feedback source over generic comment polling
 (source heuristic: login/body markers — no engine dependency on the bot):
 
 ```text
 Create/Update PR
   ↓
-Wait for checks/reviews (watcher: feedback)
+Wait for reviews (watcher: feedback)
   ↓
 Collect new actionable feedback
   ↓

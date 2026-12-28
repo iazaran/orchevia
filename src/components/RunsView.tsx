@@ -39,7 +39,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
 import { isMarkdown } from '../lib/markdown';
 import { formatTime } from '../lib/time';
@@ -598,6 +598,8 @@ function OutputBlock({
       if (justOpened) setFollowing(true);
     }
   }, [text, open, live, following]);
+  // Runs draws every step again each second while something works.
+  const formatted = useMemo(() => rich === true && isMarkdown(text), [rich, text]);
   if (text === '') return null;
   const shown = open ? text : lines.slice(0, 8).join('\n').slice(0, 1200) + '\n…';
   const where = `step ${String(step)}`;
@@ -615,7 +617,7 @@ function OutputBlock({
           setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 32);
         }}
       >
-        {rich === true && isMarkdown(text) ? (
+        {formatted ? (
           <MarkdownText text={shown} allowRaw={open} />
         ) : (
           <div dir="auto" className="log-block">
@@ -776,6 +778,18 @@ function ReviewRounds({
   );
 }
 
+/** A run that works longer than this is asked about before it is cancelled. */
+const ASK_BEFORE_CANCEL_MS = 2 * 60_000;
+
+const usageHints = new WeakMap<StoredNodeResult, string[]>();
+/** What a step says about its usage. The whole output is read for it, so once
+ * for each result: the steps are drawn again each second while a run works. */
+function usageHintsOf(row: StoredNodeResult): string[] {
+  const found = usageHints.get(row) ?? extractUsageHints(row.stdout, row.stderr);
+  usageHints.set(row, found);
+  return found;
+}
+
 export function RunsView(): React.JSX.Element {
   const runs = useAppStore((s) => s.runs);
   const activeRunId = useAppStore((s) => s.activeRunId);
@@ -916,6 +930,7 @@ export function RunsView(): React.JSX.Element {
   // Steps of this connection stay in view while newer ones are late.
   const late =
     unconfirmed &&
+    runResults[activeRun.id] !== undefined &&
     broughtRuns.ids.includes(activeRun.id) &&
     broughtRuns.connection === connection;
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');
@@ -1113,26 +1128,28 @@ export function RunsView(): React.JSX.Element {
   // While nothing runs it still checks now and then, so a run a schedule or
   // watcher starts appears without pressing Refresh.
   const [slowUpdates, setSlowUpdates] = useState(false);
-  const pollFrequently =
+  const every =
     (updatingFinalSteps && (resultStatus === 'running' || resultStatus === 'paused')) ||
-    runs.some((r) => r.status === 'running' || r.status === 'paused');
+    runs.some((r) => r.status === 'running') ||
+    results.some((r) => r.status === 'running')
+      ? 1500
+      : // Nothing moves in a run that waits for somebody.
+        runs.some((r) => r.status === 'paused')
+        ? 5000
+        : 10_000;
   useEffect(() => {
     if (offline) return;
     let refreshed = 0;
-    const timer = setInterval(
-      () => {
-        const browser = pairedBrowser();
-        const delay = browser?.refreshDelayMs?.() ?? 0;
-        if (browser) setSlowUpdates(delay >= 60000);
-        if (browser && (document.hidden || Date.now() - refreshed < delay)) return;
-        refreshed = Date.now();
-        setNow(Date.now());
-        void refreshRunData({ poll: true });
-      },
-      pollFrequently ? 1500 : 10_000,
-    );
+    const timer = setInterval(() => {
+      const browser = pairedBrowser();
+      if (browser) setSlowUpdates((browser.refreshDelayMs?.() ?? 0) >= 60000);
+      if (!mayRefresh(refreshed)) return;
+      refreshed = Date.now();
+      setNow(Date.now());
+      void refreshRunData({ poll: true });
+    }, every);
     const resume = (): void => {
-      if (document.hidden || !pairedBrowser()) return;
+      if (document.hidden) return;
       refreshed = Date.now();
       setNow(refreshed);
       void refreshRunData({ poll: true });
@@ -1142,7 +1159,7 @@ export function RunsView(): React.JSX.Element {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [offline, pollFrequently, refreshRunData]);
+  }, [offline, every, refreshRunData]);
 
   const actOnRun = async (
     runId: string,
@@ -1176,8 +1193,25 @@ export function RunsView(): React.JSX.Element {
     }
   };
 
-  const cancel = (runId: string): void => {
-    void actOnRun(runId, 'cancel', () => getBackend().cancelRun(runId));
+  const cancel = async (run: StoredRun): Promise<void> => {
+    // A run that only just started is quickly started again. One that waits for the
+    // person, or that worked for a while, cannot be brought back by one more click.
+    const worth =
+      run.status === 'paused' ||
+      Date.now() - new Date(run.startedAt).getTime() > ASK_BEFORE_CANCEL_MS;
+    if (
+      worth &&
+      !(await confirmDialog({
+        title: 'Cancel this run?',
+        message:
+          'What it did stays as it is, and the steps that are done keep their results. The other steps do not run.',
+        confirmLabel: 'Cancel run',
+        cancelLabel: 'Keep the run',
+        danger: true,
+      }))
+    )
+      return;
+    await actOnRun(run.id, 'cancel', () => getBackend().cancelRun(run.id));
   };
 
   const [expandedOutputState, setExpandedOutputState] = useState<{
@@ -1331,7 +1365,7 @@ export function RunsView(): React.JSX.Element {
   };
 
   // A run of a deleted workflow is named from the workflow saved with it,
-  // looked up once per run.
+  // looked up once per run. A run from a file has the name of the file.
   const [savedNames, setSavedNames] = useState<Record<string, string>>({});
   const requestedNames = useRef(new Set<string>());
   useEffect(() => {
@@ -1340,6 +1374,7 @@ export function RunsView(): React.JSX.Element {
       // The selected run's saved workflow is loaded already (runWorkflow).
       if (
         known.has(run.workflowId) ||
+        run.execution?.file !== undefined ||
         run.id === activeRunId ||
         requestedNames.current.has(run.id)
       )
@@ -1712,7 +1747,9 @@ export function RunsView(): React.JSX.Element {
                 role="status"
               >
                 {!late && <h2>{workflowName}</h2>}
-                <span className="status-pill">Last known · {activeRun.status}</span>
+                <span className="status-pill">
+                  Last known: {statusWords(activeRun.status)}
+                </span>
                 <p className="field-hint">
                   {offline
                     ? 'Reconnect the computer to check the latest steps.'
@@ -1982,7 +2019,7 @@ export function RunsView(): React.JSX.Element {
                             (activeRun.status === 'paused' &&
                               pendingRuns.includes(`decision:${activeRun.id}`))
                           }
-                          onClick={() => void cancel(activeRun.id)}
+                          onClick={() => void cancel(activeRun)}
                         >
                           Cancel run
                         </button>
@@ -2288,7 +2325,7 @@ export function RunsView(): React.JSX.Element {
                     const node = nodeFor(r.nodeId);
                     const context = agentContextDetails(r.structuredJson);
                     const denied = permissionDeniedFrom(r.structuredJson);
-                    const textUsageHints = extractUsageHints(r.stdout, r.stderr);
+                    const textUsageHints = usageHintsOf(r);
                     const standsIn = standsInOf(r);
                     const instead = insteadLine(r);
                     const profile = profileForNode(
@@ -2464,9 +2501,11 @@ export function RunsView(): React.JSX.Element {
                     // Feedback is written on the step's latest result while the
                     // run is live, and listed on the result it was written on.
                     const latestForStep = lastWorkingResult.get(r.nodeId) === r.id;
+                    const live =
+                      activeRun.status === 'running' || activeRun.status === 'paused';
                     const canFeedback =
                       mayRun() &&
-                      (activeRun.status === 'running' || activeRun.status === 'paused') &&
+                      live &&
                       latestForStep &&
                       !isBookkeeping(r) &&
                       !isQuestionRow(r.status) &&
@@ -2604,31 +2643,33 @@ export function RunsView(): React.JSX.Element {
                               answers={answersOf(r) ?? []}
                             />
                           )}
-                          {composing && canFeedback && runWorkflow !== null && (
-                            <FeedbackComposer
-                              runId={activeRun.id}
-                              nodeId={r.nodeId}
-                              resultId={r.id}
-                              stepName={stepName(r.nodeId, workflowNode)}
-                              step={number}
-                              workflow={runWorkflow}
-                              state={activeRun.execution?.feedback}
-                              onSent={(item) => {
-                                setComposer(null);
-                                setFeedbackState((previous) => ({
-                                  runId: activeRun.id,
-                                  items: [
-                                    ...(previous?.runId === activeRun.id
-                                      ? previous.items
-                                      : []),
-                                    item,
-                                  ],
-                                }));
-                                void refreshRunData();
-                              }}
-                              onClose={() => setComposer(null)}
-                            />
-                          )}
+                          {(composing || (!live && latestForStep)) &&
+                            runWorkflow !== null && (
+                              <FeedbackComposer
+                                runId={activeRun.id}
+                                nodeId={r.nodeId}
+                                resultId={r.id}
+                                stepName={stepName(r.nodeId, workflowNode)}
+                                step={number}
+                                workflow={runWorkflow}
+                                state={activeRun.execution?.feedback}
+                                over={canFeedback ? null : live ? 'moved' : 'ended'}
+                                onSent={(item) => {
+                                  setComposer(null);
+                                  setFeedbackState((previous) => ({
+                                    runId: activeRun.id,
+                                    items: [
+                                      ...(previous?.runId === activeRun.id
+                                        ? previous.items
+                                        : []),
+                                      item,
+                                    ],
+                                  }));
+                                  void refreshRunData();
+                                }}
+                                onClose={() => setComposer(null)}
+                              />
+                            )}
                           <FeedbackList
                             items={stepFeedback}
                             stepNumber={(id) => stepNumber.get(id)}

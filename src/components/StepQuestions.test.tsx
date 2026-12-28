@@ -115,6 +115,43 @@ describe('QuestionsPanel', () => {
     expect(onAnswered).toHaveBeenCalled();
   });
 
+  it('keeps the answers when another run is looked at, until they are sent', async () => {
+    const backend = __setMockBackendForTests();
+    vi.spyOn(backend, 'answerQuestions').mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    const open = (runId = 'run-1'): (() => void) =>
+      render(
+        <QuestionsPanel
+          key={runId}
+          runId={runId}
+          pending={pending}
+          stepName="Write post"
+          allowed={null}
+          onAnswered={vi.fn()}
+        />,
+      ).unmount;
+    const typed = (): HTMLElement =>
+      screen.getByLabelText('Something else, or more detail (optional)');
+    const leave = open();
+    await user.click(screen.getByRole('radio', { name: /Executives/ }));
+    await user.type(typed(), 'mostly in Belgium');
+    leave();
+
+    // The same question of another run has its own answers.
+    const leaveOther = open('run-2');
+    expect(typed()).toHaveValue('');
+    leaveOther();
+
+    const leaveAgain = open();
+    expect(screen.getByRole('radio', { name: /Executives/ })).toBeChecked();
+    expect(typed()).toHaveValue('mostly in Belgium');
+    await user.click(screen.getByRole('button', { name: /Review & send/ }));
+    await user.click(screen.getByRole('button', { name: 'Send answers' }));
+    leaveAgain();
+    open();
+    expect(typed()).toHaveValue('');
+  });
+
   it('goes back to change an answer and shows what the run refused', async () => {
     const backend = __setMockBackendForTests();
     vi.spyOn(backend, 'answerQuestions').mockRejectedValue(

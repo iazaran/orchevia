@@ -4,7 +4,7 @@
  * work, no names of people and no accounts. Its checksum stands in the report,
  * so that a reader sees that both belong together.
  */
-import { locale } from './language';
+import { decimals, locale, plainNumber } from './language';
 import type { Benefit, Piece } from './benefit';
 import {
   COUNTED,
@@ -55,7 +55,8 @@ function cell(value: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
-/** Without more digits than anybody needs, and never with an exponent. */
+/** For the table, which programs read: without more digits than anybody needs,
+ * and never with an exponent. */
 const number = (value: number, digits: number): string =>
   String(Number(value.toFixed(digits)));
 
@@ -179,7 +180,7 @@ function belongs(file: TableFile): string {
 }
 
 const counted = (lines: readonly Counted[], of: (key: string) => number): string =>
-  list(lines.map(({ key, label }) => `${label}: **${of(key).toLocaleString('en-US')}**`));
+  list(lines.map(({ key, label }) => `${label}: **${plainNumber(of(key))}**`));
 
 const WAYS = [
   ['work', 'Work'],
@@ -216,7 +217,7 @@ export function benefitReport(
   }
   parts.push(
     '### Costs of AI',
-    `USD ${all.costUsd.toFixed(2)}, as the AI programs reported it.`,
+    `USD ${decimals(all.costUsd, 2)}, as the AI programs reported it.`,
     '## Estimates',
   );
   if (all.savedMinutes === undefined) {
@@ -237,13 +238,13 @@ export function benefitReport(
         ...(all.lookMinutes === undefined
           ? []
           : [
-              `Taken off: ${roughMinutes(all.lookMinutes)} that people spent on looking, answering and correcting, at ${number(value.lookMinutes ?? 0, 2)} minutes each time.`,
+              `Taken off: ${roughMinutes(all.lookMinutes)} that people spent on looking, answering and correcting, at ${plainNumber(value.lookMinutes ?? 0, 2)} minutes each time.`,
             ]),
         `Saved time: **${all.savedMinutes < 0 ? 'none. It took ' : ''}${roughMinutes(all.savedMinutes)}${all.savedMinutes < 0 ? ' more' : ''}**.`,
         ...(all.worth === undefined
           ? []
           : [
-              `At ${currency} ${number(value.hourly ?? 0, 2)} for an hour that is worth ${roughMoney(all.worth, currency)}.`,
+              `At ${currency} ${plainNumber(value.hourly ?? 0, 2)} for an hour that is worth ${roughMoney(all.worth, currency)}.`,
             ]),
         ...(all.cost === undefined || all.worth === undefined
           ? []
@@ -292,7 +293,7 @@ const measured = ({
   mid: number;
   high: number;
 }): string =>
-  `${number(mid, 1)} minutes on average, and between ${number(low, 1)} and ${number(high, 1)} with the uncertainty`;
+  `${plainNumber(mid, 1)} minutes on average, and between ${plainNumber(low, 1)} and ${plainNumber(high, 1)} with the uncertainty`;
 
 export function pilotReport(result: PilotResult, name: string, file: TableFile): string {
   const { pilot, judged, value } = result;
@@ -353,7 +354,7 @@ export function pilotReport(result: PilotResult, name: string, file: TableFile):
   );
   if (judged.worth !== undefined && value.currency !== undefined)
     parts.push(
-      `At ${value.currency} ${number(value.hourly ?? 0, 2)} for an hour, which a person typed, the time is worth ${roughMoney(judged.worth.low, value.currency)} to ${roughMoney(judged.worth.high, value.currency)}.${
+      `At ${value.currency} ${plainNumber(value.hourly ?? 0, 2)} for an hour, which a person typed, the time is worth ${roughMoney(judged.worth.low, value.currency)} to ${roughMoney(judged.worth.high, value.currency)}.${
         sums.cost === undefined
           ? ''
           : ` The costs of AI were ${money(sums.cost, value.currency)}.`
@@ -370,7 +371,7 @@ export function pilotReport(result: PilotResult, name: string, file: TableFile):
   }
   parts.push(
     '### Costs of AI',
-    `USD ${sums.costUsd.toFixed(2)}, as the AI programs reported it.`,
+    `USD ${decimals(sums.costUsd, 2)}, as the AI programs reported it.`,
     '## What was not measured',
     list(judged.gaps.map(gapText)),
     '## How to check this report',
@@ -378,7 +379,7 @@ export function pilotReport(result: PilotResult, name: string, file: TableFile):
     'How to calculate each number again:',
     list([
       `Averages: Take “minutes_of_a_person” of the lines “${BY_HAND}”, and of the lines “${OWN_PART}”. Lines that say “${TAKEN_OUT}” do not count.`,
-      `Uncertainty of an average: Multiply the standard deviation (STDEV.S in a table program) by Student’s t for 5 percent on each side (${number(DOUBT[1] ?? 0, 3)} for 3 times, ${number(DOUBT[3] ?? 0, 3)} for 5, ${number(DOUBT[8] ?? 0, 3)} for 10), and divide it by the square root of how many times there are. It is at least a tenth of the average and at least half a minute.`,
+      `Uncertainty of an average: Multiply the standard deviation (STDEV.S in a table program) by Student’s t for 5 percent on each side (${plainNumber(DOUBT[1] ?? 0, 3)} for 3 times, ${plainNumber(DOUBT[3] ?? 0, 3)} for 5, ${plainNumber(DOUBT[8] ?? 0, 3)} for 10), and divide it by the square root of how many times there are. It is at least a tenth of the average and at least half a minute.`,
       'Saved time for one piece of work: The low end by hand without the high end with Orchevia, to the high end by hand without the low end with Orchevia. That is wider than needed, on purpose. Multiply it by the finished pieces for all of them.',
       'Less time in percent: 1 minus the time with Orchevia divided by the time by hand, with the same ends. When the low end by hand is nothing, it counts as 0.1 minutes.',
       ...shownIn(sums, [...COUNTED.work, ...COUNTED.caught, ...COUNTED.people]).map(

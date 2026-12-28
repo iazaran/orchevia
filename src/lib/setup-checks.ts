@@ -99,10 +99,7 @@ export function setupChange(then: CheckedSetup, now: CheckedSetup): SetupChange 
 }
 
 export function readLastChecks(): Record<string, LastCheck> {
-  const found: Record<string, LastCheck> = Object.create(null) as Record<
-    string,
-    LastCheck
-  >;
+  const found = Object.create(null) as Record<string, LastCheck>;
   try {
     const saved: unknown = JSON.parse(readLocal(KEY) ?? '{}');
     if (typeof saved !== 'object' || saved === null) return found;

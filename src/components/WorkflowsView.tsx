@@ -20,7 +20,7 @@ import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls
 import { PreflightDialog } from './Preflight';
 import { OtherAiDialog } from './OtherAis';
 import { TouchDetails, TouchDialog } from './TouchLabel';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADAPTER_LABELS,
   agentInstall,
@@ -52,7 +52,7 @@ import { StepAppPicker } from './StepAppPicker';
 import { StepWorkflowPicker } from './StepWorkflowPicker';
 import { OpenFromProject, SaveToProject } from './ProjectFiles';
 import type { Imported } from './importWorkflow';
-import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, lookAgain, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import { statusWords, stepsText } from '../lib/run-status';
@@ -114,6 +114,7 @@ import {
   selectActiveWorkflow,
   useAppStore,
   type WorkflowIntent,
+  type TypedRequest,
 } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
@@ -123,6 +124,7 @@ import { setWorkflowLook, useSimple, useWorkflowLook } from '../lib/ui-mode';
 import { WorkflowCanvas, type WorkflowPanel } from './WorkflowCanvas';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
+import { Fold } from './Fold';
 import { Modal } from './Modal';
 import { readLocal, writeLocal } from '../lib/storage';
 import { errorMessage } from '../lib/errors';
@@ -149,6 +151,7 @@ import { useImportReport } from '../lib/useImportReport';
 import { useQuietTest } from '../lib/useTrial';
 import type { WorkflowVersionContent } from '../lib/workflow-history';
 import { useSystem } from './useSystem';
+import { Unsaved } from './useUnsaved';
 
 function explainGenerationError(raw: string): string {
   if (raw.includes('Ticket nodes need a ticketKey')) {
@@ -170,6 +173,21 @@ function explainGenerationError(raw: string): string {
   }
   return raw;
 }
+
+const askToDropDraft = (): Promise<boolean> =>
+  confirmDialog({
+    title: 'Throw this draft away?',
+    message:
+      'It is not saved. What you wrote stays, but the AI would have to make the draft again.',
+    confirmLabel: 'Throw it away',
+    cancelLabel: 'Keep it',
+    danger: true,
+  });
+
+const NO_REQUEST: TypedRequest = { goal: '', dir: '', branch: '', inputs: '' };
+/** A new workflow, a change of one, or its repair after a failed run. */
+const requestKey = (workflowId = '', runId: string | null = null): string =>
+  `${workflowId} ${runId ?? ''}`;
 
 /// Max generator-goal length in characters — mirrors `MAX_GOAL_CHARS` in the
 /// desktop backend (which also counts the inputs/repair context appended here).
@@ -396,27 +414,25 @@ export function WorkflowsView(): React.JSX.Element {
   const overlayEnded =
     overlayRun !== undefined &&
     ['succeeded', 'failed', 'cancelled'].includes(overlayRun.status);
+  const overlayWaits = overlayRun?.status === 'paused';
   useEffect(() => {
     if (overlayRunId === null) return;
-    let refreshed = Date.now();
     const refresh = (): void => {
-      refreshed = Date.now();
       refreshRunOverlay().then(
         () => {
-          if (overlayEnded) clearInterval(timer);
+          if (overlayEnded) stop();
         },
         (err: unknown) => {
           setRunMessage(errorMessage(err), 'error');
         },
       );
     };
-    const timer = setInterval(() => {
-      if (mayRefresh(refreshed)) refresh();
-    }, 1500);
+    // Nothing moves in a run that waits for somebody.
+    const stop = lookAgain(refresh, overlayWaits ? 5000 : 1500);
     // The last results of a run that ended can be newer than the last look.
     if (overlayEnded) refresh();
-    return () => clearInterval(timer);
-  }, [overlayRunId, overlayEnded, refreshRunOverlay, setRunMessage]);
+    return stop;
+  }, [overlayRunId, overlayEnded, overlayWaits, refreshRunOverlay, setRunMessage]);
   const [starting, setStarting] = useState(false);
   const [startMode, setStartMode] = useState<StartMode | null>(() => {
     const asked = useAppStore.getState().pendingIntent?.kind;
@@ -459,14 +475,25 @@ export function WorkflowsView(): React.JSX.Element {
       ? workflows.find((w) => w.id === intent.workflowId)?.definition
       : undefined,
   );
-  const [goal, setGoal] = useState(intent?.kind === 'generate' ? intent.goal : '');
+  /** The request that was typed before another page was opened. */
+  const [kept] = useState(() => {
+    const { typedRequests } = useAppStore.getState();
+    if (intent?.kind === 'repair')
+      return typedRequests[requestKey(intent.workflowId, intent.runId)];
+    return intent?.kind === 'generate' ? undefined : typedRequests[requestKey()];
+  });
+  const [goal, setGoal] = useState(
+    intent?.kind === 'generate' ? intent.goal : (kept?.goal ?? ''),
+  );
   // A new goal always starts without local project data. Only editing the
   // same request retains its folder, branch and input values.
   const [genRepoDir, setGenRepoDir] = useState(
-    toRepair === undefined ? '' : assistanceRepoDir(toRepair),
+    toRepair === undefined ? (kept?.dir ?? '') : assistanceRepoDir(toRepair),
   );
   const branchRequest = useRef(0);
-  const [genBranch, setGenBranch] = useState(toRepair?.defaults?.branch ?? '');
+  const [genBranch, setGenBranch] = useState(
+    toRepair === undefined ? (kept?.branch ?? '') : (toRepair.defaults?.branch ?? ''),
+  );
   const [detectingGenBranch, setDetectingGenBranch] = useState(false);
   const [genRepoMsg, setGenRepoMsg, , genRepoMsgEvent] = useNoticeMessage('warn');
   const [memoryContext, setMemoryContext] = useState<ProjectMemoryContext | null>(null);
@@ -550,8 +577,8 @@ export function WorkflowsView(): React.JSX.Element {
       : drafterPreset?.setup;
   const [generating, setGenerating] = useState(false);
   const [acceptingPreview, setAcceptingPreview] = useState(false);
-  const [showGoalInputs, setShowGoalInputs] = useState(false);
-  const [goalInputs, setGoalInputs] = useState('');
+  const [goalInputs, setGoalInputs] = useState(kept?.inputs ?? '');
+  const [showGoalInputs, setShowGoalInputs] = useState(goalInputs !== '');
   const progress = useGenerationProgress();
   const [lastGenError, setLastGenError] = useState<string | null>(null);
   const [genError, setGenError, , genErrorEvent] = useNoticeMessage('error');
@@ -624,9 +651,32 @@ export function WorkflowsView(): React.JSX.Element {
     setRepairHint('');
     setRepairRound(0);
   };
+  const typedRequest = useRef({ key: '', request: NO_REQUEST });
+  useEffect(() => {
+    typedRequest.current = {
+      key: requestKey(assistanceBase?.id, repairedRun),
+      request: { goal, dir: genRepoDir, branch: genBranch, inputs: goalInputs },
+    };
+  });
+  const keepRequest = useCallback((request?: TypedRequest): void => {
+    const now = typedRequest.current;
+    useAppStore.setState(({ typedRequests }) => ({
+      typedRequests: { ...typedRequests, [now.key]: request ?? now.request },
+    }));
+  }, []);
+  // Settings, where the AI is repaired, is another page.
+  useEffect(() => () => keepRequest(), [keepRequest]);
+  /** Back to what is typed for a new workflow, after a change of another one. */
+  const openNewRequest = (): void => {
+    const typed = useAppStore.getState().typedRequests[requestKey()] ?? NO_REQUEST;
+    resetRequest(typed.goal, typed.dir, typed.branch);
+    setGoalInputs(typed.inputs);
+    setShowGoalInputs(typed.inputs !== '');
+  };
   const closeGenerator = (): void => {
     if (generating || acceptingPreview) return;
-    if (assistanceBase) resetRequest();
+    keepRequest();
+    if (assistanceBase) openNewRequest();
     else cancelBranchLookup();
     setShowGenerator(false);
     progress.reset();
@@ -835,6 +885,7 @@ export function WorkflowsView(): React.JSX.Element {
     setJsonRevision(active.updatedAt);
     setJsonError(null);
     setJsonEdited(false);
+    setJsonText('');
     setJsonModal(true);
     setJsonBusy(true);
     void (async () => {
@@ -1067,10 +1118,17 @@ export function WorkflowsView(): React.JSX.Element {
 
   /** Ask an AI to change this workflow, or to repair it after a failed run. */
   const improve = (workflow: Workflow, failedRun: string | null): void => {
+    keepRequest();
     setAssistanceBase(structuredClone(workflow));
     setAssistanceMode(failedRun === null ? 'optimize' : 'repair');
     setRepairedRun(failedRun);
-    resetRequest('', assistanceRepoDir(workflow), workflow.defaults?.branch ?? '');
+    const typed =
+      useAppStore.getState().typedRequests[requestKey(workflow.id, failedRun)];
+    resetRequest(
+      typed?.goal,
+      assistanceRepoDir(workflow),
+      workflow.defaults?.branch ?? '',
+    );
     setPreview(null);
     setDrafterPick(null);
     setShowGenerator(true);
@@ -1437,9 +1495,14 @@ export function WorkflowsView(): React.JSX.Element {
         if (attempt.cancelled()) return;
         const mapped = explainGenerationError(errorMessage(err));
         setLastGenError(mapped);
-        setGenError(mapped);
+        setGenError(
+          proposal === null
+            ? mapped
+            : `The new try did not work, so you still have the draft from before. ${mapped}`,
+        );
       } finally {
-        if (attempt.cancelled()) {
+        // A draft takes minutes: it stays until a new one is there.
+        if (attempt.cancelled() || (!success && proposal !== null)) {
           setPreview(proposal);
           setRepairRound(repairRound);
           setRepairHint(repairHint);
@@ -1681,7 +1744,8 @@ export function WorkflowsView(): React.JSX.Element {
         }
         if (bound.length > 0) notes.push('connected the selected apps');
         setPreview(null);
-        resetRequest();
+        keepRequest(NO_REQUEST);
+        openNewRequest();
         // Back to the canvas: the new workflow is selected and ready to edit.
         setShowGenerator(false);
         setAssistanceBase(null);
@@ -1738,6 +1802,7 @@ export function WorkflowsView(): React.JSX.Element {
   };
 
   const [templateModal, setTemplateModal] = useState(false);
+  const [templateSaving, setTemplateSaving] = useState(false);
   const [jsonMode, setJsonMode] = useState<'simple' | 'raw'>('simple');
   const [jsonBase, setJsonBase] = useState<Workflow | null>(null);
   const [jsonRevision, setJsonRevision] = useState('');
@@ -1797,13 +1862,14 @@ export function WorkflowsView(): React.JSX.Element {
   };
 
   const saveAsTemplate = (): void => {
-    if (active === null) return;
+    if (active === null || templateSaving) return;
     if (templateName.trim() === '') {
       setRunMessage('Give the template a name first.');
       return;
     }
     const name = templateName.trim();
     const category = templateCategory.trim() === '' ? 'general' : templateCategory.trim();
+    setTemplateSaving(true);
     void saveActiveWorkflow(active.definition)
       .then((stored) => {
         if (!stored) throw new Error('This workflow cannot be changed any more.');
@@ -1831,7 +1897,8 @@ export function WorkflowsView(): React.JSX.Element {
       })
       .catch((err: unknown) => {
         setRunMessage(errorMessage(err), 'error');
-      });
+      })
+      .finally(() => setTemplateSaving(false));
   };
 
   const generationError = genError !== null && (
@@ -2971,7 +3038,7 @@ export function WorkflowsView(): React.JSX.Element {
                 language. The one that drafts sees the names of your AIs, their models,
                 their kind of work and your notes on what they are good at.
               </p>
-              <details
+              <Fold
                 className="gen-context"
                 open={assistanceBase === null && (genRepoDir !== '' || showGoalInputs)}
               >
@@ -3114,7 +3181,7 @@ export function WorkflowsView(): React.JSX.Element {
                     )}
                   </div>
                 )}
-              </details>
+              </Fold>
               {preview === null && !generating && (
                 <GenerationTimings history={progress.history} />
               )}
@@ -3156,6 +3223,7 @@ export function WorkflowsView(): React.JSX.Element {
           </div>
           {preview !== null && (
             <div className="generation-review">
+              <Unsaved changed ask={askToDropDraft} />
               <h2
                 className="modal-title generation-review-title"
                 ref={reviewTitle}
@@ -3815,6 +3883,9 @@ export function WorkflowsView(): React.JSX.Element {
                 id="wf-json"
                 rows={18}
                 value={jsonText}
+                // What is typed now would be lost when the answer comes.
+                readOnly={jsonBusy}
+                allowEmpty={jsonBusy}
                 onChange={(next) => {
                   setJsonText(next);
                   setJsonEdited(true);
@@ -3945,7 +4016,7 @@ export function WorkflowsView(): React.JSX.Element {
             </button>
             <button
               className="btn btn-primary"
-              disabled={templateName.trim() === ''}
+              disabled={templateName.trim() === '' || templateSaving}
               onClick={saveAsTemplate}
             >
               Save template

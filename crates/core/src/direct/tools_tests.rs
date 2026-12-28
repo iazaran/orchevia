@@ -109,6 +109,61 @@ fn files_are_read_found_and_changed() {
     assert_eq!(text, "one\n2\nthree\n");
 }
 
+/// A model never sees `\\r`, so it cannot name it.
+#[test]
+fn a_file_with_lines_of_windows_keeps_them() {
+    let (dir, files) = files(FileAccess::Write);
+    let path = dir.path().join("a.txt");
+    let edit = |before: &str, old: &str, new: &str| {
+        std::fs::write(&path, before).unwrap();
+        files
+            .run(
+                "Edit",
+                &json!({"file_path": "a.txt", "old_string": old, "new_string": new}),
+            )
+            .map(|_| std::fs::read_to_string(&path).unwrap())
+    };
+    for (before, old, new, after) in [
+        ("a\r\nb\r\nc\r\n", "a\nb", "x\ny", "x\r\ny\r\nc\r\n"),
+        ("a\r\nb\r\n", "b", "b\nc", "a\r\nb\r\nc\r\n"),
+        ("a\r\nb\r\n", "a\r\nb", "a\nb", "a\nb\r\n"),
+        ("a\nb\n", "a\nb", "x\ny", "x\ny\n"),
+        // Both kinds in one file: the text as it is said comes first.
+        ("a\nb\r\nc\r\n", "a\nb", "x\ny", "x\ny\r\nc\r\n"),
+        ("a\nb\r\nc\r\n", "b\nc", "x\ny", "a\nx\r\ny\r\n"),
+    ] {
+        assert_eq!(edit(before, old, new).unwrap(), after, "{before:?}");
+    }
+    assert!(edit("a\r\nb\r\n", "b\nz", "c")
+        .unwrap_err()
+        .contains("not in the file"));
+    assert!(edit("a\r\na\r\n", "a", "b")
+        .unwrap_err()
+        .contains("2 times"));
+}
+
+#[test]
+fn a_file_of_excel_or_windows_keeps_its_letters() {
+    let (dir, files) = files(FileAccess::Read);
+    std::fs::write(
+        dir.path().join("old.csv"),
+        b"Kunde;Ort\nM\xfcller;K\xf6ln\n",
+    )
+    .unwrap();
+    let wide = "\u{feff}Kunde\nMüller\n".encode_utf16();
+    let wide: Vec<u8> = wide.flat_map(u16::to_le_bytes).collect();
+    std::fs::write(dir.path().join("wide.txt"), wide).unwrap();
+    std::fs::write(dir.path().join("odd.bin"), b"a\0b\xff").unwrap();
+    let read = |name: &str| files.run("Read", &json!({"file_path": name}));
+    assert!(ok(read("old.csv")).contains("Müller;Köln"));
+    assert!(ok(read("wide.txt")).contains("Müller"));
+    assert!(read("odd.bin").unwrap_err().contains("no text"));
+    assert_eq!(
+        ok(files.run("Grep", &json!({"pattern": "Köln"}))),
+        "old.csv:2: Müller;Köln"
+    );
+}
+
 #[test]
 fn reading_only_changes_nothing() {
     let (dir, files) = files(FileAccess::Read);

@@ -1,7 +1,7 @@
 /**
  * Update notices: ask GitHub for the latest Orchevia release and say when a
  * newer one is ready. The request carries nothing about the user; it can be
- * turned off in Environment → Updates. Nothing downloads or installs on its
+ * turned off in Settings → General → Updates. Nothing downloads or installs on its
  * own: the notice links to the matching installer and explains how to apply
  * it.
  */

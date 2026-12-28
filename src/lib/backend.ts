@@ -1549,11 +1549,27 @@ export function pairedBrowser(): PairedBrowser | null {
   return paired;
 }
 /** Whether a view that looks again and again may do so now; `last` is when it did
- * before. In a paired browser every look goes through the service: none while the
- * page is hidden, and fewer when little of the day's allowance is left. */
+ * before. None while nobody can see the page. In a paired browser every look goes
+ * through the service: fewer when little of the day's allowance is left. */
 export function mayRefresh(last: number): boolean {
-  if (paired === null) return true;
-  return !document.hidden && Date.now() - last >= (paired.refreshDelayMs?.() ?? 0);
+  if (document.hidden) return false;
+  return paired === null || Date.now() - last >= (paired.refreshDelayMs?.() ?? 0);
+}
+/** Look again every `every` milliseconds while somebody can see the page, and at
+ * once when they come back to it. Returns how it stops. */
+export function lookAgain(look: () => void, every: number): () => void {
+  let last = Date.now();
+  const again = (): void => {
+    if (!mayRefresh(last)) return;
+    last = Date.now();
+    look();
+  };
+  const timer = setInterval(again, every);
+  document.addEventListener('visibilitychange', again);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', again);
+  };
 }
 /** What this window may do. The desktop app itself may do everything. */
 export function accessLevel(): AccessLevel {

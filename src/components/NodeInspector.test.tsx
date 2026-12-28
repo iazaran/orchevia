@@ -965,6 +965,18 @@ it('sets the memory a workflow continues and lets an AI step leave it out', asyn
   expect((await backend.getWorkflow(stored.id))?.definition.defaults?.memory).toBe(
     'Epic {{input.epic}}',
   );
+  // It is not there in another workflow either.
+  const other = await backend.saveWorkflow(createEmptyWorkflow('Another one'));
+  act(() => {
+    useAppStore.setState(({ workflows }) => ({
+      workflows: [...workflows, other],
+      activeWorkflowId: other.id,
+    }));
+  });
+  expect(screen.getByLabelText('Memory (optional)')).toHaveValue('');
+  act(() => {
+    useAppStore.setState({ activeWorkflowId: stored.id });
+  });
 
   act(() => {
     useAppStore.setState({ selectedNodeId: 'agent' });

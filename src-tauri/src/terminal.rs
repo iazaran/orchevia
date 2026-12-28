@@ -228,6 +228,7 @@ pub async fn serve(app: tauri::AppHandle) {
         if swept.elapsed() >= SWEEP {
             swept = Instant::now();
             close_stopped_runs(&state.db);
+            state.engine.save_endings();
             // A workflow can do more by now than what the person allowed other
             // AIs, also when another app or a setting changed.
             if let Err(e) = orchevia_core::other_ais::settle(&state.db) {

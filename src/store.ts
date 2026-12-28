@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { unfinished } from './lib/dashboard';
 import { asWritten, entryWords } from './lib/language';
 import { copyName, newId, sameContent } from './lib/workflow';
 import { markExact, showsExactly } from './lib/exact-steps';
@@ -91,6 +92,14 @@ export type WorkflowIntent =
   /** The workflow as a process, and what a change would do. */
   | { kind: 'whatIf' }
   | { kind: 'new' };
+
+/** What was typed for the AI that drafts or changes a workflow. */
+export interface TypedRequest {
+  goal: string;
+  dir: string;
+  branch: string;
+  inputs: string;
+}
 
 export type AutomationIntent =
   | { kind: 'schedule'; schedule: Schedule }
@@ -240,6 +249,11 @@ interface AppState {
   setHomeTask: (task: string) => void;
   /** The files that go with it, with their full paths. */
   homeFiles: readonly string[];
+  /** What is typed for the AI that drafts, by what it is about (`requestKey`). It
+   * stays there while other pages are open, such as Settings to repair that AI. */
+  typedRequests: Readonly<Record<string, TypedRequest>>;
+  /** The task for an assistant that was left for one of its jobs, by assistant. */
+  typedTasks: Readonly<Record<string, { task: string; files: string }>>;
   /** The task that is being started: Home can be left in the meantime. */
   startingTask: boolean;
   /** Whether the first screen with a ready sample is open (first start, Home). */
@@ -301,7 +315,7 @@ interface AppState {
   seenNotificationIds: number[];
   notificationPrefs: NotificationPrefs | null;
   backgroundMode: boolean;
-  /** Last update check (Environment → Updates and the app banner). */
+  /** Last update check (Settings → General → Updates and the app banner). */
   updateCheck: UpdateCheck | null;
   updateError: string | null;
   updateChecking: boolean;
@@ -557,6 +571,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ homeTask });
   },
   homeFiles: [],
+  typedRequests: {},
+  typedTasks: {},
   startingTask: false,
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
@@ -789,7 +805,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           .map((run) => 'approval:' + run.id),
       );
       set((current) => ({
-        runs: updated,
+        runs: sameOrNew(current.runs, updated),
         runsCurrent: connection === null || (connection.online && confirmed),
         uiNotices: current.uiNotices.filter((n) => !n.group || !finished.has(n.group)),
       }));
@@ -828,7 +844,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
         if (connection && current()) set({ activeRunsLate: true });
         throw error;
       });
-    if (current()) set({ activeRuns, activeRunsLate: false });
+    if (current())
+      set((now) => ({
+        activeRuns: sameOrNew(now.activeRuns, activeRuns),
+        activeRunsLate: false,
+      }));
   },
 
   refreshTools: async () => {
@@ -1025,7 +1045,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const incoming = notifications.filter((n) => !n.read && !seen.has(n.id));
       for (const notification of notifications) seen.add(notification.id);
       set({
-        notifications,
+        notifications: sameOrNew(current.notifications, notifications),
         notificationsLate: false,
         seenNotificationIds: [...seen],
         notificationSnapshotLoaded: true,
@@ -1215,8 +1235,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selection !== runSelectionSequence
     )
       return false;
-    const { runResults, runResultStatus } = get();
-    const cached = runResults[runId];
     // A pending recent-list/retention fetch must not remove this older run.
     runsRefreshSequence++;
     set({
@@ -1226,11 +1244,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       confirmedRunId: runId,
       broughtRuns: withRun(get().broughtRuns, runId, connection),
       runs: [run, ...get().runs.filter((existing) => existing.id !== runId)],
-      runResults:
-        cached !== undefined && sameNodeResults(cached, results)
-          ? runResults
-          : { ...runResults, [runId]: results },
-      runResultStatus: { ...runResultStatus, [runId]: run.status },
+      ...withResults(get(), runId, results, run.status),
     });
     return true;
   },
@@ -1446,18 +1460,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       connection !== get().pairedConnection
     )
       return;
-    const { runResults, runResultStatus } = get();
-    // Identical results keep their identity so views and findings do not redo work.
-    const cached = runResults[id];
     set({
       confirmedRunId: id,
       broughtRuns: withRun(get().broughtRuns, id, connection),
-      runResults:
-        cached !== undefined && sameNodeResults(cached, results)
-          ? runResults
-          : { ...runResults, [id]: results },
-      runResultStatus:
-        status === undefined ? runResultStatus : { ...runResultStatus, [id]: status },
+      ...withResults(get(), id, results, status),
     });
   },
 
@@ -1474,6 +1480,50 @@ function withRun(
 ): AppState['broughtRuns'] {
   const ids = before.connection === connection ? before.ids : [];
   return { ids: ids.includes(id) ? ids : [...ids, id], connection };
+}
+
+/** How many runs that ended keep their steps, besides the open one. Without a
+ * connection a browser can only show what it has, so it keeps more. */
+const KEPT_RESULTS = { here: 5, elsewhere: 20 };
+
+/** The steps of a run, together with those of the runs that were open lately. */
+function withResults(
+  { runs, activeRunId, runResults, runResultStatus, pairedConnection }: AppState,
+  id: string,
+  results: StoredNodeResult[],
+  status: RunStatus | undefined,
+): Pick<AppState, 'runResults' | 'runResultStatus'> {
+  // Identical results keep their identity so views and findings do not redo work.
+  const cached = runResults[id] ?? [];
+  const same = runResults[id] !== undefined && sameNodeResults(cached, results);
+  const statuses =
+    status === undefined || runResultStatus[id] === status
+      ? runResultStatus
+      : { ...runResultStatus, [id]: status };
+  if (same) return { runResults, runResultStatus: statuses };
+  const live = new Set(runs.filter(unfinished).map((run) => run.id));
+  const ended = Object.keys(runResults).filter(
+    (one) => one !== id && one !== activeRunId && !live.has(one),
+  );
+  const most = pairedConnection === null ? KEPT_RESULTS.here : KEPT_RESULTS.elsewhere;
+  const gone = new Set(ended.slice(0, Math.max(0, ended.length - most)));
+  const kept = <T>(all: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(
+      Object.entries(all).filter(([one]) => one !== id && !gone.has(one)),
+    );
+  const { [id]: known } = statuses;
+  return {
+    // The newest is the last one, so the oldest goes first. A step that did not
+    // change stays the same one.
+    runResults: {
+      ...kept(runResults),
+      [id]: results.map((row, at) => {
+        const before = cached[at];
+        return before !== undefined && sameNodeResults([before], [row]) ? before : row;
+      }),
+    },
+    runResultStatus: { ...kept(statuses), ...(known !== undefined && { [id]: known }) },
+  };
 }
 
 /** Every field of every row matches (output, attempts, usage, timing, recovery). */

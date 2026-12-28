@@ -31,7 +31,7 @@ async function open(
   selected: string | null,
   defaults?: WorkflowDefaults,
 ): Promise<string> {
-  const { defaults: _own, ...workflow }: Workflow = createEmptyWorkflow('Replies');
+  const { defaults: _own, ...workflow } = createEmptyWorkflow('Replies');
   const writer = await backend.saveAgentProfile(createDefaultProfile('claude'));
   workflow.nodes.push({
     id: 'write',

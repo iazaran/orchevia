@@ -112,8 +112,13 @@ pub fn cli_available() -> bool {
 
 /// Process-global lock for tests that mutate `ORCHEVIA_GH_BIN`: the key is
 /// shared process state, so holders must serialize (parallel test threads).
+/// A test that failed while holding it does not fail the others.
 #[cfg(test)]
-pub static GH_BIN_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub fn gh_bin_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 impl GhRunner {
     pub(crate) fn run(&self, cwd: &str, args: &[&str]) -> Result<String, String> {
@@ -138,6 +143,25 @@ impl GhRunner {
         run_command(&spec, Some(Duration::from_secs(self.timeout_secs)))
             .map_err(|e| format!("Failed to run '{}': {e}", self.executable))
     }
+}
+
+/// Whether what `gh` says about a problem will be the same in a minute: it is
+/// not signed in or not installed, or GitHub does not have what is asked for.
+pub(crate) fn stays(problem: &str) -> bool {
+    [
+        "gh auth login",
+        "authentication required",
+        "HTTP 401",
+        "Bad credentials",
+        "HTTP 404",
+        "Could not resolve to a",
+        "no git remotes found",
+        "not a git repository",
+        "Failed to run",
+        "Directory does not exist",
+    ]
+    .iter()
+    .any(|words| problem.contains(words))
 }
 
 /// Error path that redacts anything token-shaped before surfacing.
@@ -381,15 +405,21 @@ pub fn pr_for_branch(runner: &GhRunner, cwd: &str) -> Result<Option<PullRequest>
 /// The open pull request of the current branch, also in a project with many
 /// others. A fork of somebody else can have a branch with the same name. So it
 /// has to come from `owner`, where this branch is pushed to, or have the commit
-/// of this folder.
+/// of this folder. The outer error is a look at GitHub that failed. The inner one
+/// is an answer, and the next look would find the same.
 pub(crate) fn own_pr(
     runner: &GhRunner,
     cwd: &str,
     owner: Option<&str>,
-) -> Result<PullRequest, String> {
-    let branch = crate::git::current_branch(cwd)?;
+) -> Result<Result<PullRequest, String>, String> {
+    let here =
+        crate::git::current_branch(cwd).and_then(|branch| Ok((branch, crate::git::head_sha(cwd)?)));
+    let (branch, head) = match here {
+        Ok(here) => here,
+        Err(problem) => return Ok(Err(problem)),
+    };
     if branch == "HEAD" {
-        return Err("The folder is not on a branch, so nobody can tell which pull request is meant. Write its number in the step.".into());
+        return Ok(Err("The folder is not on a branch, so nobody can tell which pull request is meant. Write its number in the step.".into()));
     }
     let fields = format!("{PR_FIELDS},headRepositoryOwner");
     let out = runner.run(
@@ -400,7 +430,6 @@ pub(crate) fn own_pr(
     )?;
     let values: Vec<serde_json::Value> =
         serde_json::from_str(&out).map_err(|_| "Cannot parse `gh pr list` output.".to_string())?;
-    let head = crate::git::head_sha(cwd)?;
     let (mut ours, mut same) = (Vec::new(), Vec::new());
     for value in &values {
         let Some(pr) = normalize_pr(value).filter(|pr| pr.head_branch == branch) else {
@@ -415,49 +444,91 @@ pub(crate) fn own_pr(
     }
     let mut all = if ours.is_empty() { same } else { ours };
     if all.len() > 1 {
-        return Err(format!(
+        return Ok(Err(format!(
             "There are several open pull requests of the branch {branch}. Write the number of one in the step."
-        ));
+        )));
     }
-    all.pop().ok_or_else(|| {
+    Ok(all.pop().ok_or_else(|| {
         format!("There is no open pull request of the branch {branch}. Open one first, or write its number in the step.")
+    }))
+}
+
+/// The changed files of a pull request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrFiles {
+    pub files: Vec<ChangedFileMeta>,
+    /// How many files GitHub counts. More than `files` when it did not list all.
+    pub total: usize,
+    /// The commit that they belong to, when gh tells it.
+    pub head: String,
+}
+
+fn changed_file(file: &serde_json::Value) -> Option<ChangedFileMeta> {
+    let count = |name: &str| file[name].as_u64().unwrap_or(0);
+    Some(ChangedFileMeta {
+        path: file["path"].as_str()?.to_string(),
+        additions: count("additions"),
+        deletions: count("deletions"),
     })
 }
 
-/// Changed files with add/del counts.
-/// The changed files, and the commit that they belong to when gh tells it.
-pub fn pr_files(
-    runner: &GhRunner,
-    cwd: &str,
-    number: u64,
-) -> Result<(Vec<ChangedFileMeta>, String), String> {
+/// Up to 100 changed files, in one answer with the commit that they belong to.
+fn first_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<PrFiles, String> {
     let num = number.to_string();
     // `gh pr diff` has no per-file counts; `pr view --json files` does.
-    let out = runner.run(cwd, &["pr", "view", &num, "--json", "files,headRefOid"])?;
+    let fields = "files,headRefOid,changedFiles";
+    let out = runner.run(cwd, &["pr", "view", &num, "--json", fields])?;
     let value: serde_json::Value = serde_json::from_str(&out)
         .map_err(|_| "Cannot parse `gh pr view --json files` output.".to_string())?;
     let files = value
         .get("files")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| format!("PR #{number} returned no file list."))?;
-    let head = value["headRefOid"].as_str().unwrap_or("").to_string();
-    let files = files
-        .iter()
-        .filter_map(|file| {
-            Some(ChangedFileMeta {
-                path: file.get("path")?.as_str()?.to_string(),
-                additions: file
-                    .get("additions")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0),
-                deletions: file
-                    .get("deletions")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0),
-            })
-        })
-        .collect();
-    Ok((files, head))
+    let files: Vec<ChangedFileMeta> = files.iter().filter_map(changed_file).collect();
+    let total = value["changedFiles"].as_u64().unwrap_or(0) as usize;
+    Ok(PrFiles {
+        total: total.max(files.len()),
+        files,
+        head: value["headRefOid"].as_str().unwrap_or("").to_string(),
+    })
+}
+
+/// How often the files of a large pull request are read again when somebody
+/// pushed meanwhile.
+const FILE_LOOKS: usize = 3;
+
+/// Changed files with add/del counts.
+pub fn pr_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<PrFiles, String> {
+    let mut found = first_files(runner, cwd, number)?;
+    for _ in 0..FILE_LOOKS {
+        if found.total <= found.files.len() {
+            break;
+        }
+        let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/files?per_page=100");
+        let jq = ".[] | {path: .filename, additions, deletions}";
+        // Without it the step still has the first files, and says that some are
+        // missing. The last line can be cut in the middle.
+        let listed = runner.run(cwd, &["api", "--paginate", &path, "--jq", jq]);
+        let all: Vec<ChangedFileMeta> = listed
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| changed_file(&serde_json::from_str(line).ok()?))
+            .collect();
+        // This list does not say its commit, and somebody can push meanwhile.
+        let Ok(now) = pr_details(runner, cwd, number) else {
+            break;
+        };
+        if now.head_sha == found.head {
+            let known: HashSet<&str> = all.iter().map(|file| file.path.as_str()).collect();
+            if (found.files.iter()).all(|file| known.contains(file.path.as_str())) {
+                found.total = found.total.max(all.len());
+                found.files = all;
+            }
+            break;
+        }
+        found = first_files(runner, cwd, number)?;
+    }
+    Ok(found)
 }
 
 /// CI/check conclusions for a PR.
@@ -508,76 +579,28 @@ pub fn pr_checks(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<CheckS
         .collect())
 }
 
-/// Review + inline comments, normalized with a bot-source heuristic.
+/// Comments that Orchevia posts have these words at their end.
+pub(crate) const OWN_MARKER: &str = "posted by Orchevia";
+
+/// What was said on a pull request: the texts of the reviews, their comments
+/// on lines of code, and the comments below the pull request. Each has only
+/// the beginning of its text, and the marker of Orchevia when it has one.
 pub fn pr_comments(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<PrComment>, String> {
-    let id_of = |item: &serde_json::Value| {
-        let id = item.get("id").and_then(|id| id.as_str());
-        id.unwrap_or_default().to_string()
+    let comment = |line: serde_json::Value| {
+        let text = |name: &str| line[name].as_str().unwrap_or("").to_string();
+        let (author, body) = (text("who"), text("body"));
+        PrComment {
+            id: text("id"),
+            source: classify_comment_source(&author, &body),
+            author,
+            body,
+            path: text("file"),
+            line: line["line"].as_i64().unwrap_or(-1),
+            created_at: text("at"),
+        }
     };
-    let num = number.to_string();
-    let out = runner.run(cwd, &["pr", "view", &num, "--json", "reviews,comments"])?;
-    let value: serde_json::Value =
-        serde_json::from_str(&out).map_err(|_| "Cannot parse PR comments.".to_string())?;
-    let mut comments = Vec::new();
-    if let Some(reviews) = value.get("reviews").and_then(|v| v.as_array()) {
-        for review in reviews {
-            let author = review
-                .get("author")
-                .and_then(|a| a.get("login"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let body = review.get("body").and_then(|v| v.as_str()).unwrap_or("");
-            if body.trim().is_empty() {
-                continue;
-            }
-            comments.push(PrComment {
-                id: id_of(review),
-                source: classify_comment_source(&author, body),
-                author,
-                body: body.to_string(),
-                path: String::new(),
-                line: -1,
-                created_at: review
-                    .get("submittedAt")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-            });
-        }
-    }
-    if let Some(items) = value.get("comments").and_then(|v| v.as_array()) {
-        for item in items {
-            let author = item
-                .get("author")
-                .and_then(|a| a.get("login"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let body = item.get("body").and_then(|v| v.as_str()).unwrap_or("");
-            if body.trim().is_empty() {
-                continue;
-            }
-            comments.push(PrComment {
-                id: id_of(item),
-                source: classify_comment_source(&author, body),
-                author,
-                body: body.to_string(),
-                path: item
-                    .get("path")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                line: item.get("line").and_then(|v| v.as_i64()).unwrap_or(-1),
-                created_at: item
-                    .get("createdAt")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-            });
-        }
-    }
-    Ok(comments)
+    let said = crate::reviews::said(runner, cwd, number)?;
+    Ok(said.into_iter().map(comment).collect())
 }
 
 /// Recognize bot feedback (CodeRabbit et al.) without hard-coding the engine
@@ -705,9 +728,8 @@ pub fn post_comment(
 /// reached. Without such words it may have done it.
 pub(crate) fn refused(error: &str) -> bool {
     let error = error.to_ascii_lowercase();
-    [
-        "http 4",
-        "graphql:",
+    let says = |signs: &[&str]| signs.iter().any(|sign| error.contains(sign));
+    let clear = says(&[
         "not found",
         "could not resolve to",
         "no pull requests found",
@@ -727,9 +749,16 @@ pub(crate) fn refused(error: &str) -> bool {
         "not a git repository",
         "directory does not exist",
         "unknown flag",
-    ]
-    .iter()
-    .any(|sign| error.contains(sign))
+    ]);
+    // GitHub had a problem of its own, or no time, and may have done it.
+    let unclear = says(&[
+        "something went wrong",
+        "http 408",
+        "timed out",
+        "request timeout",
+        "respond to your request in time",
+    ]);
+    clear || (!unclear && says(&["http 4", "graphql:"]))
 }
 
 /// How far before a request something may be dated that it made (clock skew
@@ -995,6 +1024,15 @@ mod tests {
             &script,
             r#"#!/bin/sh
 # Minimal gh fixture: match subcommand, print canned JSON.
+# Somebody pushes to 74 after its first files were read, and to 75 all the time.
+pushes="$(dirname "$0")/pushes"
+commit() {
+  case "$1" in
+    74) [ -f "$pushes" ] && echo def456 || echo abc123 ;;
+    75) echo "commit$(wc -l < "$pushes" | tr -d ' ')" ;;
+    *) echo abc123 ;;
+  esac
+}
 if [ "$1" = "auth" ]; then
   echo "Logged in to github.com account fixture-user (keyring)"
   exit 0
@@ -1007,12 +1045,66 @@ if [ "$1" = "pr" ] && [ "$2" = "list" ]; then
   echo '[{"number":7,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc123","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[{"name":"bug"}]}]'
   exit 0
 fi
-if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$5" = "files,headRefOid" ]; then
-  echo '{"headRefOid":"abc123","files":[{"path":"a.ts","additions":10,"deletions":2}]}'
+if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$5" = "files,headRefOid,changedFiles" ]; then
+  case "$3" in
+    7) total=1 ;;
+    *) total=4 ;;
+  esac
+  echo '{"headRefOid":"'$(commit "$3")'","changedFiles":'$total',"files":[{"path":"a.ts","additions":10,"deletions":2}]}'
   exit 0
 fi
+if [ "$1 $2" = "api --paginate" ]; then
+  case "$3" in
+    'repos/{owner}/{repo}/pulls/70/files?per_page=100')
+      for name in a b c d; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
+      exit 0 ;;
+    'repos/{owner}/{repo}/pulls/71/files?per_page=100')
+      for name in a b c; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
+      printf '{"path":"d.t\n… [truncated]'
+      exit 0 ;;
+    'repos/{owner}/{repo}/pulls/74/files?per_page=100')
+      last=new; [ -f "$pushes" ] || last=mixed
+      echo push >> "$pushes"
+      for name in a b c $last; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
+      exit 0 ;;
+    'repos/{owner}/{repo}/pulls/75/files?per_page=100')
+      echo push >> "$pushes"
+      for name in a b c mixed; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
+      exit 0 ;;
+    'repos/{owner}/{repo}/pulls/72/files?per_page=100')
+      echo '{"path":"of-another-project.ts","additions":1,"deletions":1}'
+      exit 0 ;;
+  esac
+  echo 'HTTP 502' >&2
+  exit 1
+fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
-  printf '{"number":%s,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc123","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[],"reviews":[{"author":{"login":"coderabbitai[bot]"},"body":"coderabbit: possible N+1","submittedAt":"2026-01-01T00:00:00Z"}],"comments":[{"author":{"login":"alice"},"body":"please rebase","path":"a.ts","line":12,"createdAt":"2026-01-02T00:00:00Z"}]}\n' "$3"
+  printf '{"number":%s,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"%s","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[]}\n' "$3" "$(commit "$3")"
+  exit 0
+fi
+if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
+  case "$*" in
+    *number=8*) head -c 300000 /dev/zero | tr '\0' 'x' ;;
+    *id=PRR_9*after=c30*"on PullRequestReview{"*)
+      echo '{"next":"c130"}'
+      echo '{"id":"PRRC_31","who":"bob","at":"2026-01-02T00:00:00Z","file":"a.ts","line":31,"body":"and this"}' ;;
+    *id=PRR_9*after=c130*"on PullRequestReview{"*)
+      echo '{"next":null}'
+      echo '{"id":"PRRC_131","who":"bob","at":"2026-01-02T00:00:00Z","file":"a.ts","line":131,"body":"the last one"}' ;;
+    *number=9*"reviews(first"*)
+      echo '{"next":null}'
+      echo '{"id":"PRRC_1","who":"bob","at":"2026-01-02T00:00:00Z","file":"a.ts","line":1,"body":"this"}'
+      echo '{"more":"PRR_9","after":"c30"}' ;;
+    *after=page2*"reviews(first"*)
+      echo '{"next":null}'
+      echo '{"id":"PRRC_2","who":"bob","at":"2026-01-03T00:00:00Z","file":"b.ts","line":null,"body":"rename this"}' ;;
+    *"reviews(first"*)
+      echo '{"next":"page2"}'
+      echo '{"id":"PRR_1","who":"coderabbitai","at":"2026-01-01T00:00:00Z","file":null,"line":null,"body":"possible N+1"}'
+      echo '{"id":"PRRC_1","who":"bob","at":"2026-01-02T00:00:00Z","file":"a.ts","line":12,"body":"this can be empty"}' ;;
+    *) echo '{"next":null}'
+      echo '{"id":"IC_1","who":"alice","at":"2026-01-02T00:00:00Z","file":null,"line":null,"body":"please rebase"}' ;;
+  esac
   exit 0
 fi
 if [ "$1" = "pr" ] && [ "$2" = "checks" ]; then
@@ -1118,16 +1210,107 @@ exit 1
     #[test]
     fn files_checks_comments_normalize() {
         let (dir, runner) = fixture_runner();
-        let (files, head) = pr_files(&runner, &cwd(&dir), 7).expect("files");
-        assert_eq!(head, "abc123");
+        let PrFiles { files, total, head } = pr_files(&runner, &cwd(&dir), 7).expect("files");
+        assert_eq!((total, head.as_str()), (1, "abc123"));
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "a.ts");
         assert_eq!(files[0].additions, 10);
         let checks = pr_checks(&runner, &cwd(&dir), 7).expect("checks");
         assert_eq!(checks[0].conclusion, "success");
+    }
+
+    #[test]
+    fn comments_on_lines_belong_to_what_was_said() {
+        let (dir, runner) = fixture_runner();
         let comments = pr_comments(&runner, &cwd(&dir), 7).expect("comments");
-        assert_eq!(comments.len(), 2);
-        assert!(comments.iter().any(|c| c.source == "coderabbit"));
+        let said: Vec<_> = comments
+            .iter()
+            .map(|one| (one.id.as_str(), one.path.as_str(), one.line))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("PRR_1", "", -1),
+                ("PRRC_1", "a.ts", 12),
+                ("PRRC_2", "b.ts", -1),
+                ("IC_1", "", -1)
+            ]
+        );
+        assert_eq!(comments[0].source, "coderabbit");
+        assert_eq!(comments[1].created_at, "2026-01-02T00:00:00Z");
+    }
+
+    #[test]
+    fn a_review_with_many_comments_gives_all_of_them() {
+        let (dir, runner) = fixture_runner();
+        let comments = pr_comments(&runner, &cwd(&dir), 9).expect("comments");
+        let ids: Vec<_> = comments.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(ids, ["PRRC_1", "PRRC_31", "PRRC_131", "IC_1"]);
+    }
+
+    #[test]
+    fn an_answer_that_was_cut_off_says_so() {
+        let (dir, runner) = fixture_runner();
+        let problem = pr_comments(&runner, &cwd(&dir), 8).expect_err("cut");
+        assert_eq!(problem, TOO_LONG);
+    }
+
+    #[test]
+    fn only_a_clear_no_of_github_counts_as_one() {
+        for no in [
+            "GraphQL: Could not resolve to a PullRequest with the number of 9. (repository.pullRequest)",
+            "GraphQL: Resource not accessible by integration (addComment)",
+            "HTTP 422: Validation Failed (https://api.github.com/repos/acme/shop/pulls)",
+            "a pull request for branch \"timed out\" into branch \"main\" already exists",
+        ] {
+            assert!(refused(no), "{no}");
+        }
+        for unclear in [
+            "GraphQL: Something went wrong while executing your query on 2026-12-28T10:00:00Z. Please include `ABCD:1` when reporting this issue.",
+            "HTTP 408: Request Timeout (https://api.github.com/graphql)",
+            "HTTP 504: We couldn't respond to your request in time. (https://api.github.com/graphql)",
+            "HTTP 502: Bad Gateway",
+            "",
+        ] {
+            assert!(!refused(unclear), "{unclear}");
+        }
+    }
+
+    #[test]
+    fn every_file_of_a_large_pull_request_is_listed_or_counted() {
+        let (dir, runner) = fixture_runner();
+        let listed = |number: u64| {
+            let found = pr_files(&runner, &cwd(&dir), number).expect("files");
+            let names: Vec<String> = found.files.into_iter().map(|file| file.path).collect();
+            (names.join(" "), found.total)
+        };
+        assert_eq!(listed(70), ("a.ts b.ts c.ts d.ts".into(), 4));
+        // The answer is too long and stops in the middle of a line.
+        assert_eq!(listed(71), ("a.ts b.ts c.ts".into(), 4));
+        // The list of something else, or none.
+        assert_eq!(listed(72), ("a.ts".into(), 4));
+        assert_eq!(listed(73), ("a.ts".into(), 4));
+    }
+
+    #[test]
+    fn the_files_belong_to_the_commit_that_is_named_with_them() {
+        let (dir, runner) = fixture_runner();
+        let listed = |number: u64| {
+            let _ = std::fs::remove_file(dir.path().join("pushes"));
+            if number == 75 {
+                std::fs::write(dir.path().join("pushes"), "").expect("write");
+            }
+            let found = pr_files(&runner, &cwd(&dir), number).expect("files");
+            let names: Vec<String> = found.files.into_iter().map(|file| file.path).collect();
+            (names.join(" "), found.total, found.head)
+        };
+        // A push came in between, so everything is read once more.
+        assert_eq!(
+            listed(74),
+            ("a.ts b.ts c.ts new.ts".into(), 4, "def456".into())
+        );
+        // One after the other: only the files that came with their commit.
+        assert_eq!(listed(75), ("a.ts".into(), 4, "commit3".into()));
     }
 
     #[test]
@@ -1284,8 +1467,14 @@ pub(crate) fn api_lines(
     json_lines(&out, path)
 }
 
+/// An answer of which only the beginning was kept.
+const TOO_LONG: &str = "GitHub sent more than Orchevia can read at once.";
+
 /// The JSON of each line that `gh api` printed.
 pub(crate) fn json_lines(out: &str, path: &str) -> Result<Vec<serde_json::Value>, String> {
+    if crate::process::is_cut(out) {
+        return Err(TOO_LONG.into());
+    }
     out.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -1778,6 +1967,9 @@ pub fn issue_details(
             "number,title,body,state,labels,url,author,comments",
         ],
     )?;
+    if crate::process::is_cut(&out) {
+        return Err(TOO_LONG.into());
+    }
     serde_json::from_str(out.trim()).map_err(|_| "Cannot parse `gh issue view`.".to_string())
 }
 

@@ -431,14 +431,39 @@ function permissionFlags(adapter: AdapterKind): string[] {
   return [];
 }
 
+/** Mirror of Rust `sandbox_setting`: the value that a `-c sandbox_mode="…"` of Codex
+ * sets, and the argument that says so. `at` is where the option begins. */
+function sandboxSetting(
+  args: string[],
+  at: number,
+): { mode: string; whole: string } | null {
+  const arg = args[at] ?? '';
+  const whole = arg === '-c' || arg === '--config' ? args[at + 1] : arg;
+  if (whole === undefined) return null;
+  const option =
+    whole === arg ? ['--config=', '-c=', '-c'].find((o) => arg.startsWith(o)) : '';
+  if (option === undefined) return null;
+  const setting = whole.slice(option.length);
+  const sign = setting.indexOf('=');
+  if (sign < 0 || setting.slice(0, sign).trim() !== 'sandbox_mode') return null;
+  const mode = setting
+    .slice(sign + 1)
+    .trim()
+    .replace(/^["']+|["']+$/g, '');
+  return { mode, whole };
+}
+
 /** The profile's first extra argument that sets permissions itself, if any. */
 export function permissionArgument(profile: AgentProfile): string | null {
   const flags = permissionFlags(profile.adapter);
-  return (
-    profile.extraArgs.find((arg) =>
-      flags.some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
-    ) ?? null
-  );
+  for (const [at, arg] of profile.extraArgs.entries()) {
+    if (flags.some((flag) => arg === flag || arg.startsWith(`${flag}=`))) return arg;
+    if (profile.adapter !== 'codex') continue;
+    const setting = sandboxSetting(profile.extraArgs, at);
+    // One that opens everything takes nothing back from Full access.
+    if (setting !== null && setting.mode !== 'danger-full-access') return setting.whole;
+  }
+  return null;
 }
 
 /**
@@ -571,7 +596,8 @@ export function hasFullAccess(profile: AgentProfile): boolean {
           '--sandbox=danger-full-access',
           '-sdanger-full-access',
         ].includes(arg) ||
-        ((arg === '--sandbox' || arg === '-s') && next === 'danger-full-access')
+        ((arg === '--sandbox' || arg === '-s') && next === 'danger-full-access') ||
+        sandboxSetting(args, index)?.mode === 'danger-full-access'
       );
     if (profile.adapter === 'muse')
       return ['--yolo', '--disable-approval', '--disable-sandbox'].includes(arg);

@@ -12,7 +12,7 @@ use crate::workflow::Workflow;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::{Arc, MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard};
 
 const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -104,9 +104,7 @@ impl Drop for Bench {
 
 impl Bench {
     fn new() -> Self {
-        let alone = crate::github::GH_BIN_TEST_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let alone = crate::github::gh_bin_test_lock();
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("gh");
         std::fs::write(&script, GITHUB).unwrap();
@@ -312,8 +310,12 @@ async fn the_pull_request_of_somebody_else_is_not_ours() {
             State::Uncertain,
         ),
     ];
-    for (name, listed, expected) in cases {
+    for (name, mut listed, expected) in cases {
         let mut bench = Bench::new();
+        // The wait for the turn of this test can be longer than a minute.
+        for one in listed.as_array_mut().unwrap() {
+            one["createdAt"] = serde_json::json!(chrono::Utc::now().to_rfc3339());
+        }
         let post = bench.workflow.nodes.iter_mut().find(|n| n.id == "post");
         post.unwrap().config = serde_json::from_value(serde_json::json!({
             "githubOp": {"op": "createPr", "title": "Fix the cart", "body": "It adds up now.",

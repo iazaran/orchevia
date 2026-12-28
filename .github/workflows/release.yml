@@ -338,7 +338,7 @@ jobs:
         run: |
           cat > release-notes.md <<'NOTES'
           > Copies installed from the AppImage or a DMG can install this update from
-          > Environment → Updates (0.1.24 and later). Debian and Ubuntu update through apt.
+          > Settings → General → Updates. Debian and Ubuntu update through apt.
           >
           NOTES
           if [ "$MACOS_NOTARIZE" = true ]; then

@@ -103,6 +103,28 @@ it('learns from an answer that was wrong', async () => {
   expect(screen.queryByRole('group', { name: 'Nothing to do 2' })).toBeNull();
 });
 
+it('keeps what was decided on the way back to the examples', async () => {
+  open();
+  await userEvent.type(screen.getByLabelText('What is it for?'), 'Shipping');
+  await write('Example 1', 'Order A, total 120.00 EUR', 'Order A ships free.');
+  await write('Example 2', 'Order B, total 250.00 EUR', 'Order B ships free.');
+  await write('Nothing to do', 'Order C, total 80.00 EUR');
+  await click('Find the rule');
+  const limit = (): HTMLElement =>
+    screen.getByRole('textbox', { name: /^From which total on/ });
+  await userEvent.clear(limit());
+  await userEvent.type(limit(), '100');
+  const name = screen.getByLabelText('Name of total');
+  await userEvent.clear(name);
+  await userEvent.type(name, 'sum');
+  await userEvent.tab();
+  expect(screen.getByLabelText('Name of sum')).toBeInTheDocument();
+  await click('Back to the examples');
+  await click('Find the rule');
+  expect(screen.getByLabelText('Name of sum')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: /^From which/ })).toHaveValue('100');
+});
+
 it('saves the limit that stands on the screen, or nothing', async () => {
   open();
   await userEvent.type(screen.getByLabelText('What is it for?'), 'Shipping');

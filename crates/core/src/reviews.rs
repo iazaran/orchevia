@@ -14,6 +14,9 @@ const ON_A_PAGE: usize = 20;
 const MOST_PAGES: usize = 100;
 /// The most characters that are read of one conversation.
 const MAX_TEXT: usize = 4_000;
+/// The characters that a watcher gets of a text. Before 1.2.0 it knew what it
+/// had handled by the first 80.
+const SHORT: usize = 100;
 /// The most characters of all of them together, in the result of a step.
 const MAX_TEXTS: usize = 150_000;
 
@@ -183,6 +186,84 @@ fn ask(
     json_lines(&runner.run(cwd, &args)?, "graphql")
 }
 
+/// What a list belongs to: a pull request with its number, or a part of one with
+/// its id, from this place in the list on.
+enum Of<'a> {
+    PullRequest(u64),
+    Part { id: &'a str, after: &'a str },
+}
+
+/// Every page of a list, each with a question of its own: what a program prints
+/// is cut off at some length. The query has `$after`, and `jq` also gives
+/// `{next}`. `None`: there are more pages than anyone reads.
+fn pages(
+    runner: &GhRunner,
+    cwd: &str,
+    question: (&str, &str),
+    of: Of<'_>,
+) -> Result<Option<Vec<Value>>, String> {
+    let (number, id, mut after) = match of {
+        Of::PullRequest(number) => (vec![("number", number.to_string())], None, None),
+        Of::Part { id, after } => (Vec::new(), Some(id), Some(after.to_string())),
+    };
+    let mut all = Vec::new();
+    for _ in 0..MOST_PAGES {
+        let from = after.take();
+        let mut texts: Vec<(&str, &str)> = id.iter().map(|id| ("id", *id)).collect();
+        texts.extend(from.iter().map(|at| ("after", at.as_str())));
+        for line in ask(runner, cwd, question, &number, &texts, false)? {
+            match line.get("next") {
+                Some(next) => after = next.as_str().map(str::to_string),
+                None => all.push(line),
+            }
+        }
+        if after.is_none() {
+            return Ok(Some(all));
+        }
+    }
+    Ok(None)
+}
+
+/// Where the next page of a list begins, for `jq`.
+const NEXT: &str = "{next: (if .pageInfo.hasNextPage then .pageInfo.endCursor else null end)}";
+
+/// What was said on a pull request, each as `{id, who, at, file, line, body}`
+/// with the beginning of its text only. `at` is when others could read it: a
+/// comment on a line has the time of its review, not the one when the person
+/// wrote it down.
+pub(crate) fn said(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<Value>, String> {
+    let marker = crate::github::OWN_MARKER;
+    let body = format!(".body[0:{SHORT}] as $short | (.body | contains(\"{marker}\")) and ($short | contains(\"{marker}\") | not) | if . then $short + \"… {marker}\" else $short end");
+    let line = format!("select(.body | test(\"\\\\S\")) | {{id, who: .author.login, at: $at, file: .path, line, body: ({body})}}");
+    let reviews = format!("query($owner:String!,$name:String!,$number:Int!,$after:String){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{reviews(first:{ON_A_PAGE},after:$after){{pageInfo{{hasNextPage endCursor}} nodes{{id state author{{login}} body submittedAt comments(first:30){{pageInfo{{hasNextPage endCursor}} nodes{{id author{{login}} body path line}}}}}}}}}}}}}}");
+    // One with more comments than fit here also says where the others begin.
+    let of_reviews = format!(".data.repository.pullRequest.reviews | {NEXT}, (.nodes[] | select(.state != \"PENDING\") | .submittedAt as $at | (., .comments.nodes[] | {line}), (select(.comments.pageInfo.hasNextPage) | {{more: .id, after: .comments.pageInfo.endCursor}}))");
+    let below = "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id author{login} body createdAt}}}}}";
+    let of_below = format!(
+        ".data.repository.pullRequest.comments | {NEXT}, (.nodes[] | .createdAt as $at | {line})"
+    );
+    let others = "query($id:ID!,$after:String){node(id:$id){... on PullRequestReview{submittedAt comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id author{login} body path line}}}}}";
+    let of_others =
+        format!(".data.node | .submittedAt as $at | .comments | {NEXT}, (.nodes[] | {line})");
+    let read = |question: (&str, &str), of: Of<'_>| {
+        pages(runner, cwd, question, of)?.ok_or_else(|| {
+            "This pull request has more comments than Orchevia can read.".to_string()
+        })
+    };
+    let mut all = Vec::new();
+    for one in read((&reviews, &of_reviews), Of::PullRequest(number))? {
+        match one["more"].as_str() {
+            Some(id) => {
+                let after = one["after"].as_str().unwrap_or("");
+                all.extend(read((others, &of_others), Of::Part { id, after })?);
+            }
+            None => all.push(one),
+        }
+    }
+    all.extend(read((below, &of_below), Of::PullRequest(number))?);
+    Ok(all)
+}
+
 /// What somebody said about one commit of a pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Review {
@@ -272,34 +353,42 @@ pub(crate) fn conversations(
     cwd: &str,
     number: u64,
 ) -> Result<Vec<Conversation>, String> {
-    let query = format!("query($owner:String!,$name:String!,$number:Int!,$after:String){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{reviewThreads(first:{ON_A_PAGE},after:$after){{pageInfo{{hasNextPage endCursor}} nodes{{id isResolved path line originalLine comments(first:50){{nodes{{author{{login}} body url}}}}}}}}}}}}}}");
-    let jq = format!(".data.repository.pullRequest.reviewThreads | {{next: (if .pageInfo.hasNextPage then .pageInfo.endCursor else null end)}}, (.nodes[] | {{id, solved: .isResolved, file: .path, line: (.line // .originalLine), who: .comments.nodes[0].author.login, link: .comments.nodes[0].url, text: (if .isResolved then \"\" else ([.comments.nodes[0].body] + [.comments.nodes[1:][] | \"\\(.author.login // \"ghost\"): \\(.body)\"] | join(\"\\n\\n\") | .[0:{MAX_TEXT}]) end)}})");
-    let number = [("number", number.to_string())];
+    let query = format!("query($owner:String!,$name:String!,$number:Int!,$after:String){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{reviewThreads(first:{ON_A_PAGE},after:$after){{pageInfo{{hasNextPage endCursor}} nodes{{id isResolved path line originalLine comments(first:50){{pageInfo{{hasNextPage endCursor}} nodes{{author{{login}} body url}}}}}}}}}}}}}}");
+    let answer = "\"\\(.author.login // \"ghost\"): \\(.body)\"";
+    let jq = format!(".data.repository.pullRequest.reviewThreads | {NEXT}, (.nodes[] | {{id, solved: .isResolved, file: .path, line: (.line // .originalLine), who: .comments.nodes[0].author.login, link: .comments.nodes[0].url, after: (.comments.pageInfo | if .hasNextPage then .endCursor else null end), text: (if .isResolved then \"\" else ([.comments.nodes[0].body] + [.comments.nodes[1:][] | {answer}] | join(\"\\n\\n\") | .[0:{MAX_TEXT}]) end)}})");
+    let others = "query($id:ID!,$after:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{author{login} body}}}}}";
+    let of_others = format!(
+        ".data.node.comments | {NEXT}, {{text: ([.nodes[] | {answer}] | join(\"\\n\\n\") | .[0:{MAX_TEXT}])}}"
+    );
+    let read = |question: (&str, &str), of: Of<'_>| {
+        pages(runner, cwd, question, of)?.ok_or_else(|| {
+            "This pull request has more conversations than Orchevia can read.".to_string()
+        })
+    };
     let mut all = Vec::new();
-    let mut after: Option<String> = None;
-    for _ in 0..MOST_PAGES {
-        let from = after.take();
-        let texts: Vec<(&str, &str)> = from.iter().map(|at| ("after", at.as_str())).collect();
-        for line in ask(runner, cwd, (&query, &jq), &number, &texts, false)? {
-            if let Some(next) = line.get("next") {
-                after = next.as_str().map(str::to_string);
-                continue;
+    for line in read((&query, &jq), Of::PullRequest(number))? {
+        let (id, mut said) = (text(&line, "id"), text(&line, "text"));
+        let solved = line["solved"] == true;
+        // The later answers of a long one, as far as there is room for them.
+        let after = line["after"].as_str().filter(|_| !solved);
+        if let Some(after) = after.filter(|_| said.chars().count() < MAX_TEXT) {
+            for more in read((others, &of_others), Of::Part { id: &id, after })? {
+                said.push_str("\n\n");
+                said.push_str(&text(&more, "text"));
             }
-            all.push(Conversation {
-                id: text(&line, "id"),
-                file: text(&line, "file"),
-                line: line["line"].as_u64(),
-                who: text(&line, "who"),
-                text: without_hidden(&text(&line, "text")),
-                link: text(&line, "link"),
-                solved: line["solved"] == true,
-            });
+            said = said.chars().take(MAX_TEXT).collect();
         }
-        if after.is_none() {
-            return Ok(all);
-        }
+        all.push(Conversation {
+            id,
+            file: text(&line, "file"),
+            line: line["line"].as_u64(),
+            who: text(&line, "who"),
+            text: without_hidden(&said),
+            link: text(&line, "link"),
+            solved,
+        });
     }
-    Err("This pull request has more conversations than Orchevia can read.".into())
+    Ok(all)
 }
 
 /// The open ones, short enough to be a value of a step.

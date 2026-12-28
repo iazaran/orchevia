@@ -3,7 +3,7 @@ import type { OutsideAction, OutsideState } from './actions';
 import { __setMockBackendForTests, type Backend } from './backend';
 import { exactIn, type ExactApproval } from './exact';
 import { earlierIn, familyOf, handOver, type Known, type MockLine } from './mock-earlier';
-import type { NodeConfig, StoredNodeResult, StoredRun, Workflow } from './workflow';
+import type { NodeConfig, StoredRun, Workflow } from './workflow';
 
 let backend: Backend;
 let inside: {
@@ -229,7 +229,7 @@ describe('what the preview knows of earlier tries', () => {
     });
     const drafts = async (runId: string): Promise<unknown[]> => {
       const rows = await backend.getRunResults(runId);
-      const said = rows.filter((row: StoredNodeResult) => row.nodeId === 'send').at(-1);
+      const said = rows.filter((row) => row.nodeId === 'send').at(-1);
       const { message } = JSON.parse(said?.structuredJson ?? '{}') as {
         message?: { draft?: { id: string } };
       };

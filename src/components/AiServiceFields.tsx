@@ -38,6 +38,8 @@ import { Notice } from './Notice';
 import { OutsideAgentFields } from './OutsideAgentFields';
 import { SecondChoiceField } from './SecondChoiceField';
 import { Segmented } from './Segmented';
+import { useUnsaved } from './useUnsaved';
+import { sameContent } from '../lib/workflow';
 
 /** Orchevia asks for the text alone here, and an agent of another system could act. */
 const NOT_OUTSIDE: ReadonlySet<WellKnownRole> = new Set([
@@ -505,6 +507,7 @@ export function AiServiceEditor({
     named: boolean;
     called: string | null;
   }>({ form: initial, named: !isNew, called: null });
+  useUnsaved(!sameContent(form, initial));
   const validation = useSubmitValidation(validateProfile(form));
   const change: ChangeAgent = (patch, called) =>
     setDraft((now) => {

@@ -112,7 +112,9 @@ pages that you showed and further pages of the list.
 - the website leads somewhere else or wants a new sign-in. Press **Sign in again** in **Settings →
   Websites**. You do not have to show the list again.
 
-A new column does not stop it. You only read about it.
+A new column does not stop it. You only read about it. The same counts when the first page has no
+button to the next one: that is so for a short list, and also after the website gave the button
+another name.
 
 **Your sign-in** stays on this computer, apart from your browser and from every other list, and
 goes when you delete the list. Orchevia never sees or writes down your password. Workflows,
@@ -143,6 +145,14 @@ Good to know:
 Choose the list, then add changes. They run from top to bottom, and the preview shows the
 result while you edit. It reads data from a service, a table from a spreadsheet (the first
 line names the fields) and plain text with one item for each line.
+
+When a row of a table has more filled cells than there are names, or a quotation mark is never closed,
+nobody can tell which value belongs where. The step then stops and names the line, so that you can
+correct the table. A step that only shows the rows as text goes on. The first line `sep=;`, which some
+programs write for Excel, is read as the sign between the cells.
+
+**Keep what matches** compares numbers, amounts and dates by their size. `7 days` counts as 7. When the
+list has numbers and your value is none, the step stops and says so.
 
 **Keep only new items** remembers what earlier runs let through, so a workflow that runs every
 hour tells you each thing once. Items that a later change in the same step leaves out, for

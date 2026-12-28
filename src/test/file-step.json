@@ -71,6 +71,20 @@
   ],
   "rows": [
     {
+      "about": "the names stand below the line that tells Excel the sign",
+      "head": "sep=;\nCustomer;Amount\nAna;5\n",
+      "text": "[{\"Amount\":\"7,50\",\"Customer\":\"Ben\"}]",
+      "lines": "Ben;7,50",
+      "count": 1
+    },
+    {
+      "about": "only the line that tells Excel the sign",
+      "head": "sep=;\n",
+      "text": "[{\"Customer\":\"Ben\",\"Amount\":\"7,50\"}]",
+      "lines": "Customer;Amount\nBen;7,50",
+      "count": 1
+    },
+    {
       "about": "a new table gets the names of its columns",
       "head": "",
       "text": "[{\"Date\":\"2026-12-01\",\"Shop\":\"Café, Paris\",\"Total\":12.5}]",
@@ -137,6 +151,12 @@
       "about": "half of a JSON is no table",
       "head": "a,b\n",
       "text": "[{\"a\":1},",
+      "error": "The data is not complete JSON. It may have been cut off."
+    },
+    {
+      "about": "and neither is one between ``` that was cut off",
+      "head": "a,b\n",
+      "text": "```json\n[{\"a\":1},\n… [truncated]",
       "error": "The data is not complete JSON. It may have been cut off."
     }
   ],

@@ -45,6 +45,8 @@ struct Shared {
     appearance: Value,
     /// Time before each answer.
     delay: Duration,
+    /// Send one byte of an answer each second, and no more than this many.
+    slow: Option<usize>,
     /// Address and protocols of each live connection.
     handshakes: Vec<(String, String)>,
     socket: Option<UnboundedSender<Message>>,
@@ -141,17 +143,27 @@ impl Relay {
         if status == HANG {
             return std::future::pending().await;
         }
-        let delay = self.0.lock().unwrap().delay;
+        let (delay, slow) = {
+            let shared = self.0.lock().unwrap();
+            (shared.delay, shared.slow)
+        };
         tokio::time::sleep(delay).await;
-        let _ = stream
-            .write_all(
-                format!(
-                    "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\n{date}Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                    answer.len()
-                )
-                .as_bytes(),
-            )
-            .await;
+        let head = format!(
+            "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\n{date}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            answer.len()
+        );
+        let Some(most) = slow else {
+            let _ = stream.write_all((head + &answer).as_bytes()).await;
+            return;
+        };
+        stream.write_all(head.as_bytes()).await.unwrap();
+        for byte in answer.as_bytes().chunks(1).take(most) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let _ = stream.write_all(byte).await;
+        }
+        if most < answer.len() {
+            std::future::pending::<()>().await;
+        }
     }
     fn answer(&self, route: &str, body: Value, now: i64) -> (u16, String) {
         let mut shared = self.0.lock().unwrap();
@@ -1115,6 +1127,25 @@ async fn a_new_workflow_has_one_online_copy_after_a_lost_answer() {
 fn a_large_reply_gets_time_on_a_slow_line() {
     assert_eq!(patience(200), Duration::from_secs(10));
     assert_eq!(patience(900_000), Duration::from_secs(46));
+}
+/// The question for new mail is short. Its answer can be the longest of all.
+#[tokio::test]
+async fn a_large_answer_to_a_short_question_gets_time_on_a_slow_line() {
+    let relay = Relay::start().await;
+    relay.0.lock().unwrap().slow = Some(usize::MAX);
+    let since = std::time::Instant::now();
+    let answer = post::<Value>("key", "mail", json!({"v": 1})).await;
+    assert!(since.elapsed() > patience(0));
+    assert_eq!(answer, Ok(json!({"messages": []})));
+}
+#[tokio::test]
+async fn an_answer_that_stops_half_way_is_given_up() {
+    let relay = Relay::start().await;
+    relay.0.lock().unwrap().slow = Some(2);
+    let since = std::time::Instant::now();
+    let answer = post::<Value>("key", "mail", json!({"v": 1})).await;
+    assert_eq!(answer, Err(INTERRUPTED.into()));
+    assert!(since.elapsed() < Duration::from_secs(30));
 }
 
 #[tokio::test]

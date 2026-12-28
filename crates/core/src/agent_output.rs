@@ -14,6 +14,17 @@ pub(crate) const NOT_COMPLETED: &str =
 
 const MAX_TEXT: usize = 200_000;
 const MAX_EVENT_BYTES: usize = 4_000_000;
+/// Since this version a conversation of Claude Code that goes on begins with the
+/// dollars it cost before. Until then every turn began at zero.
+const CLAUDE_COUNTS_ON: (u64, u64, u64) = (2, 1, 277);
+/// What Codex counts for the whole conversation, in every turn again.
+const CODEX_TOTALS: &[&str] = &[
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+];
 const MAX_DIGEST_FILES: usize = 100;
 const MAX_DIGEST_COMMANDS: usize = 60;
 const MAX_DIGEST_TASKS: usize = 40;
@@ -86,6 +97,34 @@ pub struct DigestTask {
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+/// The texts of a list of errors, and nothing when it has none.
+fn listed_errors(errors: &Value) -> Option<String> {
+    let all = match errors {
+        Value::Null => return None,
+        Value::Array(all) => all.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    let texts: Vec<String> = all
+        .iter()
+        .map(|one| match one {
+            Value::String(text) => text.trim().to_string(),
+            other => other.to_string(),
+        })
+        .filter(|text| !text.is_empty())
+        .collect();
+    (!texts.is_empty()).then(|| texts.join("\n"))
+}
+
+/// `total` without `before`, and nothing when that would be less than zero.
+fn less(total: &Value, before: &Value) -> Option<Value> {
+    if let (Some(total), Some(before)) = (total.as_u64(), before.as_u64()) {
+        return total.checked_sub(before).map(Value::from);
+    }
+    let left = total.as_f64()? - before.as_f64()?;
+    // 0.3 - 0.1 is 0.19999999999999998 for a computer.
+    (left >= 0.0).then(|| serde_json::json!((left * 1e9).round() / 1e9))
 }
 
 /// A tool call waiting for its result.
@@ -570,6 +609,16 @@ pub(crate) struct AgentOutput {
     /// itself reports success.
     pub permission_denials: Vec<PermissionDenial>,
     complete: bool,
+    /// Its last event was its result: nothing came after it.
+    answered: bool,
+    /// Work that it started goes on beside its answers, and it can answer again.
+    background: bool,
+    /// It set itself a time to go on.
+    wakes: bool,
+    /// Its answer was taken while its program did not end.
+    pub stayed_open: bool,
+    /// How many events came, so that the live view knows when to look again.
+    pub(crate) events: u64,
     /// Observed tool calls inside this CLI invocation (Claude `tool_use`
     /// blocks, Codex `command_execution` items). Advisory companion to the
     /// enforced run attempt budget; stops nothing by itself.
@@ -585,6 +634,8 @@ pub(crate) struct AgentOutput {
     spoke: bool,
     /// Why an AI service gave no answer, as Orchevia itself found out.
     no_answer: Option<Why>,
+    /// The version of Claude Code, as it says itself.
+    version: Option<(u64, u64, u64)>,
     /// What the CLI did, from its own events (see [`AgentDigest`]).
     pub digest: AgentDigest,
     pending_tools: HashMap<String, PendingTool>,
@@ -611,12 +662,18 @@ impl AgentOutput {
             limit_exhausted: false,
             permission_denials: Vec::new(),
             complete: false,
+            answered: false,
+            background: false,
+            wakes: false,
+            stayed_open: false,
+            events: 0,
             tool_calls: 0,
             subagents: 0,
             tool_ids: HashSet::new(),
             touched: false,
             spoke: false,
             no_answer: None,
+            version: None,
             digest: AgentDigest::default(),
             pending_tools: HashMap::new(),
         }
@@ -640,9 +697,16 @@ impl AgentOutput {
                 self.discarding = false;
             } else if !self.discarding {
                 if self.pending.len() == MAX_EVENT_BYTES {
+                    // Claude Code repeats there what a tool gave it, such as a
+                    // large picture. Its answer comes in another event.
+                    let given = self.pending.starts_with(b"{\"type\":\"user\"");
                     self.pending.clear();
                     self.discarding = true;
-                    self.damaged("CLI output event exceeded the 4 MB limit.");
+                    self.answered = false;
+                    match given && self.adapter == AdapterKind::Claude {
+                        true => self.touched = true,
+                        false => self.damaged("CLI output event exceeded the 4 MB limit."),
+                    }
                 } else {
                     self.pending.push(byte);
                 }
@@ -675,6 +739,87 @@ impl AgentOutput {
 
     pub fn success(&self) -> bool {
         self.complete && self.error.is_none()
+    }
+
+    /// It gave a whole and good answer, that was the last thing it said, and
+    /// nothing that it started is still at work. Only its program did not end.
+    pub fn settled(&self) -> bool {
+        self.success()
+            && self.answered
+            && !self.direct
+            && !self.incomplete
+            && !self.background
+            && !self.wakes
+            && !self.discarding
+            && self.pending.is_empty()
+    }
+
+    /// Claude Code stays open after its answer for commands and helpers that it
+    /// left at work, and then answers once more. It lists them since 2.1.203.
+    fn notice_background(&mut self, value: &Value) {
+        if self.adapter != AdapterKind::Claude {
+            return;
+        }
+        if value["subtype"] == "background_tasks_changed" {
+            self.background = value["tasks"].as_array().is_none_or(|all| !all.is_empty());
+            return;
+        }
+        let content = value.pointer("/message/content").and_then(Value::as_array);
+        for block in content.into_iter().flatten() {
+            self.background |=
+                block["input"]["run_in_background"] == true || block["name"] == "Monitor";
+            self.wakes |= matches!(
+                block["name"].as_str(),
+                Some("ScheduleWakeup" | "CronCreate")
+            );
+        }
+        self.background |= value["is_backgrounded"] == true
+            || value["patch"]["is_backgrounded"] == true
+            || value["tool_use_result"]["backgroundTaskId"].is_string();
+    }
+
+    /// What the whole conversation used until now, for the next turn. `None` when
+    /// it is not certain that its program counts on from there: one that was
+    /// ended may not have saved its totals.
+    pub fn totals(&self) -> Option<Value> {
+        self.reported_totals().filter(|_| !self.stayed_open)
+    }
+
+    /// What this turn says that the whole conversation used, when it is certain
+    /// that its program counts the turns before too. Claude Code says its
+    /// version. Codex does not, but it has reported the tokens of its thinking
+    /// only since a version that counts on.
+    fn reported_totals(&self) -> Option<Value> {
+        let names: &[&str] = match self.adapter {
+            AdapterKind::Claude if self.version.is_some_and(|v| v >= CLAUDE_COUNTS_ON) => {
+                &["reported_cost_usd"]
+            }
+            AdapterKind::Codex if self.usage["reasoning_output_tokens"].is_u64() => CODEX_TOTALS,
+            _ => return None,
+        };
+        let found: serde_json::Map<String, Value> = names
+            .iter()
+            .filter_map(|name| Some(((*name).to_string(), self.usage.get(*name)?.clone())))
+            .collect();
+        (!found.is_empty()).then_some(Value::Object(found))
+    }
+
+    /// Leave only what this turn used. `before` are the [`totals`] of the turn
+    /// that it goes on from. When the two do not fit together, everything stays
+    /// as the program reported it.
+    ///
+    /// [`totals`]: Self::totals
+    pub fn leave_out(&mut self, before: &Value) {
+        let Some(Value::Object(now)) = self.reported_totals() else {
+            return;
+        };
+        let own: Option<Vec<(String, Value)>> = now
+            .into_iter()
+            .map(|(name, total)| Some((name.clone(), less(&total, before.get(&name)?)?)))
+            .collect();
+        for (name, value) in own.unwrap_or_default() {
+            self.usage[name] = value;
+        }
     }
 
     /// Copy observed in-CLI counts into the usage envelope. Called when a
@@ -1124,6 +1269,8 @@ impl AgentOutput {
         if self.pending.iter().all(u8::is_ascii_whitespace) {
             return;
         }
+        self.events += 1;
+        self.answered = false;
         let value: Value = match serde_json::from_slice(&self.pending) {
             Ok(value) => value,
             Err(_) if self.tolerant => {
@@ -1142,6 +1289,7 @@ impl AgentOutput {
         // response, session or token totals with a descendant's envelope.
         self.spoke = true;
         self.notice_work(&value);
+        self.notice_background(&value);
         self.observe_tools(&value);
         self.digest_event(&value);
         // Subagent events cannot replace the top-level response/session.
@@ -1164,6 +1312,9 @@ impl AgentOutput {
             .filter(|id| uuid::Uuid::parse_str(id).is_ok())
         {
             self.session_id = Some(id.to_string());
+        }
+        if let Some(version) = value["claude_code_version"].as_str() {
+            self.version = crate::updates::parse_version(version);
         }
         match (self.adapter, kind) {
             (AdapterKind::Claude, "assistant") => {
@@ -1199,6 +1350,7 @@ impl AgentOutput {
             (AdapterKind::Claude, "sum") if self.direct => self.claude_usage(&value),
             (AdapterKind::Claude, "result") => {
                 self.complete = true;
+                self.answered = true;
                 self.touched |= self.direct && value[crate::no_answer::AT_WORK] == true;
                 let why = &value[crate::no_answer::MARK];
                 self.no_answer = Why::deserialize(why).ok().filter(|_| self.direct);
@@ -1229,7 +1381,7 @@ impl AgentOutput {
                 } else if value.get("is_error").and_then(Value::as_bool) == Some(true) {
                     // A signed-out or refused CLI puts its reason in `result`
                     // ("Not logged in · Please run /login") with no `errors`.
-                    let reason = value.get("errors").map(Value::to_string).or_else(|| {
+                    let reason = listed_errors(&value["errors"]).or_else(|| {
                         value
                             .get("result")
                             .and_then(Value::as_str)
@@ -1280,6 +1432,7 @@ impl AgentOutput {
             }
             (AdapterKind::Codex, "turn.completed") => {
                 self.complete = true;
+                self.answered = true;
                 // Codex also reports a dropped connection that it recovers
                 // from as an error. The finished turn is the final word.
                 if std::mem::take(&mut self.codex_notice) {
@@ -1382,6 +1535,48 @@ mod tests {
             .iter()
             .map(|c| (c.command.clone(), c.status.clone(), c.exit_code))
             .collect()
+    }
+
+    /// Claude Code repeats what a tool gave it, such as a large picture.
+    #[test]
+    fn a_huge_result_of_a_tool_does_not_spoil_the_answer() {
+        let huge = "x".repeat(5_000_000);
+        let said = |kind: &str| {
+            let mut out = AgentOutput::new(AdapterKind::Claude);
+            let line = format!("{{\"type\":\"{kind}\",\"message\":{{\"content\":\"{huge}\"}}}}\n");
+            for part in line.as_bytes().chunks(64_000) {
+                out.push(part);
+            }
+            assert!(!out.settled());
+            out.push(b"{\"type\":\"result\",\"is_error\":false,\"result\":\"Done\"}\n");
+            out.finish();
+            out
+        };
+        let out = said("user");
+        assert!(out.success(), "{:?}", out.error);
+        assert_eq!(out.text.as_deref(), Some("Done"));
+        assert!(out.touched, "a tool was used");
+        // What the AI itself says cannot be left out without a word.
+        assert!(said("assistant").error.unwrap().contains("4 MB"));
+    }
+
+    #[test]
+    fn a_failure_says_its_reason_also_beside_an_empty_list() {
+        for (errors, expected) in [
+            (r#"[]"#, "Not logged in"),
+            (r#"null"#, "Not logged in"),
+            (r#"[" "]"#, "Not logged in"),
+            (
+                r#"["No such conversation","Try again"]"#,
+                "No such conversation\nTry again",
+            ),
+            (r#""Too many turns""#, "Too many turns"),
+        ] {
+            let mut out = AgentOutput::new(AdapterKind::Claude);
+            out.push(format!("{{\"type\":\"result\",\"is_error\":true,\"errors\":{errors},\"result\":\"Not logged in\"}}\n").as_bytes());
+            out.finish();
+            assert_eq!(out.error.as_deref(), Some(expected), "{errors}");
+        }
     }
 
     #[test]
@@ -1671,7 +1866,7 @@ mod tests {
         both.finish();
         let error = both.error.unwrap();
         assert!(error.starts_with("Claude refused 1 tool call,"), "{error}");
-        assert!(error.ends_with("[\"boom\"]"), "{error}");
+        assert!(error.ends_with("\nboom"), "{error}");
 
         // An empty list changes nothing.
         let mut clean = AgentOutput::new(AdapterKind::Claude);
