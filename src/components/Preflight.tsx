@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ALERTS_CARD } from './AlertChannels';
-import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { useSetupChecks } from './SetupCheck';
+import { askToLeave } from './useUnsaved';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { MAY_LEAVE, withPrivacy } from '../lib/private-mode';
@@ -300,16 +300,7 @@ export function PreflightDialog({
 
   const leave = useCallback(
     async (go: () => void): Promise<void> => {
-      if (
-        unsaved &&
-        !(await confirmDialog({
-          title: 'Leave this form?',
-          message: 'What you changed in it is not saved yet.',
-          confirmLabel: 'Leave',
-          cancelLabel: 'Stay',
-        }))
-      )
-        return;
+      if (unsaved && !(await askToLeave())) return;
       onClose();
       onLeave?.();
       go();

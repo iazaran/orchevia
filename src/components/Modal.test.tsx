@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -6,6 +6,7 @@ import { Notice } from './Notice';
 import { Modal } from './Modal';
 import { useAppStore } from '../store';
 import { ConfirmHost, confirmDialog } from './ConfirmDialog';
+import { useUnsaved } from './useUnsaved';
 
 describe('notice banner', () => {
   it('renders variants with dismiss', async () => {
@@ -289,4 +290,70 @@ it('begins at the top when its first field is further down', async () => {
   await userEvent.setup().tab();
   expect(screen.getByRole('button', { name: /Close/ })).toHaveFocus();
   where.mockRestore();
+});
+
+describe('a form in a window', () => {
+  function NameForm({ onCancel }: { onCancel: () => void }): React.JSX.Element {
+    const [name, setName] = useState('');
+    useUnsaved(name !== '');
+    return (
+      <>
+        <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <button onClick={onCancel}>Cancel</button>
+      </>
+    );
+  }
+  const open = (): { closed: ReturnType<typeof vi.fn>; backdrop: () => HTMLElement } => {
+    const closed = vi.fn();
+    render(
+      <>
+        <Modal label="Form" onClose={closed} onBackdrop={closed}>
+          <NameForm onCancel={closed} />
+        </Modal>
+        <ConfirmHost />
+      </>,
+    );
+    return { closed, backdrop: () => screen.getByRole('dialog', { name: 'Form' }) };
+  };
+
+  it('closes at once while nothing was changed', async () => {
+    const user = userEvent.setup();
+    const { closed, backdrop } = open();
+    await user.click(backdrop());
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(closed).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks before a click outside, Escape or the corner button loses the text', async () => {
+    const user = userEvent.setup();
+    const { closed, backdrop } = open();
+    await user.type(screen.getByLabelText('Name'), 'Weekly report');
+    for (const leave of [
+      () => user.click(backdrop()),
+      () => user.keyboard('{Escape}'),
+      () => user.click(screen.getByRole('button', { name: 'Close' })),
+    ]) {
+      await leave();
+      expect(
+        await screen.findByRole('alertdialog', { name: 'Leave this form?' }),
+      ).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Stay' }));
+    }
+    expect(closed).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Name')).toHaveValue('Weekly report');
+
+    await user.click(backdrop());
+    await user.click(await screen.findByRole('button', { name: 'Leave' }));
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask at the own Cancel button', async () => {
+    const user = userEvent.setup();
+    const { closed } = open();
+    await user.type(screen.getByLabelText('Name'), 'Weekly report');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
 });

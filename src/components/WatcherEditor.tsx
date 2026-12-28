@@ -42,7 +42,12 @@ import {
   withArrival,
   withArrivalInputs,
 } from '../lib/watch-use';
-import { pathInputProblem, setWorkflowDefaults, type Workflow } from '../lib/workflow';
+import {
+  pathInputProblem,
+  sameContent,
+  setWorkflowDefaults,
+  type Workflow,
+} from '../lib/workflow';
 import { useAppStore } from '../store';
 import {
   AutomationInputs,
@@ -64,6 +69,7 @@ import {
 import { Notice } from './Notice';
 import { StartCheck } from './Preflight';
 import { TouchDetails } from './TouchLabel';
+import { useUnsaved } from './useUnsaved';
 
 export type Change = (patch: Partial<Watcher>) => void;
 
@@ -187,6 +193,17 @@ export function WebFields({
 const SAME_FOLDER = 'The workflow works in this folder too.';
 
 const NO_MAILBOX = { host: '', user: '', key: '' };
+
+/** What the person wrote, without what the form completes or chooses itself. */
+function asWritten(watcher: Watcher, isNew: boolean): Watcher {
+  const { mailbox, ...rest } = normalizeWatcher({
+    ...watcher,
+    address: completeAddress(watcher.address ?? ''),
+  });
+  const chosen =
+    isNew && mailbox !== undefined && !mailbox.host && !mailbox.user && !mailbox.key;
+  return mailbox === undefined || chosen ? rest : { ...rest, mailbox };
+}
 
 export function MailFields({
   form,
@@ -743,6 +760,8 @@ export function WatcherEditor({
   const [choosing, setChoosing] = useState(isNew && !kindKnown);
   const [chosen, setChosen] = useState(!isNew || kindKnown);
   const [form, setForm] = useState<Watcher>({ ...initial });
+  // What the form looked like before the person wrote anything in it.
+  const [begun, setBegun] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [mailWay, setMailWay] = useState<MailWay>(
@@ -752,6 +771,8 @@ export function WatcherEditor({
     setSaveError(null);
     setForm((f) => ({ ...f, ...patch }));
   };
+  const changed = !sameContent(asWritten(form, isNew), asWritten(begun, isNew));
+  useUnsaved(changed);
   // The pressed button is gone with its page, so the keyboard goes on at the
   // top of the next one.
   const title = useRef<HTMLHeadingElement>(null);
@@ -777,12 +798,15 @@ export function WatcherEditor({
     // The folder of a repository is no place for the files of mails.
     const place = (of: WatcherKind): string =>
       isGithubKind(of) ? 'repository' : of === 'folderChanged' ? 'watched' : of;
-    set({
+    const patch: Partial<Watcher> = {
       kind,
       checkIntervalSecs,
       ...(place(kind) === place(form.kind) ? {} : { repoDir: '' }),
       name: untouched || form.name === '' ? inWords(KINDS[kind].name) : form.name,
-    });
+    };
+    // Only choosing what starts it is quickly done again.
+    if (isNew && !changed) setBegun({ ...form, ...patch });
+    set(patch);
   };
   const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
   // As it is saved: completing an address must not count as another change,
