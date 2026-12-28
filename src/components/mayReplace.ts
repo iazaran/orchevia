@@ -19,16 +19,18 @@ const same = (a: object, b: object): boolean => sameContent(settings(a), setting
 
 /**
  * A form can be open for a while, and another device can save the same thing
- * meanwhile. Asks before `form`, which began as `began`, replaces that.
+ * meanwhile. Asks before `form`, which began as `began`, replaces that. `read`
+ * brings what is saved now: a list on the screen can be older. Fails when that
+ * cannot be read.
  */
 export async function mayReplace<T extends { id: string; name: string }>(
   form: T,
   began: T | null,
-  stored: readonly T[],
+  read: () => Promise<readonly T[]>,
 ): Promise<boolean> {
-  const now = stored.find((one) => one.id === form.id);
-  if (now === undefined || began === null || same(now, began) || same(now, form))
-    return true;
+  if (began === null) return true;
+  const now = (await read()).find((one) => one.id === form.id);
+  if (now === undefined || same(now, began) || same(now, form)) return true;
   return confirmDialog({
     title: `Replace the newer version of '${now.name}'?`,
     message:

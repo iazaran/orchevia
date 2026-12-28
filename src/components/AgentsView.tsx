@@ -319,14 +319,15 @@ export function AgentsView(): React.JSX.Element {
       });
     }
     void (async () => {
-      if (!(await mayReplace(profile, editing, profiles))) {
+      const saved = (): Promise<AgentProfile[]> => getBackend().listAgentProfiles();
+      if (!(await mayReplace(profile, editing, saved))) {
         setMessage(KEPT_NEWER, 'error');
         return;
       }
       for (const confirmation of confirmations)
         if (!(await confirmDialog({ ...confirmation, danger: true }))) return;
       persist(profile, onFailure);
-    })();
+    })().catch((err: unknown) => setMessage(errorMessage(err), 'error'));
   };
 
   const persist = (profile: AgentProfile, onFailure: () => void): void => {

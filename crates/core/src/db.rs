@@ -350,11 +350,17 @@ const FOR_EVERY_AGENT: [&str; 2] = [
 const AGENTS_CHANGED: &str = "agents.changedAt";
 
 /// What a run keeps about its execution. One that another version wrote in
-/// its own way must not hide all the others: it is left out, and the log says so.
-fn readable(id: &str, execution: &str) -> Option<RunExecution> {
-    serde_json::from_str(execution)
-        .map_err(|e| eprintln!("[orchevia] leaving out run '{id}', which cannot be read: {e}"))
-        .ok()
+/// its own way must not hide all the others. A finished one is left out, and
+/// the log says so. An open one stays without its details: it still holds its
+/// folder and its place, and a person can cancel it.
+fn readable(id: &str, status: &str, execution: &str) -> Option<RunExecution> {
+    match serde_json::from_str(execution) {
+        Ok(execution) => Some(execution),
+        Err(e) => {
+            eprintln!("[orchevia] run '{id}' cannot be read: {e}");
+            matches!(status, "pending" | "running" | "paused").then(RunExecution::default)
+        }
+    }
 }
 
 /// The file is made smaller when this much of it is empty, and a quarter.
@@ -2150,7 +2156,8 @@ impl SqliteDb {
                     continue;
                 }
             }
-            let Some(mut execution) = readable(&id, &row.get::<_, String>(6)?) else {
+            let status: String = row.get(2)?;
+            let Some(mut execution) = readable(&id, &status, &row.get::<_, String>(6)?) else {
                 continue;
             };
             if let Some(memory) = execution.memory.as_mut() {
@@ -2160,7 +2167,7 @@ impl SqliteDb {
                 execution,
                 id,
                 workflow_id: row.get(1)?,
-                status: RunStatus::parse_status(&row.get::<_, String>(2)?),
+                status: RunStatus::parse_status(&status),
                 started_at: row
                     .get::<_, String>(3)?
                     .parse()
@@ -2393,7 +2400,7 @@ impl SqliteDb {
         let mut out = Vec::new();
         for row in rows {
             let (id, workflow_id, status, started_at, finished_at, inputs, execution, open) = row?;
-            let Some(mut execution) = readable(&id, &execution) else {
+            let Some(mut execution) = readable(&id, &status, &execution) else {
                 continue;
             };
             // Lists show which memory a run continued, never its text (up to
@@ -6125,6 +6132,14 @@ mod feedback_tests {
                 [],
             )
             .expect("newer");
+        // It still works or waits, so it still holds its folder.
+        db.connection()
+            .expect("db")
+            .execute("UPDATE runs SET status = 'paused' WHERE id = 'run-2'", [])
+            .expect("paused");
+        assert_eq!(ids(db.list_active_runs().expect("active")), ["run-2"]);
+        assert_eq!(ids(db.list_runs(10).expect("runs")).len(), 2);
+        assert!(db.cancel_paused_run("run-2").expect("cancelled"));
         assert_eq!(ids(db.list_runs(10).expect("runs")), ["run-1"]);
         assert!(db.list_active_runs().expect("active").is_empty());
     }

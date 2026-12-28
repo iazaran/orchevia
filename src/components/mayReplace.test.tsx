@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
@@ -49,8 +49,10 @@ it('asks before an open form of a watcher replaces a newer version', async () =>
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     return screen.findByRole('dialog', { name: 'Watcher editor' });
   };
-  const change = (now: Partial<Watcher>): void =>
-    act(() => useAppStore.setState({ watchers: [{ ...watcher, ...now }] }));
+  // Saved by another device: the list on the screen does not know it yet.
+  const change = (now: Partial<Watcher>): void => {
+    vi.spyOn(backend, 'listWatchers').mockResolvedValue([{ ...watcher, ...now }]);
+  };
   let form = await open();
   change({ words: 'cats' });
   await user.click(within(form).getByRole('button', { name: /^Save/ }));
@@ -68,7 +70,7 @@ it('asks before an open form of a watcher replaces a newer version', async () =>
     expect(screen.queryByRole('dialog', { name: 'Watcher editor' })).toBeNull();
   });
   form = await open();
-  change({ lastCheckedAt: '2026-12-28T09:00:00Z', lastResult: 'quiet' });
+  change({ words: 'cats', lastCheckedAt: '2026-12-28T09:00:00Z', lastResult: 'quiet' });
   await user.click(within(form).getByRole('button', { name: /^Save/ }));
   await waitFor(() => {
     expect(save).toHaveBeenCalledTimes(2);
@@ -89,16 +91,16 @@ it('asks before an open form of an AI replaces a newer version', async () => {
   );
   await user.click(await screen.findByRole('button', { name: /^Edit/ }));
   const form = await screen.findByRole('dialog', { name: 'Edit AI' });
-  act(() => {
-    const { profiles } = useAppStore.getState();
-    useAppStore.setState({
-      profiles: profiles.map((one) =>
-        one.id === 'writer' ? { ...one, model: 'opus' } : one,
-      ),
-    });
-  });
+  // Saved by another device: the list on the screen does not know it yet.
+  const newer = (await backend.listAgentProfiles()).map((one) =>
+    one.id === 'writer' ? { ...one, model: 'opus' } : one,
+  );
+  const list = vi.spyOn(backend, 'listAgentProfiles').mockResolvedValue(newer);
   await user.click(within(form).getByRole('button', { name: /^Save/ }));
   await user.click(within(await question()).getByRole('button', { name: 'Cancel' }));
   expect(await screen.findByText(KEPT_NEWER)).toBeVisible();
+  list.mockRejectedValueOnce(new Error('The computer does not answer.'));
+  await user.click(within(form).getByRole('button', { name: /^Save/ }));
+  expect(await screen.findByText('The computer does not answer.')).toBeVisible();
   expect(save).not.toHaveBeenCalled();
 });

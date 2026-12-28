@@ -251,7 +251,9 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
 
   // A problem is shown in the form, where it can be corrected.
   const saveSchedule = async (schedule: Schedule): Promise<void> => {
-    if (!(await mayReplace(schedule, editingSchedule, schedules)))
+    if (
+      !(await mayReplace(schedule, editingSchedule, () => getBackend().listSchedules()))
+    )
       throw new Error(KEPT_NEWER);
     await getBackend().saveSchedule(schedule);
     setEditingSchedule(null);
@@ -263,7 +265,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     reload();
   };
   const saveWatcher = async (watcher: Watcher): Promise<void> => {
-    if (!(await mayReplace(watcher, editingWatcher, watchers)))
+    if (!(await mayReplace(watcher, editingWatcher, () => getBackend().listWatchers())))
       throw new Error(KEPT_NEWER);
     const paused = watchers.some((one) => one.id === watcher.id && !one.enabled);
     if (watcher.enabled && paused && asksAboutPause(watcher)) {
@@ -677,7 +679,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                 </div>
                 <div>
                   <dt>Last check</dt>
-                  <dd title={w.lastCheckedAt ?? undefined}>
+                  <dd title={w.lastCheckedAt}>
                     {w.lastCheckedAt !== undefined
                       ? formatTime(w.lastCheckedAt)
                       : 'never'}
