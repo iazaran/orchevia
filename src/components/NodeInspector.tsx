@@ -71,7 +71,7 @@ import {
   WebStepEditor,
 } from './PlainStepEditors';
 import { WorkflowStepEditor } from './WorkflowStepEditor';
-import { KeyValueTextarea, LinesTextarea } from './DraftText';
+import { KeyValueTextarea, LinesTextarea, MORE_LINES_HINT } from './DraftText';
 import { Notice, useNoticeMessage } from './Notice';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
@@ -716,6 +716,7 @@ export function GitHubEditor({
                 setOp(next);
               }}
             />
+            <span className="field-hint">{MORE_LINES_HINT}</span>
           </div>
           <GitTextField
             label="Save its files to this folder of the repository (optional)"
@@ -1022,6 +1023,7 @@ export function McpNodeEditor({
         <span className="field-hint">
           Results and answers work here too, such as {'{{input.ticket}}'}.
         </span>
+        <span className="field-hint">{MORE_LINES_HINT}</span>
       </div>
     </>
   );
