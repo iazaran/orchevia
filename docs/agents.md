@@ -256,7 +256,8 @@ before saving. Existing workflows retain their saved bindings.
 2. In **Settings → AI agents**, pick a CLI and choose **Use this AI** or **Add another**.
    You can set a model, speed, working directory mode and timeout.
 3. Add an **AI step** in a workflow, pick the profile, write the prompt, and
-   run explicitly with ▶ Run. Use **Show the exact command** to see the exact argv.
+   run explicitly with ▶ Run. Use **Show the exact command** to see the exact argv. It follows
+   what you change in the step and in the AI until you hide it, and you can copy it.
 
 Command shapes (built by the adapter, never by the engine or UI):
 

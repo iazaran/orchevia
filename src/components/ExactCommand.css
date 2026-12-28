@@ -1,0 +1,12 @@
+.exact-command {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 8px;
+}
+.exact-command .log-block {
+  width: 100%;
+}
+.command-option {
+  white-space: nowrap;
+}

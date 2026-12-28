@@ -55,6 +55,7 @@ import { ConditionEditor } from './ConditionEditor';
 import { BrowseButton, DirPicker } from './DirPicker';
 import { ValueText } from './ValueText';
 import { DurationField } from './DurationField';
+import { ExactCommand } from './ExactCommand';
 import { FileStepEditor } from './FileStepEditor';
 import { InsertValue } from './InsertValue';
 import { MoreSettings } from './MoreSettings';
@@ -909,10 +910,6 @@ export function NodeInspector(): React.JSX.Element | null {
   const simple = useSimple();
   // Each preview remembers its workflow and step: no other step shows it.
   const [preview, setPreviewState] = useState<{ key: string; text: string } | null>(null);
-  const [agentPreview, setAgentPreviewState] = useState<{
-    key: string;
-    text: string;
-  } | null>(null);
   const [detectingBranch, setDetectingBranch] = useState(false);
   // Only a question that was just made gets its name from its words: another
   // workflow, a schedule or a form can use the name of an older one.
@@ -1493,13 +1490,7 @@ export function NodeInspector(): React.JSX.Element | null {
       text === null ? (current?.key === key ? null : current) : { key, text },
     );
   };
-  const setAgentPreview = (text: string | null, key = previewKey): void => {
-    setAgentPreviewState((current) =>
-      text === null ? (current?.key === key ? null : current) : { key, text },
-    );
-  };
   const shownPreview = preview?.key === previewKey ? preview.text : null;
-  const shownAgentPreview = agentPreview?.key === previewKey ? agentPreview.text : null;
 
   /** Preview the real argv (a script runs as `<interpreter> <script> args…`). */
   const refreshPreview = (config = node.config): void => {
@@ -2388,47 +2379,12 @@ export function NodeInspector(): React.JSX.Element | null {
                   so.
                 </span>
               </div>
-              <div className="field">
-                <button
-                  className="btn"
-                  onClick={() => {
-                    const profileId = node.config.agentProfileId ?? '';
-                    if (profileId === '') {
-                      setAgentPreview('Choose an AI agent first.');
-                      return;
-                    }
-                    const key = previewKey;
-                    void getBackend()
-                      .previewAgentCommand(
-                        profileId,
-                        node.config.prompt ?? '',
-                        node.config.workingDir ?? workflow.defaults?.repoDir,
-                      )
-                      .then((p) => {
-                        setAgentPreview(p.preview, key);
-                      })
-                      .catch((err: unknown) => {
-                        setAgentPreview(null, key);
-                        useAppStore
-                          .getState()
-                          .pushUiNotice({ content: errorMessage(err), variant: 'error' });
-                      });
-                  }}
-                >
-                  Show the exact command
-                </button>
-                {shownAgentPreview !== null && shownAgentPreview !== '' && (
-                  <>
-                    <div className="log-block" style={{ marginTop: 8 }}>
-                      {shownAgentPreview}
-                    </div>
-                    <span className="field-hint">
-                      For the first try. The names in {'{{…}}'} are filled in when it
-                      runs.
-                    </span>
-                  </>
-                )}
-              </div>
+              <ExactCommand
+                key={previewKey}
+                profileId={node.config.agentProfileId ?? ''}
+                prompt={node.config.prompt ?? ''}
+                workingDir={node.config.workingDir ?? workflow.defaults?.repoDir}
+              />
             </>
           )}
           {WORKING_KINDS.has(node.type) && (

@@ -39,34 +39,40 @@ function HiddenValues({
         The hidden words are only shown on the computer itself.
       </p>
     );
-  if (values === null)
-    return (
-      <>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            load().then(setValues, (reason: unknown) => setError(errorMessage(reason)));
-          }}
-        >
-          Show the hidden words
-        </button>
-        {error !== null && (
-          <Notice variant="error" inline>
-            {error}
-          </Notice>
-        )}
-      </>
-    );
   return (
-    <dl className="hidden-values" aria-label="Hidden words">
-      {values.map(({ label, value }) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd dir="auto">{value ?? 'Not kept, because it is a password or a key.'}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <button
+        type="button"
+        className="btn"
+        aria-expanded={values !== null}
+        onClick={() => {
+          setError(null);
+          // They are gone from the page then, and not only out of sight.
+          if (values !== null) setValues(null);
+          else
+            load().then(setValues, (reason: unknown) => setError(errorMessage(reason)));
+        }}
+      >
+        {values === null ? 'Show the hidden words' : 'Hide the hidden words'}
+      </button>
+      {error !== null && (
+        <Notice variant="error" inline>
+          {error}
+        </Notice>
+      )}
+      {values !== null && (
+        <dl className="hidden-values" aria-label="Hidden words">
+          {values.map(({ label, value }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd dir="auto">
+                {value ?? 'Not kept, because it is a password or a key.'}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
   );
 }
 
