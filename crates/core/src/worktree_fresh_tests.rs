@@ -1,4 +1,6 @@
-use super::super::newest::{fetch, Missing};
+use super::super::newest::fetch;
+#[cfg(unix)]
+use super::super::newest::Missing;
 use super::*;
 
 /// The project of [`Bench`] with a server that is one commit ahead of it.
