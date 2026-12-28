@@ -2,6 +2,9 @@
  "'{0}' starts {1} on this computer, not {2}. Write '{3}' or '{4}' as the executable of this profile in Settings → AI agents, for the one you want.": [
   1
  ],
+ "1 commit of {0} pushed to {1}. The newest is {2}.\n{3}": [
+  0
+ ],
  "<1>Go on in your browser.</1> The page of {0} is open there. Sign in, agree, and come back here.": [
   0
  ],
@@ -48,6 +51,12 @@
   0
  ],
  "Asking {0}…": [
+  0
+ ],
+ "Branch {0} of {1}": [
+  0
+ ],
+ "Cannot parse `gh api {0}` output.": [
   0
  ],
  "Cannot read the folder {0}: {1}": [
@@ -183,6 +192,9 @@
  "File {0}": [
   0
  ],
+ "Find a tool of {0}": [
+  0
+ ],
  "For a while, “<1>{0}</1>” prepares in private what it would do. You go on working as always, and then you compare. It sends and changes nothing.": [
   0
  ],
@@ -190,6 +202,9 @@
   0
  ],
  "Handled by {0}.": [
+  0
+ ],
+ "How many conversations are open: {0}": [
   0
  ],
  "If {0} does not answer, {1} is not asked for this step. {2}": [
@@ -232,8 +247,18 @@
  "Lists the files of {0}": [
   0
  ],
+ "Look for {0}": [
+  0
+ ],
+ "Look for {0} among the apps for AI steps": [
+  0
+ ],
  "Look: {0}": [
   0
+ ],
+ "Made from the documentation of {0}. Not tested with a real account yet, so look at the first result in {1}.": [
+  0,
+  1
  ],
  "Make the branch {0}": [
   0
@@ -293,6 +318,9 @@
   0
  ],
  "Preview {0}": [
+  0
+ ],
+ "Push the branch {0}": [
   0
  ],
  "Questions from {0}": [
@@ -445,6 +473,12 @@
  "The answer of {0} is too long.": [
   0
  ],
+ "The branch {0} on the server got new commits at this moment. Get them first, for example with “git pull”. Nothing was pushed.\n{1}": [
+  0
+ ],
+ "The branch {0} on the server has commits that this folder does not have. Get them first, for example with “git pull”. Orchevia never writes over them, so nothing was pushed.": [
+  0
+ ],
  "The connection and its key are removed from this computer. {0} still knows the key; delete it there too if you no longer need it.": [
   0
  ],
@@ -458,6 +492,9 @@
   1
  ],
  "The entries have none of the fields of this table: {0}.": [
+  0
+ ],
+ "The folder is on {0}, the main branch of the project. Make another branch for the changes, or allow this in the step. Nothing was pushed.": [
   0
  ],
  "The folder with your documents is not there: {0}. Choose another one, or leave it empty.": [
@@ -481,7 +518,16 @@
  "The names of new and changed files{0} in the folder {1}.": [
   1
  ],
+ "The newest commit of {0} pushed to {1}. The newest is {2}.\n{3}": [
+  0
+ ],
  "The notes from {0} ({1}) leave this memory. The run itself stays in Runs.": [
+  0
+ ],
+ "The open conversations: {0}": [
+  0
+ ],
+ "The test to {0} did not arrive. {1} You can change this service in Automations.": [
   0
  ],
  "The text holds no entries. It must be JSON, or a table whose first line has the names of the fields: {0}.": [
@@ -494,6 +540,21 @@
   0
  ],
  "There is a newer comment of yours with other words, and nobody can tell whether it is the one of this step: {0}": [
+  0
+ ],
+ "There is no open pull request of the branch {0}. Open one first, or write its number in the step.": [
+  0
+ ],
+ "There is no ready action for {0}. An AI step can use it. The setup is in this list.": [
+  0
+ ],
+ "There is no ready action for {0}. Search the public list below for an AI step, or choose Another app.": [
+  0
+ ],
+ "There is nothing to push: the branch {0} has no commits of its own.": [
+  0
+ ],
+ "There is nothing to push: the server has the newest commit of {0} already.": [
   0
  ],
  "These stop working until you choose another connection: {0}. The key is removed from this computer. Delete it in {1} too if you no longer need it.": [
@@ -517,6 +578,9 @@
  "This is what became of “<1>{0}</1>”, imported on {1}. Nothing starts by itself, and no account or key came along.": [
   0
  ],
+ "This project has several servers, and Git does not say where the branch {0} belongs. Push it once yourself, then the step knows it.": [
+  0
+ ],
  "This step changes something in {0}, so it is not tried from here. A rehearsal reads your real data and shows what the step would do, without doing it.": [
   0
  ],
@@ -529,6 +593,9 @@
   2
  ],
  "Took the {0} branch": [
+  0
+ ],
+ "Tools of {0}": [
   0
  ],
  "Type your own number: {0}, {1}": [
@@ -565,6 +632,9 @@
   0
  ],
  "What should it do in {0}?": [
+  0
+ ],
+ "What the reviewers decided: {0}": [
   0
  ],
  "What to look at: {0}": [
@@ -666,6 +736,9 @@
  ],
  "{0} checks again {1}.": [
   0
+ ],
+ "{0} commits of {1} pushed to {2}. The newest is {3}.\n{4}": [
+  1
  ],
  "{0} could not be looked at.": [
   0
@@ -874,6 +947,15 @@
  "{0} named another address for the next page.": [
   0
  ],
+ "{0} need the file {1}": [
+  1
+ ],
+ "{0} need the folder {1}": [
+  1
+ ],
+ "{0} need {1}": [
+  1
+ ],
  "{0} needs an AI. Choose another one.": [
   0
  ],
@@ -968,6 +1050,9 @@
   0
  ],
  "{0}, item {1}:": [
+  0
+ ],
+ "{0}, line {1}": [
   0
  ],
  "{0}, one AI step. It uses your own plan, with the limits and charges of your provider.": [
