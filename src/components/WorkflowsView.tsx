@@ -9,6 +9,7 @@ import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { isElsewhere } from '../lib/ai-services';
 import { HelpMark } from './HelpMark';
 import { AlongsideCard } from './Alongside';
+import { DraftAiShare } from './DraftAiShare';
 import { DraftChecks } from './DraftChecks';
 import { DraftConnections } from './DraftConnections';
 import { DraftForAll } from './DraftForAll';
@@ -3192,6 +3193,7 @@ export function WorkflowsView(): React.JSX.Element {
                       <p dir="auto">{preview.explanation}</p>
                     </details>
                   )}
+                  <DraftAiShare draft={preview.workflow} />
                 </div>
                 <GenerationTimings history={progress.history} />
                 <DraftChecks

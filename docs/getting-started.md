@@ -436,6 +436,13 @@ When one app, workflow or helper clearly fits a step, the preview has already ch
 says so. Change it there if you want another. If a draft has a mistake that Orchevia can
 describe, it asks the same AI once to correct it, before you see the preview.
 
+The preview also says how many steps ask an AI each time the workflow runs, for example
+“3 of 9 steps ask an AI each time it runs. The others follow fixed rules.” Orchevia counts
+this from the steps, whatever the AI wrote about them. It names the steps that can ask more
+than once: for each entry of a list, in each round, or because another AI checks the answer.
+“No AI is needed to run it” does not mean that nothing leaves your computer, so the preview
+also names the steps that send or fetch something without an AI.
+
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**
 stops the request and keeps your text, inputs and folder. Generate again to retry.

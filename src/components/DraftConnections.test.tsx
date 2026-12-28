@@ -130,6 +130,7 @@ afterEach(() => {
 it('sends the actions that possibly fit, and fills in the only connection', async () => {
   await connect('pennylane', 'Our books');
   const { workflow, section, asked } = await draft();
+  expect(screen.getByText(/^No AI is needed to run it/)).toBeVisible();
   // Only ids go out, never the name of the connection.
   expect(asked).toHaveBeenCalledWith(
     expect.any(String),

@@ -1,12 +1,8 @@
 import type { AppConnection } from '../lib/business-apps';
 import { appsOfDraft, draftConnection } from '../lib/draft-connections';
-import { andList } from '../lib/language';
-import { stepName } from '../lib/run-report';
-import type { Workflow, WorkflowNode } from '../lib/workflow';
+import { stepNames } from '../lib/run-report';
+import type { Workflow } from '../lib/workflow';
 import { ConnectionField } from './AppStepEditor';
-
-const stepNames = (steps: readonly WorkflowNode[]): string =>
-  andList(steps.map((step) => `“${stepName(step.id, step)}”`));
 
 /** Which connection the steps of a draft use, once for each app (v1.3.0). */
 export function DraftConnections({
