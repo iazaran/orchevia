@@ -694,6 +694,8 @@ describe('Automations view', () => {
         await expectNoAxeViolations();
       }
       await user.keyboard('{Escape}');
+      await expectNoAxeViolations();
+      await user.click(screen.getByRole('button', { name: 'Leave' }));
       await checkDialog(
         user,
         screen.getByRole('button', { name: '+ New schedule' }),
