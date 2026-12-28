@@ -566,6 +566,7 @@ fn open_app() {
             commands::save_mcp_server,
             commands::delete_mcp_server,
             commands::mcp_list_tools,
+            commands::remembered_mcp_tools,
             commands::mcp_env_present,
             commands::mcp_preview,
             commands::list_schedules,

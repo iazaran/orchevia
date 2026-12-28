@@ -4,8 +4,9 @@
 //! The argument lists come from the builders the engine and workflow
 //! generation use ([`build_agent_command`], [`build_text_agent_command`],
 //! [`build_session_command`] and [`crate::generation::generator_command`]),
-//! with every permission level and effort a profile can hold, so the canary
-//! cannot drift from what Orchevia really sends. Every run must be accepted:
+//! with every permission level, effort and speed a profile can hold, so the
+//! canary cannot drift from what Orchevia really sends. Codex is asked for its
+//! options first (`codex exec --help`), as in the app. Every run must be accepted:
 //! no refused or ignored argument. The output Orchevia reads without an
 //! account must still read the same way: the `--version` line through
 //! [`crate::tools::version_line`], and the structured stream through
@@ -30,7 +31,7 @@
 use crate::agent_output::AgentOutput;
 use crate::agents::{
     build_agent_command, build_session_command, build_text_agent_command, AdapterKind, AgentEffort,
-    AgentProfile, PermissionLevel, WorkingDirMode,
+    AgentProfile, AgentSpeed, PermissionLevel, WorkingDirMode,
 };
 use crate::process::{CommandSpec, ProcessGroup, ProcessResult};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -103,6 +104,8 @@ struct Invocation {
     /// The session a resumed turn must report; Orchevia drops the
     /// conversation when the CLI answers with another one.
     resumes: Option<String>,
+    /// The speed of this session, for its next turn.
+    speed: Option<AgentSpeed>,
 }
 
 /// What a finished or stopped run printed.
@@ -187,12 +190,28 @@ fn push(
         spec,
         reading,
         resumes: None,
+        speed: None,
     });
 }
 
+/// `build` with an AI that asks for this speed. Orchevia asks for Fast only from
+/// the program that it finds by itself, so the profile names no program.
+fn at_speed(
+    speed: AgentSpeed,
+    executable: &str,
+    mut profile: AgentProfile,
+    build: impl FnOnce(&AgentProfile) -> Result<CommandSpec, String>,
+) -> Result<CommandSpec, String> {
+    profile.speed = Some(speed);
+    profile.executable = None;
+    let mut spec = crate::codex_options::standing_in(executable, || build(&profile))?;
+    spec.executable = executable.to_string();
+    Ok(spec)
+}
+
 /// Every one-shot command Orchevia builds for `adapter`: Agent nodes at each
-/// permission level a profile can hold and at each effort, the text
-/// invocation and workflow generation.
+/// permission level a profile can hold, at each effort and at each speed, the
+/// text invocation and workflow generation.
 fn invocations(adapter: AdapterKind, executable: &str, repo: &str) -> Vec<Invocation> {
     let mut list = Vec::new();
     for level in [
@@ -226,6 +245,17 @@ fn invocations(adapter: AdapterKind, executable: &str, repo: &str) -> Vec<Invoca
             &mut list,
             format!("Agent node, {effort} effort"),
             build_agent_command(&profile, PROMPT, Some(repo)),
+            Reading::Events,
+        );
+    }
+    for speed in [AgentSpeed::Normal, AgentSpeed::Fast] {
+        let profile = profile(adapter, executable, PermissionLevel::CliSettings, None);
+        push(
+            &mut list,
+            format!("Agent node, {speed:?} speed"),
+            at_speed(speed, executable, profile, |profile| {
+                build_agent_command(profile, PROMPT, Some(repo))
+            }),
             Reading::Events,
         );
     }
@@ -266,26 +296,37 @@ fn invocations(adapter: AdapterKind, executable: &str, repo: &str) -> Vec<Invoca
     list
 }
 
-/// A session group turn: the first one, or one resuming `resume`.
+/// A session group turn: the first one, or one resuming `resume`. With a speed,
+/// it has a level of thinking too.
 fn session_turn(
     adapter: AdapterKind,
     executable: &str,
     repo: &str,
+    speed: Option<AgentSpeed>,
     resume: Option<&str>,
 ) -> Invocation {
-    let profile = profile(adapter, executable, PermissionLevel::CliSettings, None);
-    let label = if resume.is_some() {
-        "session group, resumed turn"
+    let effort = speed.map(|_| "high");
+    let profile = profile(adapter, executable, PermissionLevel::CliSettings, effort);
+    let mut label = if resume.is_some() {
+        "session group, resumed turn".to_string()
     } else {
-        "session group, first turn"
+        "session group, first turn".to_string()
     };
-    let spec = build_session_command(&profile, PROMPT, Some(repo), resume)
-        .unwrap_or_else(|error| panic!("{label}: Orchevia could not build it: {error}"));
+    let build = |profile: &AgentProfile| build_session_command(profile, PROMPT, Some(repo), resume);
+    let spec = match speed {
+        Some(speed) => {
+            label = format!("{label}, high effort, {speed:?} speed");
+            at_speed(speed, executable, profile, build)
+        }
+        None => build(&profile),
+    }
+    .unwrap_or_else(|error| panic!("{label}: Orchevia could not build it: {error}"));
     Invocation {
-        label: label.into(),
+        label,
         spec,
         reading: Reading::SessionEvents,
         resumes: resume.map(str::to_string),
+        speed,
     }
 }
 
@@ -716,7 +757,9 @@ fn check_cli(adapter: AdapterKind, variable: &str) {
     };
 
     let mut pending = invocations(adapter, &executable, &repo);
-    pending.push(session_turn(adapter, &executable, &repo, None));
+    for speed in [None, Some(AgentSpeed::Normal), Some(AgentSpeed::Fast)] {
+        pending.push(session_turn(adapter, &executable, &repo, speed, None));
+    }
     let mut index = 0;
     while index < pending.len() {
         let invocation = pending[index].clone();
@@ -751,12 +794,14 @@ fn check_cli(adapter: AdapterKind, variable: &str) {
         }
         if invocation.reading == Reading::SessionEvents && invocation.resumes.is_none() {
             match session {
-                Some(id) => pending.push(session_turn(adapter, &executable, &repo, Some(&id))),
-                None => problems.push(
-                    "session group, resumed turn: not checked, the first turn reported no \
-                     session id"
-                        .into(),
-                ),
+                Some(id) => {
+                    let speed = invocation.speed;
+                    pending.push(session_turn(adapter, &executable, &repo, speed, Some(&id)));
+                }
+                None => problems.push(format!(
+                    "{}: its resumed turn was not checked, the first turn reported no session id",
+                    invocation.label
+                )),
             }
         }
     }
@@ -921,7 +966,7 @@ fn only_a_codex_turn_counts_as_reaching_the_provider() {
 
 #[test]
 fn codex_login_message_cannot_replace_events_or_hide_a_refused_flag() {
-    let mut turn = session_turn(AdapterKind::Codex, "codex", ".", None);
+    let mut turn = session_turn(AdapterKind::Codex, "codex", ".", None, None);
     let login = "Error: Not logged in. Run `codex login` or set CODEX_API_KEY.";
     for reading in [Reading::Events, Reading::SessionEvents] {
         turn.reading = reading;
@@ -947,6 +992,7 @@ fn signed_out_streams_read_the_way_orchevia_reads_them() {
             },
             reading,
             resumes: resumes.map(str::to_string),
+            speed: None,
         };
         assess(adapter, &invocation, out)
     };
@@ -1079,7 +1125,7 @@ fn version_probes_explain_what_environment_would_show() {
 }
 
 #[test]
-fn invocations_cover_every_permission_level_effort_and_output_mode() {
+fn invocations_cover_every_permission_level_effort_speed_and_output_mode() {
     let repo = std::env::temp_dir().to_string_lossy().into_owned();
     let has = |list: &[Invocation], words: &[&str]| {
         list.iter().any(|i| {
@@ -1134,6 +1180,14 @@ fn invocations_cover_every_permission_level_effort_and_output_mode() {
         let config = format!("model_reasoning_effort=\"{effort}\"");
         assert!(has(&codex, &["-c", &config]), "{effort}");
     }
+    for tier in ["default", "fast"] {
+        let config = format!("service_tier=\"{tier}\"");
+        assert!(has(&codex, &["-c", &config]), "{tier}");
+    }
+    for fast in [false, true] {
+        let settings = format!("{{\"fastMode\":{fast}}}");
+        assert!(has(&claude, &["--settings", &settings]), "{fast}");
+    }
     // Workflow generation sends the text invocation; both labels stay visible.
     for list in [&claude, &codex] {
         for invocation in list.iter() {
@@ -1158,9 +1212,14 @@ fn invocations_cover_every_permission_level_effort_and_output_mode() {
         }
     }
     let id = "01a188ec-7181-7e11-8454-e3635dc14f67";
-    let resumed = session_turn(AdapterKind::Claude, "claude", &repo, Some(id));
+    let resumed = session_turn(AdapterKind::Claude, "claude", &repo, None, Some(id));
     assert!(resumed.spec.args.windows(2).any(|w| w == ["--resume", id]));
-    let resumed = session_turn(AdapterKind::Codex, "codex", &repo, Some(id));
+    let fast = Some(AgentSpeed::Fast);
+    let resumed = session_turn(AdapterKind::Codex, "codex", &repo, fast, Some(id));
+    assert!(has(
+        std::slice::from_ref(&resumed),
+        &["-c", "service_tier=\"fast\""]
+    ));
     assert!(resumed.spec.args.windows(2).any(|w| w == ["resume", id]));
     assert_eq!(resumed.spec.args.last().map(String::as_str), Some("-"));
     assert_eq!(resumed.resumes.as_deref(), Some(id));

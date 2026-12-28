@@ -33,6 +33,9 @@ pub struct ModelCatalog {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_tag: Option<String>,
     pub models: Vec<CliModel>,
+    /// Only for Codex: what a command of this version looks like.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_options: Option<crate::codex_options::CodexOptions>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -175,6 +178,7 @@ fn parse_catalog(adapter: AdapterKind, account: &Value, catalog: &Value) -> Mode
         signed_in,
         account_tag: account_tag(adapter, if claude { account } else { &account["account"] }),
         models,
+        codex_options: None,
     }
 }
 
@@ -268,7 +272,7 @@ pub async fn inspect_models(mut tool: crate::tools::ToolStatus) -> crate::tools:
         return tool;
     };
     let env = crate::tools::search_environment();
-    let catalog = if adapter.supports_profile_controls() {
+    let mut catalog = if adapter.supports_profile_controls() {
         tokio::time::timeout(Duration::from_secs(8), initialize(adapter, None, program))
             .await
             .ok()
@@ -278,6 +282,11 @@ pub async fn inspect_models(mut tool: crate::tools::ToolStatus) -> crate::tools:
     } else {
         listed_models(adapter, program).await
     };
+    if adapter == AdapterKind::Codex {
+        let program = std::path::PathBuf::from(program);
+        let asks = move || crate::codex_options::of_program(&program, None);
+        catalog.codex_options = tokio::task::spawn_blocking(asks).await.ok();
+    }
     tool.catalog = Some(catalog);
     crate::tools::remember_catalog(&env, &tool);
     tool
@@ -370,7 +379,7 @@ async fn initialize(
             ]);
             if let Some(model) = model {
                 args.extend(["--model", model]);
-                args.extend(AgentSpeed::Fast.arguments(adapter)?);
+                args.extend(AgentSpeed::Fast.claude_arguments());
             }
             r#"{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
 "#

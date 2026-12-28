@@ -25,7 +25,11 @@ describe('provider browser', () => {
       ...codexTool,
       path: '/opt/test/codex',
       version: '0.166.0',
-      catalog: { signedIn: true, models: codexTool.catalog?.models.slice(1) ?? [] },
+      catalog: {
+        signedIn: true,
+        models: codexTool.catalog?.models.slice(1) ?? [],
+        codexOptions: { effort: true, serviceTier: true },
+      },
     });
     useAppStore.setState({
       tools: FOUND_CLIS,
@@ -79,6 +83,9 @@ describe('provider browser', () => {
     expect(await screen.findByText(/0.166.0/)).toBeVisible();
     expect(options()).toEqual(['As usual', 'High · please check', 'Low']);
     expect(screen.queryByRole('button', { name: 'gpt-6.3-astra' })).toBeNull();
+    // This one has the newer options.
+    await user.selectOptions(effort, 'low');
+    expect(screen.getByText('--effort low')).toBeVisible();
   });
 
   it('focuses one provider, filters its profiles and keeps the selection across discovery', async () => {

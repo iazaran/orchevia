@@ -326,6 +326,7 @@ import {
   type GitHubState,
   type McpServerConfig,
   type McpToolInfo,
+  type RememberedTools,
   type McpCheckReport,
   MCP_CHECK_LABELS,
 } from './integrations';
@@ -1138,6 +1139,8 @@ export interface Backend {
   saveMcpServer(server: McpServerConfig): Promise<McpServerConfig>;
   deleteMcpServer(id: string): Promise<boolean>;
   mcpListTools(serverId: string): Promise<McpToolInfo[]>;
+  /** What each saved app could do when it was last asked, by its id. Starts nothing. */
+  rememberedMcpTools(): Promise<Record<string, RememberedTools>>;
   /** Check a server on request; never calls a tool. Cancel with `cancelMcpCheck`. */
   mcpCheckServer(serverId: string): Promise<McpCheckReport>;
   cancelMcpCheck(serverId: string): Promise<boolean>;
@@ -2194,6 +2197,9 @@ class TauriBackend implements Backend {
   mcpListTools(serverId: string): Promise<McpToolInfo[]> {
     return this.invoke('mcp_list_tools', { serverId });
   }
+  rememberedMcpTools(): Promise<Record<string, RememberedTools>> {
+    return this.invoke('remembered_mcp_tools');
+  }
   mcpEnvPresent(names: string[]): Promise<{ name: string; present: boolean }[]> {
     return this.invoke('mcp_env_present', { names });
   }
@@ -2919,6 +2925,7 @@ function mockImageSvg(name: string, step: string): string {
 }
 
 class MockBackend implements Backend {
+  private appTools = new Map<string, RememberedTools & { setup: string }>();
   private workspace = new MockWorkspace();
   private sharedReports = new MockSharedReports();
   async workspacePreview(workflowId: string): Promise<SharePreview> {
@@ -8813,6 +8820,7 @@ class MockBackend implements Backend {
         `${ADAPTERS[profile.adapter].name} takes prompts as a command argument. Shorten the prompt, reduce the step's context character limit, or clear Include the run's memory on this step (or lower the memory's budget). The prompt must fit in 120 KiB.`,
       );
     }
+    const codex = profileTool(profile, await this.detectTools())?.catalog?.codexOptions;
     // Mirrors agents.rs build_agent_command: Claude/Codex read the prompt from
     // stdin, structured unless the profile's own arguments pick a format.
     const structured =
@@ -8841,8 +8849,8 @@ class MockBackend implements Backend {
       args.push('--model', (profile.model ?? '').trim());
     }
     args.push(
-      ...effortArgs(profile),
-      ...speedArgs(profile),
+      ...effortArgs(profile, codex),
+      ...speedArgs(profile, codex),
       ...permissionArgs(profile),
       ...browserArgs(profile),
     );
@@ -8985,12 +8993,29 @@ class MockBackend implements Backend {
     const server = this.mcpServers.get(serverId);
     if (!server) throw new Error(`Unknown MCP server '${serverId}'.`);
     const preset = matchMcpPreset(server);
-    if (preset?.tools.length)
-      return preset.tools.map(({ name, args }) => ({
-        name,
-        description: `Mock tool (browser dev). ${args}`,
-      }));
-    return [{ name: 'example_tool', description: 'Mock tool (browser dev).' }];
+    const tools = preset?.tools.length
+      ? preset.tools.map(({ name, args }) => ({
+          name,
+          description: `Mock tool (browser dev). ${args}`,
+        }))
+      : [{ name: 'example_tool', description: 'Mock tool (browser dev).' }];
+    this.appTools.set(serverId, {
+      setup: JSON.stringify([server.command, server.args]),
+      tools: tools.map(({ name, description }) => ({ name, about: description })),
+      checkedAt: new Date().toISOString(),
+    });
+    return tools;
+  }
+
+  /** Like db.rs: a list from another command or other arguments says nothing. */
+  async rememberedMcpTools(): Promise<Record<string, RememberedTools>> {
+    return Object.fromEntries(
+      [...this.appTools].flatMap(([id, { setup, tools, checkedAt }]) => {
+        const server = this.mcpServers.get(id);
+        const now = server && JSON.stringify([server.command, server.args]);
+        return setup === now ? [[id, { tools, checkedAt }]] : [];
+      }),
+    );
   }
 
   async mcpCheckServer(serverId: string): Promise<McpCheckReport> {

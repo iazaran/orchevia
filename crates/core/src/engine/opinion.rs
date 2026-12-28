@@ -916,6 +916,7 @@ impl Line {
         }
         let folder = Empty::new().map_err(|error| Stop::Failed(error.to_string()))?;
         let place = folder.0.to_string_lossy().into_owned();
+        crate::codex_options::look(&profile, Some(&place)).await;
         let spec = build_agent_command(&profile, &text, Some(&place)).map_err(Stop::Failed)?;
         let (decode, output_note) = match structured_output(&profile) {
             StructuredOutput::Supported => (Some(profile.adapter), None),

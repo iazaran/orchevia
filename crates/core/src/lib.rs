@@ -25,6 +25,7 @@ pub mod by_hand;
 pub mod checks;
 mod chosen_files;
 pub mod claims;
+pub mod codex_options;
 mod column_names;
 pub mod conditions;
 pub mod connected;

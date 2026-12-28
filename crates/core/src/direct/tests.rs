@@ -605,6 +605,24 @@ async fn an_app_that_is_gone_stops_the_step_before_anything_is_sent() {
         .contains("removed or turned off"));
 }
 
+/// Absent in a profile from before v1.3.0, and nothing that is not chosen here
+/// is lost on the way to the step.
+#[test]
+fn the_chosen_tools_of_an_app_reach_its_step() {
+    let old = json!({"service": "ollama", "files": "none", "web": false, "apps": ["mail"]});
+    let mut connection: Connection = serde_json::from_value(old.clone()).unwrap();
+    assert!(connection.app_tools.is_empty());
+    assert_eq!(serde_json::to_value(&connection).unwrap(), old);
+
+    connection.app_tools = BTreeMap::from([("mail".into(), vec!["read".into()])]);
+    let mut args = arguments(&connection, "m", None, false).unwrap();
+    let_read(&mut args, &["/tmp/list.csv".into()]);
+    let sent = job(&args).unwrap().connection;
+    assert_eq!(sent.app_tools, connection.app_tools);
+    connection.only_reads();
+    assert!(connection.app_tools.is_empty());
+}
+
 #[test]
 fn a_draft_gets_the_answer_as_plain_text_and_can_be_stopped() {
     let (base, served) = serve(vec![says("{\"version\":1}")]);

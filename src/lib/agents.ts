@@ -11,6 +11,7 @@ import {
   MAX_TIMEOUT_SECS,
   type StoredNodeResult,
   type ToolStatus,
+  type CodexOptions,
   type ModelCatalog,
   type CliModel,
   type Workflow,
@@ -1314,22 +1315,23 @@ export function suggestedProfiles(
 }
 
 /** Mirror push_model_options for the editor and mock command preview. */
-export function effortArgs(profile: AgentProfile): string[] {
+export function effortArgs(profile: AgentProfile, codex?: CodexOptions): string[] {
   const effort = profile.effort?.trim().toLowerCase();
   if (!effort || !supportsEffort(profile.adapter)) return [];
-  if (profile.adapter === 'codex') return ['-c', `model_reasoning_effort="${effort}"`];
+  if (profile.adapter === 'codex' && !codex?.effort)
+    return ['-c', `model_reasoning_effort="${effort}"`];
   return [profile.adapter === 'muse' ? '--reasoning-effort' : '--effort', effort];
 }
 
-/** Mirror of AgentSpeed::arguments. Speed never selects a different model. */
-export function speedArgs(profile: AgentProfile): string[] {
+/** Mirror of the speed in the first turn. Speed never selects a different model. */
+export function speedArgs(profile: AgentProfile, codex?: CodexOptions): string[] {
   if (profile.speed === undefined) return [];
   const fast = profile.speed === 'fast';
   if (profile.adapter === 'claude')
     return ['--settings', JSON.stringify({ fastMode: fast })];
-  if (profile.adapter === 'codex')
-    return ['-c', fast ? 'service_tier="fast"' : 'service_tier="default"'];
-  return [];
+  if (profile.adapter !== 'codex') return [];
+  const tier = fast ? 'fast' : 'default';
+  return codex?.serviceTier ? ['--service-tier', tier] : ['-c', `service_tier="${tier}"`];
 }
 
 function codexConfigKey(args: string[], index: number): string | undefined {
@@ -1521,11 +1523,12 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
         'This program does not know that level of thinking. Choose another one.',
       );
     else if (
-      profile.extraArgs.some((arg, i) =>
-        profile.adapter === 'codex'
-          ? codexConfigKey(profile.extraArgs, i) === 'model_reasoning_effort'
-          : arg.split('=')[0] ===
-            (profile.adapter === 'muse' ? '--reasoning-effort' : '--effort'),
+      profile.extraArgs.some(
+        (arg, i) =>
+          arg.split('=')[0] ===
+            (profile.adapter === 'muse' ? '--reasoning-effort' : '--effort') ||
+          (profile.adapter === 'codex' &&
+            codexConfigKey(profile.extraArgs, i) === 'model_reasoning_effort'),
       )
     )
       errors.push(
@@ -1698,6 +1701,8 @@ export function validateSessionProfile(profile: AgentProfile): string[] {
           '--cd',
           '-C',
           '--worktree',
+          // Only where a conversation begins. The speed of the AI goes on.
+          '--service-tier',
         ];
   return profile.extraArgs
     .filter((arg) =>

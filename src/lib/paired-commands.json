@@ -156,6 +156,7 @@
   "save_mcp_server": "list_mcp_servers",
   "delete_mcp_server": "list_mcp_servers",
   "mcp_list_tools": "live",
+  "remembered_mcp_tools": "read",
   "mcp_check_server": "live",
   "cancel_mcp_check": "live",
   "mcp_env_present": "read",

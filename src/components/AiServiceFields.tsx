@@ -1,6 +1,6 @@
 // The part of an agent that says which AI service it uses, with a saved key or
 // on this computer, and what the model may do (v1.2.0).
-import { useEffect, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import {
   AI_SERVICES,
   aiService,
@@ -30,6 +30,7 @@ import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { shown } from '../lib/language';
 import { useAppStore } from '../store';
+import { AppTools, useKnownTools } from './AppTools';
 import { DirPicker } from './DirPicker';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { KeyPicker } from './KeyPicker';
@@ -146,6 +147,8 @@ export function AiServiceFields({
   const { listed, loading, again } = useModels(connection);
   const files = connection.files ?? 'none';
   const chosen = connection.apps ?? [];
+  const only = connection.appTools ?? {};
+  const known = useKnownTools(chosen.length > 0);
   const efforts = effortChoices(form);
   const offered = [
     ...(service?.suggested ?? []).filter(
@@ -160,6 +163,12 @@ export function AiServiceFields({
       (now) => ({ connection: { ...(now.connection ?? connection), ...patch } }),
       called,
     );
+  /** Without a list the model may use every tool of the app. */
+  const setTools = (app: string, tools?: string[]): void => {
+    const others = Object.entries(only).filter(([one]) => one !== app);
+    const all = tools === undefined ? others : [...others, [app, tools] as const];
+    set({ appTools: all.length === 0 ? undefined : Object.fromEntries(all) });
+  };
   const unread =
     listed?.error == null ? null : (
       <Notice inline variant="warn">
@@ -191,7 +200,12 @@ export function AiServiceFields({
                   ...newConnection(next),
                   ...(next.tools === false
                     ? {}
-                    : { files, web: connection.web === true, apps: chosen }),
+                    : {
+                        files,
+                        web: connection.web === true,
+                        apps: chosen,
+                        appTools: connection.appTools,
+                      }),
                 },
                 model: undefined,
                 effort: undefined,
@@ -408,21 +422,31 @@ export function AiServiceFields({
               {apps
                 .filter((app) => app.enabled || chosen.includes(app.id))
                 .map((app) => (
-                  <label className="check-row" key={app.id}>
-                    <input
-                      type="checkbox"
-                      checked={chosen.includes(app.id)}
-                      onChange={(e) =>
-                        set({
-                          apps: e.target.checked
-                            ? [...chosen, app.id]
-                            : chosen.filter((one) => one !== app.id),
-                        })
-                      }
-                    />
-                    Use {app.name}
-                    {app.enabled ? '' : ' (turned off)'}
-                  </label>
+                  <Fragment key={app.id}>
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={chosen.includes(app.id)}
+                        onChange={(e) =>
+                          set({
+                            apps: e.target.checked
+                              ? [...chosen, app.id]
+                              : chosen.filter((one) => one !== app.id),
+                          })
+                        }
+                      />
+                      Use {app.name}
+                      {app.enabled ? '' : ' (turned off)'}
+                    </label>
+                    {app.enabled && chosen.includes(app.id) && (
+                      <AppTools
+                        app={app}
+                        chosen={only[app.id]}
+                        known={known}
+                        onChange={(tools) => setTools(app.id, tools)}
+                      />
+                    )}
+                  </Fragment>
                 ))}
               {chosen
                 .filter((one) => !apps.some((app) => app.id === one))
@@ -439,10 +463,18 @@ export function AiServiceFields({
               {(connection.web === true || chosen.length > 0) && (
                 <span className="field-hint">
                   {chosen.length > 0
-                    ? 'The model can do everything that a chosen app can do, without asking. '
+                    ? chosen.some((app) => only[app] !== undefined)
+                      ? 'The model can use the tools that you allow here, without asking. '
+                      : 'The model can do everything that a chosen app can do, without asking. '
                     : ''}
                   A web page or a message can try to mislead a model. Give it only what
                   its work needs.
+                </span>
+              )}
+              {chosen.length > 0 && (
+                <span className="field-hint">
+                  This choice is for this AI. Programs such as Claude Code and Codex have
+                  their own rules for tools.
                 </span>
               )}
             </fieldset>

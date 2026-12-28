@@ -40,6 +40,9 @@ export interface AiConnection {
   web?: boolean;
   /** Ids of saved apps (MCP servers). */
   apps?: string[];
+  /** The only tools that it may use of an app, by its id. An app that is not in
+   * here may be used with all its tools, as before v1.3.0. */
+  appTools?: Record<string, string[]> | undefined;
   /** For an agent of another system: the person says that it only answers. */
   answersOnly?: boolean | undefined;
   /** The site that an A2A agent takes its messages at, which the person saw. */
@@ -209,6 +212,8 @@ export function connectionProblems(
     (connection.apps ?? []).length > 0;
   if (uses && service.tools === false)
     problems.push(`${name} cannot use files, web pages or apps. Turn them off.`);
+  if ((connection.apps ?? []).some((id) => connection.appTools?.[id]?.length === 0))
+    problems.push('Choose at least one tool of each app, or allow all its tools.');
   return problems;
 }
 

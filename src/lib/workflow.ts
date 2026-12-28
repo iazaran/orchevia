@@ -738,6 +738,13 @@ export interface ModelCatalog {
   /** Changes with the signed-in account, without naming it. */
   accountTag?: string;
   models: CliModel[];
+  codexOptions?: CodexOptions;
+}
+
+/** Which of its newer options the installed Codex takes (`codex_options.rs`). */
+export interface CodexOptions {
+  effort: boolean;
+  serviceTier: boolean;
 }
 
 export interface ToolStatus {
