@@ -1921,8 +1921,7 @@ fn close(
     status: &str,
     stdout: &str,
     error: Option<&str>,
-) -> Result<(), EngineError> {
-    save(db, open)?;
+) {
     let took = chrono::Utc::now() - open.row.started_at;
     let mut metadata = serde_json::json!({ "nested": open.progress });
     if step.execution.options.dry_run {
@@ -1941,8 +1940,8 @@ fn close(
     });
     let ais = ais.unwrap_or_else(|| format!("{MIXED} {}", open.row.id));
     metadata[AI] = serde_json::json!(ais);
-    db.finish_node_result(
-        open.row.id,
+    db.finish_or_note(
+        Some(open.row.id),
         NewNodeResult {
             run_id: step.run_id,
             node_id: &step.node.id,
@@ -1955,12 +1954,11 @@ fn close(
             duration_ms: took.num_milliseconds().max(0) as u64,
             structured_json: &metadata.to_string(),
         },
-    )?;
-    Ok(())
+    );
 }
 
 fn cancelled(db: &SqliteDb, step: &Step<'_>, open: &Open) -> Result<StepOutcome, EngineError> {
-    close(db, step, open, "cancelled", "", Some("Cancelled by user."))?;
+    close(db, step, open, "cancelled", "", Some("Cancelled by user."));
     Ok(StepOutcome::Cancelled)
 }
 
@@ -2009,7 +2007,7 @@ fn finish(db: &SqliteDb, step: &Step<'_>, open: &mut Open) -> Result<StepOutcome
         Some(_) if open.progress.stopped() => ("failed", StepOutcome::Stopped),
         Some(_) => ("failed", StepOutcome::Failed),
     };
-    close(db, step, open, status, &output, error.as_deref())?;
+    close(db, step, open, status, &output, error.as_deref());
     Ok(outcome)
 }
 

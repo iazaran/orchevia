@@ -46,6 +46,8 @@ elif args[:2] == ["pr", "view"]:
     if state["then"]: state.update(state["then"].pop(0)); save()
     say(pull())
 elif args[:2] == ["pr", "list"]:
+    if state.get("away"):
+        state["away"] -= 1; save(); fail("error connecting to api.github.com")
     say([pull()] if args[args.index("--head") + 1] == "fix" else [])
 elif args[:2] == ["repo", "view"]:
     say({"nameWithOwner": "acme/shop", "owner": {"login": "acme"}, "name": "shop"})
@@ -67,10 +69,17 @@ elif args[:2] == ["api", "graphql"]:
         end = start + size
         say({"next": str(end) if end < len(state["threads"]) else None})
         for one in state["threads"][start:end]:
-            say({key: one[key] for key in ("id", "solved", "file", "line", "who", "link", "text")})
+            after = "0" if one.get("later") else None
+            say({"after": after, **{key: one[key] for key in ("id", "solved", "file", "line", "who", "link", "text")}})
     elif "reviews(" in query:
         for one in state["reviews"]:
             say({"at": "2026-01-01T00:00:00Z", "onlyAnswers": False, **one})
+    elif "PullRequestReviewThread{comments(first:100,after:$after)" in query:
+        at = int(given["after"])
+        for one in state["threads"]:
+            if one["id"] == given["id"]:
+                say({"next": str(at + 1) if at + 1 < len(one["later"]) else None})
+                say({"text": one["later"][at]})
     elif "isResolved" in query:
         for one in state["threads"]:
             if one["id"] == given["id"]: say({"solved": one["solved"]})
@@ -202,6 +211,12 @@ impl Shop {
         let calls = std::fs::read_to_string(self.file("calls")).unwrap_or_default();
         let changes = |line: &&str| line.contains("mutation(") || line.contains("\"POST\"");
         calls.lines().filter(changes).count()
+    }
+
+    /// How often somebody looked for the pull request of a branch.
+    fn looks(&self) -> usize {
+        let calls = std::fs::read_to_string(self.file("calls")).unwrap_or_default();
+        calls.matches("[\"pr\", \"list\"").count()
     }
 
     fn flow(&self, steps: Vec<Value>) -> Workflow {
@@ -661,6 +676,45 @@ async fn a_review_of_the_newest_commit_ends_the_wait_and_gives_every_open_conver
     assert_eq!(shop.changes(), 0);
 }
 
+/// The last word of a long conversation can be the one that counts.
+#[tokio::test]
+async fn a_long_conversation_has_its_later_answers_too() {
+    let shop = Shop::new();
+    let mut long = thread(1, false);
+    long["later"] = json!(["bob: Is this still so?", "ana: Leave it as it is."]);
+    // One that has no room for more is not read further, and neither is a solved one.
+    let mut full = thread(2, false);
+    full["text"] = json!("x".repeat(4000));
+    let mut solved = thread(3, true);
+    for one in [&mut full, &mut solved] {
+        one["later"] = json!(["bob: too late"]);
+    }
+    let reviews = [review("bob", "CHANGES_REQUESTED", &shop.head())];
+    shop.say(json!({"threads": [long, full, solved], "reviews": reviews}));
+    let wf = shop.flow(vec![wait("bob", false, 20)]);
+    let status = shop.run(&wf, "one").await;
+    assert_eq!(
+        status,
+        RunStatus::Succeeded,
+        "{}",
+        shop.problem("one", "wait")
+    );
+    let (_, open, all) = values(&shop, "one");
+    assert_eq!(open, 2);
+    assert_eq!(
+        all[0]["text"],
+        "Point 1\n\nbob: Is this still so?\n\nana: Leave it as it is."
+    );
+    assert!(!all[1]["text"].as_str().unwrap().contains("too late"));
+    let calls = std::fs::read_to_string(shop.file("calls")).unwrap();
+    assert_eq!(
+        calls
+            .matches("after:$after){pageInfo{hasNextPage endCursor} nodes{author{login} body}")
+            .count(),
+        2
+    );
+}
+
 #[tokio::test]
 async fn a_bot_that_is_done_and_wrote_nothing_found_nothing() {
     let check = |conclusion: &str, says: &str| {
@@ -787,6 +841,34 @@ async fn a_wait_that_leads_to_nothing_ends_at_once() {
         let problem = shop.problem(who, "wait");
         assert!(problem.contains(why), "{problem}");
     }
+}
+
+/// The network is away while the step looks for the pull request.
+#[tokio::test]
+async fn a_wait_finds_its_pull_request_after_a_break_of_the_network() {
+    let shop = Shop::new();
+    let reviews = json!([review("bob", "APPROVED", &shop.head())]);
+    shop.say(json!({"reviews": reviews, "away": 3}));
+    let wf = shop.flow(vec![wait("bob", false, 20)]);
+    let status = shop.run(&wf, "back").await;
+    assert_eq!(
+        status,
+        RunStatus::Succeeded,
+        "{}",
+        shop.problem("back", "wait")
+    );
+    assert_eq!(values(&shop, "back").0, "approved");
+    // It does not come back.
+    shop.say(json!({"away": 1000}));
+    assert_eq!(shop.run(&wf, "gone").await, RunStatus::Failed);
+    assert!(shop.problem("gone", "wait").contains("error connecting"));
+    // That there is none is an answer.
+    shop.git(&["checkout", "-q", "-b", "other"]);
+    shop.say(json!({"away": 0}));
+    let before = shop.looks();
+    assert_eq!(shop.run(&wf, "none").await, RunStatus::Failed);
+    assert!(shop.problem("none", "wait").contains("no open pull"));
+    assert_eq!(shop.looks(), before + 1);
 }
 
 // -- Answer conversations ----------------------------------------------------

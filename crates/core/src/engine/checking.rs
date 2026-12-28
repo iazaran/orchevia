@@ -119,7 +119,7 @@ pub(super) fn again(row: &StoredNodeResult) -> String {
 
 /// Nobody can write that answer again, so the person decides about it.
 pub(super) fn give_up(db: &SqliteDb, row: &StoredNodeResult) {
-    let _ = db.record_node_result(NewNodeResult {
+    db.note_node_result(NewNodeResult {
         run_id: &row.run_id,
         node_id: &row.node_id,
         status: "failed",

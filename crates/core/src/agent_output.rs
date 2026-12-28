@@ -778,15 +778,18 @@ impl AgentOutput {
             || value["tool_use_result"]["backgroundTaskId"].is_string();
     }
 
-    /// What the whole conversation used until now, when it is certain that its
-    /// program counts on from there in the next turn. Claude Code says its
-    /// version. Codex does not, but it has reported the tokens of its thinking
-    /// only since a version that counts on. A program that was ended may not
-    /// have saved its totals.
+    /// What the whole conversation used until now, for the next turn. `None` when
+    /// it is not certain that its program counts on from there: one that was
+    /// ended may not have saved its totals.
     pub fn totals(&self) -> Option<Value> {
-        if self.stayed_open {
-            return None;
-        }
+        self.reported_totals().filter(|_| !self.stayed_open)
+    }
+
+    /// What this turn says that the whole conversation used, when it is certain
+    /// that its program counts the turns before too. Claude Code says its
+    /// version. Codex does not, but it has reported the tokens of its thinking
+    /// only since a version that counts on.
+    fn reported_totals(&self) -> Option<Value> {
         let names: &[&str] = match self.adapter {
             AdapterKind::Claude if self.version.is_some_and(|v| v >= CLAUDE_COUNTS_ON) => {
                 &["reported_cost_usd"]
@@ -807,7 +810,7 @@ impl AgentOutput {
     ///
     /// [`totals`]: Self::totals
     pub fn leave_out(&mut self, before: &Value) {
-        let Some(Value::Object(now)) = self.totals() else {
+        let Some(Value::Object(now)) = self.reported_totals() else {
             return;
         };
         let own: Option<Vec<(String, Value)>> = now

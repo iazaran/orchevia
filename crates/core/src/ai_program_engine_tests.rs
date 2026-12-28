@@ -254,6 +254,44 @@ async fn an_answer_counts_when_only_the_program_does_not_end() {
     assert_eq!(costs(&rows), [2.0, 5.0]);
 }
 
+/// Its answer came with the total of the conversation, also when the program
+/// did not end after it.
+#[tokio::test]
+async fn a_later_turn_that_stays_open_costs_only_what_it_added() {
+    let (init, one, two, three) = (init("2.1.300"), result(2.0), result(5.0), result(5.5));
+    let bench = bench(
+        AdapterKind::Claude,
+        &[&[&init, &one], &[&init, &two, "STAY"], &[&init, &three]],
+    );
+    let rows = run(&bench, &conversation(3, json!({})), None).await;
+    assert_eq!(status(&bench), RunStatus::Succeeded);
+    let second = about(&rows[1]);
+    assert_eq!(second["agentSession"]["reused"], true);
+    // It may not have saved that total, so the third turn does not build on it.
+    assert!(second["agentSession"].get("totals").is_none());
+    assert_eq!(costs(&rows), [2.0, 3.0, 5.5]);
+}
+
+/// The database has no place for an answer. It was paid for all the same, and
+/// nobody asks for it again.
+#[tokio::test]
+async fn an_answer_that_cannot_be_saved_still_costs_what_it_cost() {
+    let (init, one, two) = (init("2.1.300"), result(2.0), result(5.0));
+    let bench = bench(AdapterKind::Claude, &[&[&init, &one], &[&init, &two]]);
+    let full = "CREATE TRIGGER full BEFORE UPDATE ON node_results WHEN NEW.status = 'succeeded'
+                BEGIN SELECT RAISE(ABORT, 'disk full'); END";
+    (bench.db.connection().unwrap().execute_batch(full)).unwrap();
+    let retry = json!({"retry":{"maxAttempts":3,"delayMs":0,"backoff":false}});
+    let rows = run(&bench, &conversation(2, retry), None).await;
+    assert_eq!(status(&bench), RunStatus::Failed);
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(
+        (rows[0].status.as_str(), rows[0].stdout.as_str()),
+        ("failed", "")
+    );
+    assert_eq!(costs(&rows), [2.0]);
+}
+
 /// Not a whole, good and last answer: the time of the step decides, as before.
 #[tokio::test]
 async fn work_that_goes_on_is_not_ended_early() {

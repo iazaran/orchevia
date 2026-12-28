@@ -54,6 +54,11 @@ extending an Orchevia attempt budget does not change a provider's own cap.
 Explicit local process timeouts retain their configured retry and failure-recovery
 behavior; they are distinguished from unexpected missing terminal responses.
 
+The next steps start once the result of a step is saved. When the database cannot take it, for example
+because the disk is full, Orchevia tries to save it again for about 20 seconds and does not do the work
+of the step again. After that the run fails, without the failure route of the step, and says why.
+What the AI cost still counts.
+
 ## Conditions
 
 Small deterministic formulas: `<variable> <operator> <literal>`, joined by one

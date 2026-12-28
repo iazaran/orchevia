@@ -138,7 +138,9 @@ worktree cannot have them (`git-worktree-managed`).
 A workflow can `worktreeAdd` (named `wt-<branch>` by convention, stored wherever
 you choose, e.g. `/tmp/orchevia-wt-*`), run agent implementation inside it, then
 `worktreeRemove` on success. On failure the worktree is preserved with its
-uncommitted state for inspection. Tradeoff: worktrees share the object database
+uncommitted state for inspection. It also stays, and the step says why, while it
+holds a commit or a file that is nowhere else. Files in folders such as `build/`
+count too, unless their names are those that build tools write. Tradeoff: worktrees share the object database
 (fast, cheap) but run the same hooks/environment — review configuration before
 executing untrusted branches.
 
