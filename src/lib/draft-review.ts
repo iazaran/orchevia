@@ -20,7 +20,9 @@ import { matchingApps, type GenerationPreview } from './generation';
 import type { McpServerConfig } from './integrations';
 import { clauseOp } from './conditions';
 import { exerciseRoutes, type ExampleRoute } from './example-routes';
+import { orList, t } from './language';
 import type { WorkflowLookup } from './nested';
+import { secondOf } from './no-answer';
 import {
   conflictsIn,
   EVERYTHING,
@@ -30,6 +32,8 @@ import {
 } from './private-mode';
 import { isFullPath } from './paths';
 import { namesOf, opinionOn } from './second-opinion';
+import { readShell } from './shell-text';
+import { sideBySide } from './side-by-side';
 import {
   issueLine,
   classifyEdgeLabel,
@@ -76,61 +80,87 @@ const basename = (path: string): string =>
     .pop()
     ?.replace(/\.exe$/i, '') ?? path;
 
-// The generator can omit declarations. Recognize common literal uses without
-// interpreting shell, interpolating values or executing any part of the draft.
-function inspectText(node: WorkflowNode): {
+interface Named {
+  /** Files that have to be there. */
   reads: Set<string>;
   writes: Set<string>;
-  checks: Set<string>;
+  /** The names, without a folder, of all files that it writes. */
+  makes: Set<string>;
+}
+
+const FILES =
+  /(^|[\s"'=<>`])((?:[^\s"'`<>()]*\/)?[\w.-]+\.(?:jsonl?|csv|tsv|xlsx?|txt|md|ya?ml|pdf|zip|html?|xml|png|jpg|mp4|py|m?js|sh|sql))(?=[\s"',;:)\x60.]|$)/gi;
+/** The words before a file that the step writes: `Save it as plan.md`. */
+const WRITES =
+  /(?:>{1,2}|--output|-o|\b(?:create|write|save|produce|export)(?:\s+to)?|\b(?:create|write|save|store|put|produce|export|record|append)\b[^.!?]*\s(?:to|into|as)(?:\s+the\s+file)?|\b(?:save|store|put)\b[^.!?]*\sin(?:\s+the\s+file)?)\s*["'`]?$/i;
+/** It is only named to leave it alone, or to look whether it is there. */
+const NOT_NEEDED_BEFORE =
+  /\b(?:do not|don['’]t|never|must not|may not|should not|cannot|without|leave|ignore|except|avoid|skip|exclude)\b|\b(?:if|whether)\s+(?:there\s+is\s+)?(?:an?\s+|the\s+(?:file\s+)?)?["'`]?$/i;
+const NOT_NEEDED_AFTER =
+  /^["'`]?,?\s+(?:(?:must|should|may|can)\s*(?:not|never)\b|(?:is|are|stays?)\s+(?:not\b|as\b|unchanged|untouched|off limits)|(?:if|when)\s+(?:it|they|there|present)\b|exists?\b)/i;
+
+/** The files in a task or in the words of a command. They are only words: a
+ * file that is not surely needed is left out. */
+function filesIn(text: string): Named {
+  const reads = new Set<string>();
+  const writes = new Set<string>();
+  const makes = new Set<string>();
+  for (const match of text.matchAll(FILES)) {
+    const [whole, edge = '', file = ''] = match;
+    if (file.includes('://')) continue;
+    const from = match.index + edge.length;
+    const before = text.slice(Math.max(0, from - 300), from);
+    // From the start of its sentence. The dot of a name has no space after it.
+    const sentence = before.split(/[.!?;]\s|\n/).pop() ?? '';
+    // The folder can be a value of the run, and then nobody can look there.
+    const known =
+      /^[~./\w:-]+$/.test(file) &&
+      edge !== '`' &&
+      !NOT_NEEDED_BEFORE.test(sentence) &&
+      !NOT_NEEDED_AFTER.test(text.slice(match.index + whole.length, from + 200));
+    if (WRITES.test(sentence)) {
+      makes.add(basename(file));
+      if (known) writes.add(file);
+    } else if (known && !makes.has(basename(file))) reads.add(file);
+  }
+  return { reads, writes, makes };
+}
+
+// The generator can omit declarations. Recognize common literal uses without
+// interpolating values or executing any part of the draft.
+function inspectText(node: WorkflowNode): Named & {
+  /** Programs that it starts, and programs that it only looks for. */
+  runs: Set<string>;
+  asks: Set<string>;
   text: string;
 } {
+  const { args = [], executable = '', prompt = '', scriptFile } = node.config;
   const text = (
-    node.type === 'command'
-      ? commandArgv(node.config).join(' ')
-      : (node.config.prompt ?? '')
+    node.type === 'command' ? commandArgv(node.config).join(' ') : prompt
   ).slice(0, 32000);
-  const reads = new Set<string>(),
-    writes = new Set<string>(),
-    checks = new Set<string>();
-  if (node.config.scriptFile) reads.add(node.config.scriptFile);
+  const script =
+    node.type === 'command' && /^(?:ba|z|da)?sh$/.test(basename(executable))
+      ? args.find((_, i) => i > 0 && /^-[a-z]*c$/.test(args[i - 1] ?? ''))
+      : undefined;
+  if (script !== undefined) {
+    const { runs, asks, reads, writes, makes } = readShell(script);
+    return {
+      runs: new Set(runs),
+      asks: new Set(asks),
+      reads: new Set(reads),
+      writes: new Set(writes),
+      makes: new Set(makes),
+      text,
+    };
+  }
+  const asks = new Set<string>();
   for (const match of text.matchAll(
     /(?:command\s+-v|which|type\s+-[pP]|shutil\.which\()\s*['"]?([\w./-]+)/g,
   ))
-    if (match[1]) checks.add(match[1]);
-  if (
-    node.type === 'command' &&
-    /^(?:ba|z|da)?sh$/.test(basename(node.config.executable ?? ''))
-  ) {
-    const script = (node.config.args ?? []).find(
-      (_, i, args) => i > 0 && /^-[a-z]*c$/.test(args[i - 1] ?? ''),
-    );
-    for (const m of script?.matchAll(/(?:^|[;\n|&])\s*(?:then\s+)?([a-z][\w.-]*)\b/g) ??
-      []) {
-      const cmd = m[1];
-      if (
-        cmd &&
-        !/^(?:if|then|fi|else|elif|for|in|do|done|while|case|esac|return|test|set|echo|exit|printf|export|cd|read|command|type|true|false|local)$/.test(
-          cmd,
-        )
-      )
-        checks.add(cmd);
-    }
-  }
-  for (const match of text.matchAll(
-    /(?:^|[\s"'=<>])((?:[~./\w:-]+\/)?[\w.-]+\.(?:jsonl?|csv|tsv|xlsx?|txt|md|ya?ml|pdf|zip|html?|xml|png|jpg|mp4|py|m?js|sh|sql))(?=[\s"',;:)\x60]|$)/gi,
-  )) {
-    const file = match[1];
-    if (!file || file.includes('://')) continue;
-    const prefix = text.slice(Math.max(0, match.index - 60), match.index + 1);
-    if (
-      /(?:>{1,2}|--output|-o|\b(?:create|write|save|produce|export)(?:\s+to)?)\s*["']?$/i.test(
-        prefix,
-      )
-    )
-      writes.add(file);
-    else reads.add(file);
-  }
-  return { reads, writes, checks, text };
+    if (match[1]) asks.add(match[1]);
+  const files = filesIn(text);
+  if (scriptFile) files.reads.add(scriptFile);
+  return { ...files, runs: new Set(), asks, text };
 }
 
 /**
@@ -206,6 +236,8 @@ export function reviewDraft(
   ]);
   const resources: Requirement[] = [];
   const writers = new Map<string, WorkflowNode[]>();
+  /** The same by the name of the file alone. */
+  const makers = new Map<string, WorkflowNode[]>();
   const inputs: { resource: Requirement; node: WorkflowNode }[] = [];
   const publishers = new Set<WorkflowNode>();
   const gates: { step: WorkflowNode; cli: string }[] = [];
@@ -219,12 +251,16 @@ export function reviewDraft(
     outgoing.set(edge.source, list);
   }
   const nodes = new Map(wf.nodes.map((n) => [n.id, n]));
-  function trace(first: string, failed?: string, omit?: string): Set<string> {
+  function trace(
+    first: string,
+    failed?: string,
+    omit: ReadonlySet<string> = new Set(),
+  ): Set<string> {
     const seen = new Set<string>();
     const queue = [first];
     while (queue.length) {
       const id = queue.pop();
-      if (!id || id === omit || seen.has(id)) continue;
+      if (!id || omit.has(id) || seen.has(id)) continue;
       seen.add(id);
       const condition = nodes.get(id)?.type === 'condition';
       for (const edge of outgoing.get(id) ?? []) {
@@ -269,7 +305,7 @@ export function reviewDraft(
     const hint = Object.hasOwn(preview.dependencies ?? {}, node.id)
       ? preview.dependencies?.[node.id]
       : undefined;
-    const { reads, writes, checks, text } = inspectText(node);
+    const { reads, writes, makes, runs, asks, text } = inspectText(node);
     const profile = profiles.find((p) => p.id === c.agentProfileId);
     const dir =
       profile?.workingDirMode === 'profile'
@@ -333,11 +369,12 @@ export function reviewDraft(
           : `${step} lets ${namesOf(names)} check its answer.`,
       );
     }
-    const commands = new Set(hint?.requiresCommands ?? []);
+    // What the draft says itself counts. Without that, the script tells.
+    const declared = new Set(hint?.requiresCommands ?? []);
+    const commands = new Set(declared.size ? declared : runs);
     if (node.type === 'command') {
       const [exe] = commandArgv(c);
       if (exe && exe !== 'compose') commands.add(exe);
-      for (const name of checks) commands.add(name);
       if (c.scriptFile)
         risks.add(step + ' runs a script. What the script itself needs is not checked.');
     }
@@ -439,17 +476,22 @@ export function reviewDraft(
       }
     }
     for (const name of commands) {
-      resources.push({ name, kind: 'tool', step, inferred: checks.has(name) });
-      if (node.type === 'command' && knownAgents.has(basename(name)))
-        gates.push({ step: node, cli: basename(name) });
+      const inferred = runs.has(name) && !declared.has(name);
+      resources.push({ name, kind: 'tool', step, inferred });
     }
+    if (node.type === 'command')
+      for (const cli of new Set([...commands, ...asks].map(basename)))
+        if (knownAgents.has(cli)) gates.push({ step: node, cli });
+    if (node.type === 'file' && writesFile(c.file))
+      makes.add(basename(c.file?.path ?? ''));
+    for (const name of hint?.createsFiles ?? []) makes.add(basename(name));
+    for (const name of makes) makers.set(name, [...(makers.get(name) ?? []), node]);
     for (const name of new Set([...(hint?.createsFiles ?? []), ...writes])) {
       const key = fileKey({ kind: 'file', name, ...directory });
       const producers = writers.get(key) ?? [];
       writers.set(key, [...producers, node]);
-      details.add(
-        step + ' creates ' + name + (writes.has(name) ? ' (found in its text)' : ''),
-      );
+      const inferred = !hint?.createsFiles?.includes(name);
+      details.add(step + ' creates ' + name + (inferred ? ' (found in its text)' : ''));
     }
     for (const name of new Set([...(hint?.requiresFiles ?? []), ...reads])) {
       if (
@@ -497,7 +539,7 @@ export function reviewDraft(
       if (
         ref &&
         normal.has(node.id) &&
-        trace(start?.id ?? '', undefined, ref).has(node.id)
+        trace(start?.id ?? '', undefined, new Set([ref])).has(node.id)
       )
         risks.add(
           step +
@@ -529,28 +571,26 @@ export function reviewDraft(
       );
   }
   for (const { node, resource } of inputs) {
-    const producers = writers.get(fileKey(resource)) ?? [];
-    const producer = producers.find(
-      (p) =>
-        p.id !== node.id &&
-        normal.has(p.id) &&
-        after(p.id).has(node.id) &&
-        !trace(start?.id ?? '', undefined, p.id).has(node.id),
-    );
-    if (producer && producers.length === 1) {
-      details.add(
-        resource.step + ' reads ' + resource.name + ' from ' + label(producer) + '.',
+    const earlier = (all: WorkflowNode[] = []): WorkflowNode[] =>
+      all.filter(
+        (one) => one !== node && normal.has(one.id) && after(one.id).has(node.id),
       );
-    } else {
+    const others = (writers.get(fileKey(resource)) ?? []).filter((one) => one !== node);
+    const producers = earlier(others);
+    const omit = new Set(producers.map(({ id }) => id));
+    const made =
+      producers.length > 0 && !trace(start?.id ?? '', undefined, omit).has(node.id);
+    if (made)
+      details.add(
+        `${resource.step} reads ${resource.name} from ${orList(producers.map(label))}.`,
+      );
+    else if (others.length)
+      risks.add(
+        `${resource.step} may read ${resource.name} before another step has made it.`,
+      );
+    // The run makes it, also when its folder is only known then.
+    if (!made && !earlier(makers.get(basename(resource.name))).length)
       resources.push(resource);
-      if (producers.length)
-        risks.add(
-          resource.step +
-            ' may read ' +
-            resource.name +
-            ' before another step has made it.',
-        );
-    }
   }
   for (const input of wf.inputs ?? []) {
     if (input.required && !input.default)
@@ -570,58 +610,129 @@ export function reviewDraft(
   }
   // Exhaust the failing step's attempts, then take only failure edges from it.
   // An independent branch can also reach a publisher while a sibling fails.
+  const reached = sideBySide(
+    wf.edges.flatMap(({ id, source, target, label: name }) => {
+      const kind = classifyEdgeLabel(name);
+      const asks = nodes.get(source)?.type === 'condition';
+      const taken = asks
+        ? kind === 'true' || kind === 'false'
+        : kind === 'success' || kind === 'unknown';
+      return taken && normal.has(source) && !loops.has(id)
+        ? [{ from: source, to: target, when: asks ? kind : 'success' }]
+        : [];
+    }),
+  );
+  const quoted = (all: WorkflowNode[]): string[] => all.map((one) => `“${label(one)}”`);
+  /** The steps that fail, for each step that sends something. */
+  const already = new Map<WorkflowNode, WorkflowNode[]>();
+  const still = new Map<WorkflowNode, WorkflowNode[]>();
+  const held = new Map<WorkflowNode, WorkflowNode[]>();
+  const note = (
+    all: Map<WorkflowNode, WorkflowNode[]>,
+    other: WorkflowNode,
+    failing: WorkflowNode,
+  ): Map<WorkflowNode, WorkflowNode[]> =>
+    all.set(other, [...(all.get(other) ?? []), failing]);
+  /** The steps that fail, for each step that is next then. */
+  const goesOn = new Map<WorkflowNode, WorkflowNode[]>();
+  const stopping: WorkflowNode[] = [];
+  const replaced: WorkflowNode[] = [];
   for (const node of wf.nodes) {
     if (!normal.has(node.id) || ['start', 'end', 'approval'].includes(node.type))
       continue;
-    const handled =
-      outgoing
-        .get(node.id)
-        ?.some(
-          (edge) => !loops.has(edge.id) && classifyEdgeLabel(edge.label) === 'failure',
-        ) ?? false;
-    const failed = handled ? trace(start?.id ?? '', node.id) : undefined;
+    const onFailure = outgoing
+      .get(node.id)
+      ?.find(
+        (edge) => !loops.has(edge.id) && classifyEdgeLabel(edge.label) === 'failure',
+      );
     const recovery = trace(node.id, node.id);
-    const recoveryStep = wf.nodes.find(
-      (n) =>
-        n.id !== node.id &&
-        recovery.has(n.id) &&
-        !['condition', 'end', 'approval'].includes(n.type) &&
-        !publishers.has(n),
-    );
     if (node.type === 'agent') {
-      if (
-        !recoveryStep ||
-        !wf.nodes.some(
-          (n) =>
-            n.type === 'end' && recovery.has(n.id) && after(recoveryStep.id).has(n.id),
-        )
-      )
+      const profile = agents.get(node.id);
+      if (!onFailure)
+        (profile && secondOf(profile, profiles) ? replaced : stopping).push(node);
+      else if (!wf.nodes.some((n) => n.type === 'end' && recovery.has(n.id)))
         risks.add(
-          'When ' + label(node) + ' fails, the run stops. You can add what to do then.',
+          `When ${label(node)} fails, the run stops. You can add what to do then.`,
         );
-      else
-        details.add(
-          'When ' + label(node) + ' fails, it goes on with ' + label(recoveryStep) + '.',
-        );
+      else {
+        const next =
+          wf.nodes.find(
+            (n) =>
+              n !== node &&
+              recovery.has(n.id) &&
+              !['condition', 'end', 'approval'].includes(n.type) &&
+              !publishers.has(n),
+          ) ?? nodes.get(onFailure.target);
+        if (next) note(goesOn, next, node);
+      }
     }
     for (const p of publishers) {
       if (p.id === node.id || after(p.id).has(node.id)) continue;
+      const follows = after(node.id).has(p.id);
       // An unhandled failure stops dispatch. A downstream join waits for
       // this step, even when another incoming edge succeeded. Only a
-      // publisher on an independent branch might already have started.
-      if (!handled && normal.has(p.id) && !after(node.id).has(p.id))
-        risks.add(
-          label(p) +
-            ' may have sent something already when ' +
-            label(node) +
-            ' fails at the same time.',
-        );
-      else if (failed?.has(p.id))
-        risks.add(label(p) + ' can still send something when ' + label(node) + ' fails.');
-      else if (node.type === 'agent')
-        details.add('When ' + label(node) + ' fails, ' + label(p) + ' does not start.');
+      // publisher on an independent branch might already have started, and
+      // steps on different ways of one condition are never in the same run.
+      if (!onFailure && !follows) {
+        if (normal.has(p.id) && reached(node.id, p.id)) note(already, p, node);
+      } else if (onFailure && (recovery.has(p.id) || reached(node.id, p.id)))
+        note(still, p, node);
+      else if (follows && node.type === 'agent') note(held, p, node);
     }
   }
+  if (stopping.length)
+    risks.add(
+      t(
+        'When {0} fails, the run stops. Another AI can do the step when its AI does not answer: choose one in the settings of the AI, under “If it does not answer, ask”. You can also add a step for “If the step fails”.',
+        [orList(quoted(stopping))],
+      ),
+    );
+  if (replaced.length)
+    details.add(
+      t(
+        'When the AI of {0} does not answer, another AI does the step. When the step fails in another way, the run stops.',
+        [orList(quoted(replaced))],
+      ),
+    );
+  for (const [next, failing] of goesOn)
+    details.add(
+      t('When {0} fails, it goes on with {1}.', [
+        orList(quoted(failing)),
+        `“${label(next)}”`,
+      ]),
+    );
+  /** Steps with the same ones that fail share a line. */
+  const shared = (all: Map<WorkflowNode, WorkflowNode[]>): [string, string][] => {
+    const lines = new Map<string, WorkflowNode[]>();
+    for (const [p, failing] of all) {
+      const names = orList(quoted(failing));
+      lines.set(names, [...(lines.get(names) ?? []), p]);
+    }
+    return [...lines].map(([names, senders]) => [orList(quoted(senders)), names]);
+  };
+  for (const names of shared(already))
+    risks.add(
+      t('{0} may have sent something already when {1} fails at the same time.', names),
+    );
+  for (const names of shared(still))
+    risks.add(t('{0} can still send something when {1} fails.', names));
+  const safe = [...held.keys()].filter((p) => !already.has(p) && !still.has(p));
+  if (safe.length)
+    details.add(
+      safe.length === 1
+        ? t('When an AI step before {0} fails, it does not start.', quoted(safe))
+        : t('When an AI step fails, these later steps do not start: {0}.', [
+            quoted(safe).join(', '),
+          ]),
+    );
+  for (const [p, failing] of held)
+    if (!safe.includes(p))
+      details.add(
+        t('When {0} fails, {1} does not start.', [
+          orList(quoted(failing)),
+          `“${label(p)}”`,
+        ]),
+      );
   const routes =
     start === undefined || preview.blocking.length ? [] : exerciseRoutes(wf, publishers);
   for (const route of routes) {

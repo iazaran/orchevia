@@ -3,7 +3,7 @@ import { useAppStore } from '../store';
 import { AttemptEstimate } from './AttemptEstimate';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
-import { andList } from '../lib/language';
+import { andList, t } from '../lib/language';
 import type { GenerationPreview } from '../lib/generation';
 import { reviewDraft, type DraftReview, type ResourceState } from '../lib/draft-review';
 
@@ -13,6 +13,39 @@ const STATUS = {
   unverified: 'not checked',
   checking: 'Checking…',
 } as const;
+
+type Need = Omit<DraftReview['resources'][number], 'step'> & { steps: string[] };
+
+/** One line for a program or a file, however many steps need it. */
+function needsOf({ resources }: DraftReview): Need[] {
+  const needs = new Map<string, Need>();
+  for (const { step, ...item } of resources) {
+    const key = JSON.stringify([item.kind, item.name, item.directory]);
+    const known = needs.get(key);
+    if (known === undefined) needs.set(key, { ...item, steps: [step] });
+    else {
+      if (!known.steps.includes(step)) known.steps.push(step);
+      known.inferred &&= item.inferred;
+    }
+  }
+  return [...needs.values()];
+}
+
+function whoNeeds(item: Need): string {
+  const [step = '', ...others] = item.steps;
+  if (!others.length)
+    return item.kind === 'folder'
+      ? `${step} needs the folder ${item.name}`
+      : item.kind === 'file'
+        ? `${step} needs the file ${item.name}`
+        : `${step} needs ${item.name}`;
+  const all = andList(item.steps.map((one) => `“${one}”`));
+  return item.kind === 'folder'
+    ? t('{0} need the folder {1}', [all, item.name])
+    : item.kind === 'file'
+      ? t('{0} need the file {1}', [all, item.name])
+      : t('{0} need {1}', [all, item.name]);
+}
 
 export function DraftChecks({
   preview,
@@ -54,6 +87,7 @@ export function DraftChecks({
       forAll,
     ],
   );
+  const needs = useMemo(() => needsOf(review), [review]);
   const [result, setResult] = useState<{
     review: DraftReview;
     repoDir: string;
@@ -61,12 +95,12 @@ export function DraftChecks({
     error?: string;
   }>();
   useEffect(() => {
-    if (!review.resources.length) return;
+    if (!needs.length) return;
     let active = true;
     void getBackend()
       .checkDraftResources(
         repoDir,
-        review.resources.map(({ name, kind, directory }) => ({
+        needs.map(({ name, kind, directory }) => ({
           name,
           kind,
           ...(directory ? { directory } : {}),
@@ -82,20 +116,16 @@ export function DraftChecks({
     return () => {
       active = false;
     };
-  }, [review, repoDir]);
+  }, [review, needs, repoDir]);
   const current = result?.review === review && result.repoDir === repoDir ? result : null;
-  const pending = review.resources.length > 0 && !current;
+  const pending = needs.length > 0 && !current;
   const risks = [...review.risks];
   if (current?.error) risks.push(current.error);
-  const requirements = review.resources.map((item, index) => {
+  const requirements = needs.map((item, index) => {
     const status = current?.states[index] ?? (pending ? 'checking' : 'unverified');
     const oldExport = item.kind === 'file' && /export|backup|snapshot/i.test(item.name);
     const message = [
-      item.kind === 'folder'
-        ? `${item.step} needs the folder ${item.name}`
-        : item.kind === 'file'
-          ? `${item.step} needs the file ${item.name}`
-          : `${item.step} needs ${item.name}`,
+      whoNeeds(item),
       STATUS[status],
       ...(oldExport ? ['it may be an old copy'] : []),
       ...(item.inferred ? ['found in the text of the step'] : []),

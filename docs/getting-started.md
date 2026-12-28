@@ -450,7 +450,17 @@ Open **Files, programs and what happens when a step fails**. The preview disting
 inputs from files created by previous steps. The desktop checks names on the
 search path and file metadata inside the chosen repository. Outside files,
 dynamic paths and uncertain dependencies need review. Check the age and
-contents of a local export even when the file exists.
+contents of a local export even when the file exists. For a script, Orchevia names the
+programs that it surely starts. What the script only looks for, or sets itself, is not in the
+list, and a script that Orchevia cannot follow is left out. What the draft itself says about
+its programs counts more.
+
+**Before it starts by itself** names the steps that stop the run when they fail. Another AI
+can do such a step when its AI does not answer: open the settings of the AI under
+**Settings → AI agents** and choose one under **If it does not answer, ask**. You can also
+add a step for **If the step fails**. A warning that one step may have sent something when
+another fails at the same time is only there when both can run at the same time, never for
+the two ways of a condition.
 
 Changing the helper or app rechecks the preview. For example, a shell check
 for Codex may conflict with a Claude profile. Review how a first-step failure
