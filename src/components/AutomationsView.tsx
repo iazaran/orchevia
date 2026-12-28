@@ -37,6 +37,7 @@ import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { AlongsideLines, useHandOver } from './Alongside';
 import { useResume } from './ResumeQuestion';
+import { KEPT_NEWER, mayReplace } from './mayReplace';
 import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
 import { Switch } from './Switch';
 import { TouchDialog } from './TouchLabel';
@@ -256,6 +257,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
 
   // A problem is shown in the form, where it can be corrected.
   const saveSchedule = async (schedule: Schedule): Promise<void> => {
+    if (!(await mayReplace(schedule, editingSchedule, schedules)))
+      throw new Error(KEPT_NEWER);
     await getBackend().saveSchedule(schedule);
     setEditingSchedule(null);
     setMessage(
@@ -266,6 +269,8 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     reload();
   };
   const saveWatcher = async (watcher: Watcher): Promise<void> => {
+    if (!(await mayReplace(watcher, editingWatcher, watchers)))
+      throw new Error(KEPT_NEWER);
     const paused = watchers.some((one) => one.id === watcher.id && !one.enabled);
     if (watcher.enabled && paused && asksAboutPause(watcher)) {
       // Save the rest first: turning it on asks what to do with the pause.
