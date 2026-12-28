@@ -6,6 +6,14 @@
 import { findAppChoices, isConnected, type AppChoice } from './app-choices';
 import type { AppConnection } from './business-apps';
 
+/** What a search can say by itself: `weak` when only a side word of a sentence fits. */
+interface Marked {
+  choices: readonly (AppChoice & { weak?: true })[];
+  found: number;
+  known: boolean;
+  named?: readonly unknown[];
+}
+
 /** Mirrors `MOST_LIKELY`. */
 export const MOST_LIKELY = 8;
 /** A long text is about its first sentences, and every one takes time. */
@@ -21,9 +29,10 @@ export function likelyActions(
     .filter((sentence) => sentence.trim() !== '')
     .slice(0, MOST_SENTENCES)
     .map((sentence): AppChoice[] => {
-      const { choices, found: words, known } = findAppChoices(sentence, connections);
+      const answer: Marked = findAppChoices(sentence, connections);
       // One word of a sentence, such as “list”, says nothing.
-      if (words < 2 && !known) return [];
+      if (answer.named === undefined && answer.found < 2 && !answer.known) return [];
+      const choices = answer.choices.filter((one) => one.weak !== true);
       const own = choices.filter(({ app }) => isConnected(app, connections));
       return own.length > 0 ? own : choices;
     });

@@ -10411,6 +10411,10 @@ textarea.textarea,
   min-width: 0;
   width: auto;
 }
+/* Narrow windows: the name of a connection stays readable, the button goes below. */
+.draft-connection .step-row > .input {
+  flex-basis: 200px;
+}
 .step-pairs,
 .app-keys {
   border: 0;
