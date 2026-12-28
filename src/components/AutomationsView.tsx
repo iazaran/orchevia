@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, lookAgain, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { shown } from '../lib/language';
 import {
@@ -245,13 +245,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   useEffect(() => {
     // The scheduler runs independently; refresh visible status while this
     // view is open, including quiet checks that create no run or notification.
-    let refreshed = Date.now();
-    const timer = setInterval(() => {
-      if (!mayRefresh(refreshed)) return;
-      refreshed = Date.now();
-      void refreshAutomations();
-    }, 5000);
-    return () => clearInterval(timer);
+    return lookAgain(() => void refreshAutomations(), 5000);
   }, [refreshAutomations]);
 
   // A problem is shown in the form, where it can be corrected.

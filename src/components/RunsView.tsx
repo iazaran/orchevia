@@ -39,7 +39,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import type { FindingState, GroupedFinding } from '../lib/scheduler';
 import { isMarkdown } from '../lib/markdown';
 import { formatTime } from '../lib/time';
@@ -1113,26 +1113,28 @@ export function RunsView(): React.JSX.Element {
   // While nothing runs it still checks now and then, so a run a schedule or
   // watcher starts appears without pressing Refresh.
   const [slowUpdates, setSlowUpdates] = useState(false);
-  const pollFrequently =
+  const every =
     (updatingFinalSteps && (resultStatus === 'running' || resultStatus === 'paused')) ||
-    runs.some((r) => r.status === 'running' || r.status === 'paused');
+    runs.some((r) => r.status === 'running') ||
+    results.some((r) => r.status === 'running')
+      ? 1500
+      : // Nothing moves in a run that waits for somebody.
+        runs.some((r) => r.status === 'paused')
+        ? 5000
+        : 10_000;
   useEffect(() => {
     if (offline) return;
     let refreshed = 0;
-    const timer = setInterval(
-      () => {
-        const browser = pairedBrowser();
-        const delay = browser?.refreshDelayMs?.() ?? 0;
-        if (browser) setSlowUpdates(delay >= 60000);
-        if (browser && (document.hidden || Date.now() - refreshed < delay)) return;
-        refreshed = Date.now();
-        setNow(Date.now());
-        void refreshRunData({ poll: true });
-      },
-      pollFrequently ? 1500 : 10_000,
-    );
+    const timer = setInterval(() => {
+      const browser = pairedBrowser();
+      if (browser) setSlowUpdates((browser.refreshDelayMs?.() ?? 0) >= 60000);
+      if (!mayRefresh(refreshed)) return;
+      refreshed = Date.now();
+      setNow(Date.now());
+      void refreshRunData({ poll: true });
+    }, every);
     const resume = (): void => {
-      if (document.hidden || !pairedBrowser()) return;
+      if (document.hidden) return;
       refreshed = Date.now();
       setNow(refreshed);
       void refreshRunData({ poll: true });
@@ -1142,7 +1144,7 @@ export function RunsView(): React.JSX.Element {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [offline, pollFrequently, refreshRunData]);
+  }, [offline, every, refreshRunData]);
 
   const actOnRun = async (
     runId: string,
@@ -2464,9 +2466,9 @@ export function RunsView(): React.JSX.Element {
                     // Feedback is written on the step's latest result while the
                     // run is live, and listed on the result it was written on.
                     const latestForStep = lastWorkingResult.get(r.nodeId) === r.id;
-                    const canFeedback =
                     const live =
                       activeRun.status === 'running' || activeRun.status === 'paused';
+                    const canFeedback =
                       mayRun() &&
                       live &&
                       latestForStep &&
@@ -2615,8 +2617,8 @@ export function RunsView(): React.JSX.Element {
                               step={number}
                               workflow={runWorkflow}
                               state={activeRun.execution?.feedback}
-                              onSent={(item) => {
                               over={canFeedback ? null : live ? 'moved' : 'ended'}
+                              onSent={(item) => {
                                 setComposer(null);
                                 setFeedbackState((previous) => ({
                                   runId: activeRun.id,

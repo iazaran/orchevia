@@ -567,16 +567,57 @@ it('keeps paused runs and spend pauses current without refetching unchanged find
     profiles: [],
   });
   render(<RunsView />);
+  // Nothing moves in it, so it is read less often than a run that works.
   await advance(4500);
+  expect(results).toHaveBeenCalledTimes(1);
+  await advance(10_500);
   expect(results).toHaveBeenCalledTimes(4);
   expect(findings).toHaveBeenCalledTimes(1);
   expect(
     screen.getByRole('button', { name: 'Decide about the limit' }),
   ).toBeInTheDocument();
   rows = [...rows, resultRow('paused', 2)];
-  await advance(1500);
+  await advance(5000);
   expect(findings).toHaveBeenCalledTimes(2);
   expect(screen.getAllByText('output 2').length).toBeGreaterThan(0);
+});
+
+it('looks at no run while the window is hidden, and at once when it is seen again', async () => {
+  vi.useFakeTimers();
+  const backend = __setMockBackendForTests();
+  let runs = [liveRun('live', 'running')];
+  const list = vi
+    .spyOn(backend, 'listRuns')
+    .mockImplementation(() => Promise.resolve(runs));
+  const results = vi
+    .spyOn(backend, 'getRunResults')
+    .mockImplementation((id) => Promise.resolve([resultRow(id, 1)]));
+  vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue(null);
+  useAppStore.setState({
+    runs,
+    activeRunId: 'live',
+    runResults: {},
+    runResultStatus: {},
+    workflows: [],
+    profiles: [],
+  });
+  render(<RunsView />);
+  await advance(0);
+  expect(list).toHaveBeenCalledTimes(1);
+
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  await advance(60_000);
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(results).toHaveBeenCalledTimes(1);
+
+  // It ended in the meantime.
+  runs = [liveRun('live', 'succeeded')];
+  hidden.mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await advance(0);
+  expect(useAppStore.getState().runs[0]?.status).toBe('succeeded');
+  expect(results).toHaveBeenCalledTimes(2);
 });
 
 it('keeps cached results and reports a failed poll', async () => {

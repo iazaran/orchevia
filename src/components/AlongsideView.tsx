@@ -24,7 +24,7 @@ import {
   VERDICTS,
   type GroupId,
 } from '../lib/alongside-words';
-import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
+import { getBackend, lookAgain, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import type { Change } from '../lib/examples';
 import { formatRelative, formatTime } from '../lib/time';
@@ -64,15 +64,10 @@ function useComparison(id: string): {
     );
   }, [id]);
   useEffect(() => {
-    let last = Date.now();
     void look();
-    const timer = setInterval(() => {
-      if (!mayRefresh(last)) return;
-      last = Date.now();
-      void look();
-    }, LOOK_EVERY);
+    const stop = lookAgain(() => void look(), LOOK_EVERY);
     return () => {
-      clearInterval(timer);
+      stop();
       newest.current += 1;
     };
   }, [look]);

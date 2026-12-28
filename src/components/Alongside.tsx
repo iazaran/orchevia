@@ -9,7 +9,7 @@ import {
   type Glance,
 } from '../lib/alongside';
 import { countLine, resultLine, stageLine } from '../lib/alongside-words';
-import { getBackend, mayRefresh } from '../lib/backend';
+import { getBackend, lookAgain } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import type { Watcher } from '../lib/scheduler';
 import { useAppStore } from '../store';
@@ -105,13 +105,7 @@ function useLooking(on: boolean): void {
   const refresh = useAppStore((s) => s.refreshObservations);
   useEffect(() => {
     if (!on) return;
-    let last = Date.now();
-    const timer = setInterval(() => {
-      if (!mayRefresh(last)) return;
-      last = Date.now();
-      void refresh();
-    }, LOOK_EVERY);
-    return () => clearInterval(timer);
+    return lookAgain(() => void refresh(), LOOK_EVERY);
   }, [on, refresh]);
 }
 

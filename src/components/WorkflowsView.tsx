@@ -52,7 +52,7 @@ import { StepAppPicker } from './StepAppPicker';
 import { StepWorkflowPicker } from './StepWorkflowPicker';
 import { OpenFromProject, SaveToProject } from './ProjectFiles';
 import type { Imported } from './importWorkflow';
-import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
+import { getBackend, lookAgain, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import { statusWords, stepsText } from '../lib/run-status';
@@ -396,27 +396,25 @@ export function WorkflowsView(): React.JSX.Element {
   const overlayEnded =
     overlayRun !== undefined &&
     ['succeeded', 'failed', 'cancelled'].includes(overlayRun.status);
+  const overlayWaits = overlayRun?.status === 'paused';
   useEffect(() => {
     if (overlayRunId === null) return;
-    let refreshed = Date.now();
     const refresh = (): void => {
-      refreshed = Date.now();
       refreshRunOverlay().then(
         () => {
-          if (overlayEnded) clearInterval(timer);
+          if (overlayEnded) stop();
         },
         (err: unknown) => {
           setRunMessage(errorMessage(err), 'error');
         },
       );
     };
-    const timer = setInterval(() => {
-      if (mayRefresh(refreshed)) refresh();
-    }, 1500);
+    // Nothing moves in a run that waits for somebody.
+    const stop = lookAgain(refresh, overlayWaits ? 5000 : 1500);
     // The last results of a run that ended can be newer than the last look.
     if (overlayEnded) refresh();
-    return () => clearInterval(timer);
-  }, [overlayRunId, overlayEnded, refreshRunOverlay, setRunMessage]);
+    return stop;
+  }, [overlayRunId, overlayEnded, overlayWaits, refreshRunOverlay, setRunMessage]);
   const [starting, setStarting] = useState(false);
   const [startMode, setStartMode] = useState<StartMode | null>(() => {
     const asked = useAppStore.getState().pendingIntent?.kind;

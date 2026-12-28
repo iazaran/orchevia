@@ -466,3 +466,42 @@ it('reflects desktop sidebar and theme changes without writing them back on refr
   document.documentElement.removeAttribute('data-theme');
   write.mockRestore();
 });
+
+it('goes on with notifications while the window is hidden, and shows ended runs at once when it is seen again', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  useAppStore.setState({ view: 'agents' });
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  vi.useFakeTimers();
+  try {
+    render(<App />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const told = vi.spyOn(backend, 'listNotifications');
+    const listed = vi.spyOn(backend, 'listRuns');
+    hidden.mockReturnValue(true);
+    visibility.mockReturnValue('hidden');
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(told.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(listed).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(listed).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    hidden.mockRestore();
+    visibility.mockRestore();
+  }
+});
