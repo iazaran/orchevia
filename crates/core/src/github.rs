@@ -1080,6 +1080,16 @@ fi
 if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
   case "$*" in
     *number=8*) head -c 300000 /dev/zero | tr '\0' 'x' ;;
+    *id=PRR_9*after=c30*"on PullRequestReview{"*)
+      echo '{"next":"c130"}'
+      echo '{"id":"PRRC_31","who":"bob","at":"2026-01-02T00:00:00Z","file":"a.ts","line":31,"body":"and this"}' ;;
+    *id=PRR_9*after=c130*"on PullRequestReview{"*)
+      echo '{"next":null}'
+      echo '{"id":"PRRC_131","who":"bob","at":"2026-01-02T00:00:00Z","file":"a.ts","line":131,"body":"the last one"}' ;;
+    *number=9*"reviews(first"*)
+      echo '{"next":null}'
+      echo '{"id":"PRRC_1","who":"bob","at":"2026-01-02T00:00:00Z","file":"a.ts","line":1,"body":"this"}'
+      echo '{"more":"PRR_9","after":"c30"}' ;;
     *after=page2*"reviews(first"*)
       echo '{"next":null}'
       echo '{"id":"PRRC_2","who":"bob","at":"2026-01-03T00:00:00Z","file":"b.ts","line":null,"body":"rename this"}' ;;
@@ -1223,6 +1233,14 @@ exit 1
         );
         assert_eq!(comments[0].source, "coderabbit");
         assert_eq!(comments[1].created_at, "2026-01-02T00:00:00Z");
+    }
+
+    #[test]
+    fn a_review_with_many_comments_gives_all_of_them() {
+        let (dir, runner) = fixture_runner();
+        let comments = pr_comments(&runner, &cwd(&dir), 9).expect("comments");
+        let ids: Vec<_> = comments.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(ids, ["PRRC_1", "PRRC_31", "PRRC_131", "IC_1"]);
     }
 
     #[test]
