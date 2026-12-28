@@ -97,11 +97,13 @@ it('shows open things, a disagreement and what changed since', async () => {
   open(evidence);
   expect(
     await screen.findByText(
-      '5 checks ran, 2 were skipped. 1 check failed. 1 check failed at first and passed later. 2 things changed since. 7 things are open.',
+      '4 checks ran, 2 were skipped. The list also has 1 earlier try of one of these checks. 1 result in the list comes from an earlier run. 1 check failed. 1 check failed at first and passed later. 4 things changed since. 7 things are open.',
     ),
   ).toBeVisible();
   const names = [...document.querySelectorAll('summary')].map((one) => one.textContent);
   expect(names[0]).toBe('What is still open 7');
+  expect(names[1]).toBe('What was checked 8');
+  expect(screen.getByText(/^What Orchevia itself saw in this run/)).toBeVisible();
   const differ = group(/^Where reviewers disagree$/);
   expect(within(differ).getByText('Not the same')).toBeInTheDocument();
   expect(differ).toHaveTextContent('A proposed test. It was not run:');
@@ -123,10 +125,10 @@ it('asks GitHub only on the button', async () => {
     ...evidence,
     askProblem: 'GitHub cannot be reached.',
   });
-  await screen.findByText(/“Look again” asks GitHub too/);
+  await screen.findByText(/“Look for changes” asks GitHub too/);
   expect(look).toHaveBeenCalledTimes(1);
   expect(ask).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Look again' }));
+  await user.click(screen.getByRole('button', { name: 'Look for changes' }));
   expect(
     await screen.findByText(/GitHub did not answer the last time: GitHub cannot/),
   ).toBeVisible();
@@ -140,7 +142,7 @@ it('never asks GitHub from a browser that may only look', async () => {
   const ask = vi.spyOn(getBackend(), 'lookAtEvidenceAgain');
   await screen.findByText(/This browser may only look, so it cannot ask GitHub/);
   expect(screen.getByText(/2 more files changed/)).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Look again' }));
+  await user.click(screen.getByRole('button', { name: 'Look for changes' }));
   await waitFor(() => expect(look).toHaveBeenCalledTimes(2));
   expect(ask).not.toHaveBeenCalled();
 });
@@ -155,7 +157,7 @@ it('says when an older computer does not know this', async () => {
   vi.spyOn(getBackend(), 'runEvidence').mockRejectedValue('Unknown command');
   render(<RunProof run={run()} workflow={null} version="1" />);
   expect(await screen.findByText(/cannot be shown now: Unknown command/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Look again' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Look for changes' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Prepare a copy to share' })).toBeNull();
 });
 
@@ -210,7 +212,7 @@ it('prepares a copy, and looks at the words of the person before it saves', asyn
   expect(page).toContain('This is a copy to share, with private details replaced');
   expect(page).not.toMatch(/example\.com|guests\.csv/);
   // Nothing of the original changed.
-  expect(group(/^What the outside confirmed$/)).toHaveTextContent(
+  expect(group(/^What this run sent or changed outside Orchevia$/)).toHaveTextContent(
     'noor.haddad@example.com',
   );
 });

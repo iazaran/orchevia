@@ -5,11 +5,11 @@
   "startedAt": "2026-11-03T09:00:00+00:00",
   "finishedAt": "2026-11-03T09:20:00+00:00",
   "counts": {
-    "ran": 5,
+    "ran": 4,
     "failed": 1,
     "skipped": 2,
     "repaired": 1,
-    "outdated": 2,
+    "outdated": 4,
     "open": 7
   },
   "about": [

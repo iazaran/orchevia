@@ -662,4 +662,15 @@ fn the_page_reads_exactly_these_names() {
         assert_eq!(value, &written[name], "{name}");
     }
     assert_eq!(shown, written);
+
+    // Its numbers are the ones that its lines give. The page says how many lines the
+    // list has besides them (`firstLine` in evidence.ts).
+    let mut again = read.clone();
+    again.finish();
+    assert_eq!(again.counts, read.counts);
+    let besides = (read.checks.iter())
+        .filter(|one| one.superseded || (one.earlier && one.outcome != Outcome::Skipped))
+        .count();
+    let Counts { ran, skipped, .. } = read.counts;
+    assert_eq!(read.checks.len(), ran + skipped + besides);
 }
