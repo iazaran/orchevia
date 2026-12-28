@@ -24,6 +24,9 @@ website were read again from the start, and what did not hold was repaired with 
   other one.
 - **After Stop a commit gets ten more seconds.** Then Git is ended as at a time limit, so that it takes
   its lock away. Every other Git command finishes first.
+- **No step builds on a result that is not saved** (`engine/saving.rs`). The result waits in memory and is
+  written again after 1, 4 and 15 seconds. No command and no AI runs again for it. After that the run
+  fails, without its failure route. What an AI cost is kept.
 - **Undo keeps 14 days and 1 GB.** The number of runs is no limit any more.
 - **A form asks before it brings back what was deleted.** Only what was saved before counts
   (`toChange` in `mayReplace.ts`). Another page can open a form for something new that already has an id.
@@ -47,6 +50,7 @@ website were read again from the start, and what did not hold was repaired with 
 
 ## Left for later
 
+- A result that waits in memory is lost when Orchevia closes while nothing can be written.
 - Only the last run of a schedule is stored. After a clock that was many hours ahead, an earlier time of the
   same day can run twice.
 - An update straight from before 1.1.0 can bring the sample workflow back once.

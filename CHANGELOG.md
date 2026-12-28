@@ -60,6 +60,9 @@ you type stays, long workflows and long histories are faster, and many errors ar
   did not start.
 - A run that ended while the disk was full no longer shows as running until the next start. When a run
   fails, none of its steps shows as running any more.
+- When the result of a step cannot be saved, for example because the disk is full, Orchevia tries again
+  without doing the work twice. If that does not help, the run stops and says why. Before, it could go on
+  and end as a success without the result.
 - Very long outputs without line breaks no longer stop the window, and what a long step is doing keeps
   moving until its end.
 - One run that this version cannot read no longer hides all the others. While it works or waits, it stays
@@ -87,17 +90,18 @@ you type stays, long workflows and long histories are faster, and many errors ar
 
 - Schedules and watchers go on after the clock of the computer was wrong.
 - "A pull request gets feedback" also starts for comments on lines of code, and "Address Review Feedback"
-  gives them to the AI. A new commit alone no longer starts it, and very much feedback no longer stops
-  it.
+  gives them to the AI, all of them also in a large review. A new commit alone no longer starts it, and
+  very much feedback no longer stops it or starts it twice.
 - Waiting for GitHub goes on for 10 minutes when the network is away, not only for half a minute. When
   GitHub says that something went wrong, Orchevia looks whether your comment or pull request is there
   before it says that it failed.
 - A Git step that switches to a branch that does not exist never touches a folder with the same name.
   Before, changes in it that were not committed could be lost.
 - The step that removes a worktree keeps it when a file or a commit in it is nowhere else, and says
-  which one.
+  which one. This also counts for files in folders such as `build`, when they do not look like the work
+  of a build.
 - The changed files of a pull request are all listed, not only the first 100, and the step says when
-  some are missing.
+  some are missing. They belong to the commit that the step names, also when somebody pushes meanwhile.
 
 **Files, tables and mail**
 
