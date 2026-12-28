@@ -19,7 +19,9 @@ import {
   type FitViewOptions,
   type Edge,
   type Node,
+  type NodeChange,
   type ReactFlowInstance,
+  type XYPosition,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
@@ -557,6 +559,36 @@ export function WorkflowCanvas({
     revalidate(workflow);
   }, [readOnly, revalidate, workflow]);
 
+  const placeSteps = (positions: ReadonlyMap<string, XYPosition>): void => {
+    updateActiveWorkflow({
+      ...workflow,
+      nodes: workflow.nodes.map((n) => {
+        const position = positions.get(n.id);
+        return position ? { ...n, position: { ...position } } : n;
+      }),
+    });
+  };
+  const dragging = useRef(false);
+  // Where the arrow keys brought steps. It is saved when the key is let go, so
+  // that a long press is one change to undo.
+  const movedByKeys = useRef(new Map<string, XYPosition>());
+  const noteMoves = (changes: readonly NodeChange<Node>[]): void => {
+    const moves = changes.filter((change) => change.type === 'position');
+    if (moves.length === 0) return;
+    const byPointer = dragging.current;
+    dragging.current = moves.some((move) => move.dragging === true);
+    // `onNodeDragStop` saves what a pointer moved.
+    if (byPointer || dragging.current) return;
+    for (const { id, position } of moves)
+      if (position) movedByKeys.current.set(id, position);
+  };
+  const saveKeyMoves = (): void => {
+    if (movedByKeys.current.size === 0) return;
+    const positions = movedByKeys.current;
+    movedByKeys.current = new Map();
+    if (canMove) placeSteps(positions);
+  };
+
   const onConnect = useCallback(
     (connection: Connection) => {
       if (readOnly) return;
@@ -954,13 +986,18 @@ export function WorkflowCanvas({
             onNodeMouseLeave={() => {
               setHoveredNodeId(null);
             }}
-            onNodesChange={(changes) =>
+            onNodesChange={(changes) => {
+              if (!readOnly) noteMoves(changes);
               onNodesChange(
                 readOnly
                   ? changes.filter((c) => c.type === 'dimensions' || c.type === 'select')
                   : changes,
-              )
-            }
+              );
+            }}
+            onKeyUp={(event) => {
+              if (event.key.startsWith('Arrow')) saveKeyMoves();
+            }}
+            onBlur={saveKeyMoves}
             onEdgesChange={(changes) =>
               onEdgesChange(
                 readOnly ? changes.filter((c) => c.type === 'select') : changes,
@@ -1037,19 +1074,14 @@ export function WorkflowCanvas({
             }}
             onNodeDragStop={(_, node, movedNodes) => {
               if (!canMove) return;
-              const positions = new Map(
-                (movedNodes.length ? movedNodes : [node]).map((moved) => [
-                  moved.id,
-                  moved.position,
-                ]),
+              placeSteps(
+                new Map(
+                  (movedNodes.length ? movedNodes : [node]).map((moved) => [
+                    moved.id,
+                    moved.position,
+                  ]),
+                ),
               );
-              updateActiveWorkflow({
-                ...workflow,
-                nodes: workflow.nodes.map((n) => {
-                  const position = positions.get(n.id);
-                  return position ? { ...n, position: { ...position } } : n;
-                }),
-              });
             }}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
