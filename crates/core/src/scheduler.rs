@@ -159,8 +159,11 @@ pub fn next_wait_for(
             .iter()
             .filter(|watcher| watcher.enabled)
             .map(|watcher| match watcher.last_checked_at {
-                None => now,
-                Some(last) => last + chrono::Duration::seconds(watcher.interval_secs() as i64),
+                Some(last) if last <= now => {
+                    last + chrono::Duration::seconds(watcher.interval_secs() as i64)
+                }
+                // Never, or before the clock was set back ([`Watcher::poll_due`]).
+                _ => now,
             });
     let wait_secs = schedule_due
         .chain(watcher_due)
@@ -429,10 +432,16 @@ pub fn record_manual_run(
 /// The time zone of this computer at the last check.
 const LOCAL_ZONE: &str = "scheduler.localZone";
 
+/// How long a single date that cannot start tries again, before it is turned
+/// off. One that was noticed late has this time too.
+const ONE_TIME_TRIES: chrono::Duration = chrono::Duration::minutes(15);
+
 /// Scheduler driver state (cloned into the background task).
 pub struct Scheduler {
     pub db: Arc<SqliteDb>,
     pub max_concurrent_runs: usize,
+    /// Since when a schedule with a single date tries to start.
+    trying: std::sync::Mutex<HashMap<String, DateTime<Utc>>>,
 }
 
 impl Scheduler {
@@ -440,6 +449,21 @@ impl Scheduler {
         Self {
             db,
             max_concurrent_runs: 2,
+            trying: std::sync::Mutex::default(),
+        }
+    }
+
+    /// A single date could not start. It tries again at the next checks, and
+    /// after some time it is turned off: its card tells why.
+    fn give_up_later(&self, schedule: &mut Schedule, now: DateTime<Utc>) {
+        if !matches!(schedule.kind, crate::schedule::ScheduleKind::OneTime { .. }) {
+            return;
+        }
+        let mut trying = self.trying.lock().unwrap_or_else(|e| e.into_inner());
+        let since = *trying.entry(schedule.id.clone()).or_insert(now);
+        if now - since >= ONE_TIME_TRIES {
+            schedule.enabled = false;
+            trying.remove(&schedule.id);
         }
     }
 
@@ -538,11 +562,20 @@ impl Scheduler {
                 .last_status
                 .as_deref()
                 .is_some_and(|status| status.ends_with(crate::budget::HELD));
-            if !window.continuous && !held {
-                schedule.deferred_slot = None;
+            if !window.continuous {
+                if !held {
+                    schedule.deferred_slot = None;
+                }
+                if let Some(slot) = crate::schedule::planned_too_late(&schedule, now) {
+                    schedule.next_run_at = Some(slot);
+                }
             }
             let (decision, next) =
                 crate::schedule::evaluate_with_grace(&schedule, now, window.grace);
+            if decision != ScheduleDecision::Fire {
+                let mut trying = self.trying.lock().unwrap_or_else(|e| e.into_inner());
+                trying.remove(&schedule.id);
+            }
             match decision {
                 ScheduleDecision::Wait | ScheduleDecision::Retire => {
                     schedule.next_run_at = next;
@@ -598,6 +631,7 @@ impl Scheduler {
                             schedule.next_run_at = next;
                             schedule.deferred_slot = None;
                             schedule.last_status = Some(format!("blocked: {message}"));
+                            self.give_up_later(&mut schedule, now);
                             let changed = before.last_status != schedule.last_status;
                             self.record_schedule(&before, &schedule, false);
                             if changed {
@@ -653,6 +687,7 @@ impl Scheduler {
                             schedule.next_run_at = next;
                             schedule.deferred_slot = None;
                             schedule.last_status = Some(format!("failed to start: {e}"));
+                            self.give_up_later(&mut schedule, now);
                             let changed = before.last_status != schedule.last_status;
                             self.record_schedule(&before, &schedule, false);
                             notes.push(format!("schedule '{}' failed: {e}", schedule.name));
@@ -2732,6 +2767,94 @@ fi
     }
 
     use crate::schedule::{MissedPolicy, Schedule, ScheduleKind};
+
+    /// A single date with this policy, tried at these minutes after it: whether
+    /// it is still on after each check, and how often it tried.
+    async fn tried_at(policy: MissedPolicy, first: bool, minutes: &[i64]) -> (Vec<bool>, usize) {
+        struct Refuses(std::sync::atomic::AtomicUsize);
+        impl RunStarter for Refuses {
+            fn start_workflow_run(
+                &self,
+                _workflow_id: &str,
+                _inputs: &HashMap<String, String>,
+            ) -> Result<String, String> {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Err("The folder of the workflow is gone.".into())
+            }
+        }
+        let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
+        db.upsert_workflow(&Workflow::new("wf", "Workflow"))
+            .expect("workflow");
+        let at: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
+        let mut once = due_schedule("once", "wf", at);
+        once.kind = ScheduleKind::OneTime { at };
+        once.missed_policy = policy;
+        db.upsert_schedule(&once).expect("schedule");
+        let refuses = Arc::new(Refuses(Default::default()));
+        let starter: Arc<dyn RunStarter> = refuses.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let mut on = Vec::new();
+        for (index, minute) in minutes.iter().enumerate() {
+            let window = CheckWindow {
+                grace: crate::schedule::default_missed_grace(),
+                continuous: !(first && index == 0),
+            };
+            let now = at + chrono::Duration::minutes(*minute);
+            scheduler.tick(&starter, now, window).await;
+            let now = db.get_schedule("once").expect("read").expect("one");
+            assert_eq!(
+                now.last_status.as_deref(),
+                Some("failed to start: The folder of the workflow is gone.")
+            );
+            on.push(now.enabled);
+        }
+        assert_eq!(db.list_notifications(10, false).expect("notes").len(), 1);
+        (on, refuses.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_single_date_that_cannot_start_does_not_try_for_ever() {
+        for policy in [MissedPolicy::RunOnce, MissedPolicy::Skip] {
+            let (on, tried) = tried_at(policy, false, &[0, 1, 14, 15, 16, 900]).await;
+            assert_eq!(on, [true, true, true, false, false, false], "{policy:?}");
+            assert_eq!(tried, 4, "{policy:?}");
+        }
+        // Noticed days later, at a start of Orchevia: it has the same time.
+        let late = [4000, 4001, 4014, 4015, 4016];
+        let (on, tried) = tried_at(MissedPolicy::RunOnce, true, &late).await;
+        assert_eq!(on, [true, true, true, false, false]);
+        assert_eq!(tried, 4);
+    }
+
+    #[tokio::test]
+    async fn schedules_and_watchers_go_on_after_the_clock_is_set_back() {
+        let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
+        let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("time");
+        let ahead = now + chrono::Duration::days(300);
+        db.upsert_schedule(&due_schedule("ahead", "wf", ahead))
+            .expect("schedule");
+        let starter: Arc<dyn RunStarter> = noting(&db, "nothing");
+        let window =
+            crate::schedule::check_window(Some(ahead), std::time::Duration::from_secs(60), now);
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        scheduler.tick(&starter, now, window).await;
+        let planned = db.get_schedule("ahead").expect("read").expect("one");
+        assert_eq!(
+            planned.next_run_at,
+            Some(now + chrono::Duration::minutes(15))
+        );
+        let watcher: Watcher = serde_json::from_value(serde_json::json!({
+            "id": "w", "name": "W", "workflowId": "wf", "kind": "prUpdated",
+            "repoDir": "/repo", "prNumber": 7, "enabled": true,
+            "checkIntervalSecs": 900, "lastCheckedAt": ahead
+        }))
+        .expect("watcher");
+        assert!(watcher.poll_due(now));
+        assert_eq!(
+            next_wait_for(&[], &[watcher], now).as_secs(),
+            DUE_RECHECK_SECS
+        );
+    }
 
     #[tokio::test]
     async fn a_slot_waits_while_its_workspace_folder_is_busy() {

@@ -108,7 +108,11 @@ written back with the current field name.
   interval, it runs once and continues from the next slot, never a backlog.
 - A slot that cannot start (the workflow now needs trust, it was deleted, or the
   start failed) is skipped; the Inbox reports it once per change, not on every
-  check.
+  check. A one-time schedule has no next slot, so it tries again for 15 minutes.
+  After that it is turned off, and its card says why.
+- When the clock of the computer was ahead and is set back, the next slots are
+  planned again from the new time. A slot that ran less than a day ago does not
+  run twice.
 - Missed one-time runs within 15 minutes still fire once (late boot grace);
   ancient ones retire (Skip) instead of surprising you. A one-time schedule is
   complete once it ran at or after its time, so an earlier **Run now** does not
