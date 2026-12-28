@@ -1,3 +1,4 @@
+import { aiRulesOf, withoutAiRules } from './ai-rules';
 import type { AlongsideRun } from './alongside';
 import type { TrialRun } from './examples';
 import type {
@@ -537,8 +538,12 @@ export function currentResults(rows: StoredNodeResult[]): StoredNodeResult[] {
  * another way in. Names and places on the canvas do not count (`changed_steps`).
  */
 export function changedSteps(before: Workflow, now: Workflow): string[] {
-  // Its folder and branch hold for every step.
-  const moved = !sameContent(before.defaults ?? null, now.defaults ?? null);
+  // Its folder and branch hold for every step, its rules only for the steps that
+  // get them.
+  const moved = !sameContent(
+    withoutAiRules(before.defaults),
+    withoutAiRules(now.defaults),
+  );
   return now.nodes
     .filter((node) => {
       const old = before.nodes.find((n) => n.id === node.id);
@@ -547,6 +552,7 @@ export function changedSteps(before: Workflow, now: Workflow): string[] {
         old === undefined ||
         old.type !== node.type ||
         !sameContent(old.config, node.config) ||
+        aiRulesOf(before.defaults, old) !== aiRulesOf(now.defaults, node) ||
         !sameWays(before, now, node.id)
       );
     })

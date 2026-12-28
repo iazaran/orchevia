@@ -1,0 +1,16 @@
+.ai-rules {
+  margin-bottom: 12px;
+}
+.ai-rules-text {
+  max-height: 12em;
+  margin: 6px 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .ai-rules > summary,
+  .ai-rules .check-row {
+    min-height: 44px;
+  }
+}

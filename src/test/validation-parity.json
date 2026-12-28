@@ -95,7 +95,8 @@
     "step-checks-invalid",
     "step-second-opinion-invalid",
     "answer-language-invalid",
-    "answer-language-misplaced"
+    "answer-language-misplaced",
+    "ai-rules-invalid"
   ],
   "setupCodes": [
     "git-dir-required",
@@ -4803,6 +4804,65 @@
           "severity": "error",
           "nodeId": "tell"
         }
+      ]
+    },
+    {
+      "name": "rules for every AI step, and one step without them",
+      "workflow": {
+        "inputs": [{ "name": "customer" }],
+        "defaults": {
+          "aiRules": "Address {{input.customer}} by name. Today is {{run.date}}."
+        },
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "gets",
+            "type": "agent",
+            "config": { "agentProfileId": "p", "prompt": "Write." }
+          },
+          {
+            "id": "skips",
+            "type": "agent",
+            "config": { "agentProfileId": "p", "prompt": "Write.", "skipAiRules": true }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "gets" },
+          { "id": "e2", "source": "gets", "target": "skips" },
+          { "id": "e3", "source": "skips", "target": "end" }
+        ]
+      },
+      "issues": []
+    },
+    {
+      "name": "rules that use a result, and a step without AI that leaves them out",
+      "workflow": {
+        "defaults": { "aiRules": "Keep to {{node.gets.output}} for {{input.customer}}." },
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "gets",
+            "type": "agent",
+            "config": { "agentProfileId": "p", "prompt": "Write." }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": { "message": "Done", "skipAiRules": true }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "gets" },
+          { "id": "e2", "source": "gets", "target": "tell" },
+          { "id": "e3", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "ai-rules-invalid", "severity": "error" },
+        { "code": "ai-rules-invalid", "severity": "error" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "tell" }
       ]
     }
   ]

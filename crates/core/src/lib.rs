@@ -10,6 +10,7 @@ pub mod advisor;
 mod agent_output;
 pub mod agent_speed;
 pub mod agents;
+pub mod ai_rules;
 pub mod alongside;
 pub mod answer_language;
 pub mod app_registry;
@@ -138,6 +139,8 @@ pub use workflow::{
 
 pub mod workflow_document;
 
+#[cfg(all(test, unix))]
+mod ai_rules_engine_tests;
 #[cfg(all(test, unix))]
 mod answer_language_engine_tests;
 #[cfg(test)]

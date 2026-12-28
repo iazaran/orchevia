@@ -246,8 +246,8 @@ pub fn preview(
     let today = crate::examples::day_in(chrono::Utc::now(), None);
     let told = crate::answer_language::of_results(workflow.defaults.as_ref(), || Language::of(db));
     let mut vars = vars_of_rows(names, Some(today), &values, rows, told);
-    let template = node.config.prompt.as_deref().unwrap_or("");
-    for used in crate::prompt::referenced_variables(template) {
+    let template = crate::ai_rules::task_of(workflow.defaults.as_ref(), node);
+    for used in crate::prompt::referenced_variables(&template) {
         if vars.contains_key(&used) {
             continue;
         }
@@ -280,6 +280,7 @@ pub fn preview(
             final_step: crate::workflow::result_step_ids(workflow).contains(node_id),
             rehearsal: false,
             language: Spoken::of(workflow.defaults.as_ref(), node, Language::of(db)),
+            rules: crate::ai_rules::of(workflow.defaults.as_ref(), node),
         },
         &to,
     )?;
@@ -371,6 +372,8 @@ pub(super) struct Parts<'a> {
     pub rehearsal: bool,
     /// `None`: the workflow does not say in which language.
     pub language: Option<Spoken>,
+    /// What every AI step of this workflow keeps to.
+    pub rules: Option<&'a str>,
 }
 
 pub(super) struct Question {
@@ -475,7 +478,7 @@ fn cover_items(veil: &Veil, items: &[RunFeedback]) -> Result<Vec<RunFeedback>, S
 /// meanwhile say nothing about that.
 pub(super) fn asked(db: &SqliteDb, task: &TaskInput) -> String {
     let config = &task.node.config;
-    let template = config.prompt.clone().unwrap_or_default();
+    let template = task.whole_task();
     let whole = || {
         let (run, id) = (&task.run_id, &task.workflow_id);
         let vars = build_vars(db, id, &task.workflow_name, run, &task.inputs).ok()?;
@@ -513,13 +516,16 @@ pub(super) fn question(parts: Parts<'_>, to: &Addressee) -> Result<Question, Str
         final_step,
         rehearsal,
         language,
+        rules,
     } = parts;
     let veil = to.veil.as_ref();
     let config = &node.config;
     // From the texts as they are: "Person 1" belongs to no language.
     let language =
         language.map(|spoken| spoken.section(&texts_to_answer(node, &vars, rows, origins, places)));
-    let mut template = config.prompt.clone().unwrap_or_default();
+    // The rules first, with the same variables and the same private words.
+    let task = config.prompt.as_deref().unwrap_or("");
+    let mut template = crate::ai_rules::before_task(rules, task);
     let mut covered_rows = None;
     if let Some(veil) = veil {
         template = crate::private_mode::veil::clean(&template);

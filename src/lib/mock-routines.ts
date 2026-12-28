@@ -3,6 +3,7 @@
  * `orchevia-core` `routine.rs`). It takes the same steps with plainer rules:
  * the app itself searches better and checks more.
  */
+import { withoutAiRules } from './ai-rules';
 import { alertKind, type AlertChannel } from './alerts';
 import { knownAction } from './business-apps';
 import {
@@ -350,7 +351,12 @@ export class MockRoutines {
         false,
         [node.label, node.config],
       ]),
-      ['The settings of the workflow', false, [workflow.inputs, workflow.defaults]],
+      [
+        'The settings of the workflow',
+        false,
+        [workflow.inputs, withoutAiRules(workflow.defaults)],
+      ],
+      ['The rules for every AI step', false, workflow.defaults?.aiRules ?? ''],
       ['The description', false, routine.description],
       ...routine.examples.map((one): [string, boolean, unknown] => [
         `The example “${one.name}”`,

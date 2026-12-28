@@ -5173,6 +5173,11 @@ impl TaskInput {
         crate::answer_language::Spoken::of(self.workflow_defaults.as_ref(), &self.node, app)
     }
 
+    /// What an AI step is asked to do, with the rules of its workflow in front.
+    fn whole_task(&self) -> String {
+        crate::ai_rules::task_of(self.workflow_defaults.as_ref(), &self.node)
+    }
+
     /// The language of what Orchevia itself writes for people in the results.
     /// `None`: the workflow says nothing, so it stays as it always was.
     fn language_of_results(&self, db: &SqliteDb) -> Option<crate::language::Language> {
@@ -5862,6 +5867,7 @@ async fn execute_agent_turn(
             final_step: task.final_step,
             rehearsal,
             language: task.language(db),
+            rules: crate::ai_rules::of(task.workflow_defaults.as_ref(), &task.node),
         },
         &to,
     ) {

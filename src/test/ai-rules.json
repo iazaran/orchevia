@@ -1,0 +1,67 @@
+{
+  "about": "The rules that every AI step of a workflow gets before its task: crates/core/src/ai_rules.rs and src/lib/ai-rules.ts.",
+  "most": 8000,
+  "tasks": [
+    {
+      "rules": "  Write short sentences.\nToday is {{run.date}}.\n",
+      "node": {
+        "id": "a",
+        "type": "agent",
+        "config": { "prompt": "Sum up {{input.text}}." }
+      },
+      "whole": "## Rules for every AI step of this workflow\n\nWrite short sentences.\nToday is {{run.date}}.\n\n## The task of this step\n\nSum up {{input.text}}."
+    },
+    {
+      "rules": "Write short sentences.",
+      "node": {
+        "id": "a",
+        "type": "agent",
+        "config": { "prompt": "Sum it up.", "skipAiRules": true }
+      },
+      "whole": "Sum it up."
+    },
+    {
+      "rules": "Write short sentences.",
+      "node": {
+        "id": "a",
+        "type": "agent",
+        "config": { "prompt": "Sum it up.", "skipAiRules": false }
+      },
+      "whole": "## Rules for every AI step of this workflow\n\nWrite short sentences.\n\n## The task of this step\n\nSum it up."
+    },
+    {
+      "rules": " \n ",
+      "node": { "id": "a", "type": "agent", "config": { "prompt": "Sum it up." } },
+      "whole": "Sum it up."
+    },
+    {
+      "rules": null,
+      "node": { "id": "a", "type": "agent", "config": { "prompt": "Sum it up." } },
+      "whole": "Sum it up."
+    }
+  ],
+  "problems": [
+    { "rules": null, "inputs": [], "problems": [] },
+    {
+      "rules": "Address {{input.customer}} by name. Today is {{run.date}}, the run is {{run.id}} of {{workflow.name}} ({{workflow.id}}). \\{{node.a}} stays.",
+      "inputs": ["customer"],
+      "problems": []
+    },
+    {
+      "rules": "Address {{input.customer}} by name.",
+      "inputs": ["client"],
+      "problems": [
+        "The rules for every AI step use {{input.customer}}, but the start form has no 'customer'."
+      ]
+    },
+    {
+      "rules": "Keep to {{node.plan.output}}, {{ticket.key}} and {{plan}}.",
+      "inputs": [],
+      "problems": [
+        "The rules for every AI step use {{node.plan.output}}. The first step has no result of another step yet, so they can only use what the start form asks, {{run.date}} and {{workflow.name}}.",
+        "The rules for every AI step use {{plan}}. The first step has no result of another step yet, so they can only use what the start form asks, {{run.date}} and {{workflow.name}}.",
+        "The rules for every AI step use {{ticket.key}}. The first step has no result of another step yet, so they can only use what the start form asks, {{run.date}} and {{workflow.name}}."
+      ]
+    }
+  ]
+}

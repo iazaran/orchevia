@@ -16,6 +16,7 @@ import { dataChangeText } from './plain-steps';
 import { replyDraftText } from './outlook';
 import type { Pair } from './web-request';
 import type { AdapterKind, AgentProfile } from './agents';
+import { wholeTask } from './ai-rules';
 import { clauseOp } from './conditions';
 import { shellQuote } from './n8n-shell';
 import { ONE_WORD } from './n8n-words';
@@ -440,7 +441,7 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
             (ref) => `\n\nOutput of "${names.get(ref) ?? ref}":\n{{node.${ref}.output}}`,
           )
           .join('');
-        const prompt = (c.prompt ?? '') + context;
+        const prompt = wholeTask(workflow.defaults, node) + context;
         if (isElsewhere(profile?.connection)) {
           const host = connectionHost(profile?.connection ?? { service: '' });
           nodes.push(

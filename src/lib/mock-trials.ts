@@ -41,6 +41,7 @@ import {
   unknownAnswers,
   type ShownReason,
 } from './rehearsal';
+import { withItsRules } from './ai-rules';
 import { answerLanguageOf } from './answer-language';
 import { currentLanguage } from './language';
 import { brokenIn, checksIn, checksOn, checksSection, isTested } from './checks';
@@ -162,6 +163,7 @@ const MANNERS = new Set([
   'secondOpinion',
   'sessionGroup',
   'sessionMaxTurns',
+  'skipAiRules',
   'staysLocal',
   'timeoutSecs',
 ]);
@@ -478,7 +480,10 @@ export class MockTrials {
         ai,
         ...(target === undefined ? [] : [{ target }]),
         ...(node.type === 'agent'
-          ? [this.told(run, node, rows, vars), resultStepIds(workflow).has(node.id)]
+          ? [
+              this.told(run, withItsRules(workflow.defaults, node), rows, vars),
+              resultStepIds(workflow).has(node.id),
+            ]
           : []),
         ...(told.length > 0 ? [checksSection(told)] : []),
         ...(language === undefined ? [] : [{ language }]),
@@ -672,7 +677,7 @@ export class MockTrials {
       const vars = this.host.vars(workflow, run, rows);
       const judge =
         found.result.status === 'succeeded'
-          ? judgeOf(node, vars, mailsOfRun(workflow, run, vars))
+          ? judgeOf(workflow, node, vars, mailsOfRun(workflow, run, vars))
           : null;
       const broken = judge?.broken(text) ?? [];
       // An answer that the person corrected then may break a check. The AI

@@ -572,6 +572,27 @@ Agent prompts are small deterministic templates:
 
 There is no expression language, no conditionals, no script evaluation — by design.
 
+### The rules of a workflow (v1.3.0)
+
+**Rules for every AI step** in the settings of a workflow is one text that each of its AI steps gets
+before its own task. Write there what holds for all of them, such as the tone, the words to use or
+what to leave alone, instead of repeating it in every step. The names in `{{…}}` work as in a task,
+except for the results of steps: the first step has none yet.
+
+- An AI step says that the rules come first, shows them, and can leave them out.
+- They reach every kind of AI in the same way: a program on this computer, a service on the web, and
+  the second choice that steps in when an AI does not answer. When an answer has to be written once
+  more, the AI gets them again.
+- An AI that only checks the answer of another one does not get them. It is told that there were
+  rules which it does not see, so that it does not take the effect of one for a mistake. The AI that
+  corrects or defends its own answer has them.
+- What Orchevia itself asks an AI for does without them: drafts, summaries of a memory, and checks of
+  feedback.
+- **What the AI gets** shows them, and so do the texts of a finished run. Private words in them are
+  hidden like in a task.
+- A new text counts as a change of every step that gets it: for tests on past work, for approvals
+  that go on by themselves, and for the ways on after a failed run.
+
 ## What Orchevia stores (and does not)
 
 Stored locally in SQLite (`agent_profiles`, `known_folders` tables):

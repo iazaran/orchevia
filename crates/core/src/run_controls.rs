@@ -542,8 +542,9 @@ pub fn current_results(rows: &[StoredNodeResult]) -> Vec<StoredNodeResult> {
 /// The steps of a changed workflow that are not as they were: another setting
 /// or another way in. Names and places on the canvas do not count.
 pub fn changed_steps(before: &Workflow, now: &Workflow) -> HashSet<String> {
-    // Its folder and branch hold for every step.
-    let moved = before.defaults != now.defaults;
+    // Its folder and branch hold for every step, its rules only for the steps
+    // that get them.
+    let moved = crate::ai_rules::others(before) != crate::ai_rules::others(now);
     now.nodes
         .iter()
         .filter(|node| {
@@ -552,6 +553,8 @@ pub fn changed_steps(before: &Workflow, now: &Workflow) -> HashSet<String> {
                     old.id == node.id
                         && old.kind == node.kind
                         && old.config == node.config
+                        && crate::ai_rules::of(before.defaults.as_ref(), old)
+                            == crate::ai_rules::of(now.defaults.as_ref(), node)
                         && same_ways(before, now, &node.id)
                 })
         })

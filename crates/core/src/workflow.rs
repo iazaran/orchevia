@@ -62,6 +62,10 @@ pub struct WorkflowDefaults {
     /// says nothing about it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// What every AI of this workflow keeps to (v1.3.0, `ai_rules.rs`). It goes
+    /// before the task of each AI step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_rules: Option<String>,
 }
 
 /// A declared workflow input.
@@ -577,6 +581,10 @@ pub struct NodeConfig {
     /// `answer_language.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// This AI step does without the rules of its workflow (v1.3.0,
+    /// `ai_rules.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_ai_rules: Option<bool>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -1174,6 +1182,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "step-second-opinion-invalid",
     "answer-language-invalid",
     "answer-language-misplaced",
+    "ai-rules-invalid",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -1878,6 +1887,9 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
     for (code, message, step) in crate::answer_language::problems(wf.defaults.as_ref(), &wf.nodes) {
         push_error(&mut issues, code, message.to_string(), step);
     }
+    for problem in crate::ai_rules::problems(wf) {
+        push_error(&mut issues, "ai-rules-invalid", problem, None);
+    }
 
     // Node-level config checks.
     for node in &wf.nodes {
@@ -2392,6 +2404,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     || node.config.draft.is_some(),
             )
             || own(NodeKind::Approval, node.config.exact.is_some())
+            || own(NodeKind::Agent, node.config.skip_ai_rules.is_some())
             || node.config.unfinished.is_some()
         {
             push_error(

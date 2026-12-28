@@ -10,6 +10,7 @@ import {
   type ChecksMark,
 } from './checks';
 import type { AgentProfile } from './agents';
+import { withItsRules } from './ai-rules';
 import { actsByItself } from './exact-steps';
 import { originsOf, OUTSIDE_INPUTS, type Origins } from './outside';
 import { canOnlyRead } from './rehearsal';
@@ -70,6 +71,7 @@ function better(checks: readonly Check[], answer: string): string {
 /** What tests the answers of one step, or null without checks that are on. The
  * `writer` writes a wrong answer once more, when it can be held to reading. */
 export function judgeOf(
+  workflow: Pick<Workflow, 'defaults'>,
   node: WorkflowNode,
   vars: Readonly<Record<string, string>>,
   mails: Mails,
@@ -77,7 +79,7 @@ export function judgeOf(
 ): MockJudge | null {
   const checks = checksOn(node);
   if (checks.length === 0) return null;
-  const given = givenTo(node, vars, mails);
+  const given = givenTo(withItsRules(workflow.defaults, node), vars, mails);
   return {
     mark: (broken) => markOf(checks, broken),
     broken: (answer) => brokenChecks(checks, answer, given),

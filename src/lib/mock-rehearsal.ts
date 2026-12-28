@@ -5,6 +5,7 @@ import { appAbout, mockAppWould, unknownAppValues } from './mock-business';
 import { keptAbout, type RecordPreview } from './mock-records';
 import type { RecordCounts } from './records';
 import { renderPromptLenient, renderPromptStrict } from './agents';
+import { wholeTask } from './ai-rules';
 import { mockReply } from './mock-outlook';
 import type { OutlookAccount } from './outlook';
 import { MAX_MESSAGE_TITLE, type ExactField } from './exact';
@@ -261,7 +262,10 @@ function would(
     case 'github':
       return github(config.githubOp ?? { op: 'prStatus' }, vars, branch);
     case 'agent':
-      return { what: 'Ask the AI', text: renderPromptLenient(config.prompt ?? '', vars) };
+      return {
+        what: 'Ask the AI',
+        text: renderPromptLenient(wholeTask(workflow.defaults, node), vars),
+      };
     case 'workflow':
       return { what: 'Run another workflow', text: '' };
     default:

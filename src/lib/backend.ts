@@ -687,6 +687,7 @@ import {
   tooLong,
   writesFile,
 } from './file-step';
+import { wholeTask } from './ai-rules';
 import { inResults, languageOfResults, linesInResults } from './answer-language';
 import {
   currentLanguage,
@@ -4743,7 +4744,7 @@ class MockBackend implements Backend {
           const now = mockVariables(workflow, run, results, run.inputs ?? {});
           const judge =
             status === 'succeeded' && node.type === 'agent'
-              ? judgeOf(node, now, mailsOfRun(workflow, run, now))
+              ? judgeOf(workflow, node, now, mailsOfRun(workflow, run, now))
               : null;
           const broken = judge?.broken(fixture.stdout ?? '') ?? [];
           const row = this.pushResult(
@@ -5134,7 +5135,7 @@ class MockBackend implements Backend {
             rows.filter((row) => row.id !== live.id),
             run?.inputs ?? {},
           );
-          const rendered = renderPromptStrict(node.config.prompt ?? '', vars);
+          const rendered = renderPromptStrict(wholeTask(workflow.defaults, node), vars);
           if ('error' in rendered) throw new Error(rendered.error);
           let prompt = composeAgentContext(
             rendered.rendered,
@@ -5336,7 +5337,13 @@ class MockBackend implements Backend {
           } (browser mock, profile '${profile.name}').${
             resultStep ? mockResult(node.label ?? nodeId, profile.name) : ''
           }`;
-          const judge = judgeOf(node, vars, mailsOfRun(workflow, run, vars), profile);
+          const judge = judgeOf(
+            workflow,
+            node,
+            vars,
+            mailsOfRun(workflow, run, vars),
+            profile,
+          );
           if (judge === null) this.completeResult(live, 'succeeded', echo + said);
           else if (!(await this.judged(live, judge, echo, said))) return;
           if (!alone && run !== undefined) {
@@ -5458,7 +5465,7 @@ class MockBackend implements Backend {
       node,
       vars,
       memory: run.execution?.memory,
-      judge: judgeOf(node, vars, mailsOfRun(workflow, run, vars)),
+      judge: judgeOf(workflow, node, vars, mailsOfRun(workflow, run, vars)),
       rows,
       before: this.rowsBefore(run),
       files: (this.runFiles.get(run.id) ?? []).some((file) => file.nodeId === node.id),
@@ -5702,7 +5709,7 @@ class MockBackend implements Backend {
     // Other words are tested again, so that the result tells about them.
     const judge =
       edited && node !== undefined
-        ? judgeOf(node, vars, mailsOfRun(workflow, source, vars))
+        ? judgeOf(workflow, node, vars, mailsOfRun(workflow, source, vars))
         : null;
     const now = judge?.broken(words) ?? [];
     const { broken: _now, ...tested } = judge?.mark(now) ?? {};

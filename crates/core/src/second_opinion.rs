@@ -33,6 +33,8 @@ const SHORTEST: usize = 3;
 const MOST_TEXT: usize = 120_000;
 /// How a quote from the task itself is named.
 pub const TASK: &str = "The task of this step";
+/// The same for the rules that the AI got before its task.
+pub const RULES: &str = "The rules for every AI step";
 /// The longest answer that a person writes, in characters.
 pub const MAX_OWN_ANSWER: usize = 100_000;
 
@@ -904,6 +906,8 @@ pub(crate) struct Parts {
     pub saw_more: bool,
     /// The language that the workflow chose for the answer.
     pub language: Option<crate::answer_language::Spoken>,
+    /// The first AI also got the rules of the workflow.
+    pub had_rules: bool,
 }
 
 /// A question in two halves: what was found, and what to do with it.
@@ -1046,6 +1050,10 @@ nothing here shows whether something from there is right, it is \"unclear\".\n";
 const LANGUAGE: &str = "\
 \nOrchevia told the other AI in which language to write. That it is another one than that of the \
 task or of the texts is no mistake.\n";
+/// Its rules are for the AI that does the work, and may have another subject.
+const HAD_RULES: &str = "\
+\nThe other AI also got rules of the workflow that you do not see, for example about form, words or \
+length. When only such a rule could tell whether something is right, it is \"unclear\".\n";
 /// In the prompts above.
 const OF_THE_ANSWER: &str = "in the language of the answer";
 const INSTEAD: &str = "what the answer should say in the place of \"words\"";
@@ -1060,6 +1068,7 @@ pub(crate) fn prompt(parts: Parts) -> Prompt {
         rules,
         saw_more,
         language,
+        had_rules,
     } = parts;
     let person = language.map(crate::answer_language::Spoken::to_person);
     // Reasons are for the person, also when the answer is for somebody else.
@@ -1098,6 +1107,9 @@ pub(crate) fn prompt(parts: Parts) -> Prompt {
     }
     if language.is_some() && !to_first {
         found.push_str(LANGUAGE);
+    }
+    if had_rules && !to_first {
+        found.push_str(HAD_RULES);
     }
     found.push_str(&format!("\n## {whose} answer\n\n{}\n", mark(&answer)));
     if cut {

@@ -282,6 +282,8 @@ struct Look<'a> {
     writer: Option<AgentProfile>,
     judge: Option<checking::Judge>,
     task_text: String,
+    /// The rules of the workflow that came before the task.
+    rules: String,
     texts: Vec<Text>,
     /// The first AI could look at more than these texts.
     saw_more: bool,
@@ -310,6 +312,11 @@ impl<'a> Look<'a> {
             task.execution.memory.as_ref(),
             told,
         );
+        let rules = task.origins.rules_of(&task.node).map(|rules| {
+            let mut vars = vars.clone();
+            task.origins.mark(&mut vars);
+            render_prompt(rules, &vars).0
+        });
         let writer = who(db, &task.node, setting, Some(&draft)).0;
         let tools = writer.as_ref().is_some_and(|writer| {
             crate::private_mode::provider(writer).opens_files
@@ -333,6 +340,7 @@ impl<'a> Look<'a> {
             draft,
             writer,
             task_text: worked.task,
+            rules: rules.unwrap_or_default(),
             texts: worked.texts,
         })
     }
@@ -343,7 +351,13 @@ impl<'a> Look<'a> {
             name: second::TASK.into(),
             text: self.task_text.clone(),
         };
-        self.texts.iter().cloned().chain([task]).collect()
+        let rules = Text {
+            name: second::RULES.into(),
+            text: self.rules.clone(),
+        };
+        let own = [task, rules].into_iter();
+        let own = own.filter(|text| !text.text.is_empty());
+        self.texts.iter().cloned().chain(own).collect()
     }
 
     async fn through(&self) -> Result<TaskOutcome, Stop> {
@@ -675,7 +689,11 @@ impl<'a> Look<'a> {
     async fn ask(&self, questions: Vec<Question>) -> Result<Vec<Heard>, Stop> {
         let privacy = self.task.privacy(self.db);
         let language = self.task.language(self.db);
-        let rules = crate::checks::section(&crate::checks::on(&self.task.node));
+        let mut rules = crate::checks::section(&crate::checks::on(&self.task.node));
+        if !self.rules.is_empty() {
+            // A corrected answer keeps to them too.
+            rules = format!("\n\n## {}\n\n{}\n{rules}", second::RULES, self.rules);
+        }
         let earlier = earlier(self.db, self.task);
         let mut heard: Vec<Option<Heard>> = Vec::new();
         let mut calls = Vec::new();
@@ -701,6 +719,7 @@ impl<'a> Look<'a> {
                 rules: rules.clone(),
                 saw_more: self.saw_more,
                 language,
+                had_rules: !self.rules.is_empty(),
             };
             let Some(profile) = crate::rehearsal::answering_profile(ai.clone()) else {
                 heard[at] = Some(nothing(second::NEEDS_A_READER));

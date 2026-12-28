@@ -4,6 +4,7 @@
  * time" or makes a check of it (`checks.ts`).
  */
 import { referencedVariables, stepOfResult } from './agents';
+import { wholeTask } from './ai-rules';
 import {
   allOf,
   anyOf,
@@ -384,7 +385,7 @@ export function witnesses(
   const doubts = doubtsOf(workflow, node, values);
   const kinds = new Map(workflow.nodes.map(({ id, type }) => [id, type]));
   const names = [
-    ...referencedVariables(node.config.prompt ?? ''),
+    ...referencedVariables(wholeTask(workflow.defaults, node)),
     ...(node.config.contextRefs ?? []).map((id) => `node.${id}.output`),
   ];
   return [...new Set(names)]

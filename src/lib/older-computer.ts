@@ -1,8 +1,9 @@
-import type { NodeConfig, Workflow } from './workflow';
+import type { NodeConfig, Workflow, WorkflowDefaults } from './workflow';
 
-/** Settings of steps that Orchevia knows since 1.2.0. A computer with an older
- * version saves a workflow without them and says nothing. New kinds of steps and
- * the choice of what may leave the computer are refused there instead. */
+/** Settings of steps that Orchevia knows since 1.2.0 or later. A computer with an
+ * older version saves a workflow without them and says nothing. New kinds of
+ * steps and the choice of what may leave the computer are refused there
+ * instead. */
 const SINCE_1_2: readonly (keyof NodeConfig)[] = [
   'checks',
   'secondOpinion',
@@ -11,7 +12,11 @@ const SINCE_1_2: readonly (keyof NodeConfig)[] = [
   'staysLocal',
   'language',
   'unfinished',
+  'skipAiRules',
 ];
+
+/** The same for the settings of a workflow. */
+const OF_WORKFLOWS: readonly (keyof WorkflowDefaults)[] = ['language', 'aiRules'];
 
 const isSet = (value: unknown): boolean =>
   value !== undefined &&
@@ -22,7 +27,11 @@ const isSet = (value: unknown): boolean =>
 
 /** Whether the computer left out a setting of the workflow that it was given. */
 export function leftOut(sent: Workflow, kept: Workflow): boolean {
-  if (isSet(sent.defaults?.language) && kept.defaults?.language === undefined)
+  if (
+    OF_WORKFLOWS.some(
+      (name) => isSet(sent.defaults?.[name]) && kept.defaults?.[name] === undefined,
+    )
+  )
     return true;
   return sent.nodes.some((node) => {
     const there = kept.nodes.find((one) => one.id === node.id);
