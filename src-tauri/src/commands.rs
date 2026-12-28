@@ -1567,6 +1567,14 @@ fn updater_configured(app: &tauri::AppHandle) -> bool {
         .is_some_and(|key| !key.trim().is_empty())
 }
 
+/// Give up when nothing arrives for this long, as after another Wi-Fi or a
+/// night asleep. The whole download has no limit: a slow line needs its time.
+const UPDATE_QUIET: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn gives_up(client: reqwest::ClientBuilder, quiet: std::time::Duration) -> reqwest::ClientBuilder {
+    client.connect_timeout(quiet / 2).read_timeout(quiet)
+}
+
 /// Download the signed update for `version`, replace this copy and restart.
 /// Refused for installs a package manager owns and while a run is running:
 /// a restart would stop its CLIs and the run could not resume.
@@ -1588,7 +1596,9 @@ pub async fn install_update(
     orchevia_core::login_start::stays_here()?;
     no_running_runs(&state)?;
     let update = app
-        .updater()
+        .updater_builder()
+        .configure_client(|client| gives_up(client, UPDATE_QUIET))
+        .build()
         .map_err(|e| format!("Could not prepare the update: {e}"))?
         .check()
         .await
@@ -1605,7 +1615,9 @@ pub async fn install_update(
     let bytes = update
         .download(|_, _| {}, || {})
         .await
-        .map_err(|e| format!("Could not download the update: {e}"))?;
+        .map_err(|e| {
+            format!("Could not download the update: {e}. Nothing was changed. Check your connection and try again.")
+        })?;
     // A schedule or the user may have started a run during the download.
     // From here no run or continuation is admitted, and any admitted before
     // is already recorded; the hold lifts if this returns early.
@@ -3898,6 +3910,43 @@ mod tests {
         let undone = db.upsert_workflow(&workflow).unwrap();
         let error = super::chosen_version(undone.clone(), Some(seen.updated_at)).unwrap_err();
         assert!(error.contains("changed just before"), "{error}");
+    /// A server that sends one byte of five every `pace`, but only `most`.
+    async fn slow_file(most: usize, pace: std::time::Duration) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 4096]).await.unwrap();
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n";
+            stream.write_all(head.as_bytes()).await.unwrap();
+            for _ in 0..most {
+                tokio::time::sleep(pace).await;
+                stream.write_all(b"x").await.unwrap();
+            }
+            std::future::pending::<()>().await;
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn an_update_gives_up_on_a_dead_line_and_waits_for_a_slow_one() {
+        use std::time::Duration;
+        let load = |address: String| async move {
+            let quiet = Duration::from_millis(1500);
+            let client = super::gives_up(reqwest::Client::builder(), quiet)
+                .build()
+                .unwrap();
+            client.get(address).send().await?.bytes().await
+        };
+        // Longer than `quiet` in all, but never without news for so long.
+        let pace = Duration::from_millis(400);
+        assert_eq!(&load(slow_file(5, pace).await).await.unwrap()[..], b"xxxxx");
+        let dead = load(slow_file(2, pace).await);
+        let given_up = tokio::time::timeout(Duration::from_secs(20), dead).await;
+        assert!(given_up.unwrap().is_err());
+    }
+
         // Clients before 1.1 name no version.
         assert_eq!(super::chosen_version(undone, None).unwrap().name, "Undone");
     }
