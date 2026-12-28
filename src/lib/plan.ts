@@ -4,7 +4,7 @@
  * map shows the same steps with their connections (v1.2.0).
  */
 import { textBetween, type StepPlace } from './add-step';
-import { dependencyPairs } from './run-controls';
+import { usesWorkOf } from './run-controls';
 import {
   classifyEdgeLabel,
   findLoopEdges,
@@ -593,10 +593,8 @@ function neighbours(
     );
   };
   if (!plain(first) || !plain(second) || into(second).length !== 1) return 'way';
-  const uses = dependencyPairs({ ...workflow, edges: [] }).some(
-    ([source, target]) => source === first && target === second,
-  );
-  return uses ? 'uses' : { first, second };
+  // Only this pair: a page asks this for every step, on every key.
+  return usesWorkOf(workflow, second, first) ? 'uses' : { first, second };
 }
 
 /** Why a step cannot move up (-1) or down (1), or `null` when it can. */
