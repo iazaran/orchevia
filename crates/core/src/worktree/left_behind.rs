@@ -7,8 +7,8 @@
 //! alone, and they look again right before Git removes it.
 
 use super::{
-    admin_dir, clean_up, in_use, look, may_go_on, verify, RunWorktree, WorktreeRemoval, CLEANING,
-    OWNER_FILE, PARENT,
+    admin_dir, clean_up, in_use, look, may_go_on, verify, Ignored, RunWorktree, WorktreeRemoval,
+    CLEANING, OWNER_FILE, PARENT,
 };
 use crate::db::{RunStatus, SqliteDb};
 use serde::Serialize;
@@ -24,6 +24,8 @@ const MAX_TIME: Duration = Duration::from_secs(15);
 /// such as one with other data. Nobody works in a copy that did not change for
 /// so long.
 const QUIET: Duration = Duration::from_secs(24 * 60 * 60);
+
+const NOT_SURE: &str = "Orchevia cannot tell whether this is still the copy that it made. The project may have been moved or deleted.";
 
 /// A copy of a project that is still there.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -73,10 +75,20 @@ pub fn list(db: &SqliteDb) -> Result<Vec<LeftBehind>, String> {
 /// Look at the files of one of them. This can take a while.
 pub fn look_at(db: &SqliteDb, path: &str) -> Result<LookedAt, String> {
     let (item, worktree) = known(db, path)?;
-    let stays = item.stays.or_else(|| match look(&worktree) {
-        Ok(found) => found.reason(),
-        Err(problem) => Some(problem),
-    });
+    // Something else may be at this place now, and it is not looked through.
+    if verify(&worktree).is_err() {
+        return Ok(LookedAt {
+            stays: item.stays,
+            bytes: 0,
+            whole: false,
+        });
+    }
+    let stays = item
+        .stays
+        .or_else(|| match look(&worktree, Ignored::Known) {
+            Ok(found) => found.reason(),
+            Err(problem) => Some(problem),
+        });
     let (bytes, whole) = size(Path::new(path), MAX_ENTRIES, MAX_TIME);
     Ok(LookedAt {
         stays,
@@ -91,7 +103,7 @@ pub fn remove(db: &SqliteDb, path: &str) -> Result<WorktreeRemoval, String> {
     let (item, worktree) = known(db, path)?;
     let reason = match item.stays {
         Some(reason) => Some(reason),
-        None => clean_up(db, &worktree, false)?.map(|(reason, _)| reason),
+        None => clean_up(db, &worktree, Ignored::Known)?.map(|(reason, _)| reason),
     };
     Ok(WorktreeRemoval {
         removed: reason.is_none(),
@@ -102,7 +114,8 @@ pub fn remove(db: &SqliteDb, path: &str) -> Result<WorktreeRemoval, String> {
 
 /// Show one of them in the file manager.
 pub fn open(db: &SqliteDb, path: &str) -> Result<(), String> {
-    let (item, _) = known(db, path)?;
+    let (item, worktree) = known(db, path)?;
+    verify(&worktree).map_err(|_| NOT_SURE.to_string())?;
     crate::desktop::open_path(Path::new(&item.path))
 }
 
@@ -188,7 +201,7 @@ fn one(db: &SqliteDb, runs: &Runs, path: &str) -> Option<(LeftBehind, RunWorktre
     };
     let waits = here().any(|(_, status, _)| *status == RunStatus::Paused);
     let stays = if verify(&worktree).is_err() {
-        Some("Orchevia cannot tell whether this is still the copy that it made. The project may have been moved or deleted.")
+        Some(NOT_SURE)
     } else if in_use(db, path).unwrap_or(true) {
         Some(if waits {
             "A run that waits for you works in it."

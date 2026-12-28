@@ -122,6 +122,35 @@ async fn each_reason_to_keep_a_copy_keeps_it() {
     assert!(stays(&copy).contains("cannot tell"));
     assert!(!take_away(&b, &copy).unwrap().removed);
     assert!(copy.join("a.txt").is_file());
+    // So Orchevia does not look through it or show it either.
+    let looked = look_now(&b, &copy);
+    assert_eq!((looked.bytes, looked.whole), (0, false));
+    let opened = super::super::left_behind::open(&b.db, copy.to_str().unwrap());
+    assert!(opened.unwrap_err().contains("cannot tell"));
+}
+
+/// Tools write the one and a step may have written the other.
+#[tokio::test]
+async fn an_ignored_file_that_no_tool_is_known_to_write_keeps_a_copy() {
+    let b = Bench::new();
+    let copy = left(&b, "run-one", "echo more >> a.txt").await;
+    std::fs::write(copy.join(".gitignore"), "build/\ndist/\n").unwrap();
+    sh(&copy, SAVE);
+    for folder in ["build", "dist"] {
+        std::fs::create_dir(copy.join(folder)).unwrap();
+    }
+    for name in ["build/main.o", "dist/index.html", "dist/manifest.json"] {
+        std::fs::write(copy.join(name), "x").unwrap();
+    }
+    assert_eq!(look_now(&b, &copy).stays, None);
+    let only = copy.join("build/only-copy.json");
+    std::fs::write(&only, "{}").unwrap();
+    let stays = look_now(&b, &copy).stays.unwrap_or_default();
+    assert!(stays.contains("exist only there: build/"), "{stays}");
+    assert!(!take_away(&b, &copy).unwrap().removed);
+    assert!(only.is_file());
+    std::fs::remove_file(only).unwrap();
+    assert!(take_away(&b, &copy).unwrap().removed);
 }
 
 #[tokio::test]

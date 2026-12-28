@@ -88,6 +88,29 @@ const PACKAGES: &[&str] = &[
     "zip", "tar", "gz", "tgz", "xz", "zst", "7z", "dmg", "pkg", "deb", "rpm", "appimage", "msi",
     "msix", "apk", "aab", "ipa", "vsix", "whl",
 ];
+/// What tools write into their output folders. Before a person removes a copy
+/// from the list, only these files count as made again there.
+const BUILT: &[&str] = &[
+    "js", "mjs", "cjs", "ts", "mts", "cts", "css", "html", "map", "wasm", "svg", "ico", "woff",
+    "woff2", "ttf", "otf", "eot", "br", "o", "a", "d", "so", "dll", "dylib", "lib", "pdb", "rlib",
+    "rmeta", "class", "jar", "pyc", "pyo", "pyd", "lcov", "info", "gcda", "gcno",
+];
+/// Files with other endings that tools write next to those.
+const BUILT_NAMES: &[&str] = &[
+    "manifest.json",
+    "asset-manifest.json",
+    "package.json",
+    "coverage-final.json",
+    "coverage-summary.json",
+    "clover.xml",
+    "cobertura.xml",
+    "cobertura-coverage.xml",
+    "coverage.xml",
+    "robots.txt",
+    ".gitignore",
+    ".gitkeep",
+    ".nojekyll",
+];
 /// Where Cargo works under `target`. What it unpacks there is not a result.
 const CARGO_WORK: &[&str] = &["deps", "build", "incremental", ".fingerprint"];
 /// More entries than this are not looked through.
@@ -929,6 +952,18 @@ fn in_use(db: &SqliteDb, path: &str) -> Result<bool, String> {
         }))
 }
 
+/// Which files that Git ignores may go with a worktree.
+#[derive(Clone, Copy, PartialEq)]
+enum Ignored {
+    /// Those that tools make again, and no document or data.
+    MadeAgain,
+    /// Only those that tools are known to write. For the list of copies, where
+    /// a person removes many at once and may not know what is in each.
+    Known,
+    /// All, because the person read their names and agreed.
+    All,
+}
+
 /// What is in a worktree that Git has nowhere else.
 #[derive(Debug, Default)]
 struct Leftovers {
@@ -989,7 +1024,7 @@ fn names(files: &[String]) -> String {
 
 /// Whether a file or folder that Git ignores can go with the worktree: tools
 /// make it again, and nobody saved a document or data in it.
-fn made_again(root: &Path, file: &str) -> bool {
+fn made_again(root: &Path, file: &str, ignored: Ignored) -> bool {
     let parts: Vec<&str> = file.split('/').filter(|part| !part.is_empty()).collect();
     if parts.iter().any(|part| REBUILDABLE.contains(part))
         || [".pyc", ".pyo", ".tsbuildinfo", ".class", ".o"]
@@ -1008,13 +1043,13 @@ fn made_again(root: &Path, file: &str) -> bool {
         return true;
     }
     let made = made || (target && folder.with_file_name("pom.xml").is_file());
-    !holds_results(root.join(file), made)
+    !holds_results(root.join(file), made, ignored)
 }
 
 /// Whether a folder, or the file itself, is or holds a finished package or, when
 /// no tool made the folder (`made`), a document, data or settings. Yes when that
 /// cannot be told.
-fn holds_results(path: PathBuf, made: bool) -> bool {
+fn holds_results(path: PathBuf, made: bool, ignored: Ignored) -> bool {
     let mut open = vec![path];
     let mut seen = 0;
     while let Some(path) = open.pop() {
@@ -1047,6 +1082,10 @@ fn holds_results(path: PathBuf, made: bool) -> bool {
                 || name == "notice.txt"
                 || (name.contains("license") && matches!(end, "txt" | "md"));
             let document = DOCUMENTS.contains(&end) && !copied;
+            let built = copied || BUILT.contains(&end) || BUILT_NAMES.contains(&name.as_str());
+            if ignored == Ignored::Known && !made && !built {
+                return true;
+            }
             if PACKAGES.contains(&end) || (!made && (document || name.starts_with(".env"))) {
                 return true;
             }
@@ -1122,7 +1161,7 @@ fn has_loose_commits(worktree: &RunWorktree, head: &str) -> Result<bool, String>
     Ok(loose.iter().any(|id| logged.binary_search(id).is_err()))
 }
 
-fn look(worktree: &RunWorktree) -> Result<Leftovers, String> {
+fn look(worktree: &RunWorktree, ignored: Ignored) -> Result<Leftovers, String> {
     let path = &worktree.path;
     // Explicit options: the person's Git settings may hide untracked files.
     let status = git(
@@ -1150,7 +1189,7 @@ fn look(worktree: &RunWorktree) -> Result<Leftovers, String> {
         let (code, file) = entry.split_at_checked(3).unwrap_or(("", entry));
         let file = file.to_string();
         if code.starts_with("!!") {
-            if !made_again(Path::new(path), &file) {
+            if !made_again(Path::new(path), &file, ignored) {
                 found.ignored.push(file);
             }
         } else {
@@ -1201,7 +1240,7 @@ static CLEANING: Mutex<()> = Mutex::new(());
 fn clean_up(
     db: &SqliteDb,
     worktree: &RunWorktree,
-    ignored_too: bool,
+    ignored: Ignored,
 ) -> Result<Option<(String, Vec<String>)>, String> {
     let mut next = worktree.clone();
     let outcome = if Path::new(&worktree.path).symlink_metadata().is_err() {
@@ -1212,8 +1251,8 @@ fn clean_up(
         None
     } else {
         verify(worktree)?;
-        let found = look(worktree)?;
-        let reason = if ignored_too {
+        let found = look(worktree, ignored)?;
+        let reason = if ignored == Ignored::All {
             found.unsaved()
         } else {
             found.reason()
@@ -1313,7 +1352,7 @@ fn tidy(db: &SqliteDb, run_id: &str) {
     if in_use(db, &worktree.path).unwrap_or(true) {
         return;
     }
-    if let Err(error) = clean_up(db, &worktree, false) {
+    if let Err(error) = clean_up(db, &worktree, Ignored::MadeAgain) {
         eprintln!("[orchevia] kept the worktree of run {run_id}: {error}");
         let _ = db.set_run_worktree(
             run_id,
@@ -1373,7 +1412,11 @@ pub fn remove_for_run(
             "A run still works in this worktree. Let it finish, or cancel it first.".into(),
         );
     }
-    Ok(match clean_up(db, &worktree, ignored_too)? {
+    let ignored = match ignored_too {
+        true => Ignored::All,
+        false => Ignored::MadeAgain,
+    };
+    Ok(match clean_up(db, &worktree, ignored)? {
         None => WorktreeRemoval {
             removed: true,
             ..WorktreeRemoval::default()
@@ -1439,7 +1482,7 @@ pub(crate) fn release_left(db: &SqliteDb, left: &[RunWorktree]) {
     for worktree in left.iter().filter(|one| done.insert(&one.path)) {
         let _one = CLEANING.lock().unwrap_or_else(|e| e.into_inner());
         if !in_use(db, &worktree.path).unwrap_or(true) {
-            let _ = clean_up(db, worktree, false);
+            let _ = clean_up(db, worktree, Ignored::MadeAgain);
         }
     }
 }
@@ -1455,7 +1498,7 @@ pub fn release_deleted(db: &SqliteDb, leaving: Leaving<'_>) {
             .and_then(|run| run.execution.worktree)
             .filter(RunWorktree::owned)
         {
-            let _ = clean_up(db, &worktree, false);
+            let _ = clean_up(db, &worktree, Ignored::MadeAgain);
         }
     }
 }

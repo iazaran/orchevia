@@ -115,20 +115,26 @@ pub(crate) fn fetch(
     if noted().as_ref() == Ok(&there) {
         return Ok(there);
     }
-    let fetched = ask(
-        &[
+    let what = format!("+{name}:{note}");
+    let get = |quietly: Option<&'static str>| {
+        let mut args = vec![
             "fetch",
             "--no-tags",
             "--no-prune",
             "--no-recurse-submodules",
-            // Only what stands here, not what the remote is set to write.
-            "--refmap=",
-            "--",
-            &remote,
-            &format!("+{name}:{note}"),
-        ],
-        FETCH_SECS,
-    );
+        ];
+        args.extend(quietly);
+        // Only what stands here, not what the remote is set to write.
+        args.extend(["--refmap=", "--", &remote, &what]);
+        ask(&args, FETCH_SECS)
+    };
+    // The person may still want what they fetched last (`FETCH_HEAD`).
+    let quietly = "--no-write-fetch-head";
+    let fetched = match get(Some(quietly)) {
+        // Git before 2.29.
+        Err(Some(problem)) if problem.contains(quietly.trim_start_matches('-')) => get(None),
+        fetched => fetched,
+    };
     match (fetched, noted()) {
         (Ok(_), Ok(commit)) => Ok(commit),
         // Another run or program fetched the same at this moment.

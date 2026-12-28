@@ -55,7 +55,7 @@ impl Served {
         sh(
             self.bench.project.path(),
             "git for-each-ref refs/heads refs/tags; git symbolic-ref HEAD; git status --porcelain; \
-             cat a.txt; git stash list; git config --local --list; ls",
+             cat a.txt; git stash list; git config --local --list; ls; cat .git/FETCH_HEAD",
         )
     }
 }
