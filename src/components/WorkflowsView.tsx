@@ -661,7 +661,8 @@ export function WorkflowsView(): React.JSX.Element {
     });
   // The connection of each app in the draft, by the id of the app.
   const [accounts, setAccounts] = useState(new Map<string, string>());
-  const { connections, reload: reloadConnections } = useAppConnections();
+  // Only for a draft: a browser that cannot make one may not read them.
+  const { connections, reload: reloadConnections } = useAppConnections(showGenerator);
   const resetChoice = (nodeId: string): void =>
     setPicks((before) => new Map([...before].filter(([id]) => id !== nodeId)));
   const reviewed = useMemo(

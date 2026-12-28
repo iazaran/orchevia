@@ -3,7 +3,7 @@ import { getBackend } from '../lib/backend';
 import type { AppConnection } from '../lib/business-apps';
 
 /** The connections to business apps, and a way to read them again. */
-export function useAppConnections(): {
+export function useAppConnections(wanted = true): {
   connections: AppConnection[] | null;
   reload: () => Promise<void>;
 } {
@@ -17,6 +17,7 @@ export function useAppConnections(): {
     );
   }, []);
   useEffect(() => {
+    if (!wanted) return;
     let shown = true;
     void getBackend()
       .listAppConnections()
@@ -27,6 +28,6 @@ export function useAppConnections(): {
     return () => {
       shown = false;
     };
-  }, []);
+  }, [wanted]);
   return { connections, reload };
 }
