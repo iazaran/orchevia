@@ -4,6 +4,7 @@
  */
 import { findable } from './language';
 import type { WorkflowTemplate } from './generation';
+import { sourceNames } from './template-source';
 import type { ToolStatus, WorkflowNode } from './workflow';
 
 export type TemplateDomain =
@@ -102,6 +103,7 @@ export function matchesTemplateSearch(
     template.category,
     domainLabel(templateDomain(template.category)),
     ...(template.workflow.inputs ?? []).flatMap((i) => [i.name, i.label ?? '']),
+    ...sourceNames(template),
   ]
     .map(findable)
     .join(' ')

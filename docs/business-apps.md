@@ -130,6 +130,37 @@ customer, total, link and others. Choose them under **Insert a result or input**
 A step reads up to 100 entries unless you ask for more, at most 1,000. Orchevia turns the pages of
 the app itself. When there are more than you asked for, the result says so.
 
+**What is missing in the list, if something is** (`note`) has that sentence, so that a message can
+say it. It is empty when nothing is missing.
+
+## Reminders for the invoices in your app
+
+The template **Reminders for Unpaid Invoices** goes through your invoices and writes a friendly
+reminder for each one that is late. In its setup, **Where are your invoices?** has **A table file**
+and the eight apps above that list unpaid invoices: Odoo, Pennylane, Billit, Lexware Office, sevdesk,
+Moneybird, Sage Accounting and Holded.
+
+1. In **Templates**, search for `reminders` or for the name of your app, and choose the template.
+2. Choose your app and then the connection. If there is none, connect it there. In a paired browser
+   you choose a connection that is on the computer, and you connect new ones on the computer.
+3. Choose **Create and set the start**, and fill in your words and how late an invoice has to be.
+
+The new workflow is an ordinary one: change its steps as you like. It uses no AI. It only reads in
+the app, saves the reminders in a file and shows them in your Inbox. **You send them yourself.**
+
+- An invoice without a due date gets no reminder. It is under **What needs a look**.
+- For an invoice that is paid in part, the reminder names the amount that is still open.
+- An amount keeps its currency. Nothing is added up.
+- It reads up to 300 unpaid invoices. When the app has more, the result says so at the top.
+
+What an app does not give is missing in the reminder:
+
+| App                                      | What is different                                                                                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Odoo, Lexware Office, sevdesk and Holded | Their lists have no email address, so the reminder has only the name                                                                                                |
+| Pennylane                                | An invoice in another currency than EUR needs a look, because the documentation does not say in which currency the open amount is. Names need a second right        |
+| sevdesk                                  | It does not say what is still open: the reminder names the whole amount, and an invoice that is paid in part can be missing. Another currency than EUR needs a look |
+
 ## When something goes wrong
 
 - **An answer gets lost.** Before a change, Orchevia writes a line under **Sent and changed**. When the app
@@ -169,9 +200,10 @@ These details were not clear from the documentation, so look at them first:
 | Billit    | Whether a new invoice can stay a draft                                             |
 | HubSpot   | How soon a new contact or deal is found. After a lost answer, the step may ask you |
 | Moneybird | The exact filter for unpaid invoices                                               |
+| Pennylane | The currency of the open amount of an invoice in another currency than EUR         |
 | Pipedrive | Some names in the answer when you look for a person                                |
 | Sage      | Regions besides the three above, and an address on your own computer as callback   |
-| sevdesk   | The exact form of some answers and errors                                          |
+| sevdesk   | The exact form of some answers and errors. The list has no invoices paid in part   |
 
 ## For contributors
 
@@ -188,6 +220,8 @@ To add an action:
 3. Write the action. `again` says what happens after a lost answer: `key` (the app knows the request
    again), `find` (look for it), `same` (once more changes nothing) or `ask` (only the person can
    tell). Use `sure` with `find` only when what is not found is certainly not there.
+   For a list whose rows have only the number of a customer, `also` names a hidden action that asks
+   for all of them at once. In `results`, `invoiceDate|plusDays:timeToPay` works out a due day.
 4. Add the answers of the stand-in in `crates/core/src/business/tests/`, with invented data. Tests
    never contact a real service.
 5. Name what the documentation does not say, here and in the `note` or `careful` text of the action.

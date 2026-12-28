@@ -8,6 +8,7 @@ import { fileText } from './file-step';
 import { gitText, githubText } from './git-words';
 import { dataChangeText, messageTarget, waitText } from './plain-steps';
 import { replyDraftText } from './outlook';
+import type { TemplateSource } from './template-source';
 import { websiteText } from './web-export';
 import {
   BUILTIN_ADAPTERS,
@@ -418,6 +419,8 @@ export interface WorkflowTemplate {
   start?: TemplateStart;
   /** The names of the made-up examples that come with a built-in one. */
   samples?: string[];
+  /** The business apps that it can get its list from instead of a table file. */
+  sources?: TemplateSource[];
 }
 
 export interface InstantiationPreview {

@@ -2907,6 +2907,7 @@ pub fn save_workflow_as_template(
         workflow: definition,
         start: None,
         samples: Vec::new(),
+        sources: Vec::new(),
     };
     state
         .db
@@ -2990,8 +2991,12 @@ pub fn instantiate_template(
     id: String,
     builtin: bool,
     role_map: Option<std::collections::HashMap<String, String>>,
+    source: Option<orchevia_core::templates::ChosenSource>,
 ) -> Result<InstantiationPreview, String> {
-    let template = find_template(&state, &id, builtin)?;
+    let mut template = find_template(&state, &id, builtin)?;
+    if let Some(source) = source {
+        template = template.taken_from(&source)?;
+    }
     let map = role_map.unwrap_or_else(|| default_role_map(&state));
     let mut instantiated = orchevia_core::templates::instantiate(&template, &map, true)?;
     let fresh_session_steps = if builtin {

@@ -71,6 +71,7 @@ import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
 import { TaskFiles } from './TaskFiles';
 import { TimeBack } from './TimeBack';
+import { TryExampleOffer } from './TryExample';
 import { WhatsNew } from './WhatsNew';
 import { madeFrom } from '../lib/your-words';
 
@@ -1331,6 +1332,7 @@ export function HomeView(): React.JSX.Element {
           )}
         </section>
 
+        <TryExampleOffer />
         {attention.total > 0 && needsYou}
 
         <HomeShortcuts

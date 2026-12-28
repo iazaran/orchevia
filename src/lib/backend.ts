@@ -150,6 +150,8 @@ import {
   importTemplateDocument,
   validateTemplate,
 } from './templates';
+import type { TriedSample } from './template-example';
+import { takenFrom, type ChosenSource } from './template-source';
 import { readLocal, writeLocal } from './storage';
 import {
   MockSharedReports,
@@ -929,6 +931,9 @@ export interface Backend {
   /** Give a workflow that a template just made its made-up examples. Says how
    * many there are. */
   addTemplateSamples(workflowId: string, templateId: string): Promise<number>;
+  /** Go through the first made-up example of a template. Nothing is saved, asked
+   * or sent. */
+  tryTemplateSample(templateId: string): Promise<TriedSample>;
   /** The file that a workflow came from. */
   routineFile(workflowId: string): Promise<string | null>;
   /** The values of an example that look private, with a made-up one for each. */
@@ -1420,6 +1425,7 @@ export interface Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source?: ChosenSource | null,
   ): Promise<InstantiationPreview>;
   generateWorkflow(
     profileId: string,
@@ -1869,6 +1875,9 @@ class TauriBackend implements Backend {
   }
   addTemplateSamples(workflowId: string, templateId: string): Promise<number> {
     return this.invoke('add_template_samples', { workflowId, templateId });
+  }
+  tryTemplateSample(templateId: string): Promise<TriedSample> {
+    return this.invoke('try_template_sample', { templateId });
   }
   routineFile(workflowId: string): Promise<string | null> {
     return this.invoke('routine_file', { workflowId });
@@ -2647,8 +2656,9 @@ class TauriBackend implements Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source: ChosenSource | null = null,
   ): Promise<InstantiationPreview> {
-    return this.invoke('instantiate_template', { id, builtin, roleMap });
+    return this.invoke('instantiate_template', { id, builtin, roleMap, source });
   }
   cancelGeneration(requestId: string): Promise<boolean> {
     return this.invoke('cancel_generation', { requestId });
@@ -10307,6 +10317,9 @@ class MockBackend implements Backend {
   async addRoutine(file: string): Promise<StoredWorkflow> {
     return this.routines.add(file);
   }
+  async tryTemplateSample(templateId: string): Promise<TriedSample> {
+    return this.routines.trySample(templateId);
+  }
   async addTemplateSamples(workflowId: string, templateId: string): Promise<number> {
     return this.routines.addSamples(workflowId, templateId);
   }
@@ -11426,7 +11439,8 @@ class MockBackend implements Backend {
     return t;
   }
   async exportTemplate(id: string, builtin: boolean): Promise<string> {
-    const t = this.findTemplate(id, builtin);
+    // Only the setup of a built-in one offers the apps.
+    const { sources: _choice, ...t } = this.findTemplate(id, builtin);
     validateTemplate(t);
     return JSON.stringify(
       {
@@ -11448,9 +11462,10 @@ class MockBackend implements Backend {
     id: string,
     builtin: boolean,
     roleMap?: Record<string, string>,
+    source: ChosenSource | null = null,
   ): Promise<InstantiationPreview> {
     const preview = instantiateTemplateLocal(
-      this.findTemplate(id, builtin),
+      takenFrom(this.findTemplate(id, builtin), source),
       roleMap ?? (await this.roleMapDefault()),
     );
     if (!builtin) return preview;

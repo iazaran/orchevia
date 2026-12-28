@@ -6,7 +6,9 @@ use std::sync::Arc;
 use orchevia_core::db::StoredWorkflow;
 use orchevia_core::engine::Engine;
 use orchevia_core::examples::Example;
+use orchevia_core::language::Language;
 use orchevia_core::routine::{self, made_up, pack, proof, Opened};
+use orchevia_core::templates::samples;
 use tauri::State;
 
 use crate::commands::AppState;
@@ -60,7 +62,17 @@ pub async fn add_template_samples(
     workflow_id: String,
     template_id: String,
 ) -> Result<usize> {
-    orchevia_core::templates::samples::add(&engine(&state), &workflow_id, &template_id).await
+    samples::add(&engine(&state), &workflow_id, &template_id).await
+}
+
+/// Go through the first made-up example of a template. Nothing is saved, asked
+/// or sent.
+#[tauri::command]
+pub async fn try_template_sample(
+    state: State<'_, AppState>,
+    template_id: String,
+) -> Result<samples::Tried> {
+    samples::try_first(&template_id, Language::of(&state.db)).await
 }
 
 /// The file that a workflow came from.

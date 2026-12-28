@@ -329,6 +329,18 @@ pub struct Pages {
     pub place: String,
 }
 
+/// The rows name a thing only by its number, and another list has the rest.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Also {
+    /// Where a row has the thing. Its `id` is the number.
+    pub at: String,
+    /// The hidden action that lists such things by their `{ids}`.
+    pub with: String,
+    /// What to say when the key may not read them.
+    pub none: String,
+}
+
 /// Leaves out what the app itself cannot leave out.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -466,6 +478,8 @@ pub struct Deed {
     pub rows: Option<Rows>,
     #[serde(default)]
     pub keep: Vec<Keep>,
+    #[serde(default)]
+    pub also: Option<Also>,
     #[serde(default)]
     pub file: Option<FileUse>,
     pub results: BTreeMap<String, At>,

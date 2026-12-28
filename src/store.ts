@@ -222,6 +222,9 @@ interface AppState {
   /** The Templates search, so the command palette can open a template. */
   templateQuery: string;
   setTemplateQuery: (query: string) => void;
+  /** The built-in template whose setup the page Templates opens next. */
+  templateSetup: string | null;
+  openTemplateSetup: (id: string) => void;
   /**
    * Something asked for from Home or the command palette that the Workflows
    * view does once when it opens: draft a goal, start the selected
@@ -527,6 +530,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
   templateQuery: '',
   setTemplateQuery: (templateQuery) => {
     set({ templateQuery });
+  },
+  templateSetup: null,
+  openTemplateSetup: (templateSetup) => {
+    set({ templateSetup });
+    get().setView('templates');
   },
   pendingMemoryId: null,
   setPendingMemoryId: (pendingMemoryId) => {

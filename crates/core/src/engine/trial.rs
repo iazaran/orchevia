@@ -1561,6 +1561,9 @@ impl Engine {
             broken: broken_by(&rows),
             outcome: seen.outcome,
             answers,
+            results: (rows.into_iter())
+                .map(|row| (row.node_id, row.stdout))
+                .collect(),
         })
     }
 }
@@ -1598,6 +1601,8 @@ pub(crate) struct Gone {
     pub tested: Vec<(String, Tested)>,
     /// The checks of the workflow that a saved answer breaks, by their words.
     pub broken: Vec<String>,
+    /// What each step gave.
+    pub results: std::collections::BTreeMap<String, String>,
 }
 
 /// How a test tried a step. What says less comes later.

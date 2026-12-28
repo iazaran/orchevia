@@ -230,6 +230,9 @@ pub(super) async fn dispatch(
         "open_routine" => encode(crate::routines::open_routine(arg!("file"))?),
         "try_routine" => encode(crate::routines::try_routine(arg!("file")).await?),
         "add_routine" => encode(crate::routines::add_routine(state, arg!("file")).await?),
+        "try_template_sample" => {
+            encode(crate::routines::try_template_sample(state, arg!("templateId")).await?)
+        }
         "add_template_samples" => encode(
             crate::routines::add_template_samples(state, arg!("workflowId"), arg!("templateId"))
                 .await?,
@@ -621,6 +624,7 @@ pub(super) async fn dispatch(
             arg!("id"),
             arg!("builtin"),
             arg!("roleMap"),
+            arg!("source"),
         )?),
         "check_draft_resources" => {
             encode(commands::check_draft_resources(arg!("repoDir"), arg!("resources")).await?)

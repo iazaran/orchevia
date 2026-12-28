@@ -38,7 +38,9 @@ gets no permission that you did not give before.
 
 These jobs work without an AI: reminders for unpaid invoices, payments without an invoice, what ends
 soon, who arrives tomorrow, who waits for an answer, what runs out and late deliveries. Fixed rules
-read your table, and nothing of it leaves the computer.
+read your table, and nothing of it leaves the computer. If your invoices are in an app such as Odoo or
+Pennylane, start the reminders from [the template](./business-apps.md#reminders-for-the-invoices-in-your-app)
+instead.
 
 ## What it knows
 

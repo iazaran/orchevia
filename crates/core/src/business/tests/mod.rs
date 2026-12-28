@@ -162,6 +162,11 @@ fn the_list_of_apps_can_be_read_and_every_name_in_it_exists() {
                 known.push(format!("first.{}", first.name));
             }
             check_request(&place, &deed.request, &known);
+            if let Some(also) = &deed.also {
+                let with = app.action(&also.with).unwrap();
+                assert!(with.hidden && with.reads && with.list.is_some(), "{place}");
+                assert!(with.field("ids").is_some(), "{place}");
+            }
             if let Some(Again::Find { request, .. }) = &deed.again {
                 check_request(&place, request, &known);
             }
@@ -485,6 +490,28 @@ async fn a_key_that_now_opens_another_company_changes_nothing() {
 const PENNYLANE: &str = "/api/external/v2";
 
 #[tokio::test]
+async fn each_invoice_of_pennylane_gets_its_own_customer() {
+    let mut invoices = apps::pennylane_invoices(130);
+    for (at, one) in invoices.iter_mut().enumerate() {
+        one["paid"] = json!(false);
+        one["customer"]["id"] = json!(at + 1);
+    }
+    let customers = (1..=130).map(|id| json!({"id": id, "name": format!("Client {id}")}));
+    let customers = apps::rows(customers.collect());
+    let stand = apps::pennylane(&apps::rows(invoices), &customers);
+    let bench = Bench::new("pennylane", stand, PENNYLANE);
+    let done = bench.run("list-unpaid-invoices", json!({"most": 500}));
+    let done = done.await.unwrap();
+    assert_eq!((done.records.len(), done.more), (130, false));
+    for (at, record) in done.records.iter().enumerate() {
+        assert_eq!(
+            value(record, "customer"),
+            json!(format!("Client {}", at + 1))
+        );
+    }
+}
+
+#[tokio::test]
 async fn pennylane_lists_drafts_files_and_finds_again() {
     let invoices = apps::rows(apps::pennylane_invoices(250));
     let customers = apps::rows(vec![
@@ -507,6 +534,27 @@ async fn pennylane_lists_drafts_files_and_finds_again() {
         .unwrap();
     assert_eq!((done.records.len(), done.more), (225, false));
     assert_eq!(value(&done.records[0], "open"), json!("120.00"));
+    // An invoice has only the number of its customer. The rest is asked once.
+    assert_eq!(
+        value(&done.records[0], "customer"),
+        json!("Boulangerie Martin")
+    );
+    assert_eq!(value(&done.records[224], "email"), json!("a@example.com"));
+    let asked = bench.stand.asked();
+    let asked = asked.iter().filter(|one| one.path.ends_with("/customers"));
+    assert_eq!(asked.count(), 1);
+    // A token that may not read customers still lists the invoices.
+    bench.stand.trick(
+        "customers",
+        Trick::Answer(says(403, json!({"error": "Forbidden", "status": 403}))),
+    );
+    let done = bench.run("list-unpaid-invoices", json!({})).await.unwrap();
+    assert_eq!((done.records.len(), done.more), (100, true));
+    assert_eq!(value(&done.records[0], "customer"), json!(""));
+    assert_eq!(
+        note_of(bench.app, &done),
+        "Pennylane did not give the names of the customers. Allow the token to read customers too.\nPennylane has more. These are the first 100."
+    );
 
     // The app asks for a pause, and once it does not say how long.
     bench.stand.trick("customers", Trick::Answer(busy("1")));
@@ -676,7 +724,11 @@ async fn billit_needs_a_company_and_never_makes_an_invoice_twice() {
 #[tokio::test]
 async fn lexware_reads_pages_makes_drafts_and_never_finishes_one() {
     let invoices = apps::rows(vec![]);
-    let bench = Bench::new("lexware", apps::lexware(620, &invoices), "");
+    let bench = Bench::new(
+        "lexware",
+        apps::lexware(apps::lexware_vouchers(620), &invoices),
+        "",
+    );
     let done = bench
         .run("list-unpaid-invoices", json!({"most": 1000}))
         .await
@@ -743,7 +795,11 @@ async fn sevdesk_lists_and_adds() {
         450,
         |n| json!({"id": n.to_string(), "name": if n == 440 { "Muster GmbH".into() } else { format!("Firma {n}") }, "customerNumber": n.to_string()}),
     ));
-    let bench = Bench::new("sevdesk", apps::sevdesk(&contacts), "/api/v1");
+    let bench = Bench::new(
+        "sevdesk",
+        apps::sevdesk(&contacts, apps::sevdesk_invoices(3)),
+        "/api/v1",
+    );
     assert!(bench.door().check().await.unwrap().is_empty());
     // sevdesk cannot search for a name, so all pages are read.
     let done = bench
@@ -759,6 +815,10 @@ async fn sevdesk_lists_and_adds() {
     assert_eq!(value(&done.records[0], "id"), json!("451"));
     let done = bench.run("list-unpaid-invoices", json!({})).await.unwrap();
     assert_eq!(value(&done.records[0], "total"), json!("119.00"));
+    assert_eq!(value(&done.records[0], "customer"), json!("Muster GmbH"));
+    // The day of the invoice and the days to pay. Without them nobody guesses.
+    assert_eq!(value(&done.records[0], "due"), json!("2026-12-15"));
+    assert_eq!(value(&done.records[1], "due"), json!(""));
     let file = bench
         .run("get-invoice-file", json!({"invoice": "1"}))
         .await
@@ -837,7 +897,11 @@ async fn moneybird_keeps_companies_apart_and_makes_a_draft_once() {
 
 #[tokio::test]
 async fn holded_lists_searches_and_says_why_not() {
-    let bench = Bench::new("holded", apps::holded(), "/api/v2");
+    let bench = Bench::new(
+        "holded",
+        apps::holded(apps::holded_invoices(130)),
+        "/api/v2",
+    );
     let done = bench.run("list-unpaid-invoices", json!({})).await.unwrap();
     assert_eq!((done.records.len(), done.more), (100, true));
     assert_eq!(value(&done.records[0], "currency"), json!("EUR"));
@@ -872,6 +936,33 @@ async fn come_back(link: &str, code: &str) -> u16 {
     reqwest::get(back).await.unwrap().status().as_u16()
 }
 
+/// Sign in to the made-up Sage under this name.
+pub(crate) async fn sign_in_to_sage(
+    db: &std::sync::Arc<SqliteDb>,
+    name: &str,
+    code: &str,
+) -> Result<Option<Saved>, String> {
+    let new = NewConnection {
+        app: "sage".into(),
+        name: name.into(),
+        settings: BTreeMap::from([("client".into(), "client-1".into())]),
+        key: None,
+    };
+    let (connection, secret) = connections::prepare(db, app("sage").unwrap(), &new).unwrap();
+    // A free port, so that tests do not wait for each other.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    // Only one sign-in goes on at a time.
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    let link = sage::start(db, connection, secret, port).await.unwrap();
+    let (_, done) = tokio::join!(come_back(&link, code), sage::finish());
+    done
+}
+
 #[tokio::test]
 async fn sage_is_signed_in_to_and_renewed() {
     let invoices = apps::rows(vec![]);
@@ -883,26 +974,8 @@ async fn sage_is_signed_in_to_and_renewed() {
         None,
         "good-key",
     );
-    let sign_in = async |code: &'static str| {
-        let new = NewConnection {
-            app: "sage".into(),
-            name: bench.name(),
-            settings: BTreeMap::from([("client".into(), "client-1".into())]),
-            key: None,
-        };
-        let (connection, secret) = connections::prepare(&bench.db, bench.app, &new).unwrap();
-        // A free port, so that tests do not wait for each other.
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let link = sage::start(&bench.db, connection, secret, port)
-            .await
-            .unwrap();
-        let (_, done) = tokio::join!(come_back(&link, code), sage::finish());
-        done
-    };
+    let name = bench.name();
+    let sign_in = async |code: &'static str| sign_in_to_sage(&bench.db, &name, code).await;
     let problem = sign_in("wrong").await.unwrap_err();
     assert!(problem.contains("sign in again"), "{problem}");
     let saved = sign_in("code-1").await.unwrap().unwrap();
@@ -1484,7 +1557,11 @@ async fn appointments_and_tasks_are_made_once() {
 
 #[tokio::test]
 async fn a_connection_is_checked_before_it_is_kept_and_its_key_stays_out_of_the_database() {
-    let bench = Bench::new("holded", apps::holded(), "/api/v2");
+    let bench = Bench::new(
+        "holded",
+        apps::holded(apps::holded_invoices(130)),
+        "/api/v2",
+    );
     let again = |key: &str| NewConnection {
         app: "holded".into(),
         name: bench.name(),
@@ -1708,8 +1785,9 @@ fn results_are_a_list_or_one_thing() {
         ..Done::default()
     };
     assert_eq!(output(&done), "{\"id\": 4, \"name\": \"A \\\"b\\\"\"}");
-    let deed = app("moneybird").unwrap().action("find-contact").unwrap();
-    let named = |done: &Done| Value::Object(named_values(deed, done));
+    let shop = app("moneybird").unwrap();
+    let deed = shop.action("find-contact").unwrap();
+    let named = |done: &Done| Value::Object(named_values(shop, deed, done));
     assert_eq!(
         named(&done),
         json!({"id": 4, "name": "A \"b\"", "text": "Name: A \"b\""})
@@ -1722,10 +1800,15 @@ fn results_are_a_list_or_one_thing() {
     // With several, nobody guesses which one is meant.
     done.more = true;
     let text = "Name: A \"b\"\nName: A \"b\"\nThere are more in the app.";
-    assert_eq!(named(&done), json!({"count": 2, "text": text}));
+    let note = "Moneybird has more. These are the first 2.";
+    assert_eq!(
+        named(&done),
+        json!({"count": 2, "note": note, "text": text})
+    );
     done.more = false;
     done.records.clear();
     assert_eq!(output(&done), "[]");
+    assert_eq!(named(&done)["note"], json!(""));
     assert_eq!(named(&done)["text"], json!("Nothing found."));
 }
 

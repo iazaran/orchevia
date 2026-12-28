@@ -57,6 +57,8 @@ pub struct AppAction {
 const MAX_FIELD: usize = 50_000;
 /// How many records a list has.
 const COUNT: &str = "count";
+/// What to know about a list, such as that the app has more. Often empty.
+pub(crate) const NOTE: &str = "note";
 /// The result as lines that a person reads, for a message.
 pub(crate) const TEXT: &str = "text";
 const MAX_TEXT: usize = 20_000;
@@ -96,7 +98,7 @@ impl AppAction {
         };
         let mut names: Vec<String> = deed.gives().iter().map(|one| one.name.clone()).collect();
         if deed.list.is_some() {
-            names.push(COUNT.into());
+            names.extend([COUNT.into(), NOTE.into()]);
         }
         names.push(TEXT.into());
         names
@@ -106,13 +108,14 @@ impl AppAction {
 /// Every name that a result can have.
 pub(crate) fn value_names() -> impl Iterator<Item = &'static str> {
     let names = catalog().values.iter().map(|one| one.name.as_str());
-    names.chain([COUNT, TEXT])
+    names.chain([COUNT, NOTE, TEXT])
 }
 
 /// What such a value is called, as in `APP_VALUES` of the interface.
 pub(crate) fn value_label(name: &str) -> Option<&'static str> {
     match name {
         COUNT => Some("How many it found"),
+        NOTE => Some("What is missing in the list, if something is"),
         TEXT => Some("The result as a text to read"),
         _ => (catalog().values.iter())
             .find(|one| one.name == name)
@@ -269,10 +272,23 @@ pub fn as_text(done: &Done) -> String {
     lines.join("\n")
 }
 
+/// What a person has to know about a result. A list that is not whole says so.
+pub fn note_of(app: &App, done: &Done) -> String {
+    if !done.more {
+        return done.note.clone();
+    }
+    let more = format!(
+        "{} has more. These are the first {}.",
+        app.name,
+        done.records.len()
+    );
+    format!("{}\n{more}", done.note).trim().to_string()
+}
+
 /// The values of a result by name, as far as the action promises them. A list
 /// has them only when it has one thing: with several, nobody guesses which one
 /// is meant.
-pub fn named_values(deed: &Deed, done: &Done) -> Map<String, Value> {
+pub fn named_values(app: &App, deed: &Deed, done: &Done) -> Map<String, Value> {
     let mut out = Map::new();
     if let [only] = done.records.as_slice() {
         let promised = |name: &str| deed.gives().iter().any(|one| one.name == name);
@@ -280,6 +296,7 @@ pub fn named_values(deed: &Deed, done: &Done) -> Map<String, Value> {
     }
     if done.list {
         out.insert(COUNT.into(), done.records.len().into());
+        out.insert(NOTE.into(), note_of(app, done).into());
     }
     out.insert(TEXT.into(), as_text(done).into());
     out
@@ -287,7 +304,7 @@ pub fn named_values(deed: &Deed, done: &Done) -> Map<String, Value> {
 
 /// The same for a sample result that a person wrote or an earlier run gave.
 pub(crate) fn values_of_sample(action: &AppAction, text: &str) -> Map<String, Value> {
-    let Some((_, deed)) = action.known() else {
+    let Some((app, deed)) = action.known() else {
         return Map::new();
     };
     let record = |value: Value| match value {
@@ -304,7 +321,7 @@ pub(crate) fn values_of_sample(action: &AppAction, text: &str) -> Map<String, Va
         list: deed.list.is_some(),
         ..Done::default()
     };
-    named_values(deed, &done)
+    named_values(app, deed, &done)
 }
 
 /// What a person sees when they try an action.
@@ -344,7 +361,7 @@ pub async fn try_it(
         output: output(&done),
         count: done.records.len(),
         more: done.more,
-        values: named_values(deed, &done),
+        values: named_values(app, deed, &done),
     })
 }
 

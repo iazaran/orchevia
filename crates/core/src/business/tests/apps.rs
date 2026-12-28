@@ -184,11 +184,13 @@ pub(crate) fn pennylane(invoices: &Rows, customers: &Rows) -> Stand {
             "eq" => have == want,
             "gteq" => text(have) >= text(want),
             "start_with" => text(have).starts_with(&text(want)),
-            "in" => have
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|one| want.as_array().unwrap().contains(one)),
+            "in" => {
+                let have = have
+                    .as_array()
+                    .map_or(std::slice::from_ref(have), Vec::as_slice);
+                have.iter()
+                    .any(|one| want.as_array().unwrap().contains(one))
+            }
             other => panic!("{other}"),
         }
     };
@@ -365,7 +367,7 @@ pub(crate) fn billit(orders: &Rows) -> Stand {
 
 // -- Lexware Office --------------------------------------------------------------------------
 
-pub(crate) fn lexware(vouchers: usize, invoices: &Rows) -> Stand {
+pub(crate) fn lexware(vouchers: Vec<Value>, invoices: &Rows) -> Stand {
     let invoices = Arc::clone(invoices);
     const ID: &str = "e9066f04-8cc7-4616-93f8-ac9ecc8479c8";
     Stand::start(move |asked| {
@@ -410,14 +412,11 @@ pub(crate) fn lexware(vouchers: usize, invoices: &Rows) -> Stand {
             }
             ("GET", "/v1/voucherlist") => {
                 assert_eq!(asked.q("voucherType"), "invoice");
-                let status = asked.q("voucherStatus").to_string();
-                page(many(vouchers, |n| {
-                    json!({"id": format!("v{n}"), "voucherType": "invoice",
-                    "voucherStatus": status, "voucherNumber": format!("RE{n}"),
-                    "voucherDate": "2026-12-01T00:00:00.000+01:00", "dueDate": "2026-12-15T00:00:00.000+01:00",
-                    "contactId": ID, "contactName": "Bäckerei Sonne", "totalAmount": 119.9,
-                    "openAmount": 119.9, "currency": "EUR"})
-                }))
+                let mut found = vouchers.clone();
+                for one in &mut found {
+                    one["voucherStatus"] = asked.q("voucherStatus").into();
+                }
+                page(found)
             }
             ("POST", "/v1/invoices") => {
                 assert_eq!(asked.q("finalize"), "", "an invoice was finished");
@@ -441,9 +440,18 @@ pub(crate) fn lexware(vouchers: usize, invoices: &Rows) -> Stand {
     })
 }
 
+pub(crate) fn lexware_vouchers(count: usize) -> Vec<Value> {
+    many(count, |n| {
+        json!({"id": format!("v{n}"), "voucherType": "invoice", "voucherNumber": format!("RE{n}"),
+            "voucherDate": "2026-12-01T00:00:00.000+01:00", "dueDate": "2026-12-15T00:00:00.000+01:00",
+            "contactId": "c1", "contactName": "Bäckerei Sonne", "totalAmount": 119.9,
+            "openAmount": 119.9, "currency": "EUR"})
+    })
+}
+
 // -- sevdesk -----------------------------------------------------------------------------------
 
-pub(crate) fn sevdesk(contacts: &Rows) -> Stand {
+pub(crate) fn sevdesk(contacts: &Rows, invoices: Vec<Value>) -> Stand {
     let contacts = Arc::clone(contacts);
     Stand::start(move |asked| {
         if asked.h("authorization") != "good-key" {
@@ -474,12 +482,16 @@ pub(crate) fn sevdesk(contacts: &Rows) -> Stand {
                 says(201, json!({"objects": row}))
             }
             ("GET", "/Invoice") => {
-                assert_eq!(asked.q("status"), "200");
-                page(&many(3, |n| {
-                    json!({"id": n.to_string(), "invoiceNumber": format!("RE-{n}"),
-                    "contact": {"id": "1", "objectName": "Contact"}, "header": "Rechnung",
-                    "invoiceDate": "2026-12-01T00:00:00+01:00", "sumGross": "119", "currency": "EUR", "status": "200"})
-                }))
+                let mut found = invoices.clone();
+                found.retain(|one| one["status"] == asked.q("status"));
+                // Without this word it gives only the number of the contact.
+                if asked.q("embed") != "contact" {
+                    for one in &mut found {
+                        one["contact"] =
+                            json!({"id": one["contact"]["id"], "objectName": "Contact"});
+                    }
+                }
+                page(&found)
             }
             ("GET", "/Invoice/1/getPdf") => says(
                 200,
@@ -488,6 +500,15 @@ pub(crate) fn sevdesk(contacts: &Rows) -> Stand {
             ),
             other => panic!("{other:?}"),
         }
+    })
+}
+
+pub(crate) fn sevdesk_invoices(count: usize) -> Vec<Value> {
+    many(count, |n| {
+        json!({"id": n.to_string(), "invoiceNumber": format!("RE-{n}"),
+            "contact": {"id": "1", "objectName": "Contact", "name": "Muster GmbH"}, "header": "Rechnung",
+            "invoiceDate": "2026-12-01T00:00:00+01:00", "timeToPay": if n == 1 { json!("14") } else { Value::Null },
+            "sumGross": "119", "currency": "EUR", "status": "200"})
     })
 }
 
@@ -689,8 +710,16 @@ pub(crate) fn sage(invoices: &Rows) -> Stand {
 
 // -- Holded, WooCommerce, Stripe, HubSpot, Pipedrive ----------------------------------------------------
 
-pub(crate) fn holded() -> Stand {
-    Stand::start(|asked| {
+pub(crate) fn holded_invoices(count: usize) -> Vec<Value> {
+    many(count, |n| {
+        json!({"id": format!("h{n}"), "document_number": format!("F{n}"),
+            "contact_name": "Panadería Sol", "contact_id": "c1", "date": "2026-12-01", "due_date": "2026-12-31",
+            "total": 121, "payments_pending": 121, "currency": "eur", "status": "outstanding"})
+    })
+}
+
+pub(crate) fn holded(invoices: Vec<Value>) -> Stand {
+    Stand::start(move |asked| {
         if asked.h("authorization") != "Bearer good-key" {
             return says(
                 401,
@@ -718,11 +747,7 @@ pub(crate) fn holded() -> Stand {
         ) {
             ("GET", "/invoices") => {
                 assert_eq!(asked.q("status"), "outstanding");
-                page(many(130, |n| {
-                    json!({"id": format!("h{n}"), "document_number": format!("F{n}"),
-                    "contact_name": "Panadería Sol", "contact_id": "c1", "date": "2026-12-01", "due_date": "2026-12-31",
-                    "total": 121, "payments_pending": 121, "currency": "eur", "status": "outstanding"})
-                }))
+                page(invoices.clone())
             }
             ("GET", "/contacts/search") => page(vec![
                 json!({"id": "c1", "name": "Panadería Sol", "vat_number": "ESB12345678"}),

@@ -113,7 +113,8 @@ function namedValues(action: AppAction, deed: AppDeed, rows: Row[]): Row {
     ...Object.fromEntries(
       Object.entries(only).filter(([name]) => promised.includes(name)),
     ),
-    ...(deed.list !== undefined && { count: rows.length }),
+    // The sample app always gives everything.
+    ...(deed.list !== undefined && { count: rows.length, note: '' }),
     text: asText(deed, rows),
   };
 }

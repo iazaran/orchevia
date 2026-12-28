@@ -1408,6 +1408,8 @@ export class MockTrials {
     steps: { step: string; how: RoutineHow; why?: string }[];
     /** The checks of the workflow that a saved answer breaks, by their words. */
     broken: string[];
+    /** What each step gave. */
+    results: Record<string, string>;
   }> {
     this.examples.push(example);
     try {
@@ -1467,7 +1469,8 @@ export class MockTrials {
       );
       const broken = this.brokenBy(run);
       this.host.remove(run.id);
-      return { outcome, answers, steps, broken };
+      const results = Object.fromEntries(rows.map((row) => [row.nodeId, row.stdout]));
+      return { outcome, answers, steps, broken, results };
     } finally {
       this.examples = this.examples.filter((one) => one !== example);
       // The run saved everything, with this example in it.
