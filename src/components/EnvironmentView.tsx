@@ -67,6 +67,7 @@ import { examplePath } from '../lib/system';
 import { useAppConnections } from './useAppConnections';
 import { useSystem } from './useSystem';
 import { useUnsaved } from './useUnsaved';
+import type { LeaveQuestion } from '../lib/windows';
 
 function isMediaTool(id: string): boolean {
   return MEDIA_TOOLS.some((tool) => tool.id === id);
@@ -1328,6 +1329,7 @@ export function McpEditor({
   onUse,
   search: firstSearch = '',
   idPrefix = 'mcp',
+  notAdded,
 }: {
   initial: McpServerConfig;
   /** Saved servers, so the setup list can leave out what is already set up. */
@@ -1340,6 +1342,8 @@ export function McpEditor({
   search?: string;
   /** Keeps field ids unique when the wizard shows the editor. */
   idPrefix?: string;
+  /** Asked where the page itself goes on while a chosen app is not saved yet. */
+  notAdded?: LeaveQuestion;
 }): React.JSX.Element {
   const [form, setForm] = useState<McpServerConfig>(initial);
   const system = useSystem();
@@ -1347,7 +1351,11 @@ export function McpEditor({
   const [picking, setPicking] = useState(isNew);
   // What the chosen app filled in itself is no work of the person yet.
   const [begun, setBegun] = useState(initial);
-  useUnsaved(!sameContent(form, begun));
+  const adding = !picking && !servers.some((s) => s.id === initial.id);
+  useUnsaved(
+    !sameContent(form, begun) || (notAdded !== undefined && adding),
+    adding ? notAdded : undefined,
+  );
   const start = (next: McpServerConfig): void => {
     setForm(next);
     if (isNew) setBegun(next);
