@@ -373,6 +373,9 @@ pub fn run_command(
 pub(crate) struct CommandObserver<'a> {
     pub cancel: &'a std::sync::atomic::AtomicBool,
     pub activity: &'a dyn Fn(),
+    /// How long the program may still go on after `cancel`. Then it is ended as
+    /// at its time limit, so that it can clean up. Without it, it is killed.
+    pub grace: Option<Duration>,
 }
 
 pub(crate) fn run_observed(
@@ -560,9 +563,13 @@ fn run_with_timeout(
     let began = awake_time();
     let mut last_signal = None::<Instant>;
     let mut terminated_at: Option<Instant> = None;
+    let mut ends_at = None::<Instant>;
     loop {
         if let Some(watch) = &observer {
-            if watch.cancel.load(Ordering::SeqCst) {
+            let stop = watch.cancel.load(Ordering::SeqCst);
+            if let Some(grace) = watch.grace.filter(|_| stop) {
+                ends_at.get_or_insert_with(|| Instant::now() + grace);
+            } else if stop {
                 group.kill();
                 let _ = child.kill();
                 let _ = child.wait();
@@ -600,7 +607,9 @@ fn run_with_timeout(
                 ));
             }
             None => {
-                if !timed_out && limit.is_some_and(|limit| awake_time() - began >= limit) {
+                let over = limit.is_some_and(|limit| awake_time() - began >= limit)
+                    || ends_at.is_some_and(|at| Instant::now() >= at);
+                if !timed_out && over {
                     group.terminate();
                     terminated_at = Some(Instant::now());
                     timed_out = true;
@@ -784,6 +793,7 @@ mod tests {
             &spec,
             Some(Duration::from_secs(5)),
             Some(CommandObserver {
+                grace: None,
                 cancel: &cancel,
                 activity: &|| cancel.store(true, Ordering::SeqCst),
             }),

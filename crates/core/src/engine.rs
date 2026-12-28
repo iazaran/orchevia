@@ -6947,11 +6947,12 @@ async fn execute_git_task(
         })
         .await
     } else {
-        tokio::task::spawn_blocking(move || do_git_op(&op, &root)).await
+        let stop = Arc::clone(flag);
+        tokio::task::spawn_blocking(move || do_git_op(&op, &root, &stop)).await
     };
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-    // The call cannot be interrupted, so it finished: record what it did even
-    // when the run was cancelled or failed fast meanwhile.
+    // Only a commit with long checks is interrupted. Everything else finished:
+    // record what it did even when the run was cancelled or failed fast meanwhile.
     match blocking {
         Ok(outcome) => {
             record_integration_result(db, &task.run_id, node_id, duration_ms, outcome, "git")
@@ -6983,7 +6984,11 @@ fn more_files(all: usize, shown: usize) -> String {
 
 /// Blocking git work (runs on a blocking thread). Returns display text +
 /// structured JSON for downstream conditions/prompts.
-fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String), String> {
+fn do_git_op(
+    op: &crate::workflow::GitOp,
+    root: &str,
+    stop: &AtomicBool,
+) -> Result<(String, String), String> {
     use crate::workflow::GitOp as Op;
     match op {
         Op::Status => {
@@ -7038,7 +7043,7 @@ fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String)
             Ok((format!("{message}\n"), "{\"op\":\"stage\"}".to_string()))
         }
         Op::Commit { message } => {
-            let done = crate::git::commit_staged(root, message)?;
+            let done = crate::git::commit_staged(root, message, stop)?;
             let mut about = serde_json::json!({ "op": "commit", "folder": root });
             if let Ok(commit) = crate::git::head_sha(root) {
                 about["commit"] = serde_json::json!(commit);
@@ -10464,7 +10469,11 @@ mod tests {
         git(&["config", "user.email", "me@example.com"]);
         git(&["config", "user.name", "Me"]);
         git(&["commit", "-q", "--allow-empty", "-m", "first"]);
-        let status = || do_git_op(&crate::workflow::GitOp::Status, root).unwrap().0;
+        let never = AtomicBool::new(false);
+        let status = || {
+            let op = crate::workflow::GitOp::Status;
+            do_git_op(&op, root, &never).unwrap().0
+        };
         for number in 0..50 {
             std::fs::write(dir.path().join(format!("{number}.txt")), "").unwrap();
         }

@@ -5,14 +5,18 @@
 //! repo; mutating operations refuse dirty/lossy states instead of forcing:
 //! no silent discards, no `--force`, no `reset --hard`, no `clean -fd`.
 
-use crate::process::{run_command, run_prepared, CommandSpec, ProcessResult};
+use crate::process::{run_command, run_observed, run_prepared};
+use crate::process::{CommandObserver, CommandSpec, ProcessResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The project's own checks run before a commit, often its whole test suite.
 const COMMIT_SECS: u64 = 600;
+/// A commit without such checks still ends well after Stop. Others are ended.
+const AFTER_STOP: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 /// Files of a large repository take a while to write, and to look at.
 const FILES_SECS: u64 = 900;
 
@@ -672,7 +676,8 @@ pub fn stage(root: &str, paths: &[String]) -> Result<String, String> {
 }
 
 /// Commit what is staged. Refuses when nothing is staged (no empty commits).
-pub fn commit_staged(root: &str, message: &str) -> Result<String, String> {
+/// `stop` ends the project's own checks, which can take long.
+pub fn commit_staged(root: &str, message: &str, stop: &AtomicBool) -> Result<String, String> {
     if message.trim().is_empty() {
         return Err("Commit message must not be empty.".to_string());
     }
@@ -680,7 +685,22 @@ pub fn commit_staged(root: &str, message: &str) -> Result<String, String> {
     if staged.trim().is_empty() {
         return Err("Nothing staged; stage explicit paths first (no implicit -A).".to_string());
     }
-    git(root, &["commit", "-m", message.trim()], COMMIT_SECS)?;
+    let spec = spec_of(root, &["commit", "-m", message.trim()])?;
+    let observer = CommandObserver {
+        cancel: stop,
+        activity: &|| (),
+        grace: Some(AFTER_STOP),
+    };
+    let result = run_observed(
+        &spec,
+        Some(Duration::from_secs(COMMIT_SECS)),
+        Some(observer),
+    )
+    .map_err(|e| format!("Failed to run git: {e}"))?;
+    if result.timed_out && result.exit_code != Some(0) && stop.load(Ordering::SeqCst) {
+        return Err("The run was stopped, so the commit was not finished.".to_string());
+    }
+    answer(result, COMMIT_SECS)?;
     Ok("Committed staged changes.".to_string())
 }
 
@@ -839,8 +859,9 @@ pub fn worktree_add(root: &str, path: &str, branch: Option<&str>) -> Result<Stri
 
 /// Remove a worktree. It stays when anything in it is nowhere else: changes
 /// that are not committed, commits on no branch, and ignored files that no tool
-/// makes again. So failed runs stay debuggable and no user work is ever deleted. There is intentionally no force flag — `git`
-/// itself would require `--force`, which Orchevia never passes.
+/// makes again. So failed runs stay debuggable and no user work is ever deleted.
+/// There is intentionally no force flag — `git` itself would require `--force`,
+/// which Orchevia never passes.
 pub fn worktree_remove(root: &str, path: &str) -> Result<String, String> {
     let path = worktree_path(root, path)?;
     let path = path.as_str();
@@ -872,6 +893,8 @@ fn same_path(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    static NEVER: AtomicBool = AtomicBool::new(false);
 
     fn git_available() -> bool {
         std::process::Command::new("git")
@@ -979,12 +1002,12 @@ mod tests {
         assert_eq!(status(&root).expect("aligned").ahead, 0);
         std::fs::write(dir.path().join("local.txt"), "local\n").expect("local write");
         stage(&root, &["local.txt".into()]).expect("local stage");
-        commit_staged(&root, "local commit").expect("local commit");
+        commit_staged(&root, "local commit", &NEVER).expect("local commit");
         assert_eq!(status(&root).expect("ahead").ahead, 1);
         checkout(&root, "upstream", false).expect("checkout upstream");
         std::fs::write(dir.path().join("remote.txt"), "remote\n").expect("remote write");
         stage(&root, &["remote.txt".into()]).expect("remote stage");
-        commit_staged(&root, "upstream commit").expect("upstream commit");
+        commit_staged(&root, "upstream commit", &NEVER).expect("upstream commit");
         checkout(&root, "main", false).expect("checkout main");
         let porcelain =
             git(&root, &["status", "--porcelain=v1", "--branch"], 15).expect("porcelain fixture");
@@ -1038,7 +1061,7 @@ mod tests {
         std::fs::create_dir(dir.path().join("docs")).expect("mkdir");
         std::fs::write(&page, "saved\n").expect("write");
         stage(&root, &["docs/page.md".to_string()]).expect("stage");
-        commit_staged(&root, "docs").expect("commit");
+        commit_staged(&root, "docs", &NEVER).expect("commit");
         // A folder has the name, and no branch does.
         assert!(checkout(&root, "docs", false).is_err());
         std::fs::write(&page, "not saved yet\n").expect("write");
@@ -1077,6 +1100,33 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_the_checks_before_a_commit_and_leaves_no_lock() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(dir) = fresh_repo() else {
+            eprintln!("SKIP: git not installed");
+            return;
+        };
+        let root = dir.path().to_string_lossy().into_owned();
+        let hook = dir.path().join(".git").join("hooks").join("pre-commit");
+        std::fs::create_dir_all(hook.parent().expect("folder")).expect("mkdir");
+        let commit = |body: &str| {
+            std::fs::write(&hook, format!("#!/bin/sh\n{body}\n")).expect("write");
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("mode");
+            std::fs::write(dir.path().join("a.txt"), body).expect("write");
+            stage(&root, &["a.txt".to_string()]).expect("stage");
+            commit_staged(&root, body, &AtomicBool::new(true))
+        };
+        let since = std::time::Instant::now();
+        let problem = commit("sleep 60").expect_err("stopped");
+        assert!(problem.contains("was stopped"), "{problem}");
+        assert!(since.elapsed() < Duration::from_secs(20));
+        assert!(!dir.path().join(".git").join("index.lock").exists());
+        // One that is quick still ends well.
+        commit("exit 0").expect("commit");
+    }
+
     #[test]
     fn commit_requires_staged_changes() {
         let Some(dir) = fresh_repo() else {
@@ -1084,10 +1134,10 @@ mod tests {
             return;
         };
         let root = dir.path().to_string_lossy().into_owned();
-        assert!(commit_staged(&root, "nothing").is_err());
+        assert!(commit_staged(&root, "nothing", &NEVER).is_err());
         std::fs::write(dir.path().join("a.txt"), "v2\n").expect("write");
         stage(&root, &["a.txt".to_string()]).expect("stage");
-        commit_staged(&root, "second").expect("commit");
+        commit_staged(&root, "second", &NEVER).expect("commit");
         assert!(status(&root).expect("status").clean);
     }
 
@@ -1162,7 +1212,7 @@ mod tests {
         std::fs::write(dir.path().join(".gitignore"), ".env*\nnode_modules/\n").expect("write");
         std::fs::write(dir.path().join(".env"), "KEY=1\n").expect("write");
         stage(&root, &[".gitignore".to_string()]).expect("stage");
-        commit_staged(&root, "ignore").expect("commit");
+        commit_staged(&root, "ignore", &NEVER).expect("commit");
         // Git then says that a folder with new files is clean.
         git(&root, &["config", "status.showUntrackedFiles", "no"], 10).expect("config");
         let wt = dir.path().join("wt");

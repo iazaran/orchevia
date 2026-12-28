@@ -2278,7 +2278,11 @@ pub fn run_generator_observed(
         Some(std::time::Duration::from_secs(
             profile.default_timeout_secs.clamp(1, MAX_TIMEOUT_SECS),
         )),
-        Some(crate::process::CommandObserver { cancel, activity }),
+        Some(crate::process::CommandObserver {
+            cancel,
+            activity,
+            grace: None,
+        }),
     );
     if cancel.load(Ordering::SeqCst) {
         return Err("Generation cancelled.".into());

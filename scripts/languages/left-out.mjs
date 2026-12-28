@@ -117,7 +117,7 @@ const TO_AN_AI = {
 
 /** For a program, or words that are looked for in texts of others. */
 const TO_A_PROGRAM = {
-  'crates/core/src/reviews.rs': [/^\.data\./, /^\{solved: /],
+  'crates/core/src/reviews.rs': [/^\.data\./, /^\{solved: /, /^\.body\[/, /^\{next: /],
   'src/components/AppTools.tsx': [/^(?:all|some)$/],
   'src/lib/shell-text.ts': true,
   'src/lib/use-media.ts': ['TOUCH'],
@@ -142,6 +142,8 @@ const TO_A_PROGRAM = {
   'crates/core/src/conditions.rs': [/^not contains$/],
   'crates/core/src/db.rs': [
     'OWN_RUNS',
+    'node_results_with',
+    'list_node_usage',
     'finished_runs',
     'list_run_rows',
     'real_runs',
@@ -252,7 +254,13 @@ const TO_A_PROGRAM = {
   'crates/core/src/outputs.rs': ['SKIPPED_DIRS', 'requested_paths'],
   'crates/core/src/process/launch.rs': true,
   'crates/core/src/project_detect.rs': ['add', 'run_script', 'detect_from_files'],
-  'crates/core/src/github.rs': ['refused', 'api_lines', /^review-requested/],
+  'crates/core/src/github.rs': [
+    'refused',
+    'stays',
+    'OWN_MARKER',
+    'api_lines',
+    /^review-requested/,
+  ],
   'crates/core/src/login_start.rs': ['desktop_entry'],
   'crates/core/src/watch.rs': ['found'],
   'crates/core/src/web_export/asked.rs': ['REFUSED_WORDS'],
@@ -340,7 +348,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/templates/business_samples.rs': [
     /^(?:Find|Read|Somebody|Summarize|When|Write|may|take) [^.]*$/,
   ],
-  'crates/core/src/mcp.rs': ['REFUSED'],
+  'crates/core/src/mcp.rs': ['REFUSED', 'answer'],
   'crates/core/src/web_request.rs': [/^text\/plain/],
   'crates/core/src/other_ais/names.rs': ['app_name'],
   'src/lib/alongside-judge.ts': ['WROTE'],
