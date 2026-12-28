@@ -1,6 +1,6 @@
 // Signing in to Outlook or Microsoft 365. It happens on Microsoft's own page
 // in the browser, so no password is ever typed here (v1.2.0).
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
@@ -142,6 +142,7 @@ export interface MorePermission {
 export function OutlookSignIn({
   account,
   more,
+  note,
   onClose,
   onConnected,
 }: {
@@ -149,6 +150,8 @@ export function OutlookSignIn({
   account?: Pick<OutlookAccount, 'id' | 'address'>;
   /** Asks Microsoft for this too. Without it, only for mail. */
   more?: MorePermission;
+  /** What to know about the app that needs it. */
+  note?: ReactNode;
   onClose: () => void;
   onConnected: (account: OutlookAccount) => void;
 }): React.JSX.Element {
@@ -258,6 +261,7 @@ export function OutlookSignIn({
                   permission: <strong>{more.allows}</strong>. Orchevia uses it only in the
                   steps that you make.
                 </p>
+                {note}
                 <p>The connection also has what mailboxes need:</p>
               </>
             )}

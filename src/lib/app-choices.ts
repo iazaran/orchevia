@@ -3,7 +3,7 @@
  * “draft invoice odoo” (v1.2.0) or “Who owes me money?” (v1.3.0). Every place
  * where somebody looks for an app or an action asks here.
  */
-import { findable, shown } from './language';
+import { findable, shown, t } from './language';
 import type { NewStep } from './add-step';
 import { askedFor, plainWords, type Asked, type OtherApp } from './app-words';
 import {
@@ -49,6 +49,11 @@ export const APP_CHOICES: readonly AppChoice[] = BUSINESS_APPS.flatMap((app) =>
     title: appActionTitle(newAppAction(app, deed)),
   })),
 );
+
+/** The title in the language of the person. Its words alone are too few for
+ * `shown` to know that it is one of ours. */
+export const choiceTitle = ({ app, deed }: AppChoice): string =>
+  t('{0} in {1}', [shown(deed.name), app.name]);
 
 export const isConnected = (
   app: BusinessApp,
@@ -111,10 +116,14 @@ export function findAppChoices(
   query: string,
   connections: readonly AppConnection[] = [],
   only?: 'reads' | 'changes',
+  /** Looks only in this app. */
+  inside?: BusinessApp,
 ): FoundApps {
   const has = ({ app }: AppChoice): boolean => isConnected(app, connections);
   const all = APP_CHOICES.filter(
-    ({ deed }) => only === undefined || (deed.reads === true) === (only === 'reads'),
+    ({ app, deed }) =>
+      (inside === undefined || app.id === inside.id) &&
+      (only === undefined || (deed.reads === true) === (only === 'reads')),
   );
   if (query.trim() === '')
     return {
@@ -146,8 +155,10 @@ export function findAppChoices(
       if (after.length > 0 && after.every((one) => fit.hits[one] === 0)) fit.hits[at] = 0;
     });
   const typed = plainWords(query).join(' ');
-  const isExact = ({ title }: AppChoice): boolean =>
-    plainWords(title).join(' ') === typed || plainWords(shown(title)).join(' ') === typed;
+  const isExact = (choice: AppChoice): boolean =>
+    [choice.title, choiceTitle(choice)].some(
+      (one) => plainWords(one).join(' ') === typed,
+    );
 
   const isWhat = (fit: Fit<AppChoice>, at: number): boolean =>
     words[at]?.beside === false && words[at].app === undefined && (fit.hits[at] ?? 0) > 0;
@@ -213,7 +224,7 @@ export function findAppChoices(
       const fields = saidFields(fit.one.deed, asked.fill);
       choices.push({
         ...fit.one,
-        ...(!strong && { weak: true as const }),
+        ...(!strong && !isExact(fit.one) && { weak: true as const }),
         ...(Object.keys(fields).length > 0 && { fields }),
       });
     }
@@ -222,27 +233,29 @@ export function findAppChoices(
     left = left.filter((at) => !covered.has(at));
   }
   const [first] = choices;
+  const exact = first !== undefined && isExact(first);
   return {
     choices,
     found: best,
-    known: others.length === 0 && best > 0 && best === words.length,
+    known: exact || (others.length === 0 && best > 0 && best === words.length),
     named: BUSINESS_APPS.filter((app) => named.includes(app.id)),
     others,
-    exact: first !== undefined && isExact(first),
+    exact,
   };
 }
 
 /** A new step for an action, with the only connection there is. */
 export function appStep(
-  { app, deed, title, fields }: AppChoice,
+  choice: AppChoice,
   connections: readonly AppConnection[],
 ): NewStep & { config: { appAction: AppAction } } {
+  const { app, deed, fields } = choice;
   const own = connections.filter((one) => one.app === appFamily(app));
   const only = own.length === 1 ? (own[0]?.name ?? '') : '';
   const action = newAppAction(app, deed, only);
   return {
     kind: 'http',
-    label: title,
+    label: choiceTitle(choice),
     config: { appAction: { ...action, fields: { ...action.fields, ...fields } } },
   };
 }

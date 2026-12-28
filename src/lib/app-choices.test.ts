@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { APP_CHOICES, appStep, findAppChoices } from './app-choices';
+import { APP_CHOICES, appStep, choiceTitle, findAppChoices } from './app-choices';
 import type { AppConnection } from './business-apps';
 import { insertStep, stepPlaces } from './add-step';
 import { findChoices, materialAt, stepOf } from './step-choices';
-import { LANGUAGES, setLanguage, shown } from './language';
+import { LANGUAGES, setLanguage } from './language';
 import { createEmptyWorkflow } from './workflow';
 
 const connection = (app: string, name: string): AppConnection => ({
@@ -201,10 +201,15 @@ describe('actions of business apps by the words people use', () => {
     try {
       for (const { id: language } of LANGUAGES) {
         await setLanguage(language);
-        for (const { id, title } of APP_CHOICES)
-          for (const typed of [title, shown(title)]) {
+        for (const choice of APP_CHOICES)
+          for (const typed of [choice.title, choiceTitle(choice)]) {
             const { choices, known, exact } = findAppChoices(typed);
-            expect([choices[0]?.id, known, exact], typed).toEqual([id, true, true]);
+            expect([choices[0]?.id, known, exact], typed).toEqual([
+              choice.id,
+              true,
+              true,
+            ]);
+            expect(choices[0]?.weak, typed).toBeUndefined();
           }
       }
     } finally {

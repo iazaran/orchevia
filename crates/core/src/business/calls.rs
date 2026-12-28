@@ -1340,6 +1340,7 @@ impl<'a> Door<'a> {
             note: String::new(),
             needs: deed.needs.clone(),
             docs: String::new(),
+            tested: None,
         };
         let mut whole = true;
         let rows = match list {

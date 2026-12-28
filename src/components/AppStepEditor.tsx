@@ -29,7 +29,7 @@ import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AppConnect, ChooseCompany } from './AppConnect';
 import { AppFieldRow } from './AppFields';
-import { AppPicker } from './AppPicker';
+import { AppPicker, NotTestedYet } from './AppPicker';
 import { BrandIcon } from './BrandIcon';
 import { confirmDialog } from './ConfirmDialog';
 import { Notice } from './Notice';
@@ -403,7 +403,7 @@ export function AppStepEditor({
   const filled = Object.values(action.fields).some((text) => text.trim() !== '');
   const now = useNow({ action, onChange });
 
-  const pick = async ({ app, deed }: AppChoice): Promise<void> => {
+  const pick = async ({ app, deed, fields: said }: AppChoice): Promise<void> => {
     if (
       filled &&
       (app.id !== action.app || deed.id !== action.action) &&
@@ -425,13 +425,16 @@ export function AppStepEditor({
       app: app.id,
       action: deed.id,
       account: same ? old.account : own.length === 1 ? (own[0]?.name ?? '') : '',
-      fields: Object.fromEntries(
-        Object.entries(old.fields).filter(
-          ([name]) =>
-            deed.fields.some((field) => field.name === name) ||
-            (name === MOST && deed.list !== undefined),
+      fields: {
+        ...said,
+        ...Object.fromEntries(
+          Object.entries(old.fields).filter(
+            ([name]) =>
+              deed.fields.some((field) => field.name === name) ||
+              (name === MOST && deed.list !== undefined),
+          ),
         ),
-      ),
+      },
     });
   };
   const picker = picking && (
@@ -504,6 +507,7 @@ export function AppStepEditor({
         </button>
       </div>
       <p className="field-hint">{deed.help}</p>
+      <NotTestedYet app={app} deed={deed} />
       {deed.careful !== undefined && (
         <Notice inline variant="warn">
           {deed.careful}
