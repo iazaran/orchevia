@@ -303,6 +303,9 @@ export interface Value {
   half: boolean;
   /** Why this cannot be read for sure. */
   unsure: string;
+  /** Whether an amount is below zero. `null`: the words say what its sign means, as
+   * in "paid: -50 EUR". */
+  below: boolean | null;
 }
 
 export const noValue: Value = {
@@ -315,6 +318,7 @@ export const noValue: Value = {
   minutes: 0,
   half: false,
   unsure: '',
+  below: null,
 };
 
 export interface Worth {
@@ -329,9 +333,27 @@ export interface Worth {
   loose: boolean;
   /** "-20 %". */
   minus: boolean;
+  /** "Balance: -50 EUR". */
+  below: boolean;
   /** The bound was "before", which "not" turns around. */
   strict: boolean;
 }
+
+/** Words right before a value: "the balance is 50 EUR". */
+export const LEADS: ReadonlySet<string> = new Set([
+  'is',
+  'are',
+  'of',
+  'est',
+  'de',
+  'van',
+  'ist',
+  'von',
+  'sind',
+  'be',
+  'es',
+  'son',
+]);
 
 const worthOf = (base: Base, value: Partial<Value>, from: number, to: number): Worth => ({
   base,
@@ -343,6 +365,7 @@ const worthOf = (base: Base, value: Partial<Value>, from: number, to: number): W
   approx: false,
   loose: false,
   minus: false,
+  below: false,
   strict: false,
 });
 
@@ -1202,6 +1225,7 @@ export class Text {
       before ? before[1] : at,
       after ? after[1] : to,
     );
+    worth.below = this.isBelow(worth.from);
     this.addPer(worth);
     return worth;
   }
@@ -1239,7 +1263,26 @@ export class Text {
     return worthOf(base, { text, unit, unsure: unsure ? 'number' : '' }, from, to);
   }
 
-  /** The unit that begins here, past one word such as "double". */
+  /** Whether this is an amount below zero: "Balance: -50", "is -€50". The dash of a
+   * list, of a range or between two words is none. */
+  private isBelow(from: number): boolean {
+    const dash = from - 1;
+    if (this.sign(dash) !== '-' || !this.glued(from)) return false;
+    const before = this.sign(dash - 1);
+    if (before !== null)
+      return ':=|'.includes(before) || (',;'.includes(before) && this.glued(dash));
+    return LEADS.has(this.word(dash - 1) ?? '') && !this.glued(dash);
+  }
+
+  /** "free" or "available", which can stand between a number and its noun. */
+  private isOffered(at: number): boolean {
+    const all = this.signs.within(at, at + 1);
+    return (
+      all.length > 0 && all.every(({ name }) => name === 'free' || name === 'available')
+    );
+  }
+
+  /** The unit that begins here, past one word such as "double" or "free". */
   private unit(at: number): [string, number] | null {
     for (let skip = 0; skip < 2; skip += 1) {
       const word = this.word(at + skip);
@@ -1247,7 +1290,7 @@ export class Text {
       const hit = this.units.anyAt(at + skip);
       if (hit) return [hit.name, hit.to];
       const plain =
-        !this.signs.anyAt(at + skip) &&
+        (!this.signs.anyAt(at + skip) || this.isOffered(at + skip)) &&
         !this.topics.anyAt(at + skip) &&
         !words.months.has(word) &&
         byteLength(word) > 2;
@@ -1303,7 +1346,9 @@ export class Text {
   private thing(at: number): Worth | null {
     const amount = this.goodAmount(at);
     if (!amount) return null;
-    const next = amount.last + 1;
+    let next = amount.last + 1;
+    // "5 available seats"
+    if (this.isOffered(next) && this.things.anyAt(next + 1)) next += 1;
     const token = this.token(next);
     const word = this.word(next);
     if (!token || word === null || token.glued || amount.text.length > 4) return null;
@@ -1346,9 +1391,10 @@ export class Text {
     if (id) return null;
     const found = this.period(at) ?? this.loose(at) ?? this.thing(at);
     if (found) return found;
-    return amount.text === ''
-      ? null
-      : worthOf('bare', { text: amount.text }, at, amount.last);
+    if (amount.text === '') return null;
+    const bare = worthOf('bare', { text: amount.text }, at, amount.last);
+    bare.below = this.isBelow(at);
+    return bare;
   }
 
   private worthInWords(at: number): Worth | null {
