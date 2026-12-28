@@ -291,10 +291,11 @@ async fn a_new_branch_is_pushed_and_belongs_to_the_one_on_the_server() {
     assert_eq!(all[0].state, State::Confirmed);
     assert_eq!(all[0].target, "Branch fix of acme/shop");
 
-    // The same once more has nothing to send.
-    assert_eq!(shop.run(&wf, "two").await, RunStatus::Failed);
-    let problem = shop.problem("two", "push");
-    assert!(problem.contains("nothing to push"), "{problem}");
+    // The same once more has nothing to send, and the run goes on.
+    assert_eq!(shop.run(&wf, "two").await, RunStatus::Succeeded);
+    let output = shop.output("two", "push");
+    assert!(output.contains("Nothing new to push"), "{output}");
+    assert_eq!(lines(&shop.bench).len(), 1);
 }
 
 #[tokio::test]
@@ -838,6 +839,13 @@ async fn each_conversation_gets_its_answer_once_also_after_a_lost_one() {
     let before = shop.changes();
     shop.run(&wf, "two").await;
     assert_eq!(shop.changes(), before);
+    let output = shop.output("two", "answer");
+    for line in [
+        "0 answered, 0 marked as solved",
+        "src/cart.ts, line 2: this answer was there already.",
+    ] {
+        assert!(output.contains(line), "{line} is missing in {output}");
+    }
 }
 
 #[tokio::test]
@@ -857,6 +865,18 @@ async fn an_answer_is_found_however_long_the_conversation_is() {
         assert_eq!(shop.run(&wf, run).await, RunStatus::Succeeded);
     }
     assert_eq!(shop.changes(), 0);
+
+    // An answer that is there does not count, but the mark is new.
+    let answers = json!([{"id": "T1", "answer": "Fixed in 0.", "solved": true}]);
+    let wf = shop.flow(vec![answer(&answers.to_string())]);
+    assert_eq!(shop.run(&wf, "three").await, RunStatus::Succeeded);
+    let output = shop.output("three", "answer");
+    for line in [
+        "0 answered, 1 marked as solved",
+        "this answer was there already, now it is marked as solved.",
+    ] {
+        assert!(output.contains(line), "{line} is missing in {output}");
+    }
 }
 
 #[tokio::test]

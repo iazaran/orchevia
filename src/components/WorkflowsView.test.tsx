@@ -1976,7 +1976,9 @@ it('keeps the request during a six-minute silent wait, cancellation and retry', 
       vi.advanceTimersByTime(359000);
     });
     expect(dialog.getByText(/360s/)).toBeVisible();
-    expect(dialog.getByText(/nothing came for a while/)).toBeVisible();
+    expect(
+      dialog.getByText(/can think for many minutes before it answers/),
+    ).toBeVisible();
     act(() => {
       control?.onProgress('output');
     });

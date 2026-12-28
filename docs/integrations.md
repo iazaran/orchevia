@@ -178,13 +178,16 @@ without a place on the server gets one. The step stops with a message, and nothi
 is pushed, when:
 
 - a file is not in a commit yet;
-- there is nothing to push;
+- the branch has no commits of its own;
 - the server has commits that the folder does not have;
 - Git is set to push to several addresses at once;
 - somebody made another commit, or chose another server, after your approval. Then you
   see it and are asked again;
 - the branch is the main branch of the project, unless **Also when this is the main
   branch of the project** is on.
+
+When the server has the newest commit already, the step says so and the run goes on.
+So a loop also works when a round changed no code.
 
 **Pull request of the three steps below:** the number in the step. With 0 it is the
 `prNumber` run input, else the open pull request of the current branch. A pull request
@@ -241,7 +244,8 @@ With **Mark a conversation as solved when its answer says so**, `"solved": true`
 closes the conversation. An id that the pull request does not have stops the step
 before anything is written. A conversation that was solved in the meantime is left
 alone. An answer that you wrote there already with the same words is not written
-again, also when a run continues after a lost reply. The step stops when you began a
+again, also when a run continues after a lost reply. The result says so and does not
+count it. The step stops when you began a
 review on GitHub and did not send it, because GitHub would hide the answers in it.
 
 A push, a request for a review and an answer cannot be undone from Orchevia. Each

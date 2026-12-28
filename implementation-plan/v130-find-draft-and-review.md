@@ -16,6 +16,9 @@ optional.
 - **A push shows what goes where, and pushes exactly that.** `push_step.rs` keeps the address, the
   branch and the commit of the approval. When one of them changed, it asks again. Several addresses
   for one server are refused, because the step could look at only one of them first.
+- **A push with nothing new succeeds.** A round of a loop can end without a change of code, for example
+  when a comment only needs an answer. A branch without commits of its own still stops the run, because
+  then something is missing.
 - **A review counts for one commit.** `reviewing.rs` takes only reviews of the newest commit. A bot that
   only leaves a check counts after two looks in a row at the same commit. A pull request of somebody
   else whose branch has the same name does not count.
@@ -31,8 +34,9 @@ optional.
 
 ## Left for later
 
-- A real try of the business apps, and of the GitHub steps in a real repository. The tests use a
-  stand-in for `gh`.
+- A real try of the business apps. The GitHub steps were tried in a real private repository: a push, a
+  new pull request, the wait for a review, answers after an approval, and a second round. A review by
+  another person was not, and neither were teams.
 - A rehearsal still turns off the web search of Codex with an option that Codex calls old. It works in
   0.180.0.
 - An older Orchevia does not know the choice of single tools and gives an AI all tools of the app.

@@ -317,6 +317,9 @@
  "Not read here: {0}. Files and mails are read when the workflow runs. Nothing is sent or saved here.": [
   0
  ],
+ "Nothing new to push: the server has the newest commit of {0} already, {1}.\n{2}": [
+  0
+ ],
  "Open the newest run that came to {0}": [
   0
  ],
@@ -582,9 +585,6 @@
   0
  ],
  "There is nothing to push: the branch {0} has no commits of its own.": [
-  0
- ],
- "There is nothing to push: the server has the newest commit of {0} already.": [
   0
  ],
  "These stop working until you choose another connection: {0}. The key is removed from this computer. Delete it in {1} too if you no longer need it.": [

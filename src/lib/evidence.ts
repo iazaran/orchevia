@@ -940,7 +940,7 @@ function sentLine(one: SentOutside): ProofLine {
     ...(row === undefined ? placeOf(one.url) : { place: one.target }),
     about: present([
       row === undefined
-        ? shown(kindWords(one.kind))
+        ? shown(kindWords(one))
         : t('in {0}', [one.target.split(/[\\/]/).at(-1) ?? one.target]),
       one.step,
       one.account !== undefined && t('as {0}', [one.account]),

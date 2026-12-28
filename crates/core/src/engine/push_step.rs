@@ -376,14 +376,27 @@ pub(super) fn run(
         ));
     }
     let intent = intent(&planned);
-    // An earlier try can have done it, and then the run goes on.
-    if push.is_there && !sending.has_line(&intent.part)? {
-        return Err(format!(
-            "There is nothing to push: the server has the newest commit of {} already.",
-            push.branch
-        ));
-    }
     let page = page_of(&push.address, &push.branch);
+    let about = |pushed: &[(String, String)]| {
+        let pushed = pushed.iter().take(MAX_KEPT).map(|(id, _)| id);
+        serde_json::json!({
+            "op": "pushBranch",
+            "branch": push.branch,
+            "commit": push.head,
+            "pushed": pushed.collect::<Vec<_>>(),
+        })
+        .to_string()
+    };
+    // The branch is as it should be, so a round of a loop that changed no code
+    // goes on. A try before this one that did it has a line.
+    if push.is_there && !sending.has_line(&intent.part)? {
+        let short: String = push.head.chars().take(10).collect();
+        let text = format!(
+            "Nothing new to push: the server has the newest commit of {} already, {short}.\n{page}\n",
+            push.branch
+        );
+        return Ok((text, about(&[]), String::new()));
+    }
     let done = sending::once(
         sending,
         &sending::Trace::new(sending, (runner, root, op), &intent.target, ""),
@@ -407,13 +420,7 @@ pub(super) fn run(
         many => format!("{many} commits of {branch} pushed to {server}. The newest is {short}."),
     };
     let text = format!("{what}\n{page}\n");
-    let about = serde_json::json!({
-        "op": "pushBranch",
-        "branch": push.branch,
-        "commit": push.head,
-        "pushed": push.commits.iter().take(MAX_KEPT).map(|(id, _)| id).collect::<Vec<_>>(),
-    });
-    Ok((text, about.to_string(), note))
+    Ok((text, about(&push.commits), note))
 }
 
 #[cfg(test)]

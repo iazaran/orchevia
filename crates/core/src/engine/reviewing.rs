@@ -817,11 +817,9 @@ pub(super) fn answer(
         } else {
             reviews::own_answer(runner, root, &one.id, &one.answer).map_err(stopped)?
         };
+        let is_new = there.is_none();
         let url = match there {
-            Some(url) => {
-                notes.push(format!("{place}: this answer was there already."));
-                url
-            }
+            Some(url) => url,
             None => {
                 let done = sending::once(sending, &trace, (Kind::Comment, written), || {
                     if about.solved {
@@ -841,8 +839,11 @@ pub(super) fn answer(
                 }
             }
         };
-        answered += 1;
-        let mut says = "answered";
+        answered += usize::from(is_new);
+        let mut says = match is_new {
+            true => "answered",
+            false => "this answer was there already",
+        };
         if let Some(mark) = mark.filter(|_| marked || !about.solved) {
             let done = sending::once(sending, &trace, (Kind::Comment, mark), || {
                 reviews::solve(runner, root, &one.id)?;
@@ -854,7 +855,10 @@ pub(super) fn answer(
                 )
             })?;
             solved += 1;
-            says = "answered and marked as solved";
+            says = match is_new {
+                true => "answered and marked as solved",
+                false => "this answer was there already, now it is marked as solved",
+            };
         }
         lines.push(format!("{place}: {says}. {url}"));
     }

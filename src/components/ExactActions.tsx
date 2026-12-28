@@ -71,7 +71,7 @@ function OneAction({
     <li className="exact-action">
       <div className="exact-action-head">
         <h4>{action.does}</h4>
-        <span className="status-pill status-cancelled">{kindWords(action.kind)}</span>
+        <span className="status-pill status-cancelled">{kindWords(action)}</span>
         {action.done === true && (
           <span className="status-pill status-succeeded">Already done</span>
         )}
