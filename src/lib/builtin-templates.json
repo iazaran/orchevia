@@ -8483,6 +8483,12 @@
                   "value": "{{input.days}}"
                 },
                 {
+                  "op": "keep",
+                  "field": "amount",
+                  "test": "greater",
+                  "value": "0"
+                },
+                {
                   "op": "sort",
                   "field": "late",
                   "descending": true
@@ -8518,11 +8524,52 @@
           "label": "Count them"
         },
         {
-          "id": "drafts",
+          "id": "nothing",
           "type": "data",
           "position": {
             "x": 80.0,
             "y": 600.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "data": {
+              "source": "{{node.rows.output}}",
+              "read": "csv",
+              "changes": [
+                {
+                  "op": "keep",
+                  "field": "problems",
+                  "test": "empty"
+                },
+                {
+                  "op": "keep",
+                  "field": "late",
+                  "test": "atLeast",
+                  "value": "{{input.days}}"
+                },
+                {
+                  "op": "keep",
+                  "field": "amount",
+                  "test": "atMost",
+                  "value": "0"
+                },
+                {
+                  "op": "total",
+                  "what": "count",
+                  "field": ""
+                }
+              ]
+            }
+          },
+          "label": "Count those with nothing to pay"
+        },
+        {
+          "id": "drafts",
+          "type": "data",
+          "position": {
+            "x": 80.0,
+            "y": 720.0
           },
           "config": {
             "args": [],
@@ -8547,7 +8594,7 @@
           "type": "data",
           "position": {
             "x": 80.0,
-            "y": 720.0
+            "y": 840.0
           },
           "config": {
             "args": [],
@@ -8576,7 +8623,7 @@
           "type": "file",
           "position": {
             "x": 80.0,
-            "y": 840.0
+            "y": 960.0
           },
           "config": {
             "args": [],
@@ -8584,7 +8631,7 @@
             "file": {
               "action": "save",
               "path": "Reminders {{run.date}}.md",
-              "text": "Late: {{node.count.output}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+              "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
             }
           },
           "label": "Keep the whole list"
@@ -8594,11 +8641,11 @@
           "type": "message",
           "position": {
             "x": 80.0,
-            "y": 960.0
+            "y": 1080.0
           },
           "config": {
             "args": [],
-            "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+            "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
             "extendOnOutput": false,
             "subject": "Reminders for unpaid invoices",
             "sendTo": "inbox"
@@ -8610,7 +8657,7 @@
           "type": "end",
           "position": {
             "x": 80.0,
-            "y": 1080.0
+            "y": 1200.0
           },
           "config": {
             "args": [],
@@ -8643,25 +8690,30 @@
         {
           "id": "e4",
           "source": "count",
-          "target": "drafts"
+          "target": "nothing"
         },
         {
           "id": "e5",
+          "source": "nothing",
+          "target": "drafts"
+        },
+        {
+          "id": "e6",
           "source": "drafts",
           "target": "unclear"
         },
         {
-          "id": "e6",
+          "id": "e7",
           "source": "unclear",
           "target": "save"
         },
         {
-          "id": "e7",
+          "id": "e8",
           "source": "save",
           "target": "tell"
         },
         {
-          "id": "e8",
+          "id": "e9",
           "source": "tell",
           "target": "end"
         }
@@ -8860,7 +8912,7 @@
             "type": "file",
             "position": {
               "x": 80.0,
-              "y": 840.0
+              "y": 960.0
             },
             "config": {
               "args": [],
@@ -8868,7 +8920,7 @@
               "file": {
                 "action": "save",
                 "path": "Reminders {{run.date}}.md",
-                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+                "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
               }
             },
             "label": "Keep the whole list"
@@ -8878,11 +8930,11 @@
             "type": "message",
             "position": {
               "x": 80.0,
-              "y": 960.0
+              "y": 1080.0
             },
             "config": {
               "args": [],
-              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
               "extendOnOutput": false,
               "subject": "Reminders for unpaid invoices",
               "sendTo": "inbox"
@@ -9030,7 +9082,7 @@
             "type": "file",
             "position": {
               "x": 80.0,
-              "y": 840.0
+              "y": 960.0
             },
             "config": {
               "args": [],
@@ -9038,7 +9090,7 @@
               "file": {
                 "action": "save",
                 "path": "Reminders {{run.date}}.md",
-                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nPennylane does not say in which currency an open amount is. That is why an invoice in another currency than EUR needs a look."
+                "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nPennylane does not say in which currency an open amount is. That is why an invoice in another currency than EUR needs a look."
               }
             },
             "label": "Keep the whole list"
@@ -9048,11 +9100,11 @@
             "type": "message",
             "position": {
               "x": 80.0,
-              "y": 960.0
+              "y": 1080.0
             },
             "config": {
               "args": [],
-              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nPennylane does not say in which currency an open amount is. That is why an invoice in another currency than EUR needs a look.",
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nPennylane does not say in which currency an open amount is. That is why an invoice in another currency than EUR needs a look.",
               "extendOnOutput": false,
               "subject": "Reminders for unpaid invoices",
               "sendTo": "inbox"
@@ -9199,7 +9251,7 @@
             "type": "file",
             "position": {
               "x": 80.0,
-              "y": 840.0
+              "y": 960.0
             },
             "config": {
               "args": [],
@@ -9207,7 +9259,7 @@
               "file": {
                 "action": "save",
                 "path": "Reminders {{run.date}}.md",
-                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+                "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
               }
             },
             "label": "Keep the whole list"
@@ -9217,11 +9269,11 @@
             "type": "message",
             "position": {
               "x": 80.0,
-              "y": 960.0
+              "y": 1080.0
             },
             "config": {
               "args": [],
-              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
               "extendOnOutput": false,
               "subject": "Reminders for unpaid invoices",
               "sendTo": "inbox"
@@ -9368,7 +9420,7 @@
             "type": "file",
             "position": {
               "x": 80.0,
-              "y": 840.0
+              "y": 960.0
             },
             "config": {
               "args": [],
@@ -9376,7 +9428,7 @@
               "file": {
                 "action": "save",
                 "path": "Reminders {{run.date}}.md",
-                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+                "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
               }
             },
             "label": "Keep the whole list"
@@ -9386,11 +9438,11 @@
             "type": "message",
             "position": {
               "x": 80.0,
-              "y": 960.0
+              "y": 1080.0
             },
             "config": {
               "args": [],
-              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
               "extendOnOutput": false,
               "subject": "Reminders for unpaid invoices",
               "sendTo": "inbox"
@@ -9538,7 +9590,7 @@
             "type": "file",
             "position": {
               "x": 80.0,
-              "y": 840.0
+              "y": 960.0
             },
             "config": {
               "args": [],
@@ -9546,7 +9598,7 @@
               "file": {
                 "action": "save",
                 "path": "Reminders {{run.date}}.md",
-                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nsevdesk does not say what is still open, so these are the whole amounts. An invoice that is paid in part can be missing here. An invoice in another currency than EUR needs a look."
+                "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nsevdesk does not say what is still open, so these are the whole amounts. An invoice that is paid in part can be missing here. An invoice in another currency than EUR needs a look."
               }
             },
             "label": "Keep the whole list"
@@ -9556,11 +9608,11 @@
             "type": "message",
             "position": {
               "x": 80.0,
-              "y": 960.0
+              "y": 1080.0
             },
             "config": {
               "args": [],
-              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nsevdesk does not say what is still open, so these are the whole amounts. An invoice that is paid in part can be missing here. An invoice in another currency than EUR needs a look.",
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}\n\nsevdesk does not say what is still open, so these are the whole amounts. An invoice that is paid in part can be missing here. An invoice in another currency than EUR needs a look.",
               "extendOnOutput": false,
               "subject": "Reminders for unpaid invoices",
               "sendTo": "inbox"
@@ -9707,7 +9759,7 @@
             "type": "file",
             "position": {
               "x": 80.0,
-              "y": 840.0
+              "y": 960.0
             },
             "config": {
               "args": [],
@@ -9715,7 +9767,7 @@
               "file": {
                 "action": "save",
                 "path": "Reminders {{run.date}}.md",
-                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+                "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
               }
             },
             "label": "Keep the whole list"
@@ -9725,11 +9777,11 @@
             "type": "message",
             "position": {
               "x": 80.0,
-              "y": 960.0
+              "y": 1080.0
             },
             "config": {
               "args": [],
-              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
               "extendOnOutput": false,
               "subject": "Reminders for unpaid invoices",
               "sendTo": "inbox"
@@ -9876,7 +9928,7 @@
             "type": "file",
             "position": {
               "x": 80.0,
-              "y": 840.0
+              "y": 960.0
             },
             "config": {
               "args": [],
@@ -9884,7 +9936,7 @@
               "file": {
                 "action": "save",
                 "path": "Reminders {{run.date}}.md",
-                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+                "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
               }
             },
             "label": "Keep the whole list"
@@ -9894,11 +9946,11 @@
             "type": "message",
             "position": {
               "x": 80.0,
-              "y": 960.0
+              "y": 1080.0
             },
             "config": {
               "args": [],
-              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
               "extendOnOutput": false,
               "subject": "Reminders for unpaid invoices",
               "sendTo": "inbox"
@@ -10045,7 +10097,7 @@
             "type": "file",
             "position": {
               "x": 80.0,
-              "y": 840.0
+              "y": 960.0
             },
             "config": {
               "args": [],
@@ -10053,7 +10105,7 @@
               "file": {
                 "action": "save",
                 "path": "Reminders {{run.date}}.md",
-                "text": "Late: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
+                "text": "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}"
               }
             },
             "label": "Keep the whole list"
@@ -10063,11 +10115,11 @@
             "type": "message",
             "position": {
               "x": 80.0,
-              "y": 960.0
+              "y": 1080.0
             },
             "config": {
               "args": [],
-              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
+              "message": "Read each one, then send it yourself. The whole list: {{node.save.output}}\n\nLate: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}\n{{node.table.note}}\n\n{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}",
               "extendOnOutput": false,
               "subject": "Reminders for unpaid invoices",
               "sendTo": "inbox"
@@ -11287,7 +11339,13 @@
                 {
                   "op": "keep",
                   "field": "left",
-                  "test": "is",
+                  "test": "atLeast",
+                  "value": "{{input.days}}"
+                },
+                {
+                  "op": "keep",
+                  "field": "left",
+                  "test": "atMost",
                   "value": "{{input.days}}"
                 },
                 {
@@ -11331,7 +11389,13 @@
                 {
                   "op": "keep",
                   "field": "left",
-                  "test": "is",
+                  "test": "atLeast",
+                  "value": "{{input.days}}"
+                },
+                {
+                  "op": "keep",
+                  "field": "left",
+                  "test": "atMost",
                   "value": "{{input.days}}"
                 },
                 {

@@ -182,6 +182,15 @@ fn keep(field: &str, test: DataTest, value: &str) -> DataOp {
     }
 }
 
+fn count() -> DataOp {
+    DataOp::Total {
+        what: Total::Count,
+        field: String::new(),
+        by: String::new(),
+        places: None,
+    }
+}
+
 fn only(names: &[&str]) -> DataOp {
     DataOp::Fields {
         fields: (names.iter())
@@ -463,7 +472,7 @@ fn invoice_values(y: f64, from: Option<&InvoiceApp>) -> Node {
 }
 
 fn reminder_steps(from: Option<&InvoiceApp>) -> Vec<Node> {
-    const LATE: &str = "Late: {{node.count.output}}";
+    const LATE: &str = "Late: {{node.count.output}}\nLeft out, because there is nothing to pay (a credit note or an amount of zero): {{node.nothing.output}}";
     const REST: &str = "{{node.drafts.output}}\n\nWhat needs a look:\n{{node.unclear.output}}";
     let text = match from {
         None => format!("{LATE}\n\n{REST}"),
@@ -488,24 +497,26 @@ fn reminder_steps(from: Option<&InvoiceApp>) -> Vec<Node> {
             vec![
                 keep("problems", DataTest::Empty, ""),
                 keep("late", DataTest::AtLeast, "{{input.days}}"),
+                keep("amount", DataTest::Greater, "0"),
                 sort("late", true),
             ],
         ),
+        table("count", row(4), "Count them", "due", vec![count()]),
         table(
-            "count",
-            row(4),
-            "Count them",
-            "due",
-            vec![DataOp::Total {
-                what: Total::Count,
-                field: String::new(),
-                by: String::new(),
-                places: None,
-            }],
+            "nothing",
+            row(5),
+            "Count those with nothing to pay",
+            "rows",
+            vec![
+                keep("problems", DataTest::Empty, ""),
+                keep("late", DataTest::AtLeast, "{{input.days}}"),
+                keep("amount", DataTest::AtMost, "0"),
+                count(),
+            ],
         ),
         table(
             "drafts",
-            row(5),
+            row(6),
             "Write the reminders",
             "due",
             vec![lines_with(
@@ -514,16 +525,16 @@ fn reminder_steps(from: Option<&InvoiceApp>) -> Vec<Node> {
                 &["amount", "due"],
             )],
         ),
-        unclear(row(6), "rows", "{{item.invoice}} {{item.customer}}"),
-        keep_list(row(7), "Reminders", &text),
+        unclear(row(7), "rows", "{{item.invoice}} {{item.customer}}"),
+        keep_list(row(8), "Reminders", &text),
         tell(
             "tell",
-            (MAIN, row(8)),
+            (MAIN, row(9)),
             "Show me the drafts",
             "Reminders for unpaid invoices",
             &format!("Read each one, then send it yourself. The whole list: {{{{node.save.output}}}}\n\n{text}"),
         ),
-        end(row(9)),
+        end(row(10)),
     ]
 }
 
@@ -814,7 +825,9 @@ fn arrivals() -> Template {
             vec![
                 keep("problems", DataTest::Empty, ""),
                 days(field, "left", false),
-                keep("left", DataTest::Is, "{{input.days}}"),
+                // Not `is`: only a size says so when "days" is no number.
+                keep("left", DataTest::AtLeast, "{{input.days}}"),
+                keep("left", DataTest::AtMost, "{{input.days}}"),
                 sort("guest", false),
                 lines(
                     "- {{item.guest}}{{item.room}}{{item.people}}{{item.note}}",

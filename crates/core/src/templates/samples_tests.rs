@@ -457,6 +457,23 @@ async fn a_renamed_column_makes_no_reminder_for_a_paid_invoice() {
     );
 }
 
+/// Nobody gets a reminder to pay a credit note, and the result says that it was
+/// left out.
+#[tokio::test]
+async fn a_credit_note_gets_no_reminder() {
+    let table = "Invoice;Customer;Email;Amount;Due;Paid\nINV-1;Ada Lind;ada@example.test;75,00 EUR;2026-01-05;\nCN-2;Tom Becker;tom@example.test;-121,00 EUR;2026-01-05;\nINV-3;Blue Harbor;;0,00;2026-01-05;\nCN-4;Tom Becker;tom@example.test;-5,00 EUR;2099-01-05;\n";
+    let text = said("payment-reminders", &[("Table.csv", table)]).await;
+    assert!(text.contains("Late: 1\n"), "{text}");
+    assert!(
+        text.contains("(a credit note or an amount of zero): 2\n"),
+        "{text}"
+    );
+    assert!(text.contains("INV-1: 75.00 EUR, "), "{text}");
+    for gone in ["CN-2", "INV-3", "CN-4"] {
+        assert!(!text.contains(gone), "{gone}: {text}");
+    }
+}
+
 /// `1.234` can be 1234. In front of a customer it would be 1,000 times too small.
 #[tokio::test]
 async fn a_reminder_never_shows_an_amount_that_can_mean_two_things() {
