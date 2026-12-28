@@ -8581,6 +8581,12 @@ body:has(.phone-nav) > .notice-stack {
   margin-block: 0;
   margin-inline: 0 4px;
 }
+.similar-starts .filter-chip:has(.brand-icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+}
 .home-for-you-note {
   margin: 0;
 }

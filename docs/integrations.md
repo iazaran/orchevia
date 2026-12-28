@@ -304,9 +304,9 @@ tools in an **App tool** step. Jira and Shortcut also work in a **Ticket** step.
 
 ![Business apps, mailboxes, and the apps that an AI step can use](./images/settings-apps.webp)
 
-The list leaves out setups you already saved (they are named under it, with
-**Add another one** for a second copy), and each saved server says which setup it
-came from. A server saved from an earlier version of a setup, such as the v0.3.0
+The list marks the setups you already saved with **Set up**. Choose one to open it, or
+to set up a second copy. An app that also has [ready actions](./business-apps.md), such as
+HubSpot, is there once and shows both ways. Each saved server says which setup it came from. A server saved from an earlier version of a setup, such as the v0.3.0
 **Jira** setup (`uvx mcp-atlassian`, now **Jira & Confluence** with `--read-only`),
 offers **Review the update**: the form opens with the current name and arguments,
 and nothing changes until you save. Servers saved from the earlier Gmail and Google

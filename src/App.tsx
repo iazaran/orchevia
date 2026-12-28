@@ -31,6 +31,7 @@ import { RepeatedWorkDialog } from './components/RepeatedWork';
 import { Lookout } from './components/Lookout';
 import { CatchDemosWindow } from './components/CatchDemosWindow';
 import { AlongsideWindow } from './components/Alongside';
+import { AppsWindow } from './components/AppsWindow';
 import { TeachWindow } from './components/TeachWindow';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
@@ -102,6 +103,7 @@ export function App(): React.JSX.Element {
   const repeatsOpen = useAppStore((s) => s.repeatsOpen);
   const lookout = useAppStore((s) => s.lookout);
   const alongside = useAppStore((s) => s.alongside);
+  const appsOpen = useAppStore((s) => s.appsOpen);
   const teachOpen = useAppStore((s) => s.teachOpen);
   const demo = useAppStore((s) => s.demo);
   const setRepeatsOpen = useAppStore((s) => s.setRepeatsOpen);
@@ -550,6 +552,14 @@ export function App(): React.JSX.Element {
             onClose={() => store().setAlongside(null)}
           >
             <AlongsideWindow target={alongside} />
+          </ViewErrorBoundary>
+        )}
+        {appsOpen !== null && (
+          <ViewErrorBoundary
+            key={`apps-${appsOpen}`}
+            onClose={() => store().setAppsOpen(null)}
+          >
+            <AppsWindow app={appsOpen} />
           </ViewErrorBoundary>
         )}
         {teachOpen && (

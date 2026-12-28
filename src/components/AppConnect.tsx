@@ -16,6 +16,7 @@ import {
 import { appFieldProblem } from '../lib/business-fields';
 import { errorMessage } from '../lib/errors';
 import { uniqueName } from '../lib/unique-name';
+import { NotTestedYet } from './AppPicker';
 import { BrandIcon } from './BrandIcon';
 import { CopyButton } from './CopyButton';
 import { Modal } from './Modal';
@@ -238,6 +239,7 @@ export function AppConnect(props: ConnectProps): React.JSX.Element {
         account: { id: existing.mailbox, address: existing.name },
       })}
       more={{ app: app.name, scopes, allows }}
+      note={<NotTestedYet app={app} />}
       onClose={onClose}
       onConnected={(account) =>
         onConnected({
@@ -400,6 +402,7 @@ function KeyConnect({
             </div>
           ) : (
             <>
+              <NotTestedYet app={app} />
               <KeyHelp app={app} open={existing === undefined} onError={setError} />
               {(app.settings ?? []).map((field) => (
                 <SettingField

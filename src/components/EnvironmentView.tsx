@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react';
-import { findable, shown } from '../lib/language';
+import { findable, orList, shown } from '../lib/language';
 import { uniqueName } from '../lib/unique-name';
 import { argsWithKeys, argsWithoutKeys, type RegistryApp } from '../lib/app-registry';
-import { findAppChoices } from '../lib/app-choices';
-import { getBackend, pairedBrowser } from '../lib/backend';
+import { findAppChoices, isConnected } from '../lib/app-choices';
+import { appCategories } from '../lib/app-words';
+import { getBackend } from '../lib/backend';
 import {
-  appDeeds,
-  appFamily,
   BUSINESS_APPS,
-  isMicrosoftApp,
-  lacksPermission,
   type AppConnection,
   type BusinessApp,
 } from '../lib/business-apps';
@@ -52,10 +49,10 @@ import { CheckList, SetupCheckPanel } from './SetupCheck';
 import { CopyButton } from './CopyButton';
 import { RegistryGuide, RegistrySearch } from './RegistryApps';
 import { Segmented } from './Segmented';
-import { AppConnect } from './AppConnect';
 import { AppConnections } from './AppConnections';
 import { AppKeys } from './AppKeys';
 import { AppTiles } from './AppPicker';
+import { AppSetup, type AppWays } from './AppSetup';
 import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
 import { SettingsHeader } from './SettingsView';
@@ -244,6 +241,14 @@ const POPULAR_APPS = [
   'brave-search',
 ];
 
+const newServerForm = (): McpServerConfig => ({
+  id: newMcpId(),
+  name: '',
+  command: '',
+  args: [],
+  enabled: true,
+});
+
 /**
  * Settings → Apps: everything a workflow can open. Business apps and mailboxes
  * that steps use without AI, then the MCP servers that AI, App tool and Ticket
@@ -253,7 +258,23 @@ export function AppsView(): React.JSX.Element {
   const mcpServers = useAppStore((s) => s.mcpServers);
   const refreshIntegrations = useAppStore((s) => s.refreshIntegrations);
   const { connections, reload } = useAppConnections();
-  const [editing, setEditing] = useState<McpServerConfig | null>(null);
+  // Home or Search looked for an app that has no ready action.
+  const [search, setSearch] = useState(
+    () => useAppStore.getState().pendingAppSearch ?? '',
+  );
+  const [editing, setEditing] = useState<McpServerConfig | null>(() =>
+    search === '' ? null : newServerForm(),
+  );
+  useEffect(() => {
+    useAppStore.getState().setPendingAppSearch(null);
+    // The same while this page is open already.
+    return useAppStore.subscribe(({ pendingAppSearch, setPendingAppSearch }) => {
+      if (pendingAppSearch === null) return;
+      setSearch(pendingAppSearch);
+      setEditing(newServerForm());
+      setPendingAppSearch(null);
+    });
+  }, []);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
 
   const openGuide = (url: string): void => {
@@ -263,7 +284,8 @@ export function AppsView(): React.JSX.Element {
   };
 
   const newServer = (): void => {
-    setEditing({ id: newMcpId(), name: '', command: '', args: [], enabled: true });
+    setSearch('');
+    setEditing(newServerForm());
   };
 
   const startFrom = (preset: McpPreset): void => {
@@ -459,6 +481,12 @@ export function AppsView(): React.JSX.Element {
                 void reload();
               }}
               onSave={saveServer}
+              search={search}
+              onUse={(app) => {
+                setEditing(null);
+                void reload();
+                useAppStore.getState().setAppsOpen(app.id);
+              }}
             />
           </Modal>
         )}
@@ -969,47 +997,90 @@ const AUTH_LABEL: Record<McpPreset['auth'], string> = {
 /** How many business apps the list shows before a person asks for all. */
 const FEW_APPS = 6;
 
+/** The setup of a business app that an AI step can use too, such as HubSpot. */
+const presetOf = (app: BusinessApp): McpPreset | undefined =>
+  MCP_PRESETS.find((preset) => preset.id === app.id);
+
 function McpPresetPicker({
   servers,
-  onBusiness,
+  connections,
+  search,
+  onSearch,
+  onOpen,
   onPick,
   onFound,
   onCancel,
 }: {
   servers: McpServerConfig[];
-  /** Connect a business app, which has ready actions and needs no program. */
-  onBusiness: (app: BusinessApp) => void;
+  connections: readonly AppConnection[];
+  search: string;
+  onSearch: (query: string) => void;
+  /** Shows what an app can do, and what is there of it already. */
+  onOpen: (ways: AppWays) => void;
   onPick: (preset: McpPreset | null) => void;
   onFound: (app: RegistryApp) => void;
   onCancel: () => void;
 }): React.JSX.Element {
-  const [query, setQuery] = useState('');
   const [category, setCategory] = useState<'all' | McpCategory>('all');
-  const [showUsed, setShowUsed] = useState(false);
   const [allBusiness, setAllBusiness] = useState(false);
   const used = presetsInUse(servers);
-  const needle = query.trim().toLowerCase();
-  const list = MCP_PRESETS.filter(
+  const query = search.trim();
+  const { choices, named, others, known } = findAppChoices(query);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const fits = (preset: McpPreset): boolean => {
+    const text = [preset.name, preset.summary, preset.category]
+      .map(findable)
+      .join(' ')
+      .toLowerCase();
+    return (
+      words.every((word) => text.includes(word)) ||
+      others.some((other) => other.setup === preset.id)
+    );
+  };
+  // “invoice” finds the apps that have an action for it. An app that is in both
+  // lists is here only.
+  const isAnswer = (app: BusinessApp): boolean =>
+    choices.some(
+      (choice) => choice.app.id === app.id && (choice.weak !== true || named.length > 0),
+    );
+  const isNameOf = (app: BusinessApp): boolean =>
+    words.every((word) => app.name.toLowerCase().includes(word));
+  const allApps = BUSINESS_APPS.filter((app) => {
+    const preset = presetOf(app);
+    return (
+      query === '' ||
+      isAnswer(app) ||
+      isNameOf(app) ||
+      (preset !== undefined && !known && fits(preset))
+    );
+  });
+  const allPresets = MCP_PRESETS.filter(
     (preset) =>
-      (showUsed || !used.has(preset.id)) &&
-      (category === 'all' || preset.category === category) &&
-      (needle === '' ||
-        [preset.name, preset.summary, preset.category]
-          .map(findable)
-          .join(' ')
-          .toLowerCase()
-          .includes(needle)),
+      !BUSINESS_APPS.some((app) => app.id === preset.id) &&
+      (query === '' || fits(preset)),
   );
-  const usedPresets = MCP_PRESETS.filter((preset) => used.has(preset.id));
-  // “invoice” finds the apps that have an action for it.
-  const business =
-    category !== 'all'
-      ? []
-      : needle === ''
-        ? BUSINESS_APPS
-        : BUSINESS_APPS.filter((app) =>
-            findAppChoices(needle).choices.some((choice) => choice.app.id === app.id),
-          );
+  const business = allApps
+    .filter(
+      (app) =>
+        category === 'all' ||
+        appCategories(app.id).includes(category) ||
+        presetOf(app)?.category === category,
+    )
+    .sort(
+      (a, b) => Number(isConnected(b, connections)) - Number(isConnected(a, connections)),
+    );
+  const list = allPresets.filter(
+    (preset) => category === 'all' || preset.category === category,
+  );
+  const isNoneHere = list.length === 0 && business.length === 0;
+  const isElsewhere = isNoneHere && allApps.length + allPresets.length > 0;
+  const hasSetup = allPresets.some((preset) =>
+    others.some((other) => other.setup === preset.id),
+  );
+  const setupNote = (id: string): string | null => {
+    const names = used.get(id);
+    return names === undefined ? null : names.map((name) => `“${name}”`).join(', ');
+  };
   const fields = (
     <div className="modal-body">
       <p className="field-hint">
@@ -1021,8 +1092,8 @@ function McpPresetPicker({
           type="search"
           aria-label="Search apps"
           placeholder="Search Google, GitHub, Slack, docs…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
         />
         <Segmented
           label="Kind of app"
@@ -1043,11 +1114,21 @@ function McpPresetPicker({
             in a small form, without AI.
           </p>
           <AppTiles
-            apps={allBusiness || needle !== '' ? business : business.slice(0, FEW_APPS)}
-            connections={[]}
-            onOpen={onBusiness}
+            apps={allBusiness || query !== '' ? business : business.slice(0, FEW_APPS)}
+            connections={connections}
+            more={(app) =>
+              presetOf(app) === undefined
+                ? null
+                : used.has(app.id)
+                  ? 'Set up for AI steps'
+                  : 'Also for AI steps'
+            }
+            onOpen={(app) => {
+              const preset = presetOf(app);
+              onOpen({ app, ...(preset !== undefined && { preset }) });
+            }}
           />
-          {!allBusiness && needle === '' && business.length > FEW_APPS && (
+          {!allBusiness && query === '' && business.length > FEW_APPS && (
             <button
               type="button"
               className="btn btn-ghost btn-inline app-more"
@@ -1058,6 +1139,14 @@ function McpPresetPicker({
           )}
         </section>
       )}
+      {query !== '' && named.length === 0 && others.length > 0 && (
+        <p className="field-hint" role="status">
+          There is no ready action for {orList(others.map((other) => other.name))}.{' '}
+          {hasSetup
+            ? 'An AI step can use it. The setup is in this list.'
+            : 'Search the public list below for an AI step, or choose Another app.'}
+        </p>
+      )}
       {business.length > 0 && list.length > 0 && (
         <h4 className="field-label">Apps that an AI step can use (MCP)</h4>
       )}
@@ -1067,14 +1156,23 @@ function McpPresetPicker({
             key={preset.id}
             type="button"
             className="mcp-preset-tile"
-            aria-label={`Set up ${preset.name}`}
+            aria-label={
+              used.has(preset.id) ? `${preset.name}, set up` : `Set up ${preset.name}`
+            }
             aria-describedby={`mcp-preset-${preset.id}`}
-            onClick={() => onPick(preset)}
+            onClick={() => {
+              if (used.has(preset.id)) onOpen({ preset });
+              else onPick(preset);
+            }}
           >
             <BrandIcon kind="mcp" id={preset.id} name={preset.name} size={38} />
             <span className="mcp-tile-text">
               <strong>{preset.name}</strong>
-              <span id={`mcp-preset-${preset.id}`}>{preset.summary}</span>
+              <span id={`mcp-preset-${preset.id}`}>
+                {used.has(preset.id)
+                  ? `You have it as ${setupNote(preset.id) ?? ''}.`
+                  : preset.summary}
+              </span>
               <span className="mcp-tile-tags">
                 {used.has(preset.id) && <span className="tag tag-green">Set up</span>}
                 <span className="tag">{AUTH_LABEL[preset.auth]}</span>
@@ -1100,39 +1198,25 @@ function McpPresetPicker({
           </span>
         </button>
       </div>
-      {list.length === 0 && (
+      {isElsewhere && (
         <p className="field-hint">
-          {needle === ''
-            ? 'You have all of these. Choose Another app, or Add another one below.'
-            : `There is no ready setup for “${query}”. Search the public list below, or choose Another app.`}
-        </p>
-      )}
-      <RegistrySearch query={query} onPick={onFound} />
-      {usedPresets.length > 0 && (
-        <p className="field-hint mcp-picker-used">
-          {showUsed ? 'Marked Set up: ' : 'Hidden because you already set them up: '}
-          {usedPresets.map((preset, i) => {
-            const names = (used.get(preset.id) ?? []).filter((n) => n !== preset.name);
-            return (
-              <span key={preset.id}>
-                {i > 0 && ', '}
-                <strong>{preset.name}</strong>
-                {names.length > 0 && ` (as ${names.map((n) => `“${n}”`).join(', ')})`}
-              </span>
-            );
-          })}
-          .{' '}
+          Nothing of this kind has these words.{' '}
           <button
             type="button"
             className="btn btn-ghost btn-inline"
-            onClick={() => {
-              setShowUsed((on) => !on);
-            }}
+            onClick={() => setCategory('all')}
           >
-            {showUsed ? 'Hide them' : 'Add another one'}
+            Look in all kinds
           </button>
         </p>
       )}
+      {isNoneHere && !isElsewhere && others.length === 0 && (
+        <p className="field-hint">
+          There is no ready setup for “{query}”. Search the public list below, or choose
+          Another app.
+        </p>
+      )}
+      <RegistrySearch query={query} onPick={onFound} />
     </div>
   );
   return (
@@ -1206,83 +1290,6 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
   );
 }
 
-/** Connects a business app from the list of all apps. */
-function BusinessAppSetup({
-  app,
-  onBack,
-  onDone,
-}: {
-  app: BusinessApp;
-  onBack: () => void;
-  onDone: () => void;
-}): React.JSX.Element {
-  const { connections } = useAppConnections();
-  const [connecting, setConnecting] = useState(false);
-  const [made, setMade] = useState<AppConnection | null>(null);
-  const own = (connections ?? []).filter((one) => one.app === appFamily(app));
-  // An account of Microsoft that is there already is allowed one thing more.
-  const account = isMicrosoftApp(app)
-    ? own.find((one) => lacksPermission(app, one).length > 0)
-    : undefined;
-  const ready = made ?? own.find((one) => lacksPermission(app, one).length === 0);
-  return (
-    <>
-      <h3 className="modal-title app-title">
-        <BrandIcon kind="mcp" id={app.id} name={app.name} size={28} />
-        {app.name}
-      </h3>
-      <div className="modal-body">
-        <p>{app.about}</p>
-        {ready !== undefined && (
-          <Notice inline>
-            “{ready.name}” is connected. Open a workflow, choose “Add a step” and type
-            what it should do, such as “{appDeeds(app)[0]?.name ?? app.name}”. You find
-            the connection in Settings under Apps.
-          </Notice>
-        )}
-        <h4 className="field-label">What a step can do there</h4>
-        <ul className="app-gives">
-          {appDeeds(app).map((deed) => (
-            <li key={deed.id}>
-              <strong>{deed.name}.</strong> <span>{deed.help}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn" onClick={onBack}>
-          Back
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={onDone}>
-          {made === null ? 'Cancel' : 'Done'}
-        </button>
-        {!pairedBrowser() && (
-          <button
-            type="button"
-            className={ready === undefined ? 'btn btn-primary' : 'btn'}
-            disabled={connections === null}
-            onClick={() => setConnecting(true)}
-          >
-            {ready === undefined ? `Connect ${app.name}` : 'Connect another one'}
-          </button>
-        )}
-      </div>
-      {connecting && (
-        <AppConnect
-          app={app}
-          connections={own}
-          {...(account !== undefined && { existing: account })}
-          onClose={() => setConnecting(false)}
-          onConnected={(connection) => {
-            setConnecting(false);
-            setMade(connection);
-          }}
-        />
-      )}
-    </>
-  );
-}
-
 /** The file or folder that a ready setup needs, while its arguments still fit. */
 function pathOf(
   preset: McpPreset | undefined,
@@ -1306,6 +1313,8 @@ export function McpEditor({
   servers,
   onCancel,
   onSave,
+  onUse,
+  search: firstSearch = '',
   idPrefix = 'mcp',
 }: {
   initial: McpServerConfig;
@@ -1313,6 +1322,10 @@ export function McpEditor({
   servers: McpServerConfig[];
   onCancel: () => void;
   onSave: (s: McpServerConfig) => void;
+  /** Makes a workflow with an action of a business app that is connected. */
+  onUse?: (app: BusinessApp) => void;
+  /** What the list of all apps looks for when it opens. */
+  search?: string;
   /** Keeps field ids unique when the wizard shows the editor. */
   idPrefix?: string;
 }): React.JSX.Element {
@@ -1324,7 +1337,9 @@ export function McpEditor({
     () => matchMcpPreset(initial)?.id ?? null,
   );
   const [found, setFound] = useState<RegistryApp | null>(null);
-  const [business, setBusiness] = useState<BusinessApp | null>(null);
+  const [ways, setWays] = useState<AppWays | null>(null);
+  const [search, setSearch] = useState(firstSearch);
+  const { connections, reload } = useAppConnections();
   const preset = MCP_PRESETS.find((p) => p.id === presetId);
   const placeholders = [
     ...(preset?.placeholder === undefined ? [] : [preset.placeholder]),
@@ -1340,17 +1355,54 @@ export function McpEditor({
   const set = (patch: Partial<McpServerConfig>): void => {
     setForm((f) => ({ ...f, ...patch }));
   };
+  const choose = (chosen: McpPreset | null): void => {
+    setFound(null);
+    setPresetId(chosen?.id ?? null);
+    setForm(({ keys: _keys, ...f }) =>
+      // Keys chosen for one app never go to the next one.
+      chosen === null
+        ? { ...f, name: '', command: '', args: [] }
+        : {
+            ...f,
+            // A second server from one setup gets its own name.
+            name: uniqueName(
+              chosen.name,
+              servers.filter((s) => s.id !== f.id).map((s) => s.name),
+            ),
+            command: chosen.command,
+            args: [...chosen.args],
+          },
+    );
+    setPicking(false);
+  };
   if (picking)
-    return business !== null ? (
-      <BusinessAppSetup
-        app={business}
-        onBack={() => setBusiness(null)}
+    return ways !== null ? (
+      <AppSetup
+        ways={ways}
+        saved={servers.filter(
+          (server) =>
+            ways.preset !== undefined && matchMcpPreset(server)?.id === ways.preset.id,
+        )}
+        onBack={() => {
+          setWays(null);
+          void reload();
+        }}
         onDone={onCancel}
+        {...(onUse !== undefined && { onUse })}
+        onAdd={choose}
+        onOpen={(server) => {
+          setForm({ ...server, args: [...server.args] });
+          setPresetId(ways.preset?.id ?? null);
+          setPicking(false);
+        }}
       />
     ) : (
       <McpPresetPicker
         servers={servers}
-        onBusiness={setBusiness}
+        connections={connections ?? []}
+        search={search}
+        onSearch={setSearch}
+        onOpen={setWays}
         onCancel={onCancel}
         onFound={(app) => {
           setPresetId(null);
@@ -1366,26 +1418,7 @@ export function McpEditor({
           }));
           setPicking(false);
         }}
-        onPick={(chosen) => {
-          setFound(null);
-          setPresetId(chosen?.id ?? null);
-          setForm(({ keys: _keys, ...f }) =>
-            // Keys chosen for one app never go to the next one.
-            chosen === null
-              ? { ...f, name: '', command: '', args: [] }
-              : {
-                  ...f,
-                  // A second server from one setup gets its own name.
-                  name: uniqueName(
-                    chosen.name,
-                    servers.filter((s) => s.id !== f.id).map((s) => s.name),
-                  ),
-                  command: chosen.command,
-                  args: [...chosen.args],
-                },
-          );
-          setPicking(false);
-        }}
+        onPick={choose}
       />
     );
   const fields = (

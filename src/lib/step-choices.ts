@@ -667,6 +667,52 @@ export interface Ranked<T> {
   known: boolean;
 }
 
+/** How one choice fits: for each wanted word 3 in its title, 2 in its other words,
+ * 1 in its help, 0 not at all. */
+export interface Fit<T> {
+  one: T;
+  hits: number[];
+  points: number;
+  found: number;
+}
+
+/** Each wanted word is given in every way that counts for it, such as add or create. */
+export function fitsByWords<T>(
+  wanted: readonly (readonly string[])[],
+  all: readonly T[],
+  about: (one: T) => { title: string; words: string; help: string },
+): Fit<T>[] {
+  // In the language of the app, and in English.
+  const wordsOf = (text: string): string[] =>
+    plain(findable(text)).split(/[^\p{L}\p{N}]+/u);
+  // The beginning of a word is enough, and so is a word without its ending.
+  const hit = (own: string[], any: readonly string[]): boolean =>
+    any.some((word) =>
+      own.some(
+        (one) =>
+          one.startsWith(word) ||
+          (one.length > 3 && word.length - one.length <= 2 && word.startsWith(one)),
+      ),
+    );
+  return all.map((one) => {
+    const texts = about(one);
+    const [title, words, help] = [
+      wordsOf(texts.title),
+      wordsOf(texts.words),
+      wordsOf(texts.help),
+    ];
+    const hits = wanted.map((any) =>
+      hit(title, any) ? 3 : hit(words, any) ? 2 : hit(help, any) ? 1 : 0,
+    );
+    return {
+      one,
+      hits,
+      points: hits.reduce<number>((sum, here) => sum + here, 0),
+      found: hits.filter((here) => here > 0).length,
+    };
+  });
+}
+
 /** The best first: those with the most of the typed words. */
 export function rankByWords<T>(
   query: string,
@@ -675,46 +721,17 @@ export function rankByWords<T>(
 ): Ranked<T> {
   const wanted = wantedWords(query);
   if (wanted.length === 0) return { choices: [...all], found: 0, known: true };
-  // The beginning of a word is enough, and so is a word without its ending.
-  const hit = (text: string, word: string): boolean =>
-    plain(text)
-      .split(/[^\p{L}\p{N}]+/u)
-      .some(
-        (own) =>
-          own.startsWith(word) ||
-          (own.length > 3 && word.length - own.length <= 2 && word.startsWith(own)),
-      );
-  const scored = all
-    .map((one, order) => {
-      const texts = about(one);
-      // In the language of the app, and in English.
-      const [title, words, help] = [
-        findable(texts.title),
-        findable(texts.words),
-        findable(texts.help),
-      ];
-      let points = 0;
-      let found = 0;
-      for (const word of wanted) {
-        const here = hit(title, word)
-          ? 3
-          : hit(words, word)
-            ? 2
-            : hit(help, word)
-              ? 1
-              : 0;
-        points += here;
-        if (here > 0) found += 1;
-      }
-      return { one, order, points, found };
-    })
-    .filter((row) => row.found > 0);
-  const most = Math.max(0, ...scored.map((row) => row.found));
+  const fits = fitsByWords(
+    wanted.map((word) => [word]),
+    all,
+    about,
+  );
+  const most = Math.max(0, ...fits.map((fit) => fit.found));
   return {
-    choices: scored
-      .filter((row) => row.found === most)
-      .sort((a, b) => b.points - a.points || a.order - b.order)
-      .map((row) => row.one),
+    choices: fits
+      .filter((fit) => fit.found > 0 && fit.found === most)
+      .sort((a, b) => b.points - a.points)
+      .map((fit) => fit.one),
     found: most,
     known: most === wanted.length,
   };

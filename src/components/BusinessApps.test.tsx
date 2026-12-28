@@ -1,13 +1,19 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as backendModule from '../lib/backend';
-import type { AppAction, NewAppConnection } from '../lib/business-apps';
+import {
+  businessApp,
+  knownAction,
+  type AppAction,
+  type NewAppConnection,
+} from '../lib/business-apps';
 import { sampleValues } from '../lib/step-values';
 import { createEmptyWorkflow, type NodeConfig, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { expectNoAxeViolations } from '../test/axe';
+import { AppConnect } from './AppConnect';
 import { ConfirmHost } from './ConfirmDialog';
 import { McpEditor } from './EnvironmentView';
 import { AppsView } from './EnvironmentView';
@@ -308,6 +314,7 @@ describe('finding an action', () => {
     await user.clear(search);
     await user.click(screen.getByRole('button', { name: /^HubSpot/ }));
     expect(screen.getAllByText('Adds or changes').length).toBeGreaterThan(0);
+    expect(screen.getByText(/^Made from the documentation of HubSpot/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: /^Find a contact/ }));
     expect(onAdd).toHaveBeenCalledWith(
       expect.objectContaining({ label: 'Find a contact in HubSpot' }),
@@ -532,6 +539,58 @@ describe('a step of a business app', () => {
     await edit(DRAFT);
     expect(screen.queryByRole('button', { name: 'Connect another one' })).toBeNull();
     expect(screen.getByText(/^Connect apps in the desktop app\./)).toBeVisible();
+  });
+});
+
+describe('what was tried with a real account', () => {
+  const LINE = (name: string): RegExp =>
+    new RegExp(
+      `Made from the documentation of ${name}\\. Not tested with a real account`,
+    );
+  const TRIED = { on: '2027-01-15', account: 'trial' };
+  const pennylane = businessApp('pennylane');
+  const outlook = businessApp('calendar');
+  const find = knownAction(FIND)?.deed;
+  if (pennylane === undefined || outlook === undefined || find === undefined)
+    throw new Error('fixture');
+
+  const connectWindow = (app = pennylane): void => {
+    render(
+      <AppConnect app={app} connections={[]} onClose={vi.fn()} onConnected={vi.fn()} />,
+    );
+  };
+
+  it('is said in the step until that action was tried', async () => {
+    await connect();
+    const first = await edit(FIND);
+    expect(within(first).getByText(LINE('Pennylane'))).toBeVisible();
+    cleanup();
+    find.tested = TRIED;
+    try {
+      const tried = await edit(FIND);
+      expect(within(tried).queryByText(LINE('Pennylane'))).toBeNull();
+      cleanup();
+      // Another action of the app was not.
+      expect(within(await edit(DRAFT)).getByText(LINE('Pennylane'))).toBeVisible();
+    } finally {
+      delete find.tested;
+    }
+  });
+
+  it('is said where an app is connected, also for an account of Microsoft', async () => {
+    connectWindow();
+    expect(screen.getByText(LINE('Pennylane'))).toBeVisible();
+    cleanup();
+    connectWindow(outlook);
+    expect(await screen.findByText(LINE('Outlook calendar'))).toBeVisible();
+    cleanup();
+    pennylane.tested = TRIED;
+    try {
+      connectWindow();
+      expect(screen.queryByText(LINE('Pennylane'))).toBeNull();
+    } finally {
+      delete pennylane.tested;
+    }
   });
 });
 

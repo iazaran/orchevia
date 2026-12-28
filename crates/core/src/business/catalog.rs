@@ -60,7 +60,21 @@ pub struct App {
     pub who: Option<Who>,
     #[serde(default)]
     pub pages: Option<Pages>,
+    /// All its actions. One action can say it for itself.
+    #[serde(default)]
+    pub tested: Option<Tested>,
     pub actions: Vec<Deed>,
+}
+
+/// Somebody used it with a real account and looked at the result there. Absent:
+/// it is made from the documentation, and the interface says so.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tested {
+    /// The day, such as 2027-02-01.
+    pub on: String,
+    /// The kind of account, such as “a free trial”.
+    pub account: String,
 }
 
 /// An app that takes the same requests in more than one form.
@@ -465,6 +479,9 @@ pub struct Deed {
     pub needs: String,
     #[serde(default)]
     pub docs: String,
+    /// Tried with a real account, when not the whole app was.
+    #[serde(default)]
+    pub tested: Option<Tested>,
 }
 
 pub fn catalog() -> &'static Catalog {

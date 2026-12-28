@@ -191,6 +191,35 @@ fn the_list_of_apps_can_be_read_and_every_name_in_it_exists() {
     }
 }
 
+#[test]
+fn a_try_with_a_real_account_is_data_of_an_app_or_an_action() {
+    let text = include_str!("../../../../../src/lib/business-apps.json");
+    let list: catalog::Catalog = serde_json::from_str(text).unwrap();
+    for app in &list.apps {
+        let own = app.actions.iter().map(|deed| &deed.tested);
+        for tested in own.chain([&app.tested]).flatten() {
+            let day = chrono::NaiveDate::parse_from_str(&tested.on, "%Y-%m-%d");
+            assert!(
+                day.is_ok() && !tested.account.trim().is_empty(),
+                "{}",
+                app.id
+            );
+        }
+    }
+
+    // One made-up entry of each kind does not take the list away.
+    let mut raw: Value = serde_json::from_str(text).unwrap();
+    let tested = json!({ "on": "2027-02-01", "account": "a free trial" });
+    raw["apps"][0]["tested"] = tested.clone();
+    raw["apps"][1]["actions"][0]["tested"] = tested;
+    let list: catalog::Catalog = serde_json::from_value(raw).unwrap();
+    assert!(list.apps[0].tested.is_some() && list.apps[1].tested.is_none());
+    assert_eq!(
+        list.apps[1].actions[0].tested.as_ref().unwrap().account,
+        "a free trial"
+    );
+}
+
 fn check_fields(place: &str, app: &App, fields: &[catalog::Field]) {
     for field in fields {
         let place = format!("{place} {}", field.name);
