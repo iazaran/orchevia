@@ -1305,7 +1305,7 @@ impl SqliteDb {
     }
 
     /// The rows a run that ended left behind for steps it did not finish.
-    fn close_nested_rows(&self, run_id: &str) -> DbResult<()> {
+    pub(crate) fn close_nested_rows(&self, run_id: &str) -> DbResult<()> {
         let now = chrono::Utc::now().to_rfc3339();
         Ok(Self::close_nested_rows_in(
             &*self.connection()?,

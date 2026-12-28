@@ -349,6 +349,19 @@ const FOR_EVERY_AGENT: [&str; 2] = [
 /// When one of them was changed the last time.
 const AGENTS_CHANGED: &str = "agents.changedAt";
 
+/// What a run keeps about its execution. One that another version wrote in
+/// its own way must not hide all the others: it is left out, and the log says so.
+fn readable(id: &str, execution: &str) -> Option<RunExecution> {
+    serde_json::from_str(execution)
+        .map_err(|e| eprintln!("[orchevia] leaving out run '{id}', which cannot be read: {e}"))
+        .ok()
+}
+
+/// The file is made smaller when this much of it is empty, and a quarter.
+const MIN_EMPTY_BYTES: i64 = 10 * 1024 * 1024;
+/// More than this takes too long for a start.
+const MOST_KEPT_BYTES: i64 = 256 * 1024 * 1024;
+
 impl SqliteDb {
     /// The connection, for modules that keep their own tables (run memory).
     pub(crate) fn connection(&self) -> DbResult<std::sync::MutexGuard<'_, Connection>> {
@@ -382,6 +395,25 @@ impl SqliteDb {
         };
         db.migrate()?;
         Ok(db)
+    }
+
+    /// SQLite keeps the place of deleted history in the file. Give it back once
+    /// that is a large part. Only for a moment when no other process has the
+    /// file open. An error changes nothing.
+    pub(crate) fn give_back_space(&self) -> DbResult<bool> {
+        let conn = self.connection()?;
+        let read =
+            |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get::<_, i64>(0));
+        let (pages, empty) = (read("page_count")?, read("freelist_count")?);
+        let size = read("page_size")?;
+        if empty * size < MIN_EMPTY_BYTES
+            || empty * 4 < pages
+            || (pages - empty) * size > MOST_KEPT_BYTES
+        {
+            return Ok(false);
+        }
+        conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(true)
     }
 
     pub(crate) fn set_process(&mut self, process: Arc<Process>) {
@@ -420,6 +452,7 @@ impl SqliteDb {
                finished_at TEXT
              );
              CREATE INDEX IF NOT EXISTS idx_runs_workflow ON runs(workflow_id);
+             CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
              CREATE TABLE IF NOT EXISTS node_results (
                id INTEGER PRIMARY KEY AUTOINCREMENT,
                run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -2117,7 +2150,9 @@ impl SqliteDb {
                     continue;
                 }
             }
-            let mut execution: RunExecution = serde_json::from_str(&row.get::<_, String>(6)?)?;
+            let Some(mut execution) = readable(&id, &row.get::<_, String>(6)?) else {
+                continue;
+            };
             if let Some(memory) = execution.memory.as_mut() {
                 memory.text.clear();
             }
@@ -2358,7 +2393,9 @@ impl SqliteDb {
         let mut out = Vec::new();
         for row in rows {
             let (id, workflow_id, status, started_at, finished_at, inputs, execution, open) = row?;
-            let mut execution: RunExecution = serde_json::from_str(&execution)?;
+            let Some(mut execution) = readable(&id, &execution) else {
+                continue;
+            };
             // Lists show which memory a run continued, never its text (up to
             // 32,000 characters a run): `get_run` and the engine keep it.
             if let Some(memory) = execution.memory.as_mut() {
@@ -3225,7 +3262,7 @@ impl SqliteDb {
         Ok(())
     }
 
-    /// Close process rows that were still running when the desktop app exited.
+    /// Close the steps of a run that ended while they were still running.
     pub fn fail_running_node_results(&self, run_id: &str, reason: &str) -> DbResult<usize> {
         let conn = self.connection()?;
         Ok(Self::fail_results_in(
@@ -3292,6 +3329,11 @@ impl SqliteDb {
             }
         }
         Ok(closed)
+    }
+
+    /// Whether a run is open, and this process is the one that works on it.
+    pub(crate) fn is_own_running(&self, run_id: &str) -> DbResult<bool> {
+        self.is_running_for(run_id, self.owner())
     }
 
     fn is_running_for(&self, run_id: &str, owner: Option<&str>) -> DbResult<bool> {
@@ -6043,6 +6085,26 @@ mod feedback_tests {
             db.get_run("run-1").expect("get").expect("run").status,
             RunStatus::Running
         );
+    }
+
+    #[test]
+    fn one_run_of_another_version_does_not_hide_the_others() {
+        let db = db_with_run(RunStatus::Succeeded);
+        let workflow = crate::workflow::sample_workflow().id;
+        db.create_run("run-2", &workflow, &Default::default())
+            .expect("run");
+        let ids = |runs: Vec<StoredRun>| runs.into_iter().map(|run| run.id).collect::<Vec<_>>();
+        assert_eq!(ids(db.list_runs(10).expect("runs")).len(), 2);
+        db.connection()
+            .expect("db")
+            .execute(
+                "UPDATE runs SET execution_json = json_set(execution_json, '$.options.fromTomorrow', 1)
+                 WHERE id = 'run-2'",
+                [],
+            )
+            .expect("newer");
+        assert_eq!(ids(db.list_runs(10).expect("runs")), ["run-1"]);
+        assert!(db.list_active_runs().expect("active").is_empty());
     }
 
     #[test]

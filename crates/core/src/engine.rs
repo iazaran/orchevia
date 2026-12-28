@@ -125,6 +125,19 @@ pub const STARTS_BUSY: &str =
 pub struct CancellationRegistry {
     inner: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     admission_closed: Arc<AtomicBool>,
+    /// Runs that ended here while the database still says that they run,
+    /// because it could not be written. Only these are closed later: a run
+    /// that begins or ends at this moment is never one of them.
+    unsaved: Arc<Mutex<HashMap<String, Ending>>>,
+}
+
+/// How a run ended or paused, until its row says so.
+#[derive(Debug, Clone)]
+struct Ending {
+    result: Result<RunOutcome, String>,
+    practice: bool,
+    /// The history has the problem already.
+    noted: bool,
 }
 
 /// Keeps new runs and continuations out until dropped (see
@@ -176,6 +189,11 @@ impl CancellationRegistry {
         let _admitting = self.flags();
         self.admission_closed.store(true, Ordering::SeqCst);
         AdmissionHold(Arc::clone(&self.admission_closed))
+    }
+
+    /// Take it after the lock of the flags.
+    fn unsaved(&self) -> std::sync::MutexGuard<'_, HashMap<String, Ending>> {
+        self.unsaved.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Call with the registry lock held.
@@ -281,6 +299,44 @@ impl Capture {
 pub(crate) const NO_FAILURE_ROUTE: &str = "failed, and no way is set for that.";
 /// How the message of a run ends when it came to a step that is not finished.
 pub(crate) const NOT_FINISHED: &str = "is not finished, so the run stopped there.";
+
+/// When the last write of a run that failed is tried again. After that
+/// [`Engine::save_endings`] does it.
+#[cfg(not(test))]
+const ENDING_RETRIES: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(4),
+    Duration::from_secs(15),
+];
+#[cfg(test)]
+const ENDING_RETRIES: [Duration; 3] = [Duration::from_millis(50); 3];
+
+/// Ends a run whose execution panics. Nobody would come back to it, and it
+/// would look as if it runs.
+struct PanicGuard<'a> {
+    cancel: &'a CancellationRegistry,
+    run_id: &'a str,
+    practice: bool,
+    armed: bool,
+}
+
+impl Drop for PanicGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed || !std::thread::panicking() {
+            return;
+        }
+        let mut flags = self.cancel.flags();
+        if let Some(flag) = flags.remove(self.run_id) {
+            flag.store(true, Ordering::SeqCst);
+        }
+        let ending = Ending {
+            result: Err("Orchevia had a problem of its own, so the run could not go on.".into()),
+            practice: self.practice,
+            noted: false,
+        };
+        (self.cancel.unsaved()).insert(self.run_id.to_string(), ending);
+    }
+}
 
 /// Upper bound on concurrently executing nodes in one run.
 const MAX_PARALLEL_NODES: usize = 4;
@@ -1509,6 +1565,11 @@ impl Engine {
     }
 
     pub fn cancel_run(&self, run_id: &str) -> Result<bool, EngineError> {
+        // It ended already, and only its row does not say so yet. One that
+        // waits for the person is cancelled below.
+        if self.save_ending(run_id)? && self.after_late_ending(run_id) {
+            return Ok(true);
+        }
         // Use the same lifecycle lock as finalization and pause continuation.
         let (paused, active) = {
             let flags = self.cancel.flags();
@@ -2214,6 +2275,12 @@ impl Engine {
         if nested {
             self.resume_waiting_parents();
         }
+        let mut guard = PanicGuard {
+            cancel: &self.cancel,
+            run_id: &run_id,
+            practice,
+            armed: true,
+        };
         let result = loop {
             let result = self.execute_inner(&workflow, &run_id, &flag).await;
             // Publishing a pause, removing this execution's flag, and cancellation
@@ -2247,53 +2314,24 @@ impl Engine {
                 }
                 other => other,
             };
-            flags.remove(&run_id);
-            match &result {
-                Ok(RunOutcome::Finished(status)) => {
-                    // Notes first: a run started once this one shows as
-                    // finished already reads them.
-                    if !practice && matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
-                        self.remember_ending_run(&run_id, *status);
-                    }
-                    let _ = self.db.finish_run(&run_id, *status);
-                    let reason = match status {
-                        RunStatus::Cancelled => Some("The run was cancelled before this feedback was handled."),
-                        RunStatus::Failed => Some("The run failed before this feedback was handled. Go on with the run to handle it there."),
-                        _ => None,
-                    };
-                    if let Some(reason) = reason {
-                        let _ = self.db.close_open_feedback(&run_id, reason);
-                    }
-                }
-                Ok(RunOutcome::FeedbackPaused(reason)) => {
-                    let _ = self.db.pause_for_feedback(&run_id, reason);
-                }
-                Ok(RunOutcome::Paused) => {
-                    let _ = self.db.finish_run(&run_id, RunStatus::Paused);
-                }
-                Ok(RunOutcome::SpendPaused(total)) => {
-                    let _ = self.db.pause_for_spend(&run_id, *total);
-                }
-                Ok(RunOutcome::UsagePaused { consumed, limit }) => {
-                    let _ = self.db.pause_for_usage(&run_id, *consumed, *limit);
-                }
-                // Written above, before the flag was removed.
-                Ok(RunOutcome::QuestionsPaused { .. }) => {}
-                Err(e) => {
-                    let _ =
-                        self.record_simple(&run_id, "run", "failed", None, Some(&e.to_string()));
-                    if !practice {
-                        self.remember_ending_run(&run_id, RunStatus::Failed);
-                    }
-                    let _ = self.db.finish_run(&run_id, RunStatus::Failed);
-                    let _ = self.db.close_open_feedback(
-                        &run_id,
-                        "The run failed before this feedback was handled. Go on with the run to handle it there.",
-                    );
-                }
+            // After a problem, steps beside the one that had it can still work.
+            if matches!(result, Ok(RunOutcome::Finished(RunStatus::Failed)) | Err(_)) {
+                flag.store(true, Ordering::SeqCst);
             }
+            flags.remove(&run_id);
+            let mut ending = Ending {
+                result: result.as_ref().map(Clone::clone).map_err(|e| e.to_string()),
+                practice,
+                noted: false,
+            };
+            if let Err(e) = self.write_ending(&run_id, &mut ending) {
+                eprintln!("[orchevia] could not save how run {run_id} ended: {e}");
+                self.cancel.unsaved().insert(run_id.clone(), ending);
+            }
+            guard.armed = false;
             break result;
         };
+        self.save_ending_soon(&run_id).await;
         let ended = matches!(result, Ok(RunOutcome::Finished(_)) | Err(_));
         if ended {
             if let Err(e) = self.end_nested(&run_id) {
@@ -2371,6 +2409,111 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// The last write about a run. Call with the registry lock held.
+    fn write_ending(&self, run_id: &str, ending: &mut Ending) -> Result<(), DbError> {
+        let status = match &ending.result {
+            Ok(RunOutcome::Finished(status)) => *status,
+            Err(_) => RunStatus::Failed,
+            Ok(RunOutcome::FeedbackPaused(reason)) => {
+                return self.db.pause_for_feedback(run_id, reason);
+            }
+            Ok(RunOutcome::Paused) => return self.db.finish_run(run_id, RunStatus::Paused),
+            Ok(RunOutcome::SpendPaused(total)) => return self.db.pause_for_spend(run_id, *total),
+            Ok(RunOutcome::UsagePaused { consumed, limit }) => {
+                return self.db.pause_for_usage(run_id, *consumed, *limit);
+            }
+            // Written with the look at the answers.
+            Ok(RunOutcome::QuestionsPaused { .. }) => return Ok(()),
+        };
+        if status == RunStatus::Failed {
+            self.db.close_nested_rows(run_id)?;
+            self.db.fail_running_node_results(
+                run_id,
+                "The run failed while this step was in progress.",
+            )?;
+        }
+        if let (Err(problem), false) = (&ending.result, ending.noted) {
+            self.db.record_node_result(NewNodeResult::simple(
+                run_id,
+                "run",
+                "failed",
+                None,
+                Some(problem),
+            ))?;
+            ending.noted = true;
+        }
+        // Notes first: a run started once this one shows as finished already
+        // reads them.
+        if !ending.practice && matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
+            self.remember_ending_run(run_id, status);
+        }
+        self.db.finish_run(run_id, status)?;
+        let reason = match status {
+            RunStatus::Cancelled => "The run was cancelled before this feedback was handled.",
+            RunStatus::Failed => "The run failed before this feedback was handled. Go on with the run to handle it there.",
+            _ => return Ok(()),
+        };
+        let _ = self.db.close_open_feedback(run_id, reason);
+        Ok(())
+    }
+
+    /// Try the last write of a run again. `false`: nothing is missing.
+    fn save_ending(&self, run_id: &str) -> Result<bool, DbError> {
+        let flags = self.cancel.flags();
+        let mut unsaved = self.cancel.unsaved();
+        let Some(ending) = unsaved.get_mut(run_id) else {
+            return Ok(false);
+        };
+        // Otherwise the first try did it after all, or the run is gone.
+        if !flags.contains_key(run_id) && self.db.is_own_running(run_id)? {
+            self.write_ending(run_id, ending)?;
+        }
+        unsaved.remove(run_id);
+        Ok(true)
+    }
+
+    /// A full disk or a busy database is often over in a moment.
+    async fn save_ending_soon(&self, run_id: &str) {
+        for wait in ENDING_RETRIES {
+            if !self.cancel.unsaved().contains_key(run_id) {
+                return;
+            }
+            tokio::time::sleep(wait).await;
+            if let Err(e) = self.save_ending(run_id) {
+                eprintln!("[orchevia] could not save how run {run_id} ended: {e}");
+            }
+        }
+    }
+
+    /// Runs that ended while the database could not be written: say so now.
+    /// Otherwise they would count as running until the next start.
+    pub fn save_endings(&self) {
+        let runs: Vec<String> = self.cancel.unsaved().keys().cloned().collect();
+        for run_id in runs {
+            match self.save_ending(&run_id) {
+                Ok(true) => {
+                    self.after_late_ending(&run_id);
+                }
+                Ok(false) => {}
+                Err(e) => eprintln!("[orchevia] could not save how run {run_id} ended: {e}"),
+            }
+        }
+    }
+
+    /// `false`: the run waits for the person.
+    fn after_late_ending(&self, run_id: &str) -> bool {
+        let run = self.db.get_run(run_id).ok().flatten();
+        let ended = run.is_none_or(|run| run.status != RunStatus::Paused);
+        if ended {
+            if let Err(e) = self.end_nested(run_id) {
+                eprintln!("[orchevia] could not end what run {run_id} started: {e}");
+            }
+            crate::worktree::release_soon(&self.db, run_id);
+        }
+        self.resume_waiting_parents();
+        ended
     }
 
     /// Add a run that is ending as `status` to the memory it continued, then
@@ -3233,6 +3376,8 @@ impl Engine {
             let (node_id, task_outcome) = match completed {
                 Some(Ok(pair)) => pair,
                 Some(Err(e)) => {
+                    // `write_ending` closes the row of this step, and those of
+                    // the steps beside it.
                     let message = format!("Worker task panicked: {e}");
                     let _ = self.record_simple(run_id, "run", "failed", None, Some(&message));
                     return Ok(RunOutcome::Finished(RunStatus::Failed));
@@ -4715,6 +4860,7 @@ struct Completion<'a> {
     record: bool,
 }
 
+#[derive(Debug, Clone)]
 enum RunOutcome {
     Finished(RunStatus),
     Paused,
@@ -7047,6 +7193,29 @@ const CI_START_GRACE: Duration = Duration::from_secs(120);
 #[cfg(test)]
 const CI_START_GRACE: Duration = Duration::from_millis(150);
 const CI_DEFAULT_TIMEOUT_SECS: u64 = 3600;
+/// How long a wait goes on while GitHub cannot be read: a network that is away
+/// for a minute, or a computer that wakes up, is no answer.
+#[cfg(not(test))]
+const CI_PATIENCE: Duration = Duration::from_secs(600);
+#[cfg(test)]
+const CI_PATIENCE: Duration = Duration::from_millis(400);
+
+/// Looks at GitHub that failed one after another.
+#[derive(Default)]
+struct FailedLooks {
+    count: u32,
+    since: Option<Instant>,
+}
+
+impl FailedLooks {
+    /// Note one more. `true`: waiting any longer does not help.
+    fn is_enough(&mut self, problem: &str) -> bool {
+        self.count += 1;
+        let since = *self.since.get_or_insert_with(Instant::now);
+        self.count >= 3 && (crate::github::stays(problem) || since.elapsed() >= CI_PATIENCE)
+    }
+}
+
 /// What a stopped wait for CI says.
 const CI_CANCELLED: &str = "Cancelled while waiting for CI.";
 /// How long a push may take by default.
@@ -7382,7 +7551,7 @@ fn wait_for_checks(
         error: CI_CANCELLED,
     };
     let started = Instant::now();
-    let mut errors = 0u32;
+    let mut failed = FailedLooks::default();
     let mut settled = 0u32;
     let mut waiting: Vec<String> = Vec::new();
     // The last look that found everything done, for a deadline that falls
@@ -7396,7 +7565,7 @@ fn wait_for_checks(
         match look_at_ci(runner, root, number, &sha, checkout.as_ref(), past_grace) {
             Ok(Look::Stop(message)) => return Err(message),
             Ok(Look::Seen(look)) => {
-                errors = 0;
+                failed = FailedLooks::default();
                 waiting = look
                     .checks
                     .iter()
@@ -7414,12 +7583,11 @@ fn wait_for_checks(
                 }
                 last_done = done.then_some(look);
             }
-            // A network blip is not a CI failure: try again a few times.
+            // A network blip is not a CI failure.
             Err(e) => {
-                errors += 1;
                 settled = 0;
                 last_done = None;
-                if errors >= 3 {
+                if failed.is_enough(&e) || Instant::now() >= deadline {
                     return Err(format!("Could not read CI for {target}: {e}"));
                 }
             }
@@ -7560,7 +7728,7 @@ fn run_actions_workflow(
                     "'{workflow}' was started, and Orchevia does not know which run on GitHub that is, so it cannot wait for it. Look at it there. Then go on with this run and skip this step."
                 ));
             };
-            let mut lookup_errors = 0u32;
+            let mut failed = FailedLooks::default();
             let mut seen = None;
             let me = crate::github::auth_status(runner).user;
             let known = sending
@@ -7580,16 +7748,15 @@ fn run_actions_workflow(
                         break run.id;
                     }
                     // Another one can still come to the list.
-                    Ok([run]) => (seen, lookup_errors) = (Some(run.id), 0),
-                    Ok([]) => (seen, lookup_errors) = (None, 0),
+                    Ok([run]) => (seen, failed) = (Some(run.id), FailedLooks::default()),
+                    Ok([]) => (seen, failed) = (None, FailedLooks::default()),
                     Ok(_) => {
                         return Err(format!(
                             "Started '{workflow}', and it was started more than once at that moment, so nobody can tell which run is the one of this step. Look on GitHub. Then go on with this run and skip this step."
                         ))
                     }
                     Err(e) => {
-                        lookup_errors += 1;
-                        if lookup_errors >= 3 {
+                        if failed.is_enough(e) || Instant::now() >= deadline {
                             return Err(format!(
                                 "Started '{workflow}', but could not find its run: {e}"
                             ));
@@ -7607,14 +7774,13 @@ fn run_actions_workflow(
             }
         }
     };
-    let mut errors = 0u32;
+    let mut failed = FailedLooks::default();
     let run = loop {
         match crate::github::actions_run(runner, root, id) {
             Ok(run) if run.status == "completed" => break run,
-            Ok(_) => errors = 0,
+            Ok(_) => failed = FailedLooks::default(),
             Err(e) => {
-                errors += 1;
-                if errors >= 3 {
+                if failed.is_enough(&e) || Instant::now() >= deadline {
                     return Err(format!("Could not read run {id} of '{workflow}': {e}"));
                 }
             }
@@ -10489,6 +10655,104 @@ mod tests {
             .start_run(&wf, run_id, &empty_inputs())
             .expect("start");
         engine.execute(wf, run_id.to_string()).await;
+    }
+
+    const FULL: &str = "CREATE TRIGGER full BEFORE UPDATE OF status ON runs
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END";
+
+    fn start_and_end(id: &str) -> Workflow {
+        Workflow {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            id: id.into(),
+            name: id.into(),
+            inputs: Vec::new(),
+            defaults: None,
+            limits: None,
+            nodes: vec![
+                simple_node("start", NodeKind::Start, 0.0),
+                simple_node("end", NodeKind::End, 100.0),
+            ],
+            edges: vec![edge("e", "start", "end", None)],
+        }
+    }
+
+    #[tokio::test]
+    async fn a_run_whose_end_was_not_saved_does_not_run_for_ever() {
+        let (db, engine) = harness();
+        let sql = |sql: &str| (db.connection().unwrap().execute_batch(sql)).unwrap();
+        let status = |id: &str| db.get_run(id).unwrap().unwrap().status;
+        sql(FULL);
+        run_to_end(&db, &engine, start_and_end("wf-full"), "full").await;
+        run_to_end(&db, &engine, start_and_end("wf-stop"), "stop").await;
+        assert_eq!(status("full"), RunStatus::Running);
+        // The person hears why it cannot be stopped.
+        let problem = engine.cancel_run("full").unwrap_err().to_string();
+        assert!(problem.contains("disk full"), "{problem}");
+        // This one began a moment ago: nothing works on it yet.
+        let next = start_and_end("wf-next");
+        db.upsert_workflow(&next).unwrap();
+        engine.start_run(&next, "next", &empty_inputs()).unwrap();
+        engine.save_endings();
+        assert_eq!(status("full"), RunStatus::Running);
+        sql("DROP TRIGGER full");
+        assert!(engine.cancel_run("stop").unwrap());
+        assert_eq!(status("stop"), RunStatus::Succeeded, "it ended before");
+        engine.save_endings();
+        assert_eq!(status("full"), RunStatus::Succeeded);
+        assert_eq!(status("next"), RunStatus::Running);
+        assert!(engine.cancel.unsaved().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_end_of_a_run_is_saved_once_the_database_can_be_written_again() {
+        let (db, engine) = harness();
+        db.connection().unwrap().execute_batch(FULL).unwrap();
+        let again = async {
+            tokio::time::sleep(Duration::from_millis(75)).await;
+            let conn = db.connection().unwrap();
+            conn.execute_batch("DROP TRIGGER full").unwrap();
+        };
+        let run = run_to_end(&db, &engine, start_and_end("wf-full"), "full");
+        tokio::join!(run, again);
+        assert_eq!(
+            db.get_run("full").unwrap().unwrap().status,
+            RunStatus::Succeeded
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_that_fails_leaves_no_step_running() {
+        let (db, engine) = harness();
+        let mut wf = start_and_end("wf-panic");
+        let mut push = command_node("push", "true", &[], 50.0);
+        push.config.publishes = Some(true);
+        wf.nodes.insert(1, push);
+        wf.edges = vec![
+            edge("a", "start", "push", None),
+            edge("b", "push", "end", None),
+        ];
+        db.upsert_workflow(&wf).unwrap();
+        engine.start_run(&wf, "panic", &empty_inputs()).unwrap();
+        db.start_node_result("panic", "beside", 1).unwrap();
+        (engine.before_publication_claim.lock().unwrap()).replace(Box::new(|| panic!("a bug")));
+        let engine = Arc::new(engine);
+        let works = Arc::clone(&engine);
+        let ended = tokio::spawn(async move { works.execute(wf, "panic".into()).await }).await;
+        assert!(ended.unwrap_err().is_panic());
+        engine.save_endings();
+        assert_eq!(
+            db.get_run("panic").unwrap().unwrap().status,
+            RunStatus::Failed
+        );
+        let rows = db.list_node_results("panic").unwrap();
+        assert!(rows.iter().all(|row| row.status != "running"), "{rows:#?}");
+        let run = rows.iter().find(|row| row.node_id == "run").unwrap();
+        assert!(run
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("a problem of its own"));
+        assert!(!engine.cancel.cancel("panic"), "nothing works on it");
     }
 
     #[test]
@@ -17192,6 +17456,64 @@ esac
         let row = rows.iter().find(|r| r.node_id == "g").unwrap();
         let error = row.error.as_deref().unwrap_or("");
         assert!(error.contains("Bad credentials"), "{error}");
+    }
+
+    /// The network is away for more than three looks. Each `gh` counts its
+    /// calls, and answers from the sixth on.
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // test-only serialization of ORCHEVIA_GH_BIN
+    async fn a_wait_goes_on_after_a_break_of_the_network() {
+        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let away = r#"
+away() {
+  n=$(cat $state/n 2>/dev/null || echo 0); n=$((n+1)); echo $n > $state/n
+  [ "$n" -le 5 ] && { echo 'error connecting to api.github.com' >&2; exit 1; }
+}
+"#;
+        let checks = r#"
+case "$1 $2" in
+  "pr view") echo '{"number":12,"headRefName":"feature","headRefOid":"abcdef1234"}' ;;
+  "pr checks") away; echo '[{"name":"test","bucket":"pass","link":"u"}]' ;;
+  "run list") echo '[]' ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+"#;
+        let job = r#"
+case "$1 $2" in
+  "workflow run") echo 'https://github.com/o/r/actions/runs/77' ;;
+  "run list") echo '[]' ;;
+  "run view") away; echo '{"databaseId":77,"status":"completed","conclusion":"success","url":"u","jobs":[]}' ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+"#;
+        for (script, op) in [
+            (checks, GitHubOp::WaitChecks { number: 12 }),
+            (
+                job,
+                GitHubOp::RunWorkflow {
+                    workflow: "build.yml".into(),
+                    git_ref: "main".into(),
+                    inputs: Default::default(),
+                    artifacts_dir: None,
+                },
+            ),
+        ] {
+            let script = format!("{away}{script}");
+            let Some((status, rows, _dir)) = run_fake_gh(&script, op, HashMap::new(), None).await
+            else {
+                return;
+            };
+            assert_eq!(status, RunStatus::Succeeded, "{rows:#?}");
+        }
+        // It does not come back.
+        let gone = checks.replace("away;", "echo 'error connecting to it' >&2; exit 1;");
+        let op = GitHubOp::WaitChecks { number: 12 };
+        let Some((status, rows, _dir)) = run_fake_gh(&gone, op, HashMap::new(), None).await else {
+            return;
+        };
+        assert_eq!(status, RunStatus::Failed);
+        let error = rows.iter().find_map(|row| row.error.clone()).unwrap();
+        assert!(error.contains("Could not read CI"), "{error}");
     }
 
     #[tokio::test]

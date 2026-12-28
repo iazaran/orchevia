@@ -344,6 +344,13 @@ pub fn open_for_app(
     };
     let mut db = SqliteDb::open(db_path)?;
     crate::backup::remember_version(&db, version);
+    // With the turn, no command can open the file in the meantime.
+    let alone = |process: &Arc<Process>| process.others().iter().all(|one| !process.is_alive(one));
+    if turn.is_some() && process.as_ref().is_some_and(alone) {
+        if let Err(e) = db.give_back_space() {
+            eprintln!("[orchevia] could not make the database file smaller: {e}");
+        }
+    }
     drop(turn);
     if let Some(process) = process {
         db.set_process(process);
@@ -678,6 +685,36 @@ mod tests {
         sql("DROP TRIGGER full");
         assert!(closes(&app, "run-1"));
         assert_eq!(app.list_notifications(10, true).expect("read").len(), 1);
+    }
+
+    #[test]
+    fn a_start_gives_back_the_space_of_deleted_history() {
+        let (_dir, path) = scratch();
+        let size = || std::fs::metadata(&path).expect("file").len();
+        let first = app(&path);
+        start(&first, "run-1");
+        let sql = |db: &SqliteDb, sql: &str| {
+            (db.connection().expect("db").execute_batch(sql)).expect("sql");
+        };
+        let fill = "INSERT INTO node_results (run_id, node_id, status, started_at, stdout)
+             VALUES ('run-1', 'big', 'succeeded', '2026-01-01', hex(zeroblob(8000000)))";
+        let clear = "DELETE FROM node_results WHERE node_id = 'big'";
+        sql(&first, fill);
+        sql(&first, clear);
+        drop(first);
+        assert!(size() > 15_000_000, "{}", size());
+        // A command that works with the file keeps it as it is.
+        let terminal = command(&path);
+        let second = app(&path);
+        assert!(size() > 15_000_000, "{}", size());
+        drop(terminal);
+        drop(second);
+        let small = || {
+            let again = app(&path);
+            assert!(again.get_run("run-1").expect("read").is_some());
+            size() < 2_000_000
+        };
+        assert!(soon(small), "{}", size());
     }
 
     #[test]

@@ -2851,39 +2851,55 @@ fn address_feedback() -> Template {
                     "title,body,reviews,comments",
                 ],
             ),
+            // Most reviewers write on the lines, and `gh pr view` leaves that out.
+            command(
+                "lines",
+                MAIN,
+                row(3),
+                "Load comments on lines",
+                "gh",
+                &[
+                    "api",
+                    "--paginate",
+                    "repos/{owner}/{repo}/pulls/{{input.prNumber}}/comments",
+                    "--jq",
+                    ".[] | \"\\(.path), line \\(.line // .original_line), \\(.user.login): \\(.body)\\n\"",
+                ],
+            ),
             implementer(
                 "address",
                 MAIN,
-                row(3),
+                row(4),
                 "Address feedback",
                 "Address the review feedback on pull request #{{input.prNumber}} shown above. Change only what the feedback asks for and add tests where needed.",
-                &["feedback"],
+                &["feedback", "lines"],
             ),
-            run_tests("tests", row(4), "Run tests"),
+            run_tests("tests", row(5), "Run tests"),
             reviewer(
                 "review",
-                (MAIN, row(5)),
+                (MAIN, row(6)),
                 "Re-review",
                 "fastReview",
                 "Review the uncommitted changes (run `git diff`) against the PR feedback above.",
-                &["feedback", "tests"],
+                &["feedback", "lines", "tests"],
                 12000,
             ),
-            severity_gate("gate", row(6), &["review"]),
+            severity_gate("gate", row(7), &["review"]),
             implementer(
                 "fix",
                 LEFT,
-                row(6),
+                row(7),
                 "Fix findings",
                 "Verify and address the P0/P1 findings against the original PR feedback and the current diff.",
-                &["review", "feedback"],
+                &["review", "feedback", "lines"],
             ),
-            end(row(7)),
+            end(row(8)),
         ],
         edges(&[
             ("start", "checkout", None),
             ("checkout", "feedback", None),
-            ("feedback", "address", None),
+            ("feedback", "lines", None),
+            ("lines", "address", None),
             ("address", "tests", None),
             ("tests", "review", None),
             ("review", "gate", None),
@@ -3391,6 +3407,7 @@ case "$1 $2" in
   "pr view")
     if [ "$5" = files,headRefOid ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
     echo '{{"number":7,"title":"Fix cart","state":"open","author":{{"login":"bob"}},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc","url":"https://github.com/acme/shop/pull/7","isDraft":false,"reviewRequests":[],"labels":[],"reviews":[{{"author":{{"login":"alice"}},"body":"Please handle an empty cart.","submittedAt":"2026-10-01T00:00:00Z"}}],"comments":[]}}' ;;
+  "api --paginate") echo 'src/cart.ts, line 2, alice: Rename total.' ;;
   "pr diff") printf 'diff --git a/src/cart.ts b/src/cart.ts\n+export const total = 0;\n' ;;
   "pr checkout") echo "Switched to fix-cart" ;;
   "pr create") printf '%s\n' "$@" > {state_dir}/created; echo https://github.com/acme/shop/pull/8 ;;
@@ -4055,7 +4072,8 @@ done
                     // The PR's review feedback reaches the agent that addresses it.
                     let prompts = std::fs::read_to_string(state.join("prompts")).unwrap();
                     assert!(
-                        prompts.contains("Please handle an empty cart."),
+                        prompts.contains("Please handle an empty cart.")
+                            && prompts.contains("line 2, alice: Rename total."),
                         "{prompts}"
                     );
                 }

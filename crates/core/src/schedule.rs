@@ -498,7 +498,8 @@ fn parse_cron_field(text: &str, min: u32, max: u32) -> Result<Vec<u32>, String> 
             let v: u32 = range
                 .parse()
                 .map_err(|_| format!("Bad value '{range}' in '{text}'."))?;
-            (v, v)
+            // As in other crons, `5/15` goes on from 5 to the end.
+            (v, if step.is_some() { max.max(v) } else { v })
         };
         if low < min || high > max {
             return Err(format!("Value out of range {min}-{max} in '{text}'."));
@@ -728,6 +729,22 @@ pub fn check_grace(
     now: DateTime<Utc>,
 ) -> chrono::Duration {
     check_window(previous, monotonic_elapsed, now).grace
+}
+
+/// The next slot of a repeating schedule that was planned while the clock was
+/// ahead: without it, nothing would run until that time comes. `None` when the
+/// plan is right, and when the schedule ran for this slot already.
+pub fn planned_too_late(schedule: &Schedule, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    if !schedule.enabled || matches!(schedule.kind, ScheduleKind::OneTime { .. }) {
+        return None;
+    }
+    let planned = schedule.next_run_at?;
+    let next = next_run(&schedule.kind, &schedule.timezone, now)?;
+    // A run further ahead says nothing: the clock was wrong by more than a day.
+    let ran = schedule
+        .last_run_at
+        .is_some_and(|last| last >= next && last - now < chrono::Duration::days(1));
+    (next < planned && !ran).then_some(next)
 }
 
 /// The slot a `Fire` decision is about: the one-time instant, or the stored
@@ -1144,9 +1161,11 @@ impl Watcher {
         }
         match self.last_checked_at {
             None => true,
+            // A check in the future: the clock was set back since then.
             Some(last) => {
-                now.signed_duration_since(last)
-                    >= chrono::Duration::seconds(self.interval_secs() as i64)
+                last > now
+                    || now.signed_duration_since(last)
+                        >= chrono::Duration::seconds(self.interval_secs() as i64)
             }
         }
     }
@@ -1630,6 +1649,44 @@ mod tests {
             error("0 0 31 2 *"),
             "Cron never matches: no chosen month has that day."
         );
+    }
+
+    /// The same cases as in `schedule-times.test.ts`.
+    #[test]
+    fn a_cron_step_after_one_number_goes_on_to_the_end() {
+        for (field, min, max, all) in [
+            ("5/15", 0, 59, vec![5, 20, 35, 50]),
+            ("9/4", 0, 23, vec![9, 13, 17, 21]),
+            ("20/5", 1, 31, vec![20, 25, 30]),
+            ("5", 0, 59, vec![5]),
+            ("5,30/20", 0, 59, vec![5, 30, 50]),
+        ] {
+            assert_eq!(parse_cron_field(field, min, max), Ok(all), "{field}");
+        }
+        assert!(parse_cron_field("70/5", 0, 59).is_err());
+    }
+
+    #[test]
+    fn a_clock_that_was_ahead_does_not_stop_a_schedule() {
+        let at = |text: &str| -> DateTime<Utc> { text.parse().expect("time") };
+        let mut daily = interval(60, None);
+        daily.kind = ScheduleKind::Daily { hour: 9, minute: 0 };
+        daily.timezone = "utc".into();
+        let now = at("2026-03-04T08:00:00Z");
+        // Planned while the clock was a year ahead, also when it ran then.
+        daily.next_run_at = Some(at("2027-03-05T09:00:00Z"));
+        let today = Some(at("2026-03-04T09:00:00Z"));
+        assert_eq!(planned_too_late(&daily, now), today);
+        daily.last_run_at = Some(at("2027-03-04T09:00:01Z"));
+        assert_eq!(planned_too_late(&daily, now), today);
+        // The clock was corrected by an hour, and the run of today is over.
+        daily.next_run_at = Some(at("2026-03-05T09:00:00Z"));
+        daily.last_run_at = Some(at("2026-03-04T09:00:01Z"));
+        assert_eq!(planned_too_late(&daily, now), None);
+        // Nothing was wrong.
+        daily.last_run_at = Some(at("2026-03-03T09:00:01Z"));
+        daily.next_run_at = today;
+        assert_eq!(planned_too_late(&daily, now), None);
     }
 
     #[test]

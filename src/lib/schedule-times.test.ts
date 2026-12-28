@@ -66,6 +66,46 @@ describe('schedule times', () => {
       expect(weeklyTimes({ kind: 'cron', expr }), expr).toBe(undefined);
   });
 
+  // The same cases as in `schedule.rs`.
+  it('goes on to the end after a step behind one number', () => {
+    const from = new Date('2026-03-01T00:00:00Z');
+    const slots = (expr: string): string[] => {
+      const found: string[] = [];
+      let now = from;
+      for (let count = 0; count < 5; count += 1) {
+        const slot = nextRun({ kind: 'cron', expr }, 'utc', now);
+        if (slot === undefined) break;
+        found.push(slot.toISOString().slice(8, 16));
+        now = slot;
+      }
+      return found;
+    };
+    expect(slots('5/15 * * * *')).toEqual([
+      '01T00:05',
+      '01T00:20',
+      '01T00:35',
+      '01T00:50',
+      '01T01:05',
+    ]);
+    expect(slots('0 9/4 * * *').slice(0, 4)).toEqual([
+      '01T09:00',
+      '01T13:00',
+      '01T17:00',
+      '01T21:00',
+    ]);
+    expect(slots('0 0 20/5 * *').slice(0, 3)).toEqual([
+      '20T00:00',
+      '25T00:00',
+      '30T00:00',
+    ]);
+    expect(slots('5,30/20 * * * *').slice(0, 3)).toEqual([
+      '01T00:05',
+      '01T00:30',
+      '01T00:50',
+    ]);
+    expect(() => checkCron('70/5 * * * *')).toThrow('Value out of range');
+  });
+
   it('reads cron numbers as the desktop app does', () => {
     expect(() => checkCron('+5 * * * *')).not.toThrow();
     expect(() => checkCron('*/4294967295 * * * *')).not.toThrow();

@@ -175,6 +175,8 @@ the app, delete them under **Settings → Keys** and disconnect your accounts un
 Orchevia is open. Do not copy or change them while it runs. Use **Save a backup** instead. The folder
 `backups` holds the automatic copies.
 
+After you delete many runs, `orchevia.db` becomes smaller at the next start of Orchevia.
+
 Files that runs made are in the workspace folder. **Settings → Tools & folders → Workspace** shows it.
 Copies of projects that runs left there are in **What runs left behind** on the same page, where you
 can [remove them](./integrations.md#what-runs-left-behind-v130).
