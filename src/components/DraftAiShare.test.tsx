@@ -73,6 +73,17 @@ it.each<[string, Workflow, string[]]>([
     ],
   ],
   [
+    'a step that sends beside one that nobody can judge',
+    draft(
+      ['Read the page', 'http', page],
+      ['Save', 'command', { executable: 'node', args: ['save.mjs'] }],
+    ),
+    [
+      'Without an AI, “Read the page” sends or fetches something outside this computer.',
+      'Orchevia cannot see whether something leaves this computer in “Save”.',
+    ],
+  ],
+  [
     'a workflow that is not chosen',
     draft(['Weekly report', 'workflow']),
     [

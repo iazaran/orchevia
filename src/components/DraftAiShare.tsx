@@ -29,12 +29,12 @@ export function DraftAiShare({ draft }: { draft: Workflow }): React.JSX.Element 
           `For ${stepNames(checked)}, another AI also checks the answer. `}
         {open.length > 0 &&
           `What ${stepNames(open)} does depends on the workflow that you choose for it. `}
-        {outside.length === 1
-          ? `Without an AI, ${stepNames(outside)} sends or fetches something outside this computer.`
-          : outside.length > 1
-            ? `Without an AI, ${stepNames(outside)} send or fetch something outside this computer.`
-            : perhaps.length > 0 &&
-              `Orchevia cannot see whether something leaves this computer in ${stepNames(perhaps)}.`}
+        {outside.length === 1 &&
+          `Without an AI, ${stepNames(outside)} sends or fetches something outside this computer. `}
+        {outside.length > 1 &&
+          `Without an AI, ${stepNames(outside)} send or fetch something outside this computer. `}
+        {perhaps.length > 0 &&
+          `Orchevia cannot see whether something leaves this computer in ${stepNames(perhaps)}.`}
       </p>
     </div>
   );

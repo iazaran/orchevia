@@ -239,17 +239,19 @@ impl Push {
         }
     }
 
+    /// Only the commit that was looked at goes out, whatever came after it.
     fn send(&self, root: &str, timeout_secs: u64) -> Result<(), String> {
-        let refs = format!("refs/heads/{0}:refs/heads/{0}", self.branch);
-        let mut args = vec!["push", "--no-follow-tags", "--recurse-submodules=no"];
-        // Only a name can be written down as the place of a branch.
-        let is_name = |one: &crate::git::RemoteInfo| one.name == self.server;
-        if self.is_new && crate::git::remotes(root)?.iter().any(is_name) {
-            args.push("--set-upstream");
-        }
-        args.extend(["--", &self.server, &refs]);
+        let refs = format!("{}:refs/heads/{}", self.head, self.branch);
+        let args = [
+            "push",
+            "--no-follow-tags",
+            "--recurse-submodules=no",
+            "--",
+            &self.server,
+            &refs,
+        ];
         let sent = crate::git::git(root, &args, timeout_secs);
-        sent.map(|_| ()).map_err(|problem| {
+        sent.map_err(|problem| {
             let problem = without_sign_in(&problem);
             if all_refused(&problem) && problem.contains("! [rejected]") {
                 return format!(
@@ -258,7 +260,19 @@ impl Push {
                 );
             }
             problem
-        })
+        })?;
+        // Only a name can be written down as the place of a branch.
+        let is_name = |one: &crate::git::RemoteInfo| one.name == self.server;
+        let remotes = crate::git::remotes(root).unwrap_or_default();
+        if self.is_new && remotes.iter().any(is_name) {
+            // The commit is there, so a problem with this is no failed push.
+            let (branch, there) = (&self.branch, format!("refs/heads/{}", self.branch));
+            for (name, value) in [("remote", &self.server), ("merge", &there)] {
+                let name = format!("branch.{branch}.{name}");
+                let _ = crate::git::git(root, &["config", &name, value], 10);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -383,6 +397,34 @@ mod tests {
         assert_eq!(found.main_at.as_deref(), Some("aaa"));
         assert_eq!(found.at.as_deref(), Some("bbb"));
         assert_eq!(on_server("", "fix"), OnServer::default());
+    }
+
+    #[test]
+    fn a_commit_that_came_after_the_look_is_not_pushed() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("shop");
+        std::fs::create_dir(&root).unwrap();
+        let root = root.to_str().unwrap();
+        let git = |args: &[&str]| crate::git::git(root, args, 30).unwrap();
+        let commit = |words: &str| {
+            let who = ["-c", "user.name=Ana", "-c", "user.email=ana@example.com"];
+            let what = ["commit", "-q", "--allow-empty", "-m", words];
+            git(&[&who[..], &what[..]].concat());
+        };
+        git(&["init", "-q", "--bare", "../server.git"]);
+        git(&["init", "-q", "-b", "fix"]);
+        git(&["remote", "add", "origin", "../server.git"]);
+        commit("Seen");
+        let push = Push::look(root, false).unwrap();
+        commit("Not seen");
+        push.send(root, 30).unwrap();
+        let there = git(&["ls-remote", "origin", "refs/heads/fix"]);
+        assert!(there.starts_with(&push.head), "{there}");
+        assert_eq!(git(&["config", "branch.fix.remote"]).trim(), "origin");
+        assert_eq!(
+            git(&["config", "branch.fix.merge"]).trim(),
+            "refs/heads/fix"
+        );
     }
 
     #[test]
