@@ -132,6 +132,14 @@ pub struct RunStamp {
     pub practice: bool,
 }
 
+/// What the usage report needs to know about a run.
+pub(crate) struct UsageRun {
+    pub id: String,
+    pub workflow_id: String,
+    pub started_at: DateTime<Utc>,
+    pub dry_run: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredRun {
@@ -2048,10 +2056,33 @@ impl SqliteDb {
         self.list_run_rows(limit, OWN_RUNS, None)
     }
 
-    /// Every stored run, newest first. Used by usage analytics, which must
-    /// never be built from a capped recent list.
-    pub fn list_all_runs(&self) -> DbResult<Vec<StoredRun>> {
+    #[cfg(test)]
+    pub(crate) fn list_all_runs(&self) -> DbResult<Vec<StoredRun>> {
         self.list_run_rows(i64::MAX, "1", None)
+    }
+
+    /// Every stored run, newest first, for the usage report, which must never
+    /// be built from a capped recent list. Only what it needs, so a run that
+    /// another version wrote in its own way counts too: its steps were paid.
+    pub(crate) fn list_runs_for_usage(&self) -> DbResult<Vec<UsageRun>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, workflow_id, started_at,
+                    CASE WHEN json_valid(execution_json)
+                         THEN COALESCE(json_extract(execution_json, '$.options.dryRun') = 1, 0)
+                         ELSE 0 END
+             FROM runs ORDER BY started_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let started_at: String = row.get(2)?;
+            Ok(UsageRun {
+                id: row.get(0)?,
+                workflow_id: row.get(1)?,
+                started_at: started_at.parse().unwrap_or_else(|_| Utc::now()),
+                dry_run: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Status and times of every run started at or after `since`, newest
