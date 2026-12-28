@@ -204,6 +204,18 @@
  "For a while, “<1>{0}</1>” prepares in private what it would do. You go on working as always, and then you compare. It sends and changes nothing.": [
   0
  ],
+ "For the step {0}": [
+  0
+ ],
+ "For the steps {0}": [
+  0
+ ],
+ "For {0}, an AI is asked for each entry of the list.": [
+  0
+ ],
+ "For {0}, another AI also checks the answer.": [
+  0
+ ],
  "Git made no worktree at {0}.": [
   0
  ],
@@ -315,6 +327,9 @@
   0
  ],
  "Open the {0} settings": [
+  0
+ ],
+ "Orchevia cannot see whether something leaves this computer in {0}.": [
   0
  ],
  "Orchevia may not write in the folder {0}.": [
@@ -649,7 +664,16 @@
  "What was seen for {0}": [
   0
  ],
+ "What {0} does depends on the workflow that you choose for it.": [
+  0
+ ],
  "Which company in {0}?": [
+  0
+ ],
+ "Without an AI, {0} send or fetch something outside this computer.": [
+  0
+ ],
+ "Without an AI, {0} sends or fetches something outside this computer.": [
   0
  ],
  "Workflow '{0}' run {1}: {2}\n{3}": [
@@ -710,6 +734,9 @@
   0
  ],
  "{0} by {1}": [
+  0
+ ],
+ "{0} can ask again in each round.": [
   0
  ],
  "{0} cannot be reached, so the step goes on with {1}.": [

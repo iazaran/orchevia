@@ -321,7 +321,7 @@ pub(crate) fn conflicts<'a>(
 pub(crate) fn fetches() -> Conflict {
     Conflict::new(
         "local-copy-from-server",
-        "Its own copy of the project shall start from the newest state on the server, and nothing may leave this computer.",
+        "A run would get the newest state from the server, but nothing may leave this computer.",
         "Turn off “Start from the newest state on the server”, or change “What may leave this computer” for this workflow.",
     )
 }

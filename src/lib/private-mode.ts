@@ -474,7 +474,7 @@ export const copyConflict = (
     ? {
         code: 'local-copy-from-server',
         problem:
-          'Its own copy of the project shall start from the newest state on the server, and nothing may leave this computer.',
+          'A run would get the newest state from the server, but nothing may leave this computer.',
         fix: 'Turn off “Start from the newest state on the server”, or change “What may leave this computer” for this workflow.',
       }
     : null;
