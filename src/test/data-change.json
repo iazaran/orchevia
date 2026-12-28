@@ -2722,7 +2722,7 @@
         "changes": [{ "op": "keep", "field": "Paid", "test": "isNot", "value": "yes" }],
         "write": "csv"
       },
-      "error": "The line “2,50,00,2026-11-01,no” has more cells than the first line has names."
+      "error": "The line “2,50,00,2026-11-01,no” has more cells than the first line has names. If a cell has a comma or a semicolon in it, put quotation marks around that cell."
     },
     {
       "name": "empty cells behind a row are fine",
@@ -2790,7 +2790,7 @@
           }
         ]
       },
-      "error": "Change 1: The line “x,1,2” has more cells than the first line has names."
+      "error": "Change 1: The line “x,1,2” has more cells than the first line has names. If a cell has a comma or a semicolon in it, put quotation marks around that cell."
     },
     {
       "name": "the number in 7 days",

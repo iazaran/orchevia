@@ -646,7 +646,7 @@ fn is_whole(text: &str) -> Result<(), String> {
     match rows.find(is_moved) {
         None => Ok(()),
         Some(row) => Err(format!(
-            "The line {} has more cells than the first line has names.",
+            "The line {} has more cells than the first line has names. If a cell has a comma or a semicolon in it, put quotation marks around that cell.",
             crate::values::quoted(&csv_line(&row, sign))
         )),
     }

@@ -363,7 +363,7 @@ function checkWhole(raw: string): void {
   );
   if (moved !== undefined)
     throw new Error(
-      `The line ${quoted(csvLine(moved, sign))} has more cells than the first line has names.`,
+      `The line ${quoted(csvLine(moved, sign))} has more cells than the first line has names. If a cell has a comma or a semicolon in it, put quotation marks around that cell.`,
     );
 }
 
