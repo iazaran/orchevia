@@ -1034,8 +1034,9 @@ pub(crate) fn is_there(
         ends_in_line = last[0] == b'\n';
     }
     let mut rest = Vec::new();
-    file.take(MAX_ADDED).read_to_end(&mut rest).ok()?;
-    let head = String::from_utf8_lossy(&head);
+    (&mut file).take(MAX_ADDED).read_to_end(&mut rest).ok()?;
+    let old = has_old_letters(&mut file, before).ok()?;
+    let head = head_text(&head, old);
     let mut half = false;
     for is_new in [true, false] {
         if is_new && before > 0 {
@@ -1045,11 +1046,12 @@ pub(crate) fn is_there(
             head: &head,
             ends_in_line,
             is_new,
+            old,
         };
         let Ok(rows) = rows_after(path, &end, text, guard) else {
             continue;
         };
-        let block = rows.block.as_bytes();
+        let block = rows.block.as_slice();
         // There was nothing to add.
         // It is whole lines: the end of another line is not this text.
         let begins_line = |at: usize| at == 0 || block[0] == b'\n' || rest[at - 1] == b'\n';
@@ -1077,18 +1079,41 @@ struct End<'a> {
     head: &'a str,
     ends_in_line: bool,
     is_new: bool,
+    /// It has the letters that Excel used before UTF-8.
+    old: bool,
+}
+
+/// Whether the first `size` bytes of a file are a text with the old letters of
+/// Windows, as [`decoded`] reads them. The first letter beyond ASCII tells.
+fn has_old_letters(file: &mut std::fs::File, size: u64) -> std::io::Result<bool> {
+    let mut bytes = Vec::new();
+    file.seek(SeekFrom::Start(0))?;
+    file.take(size.min(MAX_ADDED)).read_to_end(&mut bytes)?;
+    let first = bytes.iter().position(|byte| !byte.is_ascii());
+    let letter: Vec<u8> = first.map_or_else(Vec::new, |at| {
+        bytes.iter().skip(at).take(4).copied().collect()
+    });
+    Ok(std::str::from_utf8(&letter).is_err_and(|error| error.valid_up_to() == 0))
+}
+
+fn head_text(head: &[u8], old: bool) -> String {
+    if old {
+        encoding_rs::WINDOWS_1252.decode(head).0.into_owned()
+    } else {
+        String::from_utf8_lossy(head).into_owned()
+    }
 }
 
 struct Rows {
     /// Everything that is written; empty when there is nothing to add.
-    block: String,
+    block: Vec<u8>,
     count: Option<usize>,
     note: String,
 }
 
 fn rows_after(path: &Path, end: &End<'_>, text: &str, guard: bool) -> Result<Rows, String> {
     let mut rows = Rows {
-        block: String::new(),
+        block: Vec::new(),
         count: None,
         note: String::new(),
     };
@@ -1115,7 +1140,20 @@ fn rows_after(path: &Path, end: &End<'_>, text: &str, guard: bool) -> Result<Row
     } else {
         String::from(if end.ends_in_line { "" } else { "\n" })
     };
-    rows.block = format!("{start}{new}\n");
+    let block = format!("{start}{new}\n");
+    rows.block = if !end.old {
+        block.into_bytes()
+    } else if table_sign(path).is_some() {
+        crate::record_table::old_letters(&block, &crate::record_table::name_of(path))?
+    } else {
+        // In a plain text one odd letter is better than no text.
+        let (old, _, odd) = encoding_rs::WINDOWS_1252.encode(&block);
+        if odd {
+            block.into_bytes()
+        } else {
+            old.into_owned()
+        }
+    };
     Ok(rows)
 }
 
@@ -1255,6 +1293,7 @@ pub(crate) fn add<T>(
     let mut head = Vec::new();
     let mut ends_in_line = true;
     let mut is_new = false;
+    let mut old = false;
     match crate::paths::open_itself(OpenOptions::new().read(true), &path) {
         Ok(mut file) => {
             (&mut file)
@@ -1267,6 +1306,8 @@ pub(crate) fn add<T>(
                     .and_then(|_| file.read_exact(&mut last))
                     .map_err(|error| why(&path, &error))?;
                 ends_in_line = last[0] == b'\n';
+                let size = file.metadata().map_or(MAX_ADDED, |meta| meta.len());
+                old = has_old_letters(&mut file, size).map_err(|error| why(&path, &error))?;
             }
         }
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -1282,11 +1323,12 @@ pub(crate) fn add<T>(
             shown(&path)
         ));
     }
-    let head = String::from_utf8_lossy(&head);
+    let head = head_text(&head, old);
     let end = End {
         head: &head,
         ends_in_line,
         is_new,
+        old,
     };
     let Rows { block, count, note } = rows_after(&path, &end, text, guard)?;
     let mut done = Done {
@@ -1311,7 +1353,7 @@ pub(crate) fn add<T>(
     // One write, so that another program never sees half of it.
     let added = crate::paths::open_itself(OpenOptions::new().append(true).create(true), &path)
         .and_then(|mut file| {
-            file.write_all(block.as_bytes())?;
+            file.write_all(&block)?;
             file.sync_all()
         });
     if let Err(error) = added {
@@ -1331,7 +1373,7 @@ pub(crate) fn add<T>(
 /// Take back what a write that failed left at the end of a file, so that the
 /// step can be done again. Whether the file is as it was. What another program
 /// added stays.
-fn take_back(path: &Path, before: u64, block: &str) -> bool {
+fn take_back(path: &Path, before: u64, block: &[u8]) -> bool {
     let cut = || -> std::io::Result<bool> {
         let mut file =
             match crate::paths::open_itself(OpenOptions::new().read(true).write(true), path) {
@@ -1346,7 +1388,7 @@ fn take_back(path: &Path, before: u64, block: &str) -> bool {
         (&mut file)
             .take(block.len() as u64 + 1)
             .read_to_end(&mut left)?;
-        if !block.as_bytes().starts_with(&left) {
+        if !block.starts_with(&left) {
             return Ok(false);
         }
         file.set_len(before)?;

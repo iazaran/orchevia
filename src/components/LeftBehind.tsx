@@ -90,9 +90,11 @@ export function LeftBehindSection(): React.JSX.Element {
       }
     }
     const gone = going.length - stayed.length;
-    if (stayed.length > 0)
+    const why = [...new Set(stayed.map((one) => shown(one)))].join(' ');
+    if (gone === 0) setMessage(`Not removed. ${why}`, 'warn');
+    else if (stayed.length > 0)
       setMessage(
-        `Not removed. ${[...new Set(stayed.map((why) => shown(why)))].join(' ')}`,
+        `Copies removed: ${String(gone)}. Copies that stay: ${String(stayed.length)}. ${why}`,
         'warn',
       );
     else

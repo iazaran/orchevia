@@ -142,11 +142,30 @@ it('removes only what was chosen, and only after a yes', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
   // One changed since the list was made. It stays, and the page says why.
   await waitFor(() =>
-    expect(said()).toEqual(['Not removed. It has changes that are not committed: y.']),
+    expect(said()).toEqual([
+      'Copies removed: 1. Copies that stay: 1. It has changes that are not committed: y.',
+    ]),
   );
   expect(remove.mock.calls.map(([path]) => path.slice(-1))).toEqual(['a', 'b']);
   await waitFor(() => expect(rows()).toHaveLength(2));
   expect(await box('c')).not.toBeChecked();
+});
+
+it('says that nothing was removed when every chosen copy stays', async () => {
+  leaves([copy('a')], {});
+  vi.spyOn(backend, 'removeLeftBehind').mockResolvedValue({
+    removed: false,
+    reason: 'It has changes that are not committed: y.',
+  });
+  show();
+  const box = await screen.findByRole('checkbox');
+  await waitFor(() => expect(box).toBeEnabled());
+  fireEvent.click(box);
+  fireEvent.click(screen.getByRole('button', { name: /^Remove/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+  await waitFor(() =>
+    expect(said()).toEqual(['Not removed. It has changes that are not committed: y.']),
+  );
 });
 
 it('takes a copy off the list that went in the meantime', async () => {

@@ -537,9 +537,11 @@ async fn a_day_without_rows_is_an_empty_table() {
     let mut shop = shop();
     let empty = &mut shop.page("/orders?open");
     empty.lists[0].rows.clear();
+    empty.lists[0].total = 0;
     empty.things.pop();
     let reading = shop.read().await.unwrap();
     assert_eq!((reading.rows.len(), reading.pages), (0, 1));
+    assert!(reading.notes.is_empty(), "{:?}", reading.notes);
     assert_eq!(reading.text(Shape::Csv), "Order,Date,Price");
     assert_eq!(reading.text(Shape::Json), "[]");
 }
@@ -701,6 +703,32 @@ fn a_backup_takes_the_exports_along() {
     crate::backup::save(&file, &copy, "1.2.0").unwrap();
     let copy = crate::db::SqliteDb::open(&copy).unwrap();
     assert_eq!(copy.website_exports().unwrap()[0].export, export());
+}
+
+#[tokio::test]
+async fn a_first_page_without_its_button_says_so() {
+    // The website calls it “Older” now.
+    let mut shop = shop();
+    let button = |shop: &mut Shop, change: fn(&mut Thing)| {
+        let things = &mut shop.page("/orders?open").things;
+        change(things.last_mut().unwrap());
+    };
+    button(&mut shop, |next| {
+        *next = link("Older", "/orders?open&page=2")
+    });
+    let reading = shop.read().await.unwrap();
+    assert_eq!((reading.rows.len(), reading.pages), (10, 1));
+    assert_eq!(
+        reading.notes,
+        ["There was no “Next” on the page, so it read only one page. If the list has more, show it again."]
+    );
+    // On a day with one page it cannot be pressed.
+    button(&mut shop, |next| {
+        *next = link("Next", "/orders?open&page=2");
+        next.disabled = true;
+    });
+    let reading = shop.read().await.unwrap();
+    assert_eq!((reading.pages, reading.notes.len()), (1, 0));
 }
 
 #[tokio::test]
