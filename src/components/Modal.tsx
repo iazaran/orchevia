@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
-import { InWindow, openWindow } from '../lib/windows';
+import { InWindow, LeaveQuestions, openWindow, type LeaveQuestion } from '../lib/windows';
 import { CloseButton } from './CloseButton';
 
 /** Inside a closed `<details>`, other than as its own summary: not visible. */
@@ -36,6 +43,7 @@ function isBelow(field: Element, dialog: Element): boolean {
  * Keep the backdrop outside animated, clipped and scrolling views. Inside the
  * card, put the scrollable .modal-body between .modal-title and .modal-footer.
  * Pass onBackdrop for outside clicks and onClose for the corner button/Escape.
+ * A form in it that uses `useUnsaved` makes all three ask before its text is lost.
  */
 export function Modal({
   label,
@@ -73,6 +81,17 @@ export function Modal({
   // Only a press that starts on the backdrop closes: selecting text in a
   // field and letting go outside the card must not.
   const pressedBackdrop = useRef(false);
+  const questions = useRef(new Set<LeaveQuestion>());
+  const leave = useCallback((go: () => void): void => {
+    const [ask] = questions.current;
+    if (ask === undefined) {
+      go();
+      return;
+    }
+    void ask().then((yes) => {
+      if (yes && backdrop.current !== null) go();
+    });
+  }, []);
   // A dialog without a corner button closes with Escape like with a click outside.
   const close = useRef({ onClose: onClose ?? onBackdrop, closeDisabled });
   useEffect(() => {
@@ -110,7 +129,7 @@ export function Modal({
       ) {
         event.preventDefault();
         event.stopPropagation();
-        close.current.onClose();
+        leave(close.current.onClose);
       }
       if (event.key !== 'Tab') return;
       const elements = focusable();
@@ -135,7 +154,7 @@ export function Modal({
       if (opener instanceof HTMLElement && opener.isConnected)
         opener.focus({ preventScroll: true });
     };
-  }, [opener]);
+  }, [opener, leave]);
   return createPortal(
     <div
       ref={backdrop}
@@ -151,7 +170,7 @@ export function Modal({
         const fromBackdrop =
           pressedBackdrop.current && event.target === event.currentTarget;
         pressedBackdrop.current = false;
-        if (fromBackdrop) onBackdrop?.();
+        if (fromBackdrop && onBackdrop !== undefined) leave(onBackdrop);
       }}
     >
       <section
@@ -165,11 +184,13 @@ export function Modal({
           <CloseButton
             variant="modal"
             label={closeLabel ?? 'Close'}
-            onClose={onClose}
+            onClose={() => leave(onClose)}
             {...(closeDisabled === undefined ? {} : { disabled: closeDisabled })}
           />
         )}
-        <InWindow.Provider value={true}>{children}</InWindow.Provider>
+        <InWindow.Provider value={true}>
+          <LeaveQuestions.Provider value={questions}>{children}</LeaveQuestions.Provider>
+        </InWindow.Provider>
         <div className="modal-messages" ref={messages} />
       </section>
     </div>,

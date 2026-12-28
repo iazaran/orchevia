@@ -72,7 +72,7 @@ import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
 import { Segmented } from './Segmented';
 import { isPlanProvider, planSectionId, profilePlanProvider } from '../lib/usage';
-import { MAX_TIMEOUT_SECS, type ToolStatus } from '../lib/workflow';
+import { MAX_TIMEOUT_SECS, sameContent, type ToolStatus } from '../lib/workflow';
 import { AgentRulesSection } from './EnvironmentView';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -96,6 +96,7 @@ import {
   type SetupCheckState,
 } from './SetupCheck';
 import { useSystem } from './useSystem';
+import { useUnsaved } from './useUnsaved';
 
 /** The observed field of each role a preference can set (Rust `preference_key`). */
 const ROLE_PREFERENCE_FIELDS: Partial<Record<string, string>> = {
@@ -1367,6 +1368,13 @@ function ProfileEditor({
     error: string | null;
   } | null>(null);
   const [manualSkill, setManualSkill] = useState('');
+  useUnsaved(
+    manualSkill.trim() !== '' ||
+      !sameContent(
+        { ...form, skills: form.skills ?? [] },
+        { ...initial, skills: initial.skills ?? [] },
+      ),
+  );
   const skillDirectory = form.workingDirMode === 'profile' ? form.workingDir : undefined;
   const currentSkills =
     skillsResult?.adapter === form.adapter && skillsResult.directory === skillDirectory
