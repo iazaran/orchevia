@@ -59,14 +59,68 @@
   ])
     Object.defineProperty(window, name, { value: () => answer, configurable: true });
 
+  // The system tells the app every address that is not opened, but not whether it
+  // was for this page or for a frame in it. So the app also asks here.
+
+  /** Parts of the page that keep to themselves. A check for robots is in one. */
+  const closed = new WeakMap();
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function attachShadow(...args) {
+    const root = attach.apply(this, args);
+    if (root.mode === 'closed') closed.set(this, root);
+    return root;
+  };
+  /** Where this page itself wanted to go, not a frame in it. */
+  let wishes = [];
+  const recent = () => wishes.filter(({ at }) => now() - at < 5000);
+  function wish(address) {
+    const page = cleanPage(address);
+    if (page !== null) wishes = [...recent(), { page, at: now() }].slice(-20);
+  }
+  const here = (el) => /^(|_self|_top|_parent)$/i.test(el.getAttribute('target') ?? '');
+  // Not every system has this. A link and a form are also seen without it.
+  window.navigation?.addEventListener?.('navigate', (event) => {
+    wish(event.destination?.url ?? '');
+  });
+  window.addEventListener(
+    'click',
+    (event) => {
+      const link = event
+        .composedPath()
+        .find((el) => el instanceof Element && el.matches('a[href], area[href]'));
+      if (link && here(link)) wish(link.href);
+    },
+    true,
+  );
+  const sent = (form, button) => {
+    if (here(form))
+      wish(button?.getAttribute('formaction') ?? form.getAttribute('action'));
+  };
+  window.addEventListener(
+    'submit',
+    (event) => {
+      if (event.target instanceof HTMLFormElement) sent(event.target, event.submitter);
+    },
+    true,
+  );
+
   const posts = (form, button) =>
     (button?.getAttribute('formmethod') ?? form.getAttribute('method') ?? 'get')
       .trim()
       .toLowerCase() === 'post';
+  /**
+   * A page of a sign-in can send its form before the app has said what to do.
+   * It is sent as soon as the person may do what they want, and else never.
+   */
+  let early = null;
   /** While showing and repeating, no form is sent that can change something. */
   const guarded = (send) =>
     function (...args) {
-      if (mode !== 'browse' && posts(this, args[0])) return undefined;
+      if (mode !== 'browse' && posts(this, args[0])) {
+        if (mode === 'held') early = () => send.apply(this, args);
+        return undefined;
+      }
+      sent(this, args[0]);
       return send.apply(this, args);
     };
   HTMLFormElement.prototype.submit = guarded(sendForm);
@@ -130,6 +184,16 @@
     const list = [...root.querySelectorAll(selector)];
     for (const el of root.querySelectorAll('*'))
       if (el.shadowRoot && el !== host) list.push(...all(selector, el.shadowRoot));
+    return list;
+  }
+
+  /** The frames of the page, wherever they are. */
+  function framesIn(root = document) {
+    const list = [...root.querySelectorAll('iframe, frame, object, embed')];
+    for (const el of root.querySelectorAll('*')) {
+      const inside = el === host ? null : (el.shadowRoot ?? closed.get(el));
+      if (inside) list.push(...framesIn(inside));
+    }
     return list;
   }
 
@@ -762,7 +826,10 @@
 
   function onSend(event) {
     if (mode === 'browse' || !(event.target instanceof HTMLFormElement)) return;
-    if (posts(event.target, event.submitter)) stop(event);
+    if (!posts(event.target, event.submitter)) return;
+    stop(event);
+    if (mode === 'held')
+      early = () => askForm.call(event.target, event.submitter ?? undefined);
   }
 
   for (const name of ['click', 'dragover', 'drop', 'paste'])
@@ -816,6 +883,9 @@
   const bar = document.createElement('div');
   const words = document.createElement('p');
   const button = document.createElement('button');
+  const answers = document.createElement('div');
+  const yes = document.createElement('button');
+  const no = document.createElement('button');
   const frame = document.createElement('div');
   // It takes room below the page, or the bar would cover what is at the very end.
   host.style.cssText =
@@ -823,18 +893,36 @@
   bar.style.cssText =
     'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;padding:10px 16px;background:#17212b;color:#fff;font:15px/1.4 system-ui,sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.35)';
   words.style.cssText = 'margin:0;max-width:60em';
-  button.style.cssText =
-    'font:600 15px system-ui,sans-serif;padding:8px 16px;border:2px solid #fff;border-radius:8px;background:#fff;color:#17212b;cursor:pointer';
+  const shape =
+    'font:600 15px system-ui,sans-serif;padding:8px 16px;border:2px solid #fff;border-radius:8px;cursor:pointer;';
+  const full = `${shape}background:#fff;color:#17212b`;
+  button.style.cssText = full;
+  answers.style.cssText = 'display:none;flex-wrap:wrap;gap:16px;justify-content:center';
+  yes.style.cssText = full;
+  no.style.cssText = `${shape}background:transparent;color:#fff`;
   frame.style.cssText =
     'position:fixed;z-index:2147483646;pointer-events:none;border:3px solid #1f7ae0;border-radius:4px;background:rgba(31,122,224,.12);box-sizing:border-box;display:none';
   bar.setAttribute('role', 'region');
   bar.setAttribute('aria-label', 'Orchevia');
   words.setAttribute('role', 'status');
-  button.type = 'button';
   button.addEventListener('click', (event) => {
     if (event.isTrusted) say({ type: 'bar' });
   });
-  bar.append(words, button);
+  /** The question in the bar, and since when. */
+  let question = null;
+  let asked = 0;
+  for (const [el, answer] of [
+    [yes, true],
+    [no, false],
+  ])
+    el.addEventListener('click', (event) => {
+      // A press that was meant for what was there before is no answer.
+      if (event.isTrusted && question !== null && now() - asked > 700)
+        say({ type: 'answer', site: question, yes: answer });
+    });
+  for (const el of [button, yes, no]) el.type = 'button';
+  answers.append(yes, no);
+  bar.append(words, answers, button);
   shadow.append(frame, bar);
 
   function mark(el) {
@@ -873,7 +961,7 @@
     say({ type: 'list' });
   }
 
-  function draw({ text, label }) {
+  function draw({ text, label, asks }) {
     const seen = typeof text === 'string' && text !== '';
     if (!seen) {
       host.remove();
@@ -885,8 +973,19 @@
       words.dataset.text = text;
       words.textContent = text;
     }
-    button.style.display = label ? '' : 'none';
-    if (button.textContent !== (label ?? '')) button.textContent = label ?? '';
+    if ((asks?.site ?? null) !== question) {
+      question = asks?.site ?? null;
+      asked = now();
+      answers.style.display = question === null ? 'none' : 'flex';
+    }
+    for (const [el, name] of [
+      [button, label],
+      [yes, asks?.yes],
+      [no, asks?.no],
+    ]) {
+      el.style.display = name ? '' : 'none';
+      if (el.textContent !== (name ?? '')) el.textContent = name ?? '';
+    }
   }
 
   // -- How the page is -------------------------------------------------------------
@@ -922,16 +1021,36 @@
   const isAsking = () =>
     all('input[type=password], input[autocomplete=one-time-code]').some(isShown);
 
+  const pages = (addresses) => [
+    ...new Set(addresses.map(cleanPage).filter((page) => page !== null)),
+  ];
+  /** The title and the first headings, where a website says what is wrong. */
+  const titles = () =>
+    cut(
+      [
+        document.title,
+        ...all('h1, h2')
+          .filter(isShown)
+          .slice(0, 5)
+          .map((el) => el.innerText),
+      ]
+        .map(tidy)
+        .join(' · '),
+      600,
+    );
+
   function look({ mode: wanted, bar: line }) {
     if (wanted !== mode) {
       mode = wanted;
       if (mode !== 'next' && mode !== 'list') mark(null);
       if (mode === 'browse' || mode === 'list') chosen = null;
+      if (mode === 'browse') early?.();
+      early = null;
     }
     notice();
     draw(line ?? {});
     drawMark();
-    const frames = all('iframe, frame, object, embed');
+    const frames = framesIn();
     for (const el of frames) el.style.pointerEvents = mode === 'browse' ? '' : 'none';
     const done =
       document.readyState === 'complete' || (loaded > 0 && now() - loaded > 3000);
@@ -946,13 +1065,11 @@
       changes,
       views,
       signIn: isAsking(),
-      frames: [
-        ...new Set(
-          frames
-            .map((el) => cleanPage(el.src ?? el.data ?? ''))
-            .filter((page) => page !== null),
-        ),
-      ],
+      frames: pages(frames.map((el) => el.src || el.data)),
+      framed: frames.length > 0,
+      goes: pages(recent().map(({ page }) => page)),
+      leaving: gone,
+      says: mode === 'browse' ? titles() : '',
       events: news,
     };
   }

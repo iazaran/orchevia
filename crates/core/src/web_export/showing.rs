@@ -5,6 +5,7 @@
 //! works here works then.
 
 use super::address::{looks_like_sign_in, without};
+use super::asked::{is_robot_check, refuses_window, Asker};
 use super::columns::{alike, heading, is_date, only_numbers_differ, tidy, which_list};
 use super::follow::{says, Says};
 use super::{
@@ -22,6 +23,9 @@ const MAX_PARTS: usize = 20;
 const SHOWN_ROWS: usize = 8;
 /// What changes so soon after a step belongs to it, also on a slow website.
 const LATE: Duration = Duration::from_secs(10);
+/// A page that says nothing for so long cannot show a question.
+const SILENT: Duration = Duration::from_secs(1);
+const TOO_SILENT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,8 +57,45 @@ pub enum Event {
     NoList,
     /// The button of the bar in the window.
     Bar,
+    /// The answer to the question about this website, in the bar.
+    Answer { site: String, yes: bool },
     /// Wanted to give the website a file. It was not possible.
     File,
+}
+
+/// The line at the bottom of the window with the website.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Bar {
+    pub text: String,
+    pub button: Option<&'static str>,
+    /// It asks this, with two buttons of its own.
+    pub question: Option<Question>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    /// The answer names it, so that a yes never counts for another website.
+    pub site: String,
+    pub yes: &'static str,
+    pub no: &'static str,
+}
+
+/// How it goes on after a yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoOn {
+    /// The page itself wanted to go there.
+    Open(String),
+    /// It is a part of the page, or could be one: load the page again.
+    Reload,
+}
+
+/// Where a question can be asked when the page does not show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// Nothing is open that could be lost: an empty page can show it.
+    EmptyPage,
+    /// Only the window of Orchevia is left.
+    Orchevia,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -87,8 +128,12 @@ pub struct ShowingView {
     pub steps: Vec<String>,
     /// Another website that this one wants to open, usually to sign in.
     pub asks: Option<String>,
+    /// `asks` is only a part of this page: the check that nobody is a robot.
+    pub robot_check: bool,
+    /// The website says that it does not work in this window.
+    pub refused: bool,
     /// Websites that only want to show a part of this page, such as an advert.
-    /// A question that no robot is there can be one, so the person may allow it.
+    /// The person may allow it.
     pub parts: Vec<String>,
     /// The page asks for a password.
     pub sign_in: bool,
@@ -114,9 +159,9 @@ pub struct Draft {
 #[derive(Debug, Clone, Default)]
 pub struct Showing {
     view: ShowingView,
-    /// The address that was not opened, for when the person allows it. Never
-    /// stored: it can hold a ticket.
-    held: Option<String>,
+    /// What to do when the person allows it. The address is never stored: it
+    /// can hold a ticket.
+    held: Option<Held>,
     sites: Vec<String>,
     pages: Vec<String>,
     lands: String,
@@ -125,6 +170,13 @@ pub struct Showing {
     pending: Option<Pending>,
     list: WebsiteList,
     next: Option<Target>,
+}
+
+#[derive(Debug, Clone)]
+struct Held {
+    go_on: GoOn,
+    /// The page itself said that it wants to go there.
+    sure: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +189,10 @@ struct Pending {
     since: Instant,
 }
 
+const REFUSED: &str = "This website says that it does not work in this window. Some companies, such as Google, refuse to sign in inside another app. If there is another way to sign in, try that. Otherwise Orchevia cannot read this website.";
+const CHECK_SHOWN: &str = "The page was loaded again with the check. If the check never ends, this website does not accept this window, and Orchevia cannot read it.";
+const LOADED_AGAIN: &str =
+    "The page was loaded again. If you pressed something to sign in, press it once more.";
 const SIGN_IN_FIRST: &str = "This page asks you to sign in. Do that first, then press “Start showing” again. Nothing of it was kept.";
 
 /// `Press “Orders”`
@@ -221,16 +277,12 @@ impl Showing {
         self.view.note = note;
     }
 
-    /// The line at the bottom of the window, and its button.
-    pub fn bar(&self) -> (String, Option<&'static str>) {
-        if let Some(note) = &self.view.note {
-            let again = (self.view.stage == Stage::Showing).then_some("This is the list");
-            return (note.clone(), again);
+    /// The line at the bottom of the window.
+    pub fn bar(&self) -> Bar {
+        if let Some(site) = &self.view.asks {
+            return self.question(site);
         }
         let (text, button) = match self.view.stage {
-            _ if self.view.asks.is_some() => {
-                ("Orchevia has a question. Go back to its window.", None)
-            }
             Stage::Browse if self.view.only_sign_in => (
                 "Sign in here. Orchevia keeps only that you are signed in, not what you type.",
                 Some("I am signed in"),
@@ -247,7 +299,60 @@ impl Showing {
             Stage::Next => ("Press what leads to the next page of the list.", None),
             Stage::Chosen => ("Go on in the window of Orchevia.", None),
         };
-        (text.to_string(), button)
+        let text = match &self.view.note {
+            Some(note) => note.as_str(),
+            None if self.view.refused => REFUSED,
+            None => text,
+        };
+        Bar {
+            text: text.to_string(),
+            button,
+            question: None,
+        }
+    }
+
+    fn question(&self, site: &str) -> Bar {
+        let other = site_name(site);
+        let (text, yes, no) = if self.view.robot_check {
+            (
+                format!("This page wants to check that you are not a robot. The check comes from {other}, another website."),
+                "Show the check",
+                "Leave it out",
+            )
+        } else {
+            (
+                format!(
+                    "{} wants to open {other}. This is usually a page to sign in. Open it only if you know it.",
+                    site_name(&self.view.site)
+                ),
+                "Open it",
+                "Do not open it",
+            )
+        };
+        Bar {
+            text,
+            button: None,
+            question: Some(Question {
+                site: site.to_string(),
+                yes,
+                no,
+            }),
+        }
+    }
+
+    /// Where else to ask when the page did not answer for this long. A website
+    /// that led on at once has no page. `emptied`: an empty page is open for it.
+    pub fn place_to_ask(&self, silent: Duration, emptied: bool) -> Option<Place> {
+        self.view.asks.as_ref()?;
+        if silent >= SILENT && self.nothing_open() && !emptied {
+            return Some(Place::EmptyPage);
+        }
+        (silent >= TOO_SILENT).then_some(Place::Orchevia)
+    }
+
+    /// The website has shown no page yet.
+    pub fn nothing_open(&self) -> bool {
+        self.view.page.is_empty()
     }
 
     // -- Where the window may go -------------------------------------------------
@@ -278,35 +383,58 @@ impl Showing {
         }
     }
 
-    /// The window did not open this address. `parts`: the websites of the
-    /// frames in the page.
-    pub fn turned_away(&mut self, address: &str, parts: &[String]) {
+    /// The window did not open this address, which `asker` wanted.
+    pub fn turned_away(&mut self, address: &str, asker: Asker) {
         let Some(site) = site_of(address) else {
             return;
         };
         if self.view.stage != Stage::Browse || self.sites.contains(&site) {
             return;
         }
-        if parts.contains(&site) {
-            if !self.view.parts.contains(&site) && self.view.parts.len() < MAX_PARTS {
+        let known = self.view.parts.contains(&site);
+        let part = asker == Asker::Part;
+        // Nobody can sign in without the check, so it is worth a question. Once.
+        let check = part && is_robot_check(address);
+        if part && (known || !check) {
+            if !known && self.view.parts.len() < MAX_PARTS {
                 self.view.parts.push(site);
             }
         } else if self.view.asks.is_none() {
             self.view.asks = Some(site);
-            self.held = Some(address.to_string());
+            self.view.robot_check = check;
+            self.held = Some(Held {
+                go_on: match asker {
+                    Asker::Page | Asker::SeemsPage => GoOn::Open(address.to_string()),
+                    Asker::Part | Asker::Unclear => GoOn::Reload,
+                },
+                sure: asker == Asker::Page,
+            });
         }
     }
 
-    /// The person allows the other website, or not. Gives the address to go on
-    /// with.
-    pub fn answer(&mut self, allowed: bool) -> Option<String> {
-        let site = self.view.asks.take()?;
-        let held = self.held.take();
+    /// The person allows the other website, or not. `frames`: the websites of
+    /// the frames that the page has now. What turns out to be one of them is not
+    /// opened as a page. An answer about another website than the one that is
+    /// asked about says nothing.
+    pub fn answer(&mut self, site: &str, allowed: bool, frames: &[String]) -> Option<GoOn> {
+        let site = self.view.asks.take_if(|asked| asked == site)?;
+        let held = self.held.take()?;
+        let check = std::mem::take(&mut self.view.robot_check);
+        self.view.note = None;
         if !allowed {
+            if check && self.view.parts.len() < MAX_PARTS {
+                self.view.parts.push(site);
+            }
             return None;
         }
+        let reload = held.go_on == GoOn::Reload || (!held.sure && frames.contains(&site));
         self.sites.push(site);
-        held
+        if !reload {
+            return Some(held.go_on);
+        }
+        let note = if check { CHECK_SHOWN } else { LOADED_AGAIN };
+        self.view.note = Some(note.into());
+        Some(GoOn::Reload)
     }
 
     /// The person allows a part of the page. `true`: open the page again.
@@ -322,11 +450,23 @@ impl Showing {
 
     /// How the page is now.
     pub fn looked(&mut self, address: &str, sign_in: bool) {
-        self.view.page = page_of(address).unwrap_or_default();
+        let page = page_of(address).unwrap_or_default();
+        let again = |note: &String| note == CHECK_SHOWN || note == LOADED_AGAIN;
+        if page != self.view.page && self.view.note.as_ref().is_some_and(again) {
+            // It was about the page before.
+            self.view.note = None;
+        }
+        self.view.page = page;
         self.view.sign_in = sign_in;
+        self.view.refused = false;
         if sign_in && self.view.stage != Stage::Browse {
             self.sign_in_first();
         }
+    }
+
+    /// The title and the headings of this page, while the person looks around.
+    pub fn heard(&mut self, address: &str, says: &str) {
+        self.view.refused = self.view.stage == Stage::Browse && refuses_window(address, says);
     }
 
     /// The website wants to know who is there in the middle of the showing.
@@ -368,6 +508,7 @@ impl Showing {
         self.view.start = Some(start);
         self.view.stage = Stage::Showing;
         self.view.asks = None;
+        self.view.robot_check = false;
         Ok(first)
     }
 
@@ -888,40 +1029,149 @@ mod tests {
         assert_eq!(alone.within, None);
     }
 
+    const LOGIN: &str = "https://login.example.org";
+    const SSO: &str = "https://login.example.org/authorize?state=1";
+
     #[test]
     fn other_websites_need_a_yes_and_only_for_signing_in() {
         let mut showing = Showing::new("x", SITE, None, false).unwrap();
-        let sso = "https://login.example.org/authorize?state=1";
         for bad in ["javascript:alert(1)", "http://shop.example.com/"] {
             assert!(!showing.may_open(bad));
-            showing.turned_away(bad, &[]);
+            showing.turned_away(bad, Asker::Page);
         }
         assert_eq!(showing.view().asks, None);
-        assert!(!showing.may_open(sso));
+        assert!(!showing.may_open(SSO));
         // An advert in the page is no question.
         let advert = "https://ads.example.net";
-        showing.turned_away("https://ads.example.net/1", &[advert.into()]);
+        showing.turned_away("https://ads.example.net/1", Asker::Part);
         assert_eq!(showing.view().asks, None);
         assert_eq!(showing.view().parts, [advert]);
         assert!(!showing.allow_part("https://other.example.net"));
         assert!(showing.clone().allow_part(advert));
-        showing.turned_away(sso, &[advert.into()]);
+        showing.turned_away(SSO, Asker::Page);
+        assert_eq!(showing.view().asks.as_deref(), Some(LOGIN));
+        // The question is in the window, and a yes counts for this website only.
+        let bar = showing.bar();
+        assert!(bar
+            .text
+            .starts_with("shop.example.com wants to open login.example.org."));
         assert_eq!(
-            showing.view().asks.as_deref(),
-            Some("https://login.example.org")
+            (bar.button, bar.question.unwrap().site.as_str()),
+            (None, LOGIN)
         );
-        assert_eq!(showing.clone().answer(false), None);
-        assert_eq!(showing.answer(true).as_deref(), Some(sso));
-        assert!(showing.may_open(sso));
+        assert_eq!(showing.answer(advert, true, &[]), None);
+        assert!(!showing.may_open(SSO));
+        assert!(showing.view().asks.is_some());
+        let mut refused = showing.clone();
+        assert_eq!(refused.answer(LOGIN, false, &[]), None);
+        assert!(!refused.may_open(SSO) && refused.view().asks.is_none());
+        let open = GoOn::Open(SSO.into());
+        // The page said itself that it goes there, so a frame of it does not matter.
+        assert_eq!(showing.answer(LOGIN, true, &[LOGIN.into()]), Some(open));
+        assert!(showing.may_open(SSO));
+        assert_eq!(showing.bar().button, Some("Start showing"));
         // A sign-in is no place to start, and it is not opened while showing.
-        assert!(showing.begin(sso).is_err());
+        assert!(showing.begin(SSO).is_err());
         showing.looked(&format!("{SITE}/login"), true);
         assert!(showing.begin(&format!("{SITE}/login")).is_err());
         showing.looked(&format!("{SITE}/"), false);
         showing.begin(&format!("{SITE}/")).unwrap();
-        assert!(!showing.may_open(sso));
-        showing.turned_away(sso, &[]);
+        assert!(!showing.may_open(SSO));
+        showing.turned_away(SSO, Asker::Page);
         assert_eq!(showing.view().asks, None);
+    }
+
+    #[test]
+    fn a_robot_check_is_shown_in_its_page_and_never_opened_as_one() {
+        let check = "https://challenges.cloudflare.com";
+        let mut showing = Showing::new("x", SITE, None, false).unwrap();
+        showing.looked(&format!("{SITE}/login"), true);
+        showing.turned_away(&format!("{check}/turnstile/x"), Asker::Part);
+        let view = showing.view();
+        assert_eq!(
+            (view.asks.as_deref(), view.robot_check),
+            (Some(check), true)
+        );
+        let bar = showing.bar();
+        assert!(bar.text.contains("not a robot") && !bar.text.contains("sign in"));
+        assert_eq!(bar.question.unwrap().yes, "Show the check");
+
+        // Without it, the question does not come back, but the way to it stays.
+        let mut without = showing.clone();
+        assert_eq!(without.answer(check, false, &[]), None);
+        without.turned_away(&format!("{check}/turnstile/y"), Asker::Part);
+        let view = without.view();
+        assert_eq!((view.asks, view.robot_check), (None, false));
+        assert_eq!(view.parts, [check]);
+        assert!(without.allow_part(check) && without.may_open(check));
+
+        assert_eq!(showing.answer(check, true, &[]), Some(GoOn::Reload));
+        assert!(showing.may_open(&format!("{check}/turnstile/x")));
+        // The sign-in goes on, and the person knows what it means if it does not.
+        let bar = showing.bar();
+        assert!(bar.text.contains("If the check never ends"));
+        assert_eq!(bar.button, Some("Start showing"));
+        showing.looked(&format!("{SITE}/login"), true);
+        assert!(showing.view().note.is_some());
+        showing.looked(&format!("{SITE}/home"), false);
+        assert_eq!(showing.view().note, None);
+    }
+
+    #[test]
+    fn what_could_be_a_frame_is_never_opened_as_a_page() {
+        let asked = |asker: Asker, frames: &[String]| {
+            let mut showing = Showing::new("x", SITE, None, false).unwrap();
+            showing.looked(&format!("{SITE}/login"), true);
+            showing.turned_away(SSO, asker);
+            let go_on = showing.answer(LOGIN, true, frames);
+            assert!(showing.may_open(SSO));
+            (go_on, showing.view().note.is_some())
+        };
+        let open = Some(GoOn::Open(SSO.into()));
+        assert_eq!(asked(Asker::SeemsPage, &[]), (open, false));
+        // Its frame was there a moment later.
+        let again = (Some(GoOn::Reload), true);
+        assert_eq!(asked(Asker::SeemsPage, &[LOGIN.into()]), again);
+        assert_eq!(asked(Asker::Unclear, &[]), again);
+    }
+
+    #[test]
+    fn a_question_without_a_page_gets_an_empty_one_and_then_orchevia() {
+        let ms = Duration::from_millis;
+        let mut showing = Showing::new("x", SITE, None, false).unwrap();
+        assert_eq!(showing.place_to_ask(ms(9000), false), None);
+        showing.turned_away(SSO, Asker::SeemsPage);
+        assert_eq!(showing.place_to_ask(ms(0), false), None);
+        assert_eq!(
+            showing.place_to_ask(ms(1500), false),
+            Some(Place::EmptyPage)
+        );
+        assert_eq!(showing.place_to_ask(ms(1500), true), None);
+        assert_eq!(showing.place_to_ask(ms(6000), true), Some(Place::Orchevia));
+        showing.looked("about:blank", false);
+        assert!(showing.nothing_open());
+        // A page that is only busy is not thrown away.
+        showing.looked(&format!("{SITE}/login"), true);
+        assert_eq!(showing.place_to_ask(ms(1500), false), None);
+        assert_eq!(showing.place_to_ask(ms(6000), false), Some(Place::Orchevia));
+    }
+
+    #[test]
+    fn a_website_that_refuses_the_window_is_named_while_its_page_is_open() {
+        let mut showing = Showing::new("x", SITE, None, false).unwrap();
+        let login = format!("{SITE}/login");
+        showing.looked(&login, false);
+        showing.heard(&login, "Your browser is not supported");
+        assert!(showing.view().refused);
+        assert_eq!(showing.bar().text, REFUSED);
+        assert_eq!(showing.bar().button, Some("Start showing"));
+        showing.looked(&login, false);
+        showing.heard(&login, "Orders");
+        assert!(!showing.view().refused);
+        // While showing, only the list counts.
+        showing.begin(&login).unwrap();
+        showing.heard(&login, "Your browser is not supported");
+        assert!(!showing.view().refused);
     }
 
     #[test]
@@ -954,7 +1204,7 @@ mod tests {
         };
         showing.done(link("Menu", "/").target, Act::Press, &after);
         assert!(showing.view().steps.is_empty());
-        assert!(showing.bar().0.contains("Nothing happened"));
+        assert!(showing.bar().text.contains("Nothing happened"));
     }
 
     #[test]

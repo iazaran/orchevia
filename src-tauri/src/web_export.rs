@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use orchevia_core::db::SqliteDb;
 use orchevia_core::web_export::{
-    self, id_ok, repeat, Answer, Draft, ExportInfo, LastRead, Pace, Reader, Reading, Showing,
+    self, id_ok, repeat, Answer, Bar, Draft, ExportInfo, LastRead, Pace, Reader, Reading, Showing,
     ShowingView, Stop, WebsiteExport, Why, USUAL_TIME,
 };
 use serde::Serialize;
@@ -106,10 +106,10 @@ async fn read(app: &AppHandle, export: WebsiteExport) -> std::result::Result<Rea
     };
     let mut page = Page::new(app, &export.id, &title(&export.start), gate, true, clean);
     page.wanted = Some(export.list.clone());
-    page.bar = (
-        "Orchevia reads this list now. The window closes by itself.".into(),
-        None,
-    );
+    page.bar = Bar {
+        text: "Orchevia reads this list now. The window closes by itself.".into(),
+        ..Bar::default()
+    };
     repeat(&mut page, &export, Pace::default()).await
 }
 
@@ -687,10 +687,23 @@ mod tests {
             read("{\"allowPart\":\"https://a.example\"}"),
             Some(ShowingAction::AllowPart("https://a.example".into()))
         );
+        assert_eq!(
+            read("{\"allow\":\"https://a.example\"}"),
+            Some(ShowingAction::Allow("https://a.example".into()))
+        );
+        // A yes without the website it is about.
+        assert_eq!(read("\"allow\""), None);
         // And what the script in the window tells.
         let told = |text: &str| serde_json::from_str::<web_export::Event>(text).ok();
         assert_eq!(told("{\"type\":\"file\"}"), Some(web_export::Event::File));
         assert_eq!(told("{\"type\":\"bar\"}"), Some(web_export::Event::Bar));
+        assert_eq!(
+            told("{\"type\":\"answer\",\"site\":\"https://a.example\",\"yes\":true}"),
+            Some(web_export::Event::Answer {
+                site: "https://a.example".into(),
+                yes: true
+            })
+        );
         let none = told("{\"type\":\"noList\"}");
         assert_eq!(none, Some(web_export::Event::NoList));
         assert_eq!(told("{\"type\":\"other\"}"), None);

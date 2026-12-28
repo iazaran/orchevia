@@ -2,10 +2,11 @@
 //! dialog of Orchevia comes together here, one after the other.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use orchevia_core::web_export::{
-    after_step, settle, Act, Event, Pace, Showing, Site, Stage, Stop, Target, Thing, NO_FILES,
+    after_step, settle, site_name, who_asked, Act, Away, Bar, Event, GoOn, Pace, Place, Showing,
+    Site, Stage, Stop, Target, Thing, Why, NO_FILES,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
@@ -31,8 +32,9 @@ pub enum ShowingAction {
     Next,
     KeepNext,
     OnePage,
-    Allow,
-    Refuse,
+    /// The answer about this website, the one that the person read.
+    Allow(String),
+    Refuse(String),
     AllowPart(String),
     Front,
 }
@@ -45,8 +47,18 @@ pub(super) struct Session {
     pub(super) showing: Arc<Mutex<Showing>>,
     pub(super) orders: mpsc::UnboundedReceiver<Order>,
     pub(super) only_sign_in: bool,
+    /// The address that the person typed.
+    first: String,
     /// Signed in again: there is nothing left to do.
     done: bool,
+    /// Not opened, and nobody could say yet who wanted it.
+    away: Vec<Away>,
+    /// Since when the page does not answer.
+    silent: Option<Instant>,
+    /// An empty page is open to show the question.
+    emptied: bool,
+    /// Orchevia came to the front for the question.
+    called: bool,
 }
 
 type Outcome = Result<(), Stop>;
@@ -65,20 +77,28 @@ impl Session {
             showing,
             orders,
             only_sign_in,
+            first: String::new(),
             done: false,
+            away: Vec::new(),
+            silent: None,
+            emptied: false,
+            called: false,
         }
     }
 
     /// Until the person signed in again (`Ok`) or the window is gone.
     pub(super) async fn run(&mut self, address: &str) -> Outcome {
         self.page.mode = Mode::Browse;
-        self.page.bar = self.line();
+        self.page.bar = locked(&self.showing).bar();
+        self.first = address.to_string();
         self.page.open(address).await?;
         while !self.done {
             match tokio::time::timeout(EVERY, self.orders.recv()).await {
                 Ok(Some((action, answer))) => {
-                    let result = self.order(action).await?;
-                    let _ = answer.send(result);
+                    let result = self.order(action).await;
+                    // What ends the showing is told once, as its end.
+                    let _ = answer.send(result.as_ref().map_or(Ok(()), Clone::clone));
+                    result?.ok();
                 }
                 Ok(None) => return Ok(()),
                 Err(_) => {}
@@ -88,14 +108,13 @@ impl Session {
         Ok(())
     }
 
-    fn line(&self) -> (String, Option<&'static str>) {
-        locked(&self.showing).bar()
-    }
-
     /// The website is on its way. What is pressed now would get lost.
     fn hold(&mut self) {
         self.page.mode = Mode::Still;
-        self.page.bar = ("One moment…".into(), None);
+        self.page.bar = Bar {
+            text: "One moment…".into(),
+            ..Bar::default()
+        };
     }
 
     fn say(&self, note: impl Into<String>) {
@@ -117,22 +136,41 @@ impl Session {
             Stage::Next => Mode::Next,
             Stage::Chosen => Mode::Still,
         };
-        self.page.bar = self.line();
+        self.page.bar = locked(&self.showing).bar();
+        // First, so that the page knows about each of them when it is asked.
+        self.away.extend(self.page.turned_away());
         let look = self.page.look().await?;
-        let asked = {
+        let answered = !look.visit.is_empty();
+        self.silent = match self.silent {
+            _ if answered => None,
+            since => since.or_else(|| Some(Instant::now())),
+        };
+        let place = {
             let mut showing = locked(&self.showing);
             if !look.address.is_empty() {
                 showing.looked(&look.address, look.sign_in);
+                showing.heard(&look.address, &self.page.says);
                 showing.went_on(&look);
             }
-            let before = showing.view().asks;
-            for address in self.page.turned_away() {
-                showing.turned_away(&address, &self.page.parts);
+            // A page that is only busy says later who it was.
+            if answered || showing.nothing_open() {
+                for away in std::mem::take(&mut self.away) {
+                    showing.turned_away(&away.address, who_asked(&away, &self.page.around));
+                }
             }
-            before.is_none() && showing.view().asks.is_some()
+            let silent = self.silent.map_or(Duration::ZERO, |since| since.elapsed());
+            showing.place_to_ask(silent, self.emptied)
         };
-        if asked {
-            self.back();
+        match place {
+            Some(Place::EmptyPage) => {
+                self.emptied = true;
+                self.page.open("about:blank").await?;
+            }
+            Some(Place::Orchevia) if !self.called => {
+                self.called = true;
+                self.back();
+            }
+            _ => {}
         }
         if self.page.refused_file() {
             self.say(NO_FILES);
@@ -150,6 +188,7 @@ impl Session {
         let stage = locked(&self.showing).stage();
         match (event, stage) {
             (Event::File, _) => self.say(NO_FILES),
+            (Event::Answer { site, yes }, Stage::Browse) => self.answer(&site, yes).await?,
             (Event::Bar, Stage::Browse) => {
                 if let Err(problem) = self.begin().await? {
                     self.say(problem);
@@ -188,11 +227,12 @@ impl Session {
             }
             ShowingAction::KeepNext => locked(&self.showing).leave_next(false),
             ShowingAction::OnePage => locked(&self.showing).leave_next(true),
-            ShowingAction::Allow | ShowingAction::Refuse => {
-                let go = locked(&self.showing).answer(action == ShowingAction::Allow);
-                if let Some(address) = go {
-                    self.page.open(&address).await?;
-                }
+            ShowingAction::Allow(site) => {
+                self.answer(&site, true).await?;
+                self.page.front();
+            }
+            ShowingAction::Refuse(site) => {
+                self.answer(&site, false).await?;
                 self.page.front();
             }
             ShowingAction::AllowPart(site) => {
@@ -204,6 +244,39 @@ impl Session {
             ShowingAction::Front => self.page.front(),
         }
         Ok(Ok(()))
+    }
+
+    /// The person answered whether another website may open.
+    async fn answer(&mut self, site: &str, yes: bool) -> Outcome {
+        let (go_on, nothing_open, own) = {
+            let mut showing = locked(&self.showing);
+            let open = showing.nothing_open();
+            let asked = showing.view().asks.as_deref() == Some(site);
+            if !asked {
+                return Ok(());
+            }
+            let go_on = showing.answer(site, yes, &self.page.around.frames);
+            (go_on, open, showing.view().site)
+        };
+        self.emptied = false;
+        self.called = false;
+        match go_on {
+            Some(GoOn::Open(address)) => self.page.open(&address).await?,
+            Some(GoOn::Reload) if nothing_open => self.page.open(&self.first).await?,
+            Some(GoOn::Reload) => self.page.reload()?,
+            None if nothing_open => {
+                return Err(Stop::new(
+                    Why::Refused,
+                    format!(
+                        "{} leads to {} at once, and you did not want to open that. So there is nothing to show.",
+                        site_name(&own),
+                        site_name(site)
+                    ),
+                ));
+            }
+            None => {}
+        }
+        Ok(())
     }
 
     async fn begin(&mut self) -> Result<Result<(), String>, Stop> {

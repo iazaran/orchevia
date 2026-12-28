@@ -292,7 +292,8 @@ function Now({
   wrong: React.ReactNode;
   cancel: React.ReactNode;
 }): React.JSX.Element {
-  const { stage, asks, steps, start, parts, note, onlySignIn } = showing;
+  const { stage, asks, robotCheck, refused, steps, start, parts, note, onlySignIn } =
+    showing;
   const press = (
     action: ShowingAction,
     label: string,
@@ -315,6 +316,11 @@ function Now({
         <div role="status">
           {waiting ? (
             <p className="website-now">One moment…</p>
+          ) : asks !== null && robotCheck ? (
+            <p className="website-now">
+              This page wants to check that you are not a robot. The check comes from{' '}
+              <strong>{plainSite(asks)}</strong>, another website.
+            </p>
           ) : asks !== null ? (
             <p className="website-now">
               {plainSite(showing.site)} wants to open <strong>{plainSite(asks)}</strong>.
@@ -341,12 +347,20 @@ function Now({
               {note}
             </Notice>
           )}
+          {refused && asks === null && note === null && (
+            <Notice inline variant="warn">
+              This website says that it does not work in this window. Some companies, such
+              as Google, refuse to sign in inside another app. If there is another way to
+              sign in, try that. Otherwise Orchevia cannot read this website.
+            </Notice>
+          )}
         </div>
         <div className="website-actions">
           {asks !== null ? (
             <>
-              {press('allow', 'Open it', true)}
-              {press('refuse', 'Do not open it')}
+              {press({ allow: asks }, robotCheck ? 'Show the check' : 'Open it', true)}
+              {press({ refuse: asks }, robotCheck ? 'Leave it out' : 'Do not open it')}
+              {press('front', 'Go to the website')}
             </>
           ) : (
             <>
@@ -443,6 +457,17 @@ function Chosen({
     dropped,
   };
   const problems = tried ? exportProblems(draft) : [];
+  const website = (
+    <button
+      type="button"
+      className="btn"
+      onClick={() => {
+        void act('front');
+      }}
+    >
+      Go to the website
+    </button>
+  );
 
   return (
     <form
@@ -526,6 +551,7 @@ function Chosen({
                 >
                   Leave it as it was
                 </button>
+                {website}
               </div>
             </>
           ) : (
@@ -556,6 +582,7 @@ function Chosen({
                     Read only this page
                   </button>
                 )}
+                {website}
               </div>
             </>
           )}

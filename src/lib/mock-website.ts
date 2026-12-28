@@ -1,7 +1,9 @@
 /**
  * Website exports without the app: a made-up shop with 23 orders on 3 pages.
  * The person in it is quick, so each look at the showing is one step further.
- * An address with `signed-out` or `changed` in it stops as a real one would.
+ * An address with `signed-out` or `changed` in it stops as a real one would. One
+ * with `sso` leads to another website to sign in, one with `robot` has a check
+ * that nobody is a robot, and one with `refuses` does not accept the window.
  */
 
 import {
@@ -47,7 +49,8 @@ export interface StoredWebsite extends WebsiteExportInfo {
 
 interface Live extends WebsiteShowing {
   ended: string | null;
-  allowed: boolean;
+  /** What it still asks for. */
+  wants: { site: string; robotCheck: boolean } | null;
 }
 
 const siteName = (address: string): string => {
@@ -162,6 +165,8 @@ export class MockWebsites {
       start: null,
       steps: [],
       asks: null,
+      robotCheck: false,
+      refused: site.includes('refuses'),
       parts: [],
       signIn: false,
       note: null,
@@ -169,20 +174,26 @@ export class MockWebsites {
       maxPages: saved?.maxPages ?? 5,
       maxRows: saved?.maxRows ?? 1000,
       ended: null,
-      allowed: !site.includes('sso'),
+      wants: site.includes('sso')
+        ? { site: 'https://login.example.org', robotCheck: false }
+        : site.includes('robot')
+          ? { site: 'https://challenges.cloudflare.com', robotCheck: true }
+          : null,
     };
     return this.view(this.live);
   }
 
-  private view({ ended: _ended, allowed: _allowed, ...view }: Live): WebsiteShowing {
+  private view({ ended: _ended, wants: _wants, ...view }: Live): WebsiteShowing {
     return view;
   }
 
   now(): ShowingNow | null {
     const { live } = this;
     if (live === null) return null;
-    if (live.stage === 'browse' && !live.allowed) live.asks = 'https://login.example.org';
-    else if (live.stage === 'showing' && live.steps.length < STEPS.length) {
+    if (live.stage === 'browse' && live.wants !== null) {
+      live.asks = live.wants.site;
+      live.robotCheck = live.wants.robotCheck;
+    } else if (live.stage === 'showing' && live.steps.length < STEPS.length) {
       live.steps = STEPS.slice(0, live.steps.length + 1);
       live.page = `${live.site}/orders`;
     } else if (live.stage === 'choosing') {
@@ -211,6 +222,8 @@ export class MockWebsites {
         return;
       }
       live.stage = 'showing';
+      live.refused = false;
+      live.note = null;
       live.steps = [];
       live.preview = null;
       live.start = {
@@ -224,9 +237,26 @@ export class MockWebsites {
     else if (action === 'onePage' && live.preview !== null) {
       live.stage = 'chosen';
       live.preview = { ...live.preview, next: null };
-    } else if (action === 'allow' || action === 'refuse') {
+    } else if (typeof action === 'object') {
+      if ('allowPart' in action) {
+        live.parts = live.parts.filter((part) => part !== action.allowPart);
+        return;
+      }
+      const allowed = 'allow' in action;
+      // An answer about another website says nothing.
+      if (live.asks !== (allowed ? action.allow : action.refuse)) return;
+      const { asks, robotCheck } = live;
       live.asks = null;
-      live.allowed = true;
+      live.robotCheck = false;
+      live.wants = null;
+      live.note = null;
+      if (allowed && robotCheck)
+        live.note =
+          'The page was loaded again with the check. If the check never ends, this website does not accept this window, and Orchevia cannot read it.';
+      else if (!allowed && robotCheck) live.parts = [...live.parts, asks];
+      // It led there at once, so nothing is open without it.
+      else if (!allowed)
+        live.ended = `${siteName(live.site)} leads to ${siteName(asks)} at once, and you did not want to open that. So there is nothing to show.`;
     }
   }
 
