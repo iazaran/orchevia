@@ -10,6 +10,7 @@ import {
   resolveRunInputs,
   validateMotif,
   type Workflow,
+  changesGitHub,
 } from './workflow';
 import { errorMessage } from './errors';
 import {
@@ -416,12 +417,7 @@ export function workflowRisks(
           risks.add('repositoryMutation');
         break;
       case 'github':
-        if (
-          ['createPr', 'postComment', 'commentIssue', 'runWorkflow'].includes(
-            config.githubOp?.op ?? '',
-          )
-        )
-          risks.add('remoteWrite');
+        if (changesGitHub(config.githubOp?.op)) risks.add('remoteWrite');
         break;
       default:
         break;
@@ -857,8 +853,16 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
       node.type === 'github' &&
       op !== undefined &&
       'number' in op &&
-      op.number === 0 &&
-      ['prDetails', 'prFiles', 'prChecks', 'postComment'].includes(op.op)
+      (op.number ?? 0) === 0 &&
+      [
+        'prDetails',
+        'prFiles',
+        'prChecks',
+        'postComment',
+        'askReview',
+        'waitReview',
+        'answerConversations',
+      ].includes(op.op)
     )
       return true;
     if (node.type === 'condition')

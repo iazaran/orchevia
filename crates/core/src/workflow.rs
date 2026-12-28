@@ -487,7 +487,7 @@ pub struct NodeConfig {
     pub mcp_args: Option<std::collections::HashMap<String, String>>,
     /// This step publishes outside the machine (a push, a PR, a comment, a
     /// release). Feedback sent during a run is handled before the first such
-    /// step starts. GitHub `createPr` and `postComment` publish unless this
+    /// step starts. GitHub steps that change something publish unless this
     /// is `false`; any other step only when it is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publishes: Option<bool>,
@@ -687,6 +687,82 @@ pub enum GitHubOp {
         number: u64,
         body: String,
     },
+    /// Push the current branch of the folder to its server (v1.3.0), never by
+    /// force. A new branch then also belongs to the one on the server.
+    PushBranch {
+        /// Also when the folder is on the main branch of the repository.
+        #[serde(
+            default,
+            rename = "allowMain",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        allow_main: bool,
+    },
+    /// Ask people and teams for a review (v1.3.0). In this and the next two,
+    /// number 0 is the run's `prNumber` input, or else the open pull request of
+    /// the current branch.
+    AskReview {
+        #[serde(default)]
+        number: u64,
+        /// `alice, acme/platform`: names and teams, also in lines.
+        #[serde(default)]
+        reviewers: String,
+        /// Also those who reviewed an older commit.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        again: bool,
+    },
+    /// Wait until somebody reviewed the newest commit of a pull request
+    /// (v1.3.0), with the open conversations as its values.
+    WaitReview {
+        #[serde(default)]
+        number: u64,
+        /// A person or a bot. Blank: anybody.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        reviewer: String,
+        /// When the time is over, the run goes on instead of failing.
+        #[serde(default, rename = "goOn", skip_serializing_if = "std::ops::Not::not")]
+        go_on: bool,
+    },
+    /// Answer open conversations of a pull request (v1.3.0).
+    AnswerConversations {
+        #[serde(default)]
+        number: u64,
+        /// A JSON list of `{"id", "answer", "solved"}`.
+        #[serde(default)]
+        answers: String,
+        /// Mark as solved what the list calls solved.
+        #[serde(
+            default,
+            rename = "markSolved",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        mark_solved: bool,
+    },
+}
+
+impl GitHubOp {
+    /// Whether it changes something on GitHub. A new operation has to be decided
+    /// here. Mirrored by `changesGitHub` in `src/lib/workflow.ts`.
+    pub(crate) fn changes(&self) -> bool {
+        match self {
+            Self::CreatePr { .. }
+            | Self::PostComment { .. }
+            | Self::CommentIssue { .. }
+            | Self::RunWorkflow { .. }
+            | Self::PushBranch { .. }
+            | Self::AskReview { .. }
+            | Self::AnswerConversations { .. } => true,
+            Self::PrStatus
+            | Self::ListPrs { .. }
+            | Self::PrDetails { .. }
+            | Self::PrFiles { .. }
+            | Self::PrChecks { .. }
+            | Self::WaitChecks { .. }
+            | Self::WaitReview { .. }
+            | Self::IssueDetails { .. }
+            | Self::ListIssues { .. } => false,
+        }
+    }
 }
 
 /// Bounded retry policy. Attempt counts are 1-based: `max_attempts: 1` means
@@ -1147,6 +1223,8 @@ pub const VALIDATION_CODES: &[&str] = &[
     "github-title-required",
     "github-branches-required",
     "github-body-required",
+    "github-reviewers-required",
+    "github-answers-required",
     "github-workflow-required",
     "github-artifacts-dir-invalid",
     "ticket-key-required",
@@ -1216,16 +1294,8 @@ pub fn publishes(node: &Node) -> bool {
                 || (action.as_ref()).is_some_and(crate::business::AppAction::changes)
         }
         None => {
-            node.kind == NodeKind::GitHub
-                && matches!(
-                    node.config.github_op,
-                    Some(
-                        GitHubOp::CreatePr { .. }
-                            | GitHubOp::PostComment { .. }
-                            | GitHubOp::CommentIssue { .. }
-                            | GitHubOp::RunWorkflow { .. }
-                    )
-                )
+            let op = node.config.github_op.as_ref();
+            node.kind == NodeKind::GitHub && op.is_some_and(GitHubOp::changes)
         }
     }
 }
@@ -2876,8 +2946,26 @@ fn validate_github_op(
         | GitHubOp::PrFiles { .. }
         | GitHubOp::PrChecks { .. }
         | GitHubOp::WaitChecks { .. }
+        | GitHubOp::WaitReview { .. }
+        | GitHubOp::PushBranch { .. }
         | GitHubOp::IssueDetails { .. }
         | GitHubOp::ListIssues { .. } => {}
+        GitHubOp::AskReview { reviewers, .. } => {
+            if reviewers.trim().is_empty() {
+                err(
+                    "github-reviewers-required",
+                    "Write who should review the pull request.".to_string(),
+                );
+            }
+        }
+        GitHubOp::AnswerConversations { answers, .. } => {
+            if answers.trim().is_empty() {
+                err(
+                    "github-answers-required",
+                    "Choose the step that writes the answers.".to_string(),
+                );
+            }
+        }
         GitHubOp::CommentIssue { body, .. } => {
             if body.trim().is_empty() {
                 err(

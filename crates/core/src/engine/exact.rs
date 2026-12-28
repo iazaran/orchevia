@@ -107,6 +107,7 @@ impl<'a> Asking<'a> {
             self.task,
         );
         let mut unknown = HashSet::new();
+        let mut between: Vec<&Node> = Vec::new();
         for Ahead { node, only_if } in self.ahead() {
             let task = (self.task)(node);
             let step = sending::step_name(node);
@@ -114,9 +115,11 @@ impl<'a> Asking<'a> {
             let reused = matches!(left, Some(RecoveryChoice::Skip | RecoveryChoice::Reuse));
             let uses = crate::rehearsal::depends(node, &unknown);
             unknown.insert(node.id.clone());
+            let too_early = reviewing::needs_a_step_first(node, &task, &between);
             if reused {
                 continue;
             }
+            between.push(node);
             let mut later = |why: &str| {
                 exact.later.push(Later {
                     node_id: node.id.clone(),
@@ -140,7 +143,7 @@ impl<'a> Asking<'a> {
                 later("An AI does this step, so its words exist only when it runs.");
                 continue;
             }
-            if uses {
+            if uses || too_early {
                 later("It uses the result of a step that runs only after your yes.");
                 continue;
             }
@@ -278,6 +281,7 @@ impl<'a> Asking<'a> {
                         NodeKind::Command | NodeKind::Agent | NodeKind::Git | NodeKind::File
                     );
                     node.kind == NodeKind::Workflow
+                        || push_step::pushes(node)
                         || (own && crate::no_answer::may_change(self.db, node))
                 })
         };
@@ -329,7 +333,7 @@ impl<'a> Asking<'a> {
     }
 
     /// The commits whose names the steps of this run got back, also those of
-    /// the workflows that it ran.
+    /// the workflows that it ran, and what the run itself pushed.
     fn commits(&self) -> HashSet<String> {
         let below = self.db.runs_below(self.run_id).unwrap_or_default();
         let below = below.iter().filter(|run| *run != self.run_id);
@@ -345,6 +349,8 @@ impl<'a> Asking<'a> {
             if let (Some("commit"), Some(id)) = (about["op"].as_str(), about["commit"].as_str()) {
                 all.insert(id.to_string());
             }
+            let pushed = about["pushed"].as_array().into_iter().flatten();
+            all.extend(pushed.filter_map(|id| id.as_str().map(str::to_string)));
         }
         all
     }
@@ -726,7 +732,12 @@ pub(super) fn github_op(
 fn on_github(task: &TaskInput, vars: &HashMap<String, String>) -> Result<Planned, String> {
     let op = github_op(task, vars)?;
     let root = resolve_repo_root(task)?;
+    if let GitHubOp::PushBranch { allow_main } = op {
+        // Git signs in by itself, and not always as the person of `gh`.
+        return push_step::plan(&root, allow_main);
+    }
     let runner = runner();
+    let op = reviewing::with_number(op, &root, &runner)?;
     let mut planned = sending::describe(&op, &crate::github::project_name(&root))
         .ok_or("This GitHub step does not change anything.")?;
     let who = crate::github::auth_status(&runner);
@@ -748,6 +759,26 @@ fn on_github(task: &TaskInput, vars: &HashMap<String, String>) -> Result<Planned
         }
         GitHubOp::CreatePr { head, .. } => {
             planned.revision = crate::git::commit_of(&root, head).unwrap_or_default();
+        }
+        GitHubOp::AskReview { number, .. } | GitHubOp::AnswerConversations { number, .. } => {
+            let pr = crate::github::pr_details(&runner, &root, *number)?;
+            planned.revision = pr.head_sha;
+            planned.standing = pr.state.to_ascii_lowercase();
+            planned.target_url = pr.url;
+        }
+        _ => {}
+    }
+    match &op {
+        GitHubOp::AskReview { reviewers, .. } => {
+            crate::reviews::names_in(reviewers)?;
+        }
+        GitHubOp::AnswerConversations {
+            number,
+            answers,
+            mark_solved,
+        } => {
+            let all = crate::reviews::conversations(&runner, &root, *number)?;
+            reviewing::with_places(&mut planned, (answers, *mark_solved), &all)?;
         }
         _ => {}
     }
@@ -774,6 +805,28 @@ pub(super) fn parts(fields: &[Field]) -> Vec<(String, String)> {
 /// The same action as the record knows it: one for each receiver.
 pub(super) fn intents(db: &SqliteDb, task: &TaskInput, planned: &Planned) -> Vec<Intent> {
     let one = in_words(planned);
+    match &task.node.config.github_op {
+        Some(GitHubOp::PushBranch { .. }) => return vec![push_step::intent(planned)],
+        Some(GitHubOp::AskReview { .. }) => return vec![reviewing::ask_intent(planned)],
+        Some(GitHubOp::AnswerConversations { .. }) => {
+            let (id, name) = (&task.workflow_id, &task.workflow_name);
+            let vars = build_vars(db, id, name, &task.run_id, &task.inputs);
+            let op = vars
+                .map_err(|error| error.to_string())
+                .and_then(|vars| github_op(task, &vars))
+                .map(|op| sending::with_words(op, planned));
+            let Ok(GitHubOp::AnswerConversations {
+                answers,
+                mark_solved,
+                ..
+            }) = op
+            else {
+                return Vec::new();
+            };
+            return reviewing::answer_intents(planned, (&answers, mark_solved));
+        }
+        _ => {}
+    }
     match planned.kind {
         Kind::Message => {
             let to = task.node.config.send_to.as_deref().unwrap_or("").trim();

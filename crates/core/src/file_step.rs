@@ -58,6 +58,9 @@ pub enum FileAction {
 /// `RECORD_VALUES`.
 pub(crate) const RECORD_VALUES: &[&str] = &["summary", "added", "toReview"];
 
+/// The same for a step that waits for a review: `REVIEW_VALUES`.
+pub(crate) const REVIEW_VALUES: &[&str] = &["decision", "open", "conversations"];
+
 /// The same for a step that reads or makes e-invoices: `INVOICE_VALUES`.
 pub(crate) const INVOICE_VALUES: &[&str] = &["summary", "problems", "details"];
 
@@ -82,11 +85,19 @@ pub(crate) fn makes_invoice(node: &Node) -> bool {
     action_of(node) == Some(FileAction::MakeInvoice)
 }
 
+/// Whether this step waits for the review of a pull request.
+pub(crate) fn waits_for_review(node: &Node) -> bool {
+    use crate::workflow::{GitHubOp, NodeKind};
+    let op = node.config.github_op.as_ref();
+    node.kind == NodeKind::GitHub && matches!(op, Some(GitHubOp::WaitReview { .. }))
+}
+
 /// What a step tells besides its result.
 pub(crate) fn values_of(node: &Node) -> &'static [&'static str] {
     match action_of(node) {
         Some(FileAction::Record) => RECORD_VALUES,
         Some(FileAction::Invoice | FileAction::MakeInvoice) => INVOICE_VALUES,
+        _ if waits_for_review(node) => REVIEW_VALUES,
         _ => &[],
     }
 }

@@ -54,6 +54,13 @@ export const FILE_ACTIONS: readonly FileAction[] = [
 /** What a step that keeps records tells besides its result (`RECORD_VALUES`). */
 export const RECORD_VALUES: readonly string[] = ['summary', 'added', 'toReview'];
 
+/** The same for a step that waits for a review (`REVIEW_VALUES`). */
+export const REVIEW_VALUES: readonly string[] = ['decision', 'open', 'conversations'];
+
+/** Whether this step waits for the review of a pull request (`waits_for_review`). */
+export const waitsForReview = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>
+  node.type === 'github' && node.config.githubOp?.op === 'waitReview';
+
 /** Whether this step keeps records in a table (`keeps_records`). */
 export const keepsRecords = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>
   node.type === 'file' && node.config.file?.action === 'record';
@@ -74,7 +81,9 @@ export const valuesOf = (
     ? RECORD_VALUES
     : readsInvoices(node) || makesInvoice(node)
       ? INVOICE_VALUES
-      : [];
+      : waitsForReview(node)
+        ? REVIEW_VALUES
+        : [];
 
 export const NEW_FILE_WORK: FileWork = { action: 'save', path: '', text: '' };
 

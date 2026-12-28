@@ -419,6 +419,7 @@ pub(super) fn target(
                 GitHubOp::PostComment { body, .. } | GitHubOp::CommentIssue { body, .. } => {
                     body.clear();
                 }
+                GitHubOp::AnswerConversations { answers, .. } => answers.clear(),
                 _ => {}
             }
             serde_json::json!([place, op, folder_of(task)])
@@ -759,6 +760,33 @@ fn github(op: &crate::workflow::GitHubOp) -> Would {
                 .map(|(name, value)| format!("{name}: {value}"))
                 .collect::<Vec<_>>()
                 .join("\n"),
+        ),
+        Op::PushBranch { .. } => ("Push the current branch".into(), String::new()),
+        Op::AskReview {
+            number, reviewers, ..
+        } => (
+            match number {
+                0 => "Ask for a review of the pull request of this branch".into(),
+                number => format!("Ask for a review of pull request {number}"),
+            },
+            reviewers.trim().to_string(),
+        ),
+        Op::AnswerConversations {
+            number, answers, ..
+        } => (
+            match number {
+                0 => "Answer conversations of the pull request of this branch".into(),
+                number => format!("Answer conversations of pull request {number}"),
+            },
+            crate::reviews::answers_in(answers).map_or_else(
+                |_| answers.clone(),
+                |all| {
+                    let all = all.into_iter().map(|one| one.answer);
+                    all.filter(|one| !one.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n\n")
+                },
+            ),
         ),
         _ => ("Read from GitHub".into(), String::new()),
     };

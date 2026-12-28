@@ -468,6 +468,10 @@ const GITHUB_OPS = [
   'issueDetails',
   'listIssues',
   'commentIssue',
+  'pushBranch',
+  'askReview',
+  'waitReview',
+  'answerConversations',
 ] as const;
 
 /** What to know about some of them, under the choice. */
@@ -479,7 +483,39 @@ const GITHUB_OP_HINTS: Partial<Record<(typeof GITHUB_OPS)[number], string>> = {
   issueDetails:
     'Later steps can use {{ticket.key}}, {{ticket.title}}, {{ticket.description}} and {{ticket.url}}, as with a ticket of Jira.',
   listIssues: 'The open ones, unless you choose others.',
+  pushBranch:
+    'Sends the commits of the current branch to its server, never by force. It stops when a file is not in a commit yet, when there is nothing new, or when the server has commits that this folder does not have.',
+  askReview:
+    'Leaves out the author and those who approved the newest commit. The result says who was asked, and who was not and why.',
+  waitReview:
+    'Waits until the newest commit has a review, up to the time limit of the step, or an hour. Later steps can use the open conversations, their number and the decision: approved, changesAsked, commented, none (a bot found nothing) or notYet (no review in time).',
+  answerConversations:
+    'Writes an answer into each conversation that is still open, and never the same one twice.',
 };
+
+/** One thing that a step does or leaves. */
+function CheckField({
+  checked,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <label className="field-hint" style={{ display: 'flex', gap: 6 }}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => {
+          onChange(e.target.checked);
+        }}
+      />
+      {children}
+    </label>
+  );
+}
 
 export function GitHubEditor({
   workflow,
@@ -713,6 +749,94 @@ export function GitHubEditor({
           />
         </>
       )}
+      {op.op === 'pushBranch' && (
+        <CheckField
+          checked={op.allowMain === true}
+          onChange={(allowMain) =>
+            setOp({ op: 'pushBranch', ...(allowMain && { allowMain }) })
+          }
+        >
+          Also when this is the main branch of the project
+        </CheckField>
+      )}
+      {(op.op === 'askReview' ||
+        op.op === 'waitReview' ||
+        op.op === 'answerConversations') && (
+        <GitTextField
+          label="Number of the pull request"
+          hint="0: the pull request that started the run, else the open one of the current branch."
+          value={String(op.number ?? 0)}
+          placeholder="0"
+          onChange={(v) => {
+            const number = v.trim() === '' ? 0 : wholeNumber(v);
+            if (number !== null) setOp({ ...op, number });
+          }}
+        />
+      )}
+      {op.op === 'askReview' && (
+        <>
+          <GitTextField
+            label="Who should review it"
+            hint="Names on GitHub with commas between them, and teams such as acme/platform. Answers of the start form work here too."
+            value={op.reviewers}
+            placeholder="alice, acme/platform"
+            onChange={(reviewers) => setOp({ ...op, reviewers })}
+          />
+          <CheckField
+            checked={op.again === true}
+            onChange={(again) => {
+              const { again: _again, ...rest } = op;
+              setOp(again ? { ...rest, again } : rest);
+            }}
+          >
+            Ask those again who reviewed an older commit
+          </CheckField>
+        </>
+      )}
+      {op.op === 'waitReview' && (
+        <>
+          <GitTextField
+            label="Whose review"
+            hint="The name of a person or a bot on GitHub. Empty: anybody but the author."
+            value={op.reviewer ?? ''}
+            placeholder="coderabbitai"
+            onChange={(reviewer) => {
+              const { reviewer: _reviewer, ...rest } = op;
+              setOp(reviewer === '' ? rest : { ...rest, reviewer });
+            }}
+          />
+          <CheckField
+            checked={op.goOn === true}
+            onChange={(goOn) => {
+              const { goOn: _goOn, ...rest } = op;
+              setOp(goOn ? { ...rest, goOn } : rest);
+            }}
+          >
+            Go on when no review comes in time, instead of stopping
+          </CheckField>
+        </>
+      )}
+      {op.op === 'answerConversations' && (
+        <>
+          <GitTextField
+            label="The answers"
+            hint='The result of an AI step. Ask that step for a JSON list such as [{"id": "…", "answer": "…", "solved": true}], with the id of each conversation.'
+            value={op.answers}
+            placeholder="{{node.answers.output}}"
+            onChange={(answers) => setOp({ ...op, answers })}
+            textarea
+          />
+          <CheckField
+            checked={op.markSolved === true}
+            onChange={(markSolved) => {
+              const { markSolved: _markSolved, ...rest } = op;
+              setOp(markSolved ? { ...rest, markSolved } : rest);
+            }}
+          >
+            Mark a conversation as solved when its answer says so
+          </CheckField>
+        </>
+      )}
       {op.op === 'postComment' && (
         <>
           <GitTextField
@@ -770,6 +894,14 @@ function defaultGitHubOp(
       return { op: 'listIssues', state: 'open' };
     case 'commentIssue':
       return { op: 'commentIssue', number: 0, body: '' };
+    case 'pushBranch':
+      return { op: 'pushBranch' };
+    case 'askReview':
+      return { op: 'askReview', number: 0, reviewers: '' };
+    case 'waitReview':
+      return { op: 'waitReview', number: 0 };
+    case 'answerConversations':
+      return { op: 'answerConversations', number: 0, answers: '' };
   }
 }
 
