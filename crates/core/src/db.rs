@@ -356,6 +356,8 @@ const FOR_EVERY_AGENT: [&str; 2] = [
 ];
 /// When one of them was changed the last time.
 const AGENTS_CHANGED: &str = "agents.changedAt";
+/// The first start added the sample workflow, or there was no need to.
+const SAMPLE_ADDED: &str = "workflows.sampleAdded";
 
 /// What a run keeps about its execution. One that another version wrote in
 /// its own way must not hide all the others. A finished one is left out, and
@@ -1338,14 +1340,17 @@ impl SqliteDb {
     /// The first start adds a sample. It does not come back to a person who
     /// deleted it.
     pub fn add_first_sample(&self) -> DbResult<()> {
-        const ADDED: &str = "workflows.sampleAdded";
-        if self.get_setting(ADDED)?.is_some() {
+        if self.get_setting(SAMPLE_ADDED)?.is_some() {
             return Ok(());
         }
         if self.list_workflows()?.is_empty() {
             self.upsert_workflow(&crate::workflow::sample_workflow())?;
         }
-        self.set_setting(ADDED, "1")
+        self.sample_was_added()
+    }
+
+    pub(crate) fn sample_was_added(&self) -> DbResult<()> {
+        self.set_setting(SAMPLE_ADDED, "1")
     }
 
     pub fn list_workflows(&self) -> DbResult<Vec<StoredWorkflow>> {
@@ -5069,6 +5074,23 @@ mod tests {
         db.delete_workflow(&all()[0].id).unwrap();
         db.add_first_sample().unwrap();
         assert!(all().is_empty());
+    }
+
+    #[test]
+    fn a_sample_that_was_deleted_before_an_update_does_not_come_back() {
+        let count = |db: &SqliteDb| db.list_workflows().unwrap().len();
+        // 1.3.0 noted its version, but not that it had added the sample.
+        let db = SqliteDb::open_in_memory().unwrap();
+        db.set_setting("app.lastVersion", "1.3.0").unwrap();
+        crate::backup::remember_version(&db, "1.3.1");
+        db.add_first_sample().unwrap();
+        assert_eq!(count(&db), 0);
+        // A new installation, also when a command came before the app.
+        let db = SqliteDb::open_in_memory().unwrap();
+        crate::backup::remember_version(&db, "1.3.1");
+        crate::backup::remember_version(&db, "1.3.1");
+        db.add_first_sample().unwrap();
+        assert_eq!(count(&db), 1);
     }
 
     #[test]

@@ -407,6 +407,11 @@ pub fn before_command(db_path: &Path, version: &str) -> Result<(), String> {
 pub fn remember_version(db: &SqliteDb, version: &str) {
     let known = db.get_setting(LAST_VERSION).ok().flatten();
     if known.as_deref() != Some(version) {
+        // Versions before 1.3.1 added the sample workflow without a note. A
+        // person who has no workflow now deleted it.
+        if known.is_some() {
+            let _ = db.sample_was_added();
+        }
         let _ = db.set_setting(LAST_VERSION, version);
     }
 }
