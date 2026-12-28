@@ -265,6 +265,7 @@ const TO_A_PROGRAM = {
     'JOINING',
     'COUNTED',
   ],
+  'crates/core/src/templates/secrets.rs': ['Rules'],
   'crates/core/src/tools.rs': [/^echo /],
   'crates/core/src/tools/windows.rs': ['COMPUTER'],
   'crates/core/src/app_registry.rs': ['header_value'],
@@ -333,6 +334,7 @@ const TO_A_PROGRAM = {
   'src/lib/claims-read.ts': true,
   'src/lib/local-form.ts': true,
   'src/lib/supplier-columns.ts': true,
+  'src/lib/template-secrets.ts': ['inText'],
   'src/lib/values.ts': ['MONTHS', 'MONTH_NAMES', 'CURRENCIES', 'FILLERS', /^EUR$/],
   'crates/core/src/templates/business_samples.rs': [
     /^(?:Find|Read|Somebody|Summarize|When|Write|may|take) [^.]*$/,
