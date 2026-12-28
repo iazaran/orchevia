@@ -424,7 +424,6 @@ const BREAKDOWN_TABS: [BreakdownTab, string][] = [
 ];
 
 type UsagePart = 'costs' | 'results' | 'plans';
-const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
 export function UsageView(): React.JSX.Element {
   const simple = useSimple();
@@ -1798,8 +1797,12 @@ export function UsageView(): React.JSX.Element {
         )}
         {part === 'costs' && !loading && (
           <p className="field-hint">
-            Looked up at {clock.format(new Date())}, from{' '}
-            {formatCount(summary.runsScanned)}{' '}
+            Looked up at{' '}
+            {new Date().toLocaleTimeString(locale(), {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+            , from {formatCount(summary.runsScanned)}{' '}
             {summary.runsScanned === 1 ? 'run' : 'runs'}.
           </p>
         )}

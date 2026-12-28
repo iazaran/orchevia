@@ -3,6 +3,7 @@ import { getBackend, mayEdit } from '../lib/backend';
 import { pilotReport, pilotTable, type TableFile } from '../lib/benefit-report';
 import { COUNTED, countedIn, roughMoney, shownIn } from '../lib/benefit-text';
 import { errorMessage } from '../lib/errors';
+import { plainNumber } from '../lib/language';
 import {
   LEAST_BY_HAND,
   MOST_BY_HAND,
@@ -89,7 +90,7 @@ function Times({
               <span>
                 {timed.minutes === 1
                   ? '1 minute'
-                  : `${timed.minutes.toLocaleString('en-US')} minutes`}{' '}
+                  : `${plainNumber(timed.minutes)} minutes`}{' '}
                 <span className="field-hint">
                   {timed.typed === true ? 'typed' : 'stopwatch'}, {formatDate(timed.at)}
                 </span>

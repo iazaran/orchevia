@@ -20,6 +20,7 @@ import type {
   Why,
 } from './advisor';
 import { roughMoney } from './benefit-text';
+import { plainNumber } from './language';
 import { timeRange, usdRange } from './roughly';
 
 export const SOURCE_NAMES: Record<AdvisorSource, string> = {
@@ -348,9 +349,8 @@ export function aiCostText(cost: AiCost): string {
   }
 }
 
-const plain = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 /** With a real minus sign. */
-const count = (value: number): string => plain.format(value).replace('-', '−');
+const count = (value: number): string => plainNumber(value).replace('-', '−');
 const both = ({ low, high }: Range, by = 1): string =>
   low === high ? count(low / by) : `${count(low / by)} to ${count(high / by)}`;
 
@@ -447,7 +447,7 @@ export function lookText(look: Look): string {
   const counted =
     look.counted === 1
       ? `1 ${one} was counted.`
-      : `${look.counted.toLocaleString('en-US')} ${many} were counted.`;
+      : `${plainNumber(look.counted)} ${many} were counted.`;
   if (look.source === 'process') return counted;
   const result =
     found === 0

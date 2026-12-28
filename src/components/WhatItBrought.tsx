@@ -20,6 +20,7 @@ import {
   type Counted,
 } from '../lib/benefit-text';
 import { errorMessage } from '../lib/errors';
+import { plainNumber } from '../lib/language';
 import { formatDate } from '../lib/time';
 import { BY_HAND_SETTING, readByHand } from '../lib/time-back';
 import { formatUsd } from '../lib/usage';
@@ -75,7 +76,7 @@ export function RunsBehind({
             </button>{' '}
             <span className="field-hint">
               {ENDED[piece.ended]}
-              {of(piece) === 1 ? '' : ` · ${of(piece).toLocaleString('en-US')}`}
+              {of(piece) === 1 ? '' : ` · ${plainNumber(of(piece))}`}
             </span>
           </li>
         ))}
@@ -125,7 +126,7 @@ export function CountedList({
               ) : (
                 <details>
                   <summary className="benefit-line">
-                    <span>{label}</span> <strong>{value.toLocaleString('en-US')}</strong>
+                    <span>{label}</span> <strong>{plainNumber(value)}</strong>
                   </summary>
                   <RunsBehind of={of} {...behind} />
                 </details>
@@ -155,7 +156,7 @@ function Estimates({ found }: { found: Benefit }): React.JSX.Element {
           By hand{' '}
           {all.estimated === 1
             ? 'this work'
-            : `these ${all.estimated.toLocaleString('en-US')} pieces of work`}{' '}
+            : `these ${plainNumber(all.estimated)} pieces of work`}{' '}
           would have taken
         </span>{' '}
         <strong>{roughMinutes(all.byHandMinutes ?? 0)}</strong>
@@ -173,7 +174,7 @@ function Estimates({ found }: { found: Benefit }): React.JSX.Element {
       {all.worth !== undefined && (
         <li className="benefit-line">
           <span>
-            Worth at {currency} {value.hourly} for an hour
+            Worth at {currency} {plainNumber(value.hourly ?? 0)} for an hour
           </span>{' '}
           <strong>{roughMoney(all.worth, currency)}</strong>
         </li>
