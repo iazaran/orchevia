@@ -81,6 +81,7 @@
     "check_new_version",
     "settle_outside_action",
     "look_at_evidence_again",
+    "look_at_reply_draft",
     "give_assistant_task",
     "answer_alongside",
     "stop_alongside",

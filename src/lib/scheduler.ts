@@ -785,6 +785,11 @@ export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watche
         delete next.more;
         delete next.lastCheckedAt;
         next.lastResult = 'waiting: first check after enabling';
+      } else if (previous.enabled && previous.lastCheckedAt !== undefined) {
+        // Only a first check starts with the newest one. A page that did not hear
+        // of it yet must not ask for that again.
+        if (previous.startWithNewest === true) next.startWithNewest = true;
+        else delete next.startWithNewest;
       }
     } else {
       delete next.lastHeadSha;

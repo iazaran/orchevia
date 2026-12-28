@@ -223,6 +223,17 @@ fn written(node: &Node) -> Option<Vec<String>> {
         }
         NodeKind::Http => crate::web_request::referenced(config.http.as_ref()?),
         NodeKind::Message => return config.message.clone().map(|text| vec![text]),
+        // The tool of an app can give back what it got.
+        NodeKind::Mcp => {
+            return Some(
+                config
+                    .mcp_args
+                    .iter()
+                    .flatten()
+                    .map(|(_, text)| text.clone())
+                    .collect(),
+            )
+        }
         _ => return None,
     };
     Some(names.iter().map(|name| format!("{{{{{name}}}}}")).collect())
@@ -692,6 +703,18 @@ fn for_an_ai(limit: Limit, input: &str) -> String {
     format!("“{input}” {rest}")
 }
 
+/// Whether words that a browser puts in place of the result of a step get into a
+/// command or the place of a file after it.
+fn reaches(workflow: &Workflow, tree: &Tree, step: &str, words: &str) -> bool {
+    // No input can have this name.
+    let answer = "\0answer";
+    let printed = Printed::from([(step.to_owned(), BTreeSet::from([answer.to_owned()]))]);
+    let uses = uses_with(workflow, &uses_of_all(workflow, tree), printed);
+    uses.commands.contains(answer)
+        || uses.files.contains(answer)
+        || (uses.names.contains(answer) && !is_name(words.trim()))
+}
+
 /// Refuse words that a browser puts in place of the answer of a step, when a
 /// step after it uses that answer in a command or for the place of a file.
 pub fn check_words(
@@ -700,13 +723,40 @@ pub fn check_words(
     step: &str,
     words: &str,
 ) -> Result<(), String> {
-    // No input can have this name.
-    let answer = "\0answer";
-    let printed = Printed::from([(step.to_owned(), BTreeSet::from([answer.to_owned()]))]);
-    let uses = uses_with(workflow, &uses_of_all(workflow, tree), printed);
-    let changes = uses.commands.contains(answer) || uses.files.contains(answer);
-    if changes || (uses.names.contains(answer) && !is_name(words.trim())) {
+    if reaches(workflow, tree, step, words) {
         return Err("A step after this one uses the answer in a command or in the name of a file. Only a browser with Full control can put other words there. Go on with the words as they are, or change them on the computer.".into());
+    }
+    Ok(())
+}
+
+/// The same for a yes with words of the browser. Its note is the result of the
+/// approval, `asked`. Other words for an action can come back in the result of
+/// that step, as everything that it writes.
+pub fn check_decision(
+    workflow: &Workflow,
+    tree: &Tree,
+    asked: &crate::db::StoredNodeResult,
+    note: &str,
+    edits: &[crate::exact::Edit],
+) -> Result<(), String> {
+    if !note.trim().is_empty() && reaches(workflow, tree, &asked.node_id, note) {
+        return Err("A step after this approval uses your note in a command or in the name of a file. Only a browser with Full control can write one here. Approve without a note, or decide on the computer.".into());
+    }
+    let shown = crate::exact::exact_in(&asked.structured_json).unwrap_or_default();
+    for edit in edits {
+        let action = shown.actions.iter().find(|one| one.node_id == edit.node_id);
+        let node = workflow.nodes.iter().find(|node| node.id == edit.node_id);
+        let (Some(action), Some(node)) = (action, node) else {
+            continue;
+        };
+        let writes = config_of_file(node).is_some_and(|work| work.own_text().is_some());
+        if !writes && written(node).is_none() {
+            continue;
+        }
+        let mut words = crate::exact::new_words(action, edit).into_iter();
+        if words.any(|words| reaches(workflow, tree, &node.id, &words)) {
+            return Err(format!("A step after “{}” uses these words in a command or in the name of a file. Only a browser with Full control can change them. Approve them as they are, or change them on the computer.", action.step));
+        }
     }
     Ok(())
 }
@@ -1200,6 +1250,10 @@ mod tests {
             ),
             ("message", json!({"message": "{{input.text}}"})),
             (
+                "mcp",
+                json!({"mcpTool": "echo", "mcpArgs": {"text": "{{input.text}}"}}),
+            ),
+            (
                 "http",
                 json!({"http": {"url": "https://a.example/?q={{input.text}}"}}),
             ),
@@ -1324,6 +1378,69 @@ mod tests {
         let last = command("sh", &["-c", "{{node.pass.output}}"]);
         let workflow = of(json!([think, pass, last]));
         assert!(check_words(&workflow, &Tree::new(), "think", "ls").is_err());
+    }
+
+    #[test]
+    fn the_words_of_a_yes_never_reach_a_command() {
+        let command = |arg: &str| json!({"id": "run", "type": "command", "config": {"executable": "sh", "args": ["-c", arg]}});
+        let tell = json!({"id": "tell", "type": "message", "config": {"message": "Hi"}});
+        let comment = json!({"id": "comment", "type": "github", "config": {}});
+        let tool = json!({"id": "tool", "type": "mcp", "config": {"mcpArgs": {"text": "Hi"}}});
+        let save = json!({"id": "save", "type": "file", "config":
+            {"file": {"action": "save", "path": "a.md", "text": "Hi"}}});
+        let action = |id: &str| {
+            let mut one = crate::exact::Planned::new(crate::actions::Kind::Message);
+            one.node_id = id.into();
+            one.step = id.into();
+            one.title = Some("Title".into());
+            one.content = "Hi".into();
+            one
+        };
+        let exact = crate::exact::Exact {
+            actions: ["tell", "comment", "tool", "save"].map(action).into(),
+            ..Default::default()
+        };
+        let db = crate::db::SqliteDb::open_in_memory().unwrap();
+        let check = |last: &str, note: &str, edits: serde_json::Value| {
+            let workflow: Workflow = serde_json::from_value(json!({"schemaVersion": 6, "id": "w",
+                "name": "W", "edges": [], "nodes": [{"id": "gate", "type": "approval", "config": {}},
+                tell, comment, tool, save, command(last)]}))
+            .unwrap();
+            let run = uuid::Uuid::new_v4().to_string();
+            db.upsert_workflow(&workflow).unwrap();
+            db.create_run_with_workflow(&run, &workflow, &HashMap::new())
+                .unwrap();
+            let about = json!({ "exact": exact }).to_string();
+            let row = crate::db::NewNodeResult {
+                structured_json: &about,
+                ..crate::db::NewNodeResult::simple(&run, "gate", "paused", None, None)
+            };
+            db.record_node_result(row).unwrap();
+            let asked = db.list_node_results(&run).unwrap().remove(0);
+            let edits: Vec<_> = serde_json::from_value(edits).unwrap();
+            check_decision(&workflow, &Tree::new(), &asked, note, &edits)
+        };
+        let gate = "{{node.gate.output}}";
+        assert_eq!(check(gate, " ", json!([])), Ok(()));
+        assert!(check(gate, "ls", json!([])).unwrap_err().contains("note"));
+        assert_eq!(check("ls", "Fine, go on", json!([])), Ok(()));
+        for (step, edit, fine) in [
+            ("tell", json!({"content": "ls"}), false),
+            ("tell", json!({"title": "ls"}), false),
+            // The same words as before are those of the computer.
+            ("tell", json!({"content": "Hi", "title": "Title"}), true),
+            ("save", json!({"content": "ls"}), false),
+            ("tool", json!({"content": "ls"}), false),
+            // It gives back only the address of the comment.
+            ("comment", json!({"content": "ls"}), true),
+        ] {
+            let last = format!("{{{{node.{step}.output}}}}");
+            let mut edit = edit;
+            edit["nodeId"] = json!(step);
+            let checked = check(&last, "", json!([edit]));
+            assert_eq!(checked.is_ok(), fine, "{edit}: {checked:?}");
+            assert_eq!(check("ls", "", json!([edit])), Ok(()));
+        }
     }
 
     #[test]

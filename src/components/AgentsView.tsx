@@ -67,6 +67,7 @@ import { BrowseButton, DirPicker } from './DirPicker';
 import { DurationField } from './DurationField';
 import { ToolRulesField } from './ToolRulesField';
 import { confirmDialog } from './ConfirmDialog';
+import { KEPT_NEWER, mayReplace } from './mayReplace';
 import { SettingsHeader } from './SettingsView';
 import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
@@ -318,6 +319,10 @@ export function AgentsView(): React.JSX.Element {
       });
     }
     void (async () => {
+      if (!(await mayReplace(profile, editing, profiles))) {
+        setMessage(KEPT_NEWER, 'error');
+        return;
+      }
       for (const confirmation of confirmations)
         if (!(await confirmDialog({ ...confirmation, danger: true }))) return;
       persist(profile, onFailure);

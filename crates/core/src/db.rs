@@ -1288,6 +1288,19 @@ impl SqliteDb {
         .transpose()
     }
 
+    /// The first start adds a sample. It does not come back to a person who
+    /// deleted it.
+    pub fn add_first_sample(&self) -> DbResult<()> {
+        const ADDED: &str = "workflows.sampleAdded";
+        if self.get_setting(ADDED)?.is_some() {
+            return Ok(());
+        }
+        if self.list_workflows()?.is_empty() {
+            self.upsert_workflow(&crate::workflow::sample_workflow())?;
+        }
+        self.set_setting(ADDED, "1")
+    }
+
     pub fn list_workflows(&self) -> DbResult<Vec<StoredWorkflow>> {
         let conn = self
             .conn
@@ -4942,6 +4955,29 @@ mod tests {
                 .any(|step| step.contains("TEMP B-TREE FOR ORDER BY")),
             "{steps:?}"
         );
+    }
+
+    #[test]
+    fn a_deleted_sample_does_not_come_back_at_the_next_start() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let all = || db.list_workflows().unwrap();
+        db.add_first_sample().unwrap();
+        assert_eq!(all().len(), 1);
+        db.delete_workflow(&all()[0].id).unwrap();
+        db.add_first_sample().unwrap();
+        assert!(all().is_empty());
+    }
+
+    #[test]
+    fn a_person_with_own_workflows_gets_no_sample_after_an_update() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mut own = crate::workflow::sample_workflow();
+        own.id = "own".into();
+        db.upsert_workflow(&own).unwrap();
+        db.add_first_sample().unwrap();
+        db.delete_workflow("own").unwrap();
+        db.add_first_sample().unwrap();
+        assert!(db.list_workflows().unwrap().is_empty());
     }
 
     #[test]

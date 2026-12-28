@@ -1,0 +1,104 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { createDefaultProfile } from '../lib/agents';
+import { __setMockBackendForTests } from '../lib/backend';
+import type { Watcher } from '../lib/scheduler';
+import { createEmptyWorkflow } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { AgentsView } from './AgentsView';
+import { AutomationsView } from './AutomationsView';
+import { ConfirmHost } from './ConfirmDialog';
+import { KEPT_NEWER } from './mayReplace';
+
+type Mock = ReturnType<typeof __setMockBackendForTests>;
+let backend: Mock;
+beforeEach(() => {
+  localStorage.clear();
+  backend = __setMockBackendForTests();
+});
+
+const question = (): Promise<HTMLElement> =>
+  screen.findByRole('alertdialog', { name: /Replace the newer version/ });
+
+it('asks before an open form of a watcher replaces a newer version', async () => {
+  const user = userEvent.setup();
+  const workflow = createEmptyWorkflow('Read');
+  const watcher: Watcher = {
+    id: 'watch',
+    name: 'News',
+    workflowId: workflow.id,
+    kind: 'newEntry',
+    address: 'https://example.org/feed',
+    repoDir: '',
+    enabled: false,
+    checkIntervalSecs: 3600,
+  };
+  await backend.saveWorkflow(workflow);
+  await backend.saveWatcher(watcher);
+  await useAppStore.getState().refreshWorkflows();
+  await useAppStore.getState().refreshAutomations();
+  const save = vi.spyOn(backend, 'saveWatcher');
+  render(
+    <>
+      <AutomationsView />
+      <ConfirmHost />
+    </>,
+  );
+  const open = async (): Promise<HTMLElement> => {
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    return screen.findByRole('dialog', { name: 'Watcher editor' });
+  };
+  const change = (now: Partial<Watcher>): void =>
+    act(() => useAppStore.setState({ watchers: [{ ...watcher, ...now }] }));
+  let form = await open();
+  change({ words: 'cats' });
+  await user.click(within(form).getByRole('button', { name: /^Save/ }));
+  await user.click(within(await question()).getByRole('button', { name: 'Cancel' }));
+  expect(await within(form).findByText(KEPT_NEWER)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  await user.click(within(form).getByRole('button', { name: /^Save/ }));
+  await user.click(within(await question()).getByRole('button', { name: 'Replace' }));
+  await waitFor(() => {
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  // A check that came meanwhile is no newer version.
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'Watcher editor' })).toBeNull();
+  });
+  form = await open();
+  change({ lastCheckedAt: '2026-12-28T09:00:00Z', lastResult: 'quiet' });
+  await user.click(within(form).getByRole('button', { name: /^Save/ }));
+  await waitFor(() => {
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+});
+
+it('asks before an open form of an AI replaces a newer version', async () => {
+  const user = userEvent.setup();
+  const profile = { ...createDefaultProfile('claude'), id: 'writer', name: 'Writer' };
+  await backend.saveAgentProfile(profile);
+  await useAppStore.getState().refreshProfiles();
+  const save = vi.spyOn(backend, 'saveAgentProfile');
+  render(
+    <>
+      <AgentsView />
+      <ConfirmHost />
+    </>,
+  );
+  await user.click(await screen.findByRole('button', { name: /^Edit/ }));
+  const form = await screen.findByRole('dialog', { name: 'Edit AI' });
+  act(() => {
+    const { profiles } = useAppStore.getState();
+    useAppStore.setState({
+      profiles: profiles.map((one) =>
+        one.id === 'writer' ? { ...one, model: 'opus' } : one,
+      ),
+    });
+  });
+  await user.click(within(form).getByRole('button', { name: /^Save/ }));
+  await user.click(within(await question()).getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByText(KEPT_NEWER)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+});

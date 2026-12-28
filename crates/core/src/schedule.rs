@@ -1123,6 +1123,10 @@ impl Watcher {
                     self.more = false;
                     self.last_checked_at = None;
                     self.last_result = Some("waiting: first check after enabling".into());
+                } else if previous.enabled && previous.last_checked_at.is_some() {
+                    // Only a first check starts with the newest one. A page that
+                    // did not hear of it yet must not ask for that again.
+                    self.start_with_newest = previous.start_with_newest;
                 }
             } else {
                 self.last_head_sha = None;
@@ -1788,6 +1792,40 @@ mod tests {
         let mut created = interval(300, None);
         created.prepare_save(None, utc(2026, 10, 22, 14, 1));
         assert_eq!(created.next_run_at, Some(utc(2026, 10, 22, 14, 5)));
+    }
+
+    #[test]
+    fn only_a_first_check_can_start_with_the_newest() {
+        let new: Watcher = serde_json::from_value(serde_json::json!({
+            "id": "w", "name": "News", "workflowId": "flow", "repoDir": "", "kind": "newEntry",
+            "address": "https://example.org/feed", "startWithNewest": true, "enabled": true,
+        }))
+        .unwrap();
+        let checked = Watcher {
+            start_with_newest: false,
+            last_checked_at: Some(utc(2026, 12, 28, 9, 0)),
+            ..new.clone()
+        };
+        let saved = |mut page: Watcher, stored: &Watcher| {
+            page.prepare_save(Some(stored));
+            page.start_with_newest
+        };
+        let paused = |watcher: &Watcher| Watcher {
+            enabled: false,
+            ..watcher.clone()
+        };
+        // The page still shows it as it was before the first check.
+        assert!(!saved(new.clone(), &checked));
+        assert!(!saved(paused(&new), &checked));
+        // Then the person can choose it once more, also before it is on again.
+        assert!(saved(new.clone(), &paused(&checked)));
+        assert!(saved(paused(&new), &paused(&checked)));
+        assert!(saved(new.clone(), &new));
+        let elsewhere = Watcher {
+            address: Some("https://example.org/other".into()),
+            ..new
+        };
+        assert!(saved(elsewhere, &checked));
     }
 
     #[test]

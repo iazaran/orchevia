@@ -227,13 +227,8 @@ fn open_app() {
             }
             let db = Arc::new(db);
             orchevia_core::language::configure(orchevia_core::language::Language::of(&db));
-            // First-run onboarding: seed a safe sample workflow so a fresh
-            // install opens with something runnable (uname/echo only).
-            if let Ok(existing) = db.list_workflows() {
-                if existing.is_empty() {
-                    let _ = db.upsert_workflow(&orchevia_core::workflow::sample_workflow());
-                }
-            }
+            // A fresh install opens with something runnable (uname/echo only).
+            let _ = db.add_first_sample();
             commands::keep_awake_as_chosen(&db);
             // A new AppImage has a new file name. A development build must not
             // take over the entry of the installed app.

@@ -33,6 +33,8 @@ it('lets a browser that may only view change nothing but its own alerts', () => 
   expect(levelAllows('operate', 'approve_run')).toBe(true);
   expect(levelAllows('view', 'approve_run')).toBe(false);
   expect(levelAllows('full', 'save_workflow')).toBe(true);
+  // It only asks Outlook whether a draft that a step wrote is still there.
+  expect(levelAllows('operate', 'look_at_reply_draft')).toBe(true);
 });
 
 it('describes every action of a browser in words', () => {

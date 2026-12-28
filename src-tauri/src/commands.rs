@@ -1567,6 +1567,14 @@ fn updater_configured(app: &tauri::AppHandle) -> bool {
         .is_some_and(|key| !key.trim().is_empty())
 }
 
+/// Give up when nothing arrives for this long, as after another Wi-Fi or a
+/// night asleep. The whole download has no limit: a slow line needs its time.
+const UPDATE_QUIET: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn gives_up(client: reqwest::ClientBuilder, quiet: std::time::Duration) -> reqwest::ClientBuilder {
+    client.connect_timeout(quiet / 2).read_timeout(quiet)
+}
+
 /// Download the signed update for `version`, replace this copy and restart.
 /// Refused for installs a package manager owns and while a run is running:
 /// a restart would stop its CLIs and the run could not resume.
@@ -1588,7 +1596,9 @@ pub async fn install_update(
     orchevia_core::login_start::stays_here()?;
     no_running_runs(&state)?;
     let update = app
-        .updater()
+        .updater_builder()
+        .configure_client(|client| gives_up(client, UPDATE_QUIET))
+        .build()
         .map_err(|e| format!("Could not prepare the update: {e}"))?
         .check()
         .await
@@ -1605,7 +1615,9 @@ pub async fn install_update(
     let bytes = update
         .download(|_, _| {}, || {})
         .await
-        .map_err(|e| format!("Could not download the update: {e}"))?;
+        .map_err(|e| {
+            format!("Could not download the update: {e}. Nothing was changed. Check your connection and try again.")
+        })?;
     // A schedule or the user may have started a run during the download.
     // From here no run or continuation is admitted, and any admitted before
     // is already recorded; the hold lifts if this returns early.
@@ -1843,29 +1855,48 @@ pub fn list_watchers(
 }
 
 #[tauri::command]
-pub fn save_watcher(
-    state: State<AppState>,
+pub async fn save_watcher(
+    state: State<'_, AppState>,
     mut watcher: orchevia_core::schedule::Watcher,
 ) -> Result<orchevia_core::schedule::Watcher, String> {
-    let previous = state
-        .db
-        .get_watcher(&watcher.id)
-        .map_err(|e| e.to_string())?;
-    watcher.prepare_save(previous.as_ref());
+    let stored = |id: &str| state.db.get_watcher(id).map_err(|e| e.to_string());
     // Enabling is the trust opt-in; declared repository bindings must agree.
     if watcher.enabled {
-        orchevia_core::scheduler::validate_watcher_workflow(&state.db, &watcher)?;
+        let known = stored(&watcher.id)?.is_some();
+        let problems = watcher_problems(&state.db, watcher.clone()).await?;
+        if let Some(problem) = problems.into_iter().next() {
+            return Err(problem);
+        }
+        if known && stored(&watcher.id)?.is_none() {
+            return Err("This watcher was deleted in the meantime.".into());
+        }
     }
+    // Read after that: it can have checked for something new meanwhile.
+    watcher.prepare_save(stored(&watcher.id)?.as_ref());
     state
         .db
         .upsert_watcher(&watcher)
         .map_err(|e| e.to_string())?;
     state.scheduler_wake.notify_one();
-    state
-        .db
-        .get_watcher(&watcher.id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Failed to read back saved watcher.".to_string())
+    stored(&watcher.id)?.ok_or_else(|| "Failed to read back saved watcher.".to_string())
+}
+
+/// Why this watcher cannot be on. It asks Git about its folders, which takes a
+/// while on a slow drive, so never on the thread of the window.
+async fn watcher_problems(
+    db: &Arc<orchevia_core::db::SqliteDb>,
+    mut watcher: orchevia_core::schedule::Watcher,
+) -> Result<Vec<String>, String> {
+    watcher.normalize();
+    let db = Arc::clone(db);
+    tokio::task::spawn_blocking(move || {
+        match orchevia_core::scheduler::validate_watcher_workflow(&db, &watcher) {
+            Ok(()) => Vec::new(),
+            Err(message) => vec![message],
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Look once at the site, page or mailbox of a watcher, to see what it finds
@@ -1881,18 +1912,9 @@ pub async fn try_watcher(
 #[tauri::command]
 pub async fn watcher_scope_issues(
     state: State<'_, AppState>,
-    mut watcher: orchevia_core::schedule::Watcher,
+    watcher: orchevia_core::schedule::Watcher,
 ) -> Result<Vec<String>, String> {
-    watcher.normalize();
-    let db = Arc::clone(&state.db);
-    tokio::task::spawn_blocking(move || {
-        match orchevia_core::scheduler::validate_watcher_workflow(&db, &watcher) {
-            Ok(()) => Vec::new(),
-            Err(message) => vec![message],
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())
+    watcher_problems(&state.db, watcher).await
 }
 
 #[tauri::command]
@@ -3889,6 +3911,43 @@ pub fn diagnostics_bundle(state: State<AppState>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    /// A server that sends one byte of five every `pace`, but only `most`.
+    async fn slow_file(most: usize, pace: std::time::Duration) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 4096]).await.unwrap();
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n";
+            stream.write_all(head.as_bytes()).await.unwrap();
+            for _ in 0..most {
+                tokio::time::sleep(pace).await;
+                stream.write_all(b"x").await.unwrap();
+            }
+            std::future::pending::<()>().await;
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn an_update_gives_up_on_a_dead_line_and_waits_for_a_slow_one() {
+        use std::time::Duration;
+        let load = |address: String| async move {
+            let quiet = Duration::from_millis(1500);
+            let client = super::gives_up(reqwest::Client::builder(), quiet)
+                .build()
+                .unwrap();
+            client.get(address).send().await?.bytes().await
+        };
+        // Longer than `quiet` in all, but never without news for so long.
+        let pace = Duration::from_millis(400);
+        assert_eq!(&load(slow_file(5, pace).await).await.unwrap()[..], b"xxxxx");
+        let dead = load(slow_file(2, pace).await);
+        let given_up = tokio::time::timeout(Duration::from_secs(20), dead).await;
+        assert!(given_up.unwrap().is_err());
+    }
+
     #[test]
     fn a_run_starts_only_the_version_the_person_saw() {
         let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();

@@ -451,6 +451,18 @@ describe('a step that prepares a reply', () => {
     expect(screen.queryByRole('button', { name: /Open the draft/ })).toBeNull();
   });
 
+  it('offers no look at Outlook where the browser may only view', () => {
+    const draft = { account: 'a', id: 'd', thread: 't', link: '', subject: 'Hi', to: [] };
+    const shown = <WrittenReplyDraft runId="run" resultId={1} draft={draft} />;
+    const { unmount } = render(shown);
+    expect(screen.getByRole('button', { name: 'Is it still there?' })).toBeVisible();
+    unmount();
+    vi.spyOn(backendModule, 'mayRun').mockReturnValue(false);
+    render(shown);
+    expect(screen.getByText(/waits as a draft in Outlook/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Is it still there?' })).toBeNull();
+  });
+
   it('only shows the draft in a rehearsal, and needs the mailbox of the mail', async () => {
     const workflow = await backend.saveWorkflow(drafting(FROM_MAIL));
     const inputs = { mailId: 'AAMk1', mailAccount: 'outlook-00000000000000a1' };
