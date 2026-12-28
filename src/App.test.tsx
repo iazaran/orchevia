@@ -7,6 +7,14 @@ import { __setMockBackendForTests } from './lib/backend';
 import { setUiMode, uiMode } from './lib/ui-mode';
 import { useAppStore } from './store';
 
+const heard = vi.hoisted(() => new Map<string, () => void>());
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (name: string, answer: () => void) => {
+    heard.set(name, answer);
+    return Promise.resolve(() => heard.delete(name));
+  },
+}));
+
 const pristine = useAppStore.getState();
 
 beforeEach(() => {
@@ -503,5 +511,44 @@ it('goes on with notifications while the window is hidden, and shows ended runs 
     vi.useRealTimers();
     hidden.mockRestore();
     visibility.mockRestore();
+  }
+});
+
+it('reads what a browser changed while the window was hidden, once it is seen again', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  useAppStore.setState({ view: 'agents' });
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  try {
+    render(<App />);
+    await waitFor(() => expect(heard.has('orchevia://workspace-changed')).toBe(true));
+    await waitFor(() => expect(document.querySelector('[aria-modal="true"]')).toBeNull());
+    const read = vi.spyOn(backend, 'listWorkflows');
+    const seen = (): void => {
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    // Nothing changed, so nothing is read again.
+    seen();
+    expect(read).not.toHaveBeenCalled();
+    hidden.mockReturnValue(true);
+    act(() => heard.get('orchevia://workspace-changed')?.());
+    expect(read).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    seen();
+    expect(read).toHaveBeenCalledTimes(1);
+    seen();
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally {
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
+    hidden.mockRestore();
   }
 });

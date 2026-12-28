@@ -126,12 +126,19 @@ export function App(): React.JSX.Element {
       if (!state.automationsCurrent) reads.push(state.refreshAutomations());
       void Promise.all(reads).catch(() => undefined);
     };
+    // On the computer: something changed that this window did not read yet.
+    let missed = false;
     const refresh = (): void => {
-      if (disposed || document.hidden) return;
+      if (disposed) return;
+      if (document.hidden) {
+        missed = true;
+        return;
+      }
       if (document.querySelector('[aria-modal="true"]')) {
         if (browser) resumeActivity();
         return;
       }
+      missed = false;
       const state = useAppStore.getState();
       window.dispatchEvent(new Event('orchevia-refresh-view'));
       void Promise.all([
@@ -145,11 +152,15 @@ export function App(): React.JSX.Element {
         state.refreshActiveRuns(),
       ]).catch(() => undefined);
     };
+    const readMissed = (): void => {
+      if (missed && !document.hidden) refresh();
+    };
     const browser = pairedBrowser();
     if (browser) {
       window.addEventListener('orchevia-workspace-changed', refresh);
       document.addEventListener('visibilitychange', resumeActivity);
     } else if ('__TAURI_INTERNALS__' in window) {
+      document.addEventListener('visibilitychange', readMissed);
       void import('@tauri-apps/api/event')
         .then(({ listen }) => listen('orchevia://workspace-changed', refresh))
         .then((stop) => {
@@ -162,6 +173,7 @@ export function App(): React.JSX.Element {
       unlisten?.();
       window.removeEventListener('orchevia-workspace-changed', refresh);
       document.removeEventListener('visibilitychange', resumeActivity);
+      document.removeEventListener('visibilitychange', readMissed);
     };
   }, []);
   useEffect(() => {
