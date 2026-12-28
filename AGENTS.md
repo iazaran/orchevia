@@ -57,7 +57,8 @@ an installed Orchevia first, or the dev build just focuses it and exits.
 - Never hand-roll ✕ buttons, banners, or modal shells — use the shared
   components in `src/components/`: `<CloseButton variant>` (`modal` | `card`
   | `notice` | `ghost`), `<Notice variant onDismiss>` (info/warn/error
-  banners), `<Modal label onClose onBackdrop>` (dialogs). Backend rejections
+  banners), `<Modal label onClose onBackdrop>` (dialogs), `<CopyButton text>`
+  (says when it copied, and when it could not). Backend rejections
   become messages via `errorMessage()` (`src/lib/errors.ts`), never inline
   ternaries; guarded `localStorage` goes through `readLocal`/`writeLocal`
   (`src/lib/storage.ts`). Inline destructive-adjacent buttons:

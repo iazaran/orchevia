@@ -15,6 +15,7 @@ import {
   type Replacement,
 } from '../lib/share-copy';
 import { confirmDialog } from './ConfirmDialog';
+import { CopyButton } from './CopyButton';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 
@@ -111,32 +112,33 @@ export function ShareCopy({
     return null;
   };
 
-  const give = (
-    how: (copy: { text: string; all: Replacement[] }) => Promise<string | null>,
-  ): void => {
+  /** The copy as a file or for the clipboard. `null`: it is not ready, or not
+   * wanted, and the window says why. */
+  const give = async (
+    how: (copy: { text: string; all: Replacement[] }) => Promise<string | null> | string,
+  ): Promise<string | null> => {
     setBusy(true);
     setProblem(null);
     setMessage(null);
-    ready()
-      .then(async (copy) => {
-        const done = copy === null ? null : await how(copy);
-        if (done === null) return;
-        setEdited(false);
-        setMessage(done);
-      })
-      .catch((err: unknown) => setProblem(errorMessage(err)))
-      .finally(() => setBusy(false));
+    try {
+      const copy = await ready();
+      return copy === null ? null : await how(copy);
+    } catch (err) {
+      setProblem(errorMessage(err));
+      return null;
+    } finally {
+      setBusy(false);
+    }
   };
-  const save = (name: string, make: typeof copyHtml): void =>
-    give(async (copy) => {
-      const path = await getBackend().saveTextAs(name, make(copy.text, copy.all));
-      return path === null ? null : `Saved the copy to ${path}.`;
-    });
-  const copyText = (): void =>
-    give(async (copy) => {
-      await navigator.clipboard.writeText(copyMarkdown(copy.text, copy.all));
-      return 'Copied.';
-    });
+  const save = (name: string, make: typeof copyHtml): void => {
+    void give((copy) => getBackend().saveTextAs(name, make(copy.text, copy.all))).then(
+      (path) => {
+        if (path === null) return;
+        setEdited(false);
+        setMessage(`Saved the copy to ${path}.`);
+      },
+    );
+  };
 
   const close = (): void => {
     if (!edited) {
@@ -290,9 +292,11 @@ export function ShareCopy({
           )
         ) : (
           <>
-            <button type="button" className="btn" disabled={busy} onClick={copyText}>
-              Copy
-            </button>
+            <CopyButton
+              text={() => give((copy) => copyMarkdown(copy.text, copy.all))}
+              disabled={busy}
+              onCopied={() => setEdited(false)}
+            />
             <button
               type="button"
               className="btn"

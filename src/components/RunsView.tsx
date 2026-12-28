@@ -92,6 +92,7 @@ import {
 import { useAppStore } from '../store';
 import { MarkdownText, openClickedLink } from './Markdown';
 import { Modal } from './Modal';
+import { CopyButton } from './CopyButton';
 import { confirmDialog } from './ConfirmDialog';
 import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
@@ -1217,9 +1218,6 @@ export function RunsView(): React.JSX.Element {
   );
   const [reportOpen, setReportOpen] = useState(false);
   const [sharing, setSharing] = useState<number | null>(null);
-  // The run whose report was just copied.
-  const [copiedReportRun, setCopiedReportRun] = useState<string | null>(null);
-  const copiedReport = copiedReportRun !== null && copiedReportRun === activeRunId;
   const showRunOverlay = useAppStore((s) => s.showRunOverlay);
   const setView = useAppStore((s) => s.setView);
   const [findingsState, setFindingsState] = useState<{
@@ -2078,21 +2076,6 @@ export function RunsView(): React.JSX.Element {
                     report === undefined || report.stdout.trim() === ''
                       ? ''
                       : sharedReportText(report.stdout, note);
-                  const copyReport = (): void => {
-                    const runId = activeRun.id;
-                    try {
-                      void navigator.clipboard
-                        .writeText(fullText)
-                        .then(() => {
-                          setCopiedReportRun(runId);
-                        })
-                        .catch(() => {
-                          setCopiedReportRun(null);
-                        });
-                    } catch {
-                      setCopiedReportRun(null);
-                    }
-                  };
                   const downloadReport = (): void => {
                     void getBackend()
                       .saveTextAs(
@@ -2140,7 +2123,6 @@ export function RunsView(): React.JSX.Element {
                             <button
                               className="btn btn-primary"
                               onClick={() => {
-                                setCopiedReportRun(null);
                                 setReportOpen(true);
                               }}
                             >
@@ -2177,9 +2159,11 @@ export function RunsView(): React.JSX.Element {
                         <div className="run-report-actions">
                           {fullText !== '' && (
                             <div className="run-report-action-group">
-                              <button className="btn btn-ghost" onClick={copyReport}>
-                                {copiedReport ? 'Copied ✓' : 'Copy'}
-                              </button>
+                              <CopyButton
+                                key={activeRun.id}
+                                className="btn btn-ghost"
+                                text={fullText}
+                              />
                               <button className="btn btn-ghost" onClick={downloadReport}>
                                 Save as .md…
                               </button>
@@ -2247,9 +2231,7 @@ export function RunsView(): React.JSX.Element {
                             <button className="btn" onClick={downloadReport}>
                               Save as .md…
                             </button>
-                            <button className="btn btn-primary" onClick={copyReport}>
-                              {copiedReport ? 'Copied ✓' : 'Copy'}
-                            </button>
+                            <CopyButton className="btn btn-primary" text={fullText} />
                           </div>
                         </Modal>
                       )}

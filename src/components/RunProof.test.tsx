@@ -215,6 +215,43 @@ it('prepares a copy, and looks at the words of the person before it saves', asyn
   );
 });
 
+it('copies with the check mark, but never what nobody looked at', async () => {
+  // This also gives the page a clipboard that can be read.
+  const user = userEvent.setup();
+  open(evidence);
+  await user.click(
+    await screen.findByRole('button', { name: 'Prepare a copy to share' }),
+  );
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Prepare a copy to share' }),
+  );
+  const box = await dialog.findByRole('textbox', { name: /Text of the copy/ });
+  await user.type(box, 'Ask sam@example.com');
+  await user.click(dialog.getByRole('button', { name: 'Copy' }));
+  expect(await dialog.findByText(/There were more private details/)).toBeVisible();
+  expect(await navigator.clipboard.readText()).toBe('');
+  await user.click(dialog.getByRole('button', { name: 'Copy' }));
+  expect(await dialog.findByRole('button', { name: 'Copied ✓' })).toBeVisible();
+  const text = await navigator.clipboard.readText();
+  expect(text).toContain('This is a copy to share, with private details replaced');
+  expect(text).not.toContain('sam@example.com');
+  // The mark on the button says it, and no message besides.
+  expect(dialog.queryByText('Copied.')).toBeNull();
+  // What was copied is not lost, so nothing asks.
+  await user.click(dialog.getByRole('button', { name: /^Close/ }));
+  expect(screen.queryByText('Close without a copy?')).toBeNull();
+
+  // The window opens again, and the check of the words does not work.
+  await user.click(
+    await screen.findByRole('button', { name: 'Prepare a copy to share' }),
+  );
+  await screen.findByRole('textbox', { name: /Text of the copy/ });
+  vi.spyOn(getBackend(), 'findPrivateText').mockRejectedValue('No answer');
+  await user.click(screen.getByRole('button', { name: 'Copy' }));
+  expect(await screen.findByText('No answer')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+});
+
 it('asks before it throws away what the person wrote', async () => {
   const user = userEvent.setup();
   open(evidence);
