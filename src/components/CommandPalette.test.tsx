@@ -23,6 +23,28 @@ afterEach(() => {
   useAppStore.setState({ homeTask: '', pendingIntent: null });
 });
 
+it('brings the row that the arrow keys choose into view', () => {
+  const shown: (string | null)[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push(this.getAttribute('aria-selected') === 'true' ? this.id : null);
+  };
+  render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+  const field = screen.getByRole('combobox');
+  const rows = screen.getAllByRole('option');
+  shown.length = 0;
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  expect(shown).toEqual([rows[1]?.id, rows[0]?.id, rows.at(-1)?.id]);
+  // The rows moved under a mouse that rests: the choice of the keys stays.
+  const third = rows[2] as HTMLElement;
+  fireEvent.mouseMove(third, { screenX: 5, screenY: 5 });
+  fireEvent.mouseMove(third, { screenX: 5, screenY: 5 });
+  expect(rows.at(-1)).toHaveAttribute('aria-selected', 'true');
+  fireEvent.mouseMove(third, { screenX: 5, screenY: 6 });
+  expect(third).toHaveAttribute('aria-selected', 'true');
+});
+
 it('puts a typed task in the box of Home, where its AI is named first', () => {
   const close = vi.fn();
   render(<CommandPalette onClose={close} onOpenWizard={vi.fn()} />);
