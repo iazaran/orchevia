@@ -481,32 +481,34 @@ fn client() -> Result<reqwest::Client> {
         .map_err(|_| "Network unavailable.")?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
-/// How long a request may take. A large reply needs its time on a slow line:
-/// when it fails, it is sent again, and later replies wait behind it.
+/// How long this many bytes may take. A large reply needs its time on a slow
+/// line: when it fails, it is sent again, and later replies wait behind it.
 fn patience(bytes: usize) -> Duration {
     Duration::from_secs(10 + bytes as u64 / 25_000)
 }
+/// The longest answer that is read. A short question can have one.
+const LONGEST: usize = 2 * 1024 * 1024;
+/// Between two pieces of an answer. A slow line goes on, a dead one does not.
+const QUIET: Duration = Duration::from_secs(10);
 async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
     let base = origin().ok_or("This build has no workspace service configured.")?;
     let body = serde_json::to_vec(&body).map_err(|_| "Could not prepare request.")?;
     let sent = Utc::now().timestamp_millis();
-    let response = client()?
+    let begins = patience(body.len());
+    let request = client()?
         .post(format!("{base}/api/device/{path}"))
         .bearer_auth(key)
-        .timeout(patience(body.len()))
+        .timeout(begins + patience(LONGEST))
         .header("content-type", "application/json")
-        .body(body)
-        .send()
-        .await
-        .map_err(|error| {
-            if clock::broke_connection(&error) {
-                "Cannot connect securely with the date and time of this computer. Turn on automatic date and time. Local work is saved."
-            } else if path == "backup" {
-                UNCONFIRMED
-            } else {
-                "Cannot reach the service. Local work is saved."
-            }
-        })?;
+        .body(body);
+    let response = match tokio::time::timeout(begins, request.send()).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(error)) if clock::broke_connection(&error) => {
+            return Err("Cannot connect securely with the date and time of this computer. Turn on automatic date and time. Local work is saved.".into())
+        }
+        _ if path == "backup" => return Err(UNCONFIRMED.into()),
+        _ => return Err("Cannot reach the service. Local work is saved.".into()),
+    };
     clock::observe(sent, &response);
     match response.status().as_u16() {
         200 => (),
@@ -559,16 +561,17 @@ const ANSWER_PHONE: &str =
     "First answer on the phone: choose “Yes, they match” there. Then confirm here.";
 const TOO_LARGE: &str = "Workspace response is too large.";
 const INVALID_BODY: &str = "Invalid workspace response.";
+const INTERRUPTED: &str = "Interrupted response.";
 pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
     mut response: reqwest::Response,
 ) -> Result<T> {
     let mut data = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
+    while let Some(chunk) = tokio::time::timeout(QUIET, response.chunk())
         .await
-        .map_err(|_| "Interrupted response.")?
+        .map_err(|_| INTERRUPTED)?
+        .map_err(|_| INTERRUPTED)?
     {
-        if data.len() + chunk.len() > 2 * 1024 * 1024 {
+        if data.len() + chunk.len() > LONGEST {
             return Err(TOO_LARGE.into());
         }
         data.extend_from_slice(&chunk);
