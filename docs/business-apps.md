@@ -8,13 +8,34 @@ no technical knowledge.
 > **State in 1.2.0.** Every action was made from the official documentation of the app, read on
 > 24 December 2026, and tested against a stand-in for the app on the same computer. **None was
 > tested with a real account.** Try a reading action first, rehearse a changing one, and look at
-> its first result in the app.
+> its first result in the app. Orchevia says this too, where you choose an app, where you connect it
+> and in the step, until that action was tried with a real account.
+
+## Find an action
+
+Write what you want in your own words, such as `draft invoice`, `Odoo` or `Who owes me money?`. The
+search understands English, French, Dutch, German and Spanish, whatever the language of the app is.
+It works the same in each of these places:
+
+- **Home**: while you write a task, up to three actions show under **Ready without AI**. The button
+  **Apps** shows all business apps and what each one can do.
+- **Search** (`Ctrl+K`, on a Mac `⌘K`): every app and every action is a result.
+- **Add a step** in a workflow.
+- **Settings → Apps → + Add an app**.
+
+On Home and in Search, an action opens a new workflow with that action and a message with its result.
+What your words say already is filled in: “overdue invoices” lists only those that are too late.
+Nothing runs, connects or sends anything until you do it, and you can change every step.
+
+When you name an app, you get only its own actions. When you name a product that has no ready action,
+such as Google Drive, Orchevia says so. It then offers the setup for an AI step, if there is one, or
+the search in the public list. It does not show the app of another company instead.
 
 ## Add a step
 
 1. In a workflow, choose **Add a step** and type what you want: `draft invoice`, `customer`,
-   `booking`, `excel row`. Actions of apps are among the results, and those of an app that you
-   connected come first. Or choose **Look something up in a business app** or **Create something in
+   `booking`, `excel row`. An action that fits all your words comes before a step with AI, and
+   those of an app that you connected come first. Or choose **Look something up in a business app** or **Create something in
    a business app**.
 2. Choose the connection. If there is none, press **Connect** in the step.
 3. Fill in the fields. What the action needs comes first, and the rest is under **More you can fill
@@ -30,7 +51,9 @@ You choose the connection yourself.
 
 Press **Connect** in a step, or open **Settings → Apps → Business apps**. The window says where the
 app shows its key. Paste it and press **Connect**: Orchevia asks the app whether the key works before it keeps
-it.
+it. **+ Add an app** marks the apps that are connected or set up already, and opens them. HubSpot,
+Pipedrive, Stripe and Excel can be used in two ways there: with ready actions, without AI, or as
+tools for an AI step. The two are set up separately.
 
 - The key stays in the password store of your computer and goes only to that app. It is not in
   workflows, exports, backups or the web version.
@@ -161,3 +184,12 @@ To add an action:
 4. Add the answers of the stand-in in `crates/core/src/business/tests/`, with invented data. Tests
    never contact a real service.
 5. Name what the documentation does not say, here and in the `note` or `careful` text of the action.
+6. After a try with a real account, add `"tested": { "on": "2027-01-15", "account": "trial" }` to
+   the action, or to the app when all its actions were tried. `on` is the day and `account` the kind
+   of account. The line “Not tested with a real account yet” then goes away. Never add it for
+   a stand-in.
+
+`src/lib/app-words.json` holds the words that people use to look for an action, in five languages:
+other names of an app, everyday words, words that say nothing, and products that have no ready
+action. `src/lib/app-requests.test.ts` has requests of people with the action that must be among the
+first three. Add a request there when somebody did not find an action.

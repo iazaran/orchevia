@@ -196,6 +196,8 @@ Use notes you can share with your AI provider.
 
 1. On **Home**, describe the result you want and choose **Draft a workflow**. When you
    already have a workflow or a template for this goal, it shows under **Already there**.
+   Actions of [business apps](./business-apps.md#find-an-action) that fit show under
+   **Ready without AI**.
    You can also choose **Draft from this search** when a template search
    has no matches. Review the goal and add any project folder or inputs this
    task needs. Pick your AI under **Who drafts it** and generate the draft.
