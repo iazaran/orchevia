@@ -73,7 +73,7 @@ export interface LocalAi {
   models: AiModel[];
 }
 
-export const AI_SERVICES: readonly AiService[] = list as readonly AiService[];
+export const AI_SERVICES = list as readonly AiService[];
 
 export function aiService(id: string | undefined): AiService | undefined {
   return AI_SERVICES.find((service) => service.id === id);

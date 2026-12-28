@@ -4,7 +4,7 @@ import { __setMockBackendForTests, type Backend } from './backend';
 import { failureHelp } from './failure-help';
 import { typedAddress } from './mock-website';
 import { STEP_CHOICES } from './step-choices';
-import { touchLabel } from './touch';
+import { touchLabel, type TouchNames } from './touch';
 import {
   csvText,
   exportProblems,
@@ -237,7 +237,7 @@ describe('around the step', () => {
   });
 
   it('is explained by its name', () => {
-    const names = { profiles: [], lookup: () => undefined } as never;
+    const names = { profiles: [], lookup: () => undefined } as unknown as TouchNames;
     expect(
       JSON.stringify(touchLabel({ ...createEmptyWorkflow('A'), nodes: [step] }, names)),
     ).toContain('Open orders');

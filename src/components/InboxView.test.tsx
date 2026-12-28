@@ -279,7 +279,7 @@ it('names a run from a file by its file, and keeps the newer answer of two looks
   const { runId } = await backend.runWorkflow(stored.id);
   const run = await backend.getRun(runId);
   if (run === null) throw new Error('fixture');
-  const paused: StoredRun = {
+  const paused = {
     ...run,
     workflowId: 'file:9f2c',
     status: 'paused',

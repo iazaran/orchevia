@@ -15,6 +15,8 @@ import {
 import type { RunFeedback } from './feedback';
 import type { StoredNodeResult, Workflow, WorkflowNode } from './workflow';
 
+type Entry = Parameters<typeof correctedEntry>[2];
+
 const step = (
   id: string,
   type: WorkflowNode['type'],
@@ -314,7 +316,7 @@ describe('what was corrected in a run', () => {
         { field: 'Total', type: 'amount', text: '120.00', clear: true },
         { field: 'Due', type: 'date', text: '', clear: false },
       ],
-    } as never;
+    } as unknown as Entry;
     const found = correctedEntry(table, [], entry, {
       Total: '135.00',
       Due: '2027-01-03',
@@ -342,7 +344,9 @@ describe('what was corrected in a run', () => {
       source: nodes[at]?.id ?? '',
       target: id,
     }));
-    const values = [{ field: 'Total', type: 'amount', text: '1', clear: true }] as never;
+    const values = [
+      { field: 'Total', type: 'amount', text: '1', clear: true },
+    ] as unknown as Entry['values'];
     const writer = (nodeId: string): string | undefined =>
       correctedEntry(
         { ...reply, nodes, edges },

@@ -682,11 +682,11 @@ export function agentContextDetails(structuredJson?: string): {
       ['reported_cost_usd', 'estimated API USD'],
     ]) {
       if (!key || !label) continue;
-      const value: unknown = usage?.[key];
+      const value = usage?.[key];
       if (typeof value === 'number' && Number.isFinite(value) && value >= 0)
         hints.push(`${label}: ${String(value)}`);
     }
-    const turn: unknown = session?.turn;
+    const turn = session?.turn;
     const simulated = data.simulated === true;
     return {
       sessionLabel:

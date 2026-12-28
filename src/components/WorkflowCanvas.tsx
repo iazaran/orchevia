@@ -100,7 +100,7 @@ function toFlowNodes(
   issues: Record<string, 'error' | 'warning'>,
   direction: 'vertical' | 'horizontal',
 ): Node<CanvasNodeData>[] {
-  return wf.nodes.map((n: WorkflowNode) => ({
+  return wf.nodes.map((n) => ({
     ...asFlowNode(wf, n),
     id: n.id,
     type: 'orchevia',
@@ -166,7 +166,7 @@ export function toFlowEdges(
   }
   const upper = new Map(wf.edges.map((e) => [key(e), e.id]));
   const steps = new Map(wf.nodes.map((node) => [node.id, stepName(node.id, node)]));
-  return wf.edges.map((e: WorkflowEdge) => ({
+  return wf.edges.map((e) => ({
     id: e.id,
     source: e.source,
     target: e.target,

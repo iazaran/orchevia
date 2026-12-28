@@ -1102,7 +1102,7 @@ export function parseWorkflowJson(text: string): Workflow {
     throw new Error('Workflow JSON must be an object.');
   }
   const wf = parsed as Record<string, unknown>;
-  const schemaVersion: unknown = wf['schemaVersion'];
+  const schemaVersion = wf['schemaVersion'];
   if (typeof schemaVersion !== 'number') {
     throw new Error('Workflow JSON needs a numeric schemaVersion.');
   }
@@ -3520,7 +3520,7 @@ export function createCommitPrWorkflow(repoDir: string, branch: string): Workflo
             title: '{{input.prTitle}}',
             body: 'Created from Orchevia.',
             base: 'main',
-            head: branch || '',
+            head: branch,
             draft: true,
           },
           workingDir: repoDir,
