@@ -195,7 +195,8 @@ setting of the workflow that runs decides:
 A worktree can also start from
 [the newest state on the server](./integrations.md#start-from-the-newest-state-on-the-server-v130)
 instead of the last commit (v1.3.0). Orchevia fetches it before the first step, and the run stops
-there when that fails.
+there when that fails. Folders that had to stay after their runs are in
+[one list](./integrations.md#what-runs-left-behind-v130).
 
 To hand work from one item to the next, commit it on a branch or leave the setting off
 for the workflow below.

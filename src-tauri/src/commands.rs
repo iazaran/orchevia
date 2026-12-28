@@ -5,6 +5,7 @@
 
 use orchevia_core::private_mode;
 use orchevia_core::scheduler::RunStarter;
+use orchevia_core::worktree::left_behind::{self, LeftBehind, LookedAt};
 use orchevia_core::worktree::Leaving;
 use orchevia_core::{
     agents::{
@@ -2504,6 +2505,49 @@ pub async fn open_run_worktree(state: State<'_, AppState>, run_id: String) -> Re
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Copies of projects that runs left on this computer. They are looked at one
+/// by one with [`look_at_left_behind`], because that takes a while.
+#[tauri::command]
+pub async fn left_behind(state: State<'_, AppState>) -> Result<Vec<LeftBehind>, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || left_behind::list(&db))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The size of one of these copies, and whether Git has everything in it.
+#[tauri::command]
+pub async fn look_at_left_behind(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<LookedAt, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || left_behind::look_at(&db, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Remove one of these copies when Git has everything in it now.
+#[tauri::command]
+pub async fn remove_left_behind(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<orchevia_core::worktree::WorktreeRemoval, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || left_behind::remove(&db, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Show one of these copies in the file manager.
+#[tauri::command]
+pub async fn open_left_behind(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || left_behind::open(&db, &path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// The worktree folders that deleting a run, all runs of a workflow or every

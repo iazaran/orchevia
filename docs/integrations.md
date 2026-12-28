@@ -58,6 +58,8 @@ work in its own copy** under **More settings**. It is off unless you choose it, 
   counts as lost. Otherwise it stays, and the run says why.
 - A failed run keeps its folder. Remove it from the run's page once you do not need
   it. Orchevia never forces a removal and never deletes a branch.
+- **Settings → Tools & folders** shows every folder that is still there. See
+  [what runs left behind](#what-runs-left-behind-v130).
 - A run that a **Run a workflow** step starts has its own worktree when its workflow
   has this setting. Otherwise it works in the worktree of the nearest run above that uses
   the same repository. See [Folders](./execution.md#running-another-workflow-v110).
@@ -93,6 +95,34 @@ old. With it, Orchevia fetches first, right before the first step.
   not a Git repository.
 - Practice and test runs make no copy, so they fetch nothing. With **Nothing leaves this
   computer**, the start is refused.
+
+### What runs left behind (v1.3.0)
+
+**Settings → Tools & folders → What runs left behind** lists the folders of runs that are
+still on your computer. For each one it shows the workflow, the project, the folder, how old it is,
+its size, and whether it can go. Choose the ones that you do not need, then **Remove**. Orchevia asks
+once more, because you cannot bring a folder back.
+
+- **What is on the list.** Folders that a run in the history has, and folders with Orchevia's mark
+  in Git's own data about them. The second kind is left when you delete a run whose folder
+  had to stay. A folder that only has such a name, or a worktree that you made yourself, is never on it.
+- **What stays, whatever you choose.** A folder with changes that are not committed, with commits
+  that are on no branch, tag or remote, with files that Git ignores and that no tool makes
+  again, or with a lock (`git worktree lock`). So does the folder of a run that is going, waits for
+  you, or failed and can still go on. The list says why. **Open folder** and **Open run** lead you
+  there, and **Check again** looks once more after you saved the work.
+- **What goes.** The folder and Git's own record of it, with the packages and other files that tools
+  make again. Branches and commits stay in your project. Orchevia looks at everything again right
+  before it removes a folder, and it never uses force. It never follows a link out of the folder.
+- **Folders without a run.** When the run is not in the history any more, the folder stays until
+  nothing has changed in Git there for 24 hours. Another Orchevia on this computer, for example with
+  other data, may still use it.
+- Orchevia stops counting the size of a very large folder and then says "more than". A browser
+  that is paired with your computer does not show this list.
+
+Copies for undoing changes are not on the list. They go
+[by themselves](./execution.md#undo-file-changes). Results in the workspace folder are not
+either: they are yours, and Orchevia never removes them.
 
 ## Worktree steps
 

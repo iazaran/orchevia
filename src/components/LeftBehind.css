@@ -1,0 +1,19 @@
+.left-behind {
+  margin: 0 0 12px;
+}
+
+.left-behind-copy {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.left-behind-copy > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.left-behind-copy code {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}

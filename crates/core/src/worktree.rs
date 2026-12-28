@@ -27,6 +27,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+pub mod left_behind;
 mod newest;
 
 /// The folder under the workspace folder that holds every run's worktree.
@@ -931,6 +932,8 @@ fn in_use(db: &SqliteDb, path: &str) -> Result<bool, String> {
 /// What is in a worktree that Git has nowhere else.
 #[derive(Debug, Default)]
 struct Leftovers {
+    /// Somebody told Git to keep it, with this reason or an empty one.
+    locked: Option<String>,
     branch: Option<String>,
     commit: String,
     changes: Vec<String>,
@@ -942,7 +945,12 @@ struct Leftovers {
 impl Leftovers {
     /// Why the folder must stay whatever the person says.
     fn unsaved(&self) -> Option<String> {
-        if !self.changes.is_empty() {
+        if let Some(why) = &self.locked {
+            Some(match why.is_empty() {
+                true => "Somebody locked it in Git.".into(),
+                false => format!("Somebody locked it in Git: {why}."),
+            })
+        } else if !self.changes.is_empty() {
             Some(format!(
                 "It has changes that are not committed: {}.",
                 names(&self.changes)
@@ -1130,7 +1138,14 @@ fn look(worktree: &RunWorktree) -> Result<Leftovers, String> {
         ],
         STATUS_SECS,
     )?;
-    let mut found = Leftovers::default();
+    let lock = admin_dir(Path::new(path)).map(|admin| admin.join("locked"));
+    let mut found = Leftovers {
+        locked: lock.filter(|lock| lock.exists()).map(|lock| {
+            let why = std::fs::read_to_string(lock).unwrap_or_default();
+            why.trim().trim_end_matches('.').to_string()
+        }),
+        ..Leftovers::default()
+    };
     for entry in status.split('\0').filter(|e| !e.trim().is_empty()) {
         let (code, file) = entry.split_at_checked(3).unwrap_or(("", entry));
         let file = file.to_string();
@@ -1240,19 +1255,24 @@ fn over(status: RunStatus) -> bool {
     matches!(status, RunStatus::Succeeded | RunStatus::Cancelled)
 }
 
+/// A failed run can go on in its folder. One that a step started can as long as
+/// the first run can be recovered.
+fn may_go_on(db: &SqliteDb, run: &crate::db::StoredRun) -> bool {
+    let recoverable = || {
+        let first = db.first_run(&run.id).and_then(|id| db.run_status(&id));
+        !first.is_ok_and(|status| status.is_some_and(over))
+    };
+    run.status == RunStatus::Failed && (run.execution.nested.is_none() || recoverable())
+}
+
 /// After a run ended: remove its worktree when nothing in it would be lost.
-/// A failed run keeps it, because a recovery continues there. A failed run
-/// that a step started keeps it as long as the first run can be recovered.
+/// A failed run that can go on keeps it.
 pub fn release(db: &SqliteDb, run_id: &str) {
     let Ok(Some(run)) = db.get_run(run_id) else {
         return;
     };
     let above = run.execution.nested.as_ref();
-    let recoverable = || {
-        let first = db.first_run(run_id).and_then(|id| db.run_status(&id));
-        !first.is_ok_and(|status| status.is_some_and(over))
-    };
-    if !over(run.status) && (run.status != RunStatus::Failed || above.is_none() || recoverable()) {
+    if !over(run.status) && (run.status != RunStatus::Failed || may_go_on(db, &run)) {
         return;
     }
     match run.execution.worktree.as_ref() {

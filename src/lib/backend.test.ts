@@ -1923,6 +1923,14 @@ it('gives each run its own worktree, keeps it after a failure and lets it go', a
   expect((await worktree(first))?.path).toContain('/Worktrees/app/DEV-7-');
   expect((await worktree(first))?.path).not.toBe((await worktree(second))?.path);
   await expect(backend.removeRunWorktree(first, false)).rejects.toThrow('still works');
+  const copies = await backend.leftBehind();
+  expect(copies.map(({ runId, workflow, stays }) => [runId, workflow, stays])).toEqual(
+    [first, second].map((id) => [
+      id,
+      'Fix a bug',
+      'A run that waits for you works in it.',
+    ]),
+  );
 
   await backend.approveRun(first, true);
   await vi.waitFor(async () =>
@@ -1931,10 +1939,23 @@ it('gives each run its own worktree, keeps it after a failure and lets it go', a
 
   await backend.approveRun(second, false);
   expect((await worktree(second))?.removed).toBeUndefined();
+  // It can go on there, so only its own page gives that up.
+  const [left, ...others] = await backend.leftBehind();
+  expect(others).toEqual([]);
+  expect(left).toMatchObject({ runId: second, repo: '/code/app' });
+  expect(left?.stays).toContain('can still go on there');
+  const path = left?.path ?? '';
+  expect((await backend.lookAtLeftBehind(path)).stays).toBe(left?.stays);
+  expect(await backend.removeLeftBehind(path)).toEqual({
+    removed: false,
+    reason: left?.stays,
+  });
+  await expect(backend.removeLeftBehind('/code/app')).rejects.toThrow('not there');
   await expect(backend.removeRunWorktree(second, false)).resolves.toEqual({
     removed: true,
   });
   await expect(backend.removeRunWorktree(second, false)).rejects.toThrow('no worktree');
+  expect(await backend.leftBehind()).toEqual([]);
   const plan = await backend.previewRecovery(second);
   await expect(
     backend.recoverRun(

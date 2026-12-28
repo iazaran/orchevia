@@ -152,6 +152,26 @@ export interface WorktreeRemoval {
   /** Only these ignored files are in the way. */
   ignored?: string[];
 }
+/** A copy of a project that a run left. Mirrors `worktree/left_behind.rs`. */
+export interface LeftBehind {
+  path: string;
+  /** The project that it is a copy of. */
+  repo: string;
+  /** The last run that worked there, while it is in the history. */
+  runId?: string;
+  workflow?: string;
+  madeAt?: string;
+  /** Why it stays, as far as this shows without a look at its files. */
+  stays?: string;
+}
+/** Mirrors `LookedAt` there. */
+export interface LookedAt {
+  /** Why it stays. Absent: Git has everything that is in it. */
+  stays?: string;
+  bytes: number;
+  /** `false`: it is larger, and Orchevia stopped counting. */
+  whole: boolean;
+}
 /** Mirrors `QuestionsPause`. */
 export interface QuestionsPause {
   since: string;

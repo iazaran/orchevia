@@ -8,6 +8,9 @@ use serde_json::json;
 /// A copy that starts from the newest state on the server.
 #[path = "worktree_fresh_tests.rs"]
 mod fresh;
+/// The list of copies that runs left on this computer.
+#[path = "worktree_left_tests.rs"]
+mod left;
 
 struct Bench {
     project: tempfile::TempDir,

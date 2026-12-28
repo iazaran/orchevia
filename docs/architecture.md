@@ -142,7 +142,8 @@
 - `worktree.rs`: the Git worktree of a run. Its owner cleans it up; a run below without
   one shares it (`plan_below`). A failed run below keeps its own until the first run can
   no longer be recovered (`release`). `worktree/newest.rs` fetches the commit that it starts from
-  when the workflow asks for the newest state on the server.
+  when the workflow asks for the newest state on the server. `worktree/left_behind.rs` lists the
+  folders that stayed. It decides nothing about a removal itself (`clean_up`).
 - The engine reports failures and actionable findings. Scheduled runs carry the `run-sched-` prefix.
 - Tauri: tray (generated icon, Show/Quit), hide-on-close background mode,
   start at sign-in (`login_start.rs`), keeping the computer awake (`awake.rs`),

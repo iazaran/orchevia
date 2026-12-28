@@ -176,6 +176,8 @@ Orchevia is open. Do not copy or change them while it runs. Use **Save a backup*
 `backups` holds the automatic copies.
 
 Files that runs made are in the workspace folder. **Settings → Tools & folders → Workspace** shows it.
+Copies of projects that runs left there are in **What runs left behind** on the same page, where you
+can [remove them](./integrations.md#what-runs-left-behind-v130).
 
 ## What was tested
 

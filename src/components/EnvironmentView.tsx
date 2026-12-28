@@ -38,6 +38,7 @@ import { useSimple } from '../lib/ui-mode';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { confirmDialog } from './ConfirmDialog';
+import { LeftBehindSection } from './LeftBehind';
 import { UndoSetting } from './UndoFiles';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -537,6 +538,7 @@ export function ToolsView(): React.JSX.Element {
         )}
         <WorkspaceSection />
         <UndoSetting />
+        {!pairedBrowser() && <LeftBehindSection />}
         {/* Most people never need these two. */}
         {simple && developer}
       </div>

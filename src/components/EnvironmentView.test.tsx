@@ -400,6 +400,7 @@ it('lists Git, the media tools and the workspace folder on Tools & folders', () 
     'Media and documents',
     'Workspace',
     'Undo file changes',
+    'What runs left behind',
   ]);
 });
 

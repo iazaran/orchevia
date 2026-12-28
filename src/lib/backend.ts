@@ -109,6 +109,8 @@ import {
   type ResolvedLimits,
   type RunExecution,
   type RunWorktree,
+  type LeftBehind,
+  type LookedAt,
   type WorktreeRemoval,
 } from './run-controls';
 import {
@@ -1095,6 +1097,14 @@ export interface Backend {
    * everything in them. The runs that its steps started have folders too.
    */
   runWorktreeFolders(runId: string | null, workflowId?: string): Promise<string[]>;
+  /** Copies of projects that runs left on this computer, the oldest first. */
+  leftBehind(): Promise<LeftBehind[]>;
+  /** The size of one of them and whether it may go. This can take a while. */
+  lookAtLeftBehind(path: string): Promise<LookedAt>;
+  /** Remove one of them when Git has everything in it at that moment. */
+  removeLeftBehind(path: string): Promise<WorktreeRemoval>;
+  /** Show one of them in the file manager. */
+  openLeftBehind(path: string): Promise<void>;
   deleteRun(runId: string): Promise<boolean>;
   clearFinishedRuns(): Promise<{ removed: number; kept: number }>;
   previewCommand(executable: string, args: string[]): Promise<string>;
@@ -2106,6 +2116,18 @@ class TauriBackend implements Backend {
       runId,
       workflowId: workflowId ?? null,
     });
+  }
+  leftBehind(): Promise<LeftBehind[]> {
+    return this.invoke('left_behind');
+  }
+  lookAtLeftBehind(path: string): Promise<LookedAt> {
+    return this.invoke('look_at_left_behind', { path });
+  }
+  removeLeftBehind(path: string): Promise<WorktreeRemoval> {
+    return this.invoke('remove_left_behind', { path });
+  }
+  openLeftBehind(path: string): Promise<void> {
+    return this.invoke('open_left_behind', { path });
   }
   deleteRun(runId: string): Promise<boolean> {
     return this.invoke('delete_run', { runId });
@@ -8557,6 +8579,73 @@ class MockBackend implements Backend {
 
   async openRunWorktree(runId: string): Promise<void> {
     this.endedWorktree(runId);
+    throw new Error('Opening folders is available in the desktop app.');
+  }
+
+  /** Mirrors `left_behind::list`. No run is forgotten here without its copy. */
+  async leftBehind(): Promise<LeftBehind[]> {
+    const last = new Map<string, StoredRun>();
+    for (const run of this.runs) {
+      const worktree = run.execution?.worktree;
+      if (worktree?.path === undefined || !hasWorktree(worktree)) continue;
+      const known = last.get(worktree.path);
+      if (
+        worktree.shared !== true &&
+        (known === undefined || known.startedAt < run.startedAt)
+      )
+        last.set(worktree.path, run);
+    }
+    const stays = (path: string, run: StoredRun): string | undefined => {
+      const there = this.runs.filter((r) => r.execution?.worktree?.path === path);
+      if (there.some((r) => r.status === 'paused'))
+        return 'A run that waits for you works in it.';
+      if (this.worktreeInUse(path)) return 'A run still works in it.';
+      const first = this.firstRun(run).status;
+      return run.status === 'failed' && first !== 'succeeded' && first !== 'cancelled'
+        ? 'Its run failed and can still go on there. If you do not need that, remove the worktree on the page of the run.'
+        : undefined;
+    };
+    return [...last]
+      .map(([path, run]) => {
+        const reason = stays(path, run);
+        const workflow = this.runWorkflows.get(run.id)?.name;
+        return {
+          path,
+          repo: run.execution?.worktree?.repo ?? '',
+          runId: run.id,
+          ...(workflow === undefined ? {} : { workflow }),
+          madeAt: run.startedAt,
+          ...(reason === undefined ? {} : { stays: reason }),
+        };
+      })
+      .sort((a, b) => a.madeAt.localeCompare(b.madeAt));
+  }
+
+  private async leftAt(path: string): Promise<LeftBehind> {
+    const found = (await this.leftBehind()).find((one) => one.path === path);
+    if (found === undefined)
+      throw new Error(
+        'This folder is not there any more, or something else took its place.',
+      );
+    return found;
+  }
+
+  async lookAtLeftBehind(path: string): Promise<LookedAt> {
+    const { stays } = await this.leftAt(path);
+    // The preview has no files.
+    return { ...(stays === undefined ? {} : { stays }), bytes: 0, whole: true };
+  }
+
+  async removeLeftBehind(path: string): Promise<WorktreeRemoval> {
+    const { stays, runId } = await this.leftAt(path);
+    if (stays !== undefined) return { removed: false, reason: stays };
+    this.removeMockWorktree(this.endedWorktree(runId ?? ''));
+    this.persist();
+    return { removed: true };
+  }
+
+  async openLeftBehind(path: string): Promise<void> {
+    await this.leftAt(path);
     throw new Error('Opening folders is available in the desktop app.');
   }
 

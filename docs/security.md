@@ -438,7 +438,10 @@ What this does not do:
   is treated as data: branch names are validated, paths are explicit, and
   worktree execution is opt-in isolation, not a sandbox. A run's own worktree has a
   mark in Git's data with the run's id. Orchevia works in it, and removes it, only
-  while that mark is there.
+  while that mark is there. The list
+  [What runs left behind](./integrations.md#what-runs-left-behind-v130) uses the same mark and
+  the same checks, once more right before each removal, and only on the computer itself: a paired
+  browser gets neither the list nor the removal.
 - **Fetching before a run.** With **Start from the newest state on the server**, Orchevia
   runs `git fetch` for one branch with the sign-in that Git already has on this computer. Git and SSH
   may not ask for a password there, so they fail instead. The fetch writes only Git's note
