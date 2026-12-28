@@ -3200,7 +3200,7 @@ impl SqliteDb {
         Ok(())
     }
 
-    /// Close process rows that were still running when the desktop app exited.
+    /// Close the steps of a run that ended while they were still running.
     pub fn fail_running_node_results(&self, run_id: &str, reason: &str) -> DbResult<usize> {
         let conn = self.connection()?;
         Ok(Self::fail_results_in(
@@ -3267,6 +3267,11 @@ impl SqliteDb {
             }
         }
         Ok(closed)
+    }
+
+    /// Whether a run is open, and this process is the one that works on it.
+    pub(crate) fn is_own_running(&self, run_id: &str) -> DbResult<bool> {
+        self.is_running_for(run_id, self.owner())
     }
 
     fn is_running_for(&self, run_id: &str, owner: Option<&str>) -> DbResult<bool> {
