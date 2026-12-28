@@ -164,7 +164,7 @@ pub fn actions_for(goal: &str, likely: &[String], connected: &[String]) -> AppAc
             possible.push((app, deed));
         }
     }
-    let is_connected = |app: &App| connected.iter().any(|id| *id == app.id);
+    let is_connected = |app: &App| connected.contains(&app.id);
 
     let mut named: Vec<(usize, &App)> = (catalog().apps.iter())
         .filter_map(|app| Some((mention(app, &request)?, app)))
