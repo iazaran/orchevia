@@ -29,7 +29,8 @@ const STATUS_PILL: Record<RunFeedback['status'], string> = {
   'not-processed': 'status-cancelled',
 };
 
-/** Write feedback on one step of a running or paused run. */
+/** Write feedback on one step of a running or paused run. In one that ended, only
+ * words that were never sent are shown. */
 export function FeedbackComposer({
   runId,
   nodeId,
@@ -89,12 +90,12 @@ export function FeedbackComposer({
         id={`${id}-text`}
         className="textarea"
         // Opened by its button to type into at once.
-        autoFocus
+        autoFocus={over === null}
         rows={3}
         maxLength={MAX_FEEDBACK_CHARS}
         placeholder="e.g. Keep compatibility with the old configuration."
         value={text}
-        readOnly={over !== null}
+        readOnly={over !== null || busy}
         aria-describedby={`${id}-timing`}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -135,7 +136,7 @@ export function FeedbackComposer({
           </>
         ) : (
           <>
-            <button className="btn btn-ghost" onClick={onClose}>
+            <button className="btn btn-ghost" onClick={over === 'ended' ? drop : onClose}>
               Close
             </button>
             <CopyButton text={text} />

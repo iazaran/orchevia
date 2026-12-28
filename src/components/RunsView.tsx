@@ -2643,32 +2643,33 @@ export function RunsView(): React.JSX.Element {
                               answers={answersOf(r) ?? []}
                             />
                           )}
-                          {composing && runWorkflow !== null && (
-                            <FeedbackComposer
-                              runId={activeRun.id}
-                              nodeId={r.nodeId}
-                              resultId={r.id}
-                              stepName={stepName(r.nodeId, workflowNode)}
-                              step={number}
-                              workflow={runWorkflow}
-                              state={activeRun.execution?.feedback}
-                              over={canFeedback ? null : live ? 'moved' : 'ended'}
-                              onSent={(item) => {
-                                setComposer(null);
-                                setFeedbackState((previous) => ({
-                                  runId: activeRun.id,
-                                  items: [
-                                    ...(previous?.runId === activeRun.id
-                                      ? previous.items
-                                      : []),
-                                    item,
-                                  ],
-                                }));
-                                void refreshRunData();
-                              }}
-                              onClose={() => setComposer(null)}
-                            />
-                          )}
+                          {(composing || (!live && latestForStep)) &&
+                            runWorkflow !== null && (
+                              <FeedbackComposer
+                                runId={activeRun.id}
+                                nodeId={r.nodeId}
+                                resultId={r.id}
+                                stepName={stepName(r.nodeId, workflowNode)}
+                                step={number}
+                                workflow={runWorkflow}
+                                state={activeRun.execution?.feedback}
+                                over={canFeedback ? null : live ? 'moved' : 'ended'}
+                                onSent={(item) => {
+                                  setComposer(null);
+                                  setFeedbackState((previous) => ({
+                                    runId: activeRun.id,
+                                    items: [
+                                      ...(previous?.runId === activeRun.id
+                                        ? previous.items
+                                        : []),
+                                      item,
+                                    ],
+                                  }));
+                                  void refreshRunData();
+                                }}
+                                onClose={() => setComposer(null)}
+                              />
+                            )}
                           <FeedbackList
                             items={stepFeedback}
                             stepNumber={(id) => stepNumber.get(id)}

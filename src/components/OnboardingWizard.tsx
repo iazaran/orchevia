@@ -1766,8 +1766,8 @@ export function OnboardingWizard({
     void getBackend()
       .getSetting(PERSONAL_SETTING)
       .then((raw) => {
-        savedRead.current = true;
         const saved = parsePersonalProfile(raw);
+        savedRead.current = raw === null || saved !== null;
         if (!alive || saved === null || edited.current) return;
         setTasksTouched(saved.tasks.length > 0);
         setProfile(saved);

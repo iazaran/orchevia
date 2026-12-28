@@ -539,6 +539,20 @@ it('goes on at once while no app is chosen, or after a question', async () => {
   expect(screen.getByLabelText('What you want done')).toHaveValue('Sum up my sales');
 });
 
+it('never replaces saved answers that make no sense to it', async () => {
+  const backend = setup();
+  const read = backend.getSetting.bind(backend);
+  vi.spyOn(backend, 'getSetting').mockImplementation((key) =>
+    key === PERSONAL_SETTING ? Promise.resolve('{"roles": ["trav') : read(key),
+  );
+  const save = vi.spyOn(backend, 'setSetting');
+  const onClose = vi.fn();
+  render(<OnboardingWizard onClose={onClose} />);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Skip setup' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save).not.toHaveBeenCalledWith(PERSONAL_SETTING, expect.anything());
+});
+
 it('never replaces saved answers that could not be read', async () => {
   const backend = setup();
   const saved = JSON.stringify({ roles: ['travel'], tasks: [], apps: [], ideas: [] });

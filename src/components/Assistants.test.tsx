@@ -261,6 +261,32 @@ describe('the page of one', () => {
     expect(run?.inputs?.['task']).toBe('Write a sign for the pool');
   });
 
+  it('keeps a task that did not start, also when its window was closed', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    let fail = (): void => undefined;
+    vi.spyOn(backend, 'giveAssistantTask').mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('The computer does not answer.'));
+        }),
+    );
+    render(<AssistantsView />);
+    const open = async (): Promise<HTMLElement> => {
+      await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+      return screen.getByLabelText('What should it prepare?');
+    };
+    const text = await open();
+    await user.type(text, 'Write a sign for the pool');
+    const window = within(screen.getByRole('dialog'));
+    await user.click(window.getByRole('button', { name: 'Do it now' }));
+    expect(text).toHaveAttribute('readonly');
+    await user.click(window.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(fail);
+    expect(await open()).toHaveValue('Write a sign for the pool');
+  });
+
   it('keeps a task that was left for the job that fits', async () => {
     const user = userEvent.setup();
     await setUp();

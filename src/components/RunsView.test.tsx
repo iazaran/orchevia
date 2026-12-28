@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
@@ -2530,6 +2538,52 @@ it('keeps feedback in view when the step goes on or the run ends before it is se
   show({ ...run, status: 'succeeded', finishedAt: '2026-11-11T10:05:00Z' }, again);
   expect(box()).toHaveValue('Keep the old names.');
   expect(screen.getByText(/not sent, because the run ended first/)).toBeVisible();
+  fireEvent.click(
+    within(box().closest('.feedback-composer') as HTMLElement).getByRole('button', {
+      name: 'Close',
+    }),
+  );
+  expect(screen.queryByLabelText(/Feedback on Implement/)).toBeNull();
+});
+
+it('sends the words that are shown, and keeps those of a run that ended meanwhile', async () => {
+  const run: StoredRun = {
+    id: 'readable',
+    workflowId: 'readable-wf',
+    status: 'running',
+    startedAt: '2026-11-11T10:00:00Z',
+  };
+  const rows = [readableRow({ stdout: 'v1' })];
+  let answer = (): void => undefined;
+  await renderRun(run, rows, readableWorkflow);
+  const submit = vi.spyOn(getBackend(), 'submitStepFeedback').mockImplementation(
+    () =>
+      new Promise((_, reject) => {
+        answer = () => reject(new Error('The computer does not answer.'));
+      }),
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Send feedback on Implement, step 1' }),
+  );
+  const box = (): HTMLElement => screen.getByLabelText(/Feedback on Implement/);
+  fireEvent.change(box(), { target: { value: 'Keep the old names.' } });
+  expect(box()).not.toHaveAttribute('readonly');
+  fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+  expect(box()).toHaveAttribute('readonly');
+  expect(submit).toHaveBeenCalledOnce();
+  act(answer);
+  expect(await screen.findByText('The computer does not answer.')).toBeVisible();
+  expect(box()).not.toHaveAttribute('readonly');
+
+  // Somebody leaves the page, and the run ends.
+  cleanup();
+  await renderRun(
+    { ...run, status: 'succeeded', finishedAt: '2026-11-11T10:05:00Z' },
+    rows,
+    readableWorkflow,
+  );
+  await waitFor(() => expect(box()).toHaveValue('Keep the old names.'));
+  expect(box()).not.toHaveFocus();
   fireEvent.click(
     within(box().closest('.feedback-composer') as HTMLElement).getByRole('button', {
       name: 'Close',

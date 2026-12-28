@@ -47,11 +47,12 @@ export function AssistantTaskWindow({
     useAppStore.setState(({ typedTasks }) => ({
       typedTasks: { ...typedTasks, [kind.id]: typed },
     }));
+  const [busy, setBusy] = useState(false);
   const close = (): void => {
-    keep({ task: '', files: '' });
+    // While it starts, nobody knows yet whether the words are still needed.
+    if (!busy) keep({ task: '', files: '' });
     onClose();
   };
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fits = jobForTask(kind, task);
   const added = view.jobs.some(({ job }) => job === fits?.id);
@@ -59,6 +60,7 @@ export function AssistantTaskWindow({
   const acts = mayAct(used?.connection);
   const start = async (): Promise<void> => {
     const backend = getBackend();
+    keep({ task, files });
     // It had only jobs without an AI, its AI is gone, or this is another one.
     if (profile !== '' && profile !== view.profile)
       await backend.setUpAssistant({
@@ -93,6 +95,7 @@ export function AssistantTaskWindow({
             dir="auto"
             rows={5}
             value={task}
+            readOnly={busy}
             autoFocus
             onChange={(e) => setTask(e.target.value)}
           />
@@ -129,6 +132,7 @@ export function AssistantTaskWindow({
             id="assistant-task-files"
             label="this task"
             value={files}
+            disabled={busy}
             onChange={setFiles}
           />
         </div>

@@ -37,7 +37,7 @@ import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { AlongsideLines, useHandOver } from './Alongside';
 import { useResume } from './ResumeQuestion';
-import { KEPT_NEWER, mayReplace } from './mayReplace';
+import { KEPT_NEWER, mayReplace, toChange } from './mayReplace';
 import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
 import { Switch } from './Switch';
 import { TouchDialog } from './TouchLabel';
@@ -551,7 +551,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               saving={saving.has(s.id)}
               firing={firing.has(s.id)}
               onToggle={(on) => setScheduleEnabled(s, on)}
-              onEdit={() => setEditingSchedule({ ...s })}
+              onEdit={() => setEditingSchedule(toChange(s))}
               onFire={() => fireNow(s.id)}
               onDelete={() => {
                 void confirmDialog({
@@ -707,7 +707,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               )}
               <div className="profile-actions">
                 {mayEdit() && (
-                  <button className="btn" onClick={() => setEditingWatcher({ ...w })}>
+                  <button className="btn" onClick={() => setEditingWatcher(toChange(w))}>
                     Edit
                   </button>
                 )}

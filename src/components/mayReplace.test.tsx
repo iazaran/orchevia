@@ -9,7 +9,7 @@ import { useAppStore } from '../store';
 import { AgentsView } from './AgentsView';
 import { AutomationsView } from './AutomationsView';
 import { ConfirmHost } from './ConfirmDialog';
-import { KEPT_NEWER } from './mayReplace';
+import { KEPT_NEWER, mayReplace } from './mayReplace';
 
 type Mock = ReturnType<typeof __setMockBackendForTests>;
 let backend: Mock;
@@ -103,4 +103,60 @@ it('asks before an open form of an AI replaces a newer version', async () => {
   await user.click(within(form).getByRole('button', { name: /^Save/ }));
   expect(await screen.findByText('The computer does not answer.')).toBeVisible();
   expect(save).not.toHaveBeenCalled();
+});
+
+it('asks before an open form brings back what another device deleted', async () => {
+  const user = userEvent.setup();
+  const workflow = createEmptyWorkflow('Read');
+  const watcher: Watcher = {
+    id: 'watch',
+    name: 'News',
+    workflowId: workflow.id,
+    kind: 'newEntry',
+    address: 'https://example.org/feed',
+    repoDir: '',
+    enabled: false,
+    checkIntervalSecs: 3600,
+  };
+  await backend.saveWorkflow(workflow);
+  await backend.saveWatcher(watcher);
+  await useAppStore.getState().refreshWorkflows();
+  await useAppStore.getState().refreshAutomations();
+  render(
+    <>
+      <AutomationsView />
+      <ConfirmHost />
+    </>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const form = await screen.findByRole('dialog', { name: 'Watcher editor' });
+  await backend.deleteWatcher('watch');
+  const save = vi.spyOn(backend, 'saveWatcher');
+  const answer = async (name: string): Promise<void> => {
+    await user.click(within(form).getByRole('button', { name: /^Save/ }));
+    const asked = await screen.findByRole('alertdialog', { name: /Bring back 'News'/ });
+    await user.click(within(asked).getByRole('button', { name }));
+  };
+  await answer('Cancel');
+  expect(await within(form).findByText(KEPT_NEWER)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  await answer('Bring back');
+  await waitFor(() => {
+    expect(save).toHaveBeenCalledOnce();
+  });
+});
+
+it('sees that somebody else took back the start with the newest one', async () => {
+  const watcher = { id: 'w', name: 'News', startWithNewest: true };
+  const form = { ...watcher, name: 'All news' };
+  render(<ConfirmHost />);
+  const save = (now: object): Promise<boolean> =>
+    mayReplace(form, watcher, () => Promise.resolve([{ ...watcher, ...now }]));
+  // Its first check did that.
+  await expect(
+    save({ startWithNewest: undefined, lastCheckedAt: '2026-12-28T09:00:00Z' }),
+  ).resolves.toBe(true);
+  const saving = save({ startWithNewest: undefined });
+  await userEvent.click(within(await question()).getByRole('button', { name: 'Cancel' }));
+  await expect(saving).resolves.toBe(false);
 });

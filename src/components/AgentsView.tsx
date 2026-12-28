@@ -67,7 +67,7 @@ import { BrowseButton, DirPicker } from './DirPicker';
 import { DurationField } from './DurationField';
 import { ToolRulesField } from './ToolRulesField';
 import { confirmDialog } from './ConfirmDialog';
-import { KEPT_NEWER, mayReplace } from './mayReplace';
+import { KEPT_NEWER, mayReplace, toChange } from './mayReplace';
 import { SettingsHeader } from './SettingsView';
 import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
@@ -644,7 +644,7 @@ export function AgentsView(): React.JSX.Element {
           </div>
 
           <div className="profile-actions">
-            <button className="btn" onClick={() => openEditor(p)}>
+            <button className="btn" onClick={() => openEditor(toChange(p))}>
               Edit
             </button>
             <button
