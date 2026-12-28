@@ -114,8 +114,12 @@ export function useSentActions(
   loadMore: () => void;
   put: (action: OutsideAction) => void;
 } {
-  const [actions, setActions] = useState<OutsideAction[] | null>(null);
-  const [more, setMore] = useState(false);
+  // What another run or another choice sent never stands under this one.
+  const which = `${runId ?? ''} ${String(uncertain === true)}`;
+  const [list, setList] = useState<{ of: string; actions: OutsideAction[] } | null>(null);
+  const actions = list?.of === which ? list.actions : null;
+  const [moreOf, setMoreOf] = useState(false);
+  const more = actions !== null && moreOf;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const request = useRef(0);
@@ -133,10 +137,14 @@ export function useSentActions(
         .then((found) => {
           if (request.current !== mine) return;
           setProblem(null);
-          setMore(found.length === ACTIONS_PER_PAGE);
-          setActions((now) =>
-            before === undefined ? found : [...(now ?? []), ...found],
-          );
+          setMoreOf(found.length === ACTIONS_PER_PAGE);
+          setList((now) => ({
+            of: which,
+            actions:
+              before === undefined || now?.of !== which
+                ? found
+                : [...now.actions, ...found],
+          }));
         })
         .catch((err: unknown) => {
           if (request.current === mine) setProblem(errorMessage(err));
@@ -145,7 +153,7 @@ export function useSentActions(
           if (request.current === mine) setBusy(false);
         });
     },
-    [runId, uncertain],
+    [runId, uncertain, which],
   );
   useEffect(() => {
     const timer = setTimeout(load, 0);
@@ -163,8 +171,12 @@ export function useSentActions(
     problem,
     loadMore: () => load(actions?.at(-1)?.id),
     put: (action) =>
-      setActions(
-        (now) => now?.map((one) => (one.id === action.id ? action : one)) ?? null,
+      setList(
+        (now) =>
+          now && {
+            ...now,
+            actions: now.actions.map((one) => (one.id === action.id ? action : one)),
+          },
       ),
   };
 }

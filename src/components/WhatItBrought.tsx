@@ -398,8 +398,8 @@ export function WhatItBrought({
   /** Counts how often the person asked for new numbers. */
   asked: number;
 }): React.JSX.Element {
-  const [found, setFound] = useState<Benefit | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ of: string; found: Benefit } | null>(null);
+  const [failed, setFailed] = useState<{ of: string; why: string } | null>(null);
   const [saved, setSaved] = useState(0);
   const [open, setOpen] = useState<'numbers' | 'copy' | null>(null);
   const latest = useRef(0);
@@ -407,6 +407,10 @@ export function WhatItBrought({
   const [today] = useState(() => Math.floor(Date.now() / DAY) * DAY);
   const end = to === '' ? today : Date.parse(`${to}T00:00:00Z`);
   const fine = start <= end;
+  // Numbers of other days or of another workflow never stand under this choice.
+  const chosen = `${String(start)} ${String(end)} ${workflowId}`;
+  const found = result?.of === chosen ? result.found : null;
+  const error = failed?.of === chosen ? failed.why : null;
   useEffect(() => {
     if (!fine) return;
     const number = ++latest.current;
@@ -416,15 +420,15 @@ export function WhatItBrought({
         to: new Date(end + DAY).toISOString(),
         workflowIds: workflowId === '' ? [] : [workflowId],
       })
-      .then((result) => {
+      .then((benefit) => {
         if (number !== latest.current) return;
-        setFound(result);
-        setError(null);
+        setResult({ of: chosen, found: benefit });
+        setFailed(null);
       })
       .catch((err: unknown) => {
-        if (number === latest.current) setError(errorMessage(err));
+        if (number === latest.current) setFailed({ of: chosen, why: errorMessage(err) });
       });
-  }, [start, end, fine, workflowId, asked, saved]);
+  }, [start, end, fine, workflowId, chosen, asked, saved]);
   const names = useMemo(
     () => new Map(found?.workflows.map((one) => [one.workflowId, one.workflow])),
     [found],
