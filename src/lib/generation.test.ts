@@ -403,6 +403,18 @@ describe('assistanceChanges', () => {
     ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI step”' }]);
   });
 
+  it('names new rules for the AI steps apart from the other settings', () => {
+    const base = createEmptyWorkflow('Rules');
+    const rules = { ...base, defaults: { ...base.defaults, aiRules: 'Be short.' } };
+    expect(assistanceChanges(base, rules).summary).toEqual([
+      { field: 'aiRules', text: 'Change the rules for every AI step' },
+    ]);
+    const copy = { ...rules, defaults: { ...rules.defaults, worktree: true } };
+    expect(assistanceChanges(rules, copy).summary).toEqual([
+      { field: 'defaults', text: 'Change workflow defaults' },
+    ]);
+  });
+
   it('names changed usage limits', () => {
     const base = createEmptyWorkflow('Limits');
     const limited: Workflow = { ...base, limits: { maxAgentAttempts: 3 } };

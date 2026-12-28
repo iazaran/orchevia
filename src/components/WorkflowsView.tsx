@@ -11,6 +11,7 @@ import { HelpMark } from './HelpMark';
 import { AlongsideCard } from './Alongside';
 import { DraftChecks } from './DraftChecks';
 import { DraftConnections } from './DraftConnections';
+import { DraftForAll } from './DraftForAll';
 import { useAppConnections } from './useAppConnections';
 import { withConnections } from '../lib/draft-connections';
 import { likelyActions } from '../lib/likely-actions';
@@ -3265,6 +3266,7 @@ export function WorkflowsView(): React.JSX.Element {
                     }
                   />
                 )}
+                <DraftForAll draft={preview.workflow} />
                 <TouchDetails workflow={preview.workflow} />
                 {refinementChanges !== null && (
                   <section

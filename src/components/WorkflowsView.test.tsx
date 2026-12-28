@@ -520,7 +520,11 @@ it('reviews the help of an AI before replacing the current workflow and never ru
   });
   await backend.setSetting('workflow.assistanceProfileId', profile.id);
   const initialWorkflowCount = (await backend.listWorkflows()).length;
-  const proposed = { ...structuredClone(original), name: 'Reviewed improvement' };
+  const proposed = {
+    ...structuredClone(original),
+    name: 'Reviewed improvement',
+    defaults: { ...original.defaults, aiRules: 'Use short labels.' },
+  };
   const generate = vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
     generationId: 'assistance',
     proposalName: proposed.name,
@@ -570,6 +574,10 @@ it('reviews the help of an AI before replacing the current workflow and never ru
   expect(
     within(changes).getByText('Rename the workflow to “Reviewed improvement”'),
   ).toBeVisible();
+  expect(within(changes).getByText('Change the rules for every AI step')).toBeVisible();
+  expect(within(region).getByRole('region', { name: 'For all steps' })).toHaveTextContent(
+    'Use short labels.',
+  );
   const exactChanges = within(changes).getByText('The exact changes (JSON)');
   expect(exactChanges.closest('details')).not.toHaveAttribute('open');
   await user.click(exactChanges);

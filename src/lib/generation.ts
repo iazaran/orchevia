@@ -697,7 +697,10 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
   };
   add('name', base.name, proposed.name, `Rename the workflow to “${proposed.name}”`);
   add('inputs', base.inputs ?? [], proposed.inputs ?? [], 'Change workflow inputs');
-  add('defaults', base.defaults, proposed.defaults, 'Change workflow defaults');
+  const { aiRules, ...settings } = base.defaults ?? {};
+  const { aiRules: newRules, ...newSettings } = proposed.defaults ?? {};
+  add('defaults', settings, newSettings, 'Change workflow defaults');
+  add('aiRules', aiRules, newRules, 'Change the rules for every AI step');
   add('limits', base.limits, proposed.limits, 'Change usage limits');
   const otherSettings = (
     config: NodeConfig,
