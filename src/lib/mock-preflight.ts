@@ -1,6 +1,7 @@
 /**
  * The check before a run in the browser copy (twin of `preflight.rs`). A
- * browser sees no folders and no programs, so it says nothing about them.
+ * browser sees no folders, no programs and no environment variables, and it
+ * never got the tools of an app, so it says nothing about them.
  */
 import type { AgentProfile } from './agents';
 import {

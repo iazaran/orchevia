@@ -3,6 +3,9 @@ import { it, expect, vi } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
 import { createEmptyWorkflow } from '../lib/workflow';
 import type { GenerationPreview } from '../lib/generation';
+import { useAppStore } from '../store';
+import { createDefaultProfile } from '../lib/agents';
+import { largeDraft } from '../test/large-draft';
 import { DraftChecks } from './DraftChecks';
 
 const preview: GenerationPreview = {
@@ -94,4 +97,24 @@ it('lists example routes with the way each one ends', async () => {
   const routes = screen.getByText('Examples of what can happen').closest('details')!;
   expect(routes).toHaveTextContent('Every step works. The run reaches End.Build → End');
   expect(routes).toHaveTextContent('“Build” fails. The run stops there as failed.Build');
+});
+
+it('asks once for a program, and names all steps that need it in one line', async () => {
+  const backend = __setMockBackendForTests();
+  const check = vi
+    .spyOn(backend, 'checkDraftResources')
+    .mockImplementation((_, all) =>
+      Promise.resolve(all.map(({ name }) => (name === 'jq' ? 'missing' : 'found'))),
+    );
+  const [first, second] = [createDefaultProfile('claude'), createDefaultProfile('codex')];
+  useAppStore.setState({ profiles: [first, second] });
+  render(<DraftChecks preview={largeDraft(first.id, second.id)} repoDir="/repo" />);
+  await screen.findByText(/^Before it starts by itself: \d+ points to look at$/);
+  const asked = check.mock.calls[0]?.[1].map(({ name }) => name) ?? [];
+  expect(new Set(asked).size).toBe(asked.length);
+  const line =
+    '“Read the ticket”, “Wait for the review bot” and “Move the ticket to In review” need jq · it is missing · found in the text of the step';
+  // Once with what to look at, and once in the list of all.
+  expect(screen.getAllByText(line)).toHaveLength(2);
+  expect(screen.getAllByText(/ needs? gh /)).toHaveLength(1);
 });

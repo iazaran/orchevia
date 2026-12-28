@@ -552,8 +552,9 @@ run:
   Orchevia knows can say their version. When a step names the tools that it needs, the AI
   may use them
 - keys: saved, and allowed for the host of the step
+- environment variables: those that a script of a Command step cannot do without
 - apps: saved, turned on, their program is there, and the app had the tool when Orchevia
-  last looked
+  last looked, with the fields that the step fills in
 - mailboxes, message services and websites that you showed: connected, on and still saved
 - the values of the start form, the monthly AI budget, and in an automation also what you
   allowed
@@ -574,6 +575,20 @@ test, and asks no AI. So it cannot always tell whether an AI is signed in. It th
 and uses the result of the last check in **Settings → AI agents**, if there is one.
 Windows does not say beforehand whether a folder can be written to, so there the check only
 names a file that is read-only.
+
+**Environment variables.** Orchevia looks at the text of a step that runs `bash -c`, `sh -c`
+or `dash -c`. A variable is needed when the script says so with `${NAME:?…}`, or when it uses
+a name in capitals after `set -u`. Orchevia only asks whether it is there. It never keeps or
+shows the value. The entry says how to set it on Linux, macOS or Windows, so that an app
+that you open from a menu sees it too. Nothing is said when the script sets the variable
+itself, has another value for it (`${NAME:-x}`), or reads another file with `source`, and
+nothing about a script in a file of its own. The preview of a new draft names the same
+variables, and only those that are missing.
+
+**An app that changed.** Orchevia remembers which fields each tool of an app has. The list
+says when a tool needs a field that the step does not fill in, or refuses one that it does.
+It goes by the last time that Orchevia asked the app for its tools. **List tools** in
+Settings → Apps asks again.
 
 **Check the connections** is the one part that uses the network, and only when you press
 it. The names of the hosts stand above the button. A site or an AI service online gets one

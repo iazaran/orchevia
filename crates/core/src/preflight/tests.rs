@@ -514,6 +514,40 @@ fn a_key_must_be_allowed_for_the_host_and_its_value_is_never_read() {
 }
 
 #[test]
+fn a_variable_that_is_not_there_is_named_once_and_never_its_value() {
+    let bench = Bench::new();
+    // Cargo sets the first one for each test.
+    let script = "set -eu\n: \"${CARGO_MANIFEST_DIR:?}\" \"${ORDER_TEST_KEY_THAT_IS_NOT_SET:?}\"\nx=\"$ORDER_TEST_KEY_THAT_IS_NOT_SET\"; echo \"${ORDER_TEST_URL:-$x}\"";
+    let run = |id: &str| {
+        step(
+            id,
+            "command",
+            json!({"executable": "bash", "args": ["-c", script]}),
+        )
+    };
+    let report = quiet(&bench.db, &flow("w", vec![run("read"), run("send")]));
+    let wrong: Vec<&Finding> = report
+        .findings
+        .iter()
+        .filter(|one| one.fix.is_some())
+        .collect();
+    let [one] = wrong[..] else {
+        panic!("{report:?}");
+    };
+    assert_eq!(
+        (one.code, one.severity),
+        ("variable-missing", Severity::MayStop)
+    );
+    assert_eq!(one.also_in, ["send"]);
+    assert!(
+        one.problem.contains("“ORDER_TEST_KEY_THAT_IS_NOT_SET”"),
+        "{one:?}"
+    );
+    let text = serde_json::to_string(&report).unwrap();
+    assert!(!text.contains(env!("CARGO_MANIFEST_DIR")), "{text}");
+}
+
+#[test]
 fn an_app_whose_tool_was_gone_may_stop_it() {
     let bench = Bench::new();
     let db = &bench.db;
@@ -540,8 +574,7 @@ fn an_app_whose_tool_was_gone_may_stop_it() {
     assert_eq!(codes(&quiet(db, &wf)), []);
     let tool = |name: &str| crate::draft_context::KnownTool {
         name: name.into(),
-        about: String::new(),
-        required: Vec::new(),
+        ..Default::default()
     };
     db.remember_mcp_tools(&server, &[tool("add_event")], Utc::now())
         .unwrap();
@@ -552,6 +585,58 @@ fn an_app_whose_tool_was_gone_may_stop_it() {
     db.remember_mcp_tools(&server, &[tool("list_events")], Utc::now())
         .unwrap();
     assert_eq!(codes(&quiet(db, &wf)), []);
+}
+
+#[test]
+fn a_tool_that_changed_names_the_app_the_tool_and_the_field() {
+    let bench = Bench::new();
+    let db = &bench.db;
+    let server: crate::mcp::McpServerConfig =
+        serde_json::from_value(json!({"id": "cal", "name": "Calendar", "command": "git"})).unwrap();
+    db.upsert_mcp_server(&server).unwrap();
+    let app = |args: Value| {
+        let config = json!({"mcpServerId": "cal", "mcpTool": "add_event", "mcpArgs": args});
+        flow("w", vec![step("app", "mcp", config)])
+    };
+    let wrong = |wf: &Workflow| -> Vec<(&str, String)> {
+        let found = quiet(db, wf).findings.into_iter();
+        let wrong = found.filter(|one| one.fix.is_some());
+        wrong
+            .map(|one| {
+                assert_eq!((one.severity, one.place), (Severity::MayStop, Place::Step));
+                (one.code, one.problem)
+            })
+            .collect()
+    };
+    let old = app(json!({"title": "Lunch", "when": "noon"}));
+    // Nobody looked at the app yet.
+    assert_eq!(wrong(&old), []);
+    let tools: Vec<crate::mcp::McpToolInfo> = serde_json::from_value(json!([{
+        "name": "add_event",
+        "description": "Add an event.",
+        "inputSchema": {
+            "properties": {"title": {"type": "string"}, "day": {"type": "string"}},
+            "required": ["title", "day"],
+            "additionalProperties": false
+        }
+    }]))
+    .unwrap();
+    let known = crate::draft_context::known_tools(&tools);
+    db.remember_mcp_tools(&server, &known, Utc::now()).unwrap();
+    assert_eq!(
+        wrong(&old),
+        [
+            (
+                "app-field-missing",
+                "The tool “add_event” of the app “Calendar” needs the field “day”, and the step does not fill it in.".into()
+            ),
+            (
+                "app-field-unknown",
+                "The tool “add_event” of the app “Calendar” does not know the field “when” that the step fills in.".into()
+            ),
+        ]
+    );
+    assert_eq!(wrong(&app(json!({"title": "Lunch", "day": ""}))), []);
 }
 
 #[test]
