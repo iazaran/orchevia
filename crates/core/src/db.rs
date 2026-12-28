@@ -338,6 +338,11 @@ const FOR_EVERY_AGENT: [&str; 2] = [
 /// When one of them was changed the last time.
 const AGENTS_CHANGED: &str = "agents.changedAt";
 
+/// The file is made smaller when this much of it is empty, and a quarter.
+const MIN_EMPTY_BYTES: i64 = 10 * 1024 * 1024;
+/// More than this takes too long for a start.
+const MOST_KEPT_BYTES: i64 = 256 * 1024 * 1024;
+
 impl SqliteDb {
     /// The connection, for modules that keep their own tables (run memory).
     pub(crate) fn connection(&self) -> DbResult<std::sync::MutexGuard<'_, Connection>> {
@@ -371,6 +376,25 @@ impl SqliteDb {
         };
         db.migrate()?;
         Ok(db)
+    }
+
+    /// SQLite keeps the place of deleted history in the file. Give it back once
+    /// that is a large part. Only for a moment when no other process has the
+    /// file open. An error changes nothing.
+    pub(crate) fn give_back_space(&self) -> DbResult<bool> {
+        let conn = self.connection()?;
+        let read =
+            |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get::<_, i64>(0));
+        let (pages, empty) = (read("page_count")?, read("freelist_count")?);
+        let size = read("page_size")?;
+        if empty * size < MIN_EMPTY_BYTES
+            || empty * 4 < pages
+            || (pages - empty) * size > MOST_KEPT_BYTES
+        {
+            return Ok(false);
+        }
+        conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(true)
     }
 
     pub(crate) fn set_process(&mut self, process: Arc<Process>) {
