@@ -424,40 +424,60 @@ pub(crate) fn own_pr(
     })
 }
 
+/// The changed files of a pull request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrFiles {
+    pub files: Vec<ChangedFileMeta>,
+    /// How many files GitHub counts. More than `files` when it did not list all.
+    pub total: usize,
+    /// The commit that they belong to, when gh tells it.
+    pub head: String,
+}
+
 /// Changed files with add/del counts.
-/// The changed files, and the commit that they belong to when gh tells it.
-pub fn pr_files(
-    runner: &GhRunner,
-    cwd: &str,
-    number: u64,
-) -> Result<(Vec<ChangedFileMeta>, String), String> {
+pub fn pr_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<PrFiles, String> {
     let num = number.to_string();
     // `gh pr diff` has no per-file counts; `pr view --json files` does.
-    let out = runner.run(cwd, &["pr", "view", &num, "--json", "files,headRefOid"])?;
+    let fields = "files,headRefOid,changedFiles";
+    let out = runner.run(cwd, &["pr", "view", &num, "--json", fields])?;
     let value: serde_json::Value = serde_json::from_str(&out)
         .map_err(|_| "Cannot parse `gh pr view --json files` output.".to_string())?;
     let files = value
         .get("files")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| format!("PR #{number} returned no file list."))?;
-    let head = value["headRefOid"].as_str().unwrap_or("").to_string();
-    let files = files
-        .iter()
-        .filter_map(|file| {
-            Some(ChangedFileMeta {
-                path: file.get("path")?.as_str()?.to_string(),
-                additions: file
-                    .get("additions")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0),
-                deletions: file
-                    .get("deletions")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0),
-            })
+    let count = |file: &serde_json::Value, name: &str| file[name].as_u64().unwrap_or(0);
+    let read = |file: &serde_json::Value| {
+        Some(ChangedFileMeta {
+            path: file["path"].as_str()?.to_string(),
+            additions: count(file, "additions"),
+            deletions: count(file, "deletions"),
         })
-        .collect();
-    Ok((files, head))
+    };
+    let mut files: Vec<ChangedFileMeta> = files.iter().filter_map(read).collect();
+    let total = value["changedFiles"].as_u64().unwrap_or(0) as usize;
+    // This first answer never has more than 100 files.
+    if total > files.len() {
+        let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/files?per_page=100");
+        let jq = ".[] | {path: .filename, additions, deletions}";
+        // Without it the step still has the first files, and says that some are
+        // missing. The last line can be cut in the middle.
+        let listed = runner.run(cwd, &["api", "--paginate", &path, "--jq", jq]);
+        let all: Vec<ChangedFileMeta> = listed
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| read(&serde_json::from_str(line).ok()?))
+            .collect();
+        let known: HashSet<&str> = all.iter().map(|file| file.path.as_str()).collect();
+        if files.iter().all(|file| known.contains(file.path.as_str())) {
+            files = all;
+        }
+    }
+    Ok(PrFiles {
+        total: total.max(files.len()),
+        files,
+        head: value["headRefOid"].as_str().unwrap_or("").to_string(),
+    })
 }
 
 /// CI/check conclusions for a PR.
@@ -1013,9 +1033,29 @@ if [ "$1" = "pr" ] && [ "$2" = "list" ]; then
   echo '[{"number":7,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc123","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[{"name":"bug"}]}]'
   exit 0
 fi
-if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$5" = "files,headRefOid" ]; then
-  echo '{"headRefOid":"abc123","files":[{"path":"a.ts","additions":10,"deletions":2}]}'
+if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$5" = "files,headRefOid,changedFiles" ]; then
+  case "$3" in
+    7) total=1 ;;
+    *) total=4 ;;
+  esac
+  echo '{"headRefOid":"abc123","changedFiles":'$total',"files":[{"path":"a.ts","additions":10,"deletions":2}]}'
   exit 0
+fi
+if [ "$1 $2" = "api --paginate" ]; then
+  case "$3" in
+    'repos/{owner}/{repo}/pulls/70/files?per_page=100')
+      for name in a b c d; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
+      exit 0 ;;
+    'repos/{owner}/{repo}/pulls/71/files?per_page=100')
+      for name in a b c; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
+      printf '{"path":"d.t\n… [truncated]'
+      exit 0 ;;
+    'repos/{owner}/{repo}/pulls/72/files?per_page=100')
+      echo '{"path":"of-another-project.ts","additions":1,"deletions":1}'
+      exit 0 ;;
+  esac
+  echo 'HTTP 502' >&2
+  exit 1
 fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
   printf '{"number":%s,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc123","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[],"reviews":[{"author":{"login":"coderabbitai[bot]"},"body":"coderabbit: possible N+1","submittedAt":"2026-01-01T00:00:00Z"}],"comments":[{"author":{"login":"alice"},"body":"please rebase","path":"a.ts","line":12,"createdAt":"2026-01-02T00:00:00Z"}]}\n' "$3"
@@ -1124,8 +1164,8 @@ exit 1
     #[test]
     fn files_checks_comments_normalize() {
         let (dir, runner) = fixture_runner();
-        let (files, head) = pr_files(&runner, &cwd(&dir), 7).expect("files");
-        assert_eq!(head, "abc123");
+        let PrFiles { files, total, head } = pr_files(&runner, &cwd(&dir), 7).expect("files");
+        assert_eq!((total, head.as_str()), (1, "abc123"));
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "a.ts");
         assert_eq!(files[0].additions, 10);
@@ -1155,6 +1195,22 @@ exit 1
         ] {
             assert!(!refused(unclear), "{unclear}");
         }
+    }
+
+    #[test]
+    fn every_file_of_a_large_pull_request_is_listed_or_counted() {
+        let (dir, runner) = fixture_runner();
+        let listed = |number: u64| {
+            let found = pr_files(&runner, &cwd(&dir), number).expect("files");
+            let names: Vec<String> = found.files.into_iter().map(|file| file.path).collect();
+            (names.join(" "), found.total)
+        };
+        assert_eq!(listed(70), ("a.ts b.ts c.ts d.ts".into(), 4));
+        // The answer is too long and stops in the middle of a line.
+        assert_eq!(listed(71), ("a.ts b.ts c.ts".into(), 4));
+        // The list of something else, or none.
+        assert_eq!(listed(72), ("a.ts".into(), 4));
+        assert_eq!(listed(73), ("a.ts".into(), 4));
     }
 
     #[test]

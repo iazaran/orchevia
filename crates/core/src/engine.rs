@@ -6776,6 +6776,18 @@ async fn execute_git_task(
     }
 }
 
+/// Files of a pull request that the text of a step names.
+const MAX_LISTED: usize = 300;
+
+/// The last line of a list that does not name every file.
+fn more_files(all: usize, shown: usize) -> String {
+    match all.saturating_sub(shown) {
+        0 => String::new(),
+        1 => "… and 1 more file, not listed here.\n".into(),
+        more => format!("… and {more} more files, not listed here.\n"),
+    }
+}
+
 /// Blocking git work (runs on a blocking thread). Returns display text +
 /// structured JSON for downstream conditions/prompts.
 fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String), String> {
@@ -6792,6 +6804,7 @@ fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String)
             for file in status.changed_files.iter().take(50) {
                 display.push_str(&format!("{} {}\n", file.status, file.path));
             }
+            display.push_str(&more_files(status.changed_files.len(), 50));
             let mut structured_value = serde_json::to_value(&status).map_err(|e| e.to_string())?;
             // Cap embedded file lists; the display text already truncates.
             if let Some(files) = structured_value
@@ -8068,18 +8081,22 @@ fn do_github_op(
             Ok((display, about.to_string()))
         }
         Op::PrFiles { number } => {
-            let (files, head) = crate::github::pr_files(&runner, root, *number)?;
+            let found = crate::github::pr_files(&runner, root, *number)?;
+            let crate::github::PrFiles { files, total, head } = found;
             let mut display = String::new();
-            for file in files.iter().take(100) {
+            for file in files.iter().take(MAX_LISTED) {
                 display.push_str(&format!(
                     "{} +{} -{}\n",
                     file.path, file.additions, file.deletions
                 ));
             }
+            display.push_str(&more_files(total, files.len().min(MAX_LISTED)));
             let sources: Vec<_> = exact::pull_request(root, *number, &head)
                 .into_iter()
                 .collect();
-            let about = serde_json::json!({"files": files, "sources": sources, "folder": root});
+            let about = serde_json::json!({
+                "files": files, "total": total, "sources": sources, "folder": root,
+            });
             Ok((display, about.to_string()))
         }
         Op::PrChecks { number } => {
@@ -10192,6 +10209,28 @@ fn truncate_chars(s: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_list_of_files_says_how_many_it_leaves_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        let git = |args: &[&str]| crate::git::git(root, args, 20).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "me@example.com"]);
+        git(&["config", "user.name", "Me"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        let status = || do_git_op(&crate::workflow::GitOp::Status, root).unwrap().0;
+        for number in 0..50 {
+            std::fs::write(dir.path().join(format!("{number}.txt")), "").unwrap();
+        }
+        let all = status();
+        assert_eq!(all.lines().count(), 51, "{all}");
+        assert!(!all.contains('…'), "{all}");
+        std::fs::write(dir.path().join("more.txt"), "").unwrap();
+        assert!(status().ends_with("\n… and 1 more file, not listed here.\n"));
+        std::fs::write(dir.path().join("most.txt"), "").unwrap();
+        assert!(status().ends_with("\n… and 2 more files, not listed here.\n"));
+    }
 
     #[tokio::test]
     async fn v011_review_spend_pause_is_not_published_before_execution_cleanup() {

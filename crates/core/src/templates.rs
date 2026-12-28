@@ -3363,7 +3363,7 @@ case "$1 $2" in
   "api --hostname") echo '[{{"number":41,"title":"Handle retries","state":"open","updated_at":"2026-12-01"}}]' ;;
   "auth status") echo 'Logged in to github.com account reviewer (keyring)' ;;
   "pr view")
-    if [ "$5" = files,headRefOid ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
+    if [ "$5" = files,headRefOid,changedFiles ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
     echo '{{"number":7,"title":"Fix cart","state":"open","author":{{"login":"bob"}},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc","url":"https://github.com/acme/shop/pull/7","isDraft":false,"reviewRequests":[],"labels":[],"reviews":[{{"author":{{"login":"alice"}},"body":"Please handle an empty cart.","submittedAt":"2026-10-01T00:00:00Z"}}],"comments":[]}}' ;;
   "pr diff") printf 'diff --git a/src/cart.ts b/src/cart.ts\n+export const total = 0;\n' ;;
   "pr checkout") echo "Switched to fix-cart" ;;
