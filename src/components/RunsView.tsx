@@ -2465,8 +2465,10 @@ export function RunsView(): React.JSX.Element {
                     // run is live, and listed on the result it was written on.
                     const latestForStep = lastWorkingResult.get(r.nodeId) === r.id;
                     const canFeedback =
+                    const live =
+                      activeRun.status === 'running' || activeRun.status === 'paused';
                       mayRun() &&
-                      (activeRun.status === 'running' || activeRun.status === 'paused') &&
+                      live &&
                       latestForStep &&
                       !isBookkeeping(r) &&
                       !isQuestionRow(r.status) &&
@@ -2604,7 +2606,7 @@ export function RunsView(): React.JSX.Element {
                               answers={answersOf(r) ?? []}
                             />
                           )}
-                          {composing && canFeedback && runWorkflow !== null && (
+                          {composing && runWorkflow !== null && (
                             <FeedbackComposer
                               runId={activeRun.id}
                               nodeId={r.nodeId}
@@ -2614,6 +2616,7 @@ export function RunsView(): React.JSX.Element {
                               workflow={runWorkflow}
                               state={activeRun.execution?.feedback}
                               onSent={(item) => {
+                              over={canFeedback ? null : live ? 'moved' : 'ended'}
                                 setComposer(null);
                                 setFeedbackState((previous) => ({
                                   runId: activeRun.id,

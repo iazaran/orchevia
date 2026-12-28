@@ -2390,6 +2390,48 @@ it('sends feedback on a step of a live run and lists what became of it', async (
   expect(screen.getByText(/1 waiting/)).toBeInTheDocument();
 });
 
+it('keeps feedback in view when the step goes on or the run ends before it is sent', async () => {
+  const run: StoredRun = {
+    id: 'readable',
+    workflowId: 'readable-wf',
+    status: 'running',
+    startedAt: '2026-11-11T10:00:00Z',
+  };
+  const show = (next: StoredRun, rows: StoredNodeResult[]): void =>
+    act(() => useAppStore.setState({ runs: [next], runResults: { readable: rows } }));
+  await renderRun(run, [readableRow({ stdout: 'v1' })], readableWorkflow);
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Send feedback on Implement, step 1' }),
+  );
+  const box = (): HTMLElement => screen.getByLabelText(/Feedback on Implement/);
+  fireEvent.change(box(), { target: { value: 'Keep the old names.' } });
+
+  // The step works again, so its first result takes no feedback any more.
+  const again = [
+    readableRow({ stdout: 'v1' }),
+    readableRow({ id: 2, stdout: 'v2', status: 'running' }),
+  ];
+  show(run, again);
+  expect(box()).toHaveValue('Keep the old names.');
+  expect(screen.getByText(/not sent, because the step went on/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Send feedback' })).toBeNull();
+
+  // Its newest result opens with the same words.
+  fireEvent.click(screen.getByRole('button', { name: /^Send feedback on Implement/ }));
+  expect(box()).toHaveValue('Keep the old names.');
+  expect(screen.getByRole('button', { name: 'Send feedback' })).toBeEnabled();
+
+  show({ ...run, status: 'succeeded', finishedAt: '2026-11-11T10:05:00Z' }, again);
+  expect(box()).toHaveValue('Keep the old names.');
+  expect(screen.getByText(/not sent, because the run ended first/)).toBeVisible();
+  fireEvent.click(
+    within(box().closest('.feedback-composer') as HTMLElement).getByRole('button', {
+      name: 'Close',
+    }),
+  );
+  expect(screen.queryByLabelText(/Feedback on Implement/)).toBeNull();
+});
+
 it('offers no feedback on finished runs and links checks and corrections', async () => {
   const feedbackItems: import('../lib/feedback').RunFeedback[] = [
     {
