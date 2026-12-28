@@ -993,13 +993,12 @@ fn as_table(text: &str, own: Option<char>) -> Result<(Option<Cells>, Vec<Cells>)
 pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Result<NewRows, String> {
     let head = head.trim_start_matches('\u{feff}');
     let clean = |cell: String| if guard { no_formula(cell) } else { cell };
+    let is_empty = head.trim().is_empty();
+    // The names stand below a `sep=;` for Excel.
+    let (head, own) = table_start(head.trim_start());
+    let own = if sign == '\t' || is_empty { sign } else { own };
     let is_new = head.trim().is_empty();
-    let own = if sign == '\t' || is_new {
-        sign
-    } else {
-        cell_sign(head)
-    };
-    let (names, mut rows) = as_table(text, (sign == '\t' || !is_new).then_some(own))?;
+    let (names, mut rows) = as_table(text, (sign == '\t' || !is_empty).then_some(own))?;
     if names.is_none() {
         rows.retain(has_content);
     }
@@ -1007,7 +1006,7 @@ pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Resul
         let rows: Vec<Vec<String>> = (names.into_iter().chain(rows))
             .map(|row| row.into_iter().map(clean).collect())
             .collect();
-        let lines: Vec<String> = rows.iter().map(|row| csv_line(row, sign)).collect();
+        let lines: Vec<String> = rows.iter().map(|row| csv_line(row, own)).collect();
         return Ok(NewRows {
             lines: lines.join("\n"),
             // The first line names the columns.
@@ -1763,30 +1762,35 @@ fn size_to_compare(wanted: String, field: &str, items: &[Value]) -> Result<Strin
     if text_number(&wanted).is_some() {
         return Ok(wanted);
     }
-    let (mut is_filled, mut in_currency) = (false, false);
+    let (mut has_number, mut has_text, mut in_currency) = (false, false, false);
     for item in items {
         let found = look_up(item, field)?.map(Value::text).unwrap_or_default();
         if found.trim().is_empty() {
             continue;
         }
-        // Texts such as dates are compared as texts.
-        let Some(money) = Money::of_plain(&found) else {
-            return Ok(wanted);
-        };
-        is_filled = true;
-        in_currency |= !money.currencies.is_empty();
+        match Money::of_plain(&found) {
+            Some(money) => {
+                has_number = true;
+                in_currency |= !money.currencies.is_empty();
+            }
+            None => has_text = true,
+        }
     }
-    if !is_filled || (in_currency && Money::of_plain(&wanted).is_some()) {
+    // Texts such as dates are compared as texts.
+    if !has_number {
         return Ok(wanted);
     }
     let text = wanted.trim();
-    if text.is_empty() {
-        return Err("there is no number to compare with. Write one, such as 7.".into());
-    }
     let word = text.trim_start_matches(|c: char| c.is_ascii_digit());
     let number = text.strip_suffix(word).unwrap_or("");
     if !number.is_empty() && DAYS.contains(&&*word.trim().to_lowercase()) {
         return Ok(number.to_string());
+    }
+    if has_text || (in_currency && Money::of_plain(&wanted).is_some()) {
+        return Ok(wanted);
+    }
+    if text.is_empty() {
+        return Err("there is no number to compare with. Write one, such as 7.".into());
     }
     Err(format!(
         "{} is not a number. Write only the number, such as 7.",

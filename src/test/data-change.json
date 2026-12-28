@@ -2819,6 +2819,18 @@
       "output": "id,late\na,7"
     },
     {
+      "name": "7 days beside a number and a word",
+      "input": "id,late\na,10\nb,unknown\nc,3",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "keep", "field": "late", "test": "greater", "value": "7 days" }
+        ],
+        "write": "csv"
+      },
+      "output": "id,late\na,10"
+    },
+    {
       "name": "numbers beside something that is no number",
       "input": "id,late\na,7\nb,6",
       "change": {

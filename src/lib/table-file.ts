@@ -3,7 +3,14 @@
  * and `table_file` in `crates/core/src/data.rs`.
  */
 
-import { cellSign, cellsOf, csvLine, hasContent, tableOf } from './data-change';
+import {
+  cellSign,
+  cellsOf,
+  csvLine,
+  hasContent,
+  tableOf,
+  tableStart,
+} from './data-change';
 
 export { csvLine };
 
@@ -39,19 +46,25 @@ export function rowsFor(
   const start = head.replace(/^\uFEFF+/, '');
   const clean = (row: readonly string[]): string[] =>
     guard ? row.map(noFormula) : [...row];
-  const isNew = start.trim() === '';
-  const own = sign === '\t' || isNew ? sign : cellSign(start);
-  const { names, rows: found } = tableOf(text, sign === '\t' || !isNew ? own : undefined);
+  const isEmpty = start.trim() === '';
+  // The names stand below a `sep=;` for Excel.
+  const { table, sign: said } = tableStart(start.trimStart());
+  const own = sign === '\t' || isEmpty ? sign : said;
+  const isNew = table.trim() === '';
+  const { names, rows: found } = tableOf(
+    text,
+    sign === '\t' || !isEmpty ? own : undefined,
+  );
   const rows = names === null ? found.filter(hasContent) : found;
   if (isNew) {
     const all = names === null ? rows : [names, ...rows];
     return {
-      lines: all.map((row) => csvLine(clean(row), sign)).join('\n'),
+      lines: all.map((row) => csvLine(clean(row), own)).join('\n'),
       count: Math.max(0, all.length - 1),
       leftOut: [],
     };
   }
-  const columns = cellsOf(start, own).find(hasContent) ?? [];
+  const columns = cellsOf(table, own).find(hasContent) ?? [];
   const keys = columns.map(columnKey);
   const line = (row: readonly string[]): string => csvLine(clean(row), own);
   if (names === null) {

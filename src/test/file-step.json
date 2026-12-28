@@ -71,6 +71,20 @@
   ],
   "rows": [
     {
+      "about": "the names stand below the line that tells Excel the sign",
+      "head": "sep=;\nCustomer;Amount\nAna;5\n",
+      "text": "[{\"Amount\":\"7,50\",\"Customer\":\"Ben\"}]",
+      "lines": "Ben;7,50",
+      "count": 1
+    },
+    {
+      "about": "only the line that tells Excel the sign",
+      "head": "sep=;\n",
+      "text": "[{\"Customer\":\"Ben\",\"Amount\":\"7,50\"}]",
+      "lines": "Customer;Amount\nBen;7,50",
+      "count": 1
+    },
+    {
       "about": "a new table gets the names of its columns",
       "head": "",
       "text": "[{\"Date\":\"2026-12-01\",\"Shop\":\"Café, Paris\",\"Total\":12.5}]",

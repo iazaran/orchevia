@@ -220,6 +220,13 @@ fn a_file_with_old_letters_keeps_them() {
     add(&new, r#"{"Name":"Brötchen"}"#).unwrap();
     assert_eq!(text(&new), cut + "Brötchen;\n");
 
+    // The same at the end of the part that is looked at.
+    let large = dir.path().join("large.csv");
+    let cut = "Name;Ort\n".to_string() + &"a".repeat(MAX_ADDED as usize - 10) + "é;x\n";
+    std::fs::write(&large, &cut).unwrap();
+    add(&large, r#"{"Name":"Brötchen"}"#).unwrap();
+    assert!(bytes(&large).ends_with("é;x\nBrötchen;\n".as_bytes()));
+
     let log = dir.path().join("log.txt");
     std::fs::write(&log, b"Caf\xe9").unwrap();
     add(&log, "Thé").unwrap();

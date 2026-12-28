@@ -1088,8 +1088,10 @@ struct End<'a> {
 fn has_old_letters(file: &mut std::fs::File, size: u64) -> std::io::Result<bool> {
     let mut bytes = Vec::new();
     file.seek(SeekFrom::Start(0))?;
-    file.take(size.min(MAX_ADDED)).read_to_end(&mut bytes)?;
-    let first = bytes.iter().position(|byte| !byte.is_ascii());
+    // With the rest of a letter that begins right at the limit.
+    file.take(size.min(MAX_ADDED + 3)).read_to_end(&mut bytes)?;
+    let looked_at = usize::try_from(MAX_ADDED).unwrap_or(usize::MAX);
+    let first = (bytes.iter().take(looked_at)).position(|byte| !byte.is_ascii());
     let letter: Vec<u8> = first.map_or_else(Vec::new, |at| {
         bytes.iter().skip(at).take(4).copied().collect()
     });

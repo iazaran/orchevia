@@ -337,7 +337,7 @@ export const csvLine = (row: readonly string[], sign: string): string =>
 
 /** Where a table begins, and the sign between its cells. A first line with only
  * `sep=;` tells Excel the sign. */
-function tableStart(text: string): { table: string; sign: string } {
+export function tableStart(text: string): { table: string; sign: string } {
   const [first = '', own] = /^sep=([,;\t|])\r?(?:\n|$)/i.exec(text) ?? [];
   return own === undefined
     ? { table: text, sign: cellSign(text) }
@@ -1173,14 +1173,15 @@ function sizeToCompare(wanted: string, all: Value[]): string {
   const filled = all.map(textOf).filter((text) => text.trim() !== '');
   const amounts = filled.map(moneyOfPlain);
   // Texts such as dates are compared as texts.
-  if (amounts.length === 0 || amounts.includes(null)) return wanted;
-  const inCurrency = amounts.some((money) => (money?.currencies.length ?? 0) > 0);
-  if (inCurrency && moneyOfPlain(wanted) !== null) return wanted;
+  if (amounts.every((money) => money === null)) return wanted;
   const text = wanted.trim();
-  if (text === '')
-    throw new Error('there is no number to compare with. Write one, such as 7.');
   const number = NUMBER_OF_DAYS.exec(text)?.[1];
   if (number !== undefined) return number;
+  if (amounts.includes(null)) return wanted;
+  const inCurrency = amounts.some((money) => (money?.currencies.length ?? 0) > 0);
+  if (inCurrency && moneyOfPlain(wanted) !== null) return wanted;
+  if (text === '')
+    throw new Error('there is no number to compare with. Write one, such as 7.');
   throw new Error(`${quoted(text)} is not a number. Write only the number, such as 7.`);
 }
 
