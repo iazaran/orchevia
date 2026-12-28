@@ -12,6 +12,7 @@ import {
   type Opinions,
   type Said,
 } from '../lib/second-opinion';
+import { useTypedDraft } from '../lib/typed-drafts';
 import type { StoredNodeResult } from '../lib/workflow';
 import { Notice } from './Notice';
 import './SecondOpinion.css';
@@ -189,8 +190,10 @@ export function OpinionDecision({
   onAnswered: () => void;
 }): React.JSX.Element | null {
   const baseId = useId();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [own, setOwn] = useState<string | null>(null);
+  const [draft, setDraft] = useTypedDraft<{ chosen: string | null; own: string | null }>(
+    `decision/${runId}/${String(pending.resultId)}`,
+  );
+  const { chosen, own } = draft ?? { chosen: null, own: null };
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const opinions = opinionsIn(row);
@@ -208,7 +211,10 @@ export function OpinionDecision({
     setProblem(null);
     getBackend()
       .answerQuestions(runId, pending.resultId, [answer])
-      .then(onAnswered)
+      .then(() => {
+        onAnswered();
+        setDraft(undefined);
+      })
       .catch((err: unknown) => {
         setProblem(errorMessage(err));
         setSending(false);
@@ -253,7 +259,7 @@ export function OpinionDecision({
                     type="radio"
                     name={baseId}
                     checked={chosen === value}
-                    onChange={() => setChosen(value)}
+                    onChange={() => setDraft({ chosen: value, own })}
                   />
                   <span className="question-option-body">
                     <span className="question-option-label" dir="auto">
@@ -282,7 +288,7 @@ export function OpinionDecision({
                 maxLength={MAX_OWN_ANSWER}
                 value={text}
                 disabled={sending}
-                onChange={(event) => setOwn(event.target.value)}
+                onChange={(event) => setDraft({ chosen, own: event.target.value })}
               />
             </div>
           )}

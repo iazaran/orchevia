@@ -173,6 +173,29 @@ it('calculates again with other numbers and other assumptions', async () => {
   await expectNoAxeViolations();
 });
 
+it('takes a part of a minute with a comma, and asks for whole numbers elsewhere', async () => {
+  await backend.lookWithAdvisor(FOLDER, false);
+  const user = await show();
+  const change = vi.spyOn(backend, 'changeAdvice');
+  await user.click(screen.getByText('The assumptions'));
+  const type = async (group: string, end: string, text: string): Promise<void> => {
+    const field = within(screen.getByRole('group', { name: group })).getByLabelText(end);
+    await user.clear(field);
+    await user.type(field, text);
+  };
+  await type('Prepared with an AI', 'to', '62.5');
+  await user.click(button('Calculate with these'));
+  expect(await screen.findByText(/^Enter whole numbers/)).toBeVisible();
+  expect(change).not.toHaveBeenCalled();
+  await type('Prepared with an AI', 'to', '60');
+  await type('Looking at one result', 'from', '1,5');
+  await user.click(button('Calculate with these'));
+  await screen.findByRole('button', { name: 'Back to the careful ones' });
+  const { numbers } = await backend.getAdvice();
+  expect(numbers.review).toEqual({ low: 150, high: 200 });
+  expect(numbers.byAi).toEqual({ low: 40, high: 60 });
+});
+
 it('gives only the words of a person a direction of their own', async () => {
   await backend.lookWithAdvisor(FOLDER, false);
   await show();
@@ -200,6 +223,15 @@ it('leaves work to the person when they want that', async () => {
   expect(screen.getByText('Nothing is clearly worth trying yet.')).toBeVisible();
   await user.click(button('More for Invoice … Mill.pdf'));
   await user.click(screen.getByRole('menuitem', { name: 'Remove from the list' }));
+  // The answers go with it, so it asks first.
+  const asks = await screen.findByRole('alertdialog', {
+    name: 'Remove “Invoice … Mill.pdf” from the list?',
+  });
+  await user.click(within(asks).getByRole('button', { name: 'Cancel' }));
+  expect((await named('Invoice … Mill.pdf')).answers.leave).toBe(true);
+  await user.click(button('More for Invoice … Mill.pdf'));
+  await user.click(screen.getByRole('menuitem', { name: 'Remove from the list' }));
+  await user.click(await screen.findByRole('button', { name: 'Remove from the list' }));
   await waitFor(() =>
     expect(screen.queryByRole('article', { name: 'Invoice … Mill.pdf' })).toBeNull(),
   );

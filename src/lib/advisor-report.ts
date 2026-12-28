@@ -21,6 +21,7 @@ import {
   WHY,
   worthText,
 } from './advisor-text';
+import { plainNumber } from './language';
 import { formatDate } from './time';
 
 /** A text of a person inside Markdown. */
@@ -112,7 +113,7 @@ export function advisorReport(
   }));
   const { numbers, total } = state;
   const range = ({ low, high }: { low: number; high: number }, by = 1): string =>
-    `${String(low / by)} to ${String(high / by)}`;
+    `${plainNumber(low / by)} to ${plainNumber(high / by)}`;
   return [
     '# What could be prepared by Orchevia',
     `As of ${formatDate(now)}. These are estimates. They rest on what was counted once on this computer, on what a person typed and on the assumptions below. Nobody promises them. In this report, “you” is the person who made it.`,
@@ -126,7 +127,7 @@ export function advisorReport(
     list(
       state.looks.map(
         ({ source, at, counted, window, limited }) =>
-          `${SOURCE_NAMES[source]}, on ${formatDate(at)}: ${counted.toLocaleString('en-US')} counted${window > 0 ? `, from ${String(window)} days` : ''}${limited ? ', and there was more' : ''}.`,
+          `${SOURCE_NAMES[source]}, on ${formatDate(at)}: ${plainNumber(counted)} counted${window > 0 ? `, from ${String(window)} days` : ''}${limited ? ', and there was more' : ''}.`,
       ),
     ),
     ...ORDER.flatMap((verdict) => {

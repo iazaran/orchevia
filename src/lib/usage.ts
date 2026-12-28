@@ -631,7 +631,7 @@ export function formatUsd(value: number): string {
 
 /** Exact reported precision for tooltips and detail rows. */
 export function formatUsdExact(value: number): string {
-  return `USD ${value.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 20, useGrouping: false })}`;
+  return `USD ${value.toLocaleString(locale(), { minimumFractionDigits: 4, maximumFractionDigits: 20, useGrouping: false })}`;
 }
 
 export function formatDurationMs(ms: number): string {

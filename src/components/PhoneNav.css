@@ -62,7 +62,8 @@
   padding: 0 5px;
   border-radius: 9px;
   background: var(--danger);
-  color: #fff;
+  /* White in the light theme and dark in the dark one, where the red is a light one. */
+  color: var(--bg-1);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 18px;

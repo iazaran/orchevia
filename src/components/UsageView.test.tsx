@@ -184,6 +184,29 @@ it('keeps the newest usage response after filters change', async () => {
   expect(screen.getByText('7')).toBeInTheDocument();
 });
 
+it('hides the numbers of another choice when the new ones do not come', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  useAppStore.setState({ workflows: [] });
+  const first = emptyUsageSummary();
+  first.runsScanned = 1;
+  first.totals.runs = 77;
+  const usage = vi.spyOn(backend, 'usageSummary').mockResolvedValue(first);
+  render(<UsageView />);
+  expect(await screen.findByText('77')).toBeInTheDocument();
+  usage.mockRejectedValue(new Error('The computer is away.'));
+  // The same choice again keeps its numbers beside the error.
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('The computer is away.')).toBeInTheDocument();
+  expect(screen.getByText('77')).toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText('Service'), 'codex');
+  await waitFor(() => expect(usage).toHaveBeenCalledTimes(3));
+  expect(await screen.findByText('The computer is away.')).toBeInTheDocument();
+  expect(screen.queryByText('77')).toBeNull();
+  // Nobody knows whether there were runs.
+  expect(screen.queryByText(/^No runs on these days/)).toBeNull();
+});
+
 function plannedDaySummary(): UsageSummary {
   const summary = emptyUsageSummary();
   summary.runsScanned = 1;

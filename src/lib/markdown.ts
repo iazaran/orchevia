@@ -13,8 +13,13 @@ function emphasis(s: string): string {
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>');
 }
 
+/** A text and an address, which can have one level of `(…)` in it, and a title
+ * after it. The text ends at the next bracket: logs are full of open ones. */
+const LINK =
+  /\[([^[\]\n]+)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)/;
+
 function renderLinks(s: string): string {
-  const pattern = /\[([^\]\n]+)\]\(([^\s)]+)\)/g;
+  const pattern = new RegExp(LINK, 'g');
   let rendered = '';
   let end = 0;
   for (const match of s.matchAll(pattern)) {
@@ -87,10 +92,10 @@ function tableAlignments(line: string): ('left' | 'right' | 'center' | null)[] |
 
 export function isMarkdown(text: string): boolean {
   return (
-    /^(#{1,6}\s|```|~~~|(\s*[-*+] )|\d+[.)] )/m.test(text) ||
+    /^(#{1,6}\s|```|~~~|([ \t]*[-*+] )|\d+[.)] )/m.test(text) ||
     /\*\*[^*\n]+\*\*/.test(text) ||
     /`[^`\n]+`/.test(text) ||
-    /\[[^\]\n]+\]\([^\s)]+\)/.test(text) ||
+    LINK.test(text) ||
     text.split(/\r?\n/).some((line) => tableAlignments(line) !== null)
   );
 }
@@ -99,7 +104,15 @@ function listItem(line: string): RegExpExecArray | null {
   return /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
 }
 
-function renderList(lines: string[], start: number): { html: string; next: number } {
+/** A list deeper than this stays text. Nobody reads one, and a line of dashes
+ * must not fill the memory. */
+const MOST_LEVELS = 20;
+
+function renderList(
+  lines: string[],
+  start: number,
+  level: number,
+): { html: string; next: number } {
   const first = listItem(lines[start] ?? '');
   if (!first) return { html: '', next: start + 1 };
   const indent = first[1]?.length ?? 0;
@@ -134,8 +147,7 @@ function renderList(lines: string[], start: number): { html: string; next: numbe
           i = next;
           break;
         }
-        body.push('');
-        i++;
+        for (; i < next; i++) body.push('');
         continue;
       }
       const depth = /^\s*/.exec(line)?.[0].length ?? 0;
@@ -143,7 +155,7 @@ function renderList(lines: string[], start: number): { html: string; next: numbe
       body.push(line.slice(Math.min(contentIndent, depth)));
       i++;
     }
-    const content = renderMarkdown(body.join('\n'));
+    const content = render(body.join('\n'), level + 1);
     const simple = /^<p>([^]*?)<\/p>$/.exec(content);
     items.push(
       `<li>${simple && !content.includes('</p>\n') ? (simple[1] ?? '') : content}</li>`,
@@ -155,6 +167,10 @@ function renderList(lines: string[], start: number): { html: string; next: numbe
 
 /** Render to HTML with all user text escaped, including attributes. */
 export function renderMarkdown(text: string): string {
+  return render(text, 0);
+}
+
+function render(text: string, level: number): string {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   const paragraph: string[] = [];
@@ -225,9 +241,9 @@ export function renderMarkdown(text: string): string {
       i++;
       continue;
     }
-    if (listItem(line)) {
+    if (level < MOST_LEVELS && listItem(line)) {
       flushParagraph();
-      const list = renderList(lines, i);
+      const list = renderList(lines, i, level);
       out.push(list.html);
       i = list.next;
       continue;

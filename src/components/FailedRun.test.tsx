@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
@@ -277,4 +277,27 @@ it('lets a person go on with other words when a check stopped the AI', async () 
   await userEvent.click(button('Go on with my words'));
   await waitFor(() => expect(onStarted).toHaveBeenCalledOnce());
   expect(goOn).toHaveBeenCalledWith(run.id, 'fetch', 'Thank you.', expect.any(String));
+});
+
+it('keeps the words of a person when they look at something else first', async () => {
+  vi.spyOn(backend, 'goOnWithWords').mockResolvedValue({ runId: run.id });
+  const stopped = {
+    stdout: 'You get 20% off.',
+    structuredJson: JSON.stringify({
+      checks: { kept: [], told: [], broken: [{ says: 'No discounts.', why: '20% off' }] },
+    }),
+  };
+  const words = (): HTMLElement =>
+    screen.getByRole('textbox', { name: /The answer of the AI/ });
+  show(stopped);
+  await userEvent.clear(words());
+  await userEvent.type(words(), 'Thank you.');
+  cleanup();
+  show(stopped);
+  expect(words()).toHaveValue('Thank you.');
+  await userEvent.click(button('Go on with my words'));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledOnce());
+  cleanup();
+  show(stopped);
+  expect(words()).toHaveValue('You get 20% off.');
 });

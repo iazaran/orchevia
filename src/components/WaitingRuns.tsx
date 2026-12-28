@@ -48,25 +48,24 @@ function WaitingRun({
   const pushUiNotice = useAppStore((s) => s.pushUiNotice);
   const refreshRuns = useAppStore((s) => s.refreshRuns);
   const refreshActiveRuns = useAppStore((s) => s.refreshActiveRuns);
+  // Two looks can overlap. The answer of an older one never replaces a newer one.
+  const looks = useRef(0);
   const load = useCallback(async (): Promise<void> => {
-    setRows(await getBackend().getRunResults(run.id));
+    const look = ++looks.current;
+    const found = await getBackend().getRunResults(run.id);
+    if (look === looks.current) setRows(found);
   }, [run.id]);
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    getBackend()
-      .getRunResults(run.id)
-      .then((found) => {
-        if (alive) setRows(found);
-      })
-      .catch((err: unknown) => {
-        if (alive) setProblem(errorMessage(err));
-      });
+    load().catch((err: unknown) => {
+      if (alive) setProblem(errorMessage(err));
+    });
     return () => {
       alive = false;
     };
     // A run that asks again has another time at which it stopped.
-  }, [open, run.id, run.finishedAt]);
+  }, [open, load, run.finishedAt]);
   const refresh = async (): Promise<void> => {
     await Promise.all([refreshRuns(), refreshActiveRuns()]);
   };
@@ -297,7 +296,9 @@ export function WaitingRuns({
   );
   if (waiting.length === 0) return null;
   const nameOf = (run: StoredRun): string =>
-    workflows.find((one) => one.id === run.workflowId)?.name ?? run.workflowId;
+    workflows.find((one) => one.id === run.workflowId)?.name ??
+    run.execution?.file?.name ??
+    run.workflowId;
   // A text that is not true any more is not among those that only need a yes.
   const ready = waiting.filter((run) => run.notReady === undefined);
   const stopped = waiting.filter((run) => run.notReady !== undefined);

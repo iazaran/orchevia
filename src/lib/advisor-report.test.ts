@@ -3,6 +3,7 @@ import type { AdvisorState } from './advisor';
 import { advisorReport } from './advisor-report';
 import { monthText, totalText } from './advisor-text';
 import { __setMockBackendForTests } from './backend';
+import { setLanguage } from './language';
 
 let backend: ReturnType<typeof __setMockBackendForTests>;
 let state: AdvisorState;
@@ -86,4 +87,20 @@ it('never calls a loss a saving', () => {
     'There may also be nothing to save.',
   );
   expect(totalText({ low: 40, high: 73 }, 2)).not.toContain('nothing');
+});
+
+it('writes its numbers as the language does', async () => {
+  const review = { low: 150, high: 200 };
+  const own = { ...state, numbers: { ...state.numbers, review } };
+  const line = (): string | undefined =>
+    advisorReport(own, false, NOW)
+      .split('\n')
+      .find((one) => one.includes('Looking at one result'));
+  expect(line()).toContain('takes 1.5 to 2 minutes');
+  await setLanguage('de');
+  try {
+    expect(line()).toContain('takes 1,5 to 2 minutes');
+  } finally {
+    await setLanguage('en');
+  }
 });

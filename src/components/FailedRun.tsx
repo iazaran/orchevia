@@ -16,6 +16,7 @@ import { changeStep } from '../lib/save-step';
 import { canCheckAnswers } from '../lib/second-opinion';
 import { changedSteps, type WaysOn } from '../lib/run-controls';
 import { stepName } from '../lib/run-report';
+import { useTypedDraft } from '../lib/typed-drafts';
 import type { NodeConfig, StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
@@ -163,16 +164,20 @@ export function FailedRun({
   // A check of the person stopped the answer of an AI. They can go on with it.
   const broken = row === undefined ? [] : brokenIn(row);
   const stoppedByCheck = row?.status === 'failed' && broken.length > 0;
-  const [typed, setTyped] = useState<{ of: number; words: string } | null>(null);
-  const words =
-    typed?.of === row?.id && typed !== null ? typed.words : (row?.stdout ?? '');
+  const [typed, setTyped] = useTypedDraft<string>(
+    `words/${run.id}/${String(row?.id ?? '')}`,
+  );
+  const words = typed ?? row?.stdout ?? '';
   const edited = words.trim() !== (row?.stdout ?? '').trim();
   const goOnWith = (): void => {
     if (busy || waiting || row === undefined) return;
     setBusy(true);
     setError(null);
     void goOnWithWords(run.id, row.nodeId, words)
-      .then(onStarted)
+      .then(async (started) => {
+        await onStarted(started);
+        setTyped(undefined);
+      })
       .catch((err: unknown) => setError(errorMessage(err)))
       .finally(() => setBusy(false));
   };
@@ -230,7 +235,7 @@ export function FailedRun({
             rows={Math.min(16, Math.max(4, words.split('\n').length + 1))}
             disabled={off}
             value={words}
-            onChange={(event) => setTyped({ of: row.id, words: event.target.value })}
+            onChange={(event) => setTyped(event.target.value)}
           />
           <button
             type="button"

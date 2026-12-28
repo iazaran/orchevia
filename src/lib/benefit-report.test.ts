@@ -9,7 +9,8 @@ import {
   pilotReport,
   pilotTable,
 } from './benefit-report';
-import { headline, roughMinutes } from './benefit-text';
+import { headline, money, piecesText, roughMinutes, roughMoney } from './benefit-text';
+import { plainNumber, setLanguage } from './language';
 import type { Judged, Pilot, PilotResult } from './pilot';
 import { conclusionText, dayText, gapText, savedText } from './pilot-text';
 
@@ -142,4 +143,32 @@ test('counts the days of a pilot from the first one', () => {
   // The clock of the browser can be a little behind.
   expect(dayText(pilot, began - 500)).toMatch(/^Day 1 of /);
   expect(dayText(pilot, began + pilot.plan.days * 86_400_000)).toMatch(/are over/);
+});
+
+test('the numbers of a page are written as its language does, those of a table never', async () => {
+  const table = pilotTable(caseOf('it helped'), 'Invoices');
+  const report = pilotReport(caseOf('it helped'), 'Invoices', FILE);
+  // Nothing changes in English.
+  expect([piecesText(1234), money(9.5, 'EUR'), roughMoney(1300, 'EUR')]).toEqual([
+    '1,234 pieces of work',
+    'EUR 9.50',
+    'EUR 1,300',
+  ]);
+  await setLanguage('de');
+  try {
+    expect([piecesText(1234), money(9.5, 'EUR'), roughMoney(1300, 'EUR')]).toEqual([
+      '1.234 pieces of work',
+      'EUR 9,50',
+      'EUR 1.300',
+    ]);
+    expect(roughMoney(2.28, 'EUR')).toBe('EUR 2,28');
+    expect(plainNumber(12.345)).toBe('12,35');
+    expect(pilotTable(caseOf('it helped'), 'Invoices')).toBe(table);
+    const own = pilotReport(caseOf('it helped'), 'Invoices', FILE);
+    expect(report).toContain('At EUR 42.5 for an hour');
+    expect(own).toContain('At EUR 42,5 for an hour');
+    expect(own).toContain('USD 4,00, as the AI programs reported it.');
+  } finally {
+    await setLanguage('en');
+  }
 });

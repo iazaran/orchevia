@@ -1,5 +1,6 @@
 /** What "What it brought" says, on the page and in a report. */
 import { wasCorrected, type Benefit, type Ended, type Piece, type Sums } from './benefit';
+import { decimals, plainNumber } from './language';
 import { roughNumber } from './roughly';
 
 /** One counted number, and what each piece of work adds to it. */
@@ -120,7 +121,7 @@ export const shownIn = (sums: Sums, lines: readonly Counted[]): Counted[] =>
   lines.filter(({ key }) => ALWAYS.has(key) || countedIn(sums, key) > 0);
 
 export const piecesText = (count: number): string =>
-  count === 1 ? '1 piece of work' : `${count.toLocaleString('en-US')} pieces of work`;
+  count === 1 ? '1 piece of work' : `${plainNumber(count)} pieces of work`;
 
 /** “45 minutes”, “12 hours”. Two digits: it rests on an estimate. */
 export function roughMinutes(minutes: number): string {
@@ -138,12 +139,12 @@ const withSign = (value: number, currency: string, text: string): string =>
 
 /** What was paid: “EUR 2.28”. */
 export const money = (value: number, currency: string): string =>
-  withSign(value, currency, Math.abs(value).toFixed(2));
+  withSign(value, currency, decimals(Math.abs(value), 2));
 
 /** What rests on an estimate: “EUR 1,300”. */
 export function roughMoney(value: number, currency: string): string {
   const size = Math.abs(value);
-  return withSign(value, currency, size >= 10 ? roughNumber(size) : size.toFixed(2));
+  return withSign(value, currency, size >= 10 ? roughNumber(size) : decimals(size, 2));
 }
 
 /** The one sentence on top. */

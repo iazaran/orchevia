@@ -159,6 +159,17 @@ const NOT_READY: &str = "CASE WHEN runs.status = 'paused' THEN (
                 THEN json_extract(n.structured_json, '$.exact.notReady') END
     FROM node_results n WHERE n.run_id = runs.id ORDER BY n.id DESC LIMIT 1) END";
 
+/// The runs that lists show: not those that a step of another run or a trial
+/// started.
+const OWN_RUNS: &str = "parent_run_id IS NULL AND trial_id IS NULL";
+
+/// The newest runs of this kind: `?1` is how many, `?2` a workflow or nothing.
+fn run_rows_sql(condition: &str) -> String {
+    format!(
+        "SELECT id, workflow_id, status, started_at, finished_at, inputs, execution_json, {NOT_READY} FROM runs WHERE ({condition}) AND (?2 IS NULL OR workflow_id = ?2) ORDER BY started_at DESC LIMIT ?1"
+    )
+}
+
 fn not_ready(found: Option<String>) -> Option<crate::fact_check::NotReady> {
     serde_json::from_str(&found?).ok()
 }
@@ -634,9 +645,11 @@ impl SqliteDb {
                 conn.execute(&add, [])?;
             }
         }
-        // One run for one item of one visit of a step, whatever happens.
+        // One run for one item of one visit of a step, whatever happens. The newest
+        // runs are read every few seconds, so they come from an index, in order.
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_runs_parent ON runs(parent_run_id);
+             CREATE INDEX IF NOT EXISTS idx_runs_recent ON runs(parent_run_id, trial_id, started_at);
              CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_item ON runs(parent_result_id, item_index)
                WHERE parent_result_id IS NOT NULL;",
         )?;
@@ -1980,7 +1993,7 @@ impl SqliteDb {
     /// The newest runs, without those a step of another run started: they
     /// show in that run.
     pub fn list_runs(&self, limit: i64) -> DbResult<Vec<StoredRun>> {
-        self.list_run_rows(limit, "parent_run_id IS NULL AND trial_id IS NULL", None)
+        self.list_run_rows(limit, OWN_RUNS, None)
     }
 
     /// Every stored run, newest first. Used by usage analytics, which must
@@ -2316,9 +2329,7 @@ impl SqliteDb {
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let mut stmt = conn.prepare(&format!(
-            "SELECT id, workflow_id, status, started_at, finished_at, inputs, execution_json, {NOT_READY} FROM runs WHERE ({condition}) AND (?2 IS NULL OR workflow_id = ?2) ORDER BY started_at DESC LIMIT ?1",
-        ))?;
+        let mut stmt = conn.prepare(&run_rows_sql(condition))?;
         let rows = stmt.query_map(params![limit, workflow_id], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -4904,6 +4915,34 @@ pub struct StoredGeneration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list is read every few seconds: it may not sort the whole history.
+    #[test]
+    fn the_newest_runs_come_from_an_index_in_order() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let conn = db.conn.lock().unwrap();
+        let mut plan = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", run_rows_sql(OWN_RUNS)))
+            .unwrap();
+        let steps: Vec<String> = plan
+            .query_map(params![100, None::<&str>], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            steps
+                .iter()
+                .any(|step| step.contains("USING INDEX idx_runs_recent")),
+            "{steps:?}"
+        );
+        // The one sort is that of the last question of a run that waits.
+        assert!(
+            !steps
+                .iter()
+                .any(|step| step.contains("TEMP B-TREE FOR ORDER BY")),
+            "{steps:?}"
+        );
+    }
 
     #[test]
     fn generation_status_changes_in_place() {

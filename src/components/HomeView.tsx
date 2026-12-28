@@ -13,7 +13,7 @@ import {
   templateDomain,
   type TemplateDomain,
 } from '../lib/template-domains';
-import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
+import { getBackend, lookAgain, mayEdit, mayRefresh, mayRun } from '../lib/backend';
 import { doTask, opensFiles, taskAgent, toldAbout, whatChanged } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { showStarted } from '../lib/go-on';
@@ -116,7 +116,7 @@ function useLiveProgress(runIds: string[]): Record<string, LiveProgress> {
     const ids = key.split('|');
     const load = async (): Promise<void> => {
       // One reading at a time, and none while the window is out of view.
-      if (busy || document.visibilityState === 'hidden' || !mayRefresh(refreshed)) return;
+      if (busy || !mayRefresh(refreshed)) return;
       busy = true;
       refreshed = Date.now();
       const backend = getBackend();
@@ -154,12 +154,10 @@ function useLiveProgress(runIds: string[]): Record<string, LiveProgress> {
       });
     };
     void load();
-    const timer = setInterval(() => {
-      void load();
-    }, 3000);
+    const stop = lookAgain(() => void load(), 3000);
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
     };
   }, [key]);
   return progress;
@@ -690,20 +688,18 @@ export function HomeView(): React.JSX.Element {
   }, [live]);
   // Schedules move their next slot once it runs: read them again while Home
   // is in view, so Up next never shows a spent slot for long.
-  useEffect(() => {
-    let last = Date.now();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'hidden' || !mayRefresh(last)) return;
-      last = Date.now();
-      void useAppStore
-        .getState()
-        .refreshAutomations()
-        .catch(() => undefined);
-    }, 30_000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, []);
+  useEffect(
+    () =>
+      lookAgain(
+        () =>
+          void useAppStore
+            .getState()
+            .refreshAutomations()
+            .catch(() => undefined),
+        30_000,
+      ),
+    [],
+  );
 
   const nameOf = useMemo(() => {
     const names = new Map(workflows.map((w) => [w.id, w.name]));
