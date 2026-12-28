@@ -311,7 +311,9 @@ The run gets these inputs:
   words. Pages that need a sign-in cannot be read.
 - **Mails** are read at Microsoft for an [Outlook mailbox](#outlook-and-microsoft-365), and over IMAP
   with TLS (port 993) for every other one. They stay unread, and nothing is moved or
-  deleted. Attached files are saved only when you choose a folder. Programs, scripts, installers
+  deleted. Attached files are saved only when you choose a folder. So are the photos that a phone
+  puts between the words. A picture that the text itself shows, such as the logo under a name, is
+  not saved. Programs, scripts, installers
   and documents with macros are left out, and the Inbox names them. A mail that the workflow sent to
   yourself does not start it again. When ten runs in a row are each followed at once by the next
   mail of the same sender, the watcher slows down to one run an hour and tells you: the workflow

@@ -261,7 +261,7 @@ pub(super) async fn read(
     id: &str,
     files: bool,
 ) -> Result<Option<Mail>, Problem> {
-    let fields = "id,from,sender,subject,body,hasAttachments";
+    let fields = "id,from,sender,subject,body";
     let Some(value) = one(mailbox, id, fields).await? else {
         return Ok(None);
     };
@@ -273,10 +273,58 @@ pub(super) async fn read(
         text: words(&value),
         ..Mail::default()
     };
-    if files && value["hasAttachments"] == true {
+    // `hasAttachments` says no when all files stand between the words, such as
+    // the photos of a phone.
+    if files {
         attached(mailbox, id, &mut mail).await?;
     }
     Ok(Some(mail))
+}
+
+/// Whether the page of a mail shows this file, as it does with a logo. `shown`
+/// is what the page shows, once it is known.
+async fn is_shown(
+    mailbox: &Mailbox<'_>,
+    id: &str,
+    file: &Value,
+    left: usize,
+    shown: &mut Option<Vec<String>>,
+) -> Result<bool, Problem> {
+    let kind = file["contentType"].as_str().unwrap_or("");
+    let small = |size: u64| usize::try_from(size).is_ok_and(|size| size <= left);
+    if file["isInline"] != true
+        || !kind.to_ascii_lowercase().starts_with("image/")
+        || !file["size"].as_u64().is_none_or(small)
+    {
+        return Ok(false);
+    }
+    let path = mail_path(id)?;
+    let shown = match shown {
+        Some(shown) => shown,
+        None => {
+            let page = format!("{path}?$select=body");
+            let page = mailbox.get(&page, STEADY_IDS).await?.unwrap_or_default();
+            let html = page["body"]["content"].as_str().unwrap_or("");
+            shown.insert(crate::mailbox::shown(html))
+        }
+    };
+    let Some(file) = id_in(file, "id").filter(|_| !shown.is_empty()) else {
+        return Ok(false);
+    };
+    // Only the file itself says by which name the page shows it.
+    let path = format!("{path}/attachments/{}", crate::web_request::percent(&file));
+    match mailbox.bytes(&path, left / 3 * 4 + MAX_JSON).await {
+        Ok(Some(bytes)) => {
+            let file: Value = serde_json::from_slice(&bytes)
+                .map_err(|_| here("Microsoft's answer cannot be read."))?;
+            let name = file["contentId"].as_str().unwrap_or("");
+            Ok(crate::mailbox::shows(shown, name))
+        }
+        Ok(None) => Ok(false),
+        // The next request says so, and then the file is named.
+        Err(_) if mailbox.never() => Ok(false),
+        Err(problem) => Err(problem),
+    }
 }
 
 async fn attached(mailbox: &Mailbox<'_>, id: &str, mail: &mut Mail) -> Result<(), Problem> {
@@ -286,9 +334,10 @@ async fn attached(mailbox: &Mailbox<'_>, id: &str, mail: &mut Mail) -> Result<()
         return Ok(());
     };
     let mut left = crate::mailbox::MAX_MAIL;
+    let mut shown = None;
     for file in list["value"].as_array().into_iter().flatten() {
-        // Logos and pictures that belong to the text.
-        if file["isInline"] == true {
+        // Logos and pictures that the text shows belong to it.
+        if is_shown(mailbox, id, file, left, &mut shown).await? {
             continue;
         }
         let kind = file["@odata.type"].as_str().unwrap_or("");
