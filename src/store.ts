@@ -251,6 +251,8 @@ interface AppState {
   /** What is typed for the AI that drafts, by what it is about (`requestKey`). It
    * stays there while other pages are open, such as Settings to repair that AI. */
   typedRequests: Readonly<Record<string, TypedRequest>>;
+  /** The task for an assistant that was left for one of its jobs, by assistant. */
+  typedTasks: Readonly<Record<string, { task: string; files: string }>>;
   /** The task that is being started: Home can be left in the meantime. */
   startingTask: boolean;
   /** Whether the first screen with a ready sample is open (first start, Home). */
@@ -569,6 +571,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
   homeFiles: [],
   typedRequests: {},
+  typedTasks: {},
   startingTask: false,
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {

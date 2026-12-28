@@ -27,3 +27,15 @@ export function useUnsaved(changed: boolean, ask: LeaveQuestion = askToLeave): v
     };
   }, [changed, questions, ask]);
 }
+
+/** The same for a window that has no component of its own for the form in it. */
+export function Unsaved({
+  changed,
+  ask,
+}: {
+  changed: boolean;
+  ask?: LeaveQuestion;
+}): null {
+  useUnsaved(changed, ask);
+  return null;
+}

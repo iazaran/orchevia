@@ -16,6 +16,7 @@ import { ChooseAi, ChosenAi } from './AssistantSetUp';
 import { FilesField } from './FilesField';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+import { Unsaved } from './useUnsaved';
 
 export function AssistantTaskWindow({
   kind,
@@ -39,8 +40,17 @@ export function AssistantTaskWindow({
   // chosen, and nothing is taken for chosen that is not.
   const only = mayEdit() && profiles.length === 1 ? (profiles[0]?.id ?? '') : '';
   const [profile, setProfile] = useState(known ? view.profile : only);
-  const [task, setTask] = useState('');
-  const [files, setFiles] = useState('');
+  const [kept] = useState(() => useAppStore.getState().typedTasks[kind.id]);
+  const [task, setTask] = useState(kept?.task ?? '');
+  const [files, setFiles] = useState(kept?.files ?? '');
+  const keep = (typed: { task: string; files: string }): void =>
+    useAppStore.setState(({ typedTasks }) => ({
+      typedTasks: { ...typedTasks, [kind.id]: typed },
+    }));
+  const close = (): void => {
+    keep({ task: '', files: '' });
+    onClose();
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fits = jobForTask(kind, task);
@@ -60,6 +70,7 @@ export function AssistantTaskWindow({
       });
     const all = inputFiles(files);
     const { runId } = await backend.giveAssistantTask(kind.id, task, all);
+    keep({ task: '', files: '' });
     onStarted(runId);
   };
   return (
@@ -67,8 +78,9 @@ export function AssistantTaskWindow({
       label={`A task for ${kind.name}`}
       maxWidth={640}
       className="assistant-window"
-      onClose={onClose}
+      onClose={close}
     >
+      <Unsaved changed={!busy && `${task}${files}`.trim() !== ''} />
       <h2 className="modal-title">A task for {kind.name}</h2>
       <div className="modal-body assistant-form">
         <div className="field">
@@ -96,7 +108,15 @@ export function AssistantTaskWindow({
               This looks like its job “{fits.name}”. That job has made-up examples and its
               own checks.
             </p>
-            <button type="button" className="btn" onClick={() => onJob(fits)}>
+            <p>What you wrote stays here, in case you come back to it.</p>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                keep({ task, files });
+                onJob(fits);
+              }}
+            >
               {added ? 'Use this job' : 'Add this job'}
             </button>
           </Notice>
@@ -124,7 +144,7 @@ export function AssistantTaskWindow({
             {error}
           </Notice>
         )}
-        <button type="button" className="btn" onClick={onClose}>
+        <button type="button" className="btn" onClick={close}>
           Cancel
         </button>
         <button

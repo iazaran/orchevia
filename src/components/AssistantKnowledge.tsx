@@ -6,6 +6,7 @@ import { errorMessage } from '../lib/errors';
 import { DirPicker } from './DirPicker';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+import { Unsaved } from './useUnsaved';
 
 export function KnowledgeFields({
   kind,
@@ -112,6 +113,8 @@ export function KnowledgeWindow({
 }): React.JSX.Element {
   const [business, setBusiness] = useState(before);
   const [extra, setExtra] = useState(extraBefore);
+  const typed = JSON.stringify([business, extra]);
+  const [opened] = useState(typed);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = (): void => {
@@ -129,6 +132,7 @@ export function KnowledgeWindow({
       className="assistant-window"
       onClose={onClose}
     >
+      <Unsaved changed={!busy && typed !== opened} />
       <h2 className="modal-title">What it knows</h2>
       <div className="modal-body assistant-form">
         <KnowledgeFields

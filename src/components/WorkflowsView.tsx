@@ -150,7 +150,7 @@ import { useImportReport } from '../lib/useImportReport';
 import { useQuietTest } from '../lib/useTrial';
 import type { WorkflowVersionContent } from '../lib/workflow-history';
 import { useSystem } from './useSystem';
-import { useUnsaved } from './useUnsaved';
+import { Unsaved } from './useUnsaved';
 
 function explainGenerationError(raw: string): string {
   if (raw.includes('Ticket nodes need a ticketKey')) {
@@ -182,11 +182,6 @@ const askToDropDraft = (): Promise<boolean> =>
     cancelLabel: 'Keep it',
     danger: true,
   });
-/** In the window of a draft: closing it by a click outside, Escape or X asks first. */
-function DraftNotSaved(): null {
-  useUnsaved(true, askToDropDraft);
-  return null;
-}
 
 const NO_REQUEST: TypedRequest = { goal: '', dir: '', branch: '', inputs: '' };
 /** A new workflow, a change of one, or its repair after a failed run. */
@@ -3225,7 +3220,7 @@ export function WorkflowsView(): React.JSX.Element {
           </div>
           {preview !== null && (
             <div className="generation-review">
-              <DraftNotSaved />
+              <Unsaved changed ask={askToDropDraft} />
               <h2
                 className="modal-title generation-review-title"
                 ref={reviewTitle}
