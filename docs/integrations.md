@@ -85,9 +85,9 @@ executing untrusted branches.
 
 Uses your authenticated `gh`. Detected states: installed / authenticated /
 configured / unavailable / error (see **Settings → Tools & folders**). Operations: PR-for-branch,
-list PRs, PR details/files/checks/comments, create PR (draft supported), and
-post comment. Reviewer requests currently need an explicit Command node using
-`gh pr edit --add-reviewer`; they are not a native GitHub node operation. Tolerant `--json` parsing: unknown fields ignored.
+list PRs, PR details/files/checks/comments, create PR (draft supported),
+post comment, push the branch, ask for a review, wait for a review, and answer
+its conversations. Tolerant `--json` parsing: unknown fields ignored.
 
 **PR checks:** use the installed CLI's supported `name`, `state`, and `bucket`
 fields. Pending and failed checks are returned as data, including when `gh`
@@ -115,6 +115,76 @@ two jobs; a log longer than Orchevia reads says so): give it a failure edge to a
 Agent step that reads `{{node.<id>.output}}`, fixes, commits and pushes, then wait
 again in a bounded loop.
 
+**Push the branch (`pushBranch`):** pushes the current branch of the project
+folder, or of the run's own worktree, and nothing else: no tags, no submodules and
+never by force. It works with any Git server and does not need `gh`. A branch
+without a place on the server gets one. The step stops with a message, and nothing
+is pushed, when:
+
+- a file is not in a commit yet;
+- there is nothing to push;
+- the server has commits that the folder does not have;
+- the branch is the main branch of the project, unless **Also when this is the main
+  branch of the project** is on.
+
+**Pull request of the three steps below:** the number in the step. With 0 it is the
+`prNumber` run input, else the open pull request of the current branch.
+
+**Ask for a review (`askReview`):** asks people and teams (`owner/team`). The names
+can come from a value such as `{{input.reviewers}}`. A name that GitHub does not
+know is an error that names it, and then nobody is asked. The step does not ask:
+
+- the author of the pull request;
+- who approved the newest commit;
+- who reviewed it already. With **Ask those again who reviewed an older commit**,
+  only a review of the newest commit counts;
+- who still has an open request.
+
+The result says who was asked, and who was not and why. When nobody is left, the
+step succeeds. GitHub does not say that a team has reviewed, so a team is left out
+only while its request is open.
+
+**Wait for a review (`waitReview`):** waits until a person or a bot has reviewed the
+newest commit of the pull request, up to the step's timeout (an hour by default).
+Without a name anybody counts, except the author. A review of an older commit does
+not count. Later steps can use:
+
+| Value                         | Meaning                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| `{{node.<id>.decision}}`      | `approved`, `changesAsked`, `commented`, `none` or `notYet`               |
+| `{{node.<id>.open}}`          | How many conversations are open                                           |
+| `{{node.<id>.conversations}}` | The open ones as a JSON list: `id`, `file`, `line`, `who`, `text`, `link` |
+
+The list works in **For each** of a workflow step, which takes at most 50 items.
+`none` means that a bot is done and found nothing: it wrote no review, but its check
+or commit status on the newest commit ended with success in two looks in a row. While
+that check runs, the step waits, even when a review is there already. A check that
+ends in another way, such as "Review rate limited", is not a review. This can be
+wrong in two cases. A bot that leaves neither a review nor a check looks as if it
+never came. A bot that reports success although it skipped the review looks as if it
+found nothing; the output of the step has its words.
+
+When the time is over, the step fails. With **Go on when no review comes in time** it
+succeeds with `notYet`. A rehearsal looks once and does not wait.
+
+**Answer conversations (`answerConversations`):** writes answers into the open
+conversations of the pull request. **The answers** is a JSON list, usually from an AI
+step that read `{{node.<id>.conversations}}`:
+
+```json
+[{ "id": "PRRT_example", "answer": "Fixed in the last commit.", "solved": true }]
+```
+
+With **Mark a conversation as solved when its answer says so**, `"solved": true` also
+closes the conversation. An id that the pull request does not have stops the step
+before anything is written. A conversation that was solved in the meantime is left
+alone. An answer that you wrote there already with the same words is not written
+again, also when a run continues after a lost reply. The step stops when you began a
+review on GitHub and did not send it, because GitHub would hide the answers in it.
+
+A push, a request for a review and an answer cannot be undone from Orchevia. Each
+one is in **Sent and changed**, and a rehearsal only shows it.
+
 **Run a GitHub Actions workflow (`runWorkflow`):** starts a workflow with a
 `workflow_dispatch` trigger (`gh workflow run <workflow> --ref=<ref> --raw-field=key=value`),
 finds its run, waits for it, and with **Download artifacts to** saves its
@@ -134,6 +204,7 @@ posts a comment (a publishing step).
 **PR creation safety:** title/base/head are required in node config; the run
 shows repository, branch/base, title, draft flag, and body preview in history.
 Nothing pushes or comments unless the workflow explicitly contains that node.
+A new local branch must be on the server first: put **Push the branch** before it.
 
 ## Tickets (`ticket` node, Jira or Shortcut over MCP)
 
