@@ -171,6 +171,11 @@ two jobs; a log longer than Orchevia reads says so): give it a failure edge to a
 Agent step that reads `{{node.<id>.output}}`, fixes, commits and pushes, then wait
 again in a bounded loop.
 
+When GitHub cannot be read, because the network is away or the computer wakes up, this
+step and the two other waits (**Run a workflow**, **Wait for a review**) ask again for
+10 minutes before they fail. They fail after three looks when `gh` is not signed in or
+GitHub does not have what they ask for.
+
 **Push the branch (`pushBranch`):** pushes the current branch of the project
 folder, or of the run's own worktree, and nothing else: no tags, no submodules and
 never by force. It works with any Git server and does not need `gh`. A branch

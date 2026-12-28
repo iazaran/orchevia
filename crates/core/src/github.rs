@@ -140,6 +140,23 @@ impl GhRunner {
     }
 }
 
+/// Whether what `gh` says about a problem will be the same in a minute: it is
+/// not signed in or not installed, or GitHub does not have what is asked for.
+pub(crate) fn stays(problem: &str) -> bool {
+    [
+        "gh auth login",
+        "authentication required",
+        "HTTP 401",
+        "Bad credentials",
+        "HTTP 404",
+        "Could not resolve to a",
+        "Failed to run",
+        "Directory does not exist",
+    ]
+    .iter()
+    .any(|words| problem.contains(words))
+}
+
 /// Error path that redacts anything token-shaped before surfacing.
 struct OkDenied;
 impl OkDenied {

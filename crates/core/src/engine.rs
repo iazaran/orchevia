@@ -7193,6 +7193,29 @@ const CI_START_GRACE: Duration = Duration::from_secs(120);
 #[cfg(test)]
 const CI_START_GRACE: Duration = Duration::from_millis(150);
 const CI_DEFAULT_TIMEOUT_SECS: u64 = 3600;
+/// How long a wait goes on while GitHub cannot be read: a network that is away
+/// for a minute, or a computer that wakes up, is no answer.
+#[cfg(not(test))]
+const CI_PATIENCE: Duration = Duration::from_secs(600);
+#[cfg(test)]
+const CI_PATIENCE: Duration = Duration::from_millis(400);
+
+/// Looks at GitHub that failed one after another.
+#[derive(Default)]
+struct FailedLooks {
+    count: u32,
+    since: Option<Instant>,
+}
+
+impl FailedLooks {
+    /// Note one more. `true`: waiting any longer does not help.
+    fn is_enough(&mut self, problem: &str) -> bool {
+        self.count += 1;
+        let since = *self.since.get_or_insert_with(Instant::now);
+        self.count >= 3 && (crate::github::stays(problem) || since.elapsed() >= CI_PATIENCE)
+    }
+}
+
 /// What a stopped wait for CI says.
 const CI_CANCELLED: &str = "Cancelled while waiting for CI.";
 /// How long a push may take by default.
@@ -7528,7 +7551,7 @@ fn wait_for_checks(
         error: CI_CANCELLED,
     };
     let started = Instant::now();
-    let mut errors = 0u32;
+    let mut failed = FailedLooks::default();
     let mut settled = 0u32;
     let mut waiting: Vec<String> = Vec::new();
     // The last look that found everything done, for a deadline that falls
@@ -7542,7 +7565,7 @@ fn wait_for_checks(
         match look_at_ci(runner, root, number, &sha, checkout.as_ref(), past_grace) {
             Ok(Look::Stop(message)) => return Err(message),
             Ok(Look::Seen(look)) => {
-                errors = 0;
+                failed = FailedLooks::default();
                 waiting = look
                     .checks
                     .iter()
@@ -7560,12 +7583,11 @@ fn wait_for_checks(
                 }
                 last_done = done.then_some(look);
             }
-            // A network blip is not a CI failure: try again a few times.
+            // A network blip is not a CI failure.
             Err(e) => {
-                errors += 1;
                 settled = 0;
                 last_done = None;
-                if errors >= 3 {
+                if failed.is_enough(&e) || Instant::now() >= deadline {
                     return Err(format!("Could not read CI for {target}: {e}"));
                 }
             }
@@ -7706,7 +7728,7 @@ fn run_actions_workflow(
                     "'{workflow}' was started, and Orchevia does not know which run on GitHub that is, so it cannot wait for it. Look at it there. Then go on with this run and skip this step."
                 ));
             };
-            let mut lookup_errors = 0u32;
+            let mut failed = FailedLooks::default();
             let mut seen = None;
             let me = crate::github::auth_status(runner).user;
             let known = sending
@@ -7726,16 +7748,15 @@ fn run_actions_workflow(
                         break run.id;
                     }
                     // Another one can still come to the list.
-                    Ok([run]) => (seen, lookup_errors) = (Some(run.id), 0),
-                    Ok([]) => (seen, lookup_errors) = (None, 0),
+                    Ok([run]) => (seen, failed) = (Some(run.id), FailedLooks::default()),
+                    Ok([]) => (seen, failed) = (None, FailedLooks::default()),
                     Ok(_) => {
                         return Err(format!(
                             "Started '{workflow}', and it was started more than once at that moment, so nobody can tell which run is the one of this step. Look on GitHub. Then go on with this run and skip this step."
                         ))
                     }
                     Err(e) => {
-                        lookup_errors += 1;
-                        if lookup_errors >= 3 {
+                        if failed.is_enough(e) || Instant::now() >= deadline {
                             return Err(format!(
                                 "Started '{workflow}', but could not find its run: {e}"
                             ));
@@ -7753,14 +7774,13 @@ fn run_actions_workflow(
             }
         }
     };
-    let mut errors = 0u32;
+    let mut failed = FailedLooks::default();
     let run = loop {
         match crate::github::actions_run(runner, root, id) {
             Ok(run) if run.status == "completed" => break run,
-            Ok(_) => errors = 0,
+            Ok(_) => failed = FailedLooks::default(),
             Err(e) => {
-                errors += 1;
-                if errors >= 3 {
+                if failed.is_enough(&e) || Instant::now() >= deadline {
                     return Err(format!("Could not read run {id} of '{workflow}': {e}"));
                 }
             }
@@ -17436,6 +17456,64 @@ esac
         let row = rows.iter().find(|r| r.node_id == "g").unwrap();
         let error = row.error.as_deref().unwrap_or("");
         assert!(error.contains("Bad credentials"), "{error}");
+    }
+
+    /// The network is away for more than three looks. Each `gh` counts its
+    /// calls, and answers from the sixth on.
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // test-only serialization of ORCHEVIA_GH_BIN
+    async fn a_wait_goes_on_after_a_break_of_the_network() {
+        let _bin_guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let away = r#"
+away() {
+  n=$(cat $state/n 2>/dev/null || echo 0); n=$((n+1)); echo $n > $state/n
+  [ "$n" -le 5 ] && { echo 'error connecting to api.github.com' >&2; exit 1; }
+}
+"#;
+        let checks = r#"
+case "$1 $2" in
+  "pr view") echo '{"number":12,"headRefName":"feature","headRefOid":"abcdef1234"}' ;;
+  "pr checks") away; echo '[{"name":"test","bucket":"pass","link":"u"}]' ;;
+  "run list") echo '[]' ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+"#;
+        let job = r#"
+case "$1 $2" in
+  "workflow run") echo 'https://github.com/o/r/actions/runs/77' ;;
+  "run list") echo '[]' ;;
+  "run view") away; echo '{"databaseId":77,"status":"completed","conclusion":"success","url":"u","jobs":[]}' ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+"#;
+        for (script, op) in [
+            (checks, GitHubOp::WaitChecks { number: 12 }),
+            (
+                job,
+                GitHubOp::RunWorkflow {
+                    workflow: "build.yml".into(),
+                    git_ref: "main".into(),
+                    inputs: Default::default(),
+                    artifacts_dir: None,
+                },
+            ),
+        ] {
+            let script = format!("{away}{script}");
+            let Some((status, rows, _dir)) = run_fake_gh(&script, op, HashMap::new(), None).await
+            else {
+                return;
+            };
+            assert_eq!(status, RunStatus::Succeeded, "{rows:#?}");
+        }
+        // It does not come back.
+        let gone = checks.replace("away;", "echo 'error connecting to it' >&2; exit 1;");
+        let op = GitHubOp::WaitChecks { number: 12 };
+        let Some((status, rows, _dir)) = run_fake_gh(&gone, op, HashMap::new(), None).await else {
+            return;
+        };
+        assert_eq!(status, RunStatus::Failed);
+        let error = rows.iter().find_map(|row| row.error.clone()).unwrap();
+        assert!(error.contains("Could not read CI"), "{error}");
     }
 
     #[tokio::test]

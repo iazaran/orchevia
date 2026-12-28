@@ -469,7 +469,7 @@ pub(super) fn wait(
         Checkout::read(root)
     };
     let started = Instant::now();
-    let mut errors = 0u32;
+    let mut failed = FailedLooks::default();
     // What a check said at the last look, and about which commit.
     let mut settled: Option<(String, String)> = None;
     // One more look after the end of the time, when the last one left a doubt.
@@ -570,11 +570,10 @@ pub(super) fn wait(
         match looked {
             Ok(Err(stop)) => return Err(stop),
             Ok(Ok(Some(done))) => return Ok(done),
-            Ok(Ok(None)) => errors = 0,
-            // A short break of the network is no answer: try a few times.
+            Ok(Ok(None)) => failed = FailedLooks::default(),
+            // A break of the network is no answer.
             Err(problem) => {
-                errors += 1;
-                if errors >= 3 || awaited.once || Instant::now() >= deadline {
+                if failed.is_enough(&problem) || awaited.once || Instant::now() >= deadline {
                     return Err(format!(
                         "Could not read the review of pull request #{number}: {problem}"
                     ));
