@@ -1072,17 +1072,19 @@ impl Scheduler {
                         ),
                     ));
                 }
-                // Feedback: comments/checks newer than the last handled state.
+                // Feedback: comments newer than the last handled state.
                 let comments = crate::github::pr_comments(&runner, &watcher.repo_dir, number)?;
                 let handled = self.handled_comments(watcher)?.into_iter().collect();
                 let fresh = feedback_updates(
                     &comments,
-                    self.feedback_since(watcher).map(|since| since - OVERLAP),
+                    // The clock can have been set back since then.
+                    self.feedback_since(watcher).map(|at| at.min(now) - OVERLAP),
                     &handled,
                     auth.user.as_deref(),
-                    "posted by Orchevia",
+                    crate::github::OWN_MARKER,
                 );
-                if fresh.is_empty() && !changed {
+                // A new commit alone is no feedback.
+                if fresh.is_empty() {
                     return Ok((WatcherAction::Quiet, "quiet".to_string()));
                 }
                 let mut inputs = HashMap::new();
@@ -2293,8 +2295,10 @@ mod tick_tests {
             r#"#!/bin/sh
 if [ "$1" = "auth" ]; then
   echo 'Logged in to github.com account alice (keyring)'
-elif [ "$5" = "reviews,comments" ]; then
-  echo '{"reviews":[],"comments":[{"author":{"login":"carol"},"body":"old feedback","createdAt":"2026-03-04T08:00:00Z"},{"author":{"login":"bob"},"body":"please fix","createdAt":"2026-03-04T09:30:00Z"}]}'
+elif [ "$1" = "api" ]; then
+  case "$*" in *"reviews(first"*) exit 0 ;; esac
+  echo '{"who":"carol","body":"old feedback","at":"2026-03-04T08:00:00Z"}'
+  echo '{"who":"bob","body":"please fix","at":"2026-03-04T09:30:00Z"}'
 else
   echo '{"number":7,"headRefOid":"stable"}'
 fi
@@ -3218,17 +3222,21 @@ fi
             db.upsert_watcher(&watcher).expect("watcher");
             let script = dir.path().join("gh");
             let marker = dir.path().join("started");
-            std::fs::write(&script, r#"#!/bin/sh
+            std::fs::write(
+                &script,
+                r#"#!/bin/sh
 if [ "$1" = "auth" ]; then
   echo 'Logged in to github.com account alice (keyring)'
-elif [ "$5" = "reviews,comments" ]; then
-  echo '{"reviews":[],"comments":[{"author":{"login":"bob"},"body":"please fix","createdAt":"2026-03-04T09:30:00Z"}]}'
+elif [ "$1" = "api" ]; then
+  echo '{"who":"bob","body":"please fix","at":"2026-03-04T09:30:00Z"}'
 else
   touch "$(dirname "$0")/started"
   sleep 0.3
   echo '{"number":7,"headRefOid":"a"}'
 fi
-"#).expect("script");
+"#,
+            )
+            .expect("script");
             let editing_db = Arc::clone(&db);
             let mut changed = watcher;
             if kind == WatcherKind::PrUpdated {
@@ -3609,35 +3617,10 @@ fi
     #[allow(clippy::await_holding_lock)]
     async fn feedback_of_the_second_of_the_last_check_is_not_lost() {
         let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
-        let (dir, db, mut watcher) = setup(true);
-        let gh = |comments: &str| {
-            let text = format!(
-                r#"#!/bin/sh
-if [ "$1" = "auth" ]; then
-  echo 'Logged in to github.com account alice (keyring)'
-elif [ "$5" = "reviews,comments" ]; then
-  echo '{{"reviews":[],"comments":[{comments}]}}'
-else
-  echo '{{"number":7,"headRefOid":"stable"}}'
-fi
-"#
-            );
-            std::fs::write(dir.path().join("gh"), text).expect("script");
-        };
-        let said = |id: &str, body: &str| {
-            format!(
-                r#"{{"id":"{id}","author":{{"login":"bob"}},"body":"{body}","createdAt":"2026-03-04T10:00:00Z"}}"#
-            )
-        };
         let now: DateTime<Utc> = "2026-03-04T10:00:00.300Z".parse().expect("now");
-        watcher.kind = crate::schedule::WatcherKind::Feedback;
-        watcher.pr_number = Some(7);
-        watcher.last_head_sha = Some("stable".into());
-        watcher.last_checked_at = Some(now - chrono::Duration::hours(1));
-        watcher.last_result = Some("quiet".into());
-        db.upsert_watcher(&watcher).expect("watcher");
-        db.set_setting(&watcher_setting_key(&watcher, "shas"), r#"{"7":"stable"}"#)
-            .expect("known");
+        let (dir, db) = watched_pull_request(now);
+        let gh = |comments: &str| gh_says(&dir, "stable", "", comments);
+        let said = |id: &str, body: &str| said(id, "bob", "2026-03-04T10:00:00Z", body);
         let concrete = noting(&db, "nothing");
         let starter: Arc<dyn RunStarter> = concrete.clone();
         let scheduler = Scheduler::new(Arc::clone(&db));
@@ -3649,7 +3632,7 @@ fi
             (10, said("IC_1", "Please fix this, too")),
             (
                 15,
-                format!("{},{}", said("IC_1", "Please"), said("IC_2", "Second")),
+                format!("{}{}", said("IC_1", "Please"), said("IC_2", "Second")),
             ),
         ] {
             gh(&comments);
@@ -3659,5 +3642,81 @@ fi
         }
         std::env::remove_var("ORCHEVIA_GH_BIN");
         assert_eq!(counts, [0, 1, 1, 1]);
+    }
+
+    /// A watcher for the feedback of pull request 7. It looked an hour ago.
+    fn watched_pull_request(now: DateTime<Utc>) -> (tempfile::TempDir, Arc<SqliteDb>) {
+        let (dir, db, mut watcher) = setup(true);
+        watcher.kind = crate::schedule::WatcherKind::Feedback;
+        watcher.pr_number = Some(7);
+        watcher.last_head_sha = Some("stable".into());
+        watcher.last_checked_at = Some(now - chrono::Duration::hours(1));
+        watcher.last_result = Some("quiet".into());
+        db.upsert_watcher(&watcher).expect("watcher");
+        db.set_setting(&watcher_setting_key(&watcher, "shas"), r#"{"7":"stable"}"#)
+            .expect("known");
+        (dir, db)
+    }
+
+    /// A `gh` for one pull request, with the lines of its reviews and of the
+    /// comments below it.
+    fn gh_says(dir: &tempfile::TempDir, commit: &str, reviews: &str, below: &str) {
+        let text = format!(
+            r#"#!/bin/sh
+if [ "$1" = "auth" ]; then
+  echo 'Logged in to github.com account alice (keyring)'
+elif [ "$1" = "api" ]; then
+  case "$*" in *"reviews(first"*) printf '%s' '{reviews}' ;; *) printf '%s' '{below}' ;; esac
+else
+  echo '{{"number":7,"headRefOid":"{commit}"}}'
+fi
+"#
+        );
+        std::fs::write(dir.path().join("gh"), text).expect("script");
+    }
+
+    fn said(id: &str, who: &str, at: &str, body: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","who":"{who}","at":"{at}","file":"a.ts","line":3,"body":"{body}"}}"#
+        ) + "\n"
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn only_new_feedback_of_others_starts_a_run() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let now: DateTime<Utc> = "2026-03-04T10:00:00Z".parse().expect("now");
+        let (dir, db) = watched_pull_request(now);
+        let concrete = noting(&db, "nothing");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        // Before 1.3.1 comments on lines were not seen, so nothing is noted
+        // about these.
+        let old = said("PRRC_1", "bob", "2026-03-04T08:00:00Z", "Rename this")
+            + &said("PRRC_2", "carol", "2026-03-03T08:00:00Z", "Why?");
+        let mine = said("PRRC_3", "alice", "2026-03-04T10:01:00Z", "I will")
+            + &said(
+                "PRRC_4",
+                "helper",
+                "2026-03-04T10:01:00Z",
+                "Found one … posted by Orchevia",
+            );
+        let new = said("PRRC_5", "bob", "2026-03-04T10:12:00Z", "Can be empty");
+        let mut counts = Vec::new();
+        for (minutes, commit, reviews) in [
+            (0, "stable", old.clone()),
+            (5, "stable", format!("{old}{mine}")),
+            // Somebody pushed, and nobody said anything.
+            (10, "newer", format!("{old}{mine}")),
+            (15, "newer", format!("{old}{mine}{new}")),
+            (20, "newest", format!("{old}{mine}{new}")),
+        ] {
+            gh_says(&dir, commit, &reviews, "");
+            let at = now + chrono::Duration::minutes(minutes);
+            scheduler.tick_once(&starter, at).await;
+            counts.push(concrete.started.lock().expect("runs").len());
+        }
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert_eq!(counts, [0, 0, 0, 1, 1]);
     }
 }

@@ -371,9 +371,11 @@ minutes for sites, pages and GitHub.
   are excluded. New PRs and new head SHAs trigger; unchanged revisions never
   re-fire.
 - **PR updated** — a pinned PR number; fires on new head SHA.
-- **Feedback** — review/comments newer than the last handled state: ignores
-  your own comments, Orchevia's own comments (marker footer), and already
-  handled items (dedupe store, capped at 500).
+- **Feedback** — what others say on a pinned PR: the text of a review, its comments
+  on lines of code, and comments below the PR. It starts for what is newer than the
+  last handled state and ignores your own comments, Orchevia's own comments (marker
+  footer), and already handled items (dedupe store, capped at 500). A new commit or
+  a failed check is no feedback and starts nothing.
 - **Checks failed** — checks that fail on one branch, or on your own open PRs
   when **Branch** is empty. See [below](#failed-checks-issues-and-folders).
 - **New issue** — an issue opened in the repository, optionally with a label.
@@ -512,13 +514,13 @@ never from Orchevia-owned AI. Unchanged revisions are not re-reviewed.
 
 ## CodeRabbit-style feedback loop
 
-Treat CodeRabbit as one feedback source over generic comment/check polling
+Treat CodeRabbit as one feedback source over generic comment polling
 (source heuristic: login/body markers — no engine dependency on the bot):
 
 ```text
 Create/Update PR
   ↓
-Wait for checks/reviews (watcher: feedback)
+Wait for reviews (watcher: feedback)
   ↓
 Collect new actionable feedback
   ↓

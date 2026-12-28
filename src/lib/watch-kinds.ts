@@ -84,7 +84,7 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
   feedback: {
     title: 'A pull request gets feedback',
     start: 'When a pull request gets feedback',
-    help: 'Failed checks and review comments of one pull request',
+    help: 'New reviews and comments on one pull request',
     icon: 'pen',
     name: 'PR feedback',
     every: 900,

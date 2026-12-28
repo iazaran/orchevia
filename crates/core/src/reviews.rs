@@ -14,6 +14,9 @@ const ON_A_PAGE: usize = 20;
 const MOST_PAGES: usize = 100;
 /// The most characters that are read of one conversation.
 const MAX_TEXT: usize = 4_000;
+/// The characters that a watcher gets of a text. Before 1.2.0 it knew what it
+/// had handled by the first 80.
+const SHORT: usize = 100;
 /// The most characters of all of them together, in the result of a step.
 const MAX_TEXTS: usize = 150_000;
 
@@ -183,6 +186,57 @@ fn ask(
     json_lines(&runner.run(cwd, &args)?, "graphql")
 }
 
+/// Every page of a list of a pull request, each with a question of its own: what
+/// a program prints is cut off at some length. The query has `$after`, and `jq`
+/// also gives `{next}`. `None`: there are more pages than anyone reads.
+fn pages(
+    runner: &GhRunner,
+    cwd: &str,
+    question: (&str, &str),
+    number: u64,
+) -> Result<Option<Vec<Value>>, String> {
+    let number = [("number", number.to_string())];
+    let mut all = Vec::new();
+    let mut after: Option<String> = None;
+    for _ in 0..MOST_PAGES {
+        let from = after.take();
+        let texts: Vec<(&str, &str)> = from.iter().map(|at| ("after", at.as_str())).collect();
+        for line in ask(runner, cwd, question, &number, &texts, false)? {
+            match line.get("next") {
+                Some(next) => after = next.as_str().map(str::to_string),
+                None => all.push(line),
+            }
+        }
+        if after.is_none() {
+            return Ok(Some(all));
+        }
+    }
+    Ok(None)
+}
+
+/// What was said on a pull request, each as `{id, who, at, file, line, body}`
+/// with the beginning of its text only. `at` is when others could read it: a
+/// comment on a line has the time of its review, not the one when the person
+/// wrote it down.
+pub(crate) fn said(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<Value>, String> {
+    let marker = crate::github::OWN_MARKER;
+    let next = "{next: (if .pageInfo.hasNextPage then .pageInfo.endCursor else null end)}";
+    let body = format!(".body[0:{SHORT}] as $short | (.body | contains(\"{marker}\")) and ($short | contains(\"{marker}\") | not) | if . then $short + \"… {marker}\" else $short end");
+    let line = format!("select(.body | test(\"\\\\S\")) | {{id, who: .author.login, at: $at, file: .path, line, body: ({body})}}");
+    let reviews = format!("query($owner:String!,$name:String!,$number:Int!,$after:String){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{reviews(first:{ON_A_PAGE},after:$after){{pageInfo{{hasNextPage endCursor}} nodes{{id state author{{login}} body submittedAt comments(first:30){{nodes{{id author{{login}} body path line}}}}}}}}}}}}}}");
+    let of_reviews = format!(".data.repository.pullRequest.reviews | {next}, (.nodes[] | select(.state != \"PENDING\") | .submittedAt as $at | ., .comments.nodes[] | {line})");
+    let below = "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id author{login} body createdAt}}}}}";
+    let of_below = format!(
+        ".data.repository.pullRequest.comments | {next}, (.nodes[] | .createdAt as $at | {line})"
+    );
+    let mut all = Vec::new();
+    for question in [(reviews.as_str(), &*of_reviews), (below, &*of_below)] {
+        let lines = pages(runner, cwd, question, number)?;
+        all.extend(lines.ok_or("This pull request has more comments than Orchevia can read.")?);
+    }
+    Ok(all)
+}
+
 /// What somebody said about one commit of a pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Review {
@@ -274,32 +328,18 @@ pub(crate) fn conversations(
 ) -> Result<Vec<Conversation>, String> {
     let query = format!("query($owner:String!,$name:String!,$number:Int!,$after:String){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{reviewThreads(first:{ON_A_PAGE},after:$after){{pageInfo{{hasNextPage endCursor}} nodes{{id isResolved path line originalLine comments(first:50){{nodes{{author{{login}} body url}}}}}}}}}}}}}}");
     let jq = format!(".data.repository.pullRequest.reviewThreads | {{next: (if .pageInfo.hasNextPage then .pageInfo.endCursor else null end)}}, (.nodes[] | {{id, solved: .isResolved, file: .path, line: (.line // .originalLine), who: .comments.nodes[0].author.login, link: .comments.nodes[0].url, text: (if .isResolved then \"\" else ([.comments.nodes[0].body] + [.comments.nodes[1:][] | \"\\(.author.login // \"ghost\"): \\(.body)\"] | join(\"\\n\\n\") | .[0:{MAX_TEXT}]) end)}})");
-    let number = [("number", number.to_string())];
-    let mut all = Vec::new();
-    let mut after: Option<String> = None;
-    for _ in 0..MOST_PAGES {
-        let from = after.take();
-        let texts: Vec<(&str, &str)> = from.iter().map(|at| ("after", at.as_str())).collect();
-        for line in ask(runner, cwd, (&query, &jq), &number, &texts, false)? {
-            if let Some(next) = line.get("next") {
-                after = next.as_str().map(str::to_string);
-                continue;
-            }
-            all.push(Conversation {
-                id: text(&line, "id"),
-                file: text(&line, "file"),
-                line: line["line"].as_u64(),
-                who: text(&line, "who"),
-                text: without_hidden(&text(&line, "text")),
-                link: text(&line, "link"),
-                solved: line["solved"] == true,
-            });
-        }
-        if after.is_none() {
-            return Ok(all);
-        }
-    }
-    Err("This pull request has more conversations than Orchevia can read.".into())
+    let lines = pages(runner, cwd, (&query, &jq), number)?
+        .ok_or("This pull request has more conversations than Orchevia can read.")?;
+    let conversation = |line: Value| Conversation {
+        id: text(&line, "id"),
+        file: text(&line, "file"),
+        line: line["line"].as_u64(),
+        who: text(&line, "who"),
+        text: without_hidden(&text(&line, "text")),
+        link: text(&line, "link"),
+        solved: line["solved"] == true,
+    };
+    Ok(lines.into_iter().map(conversation).collect())
 }
 
 /// The open ones, short enough to be a value of a step.

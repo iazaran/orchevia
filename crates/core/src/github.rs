@@ -508,76 +508,28 @@ pub fn pr_checks(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<CheckS
         .collect())
 }
 
-/// Review + inline comments, normalized with a bot-source heuristic.
+/// Comments that Orchevia posts have these words at their end.
+pub(crate) const OWN_MARKER: &str = "posted by Orchevia";
+
+/// What was said on a pull request: the texts of the reviews, their comments
+/// on lines of code, and the comments below the pull request. Each has only
+/// the beginning of its text, and the marker of Orchevia when it has one.
 pub fn pr_comments(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<PrComment>, String> {
-    let id_of = |item: &serde_json::Value| {
-        let id = item.get("id").and_then(|id| id.as_str());
-        id.unwrap_or_default().to_string()
+    let comment = |line: serde_json::Value| {
+        let text = |name: &str| line[name].as_str().unwrap_or("").to_string();
+        let (author, body) = (text("who"), text("body"));
+        PrComment {
+            id: text("id"),
+            source: classify_comment_source(&author, &body),
+            author,
+            body,
+            path: text("file"),
+            line: line["line"].as_i64().unwrap_or(-1),
+            created_at: text("at"),
+        }
     };
-    let num = number.to_string();
-    let out = runner.run(cwd, &["pr", "view", &num, "--json", "reviews,comments"])?;
-    let value: serde_json::Value =
-        serde_json::from_str(&out).map_err(|_| "Cannot parse PR comments.".to_string())?;
-    let mut comments = Vec::new();
-    if let Some(reviews) = value.get("reviews").and_then(|v| v.as_array()) {
-        for review in reviews {
-            let author = review
-                .get("author")
-                .and_then(|a| a.get("login"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let body = review.get("body").and_then(|v| v.as_str()).unwrap_or("");
-            if body.trim().is_empty() {
-                continue;
-            }
-            comments.push(PrComment {
-                id: id_of(review),
-                source: classify_comment_source(&author, body),
-                author,
-                body: body.to_string(),
-                path: String::new(),
-                line: -1,
-                created_at: review
-                    .get("submittedAt")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-            });
-        }
-    }
-    if let Some(items) = value.get("comments").and_then(|v| v.as_array()) {
-        for item in items {
-            let author = item
-                .get("author")
-                .and_then(|a| a.get("login"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let body = item.get("body").and_then(|v| v.as_str()).unwrap_or("");
-            if body.trim().is_empty() {
-                continue;
-            }
-            comments.push(PrComment {
-                id: id_of(item),
-                source: classify_comment_source(&author, body),
-                author,
-                body: body.to_string(),
-                path: item
-                    .get("path")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                line: item.get("line").and_then(|v| v.as_i64()).unwrap_or(-1),
-                created_at: item
-                    .get("createdAt")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-            });
-        }
-    }
-    Ok(comments)
+    let said = crate::reviews::said(runner, cwd, number)?;
+    Ok(said.into_iter().map(comment).collect())
 }
 
 /// Recognize bot feedback (CodeRabbit et al.) without hard-coding the engine
@@ -1012,7 +964,22 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$5" = "files,headRefOid" ]; then
   exit 0
 fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
-  printf '{"number":%s,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc123","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[],"reviews":[{"author":{"login":"coderabbitai[bot]"},"body":"coderabbit: possible N+1","submittedAt":"2026-01-01T00:00:00Z"}],"comments":[{"author":{"login":"alice"},"body":"please rebase","path":"a.ts","line":12,"createdAt":"2026-01-02T00:00:00Z"}]}\n' "$3"
+  printf '{"number":%s,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc123","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[]}\n' "$3"
+  exit 0
+fi
+if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
+  case "$*" in
+    *number=8*) head -c 300000 /dev/zero | tr '\0' 'x' ;;
+    *after=page2*"reviews(first"*)
+      echo '{"next":null}'
+      echo '{"id":"PRRC_2","who":"bob","at":"2026-01-03T00:00:00Z","file":"b.ts","line":null,"body":"rename this"}' ;;
+    *"reviews(first"*)
+      echo '{"next":"page2"}'
+      echo '{"id":"PRR_1","who":"coderabbitai","at":"2026-01-01T00:00:00Z","file":null,"line":null,"body":"possible N+1"}'
+      echo '{"id":"PRRC_1","who":"bob","at":"2026-01-02T00:00:00Z","file":"a.ts","line":12,"body":"this can be empty"}' ;;
+    *) echo '{"next":null}'
+      echo '{"id":"IC_1","who":"alice","at":"2026-01-02T00:00:00Z","file":null,"line":null,"body":"please rebase"}' ;;
+  esac
   exit 0
 fi
 if [ "$1" = "pr" ] && [ "$2" = "checks" ]; then
@@ -1125,9 +1092,34 @@ exit 1
         assert_eq!(files[0].additions, 10);
         let checks = pr_checks(&runner, &cwd(&dir), 7).expect("checks");
         assert_eq!(checks[0].conclusion, "success");
+    }
+
+    #[test]
+    fn comments_on_lines_belong_to_what_was_said() {
+        let (dir, runner) = fixture_runner();
         let comments = pr_comments(&runner, &cwd(&dir), 7).expect("comments");
-        assert_eq!(comments.len(), 2);
-        assert!(comments.iter().any(|c| c.source == "coderabbit"));
+        let said: Vec<_> = comments
+            .iter()
+            .map(|one| (one.id.as_str(), one.path.as_str(), one.line))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("PRR_1", "", -1),
+                ("PRRC_1", "a.ts", 12),
+                ("PRRC_2", "b.ts", -1),
+                ("IC_1", "", -1)
+            ]
+        );
+        assert_eq!(comments[0].source, "coderabbit");
+        assert_eq!(comments[1].created_at, "2026-01-02T00:00:00Z");
+    }
+
+    #[test]
+    fn an_answer_that_was_cut_off_says_so() {
+        let (dir, runner) = fixture_runner();
+        let problem = pr_comments(&runner, &cwd(&dir), 8).expect_err("cut");
+        assert_eq!(problem, TOO_LONG);
     }
 
     #[test]
@@ -1284,8 +1276,14 @@ pub(crate) fn api_lines(
     json_lines(&out, path)
 }
 
+/// An answer of which only the beginning was kept.
+const TOO_LONG: &str = "GitHub sent more than Orchevia can read at once.";
+
 /// The JSON of each line that `gh api` printed.
 pub(crate) fn json_lines(out: &str, path: &str) -> Result<Vec<serde_json::Value>, String> {
+    if crate::process::is_cut(out) {
+        return Err(TOO_LONG.into());
+    }
     out.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -1778,6 +1776,9 @@ pub fn issue_details(
             "number,title,body,state,labels,url,author,comments",
         ],
     )?;
+    if crate::process::is_cut(&out) {
+        return Err(TOO_LONG.into());
+    }
     serde_json::from_str(out.trim()).map_err(|_| "Cannot parse `gh issue view`.".to_string())
 }
 
