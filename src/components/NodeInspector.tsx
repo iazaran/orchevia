@@ -1570,7 +1570,12 @@ export function NodeInspector(): React.JSX.Element | null {
               </span>
             </div>
           )}
-          <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
+          <WorkflowMemoryField
+            // What could not be saved belongs to this workflow only.
+            key={workflow.id}
+            workflow={workflow}
+            onChange={updateActiveWorkflow}
+          />
           <div className="field">
             <span className="field-label">Limits for its runs</span>
             <span className="field-hint" style={{ marginBottom: 8 }}>
