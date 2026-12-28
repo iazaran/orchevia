@@ -657,7 +657,8 @@ export function agentContextDetails(structuredJson?: string): {
   requestedSpeed: AgentSpeed | null;
   effectiveSpeed: AgentSpeed | null;
   activity: string;
-  /** Why the CLI ran in text mode and reported no usage, when it did. */
+  /** Why the CLI ran in text mode and reported no usage, or that it was ended
+   * after its answer. */
   outputNote: string;
   simulated: boolean;
 } | null {
