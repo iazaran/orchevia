@@ -220,7 +220,7 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 - **Better drafts.** They use the actions of the apps that you name, and say how many steps ask an AI
   each time. [Rules for every AI step](./docs/agents.md#the-rules-of-a-workflow-v130) are written once.
 - **A pull request to its end.** Steps [push the branch, ask for a review, wait for it and answer its
-  conversations](./docs/workflow-schema.md#steps-around-a-review-on-github).
+  conversations](./docs/pr-review.md#reviews-by-people-and-bots-on-github).
 
 From 1.0.0 to 1.0.2, install it once by hand or with apt: these versions could not check for
 updates. See the [changelog](./CHANGELOG.md) for everything else and for earlier releases.

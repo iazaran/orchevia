@@ -21,7 +21,7 @@ set anything up.
   customers are overdue?" on Home and Orchevia shows the actions that fit, in five languages and
   without asking an AI. **Apps** on Home and Ctrl+K show every business app. Choosing an action opens a
   new workflow with it, and nothing runs yet.
-- **Four steps around a review on GitHub** ([guide](./docs/workflow-schema.md#steps-around-a-review-on-github)):
+- **Four steps around a review on GitHub** ([guide](./docs/pr-review.md#reviews-by-people-and-bots-on-github)):
   push the branch, ask people for a review, wait for it, and answer its conversations. A push is never
   by force, and an answer is never written twice. An AI that drafts a workflow knows these steps.
 - **Choose the tools of an app** ([guide](./docs/agents.md)). An AI service or a model on your own
@@ -74,6 +74,7 @@ set anything up.
 - Unpaid invoices from Pennylane and sevdesk name the customer, and those from sevdesk have a due day.
 - A copy of a project that somebody locked in Git is kept, and Orchevia says so.
 - An optional question of a drafted workflow no longer stops a run that starts by itself.
+- Undo leaves a file as it is when a damaged record of another run was written at almost the same time.
 
 ## [1.2.1] - 2026-12-25
 
