@@ -445,6 +445,25 @@ fn matches_base(kind: &str, current: &Value, args: &Value, base: Option<&Value>)
     };
     Ok(seen_as(kind, current)?.iter().any(same))
 }
+/// Whether this is still what an earlier edit of the same browser left. That
+/// edit can be from before an update of this app.
+fn follows(
+    db: &orchevia_core::db::SqliteDb,
+    earlier: &str,
+    (kind, args): (&str, &Value),
+    current: &Value,
+) -> Result<bool> {
+    for seen in seen_as(kind, current)? {
+        let stamp = edit_stamp(kind, args, &seen)?;
+        if db
+            .browser_edit_matches(earlier, &stamp)
+            .map_err(|_| CONFLICT)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 /// Examples are listed for one workflow. A change names only the example, so the
 /// list to compare with is the one of its workflow. An example never moves to
 /// another one, so a change that says so was made for something else.
@@ -965,12 +984,7 @@ async fn perform(
         let current = dispatch::dispatch(app, kind, args, empty_channel()).await?;
         if let Some(after) = &request.after {
             let previous = access.receipt(after)?;
-            let stamp = edit_stamp(kind, args, &revision(kind, &current)?)?;
-            if !state
-                .db
-                .browser_edit_matches(&previous, &stamp)
-                .map_err(|_| CONFLICT)?
-            {
+            if !follows(&state.db, &previous, (kind, args), &current)? {
                 return Err(CONFLICT.into());
             }
             if cmd == "save_workflow" {
@@ -2217,6 +2231,31 @@ mod tests {
                 let base = version("list_watchers", &seen).unwrap();
                 let same = matches_base("list_watchers", &now, &args, Some(&base)).unwrap();
                 assert_eq!(same, fine, "{seen} {now}");
+            }
+        }
+    }
+    #[test]
+    fn an_edit_that_waited_during_the_update_follows_the_one_before_it() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let one = |name: &str| json!([{"id":"a","name":name,"updatedAt":"1","more":true}]);
+        for (kind, field) in [
+            ("list_examples", "example"),
+            ("list_memories", "memory"),
+            ("list_watchers", "watcher"),
+            ("list_schedules", "schedule"),
+        ] {
+            let args = json!({field: {"id":"a"}});
+            for (version, seen) in [
+                ("before", revision_before(kind, &one("A")).unwrap()),
+                ("now", revision(kind, &one("A")).unwrap()),
+            ] {
+                let receipt = format!("{kind} {version}");
+                db.claim_browser_request(&receipt, DAY, 0).unwrap();
+                db.record_browser_edit(&receipt, &edit_stamp(kind, &args, &seen).unwrap())
+                    .unwrap();
+                let still = |now: &Value| follows(&db, &receipt, (kind, &args), now).unwrap();
+                assert!(still(&one("A")), "{receipt}");
+                assert!(!still(&one("Changed on the computer")), "{receipt}");
             }
         }
     }
