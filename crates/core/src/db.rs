@@ -4060,6 +4060,7 @@ impl SqliteDb {
     }
 
     pub fn delete_schedule(&self, id: &str) -> DbResult<bool> {
+        self.delete_settings(&crate::scheduler::trying_key(id))?;
         self.delete_definition("schedules", id)
     }
 

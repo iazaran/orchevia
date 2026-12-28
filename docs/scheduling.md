@@ -109,7 +109,10 @@ written back with the current field name.
 - A slot that cannot start (the workflow now needs trust, it was deleted, or the
   start failed) is skipped; the Inbox reports it once per change, not on every
   check. A one-time schedule has no next slot, so it tries again for 15 minutes.
-  After that it is turned off, and its card says why.
+  After that it is turned off, and its card says why. The 15 minutes begin with the
+  first try and go on while the computer sleeps or Orchevia is closed, so it does not
+  start hours after it failed. A date that passed while the computer slept or Orchevia was
+  closed has not been tried yet: **Start once when it is on again** still starts it.
 - When the clock of the computer was ahead and is set back, the next slots are
   planned again from the new time. A slot that ran less than a day ago does not
   run twice.
