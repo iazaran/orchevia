@@ -1473,7 +1473,7 @@ const KEPT_RESULTS = { here: 5, elsewhere: 20 };
 
 /** The steps of a run, together with those of the runs that were open lately. */
 function withResults(
-  { runs, runResults, runResultStatus, pairedConnection }: AppState,
+  { runs, activeRunId, runResults, runResultStatus, pairedConnection }: AppState,
   id: string,
   results: StoredNodeResult[],
   status: RunStatus | undefined,
@@ -1487,7 +1487,9 @@ function withResults(
       : { ...runResultStatus, [id]: status };
   if (same) return { runResults, runResultStatus: statuses };
   const live = new Set(runs.filter(unfinished).map((run) => run.id));
-  const ended = Object.keys(runResults).filter((one) => one !== id && !live.has(one));
+  const ended = Object.keys(runResults).filter(
+    (one) => one !== id && one !== activeRunId && !live.has(one),
+  );
   const most = pairedConnection === null ? KEPT_RESULTS.here : KEPT_RESULTS.elsewhere;
   const gone = new Set(ended.slice(0, Math.max(0, ended.length - most)));
   const kept = <T>(all: Record<string, T>): Record<string, T> =>

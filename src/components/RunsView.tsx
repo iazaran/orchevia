@@ -930,6 +930,7 @@ export function RunsView(): React.JSX.Element {
   // Steps of this connection stay in view while newer ones are late.
   const late =
     unconfirmed &&
+    runResults[activeRun.id] !== undefined &&
     broughtRuns.ids.includes(activeRun.id) &&
     broughtRuns.connection === connection;
   const pendingApproval = [...results].reverse().find((r) => r.status === 'paused');

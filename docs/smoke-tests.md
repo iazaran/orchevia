@@ -180,7 +180,8 @@ Request Quit again, confirm and relaunch. The run is marked failed with
 approval is still waiting.
 
 **MCP and process cleanup.** Run an Agent node whose CLI starts an MCP server (for
-example through `npx`) and cancel it; then let a node time out; then quit the app
+example through `npx`) and cancel it (a run that waits for you, or that works for
+more than two minutes, asks first); then let a node time out; then quit the app
 during a run. Each time, `ps ax | grep -E 'claude|codex|npx|node'` shows nothing
 left from that run.
 
