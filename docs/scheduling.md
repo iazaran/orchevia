@@ -58,6 +58,8 @@ local run history. Clearing history also clears those records.
 
 Kinds: one-time, fixed interval (60 s – 30 days), daily, weekly on any set of
 days, cron (5-field: minute hour day month weekday, with lists/ranges/steps).
+In a cron, `5/15` means from 5 to the end in steps of 15: `5/15 * * * *` runs at
+5, 20, 35 and 50 minutes past each hour.
 
 A weekly schedule on several days is stored as a cron such as `0 9 * * 1,3,5`, so
 versions before 1.1 run it on the same days and only show it as a cron.

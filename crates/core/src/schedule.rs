@@ -498,7 +498,8 @@ fn parse_cron_field(text: &str, min: u32, max: u32) -> Result<Vec<u32>, String> 
             let v: u32 = range
                 .parse()
                 .map_err(|_| format!("Bad value '{range}' in '{text}'."))?;
-            (v, v)
+            // As in other crons, `5/15` goes on from 5 to the end.
+            (v, if step.is_some() { max.max(v) } else { v })
         };
         if low < min || high > max {
             return Err(format!("Value out of range {min}-{max} in '{text}'."));
@@ -1626,6 +1627,21 @@ mod tests {
             error("0 0 31 2 *"),
             "Cron never matches: no chosen month has that day."
         );
+    }
+
+    /// The same cases as in `schedule-times.test.ts`.
+    #[test]
+    fn a_cron_step_after_one_number_goes_on_to_the_end() {
+        for (field, min, max, all) in [
+            ("5/15", 0, 59, vec![5, 20, 35, 50]),
+            ("9/4", 0, 23, vec![9, 13, 17, 21]),
+            ("20/5", 1, 31, vec![20, 25, 30]),
+            ("5", 0, 59, vec![5]),
+            ("5,30/20", 0, 59, vec![5, 30, 50]),
+        ] {
+            assert_eq!(parse_cron_field(field, min, max), Ok(all), "{field}");
+        }
+        assert!(parse_cron_field("70/5", 0, 59).is_err());
     }
 
     #[test]
