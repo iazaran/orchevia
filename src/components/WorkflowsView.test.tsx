@@ -299,6 +299,7 @@ it('keeps the draft from before when a new try fails', async () => {
     overlayRunId: null,
     overlayWorkflow: null,
     validation: [],
+    toolsChecked: true,
   });
   render(<WorkflowsView />);
   const user = userEvent.setup();
@@ -331,6 +332,48 @@ it('keeps the draft from before when a new try fails', async () => {
   expect(generate.mock.lastCall?.[1]).not.toContain('limit of your plan');
 });
 
+it('asks before a finished draft is thrown away', async () => {
+  const { backend, user } = await draftFixture();
+  useAppStore.setState({ toolsChecked: true });
+  vi.spyOn(backend, 'generateWorkflow').mockResolvedValue(
+    emptyPreview(createEmptyWorkflow('New')),
+  );
+  render(
+    <>
+      <ConfirmHost />
+      <WorkflowsView />
+    </>,
+  );
+  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
+  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
+  await user.type(
+    within(dialog).getByLabelText('Describe what you want to do'),
+    'My new task',
+  );
+  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  await screen.findByRole('heading', { name: /^Draft: / });
+  for (const leave of [
+    () => user.keyboard('{Escape}'),
+    () => user.click(screen.getByRole('button', { name: 'Close generator' })),
+    () => user.click(dialog),
+  ]) {
+    await leave();
+    expect(await screen.findByText('Throw this draft away?')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByRole('heading', { name: /^Draft: / })).toBeVisible();
+  }
+  await user.keyboard('{Escape}');
+  await user.click(await screen.findByRole('button', { name: 'Throw it away' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // Without a draft the window closes at once, and the text is still there.
+  await user.click(screen.getByRole('button', { name: '✦ Generate' }));
+  expect(screen.getByLabelText('Describe what you want to do')).toHaveValue(
+    'My new task',
+  );
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it('keeps a typed request while another page is open, until it became a workflow', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -361,6 +404,7 @@ it('keeps a typed request while another page is open, until it became a workflow
     overlayRunId: null,
     overlayWorkflow: null,
     validation: [],
+    toolsChecked: true,
   });
   const user = userEvent.setup();
   const goal = 'Describe what you want to do';
