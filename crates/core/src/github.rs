@@ -705,9 +705,8 @@ pub fn post_comment(
 /// reached. Without such words it may have done it.
 pub(crate) fn refused(error: &str) -> bool {
     let error = error.to_ascii_lowercase();
-    [
-        "http 4",
-        "graphql:",
+    let says = |signs: &[&str]| signs.iter().any(|sign| error.contains(sign));
+    let clear = says(&[
         "not found",
         "could not resolve to",
         "no pull requests found",
@@ -727,9 +726,16 @@ pub(crate) fn refused(error: &str) -> bool {
         "not a git repository",
         "directory does not exist",
         "unknown flag",
-    ]
-    .iter()
-    .any(|sign| error.contains(sign))
+    ]);
+    // GitHub had a problem of its own, or no time, and may have done it.
+    let unclear = says(&[
+        "something went wrong",
+        "http 408",
+        "timed out",
+        "request timeout",
+        "respond to your request in time",
+    ]);
+    clear || (!unclear && says(&["http 4", "graphql:"]))
 }
 
 /// How far before a request something may be dated that it made (clock skew
@@ -1128,6 +1134,27 @@ exit 1
         let comments = pr_comments(&runner, &cwd(&dir), 7).expect("comments");
         assert_eq!(comments.len(), 2);
         assert!(comments.iter().any(|c| c.source == "coderabbit"));
+    }
+
+    #[test]
+    fn only_a_clear_no_of_github_counts_as_one() {
+        for no in [
+            "GraphQL: Could not resolve to a PullRequest with the number of 9. (repository.pullRequest)",
+            "GraphQL: Resource not accessible by integration (addComment)",
+            "HTTP 422: Validation Failed (https://api.github.com/repos/acme/shop/pulls)",
+            "a pull request for branch \"timed out\" into branch \"main\" already exists",
+        ] {
+            assert!(refused(no), "{no}");
+        }
+        for unclear in [
+            "GraphQL: Something went wrong while executing your query on 2026-12-28T10:00:00Z. Please include `ABCD:1` when reporting this issue.",
+            "HTTP 408: Request Timeout (https://api.github.com/graphql)",
+            "HTTP 504: We couldn't respond to your request in time. (https://api.github.com/graphql)",
+            "HTTP 502: Bad Gateway",
+            "",
+        ] {
+            assert!(!refused(unclear), "{unclear}");
+        }
     }
 
     #[test]
