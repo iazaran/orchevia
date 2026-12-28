@@ -165,6 +165,12 @@
     ["date", "", {}, null],
 
     ["yesNo", "Ja", {}, "yes"],
+    ["yesNo", "WAHR", {}, "yes"],
+    ["yesNo", "VRAI", {}, "yes"],
+    ["yesNo", "VERDADERO", {}, "yes"],
+    ["yesNo", "FALSCH", {}, "no"],
+    ["yesNo", "FAUX", {}, "no"],
+    ["yesNo", "FALSO", {}, "no"],
     ["yesNo", "false", {}, "no"],
     ["yesNo", "maybe", {}, null, "“maybe” is neither yes nor no.", ["yes", "no"]],
 

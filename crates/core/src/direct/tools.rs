@@ -860,10 +860,7 @@ fn load(folder: &Path, path: &Path, most: u64) -> Result<Vec<u8>, String> {
 
 fn load_text(folder: &Path, path: &Path) -> Result<String, String> {
     let bytes = load(folder, path, MAX_FILE)?;
-    if bytes.contains(&0) {
-        return Err("This file holds no text.".into());
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    crate::file_step::decoded(&bytes).ok_or_else(|| "This file holds no text.".into())
 }
 
 /// Every file of the folder with its path from there, in the order of names.

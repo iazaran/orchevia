@@ -1507,19 +1507,19 @@
         }
       ],
       "expected": {
-        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
-            "text": "Late: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+            "text": "Late: 2\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
           },
           {
             "nodeId": "tell",
             "step": "Show me the drafts",
             "what": "Send “Reminders for unpaid invoices” to your Inbox",
-            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nTo: ada@example.test\nInvoice INV-204 (days late: 24)\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1,250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208 (days late: 13)\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
           }
         ]
       }
@@ -1548,19 +1548,19 @@
         }
       ],
       "expected": {
-        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”.",
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
-            "text": "Late: 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”."
+            "text": "Late: 0\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”."
           },
           {
             "nodeId": "tell",
             "step": "Show me the drafts",
             "what": "Send “Reminders for unpaid invoices” to your Inbox",
-            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”."
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nNo invoice is late.\n\nWhat needs a look:\n- INV-31 Olive Press: “due” is not clear: “end of March”.\n- INV-32 Noor Haddad: “paid” is not clear: “half”."
           }
         ]
       }
@@ -1589,19 +1589,19 @@
         }
       ],
       "expected": {
-        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing.",
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
-            "text": "Late: 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing."
+            "text": "Late: 0\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing."
           },
           {
             "nodeId": "tell",
             "step": "Show me the drafts",
             "what": "Send “Reminders for unpaid invoices” to your Inbox",
-            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing."
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 0\nLeft out, because there is nothing to pay (a credit note or an amount of zero): 0\n\nNo invoice is late.\n\nWhat needs a look:\nNothing."
           }
         ]
       }

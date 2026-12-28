@@ -858,7 +858,7 @@ fn utf7(name: &str) -> String {
 
 /// Read a mail as a person sees it.
 pub fn read(raw: &[u8]) -> Mail {
-    use mail_parser::{MessageParser, PartKind};
+    use mail_parser::{MessageParser, PartKind, PartRole};
     let Some(message) = MessageParser::default().parse(raw) else {
         return Mail::default();
     };
@@ -883,21 +883,68 @@ pub fn read(raw: &[u8]) -> Mail {
         }
         mail.text.push_str(text.trim());
     }
-    for part in message.root().attachments() {
-        // Logos and pictures that belong to the text.
-        let pictured = part
-            .content_type()
-            .is_some_and(|kind| kind.ctype().eq_ignore_ascii_case("image"))
-            && (part.content_id().is_some() || part.is_inline());
-        let Some(name) = part.attachment_name().filter(|_| !pictured) else {
+    let shown: Vec<String> = (message.root().parts())
+        .filter(|part| matches!(part.kind(), PartKind::Html))
+        .filter_map(|part| part.text())
+        .flat_map(|html| shown(&html))
+        .collect();
+    for part in message.root().parts() {
+        // A picture that a phone puts between the words is in the list of the
+        // words, not in the one of the files.
+        let is_file = part.is_attachment() || part.role() == PartRole::MediaBody;
+        // Logos and pictures that the text shows belong to it.
+        let is_shown = is_picture(&part) && (part.content_id()).is_some_and(|id| shows(&shown, id));
+        if !is_file || is_shown {
+            continue;
+        }
+        let Some(name) = (part.attachment_name().map(str::to_string)).or_else(|| unnamed(&part))
+        else {
             continue;
         };
-        match takes(name, mail.files.len()) {
+        match takes(&name, mail.files.len()) {
             Ok(name) => mail.files.push((name, part.decoded().into_owned())),
             Err(problem) => mail.left_out.push(problem),
         }
     }
     mail
+}
+
+fn is_picture(part: &mail_parser::MessagePart<'_>) -> bool {
+    part.content_type()
+        .is_some_and(|kind| kind.ctype().eq_ignore_ascii_case("image"))
+}
+
+/// A name for a picture or a PDF that was sent without one.
+fn unnamed(part: &mail_parser::MessagePart<'_>) -> Option<String> {
+    let kind = part.content_type()?;
+    let ending = kind.subtype()?.to_ascii_lowercase();
+    match (is_picture(part), ending.as_str()) {
+        (true, "jpeg") => Some("picture.jpg".into()),
+        (true, "png" | "gif" | "webp" | "heic" | "tiff") => Some(format!("picture.{ending}")),
+        (false, "pdf") => Some("file.pdf".into()),
+        _ => None,
+    }
+}
+
+/// The parts of a mail that its page shows, by their `Content-ID`:
+/// `<img src="cid:logo@example">`.
+pub(crate) fn shown(html: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find("cid:").or_else(|| rest.find("CID:")) {
+        rest = rest.get(at + 4..).unwrap_or_default();
+        let ends = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | ')');
+        let id = rest.split(ends).next().unwrap_or_default();
+        let id = id.trim_end_matches("&quot;").replace("&amp;", "&");
+        found.push(crate::workflow::percent_decode(&id).unwrap_or(id));
+    }
+    found
+}
+
+/// Whether the part with this `Content-ID` is one of the [`shown`] ones.
+pub(crate) fn shows(shown: &[String], id: &str) -> bool {
+    let id = id.trim().trim_start_matches('<').trim_end_matches('>');
+    !id.is_empty() && shown.iter().any(|one| one.eq_ignore_ascii_case(id))
 }
 
 fn thread(uid: u32, at: String, raw: &[u8]) -> Thread {

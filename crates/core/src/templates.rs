@@ -3276,6 +3276,40 @@ mod tests {
         assert_eq!(read.start, known.start);
     }
 
+    #[test]
+    fn a_mail_in_each_language_starts_its_template() {
+        let mails = [
+            ("guest-welcome", "New booking from Ada Lind"),
+            ("guest-welcome", "Your reservation is confirmed"),
+            ("guest-welcome", "Nieuwe boeking voor 12 mei"),
+            ("guest-welcome", "Uw reservering"),
+            ("guest-welcome", "Neue Reservierung"),
+            ("guest-welcome", "Buchungsbestätigung"),
+            ("guest-welcome", "Nouvelle réservation"),
+            ("guest-welcome", "Nueva reserva"),
+            ("mail-invoices", "Your receipt from the shop"),
+            ("mail-invoices", "Ihre Quittung"),
+            ("mail-invoices", "Zahlungsbeleg Nr. 12"),
+            ("mail-invoices", "Votre reçu"),
+            ("mail-invoices", "Tu recibo de compra"),
+            ("mail-invoices", "Uw kassabon"),
+        ];
+        let all = builtin_templates();
+        for (id, subject) in mails {
+            let found = all.iter().find(|template| template.id == id).unwrap();
+            let Some(TemplateStart::Event { words, .. }) = &found.start else {
+                panic!("{id}");
+            };
+            assert!(
+                crate::watch::mentions(subject, words.as_deref()),
+                "{subject}"
+            );
+            // What a person writes about a mail that came is no receipt.
+            let thanks = "Merci, j'ai bien reçu votre message. Das Zimmer ist belegt.";
+            assert!(!crate::watch::mentions(thanks, words.as_deref()), "{id}");
+        }
+    }
+
     /// Replays every built-in template in the real engine: stub Claude/Codex,
     /// a fake Jira MCP server, a fake `gh`, and a temp repository with a local
     /// `origin`. Each must finish as a new user would run it after "Use
@@ -3894,6 +3928,13 @@ done
                     // It tells once a day that nobody answers.
                     let gone =
                         HashMap::from([("site".to_string(), "http://127.0.0.1:9/".to_string())]);
+                    // Only after three tries: a computer that wakes up has no
+                    // network yet. The test does not wait between them.
+                    let mut workflow = workflow.clone();
+                    let looks = workflow.nodes.iter_mut().find(|node| node.id == "look");
+                    let retry = looks.unwrap().config.retry.as_mut().unwrap();
+                    assert_eq!((retry.max_attempts, retry.delay_ms), (3, 60_000));
+                    retry.delay_ms = 0;
                     for (id, told) in [("down-1", 1), ("down-2", 0)] {
                         engine.start_run(&workflow, id, &gone).unwrap();
                         engine.execute(workflow.clone(), id.into()).await;

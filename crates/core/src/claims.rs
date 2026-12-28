@@ -422,6 +422,8 @@ fn compare(ours: &Fact, theirs: &Fact) -> Match {
             }
             if a.text != b.text || (a.unit != b.unit && !vague) {
                 Match::Differs
+            } else if matches!((a.below, b.below), (Some(a), Some(b)) if a != b) {
+                Match::Unsure("included")
             } else if a.unit != b.unit || a.unit == "?" {
                 Match::Unsure("currency")
             } else {
@@ -1722,12 +1724,22 @@ fn said(draft: &Reading) -> Vec<Said<'_>> {
                     reach(hit);
                 }
             }
-            for day in beside.filter(|day| fact.base == Base::Available && day.base == Base::Date) {
+            let is_available = fact.base == Base::Available;
+            for day in (beside.clone()).filter(|day| is_available && day.base == Base::Date) {
                 reach(&Hit {
                     from: day.from,
                     to: day.to,
                     name: "",
                 });
+            }
+            // "We have 3 free rooms": their number is a point of its own, so that a
+            // wrong one never stands in words that have a source.
+            let mut counts = beside.filter(|other| is_available && other.base == Base::Quantity);
+            if let Some(counted) = counts.find(|other| (from..to).contains(&other.from)) {
+                from = counted.from + 1;
+                while from < to && draft.text.word(from).is_none() {
+                    from += 1;
+                }
             }
             if fact.base == Base::Guarantee {
                 to = (clause.to - 1).min(fact.to + 8);
@@ -1756,7 +1768,12 @@ fn value_of(said: &Said) -> String {
     };
     let value = match fact.base {
         Base::Price => {
-            let mut value = format!("{} {}", fact.value.text, fact.value.unit);
+            let minus = if fact.value.below == Some(true) {
+                "-"
+            } else {
+                ""
+            };
+            let mut value = format!("{minus}{} {}", fact.value.text, fact.value.unit);
             for per in &fact.per {
                 value.push_str(" / ");
                 value.push_str(per);

@@ -35,6 +35,7 @@ describe('Change data', () => {
       const vars = {
         'node.a.output': test.input,
         'input.limit': '10',
+        'input.nothing': '',
         'run.date': '2026-12-14',
         'input.payments':
           'day,sum,text\n2026-12-10,1250.50,Invoice INV-204\n2026-12-11,80,Thank you',

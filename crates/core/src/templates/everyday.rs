@@ -8,7 +8,7 @@ use crate::fact_check::{FactCheck, FactSource, SourceFrom};
 use crate::file_step::{FileAction, FileWork};
 use crate::records::{FieldType, RecordField, RecordWork};
 use crate::web_request::{Keep, WebRequest};
-use crate::workflow::{ConditionClause, ConditionLogic, ConditionOp, WorkflowInput};
+use crate::workflow::{ConditionClause, ConditionLogic, ConditionOp, RetryPolicy, WorkflowInput};
 
 /// The word of an AI step for "this is not worth a message".
 pub(super) const NOTHING: &str = "NOTHING";
@@ -580,7 +580,7 @@ fn mail_invoices() -> Template {
         ),
         TemplateStart::Event {
             kind: WatcherKind::NewMail,
-            words: Some("invoice, receipt, bill, rechnung, facture, factura, fattura, factuur".into()),
+            words: Some("invoice, receipt, bill, rechnung, quittung, kassenbon, zahlungsbeleg, facture, votre reçu, reçu de paiement, factura, recibo, fattura, factuur, kassabon, betaalbewijs".into()),
             pattern: None,
             folder: true,
         },
@@ -817,7 +817,7 @@ fn guest_welcome() -> Template {
         ),
         TemplateStart::Event {
             kind: WatcherKind::NewMail,
-            words: Some("booking, reservation, buchung, réservation, reserva, prenotazione".into()),
+            words: Some("booking, reservation, reservierung, buchung, réservation, reserva, prenotazione, boeking, reservering".into()),
             pattern: None,
             folder: false,
         },
@@ -1044,9 +1044,22 @@ fn new_headlines() -> Template {
 }
 
 fn website_check() -> Template {
+    let mut look = read_page(
+        "look",
+        row(1),
+        "Open the website",
+        "{{input.site}}",
+        Keep::Text,
+    );
+    // A computer that wakes up has no network for a moment.
+    look.config.retry = Some(RetryPolicy {
+        max_attempts: 3,
+        delay_ms: 60_000,
+        backoff: false,
+    });
     let nodes = vec![
         start(),
-        read_page("look", row(1), "Open the website", "{{input.site}}", Keep::Text),
+        look,
         list(
             "today",
             row(2),
@@ -1069,7 +1082,7 @@ fn website_check() -> Template {
             (MAIN, row(4)),
             "Tell me",
             "Your website does not answer",
-            "{{input.site}} could not be opened. Orchevia looks again by itself, and you hear about it once a day at most.",
+            "{{input.site}} could not be opened. You see the reason in this run. Orchevia looks again by itself, and you hear about it once a day at most.",
         ),
         end(row(5)),
     ];

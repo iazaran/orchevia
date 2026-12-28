@@ -477,6 +477,11 @@ impl World {
                 match rest {
                     [] if !post => (200, mail),
                     ["attachments"] => (200, json!({"value": mail["files"]})),
+                    ["attachments", file] => {
+                        let files = mail["files"].as_array().unwrap();
+                        let file = files.iter().find(|one| one["id"] == **file).unwrap();
+                        (200, file.clone())
+                    }
                     ["attachments", file, "$value"] => {
                         let files = mail["files"].as_array().unwrap();
                         let file = files.iter().find(|one| one["id"] == **file).unwrap();
@@ -1114,10 +1119,12 @@ async fn files_words_and_another_folder() {
     let attached = |id: &str, kind: &str, name: &str| json!({"@odata.type": format!("#microsoft.graph.{kind}"), "id": id, "name": name, "size": 3, "isInline": false, "bytes": "PDF"});
     let mut logo = attached("A4=", "fileAttachment", "logo.png");
     logo["isInline"] = true.into();
+    logo["contentType"] = "image/png".into();
+    logo["contentId"] = "logo@1".into();
     there.change_mail(&id, |mail| {
         mail["hasAttachments"] = true.into();
         mail["body"] =
-            json!({"contentType": "html", "content": "<p>Hello</p><script>x()</script>"});
+            json!({"contentType": "html", "content": "<p>Hello</p><img src='cid:logo@1'><script>x()</script>"});
         mail["files"] = json!([
             attached("A1=", "fileAttachment", "../bill.pdf"),
             attached("A2=", "fileAttachment", "run.exe"),
@@ -1147,6 +1154,25 @@ async fn files_words_and_another_folder() {
         .check()
         .await
         .contains("folder of this mailbox is gone"));
+}
+
+#[tokio::test]
+async fn a_photo_of_a_phone_is_a_file_of_the_mail() {
+    let (there, bench) = bench("mailFiles", |watcher| watcher.start_with_newest = true);
+    let folder = bench.dir.path().join("watched");
+    bench.save(|watcher| watcher.repo_dir = folder.to_string_lossy().into());
+    // Microsoft says that such a mail has no attachments.
+    let photo = |name: &str, id: &str| json!({"@odata.type": "#microsoft.graph.fileAttachment", "id": format!("{id}="), "name": name, "contentType": "image/jpeg", "size": 3, "isInline": true, "contentId": id, "bytes": "PDF"});
+    let id = there.mail("F-inbox=", "Receipt", 50);
+    there.change_mail(&id, |mail| {
+        mail["body"] = json!({"contentType": "html", "content": "<img src='cid:B1'>"});
+        mail["files"] = json!([photo("IMG_1.jpg", "A1"), photo("logo.jpg", "B1")]);
+    });
+    let said = bench.check().await;
+    let run = &bench.started()[0];
+    let files: Vec<String> = serde_json::from_str(&run["mailFiles"]).unwrap();
+    assert_eq!(files.len(), 1, "{said} {files:?}");
+    assert!(files[0].ends_with("watched/IMG_1.jpg"));
 }
 
 #[tokio::test]

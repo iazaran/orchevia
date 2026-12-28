@@ -144,6 +144,14 @@ Choose the list, then add changes. They run from top to bottom, and the preview 
 result while you edit. It reads data from a service, a table from a spreadsheet (the first
 line names the fields) and plain text with one item for each line.
 
+When a row of a table has more filled cells than there are names, or a quotation mark is never closed,
+nobody can tell which value belongs where. The step then stops and names the line, so that you can
+correct the table. A step that only shows the rows as text goes on. The first line `sep=;`, which some
+programs write for Excel, is read as the sign between the cells.
+
+**Keep what matches** compares numbers, amounts and dates by their size. `7 days` counts as 7. When the
+list has numbers and your value is none, the step stops and says so.
+
 **Keep only new items** remembers what earlier runs let through, so a workflow that runs every
 hour tells you each thing once. Items that a later change in the same step leaves out, for
 example **Keep the first few**, were not handled, so the next run gets them again. So do the
