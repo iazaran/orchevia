@@ -266,6 +266,71 @@ it('keeps repair reachable, shows progress and caps repair attempts', async () =
   expect(await backend.getWorkflow(workflow.id)).toBeNull();
 });
 
+it('keeps the draft from before when a new try fails', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const generator = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    role: 'workflowGenerator',
+  });
+  const workflow = createEmptyWorkflow('Good draft');
+  const blocked: GenerationPreview = {
+    generationId: 'good',
+    proposalName: workflow.name,
+    explanation: '',
+    workflow,
+    issues: [],
+    unavailable: [],
+    riskLabels: [],
+    riskyNodes: [],
+    blocking: ['A command is incomplete.'],
+    repairs: [],
+    setupNeeded: [],
+    unmappedRoles: [],
+  };
+  const generate = vi
+    .spyOn(backend, 'generateWorkflow')
+    .mockResolvedValueOnce(blocked)
+    .mockRejectedValue(new Error('You reached the limit of your plan.'));
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [generator],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Generate/ }));
+  const dialog = screen.getByRole('dialog', { name: 'Generate workflow' });
+  await user.type(
+    within(dialog).getByLabelText('Describe what you want to do'),
+    'Draft a plan',
+  );
+  await user.click(within(dialog).getByRole('button', { name: '✦ Generate' }));
+  const hint = 'What should be different? (goes to the AI with the problems)';
+  await user.type(await within(dialog).findByLabelText(hint), 'Use echo');
+  for (const name of ['Ask the AI to fix it', 'Retry']) {
+    await user.click(within(dialog).getByRole('button', { name }));
+    expect(
+      await within(dialog).findByText(/you still have the draft from before.*limit/),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole('heading', { name: 'Draft: Good draft' }),
+    ).toBeVisible();
+    expect(within(dialog).getByLabelText(hint)).toHaveValue('Use echo');
+    // The try that failed does not count, and is no problem of this draft.
+    expect(
+      within(dialog).getByRole('button', { name: 'Ask the AI to fix it' }),
+    ).toBeEnabled();
+  }
+  await user.click(within(dialog).getByRole('button', { name: 'Ask the AI to fix it' }));
+  await waitFor(() => expect(generate).toHaveBeenCalledTimes(4));
+  expect(generate.mock.lastCall?.[1]).toContain('A command is incomplete.');
+  expect(generate.mock.lastCall?.[1]).not.toContain('limit of your plan');
+});
+
 it('reviews each workflow inputs and never carries another workflow values into a run', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();

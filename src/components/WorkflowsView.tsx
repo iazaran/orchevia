@@ -1437,9 +1437,14 @@ export function WorkflowsView(): React.JSX.Element {
         if (attempt.cancelled()) return;
         const mapped = explainGenerationError(errorMessage(err));
         setLastGenError(mapped);
-        setGenError(mapped);
+        setGenError(
+          proposal === null
+            ? mapped
+            : `The new try did not work, so you still have the draft from before. ${mapped}`,
+        );
       } finally {
-        if (attempt.cancelled()) {
+        // A draft takes minutes: it stays until a new one is there.
+        if (attempt.cancelled() || (!success && proposal !== null)) {
           setPreview(proposal);
           setRepairRound(repairRound);
           setRepairHint(repairHint);
