@@ -37,6 +37,8 @@ optional.
 - A real try of the business apps. The GitHub steps were tried in a real private repository: a push, a
   new pull request, the wait for a review, answers after an approval, and a second round. A review by
   another person was not, and neither were teams.
+- The GitHub steps work in one repository. A draft for a change over several repositories still writes
+  scripts for that.
 - A rehearsal still turns off the web search of Codex with an option that Codex calls old. It works in
   0.180.0.
 - An older Orchevia does not know the choice of single tools and gives an AI all tools of the app.
