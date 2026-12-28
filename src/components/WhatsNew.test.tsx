@@ -42,7 +42,7 @@ describe('WhatsNew', () => {
     ).toBeInTheDocument();
     const action = WHATS_NEW.items
       .map((item) => item.action)
-      .find((it) => it !== undefined);
+      .find((it) => it !== undefined && 'view' in it);
     if (action === undefined || !('view' in action)) throw new Error('no page');
     // Several items may lead to the same page.
     const [open] = screen.getAllByRole('button', { name: action.label });
@@ -60,6 +60,25 @@ describe('WhatsNew', () => {
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: /New in Orchevia/ })).toBeNull();
     });
+  });
+
+  it('opens the example and the field that it talks about', async () => {
+    const backend = __setMockBackendForTests();
+    await backend.setSetting(WHATS_NEW_SETTING, '0.6.0');
+    useAppStore.setState({ view: 'home' });
+    const user = userEvent.setup();
+    render(
+      <>
+        <textarea id="home-goal" aria-label="Task" />
+        <WhatsNew />
+      </>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Go to the field' }));
+    expect(screen.getByRole('textbox', { name: 'Task' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Try an example' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Example with made-up invoices' }),
+    ).toBeVisible();
   });
 
   it('stays out of the way on a first start', async () => {
