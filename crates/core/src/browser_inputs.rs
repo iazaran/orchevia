@@ -223,6 +223,17 @@ fn written(node: &Node) -> Option<Vec<String>> {
         }
         NodeKind::Http => crate::web_request::referenced(config.http.as_ref()?),
         NodeKind::Message => return config.message.clone().map(|text| vec![text]),
+        // The tool of an app can give back what it got.
+        NodeKind::Mcp => {
+            return Some(
+                config
+                    .mcp_args
+                    .iter()
+                    .flatten()
+                    .map(|(_, text)| text.clone())
+                    .collect(),
+            )
+        }
         _ => return None,
     };
     Some(names.iter().map(|name| format!("{{{{{name}}}}}")).collect())
@@ -1239,6 +1250,10 @@ mod tests {
             ),
             ("message", json!({"message": "{{input.text}}"})),
             (
+                "mcp",
+                json!({"mcpTool": "echo", "mcpArgs": {"text": "{{input.text}}"}}),
+            ),
+            (
                 "http",
                 json!({"http": {"url": "https://a.example/?q={{input.text}}"}}),
             ),
@@ -1370,6 +1385,7 @@ mod tests {
         let command = |arg: &str| json!({"id": "run", "type": "command", "config": {"executable": "sh", "args": ["-c", arg]}});
         let tell = json!({"id": "tell", "type": "message", "config": {"message": "Hi"}});
         let comment = json!({"id": "comment", "type": "github", "config": {}});
+        let tool = json!({"id": "tool", "type": "mcp", "config": {"mcpArgs": {"text": "Hi"}}});
         let save = json!({"id": "save", "type": "file", "config":
             {"file": {"action": "save", "path": "a.md", "text": "Hi"}}});
         let action = |id: &str| {
@@ -1381,14 +1397,14 @@ mod tests {
             one
         };
         let exact = crate::exact::Exact {
-            actions: ["tell", "comment", "save"].map(action).into(),
+            actions: ["tell", "comment", "tool", "save"].map(action).into(),
             ..Default::default()
         };
         let db = crate::db::SqliteDb::open_in_memory().unwrap();
         let check = |last: &str, note: &str, edits: serde_json::Value| {
             let workflow: Workflow = serde_json::from_value(json!({"schemaVersion": 6, "id": "w",
                 "name": "W", "edges": [], "nodes": [{"id": "gate", "type": "approval", "config": {}},
-                tell, comment, save, command(last)]}))
+                tell, comment, tool, save, command(last)]}))
             .unwrap();
             let run = uuid::Uuid::new_v4().to_string();
             db.upsert_workflow(&workflow).unwrap();
@@ -1414,6 +1430,7 @@ mod tests {
             // The same words as before are those of the computer.
             ("tell", json!({"content": "Hi", "title": "Title"}), true),
             ("save", json!({"content": "ls"}), false),
+            ("tool", json!({"content": "ls"}), false),
             // It gives back only the address of the comment.
             ("comment", json!({"content": "ls"}), true),
         ] {
