@@ -458,8 +458,17 @@ pub struct PrFiles {
     pub head: String,
 }
 
-/// Changed files with add/del counts.
-pub fn pr_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<PrFiles, String> {
+fn changed_file(file: &serde_json::Value) -> Option<ChangedFileMeta> {
+    let count = |name: &str| file[name].as_u64().unwrap_or(0);
+    Some(ChangedFileMeta {
+        path: file["path"].as_str()?.to_string(),
+        additions: count("additions"),
+        deletions: count("deletions"),
+    })
+}
+
+/// Up to 100 changed files, in one answer with the commit that they belong to.
+fn first_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<PrFiles, String> {
     let num = number.to_string();
     // `gh pr diff` has no per-file counts; `pr view --json files` does.
     let fields = "files,headRefOid,changedFiles";
@@ -470,18 +479,26 @@ pub fn pr_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<PrFiles, St
         .get("files")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| format!("PR #{number} returned no file list."))?;
-    let count = |file: &serde_json::Value, name: &str| file[name].as_u64().unwrap_or(0);
-    let read = |file: &serde_json::Value| {
-        Some(ChangedFileMeta {
-            path: file["path"].as_str()?.to_string(),
-            additions: count(file, "additions"),
-            deletions: count(file, "deletions"),
-        })
-    };
-    let mut files: Vec<ChangedFileMeta> = files.iter().filter_map(read).collect();
+    let files: Vec<ChangedFileMeta> = files.iter().filter_map(changed_file).collect();
     let total = value["changedFiles"].as_u64().unwrap_or(0) as usize;
-    // This first answer never has more than 100 files.
-    if total > files.len() {
+    Ok(PrFiles {
+        total: total.max(files.len()),
+        files,
+        head: value["headRefOid"].as_str().unwrap_or("").to_string(),
+    })
+}
+
+/// How often the files of a large pull request are read again when somebody
+/// pushed meanwhile.
+const FILE_LOOKS: usize = 3;
+
+/// Changed files with add/del counts.
+pub fn pr_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<PrFiles, String> {
+    let mut found = first_files(runner, cwd, number)?;
+    for _ in 0..FILE_LOOKS {
+        if found.total <= found.files.len() {
+            break;
+        }
         let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/files?per_page=100");
         let jq = ".[] | {path: .filename, additions, deletions}";
         // Without it the step still has the first files, and says that some are
@@ -490,18 +507,23 @@ pub fn pr_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<PrFiles, St
         let all: Vec<ChangedFileMeta> = listed
             .unwrap_or_default()
             .lines()
-            .filter_map(|line| read(&serde_json::from_str(line).ok()?))
+            .filter_map(|line| changed_file(&serde_json::from_str(line).ok()?))
             .collect();
-        let known: HashSet<&str> = all.iter().map(|file| file.path.as_str()).collect();
-        if files.iter().all(|file| known.contains(file.path.as_str())) {
-            files = all;
+        // This list does not say its commit, and somebody can push meanwhile.
+        let Ok(now) = pr_details(runner, cwd, number) else {
+            break;
+        };
+        if now.head_sha == found.head {
+            let known: HashSet<&str> = all.iter().map(|file| file.path.as_str()).collect();
+            if (found.files.iter()).all(|file| known.contains(file.path.as_str())) {
+                found.total = found.total.max(all.len());
+                found.files = all;
+            }
+            break;
         }
+        found = first_files(runner, cwd, number)?;
     }
-    Ok(PrFiles {
-        total: total.max(files.len()),
-        files,
-        head: value["headRefOid"].as_str().unwrap_or("").to_string(),
-    })
+    Ok(found)
 }
 
 /// CI/check conclusions for a PR.
@@ -997,6 +1019,15 @@ mod tests {
             &script,
             r#"#!/bin/sh
 # Minimal gh fixture: match subcommand, print canned JSON.
+# Somebody pushes to 74 after its first files were read, and to 75 all the time.
+pushes="$(dirname "$0")/pushes"
+commit() {
+  case "$1" in
+    74) [ -f "$pushes" ] && echo def456 || echo abc123 ;;
+    75) echo "commit$(wc -l < "$pushes" | tr -d ' ')" ;;
+    *) echo abc123 ;;
+  esac
+}
 if [ "$1" = "auth" ]; then
   echo "Logged in to github.com account fixture-user (keyring)"
   exit 0
@@ -1014,7 +1045,7 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$5" = "files,headRefOid,changedFil
     7) total=1 ;;
     *) total=4 ;;
   esac
-  echo '{"headRefOid":"abc123","changedFiles":'$total',"files":[{"path":"a.ts","additions":10,"deletions":2}]}'
+  echo '{"headRefOid":"'$(commit "$3")'","changedFiles":'$total',"files":[{"path":"a.ts","additions":10,"deletions":2}]}'
   exit 0
 fi
 if [ "$1 $2" = "api --paginate" ]; then
@@ -1026,6 +1057,15 @@ if [ "$1 $2" = "api --paginate" ]; then
       for name in a b c; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
       printf '{"path":"d.t\n… [truncated]'
       exit 0 ;;
+    'repos/{owner}/{repo}/pulls/74/files?per_page=100')
+      last=new; [ -f "$pushes" ] || last=mixed
+      echo push >> "$pushes"
+      for name in a b c $last; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
+      exit 0 ;;
+    'repos/{owner}/{repo}/pulls/75/files?per_page=100')
+      echo push >> "$pushes"
+      for name in a b c mixed; do echo '{"path":"'$name'.ts","additions":10,"deletions":2}'; done
+      exit 0 ;;
     'repos/{owner}/{repo}/pulls/72/files?per_page=100')
       echo '{"path":"of-another-project.ts","additions":1,"deletions":1}'
       exit 0 ;;
@@ -1034,7 +1074,7 @@ if [ "$1 $2" = "api --paginate" ]; then
   exit 1
 fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
-  printf '{"number":%s,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc123","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[]}\n' "$3"
+  printf '{"number":%s,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"%s","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[]}\n' "$3" "$(commit "$3")"
   exit 0
 fi
 if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
@@ -1227,6 +1267,27 @@ exit 1
         // The list of something else, or none.
         assert_eq!(listed(72), ("a.ts".into(), 4));
         assert_eq!(listed(73), ("a.ts".into(), 4));
+    }
+
+    #[test]
+    fn the_files_belong_to_the_commit_that_is_named_with_them() {
+        let (dir, runner) = fixture_runner();
+        let listed = |number: u64| {
+            let _ = std::fs::remove_file(dir.path().join("pushes"));
+            if number == 75 {
+                std::fs::write(dir.path().join("pushes"), "").expect("write");
+            }
+            let found = pr_files(&runner, &cwd(&dir), number).expect("files");
+            let names: Vec<String> = found.files.into_iter().map(|file| file.path).collect();
+            (names.join(" "), found.total, found.head)
+        };
+        // A push came in between, so everything is read once more.
+        assert_eq!(
+            listed(74),
+            ("a.ts b.ts c.ts new.ts".into(), 4, "def456".into())
+        );
+        // One after the other: only the files that came with their commit.
+        assert_eq!(listed(75), ("a.ts".into(), 4, "commit3".into()));
     }
 
     #[test]
