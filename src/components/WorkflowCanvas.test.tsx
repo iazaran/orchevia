@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConfirmHost } from './ConfirmDialog';
 import { toFlowEdges, WorkflowCanvas } from './WorkflowCanvas';
@@ -101,6 +101,43 @@ it('pans over compact steps until Move is enabled and keeps snapshots locked', a
   expect(node()).not.toHaveClass('draggable');
 });
 
+it('saves a step that the arrow keys moved, as one change for a long press', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const workflow = createEmptyWorkflow('Keys');
+  const [first, second] = workflow.nodes as [WorkflowNode, WorkflowNode];
+  const update = vi.fn();
+  useAppStore.setState({ updateActiveWorkflow: update, selectedNodeId: first.id });
+  render(<WorkflowCanvas workflow={workflow} />);
+  const step = document.querySelector<HTMLElement>(`[data-id="${first.id}"]`);
+  if (step === null) throw new Error('no step');
+  act(() => step.focus());
+  for (let press = 0; press < 4; press += 1)
+    fireEvent.keyDown(step, { key: 'ArrowRight' });
+  expect(update).not.toHaveBeenCalled();
+  fireEvent.keyUp(step, { key: 'ArrowRight' });
+  expect(update).toHaveBeenCalledTimes(1);
+  const { x, y } = first.position;
+  const moved = update.mock.calls[0]?.[0] as typeof workflow;
+  expect(moved.nodes.map((node) => node.position)).toEqual([
+    { x: x + 20, y },
+    second.position,
+  ]);
+  expect(moved.edges).toEqual(workflow.edges);
+  // Leaving the step with the key still down keeps the move too.
+  fireEvent.keyDown(step, { key: 'ArrowDown' });
+  act(() => step.blur());
+  expect(update).toHaveBeenCalledTimes(2);
+  fireEvent.keyUp(step, { key: 'ArrowDown' });
+  expect(update).toHaveBeenCalledTimes(2);
+});
+
 it('disables graph mutations while inspecting a run snapshot', () => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -185,6 +222,29 @@ it('selects a duplicated step for React Flow too, so Delete removes the copy', a
   expect(container.querySelector(`[data-id="${copy?.id ?? ''}"]`)).toHaveClass(
     'selected',
   );
+});
+
+it('makes no second Start', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const wf = createEmptyWorkflow('One start');
+  useAppStore.setState({
+    selectedNodeId: wf.nodes[0]?.id ?? '',
+    selectedEdgeId: null,
+    validation: [],
+    overlayResults: [],
+    profiles: [],
+  });
+  render(<WorkflowCanvas workflow={wf} />);
+  expect(screen.getByRole('button', { name: /Duplicate/ })).toBeDisabled();
+  act(() => useAppStore.setState({ selectedNodeId: wf.nodes[1]?.id ?? '' }));
+  expect(screen.getByRole('button', { name: /Duplicate/ })).toBeEnabled();
 });
 
 it('can shrink and hide the minimap on small canvases without editing a snapshot', async () => {

@@ -247,6 +247,21 @@ describe('sending an e-invoice', () => {
     expect(step.config.http?.invoice).toBe('{{node.make.output}}');
   });
 
+  it('keeps its options open when the only one set is taken away', async () => {
+    const user = userEvent.setup();
+    open('http', {
+      http: {
+        url: 'https://api.example.com/send',
+        method: 'get',
+        auth: { type: 'bearer', key: 'Shop' },
+      },
+    });
+    const options = screen.getByText('Sign in and more options').closest('details');
+    expect(options).toHaveAttribute('open');
+    await user.selectOptions(screen.getByLabelText('Sign in'), 'Not needed');
+    expect(options).toHaveAttribute('open');
+  });
+
   it('can be switched on for a service of your own', async () => {
     const user = userEvent.setup();
     const stored = open('http', {

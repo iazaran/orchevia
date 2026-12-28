@@ -44,6 +44,7 @@ import { AppStepEditor, BusinessAppButton } from './AppStepEditor';
 import { confirmDialog } from './ConfirmDialog';
 import { DurationField } from './DurationField';
 import { FactCheckEditor } from './FactCheckEditor';
+import { Fold } from './Fold';
 import { InsertValue } from './InsertValue';
 import { ValueText } from './ValueText';
 import { ReplyDraftFields } from './ReplyDraft';
@@ -600,12 +601,11 @@ function RequestEditor({
         <span className="field-hint">{KEEPS.find((k) => k.value === keep)?.help}</span>
       </div>
 
-      <details
+      <Fold
         className="step-more"
         open={
           auth !== undefined ||
-          (request.query ?? []).length + (request.headers ?? []).length > 0 ||
-          undefined
+          (request.query ?? []).length + (request.headers ?? []).length > 0
         }
       >
         <summary>Sign in and more options</summary>
@@ -703,7 +703,7 @@ function RequestEditor({
           pairs={request.headers ?? []}
           onChange={(list) => patch({ headers: pairs(list) })}
         />
-      </details>
+      </Fold>
     </>
   );
 

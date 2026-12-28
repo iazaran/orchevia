@@ -5642,6 +5642,12 @@ body:has(.phone-nav) > .notice-stack {
   color: var(--danger);
   font-weight: 700;
 }
+.json-editor.is-plain .json-layer {
+  white-space: pre;
+}
+.json-editor.is-plain .json-highlight {
+  color: var(--text-0);
+}
 .json-editor-text {
   position: relative;
   flex: 1;

@@ -244,8 +244,9 @@ and content. On a scrolled **AI agents** page, edit a profile. The dimmed
 backdrop should cover the sidebar and header too. Scroll to both ends, then
 keep scrolling over the fields and backdrop. Only the fields should move.
 Tab to the final field and back to **Close**. Clear the name and save. Check
-that the error, **Save AI** and **Cancel** stay in view. Press Escape
-and check that focus and scroll position return to the original profile.
+that the error, **Save AI** and **Cancel** stay in view. Press Escape: the
+app asks before it drops the change. Choose **Leave** and check that focus and
+scroll position return to the original profile.
 
 Open **Generate**, expand **More options**, show the inputs and scroll.
 The title, close button and **Generate** should stay in view. Repeat with a

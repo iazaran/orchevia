@@ -3,10 +3,15 @@
  * it happened: one that a window shows stays in it, and one that would come into
  * the corner stands at the foot of the window instead of over its buttons.
  */
-import { createContext, useSyncExternalStore } from 'react';
+import { createContext, useSyncExternalStore, type RefObject } from 'react';
 
 /** Whether this part of the page is in a window. */
 export const InWindow = createContext(false);
+
+/** What a window asks before it closes over a form: the answer is yes or no. */
+export type LeaveQuestion = () => Promise<boolean>;
+/** The questions of the forms in the window around this part of the page. */
+export const LeaveQuestions = createContext<RefObject<Set<LeaveQuestion>> | null>(null);
 
 let places: readonly HTMLElement[] = [];
 const listeners = new Set<() => void>();

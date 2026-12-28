@@ -47,6 +47,40 @@ it('creates a template from pasted workflow JSON with no selected workflow', asy
   expect(await backend.listWorkflows()).toEqual(before);
 });
 
+it('imports a template once, also when it is pressed twice', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  useAppStore.setState({ builtinTemplates: [], userTemplates: [] });
+  const once = backend.importTemplate.bind(backend);
+  let go = (): void => undefined;
+  const wait = new Promise<void>((resolve) => {
+    go = resolve;
+  });
+  const imports = vi.spyOn(backend, 'importTemplate').mockImplementation(async (json) => {
+    await wait;
+    return once(json);
+  });
+  render(<TemplatesView />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Import…' }));
+  await user.click(screen.getByRole('textbox', { name: 'The workflow or template' }));
+  await user.paste(
+    JSON.stringify({
+      version: 1,
+      name: 'Only one',
+      nodes: [
+        { key: 'start', type: 'start', config: {} },
+        { key: 'end', type: 'end', config: {} },
+      ],
+      edges: [{ from: 'start', to: 'end' }],
+    }),
+  );
+  await user.dblClick(screen.getByRole('button', { name: 'Import into my library' }));
+  go();
+  expect(await screen.findByText("Imported template 'Only one'.")).toBeInTheDocument();
+  expect(imports).toHaveBeenCalledOnce();
+});
+
 it('leaves invalid pasted JSON editable with a clear validation error', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();

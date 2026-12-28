@@ -51,19 +51,39 @@ export function LinesTextarea({
   );
 }
 
-/** `key=value` lines; lines without a key (still being typed) are left out. */
+/** How to write a value that has more than one line. */
+export const MORE_LINES_HINT = 'A value can have more lines: start each of them with |';
+
+/**
+ * `key=value` lines; lines without a key (still being typed) are left out. A
+ * line that starts with `|` goes on with the value above it. Nothing in a value
+ * is escaped, so a path such as `C:\new` is written as it is.
+ */
 export function parseKeyValueLines(text: string): Record<string, string> {
-  const pairs: Record<string, string> = {};
+  const found: { key: string; first: string; more: string[] }[] = [];
   for (const line of text.split('\n')) {
     const at = line.indexOf('=');
-    if (at > 0) pairs[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+    if (line.startsWith('|')) found.at(-1)?.more.push(line.replace(/^\| ?/, ''));
+    else if (at > 0)
+      found.push({ key: line.slice(0, at).trim(), first: line.slice(at + 1), more: [] });
   }
-  return pairs;
+  return Object.fromEntries(
+    found.map(({ key, first, more }) => [
+      key,
+      more.length === 0 ? first.trim() : [first.trimStart(), ...more].join('\n'),
+    ]),
+  );
 }
 
 function formatKeyValueLines(pairs: Readonly<Record<string, string>>): string {
   return Object.entries(pairs)
-    .map(([key, value]) => `${key}=${value}`)
+    .map(([key, value]) => {
+      const [first = '', ...more] = value.split(/\r\n|\r|\n/);
+      return [
+        `${key}=${first}`,
+        ...more.map((line) => (line === '' ? '|' : `| ${line}`)),
+      ].join('\n');
+    })
     .join('\n');
 }
 

@@ -25,7 +25,7 @@ import {
   type Schedule,
   type ScheduleKind,
 } from '../lib/scheduler';
-import { pathInputProblem, shownName, type Workflow } from '../lib/workflow';
+import { pathInputProblem, sameContent, shownName, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import {
   AutomationInputs,
@@ -38,6 +38,7 @@ import { Segmented } from './Segmented';
 import { TimeZoneField } from './TimeZoneField';
 import { StartCheck } from './Preflight';
 import { TouchDetails } from './TouchLabel';
+import { useUnsaved } from './useUnsaved';
 
 const CONSENT = 'It may do this without asking me each time';
 
@@ -69,6 +70,7 @@ export function ScheduleEditor({
   const workflows = useAppStore((s) => s.workflows);
   const profiles = useAppStore((s) => s.profiles);
   const [form, setForm] = useState<Schedule>({ ...initial });
+  useUnsaved(!sameContent(form, initial));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const set = (patch: Partial<Schedule>): void => {

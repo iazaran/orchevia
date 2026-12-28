@@ -23,6 +23,7 @@ import { errorMessage } from '../lib/errors';
 import { MarkdownText } from './Markdown';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { Switch } from './Switch';
+import { useUnsaved } from './useUnsaved';
 
 export function MemoryView(): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
@@ -49,8 +50,6 @@ export function MemoryView(): React.JSX.Element {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Preference | null>(null);
-  const [editValue, setEditValue] = useState('');
-  const [editNote, setEditNote] = useState('');
   const preferences = useAppStore((s) => s.preferences);
   const generations = useAppStore((s) => s.generations);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
@@ -455,20 +454,20 @@ export function MemoryView(): React.JSX.Element {
     })();
   };
 
-  const editPreference = (): void => {
+  const editPreference = (text: string, note: string): void => {
     if (!editing) return;
     let value: Preference['value'];
     try {
       value =
         typeof editing.value === 'string'
-          ? editValue
-          : (JSON.parse(editValue) as Preference['value']);
+          ? text
+          : (JSON.parse(text) as Preference['value']);
     } catch {
       setMessage('Enter one text in quotes, a number, true or false.', 'error');
       return;
     }
     void getBackend()
-      .savePreference({ ...editing, value, note: editNote, source: 'manual' })
+      .savePreference({ ...editing, value, note, source: 'manual' })
       .then(async () => {
         setEditing(null);
         await refreshLibrary();
@@ -924,10 +923,6 @@ export function MemoryView(): React.JSX.Element {
                   className="btn btn-ghost"
                   onClick={() => {
                     setEditing(p);
-                    setEditValue(
-                      typeof p.value === 'string' ? p.value : JSON.stringify(p.value),
-                    );
-                    setEditNote(p.note);
                   }}
                 >
                   Edit
@@ -1019,39 +1014,58 @@ export function MemoryView(): React.JSX.Element {
           onClose={() => setEditing(null)}
           onBackdrop={() => setEditing(null)}
         >
-          <h3 className="modal-title">Change this</h3>
-          <div className="modal-body">
-            <p className="field-hint">
-              {editing.key} · {editing.scope}
-            </p>
-            <label className="field-label" htmlFor="memory-edit-value">
-              Value
-            </label>
-            <textarea
-              id="memory-edit-value"
-              className="textarea"
-              value={editValue}
-              onChange={(e) => setEditValue(e.target.value)}
-              maxLength={4000}
-            />
-            <label className="field-label" htmlFor="memory-edit-note">
-              Where it comes from
-            </label>
-            <textarea
-              id="memory-edit-note"
-              className="textarea"
-              value={editNote}
-              onChange={(e) => setEditNote(e.target.value)}
-              maxLength={4000}
-            />
-          </div>
-          <div className="modal-footer">
-            <button className="btn btn-primary" onClick={editPreference}>
-              Save
-            </button>
-          </div>
+          <PreferenceEditor initial={editing} onSave={editPreference} />
         </Modal>
       )}
+    </>
+  );
+}
+
+function PreferenceEditor({
+  initial,
+  onSave,
+}: {
+  initial: Preference;
+  onSave: (text: string, note: string) => void;
+}): React.JSX.Element {
+  const before =
+    typeof initial.value === 'string' ? initial.value : JSON.stringify(initial.value);
+  const [text, setText] = useState(before);
+  const [note, setNote] = useState(initial.note);
+  useUnsaved(text !== before || note !== initial.note);
+  return (
+    <>
+      <h3 className="modal-title">Change this</h3>
+      <div className="modal-body">
+        <p className="field-hint">
+          {initial.key} · {initial.scope}
+        </p>
+        <label className="field-label" htmlFor="memory-edit-value">
+          Value
+        </label>
+        <textarea
+          id="memory-edit-value"
+          className="textarea"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={4000}
+        />
+        <label className="field-label" htmlFor="memory-edit-note">
+          Where it comes from
+        </label>
+        <textarea
+          id="memory-edit-note"
+          className="textarea"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={4000}
+        />
+      </div>
+      <div className="modal-footer">
+        <button className="btn btn-primary" onClick={() => onSave(text, note)}>
+          Save
+        </button>
+      </div>
     </>
   );
 }

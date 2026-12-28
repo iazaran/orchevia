@@ -92,6 +92,14 @@ export type WorkflowIntent =
   | { kind: 'whatIf' }
   | { kind: 'new' };
 
+/** What was typed for the AI that drafts or changes a workflow. */
+export interface TypedRequest {
+  goal: string;
+  dir: string;
+  branch: string;
+  inputs: string;
+}
+
 export type AutomationIntent =
   | { kind: 'schedule'; schedule: Schedule }
   | {
@@ -240,6 +248,11 @@ interface AppState {
   setHomeTask: (task: string) => void;
   /** The files that go with it, with their full paths. */
   homeFiles: readonly string[];
+  /** What is typed for the AI that drafts, by what it is about (`requestKey`). It
+   * stays there while other pages are open, such as Settings to repair that AI. */
+  typedRequests: Readonly<Record<string, TypedRequest>>;
+  /** The task for an assistant that was left for one of its jobs, by assistant. */
+  typedTasks: Readonly<Record<string, { task: string; files: string }>>;
   /** The task that is being started: Home can be left in the meantime. */
   startingTask: boolean;
   /** Whether the first screen with a ready sample is open (first start, Home). */
@@ -557,6 +570,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ homeTask });
   },
   homeFiles: [],
+  typedRequests: {},
+  typedTasks: {},
   startingTask: false,
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {

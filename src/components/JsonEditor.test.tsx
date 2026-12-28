@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
-import { JsonEditor, JsonView } from './JsonEditor';
+import { COLORED_UP_TO, JsonEditor, JsonView } from './JsonEditor';
 import { Segmented } from './Segmented';
 
 afterEach(cleanup);
@@ -42,6 +42,22 @@ it('formats valid JSON and reports its size', async () => {
   await userEvent.setup().click(screen.getByRole('button', { name: 'Format' }));
   expect(input.value).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}');
   expect(screen.getByText('Valid JSON · 6 lines')).toBeVisible();
+});
+
+it('leaves out the colors in a very long text, which stays quick to edit', () => {
+  const long = JSON.stringify({ text: 'x'.repeat(COLORED_UP_TO) }, null, 2);
+  const { container } = render(<Harness initial={long} />);
+  const input = screen.getByLabelText<HTMLTextAreaElement>('Document');
+  expect(screen.getByText('Valid JSON · 3 lines')).toBeVisible();
+  expect(container.querySelector('.json-key')).toBeNull();
+  // The text and the numbers of its lines are still there to read.
+  expect(container.querySelector('.json-highlight')?.textContent).toBe(long);
+  expect(container.querySelector('.json-gutter')?.textContent).toBe('1\n2\n3');
+  fireEvent.change(input, { target: { value: `${long},` } });
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(container.querySelector('.json-status-error')?.textContent).toMatch(/^Line 3/);
+  fireEvent.change(input, { target: { value: '{"a": 1}' } });
+  expect(container.querySelector('.json-key')).not.toBeNull();
 });
 
 it('read-only views pretty-print values and strings', () => {

@@ -235,6 +235,7 @@ export function TemplatesView(): React.JSX.Element {
   const eachRole = pickEach || !simple;
   const mcpServers = useAppStore((s) => s.mcpServers);
   const [importText, setImportText] = useState('');
+  const [importing, setImporting] = useState(false);
   const [ioModal, setIoModal] = useState<
     | { mode: 'import' }
     | {
@@ -617,6 +618,7 @@ export function TemplatesView(): React.JSX.Element {
   };
 
   const doImport = (): void => {
+    if (importing) return;
     if (importText.trim() === '') {
       setMessage('Paste a workflow or template first, then choose Import.', 'warn');
       return;
@@ -626,6 +628,7 @@ export function TemplatesView(): React.JSX.Element {
       setMessage(prepared.problem, 'error');
       return;
     }
+    setImporting(true);
     void getBackend()
       .importTemplate(prepared.json)
       .then(async (t) => {
@@ -645,7 +648,8 @@ export function TemplatesView(): React.JSX.Element {
       })
       .catch((err: unknown) => {
         setMessage(errorMessage(err), 'error');
-      });
+      })
+      .finally(() => setImporting(false));
   };
 
   const removeUser = (id: string, name: string): void => {
@@ -1517,7 +1521,11 @@ export function TemplatesView(): React.JSX.Element {
                 >
                   Cancel
                 </button>
-                <button className="btn btn-primary" onClick={doImport}>
+                <button
+                  className="btn btn-primary"
+                  disabled={importing}
+                  onClick={doImport}
+                >
                   Import into my library
                 </button>
               </div>
