@@ -254,6 +254,24 @@ async fn an_answer_counts_when_only_the_program_does_not_end() {
     assert_eq!(costs(&rows), [2.0, 5.0]);
 }
 
+/// Its answer came with the total of the conversation, also when the program
+/// did not end after it.
+#[tokio::test]
+async fn a_later_turn_that_stays_open_costs_only_what_it_added() {
+    let (init, one, two, three) = (init("2.1.300"), result(2.0), result(5.0), result(5.5));
+    let bench = bench(
+        AdapterKind::Claude,
+        &[&[&init, &one], &[&init, &two, "STAY"], &[&init, &three]],
+    );
+    let rows = run(&bench, &conversation(3, json!({})), None).await;
+    assert_eq!(status(&bench), RunStatus::Succeeded);
+    let second = about(&rows[1]);
+    assert_eq!(second["agentSession"]["reused"], true);
+    // It may not have saved that total, so the third turn does not build on it.
+    assert!(second["agentSession"].get("totals").is_none());
+    assert_eq!(costs(&rows), [2.0, 3.0, 5.5]);
+}
+
 /// Not a whole, good and last answer: the time of the step decides, as before.
 #[tokio::test]
 async fn work_that_goes_on_is_not_ended_early() {
