@@ -1148,6 +1148,18 @@ describe('mock backend (browser dev)', () => {
     expect(preview.referencedVariables).toEqual(['input.task']);
   });
 
+  it('remembers the tools of an app until its setup changes', async () => {
+    const backend = __setMockBackendForTests();
+    const app = { id: 'mail', name: 'Mail', command: 'mail', args: [], enabled: true };
+    await backend.saveMcpServer(app);
+    expect(await backend.rememberedMcpTools()).toEqual({});
+    await backend.mcpListTools('mail');
+    const known = (await backend.rememberedMcpTools())['mail'];
+    expect(known?.tools.map((tool) => tool.name)).toEqual(['example_tool']);
+    await backend.saveMcpServer({ ...app, args: ['--other'] });
+    expect(await backend.rememberedMcpTools()).toEqual({});
+  });
+
   it('previews the options of a newer Codex', async () => {
     const backend = __setMockBackendForTests();
     vi.spyOn(backend, 'detectTools').mockResolvedValue([

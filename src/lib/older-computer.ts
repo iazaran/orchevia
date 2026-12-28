@@ -1,3 +1,4 @@
+import type { AgentProfile } from './agents';
 import type { NodeConfig, Workflow } from './workflow';
 
 /** Settings of steps that Orchevia knows since 1.2.0. A computer with an older
@@ -34,6 +35,12 @@ export function leftOut(sent: Workflow, kept: Workflow): boolean {
     );
   });
 }
+
+/** The same for an AI. Without its chosen tools it may use all tools of an app. */
+export const agentLeftOut = (sent: AgentProfile, kept: AgentProfile): boolean =>
+  (sent.secondChoice !== undefined && kept.secondChoice === undefined) ||
+  (Object.keys(sent.connection?.appTools ?? {}).length > 0 &&
+    kept.connection?.appTools === undefined);
 
 export const LEFT_OUT =
   'Your computer did not keep some of these settings, because its Orchevia is older than this page. Update Orchevia there, then set them again.';

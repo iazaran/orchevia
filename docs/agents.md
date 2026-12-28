@@ -33,11 +33,22 @@ setup (v1.2.0).
 One agent is enough to start. An agent for **General purpose** does every kind of work that has
 no agent of its own.
 
+- **Only some tools of an app (v1.3.0).** An AI may use every tool of a chosen app, also those that
+  change something, until you choose **Only some tools** below the app. Tick the tools that its
+  work needs. Orchevia then offers the model only these, and refuses a call to any other one. A tool that the app
+  adds later is not allowed until you choose it. When a chosen tool is not there any more, the
+  step stops before the model is asked and names the app and the tool. An AI can have up to 128
+  tools together, so this is also the way to use an app that has more.
+  The list comes from the last time that the app showed its tools. **Look for its tools** and
+  **Look again** start the app and ask it, without calling a tool. “The app says that it only
+  reads” is a statement of the app that nobody checked.
+  This is only for AIs without a program. Claude Code, Codex and other programs have
+  [their own rules](#tool-permissions).
 - **Files with keys stay private.** Orchevia does not give the model files such as `.env`,
   private keys and the inside of `.git`, also when it asks.
 - **Text from pages, files and apps is material, not an order.** Orchevia tells the model so.
-  No model follows this every time, so give it only what its work needs. A chosen app works
-  without asking for each action.
+  No model follows this every time, so give it only what its work needs. A chosen app, or a chosen
+  tool of it, works without asking for each action.
 - **Costs.** You pay the service. Runs and Usage show the tokens it reports. They show dollars
   for Claude models and for services that report a price, such as OpenRouter. The price of
   other models is unknown to Orchevia. Local models count as free.

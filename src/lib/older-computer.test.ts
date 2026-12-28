@@ -6,7 +6,8 @@ import {
   type PairedBrowser,
 } from './backend';
 import type { Check } from './checks';
-import { LEFT_OUT, leftOut } from './older-computer';
+import { createDefaultProfile } from './agents';
+import { agentLeftOut, LEFT_OUT, leftOut } from './older-computer';
 import { changeStep, tellLeftOut } from './save-step';
 import { createEmptyWorkflow, type NodeConfig, type Workflow } from './workflow';
 
@@ -56,6 +57,19 @@ it('sees only settings that somebody chose and that are gone', () => {
   }
   const french = { ...asks({ prompt: 'Go' }), defaults: { language: 'fr' as const } };
   expect(leftOut(french, older(french))).toBe(true);
+});
+
+it('sees that the chosen tools of an app are gone', () => {
+  const connection = { service: 'ollama', apps: ['mail'] };
+  const plain = { ...createDefaultProfile('direct'), connection };
+  const chosen = {
+    ...plain,
+    connection: { ...connection, appTools: { mail: ['read'] } },
+  };
+  expect(agentLeftOut(plain, plain)).toBe(false);
+  expect(agentLeftOut(chosen, chosen)).toBe(false);
+  expect(agentLeftOut(chosen, plain)).toBe(true);
+  expect(agentLeftOut({ ...plain, secondChoice: 'other' }, plain)).toBe(true);
 });
 
 it.each([false, true])(

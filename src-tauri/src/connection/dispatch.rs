@@ -420,6 +420,7 @@ pub(super) async fn dispatch(
         "save_mcp_server" => encode(commands::save_mcp_server(state, arg!("server"))?),
         "delete_mcp_server" => encode(commands::delete_mcp_server(state, arg!("id"))?),
         "mcp_list_tools" => encode(commands::mcp_list_tools(state, arg!("serverId")).await?),
+        "remembered_mcp_tools" => encode(commands::remembered_mcp_tools(state)?),
         "mcp_check_server" => encode(commands::mcp_check_server(state, arg!("serverId")).await?),
         "cancel_mcp_check" => encode(commands::cancel_mcp_check(state, arg!("serverId"))),
         "mcp_env_present" => encode(commands::mcp_env_present(arg!("names"))),

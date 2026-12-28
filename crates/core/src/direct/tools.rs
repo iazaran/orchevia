@@ -10,6 +10,7 @@ use super::FileAccess;
 use crate::mcp::{McpServerConfig, Session};
 use crate::private_mode::Veil;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
@@ -80,7 +81,15 @@ pub(crate) fn is_private(path: &Path) -> bool {
 /// The apps of a step while it runs. Each one stays open between two calls.
 struct App {
     name: String,
+    /// The only tools that the person chose. `None`: all of them.
+    only: Option<Vec<String>>,
     session: Mutex<Session>,
+}
+
+impl App {
+    fn may_use(&self, tool: &str) -> bool {
+        (self.only.as_ref()).is_none_or(|only| only.iter().any(|one| one == tool))
+    }
 }
 
 struct AppTool {
@@ -304,14 +313,29 @@ impl Toolbox {
     }
 
     /// Start the apps and learn what they can do. This waits for each of them.
+    /// `chosen` has the only tools that the model may use of an app.
     pub fn open_apps(
         &mut self,
         servers: &[McpServerConfig],
+        chosen: &BTreeMap<String, Vec<String>>,
         stop: &Arc<AtomicBool>,
     ) -> Result<(), String> {
         for server in servers {
             let mut session = Session::open(server, START_APP, stop)?;
-            let tools = session.tools(START_APP)?;
+            let mut tools = session.tools(START_APP)?;
+            let only = chosen.get(&server.id).cloned();
+            if let Some(only) = &only {
+                let gone = |name: &&String| !tools.iter().any(|tool| tool.name == **name);
+                let gone: Vec<&str> = only.iter().filter(gone).map(String::as_str).collect();
+                if !gone.is_empty() {
+                    return Err(format!(
+                        "The app “{}” does not have these chosen tools any more: {}. Choose its tools again for this agent in Settings under AI agents.",
+                        server.name,
+                        gone.join(", ")
+                    ));
+                }
+                tools.retain(|tool| only.contains(&tool.name));
+            }
             let app = self.apps.len();
             let slug = usable(&server.name);
             for tool in tools {
@@ -330,12 +354,13 @@ impl Toolbox {
             }
             self.apps.push(Arc::new(App {
                 name: server.name.clone(),
+                only,
                 session: Mutex::new(session),
             }));
         }
         if self.list.len() > MAX_TOOLS {
             return Err(format!(
-                "The chosen apps bring {} tools, and a model can use up to {MAX_TOOLS}. Choose fewer apps for this agent in Settings under AI agents.",
+                "The chosen apps bring {} tools, and a model can use up to {MAX_TOOLS}. Choose only some tools of an app, or fewer apps, for this agent in Settings under AI agents.",
                 self.list.len()
             ));
         }
@@ -359,6 +384,13 @@ impl Toolbox {
 
     async fn app(&self, tool: &AppTool, input: &Value) -> Answer {
         let app = self.apps.get(tool.app).ok_or("This app is closed.")?;
+        // Asked again for every call, whatever the model was offered.
+        if !app.may_use(&tool.tool) {
+            return Err(format!(
+                "This agent may not use the tool “{}” of “{}”.",
+                tool.tool, app.name
+            ));
+        }
         let (app, name, mut input) = (Arc::clone(app), tool.tool.clone(), input.clone());
         if let Some(veil) = &self.veil {
             // The app is the person's own, and works with the real values.

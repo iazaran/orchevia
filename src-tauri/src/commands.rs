@@ -1249,6 +1249,19 @@ pub async fn mcp_list_tools(
     .map_err(|e| format!("MCP discovery failed to join: {e}"))?
 }
 
+/// What each saved app could do when it last showed its tools, by the id of the
+/// app. Starts nothing.
+#[tauri::command]
+pub fn remembered_mcp_tools(
+    state: State<AppState>,
+) -> Result<std::collections::HashMap<String, draft_context::RememberedTools>, String> {
+    let servers = state.db.list_mcp_servers().map_err(|e| e.to_string())?;
+    state
+        .db
+        .remembered_mcp_tools(&servers)
+        .map_err(|e| e.to_string())
+}
+
 /// Keep a tool list for later drafts. Losing it only costs a new start.
 fn remember_tools(
     db: &SqliteDb,

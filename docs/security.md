@@ -407,6 +407,11 @@ What this does not do:
 - **Remote writes.** PR creation, comments, and reviewer requests only happen
   through explicit nodes with explicit config (title/base/head/body previewed).
   Scheduled/triggered remote writes additionally require trust opt-in (M5).
+- **Apps of an AI without a program (1.3.0).** An AI service or a local model can use all tools of a
+  chosen app, or only the tools that you ticked. The choice is held twice: the model is offered
+  nothing else, and every call is compared with it again before it goes to the app. A chosen tool
+  that is gone stops the step. It never opens the other tools. What an app says about its own
+  tools, such as that one only reads, is shown and decides nothing.
 - **MCP tool invocation.** Servers are local commands you registered; only
   enabled servers run, with timeouts and provenance (`server:tool`) on every
   result. Importing a workflow does not disable an already enabled server;

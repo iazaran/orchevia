@@ -542,6 +542,7 @@ fn an_app_whose_tool_was_gone_may_stop_it() {
         name: name.into(),
         about: String::new(),
         required: Vec::new(),
+        says_reads_only: false,
     };
     db.remember_mcp_tools(&server, &[tool("add_event")], Utc::now())
         .unwrap();

@@ -1,7 +1,7 @@
 import './AgentsView.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { byName, findable, shown } from '../lib/language';
-import { LEFT_OUT } from '../lib/older-computer';
+import { agentLeftOut, LEFT_OUT } from '../lib/older-computer';
 import { getBackend } from '../lib/backend';
 import { aisOf, namesOf } from '../lib/second-opinion';
 import {
@@ -335,8 +335,6 @@ export function AgentsView(): React.JSX.Element {
       .saveAgentProfile(profile)
       .then((stored) => refreshProfiles().then(() => stored))
       .then((stored) => {
-        const { secondChoice } = profile;
-        const isLost = secondChoice !== undefined && stored.secondChoice === undefined;
         setEditing(null);
         setProviderId(profilePlanProvider(profile));
         if (discovering || !profiles.some((p) => p.id === profile.id)) {
@@ -344,7 +342,7 @@ export function AgentsView(): React.JSX.Element {
           setFilter('all');
           setQuery('');
         }
-        setMessage(isLost ? LEFT_OUT : `Saved '${profile.name}'.`);
+        setMessage(agentLeftOut(profile, stored) ? LEFT_OUT : `Saved '${profile.name}'.`);
         if (field !== undefined && profile.role !== initialRole) {
           void getBackend()
             .observeEdits([
