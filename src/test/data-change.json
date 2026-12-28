@@ -1,5 +1,5 @@
 {
-  "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10' input.payments is a table of two payments, run.date is '2026-12-14' and input.mailText is 'Booking confirmed, Noor, 20 % off'.",
+  "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10', input.nothing is empty, input.payments is a table of two payments, run.date is '2026-12-14' and input.mailText is 'Booking confirmed, Noor, 20 % off'.",
   "cases": [
     {
       "name": "a duplicate is remembered with the item that stays for it",
@@ -2713,6 +2713,158 @@
         "write": "csv"
       },
       "output": "n\nz"
+    },
+    {
+      "name": "a row with more cells than there are names stops the step",
+      "input": "Invoice,Amount,Due,Paid\n1,50,2026-11-01,no\n2,50,00,2026-11-01,no",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "keep", "field": "Paid", "test": "isNot", "value": "yes" }],
+        "write": "csv"
+      },
+      "error": "The line “2,50,00,2026-11-01,no” has more cells than the first line has names."
+    },
+    {
+      "name": "empty cells behind a row are fine",
+      "input": "Invoice;Paid\n1;no;;\n2;yes;",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "keep", "field": "Paid", "test": "is", "value": "no" }],
+        "write": "csv"
+      },
+      "output": "Invoice,Paid\n1,no"
+    },
+    {
+      "name": "in a list with one column nothing can stand under another name",
+      "input": "title\nMilk, eggs\nBread",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "keep", "field": "title", "test": "contains", "value": "M" }],
+        "write": "csv"
+      },
+      "output": "title\nMilk"
+    },
+    {
+      "name": "rows that are only shown are never refused",
+      "input": "a,b\n1,2,3\n4,\"5",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "first", "count": 2 },
+          { "op": "text", "template": "{{item.a}} {{item.b}}" }
+        ]
+      },
+      "output": "1 2\n4 5"
+    },
+    {
+      "name": "a quotation mark that is never closed stops the step",
+      "input": "\nsep=;\nInvoice;Customer;Paid\n1;\"Ada\nLind\";no\n2;\"Real;no\n3;Bo;no",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "keep", "field": "Paid", "test": "is", "value": "no" }],
+        "write": "csv"
+      },
+      "error": "A quotation mark in line 6 of the table is never closed, so nobody can tell where its rows end. Correct the table first."
+    },
+    {
+      "name": "the first line of Excel that only names the sign",
+      "input": "sep=;\r\nInvoice;Paid, or not\r\n1;no\r\n2;yes",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "keep", "field": "Invoice", "test": "is", "value": "2" }],
+        "write": "csv"
+      },
+      "output": "Invoice,\"Paid, or not\"\n2,yes"
+    },
+    {
+      "name": "the table to match with is read as carefully",
+      "input": "n\nx",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "n,i\nx,1,2",
+            "read": "csv",
+            "pairs": [{ "own": "n", "other": "n" }]
+          }
+        ]
+      },
+      "error": "Change 1: The line “x,1,2” has more cells than the first line has names."
+    },
+    {
+      "name": "the number in 7 days",
+      "input": "id,late\na,7\nb,6\nc,",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "keep", "field": "late", "test": "atLeast", "value": "7 Días" },
+          { "op": "keep", "field": "late", "test": "less", "value": "8dagen" }
+        ],
+        "write": "csv"
+      },
+      "output": "id,late\na,7"
+    },
+    {
+      "name": "numbers beside something that is no number",
+      "input": "id,late\na,7\nb,6",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "keep", "field": "late", "test": "atLeast", "value": "a week" }
+        ]
+      },
+      "error": "Change 1: “a week” is not a number. Write only the number, such as 7."
+    },
+    {
+      "name": "numbers beside nothing",
+      "input": "id,late\na,7\nb,6",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "keep",
+            "field": "late",
+            "test": "atMost",
+            "value": "{{input.nothing}}"
+          }
+        ]
+      },
+      "error": "Change 1: there is no number to compare with. Write one, such as 7."
+    },
+    {
+      "name": "no items have nothing that could be compared",
+      "input": "id,late\na,",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "keep", "field": "late", "test": "atLeast", "value": "a week" },
+          { "op": "total", "what": "count" }
+        ]
+      },
+      "output": "0"
+    },
+    {
+      "name": "amounts with their currency are compared as numbers",
+      "input": "a\n90.00 EUR\n-121.00 EUR\n0.00 EUR\n1250.50 EUR\n75 USD\n12",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "keep", "field": "a", "test": "greater", "value": "0" }],
+        "write": "csv"
+      },
+      "output": "a\n90.00 EUR\n1250.50 EUR\n75 USD\n12"
+    },
+    {
+      "name": "an amount in the same currency",
+      "input": "a\n90.00 EUR\n1250.50 EUR\n2000 USD\n300",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "keep", "field": "a", "test": "atLeast", "value": "100 EUR" }
+        ],
+        "write": "csv"
+      },
+      "output": "a\n1250.50 EUR"
     }
   ],
   "problems": [

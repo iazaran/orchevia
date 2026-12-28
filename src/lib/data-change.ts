@@ -42,7 +42,15 @@ import {
   type How,
   type Match,
 } from './rows';
-import { decimalText, plainDecimal, unmistaken } from './values';
+import {
+  compareDecimals,
+  decimalText,
+  moneyOfPlain,
+  plainDecimal,
+  quoted,
+  unmistaken,
+  type Money,
+} from './values';
 import type { Mails } from './theirs';
 
 export type ReadAs = 'auto' | 'json' | 'csv' | 'lines' | 'text';
@@ -317,25 +325,79 @@ export function cellSign(text: string): string {
   return split;
 }
 
+/** One line of a table (`csv_line`). */
+export const csvLine = (row: readonly string[], sign: string): string =>
+  row
+    .map((cell) =>
+      cell.includes(sign) || /["\n\r]/.test(cell)
+        ? `"${cell.replaceAll('"', '""')}"`
+        : cell,
+    )
+    .join(sign);
+
+/** Where a table begins, and the sign between its cells. A first line with only
+ * `sep=;` tells Excel the sign. */
+function tableStart(text: string): { table: string; sign: string } {
+  const [first = '', own] = /^sep=([,;\t|])\r?(?:\n|$)/i.exec(text) ?? [];
+  return own === undefined
+    ? { table: text, sign: cellSign(text) }
+    : { table: text.slice(first.length), sign: own };
+}
+
+/** Throws when nobody can tell which value of a table is which (`is_whole`). */
+function checkWhole(raw: string): void {
+  const text = raw.replace(/^\uFEFF+/, '').trimEnd();
+  const { table, sign } = tableStart(text.trimStart());
+  const { rows, open } = splitCells(table, sign);
+  if (open !== null) {
+    // The table is the end of the text, below empty lines and `sep=;`.
+    const above = text.slice(0, text.length - table.length).split('\n').length - 1;
+    throw new Error(
+      `A quotation mark in line ${String(above + open + 1)} of the table is never closed, so nobody can tell where its rows end. Correct the table first.`,
+    );
+  }
+  const [names = [], ...rest] = rows.filter(hasContent);
+  // In a list with one column, no value can stand under another name.
+  const moved = rest.find(
+    (row) => names.length > 1 && hasContent(row.slice(names.length)),
+  );
+  if (moved !== undefined)
+    throw new Error(
+      `The line ${quoted(csvLine(moved, sign))} has more cells than the first line has names.`,
+    );
+}
+
 /** The rows of a table that are not empty, the first line too. */
-export function cellsOf(text: string, split: string): string[][] {
+export const cellsOf = (text: string, split: string): string[][] =>
+  splitCells(text, split).rows;
+
+/** Also the line, counted from 0, with a quotation mark that is never closed. */
+function splitCells(
+  text: string,
+  split: string,
+): { rows: string[][]; open: number | null } {
   const rows: string[][] = [[]];
   let cell = '';
   let quoted = false;
+  let line = 0;
+  let opened = 0;
   const endCell = (): void => {
     rows.at(-1)?.push(cell);
     cell = '';
   };
   for (let i = 0; i < text.length; i++) {
     const c = text.charAt(i);
+    if (c === '\n') line++;
     if (quoted) {
       if (c === '"' && text[i + 1] === '"') {
         cell += '"';
         i++;
       } else if (c === '"') quoted = false;
       else cell += c;
-    } else if (c === '"' && cell === '') quoted = true;
-    else if (c === split) endCell();
+    } else if (c === '"' && cell === '') {
+      quoted = true;
+      opened = line;
+    } else if (c === split) endCell();
     else if (c === '\n') {
       endCell();
       rows.push([]);
@@ -343,7 +405,10 @@ export function cellsOf(text: string, split: string): string[][] {
   }
   endCell();
   // An empty line is no row. One with empty cells is.
-  return rows.filter((row) => row.length > 1 || hasContent(row));
+  return {
+    rows: rows.filter((row) => row.length > 1 || hasContent(row)),
+    open: quoted ? opened : null,
+  };
 }
 
 export const hasContent = (row: readonly string[]): boolean =>
@@ -376,7 +441,8 @@ export function columnNames(first: readonly string[]): string[] {
 function namesAlone(raw: string, how: ReadAs, value: Value): Row | null {
   if (how !== 'csv' || !Array.isArray(value) || value.length > 0) return null;
   const text = raw.replace(/^\uFEFF+/, '').trim();
-  const [first] = cellsOf(text, cellSign(text)).filter(hasContent);
+  const { table, sign } = tableStart(text);
+  const [first] = cellsOf(table, sign).filter(hasContent);
   if (first === undefined) return null;
   const head = new Row();
   for (const name of columnNames(first)) head.fields.set(name, '');
@@ -387,7 +453,8 @@ function namesAlone(raw: string, how: ReadAs, value: Value): Row | null {
 const KEEPS_FIELDS = new Set(['keep', 'sort', 'first', 'unique', 'new']);
 
 function readCsv(text: string): Value {
-  const [first = [], ...rest] = cellsOf(text, cellSign(text)).filter(hasContent);
+  const { table, sign } = tableStart(text);
+  const [first = [], ...rest] = cellsOf(table, sign).filter(hasContent);
   const names = columnNames(first);
   return rest.map((row) => {
     const item = new Row();
@@ -402,7 +469,7 @@ function readCsv(text: string): Value {
  * as the first one, which names them. The editor then reads it as a table.
  */
 export function looksLikeTable(raw: string): boolean {
-  const text = raw.replace(/^\uFEFF+/, '').trim();
+  const text = tableStart(raw.replace(/^\uFEFF+/, '').trim()).table;
   if (/^[{[]/.test(text) || text.includes('```')) return false;
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
   if (lines.length < 2) return false;
@@ -424,7 +491,13 @@ export function looksLikeTable(raw: string): boolean {
   });
 }
 
-function read(raw: string, how: ReadAs): { value: Value; lines: boolean } {
+/** `isShown`: its rows are only written for people. */
+function read(
+  raw: string,
+  how: ReadAs,
+  isShown = false,
+): { value: Value; lines: boolean } {
+  if (how === 'csv' && !isShown) checkWhole(raw);
   const text = raw.replace(/^\uFEFF+/, '').trim();
   if (how === 'csv') return { value: readCsv(text), lines: false };
   if (how === 'lines') return { value: readLines(text), lines: true };
@@ -579,6 +652,17 @@ export function checkFacts(
 export const factVerdict = (report: ClaimReport): 'PASS' | 'FAIL' =>
   report.pass ? 'PASS' : 'FAIL';
 
+/** Whether a step writes the rows for people, and neither compares nor works out
+ * a value (`only_shows`). */
+function onlyShows({ changes, write }: DataChange): boolean {
+  const last = changes.at(-1);
+  const before = last?.op === 'text' ? changes.slice(0, -1) : changes;
+  return (
+    (last?.op === 'text' || write === 'table') &&
+    before.every(({ op }) => op === 'fields' || op === 'sort' || op === 'first')
+  );
+}
+
 /** Apply every change. Throws an error with a message for the person. */
 export function runDataChange(
   change: DataChange,
@@ -595,7 +679,7 @@ export function runDataChange(
       fresh: [],
     };
   const raw = strict(change.source, vars);
-  const source = read(raw, change.read ?? 'auto');
+  const source = read(raw, change.read ?? 'auto', onlyShows(change));
   let value = source.value;
   const count = (v: Value): number | null => (Array.isArray(v) ? v.length : null);
   if ((count(value) ?? 0) > MAX_ITEMS)
@@ -773,7 +857,13 @@ function pickItems(
     lookUp(items[at] ?? null, field ?? '') ?? null;
   switch (op.op) {
     case 'keep': {
-      const wanted = needsValue(op.test) ? strict(op.value ?? '', vars) : '';
+      const value = needsValue(op.test) ? strict(op.value ?? '', vars) : '';
+      const wanted = COMPARES_SIZE.has(op.test)
+        ? sizeToCompare(
+            value,
+            picked.map((at) => part(at, op.field)),
+          )
+        : value;
       const forms = formsOfReason(wanted, handled.language);
       picked = picked.filter((at) =>
         passes(part(at, op.field), op.test, wanted, op.exact, forms),
@@ -1044,6 +1134,45 @@ export const ITEM_NUMBER = 'itemIndex';
 export const isItemReference = (name: string): boolean =>
   name === 'item' || name === ITEM_NUMBER || name.startsWith('item.');
 
+const COMPARES_SIZE: ReadonlySet<DataTest> = new Set([
+  'greater',
+  'less',
+  'atLeast',
+  'atMost',
+]);
+
+/** The number in `7 days`. */
+const NUMBER_OF_DAYS = /^(\d+)\s*(?:days?|dag|dagen|tag|tagen?|jours?|días?|dias?)$/iu;
+
+/** Two amounts beside each other: `90.00 EUR` and `100 EUR`, or only `100`. Two
+ * currencies have no order. */
+function compareAmounts(a: Money, b: Money): number | null {
+  const same =
+    b.currencies.length === 0 || a.currencies.join(' ') === b.currencies.join(' ');
+  return same ? compareDecimals(a.amount, b.amount) : null;
+}
+
+/**
+ * What a size is compared with. Numbers beside something that is no number
+ * would leave out every item without a word, so that is an error
+ * (`size_to_compare`).
+ */
+function sizeToCompare(wanted: string, all: Value[]): string {
+  if (textNumber(wanted) !== null) return wanted;
+  const filled = all.map(textOf).filter((text) => text.trim() !== '');
+  const amounts = filled.map(moneyOfPlain);
+  // Texts such as dates are compared as texts.
+  if (amounts.length === 0 || amounts.includes(null)) return wanted;
+  const inCurrency = amounts.some((money) => (money?.currencies.length ?? 0) > 0);
+  if (inCurrency && moneyOfPlain(wanted) !== null) return wanted;
+  const text = wanted.trim();
+  if (text === '')
+    throw new Error('there is no number to compare with. Write one, such as 7.');
+  const number = NUMBER_OF_DAYS.exec(text)?.[1];
+  if (number !== undefined) return number;
+  throw new Error(`${quoted(text)} is not a number. Write only the number, such as 7.`);
+}
+
 export function passes(
   found: Value,
   test: DataTest,
@@ -1063,6 +1192,8 @@ export function passes(
   );
   const order = (): number | null => {
     if (a !== null && b !== null) return a - b;
+    const [own, other] = [moneyOfPlain(textOf(found)), moneyOfPlain(wanted)];
+    if (own !== null && other !== null) return compareAmounts(own, other);
     if (a !== null || b !== null || isEmpty(found)) return null;
     const text = textOf(found);
     return text < wanted ? -1 : text > wanted ? 1 : 0;

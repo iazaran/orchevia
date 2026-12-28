@@ -3,7 +3,9 @@
  * and `table_file` in `crates/core/src/data.rs`.
  */
 
-import { cellSign, cellsOf, hasContent, tableOf } from './data-change';
+import { cellSign, cellsOf, csvLine, hasContent, tableOf } from './data-change';
+
+export { csvLine };
 
 export interface NewRows {
   /** With the names of the columns first when the table has none yet. */
@@ -12,15 +14,6 @@ export interface NewRows {
   /** Fields that no column of the table has. */
   leftOut: string[];
 }
-
-export const csvLine = (row: readonly string[], sign: string): string =>
-  row
-    .map((cell) =>
-      cell.includes(sign) || /["\n\r]/.test(cell)
-        ? `"${cell.replaceAll('"', '""')}"`
-        : cell,
-    )
-    .join(sign);
 
 /** A spreadsheet works out a cell that starts like a formula, also one that it
  * finds in the middle of this one when it splits the lines at another sign. */
