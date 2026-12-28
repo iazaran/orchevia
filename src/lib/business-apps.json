@@ -617,6 +617,27 @@
           "docs": "https://pennylane.readme.io/reference/getcustomers"
         },
         {
+          "id": "list-customers-by-number",
+          "name": "Find a customer",
+          "help": "The customers with these numbers.",
+          "words": "",
+          "reads": true,
+          "hidden": true,
+          "fields": [{ "name": "ids", "label": "Customer", "example": "4201" }],
+          "request": {
+            "path": "/customers",
+            "query": {
+              "filter": {
+                "$json": [{ "field": "id", "operator": "in", "value": "{ids}" }]
+              }
+            }
+          },
+          "list": "items",
+          "results": { "id": "id", "name": "name", "email": "emails/0" },
+          "needs": "The token may read customers.",
+          "docs": "https://pennylane.readme.io/reference/getcustomers"
+        },
+        {
           "id": "add-customer",
           "name": "Add a customer",
           "help": "Makes a new company in your list of customers.",
@@ -743,15 +764,22 @@
             "id": "id",
             "number": "invoice_number",
             "title": "label",
+            "customer": "customer/name",
             "customerId": "customer/id",
+            "email": "customer/emails/0",
             "date": "date",
             "due": "deadline",
-            "total": "amount",
+            "total": ["currency_amount", "amount"],
             "open": "remaining_amount_with_tax",
             "currency": "currency",
             "state": "status"
           },
-          "needs": "The token may read customer invoices.",
+          "also": {
+            "at": "customer",
+            "with": "list-customers-by-number",
+            "none": "Pennylane did not give the names of the customers. Allow the token to read customers too."
+          },
+          "needs": "The token may read customer invoices, and customers for their names.",
           "docs": "https://pennylane.readme.io/reference/getcustomerinvoices"
         },
         {
@@ -1822,14 +1850,19 @@
           "words": "open overdue reminder dunning receivable customer payment due rechnung",
           "reads": true,
           "fields": [],
-          "request": { "path": "/Invoice", "query": { "status": "200" } },
+          "request": {
+            "path": "/Invoice",
+            "query": { "status": "200", "embed": "contact" }
+          },
           "list": "objects",
           "results": {
             "id": "id",
             "number": "invoiceNumber",
+            "customer": ["contact/name", "contact/familyname"],
             "customerId": "contact/id",
             "title": "header",
             "date": "invoiceDate",
+            "due": "invoiceDate|plusDays:timeToPay",
             "total": "sumGross",
             "currency": "currency",
             "state": "status"
@@ -2415,10 +2448,13 @@
             "id": "id",
             "number": ["invoice_number", "displayed_as"],
             "customer": "contact_name",
+            "customerId": "contact/id",
+            "email": "contact/email",
             "date": "date",
             "due": "due_date",
             "total": "total_amount",
             "open": "outstanding_amount",
+            "currency": "currency/id",
             "reference": "reference",
             "state": "status/displayed_as"
           },

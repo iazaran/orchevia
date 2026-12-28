@@ -488,19 +488,10 @@ impl Finished {
                 "The list is too long for one step: {length} characters, and a step holds {MAX_STREAM_CHARS}. Write a smaller number under “At most”."
             )));
         }
-        let mut note = done.note.clone();
-        if done.more {
-            let more = format!(
-                "{} has more. These are the first {}.",
-                ready.app.name,
-                done.records.len()
-            );
-            note = format!("{note}\n{more}").trim().to_string();
-        }
-        let values = business::named_values(ready.deed, done);
+        let values = business::named_values(ready.app, ready.deed, done);
         Ok(Self {
             text,
-            note,
+            note: business::note_of(ready.app, done),
             about: about(action, Some(&ready.door), values),
         })
     }
@@ -528,6 +519,11 @@ async fn one_try(
         wrote = Some(path);
     }
     let mut finished = Finished::of(action, &ready, &done)?;
+    if let Some(language) = task.language_of_results(db).filter(|_| done.list) {
+        // Later steps put it into a text for people.
+        let note = crate::answer_language::lines_in(&finished.note, language);
+        finished.about[ABOUT]["values"][business::NOTE] = json!(note);
+    }
     if let Some(path) = wrote {
         finished.about["file"] = json!({ "wrote": crate::paths::with_slashes(&path) });
         let folder = path.parent().and_then(|one| crate::paths::real(one).ok());
@@ -750,8 +746,8 @@ fn found(action: &AppAction, id: &str, url: &str) -> (String, Map<String, Value>
         records: vec![record],
         ..Done::default()
     };
-    let deed = action.known().map(|(_, deed)| deed);
-    let values = deed.map(|deed| business::named_values(deed, &done));
+    let known = action.known();
+    let values = known.map(|(app, deed)| business::named_values(app, deed, &done));
     (business::output(&done), values.unwrap_or_default())
 }
 

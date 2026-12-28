@@ -520,7 +520,7 @@ async fn a_clear_no_says_nothing_about_the_try_before_it() {
 async fn an_app_that_cannot_be_asked_leaves_it_to_the_person() {
     let bench = Bench::new();
     let invoices = apps::rows(vec![]);
-    let stand = apps::lexware(0, &invoices);
+    let stand = apps::lexware(vec![], &invoices);
     connect(
         &bench.db,
         "lexware",

@@ -188,13 +188,18 @@ export const SAGE_CALLBACK = 'http://localhost:47813/sage';
 
 /** What every result has besides the values of the app. */
 const COUNT: AppValue = { name: 'count', label: 'How many it found', example: '3' };
+const NOTE: AppValue = {
+  name: 'note',
+  label: 'What is missing in the list, if something is',
+  example: 'Odoo has more. These are the first 100.',
+};
 const TEXT: AppValue = {
   name: 'text',
   label: 'The result as a text to read',
   example: 'Name: Bakery Janssens, Email: info@example.com',
 };
 /** Every name that a result can have. */
-export const APP_VALUES: readonly AppValue[] = [...list.values, COUNT, TEXT];
+export const APP_VALUES: readonly AppValue[] = [...list.values, COUNT, NOTE, TEXT];
 
 export const businessApp = (id: string): BusinessApp | undefined =>
   BUSINESS_APPS.find((app) => app.id === id.trim());
@@ -243,7 +248,7 @@ export function deedGives(deed: AppDeed): AppValue[] {
     ({ name }) =>
       Object.hasOwn(deed.results, name) || (deed.file !== undefined && name === 'file'),
   );
-  return [...named, ...(deed.list === undefined ? [] : [COUNT]), TEXT];
+  return [...named, ...(deed.list === undefined ? [] : [COUNT, NOTE]), TEXT];
 }
 
 export function appActionGives(action: AppAction): AppValue[] {
