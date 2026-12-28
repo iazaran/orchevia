@@ -312,8 +312,12 @@ async fn the_pull_request_of_somebody_else_is_not_ours() {
             State::Uncertain,
         ),
     ];
-    for (name, listed, expected) in cases {
+    for (name, mut listed, expected) in cases {
         let mut bench = Bench::new();
+        // The wait for the turn of this test can be longer than a minute.
+        for one in listed.as_array_mut().unwrap() {
+            one["createdAt"] = serde_json::json!(chrono::Utc::now().to_rfc3339());
+        }
         let post = bench.workflow.nodes.iter_mut().find(|n| n.id == "post");
         post.unwrap().config = serde_json::from_value(serde_json::json!({
             "githubOp": {"op": "createPr", "title": "Fix the cart", "body": "It adds up now.",
