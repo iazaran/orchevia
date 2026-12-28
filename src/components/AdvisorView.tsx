@@ -148,6 +148,17 @@ export function AdvisorView(): React.JSX.Element {
   ): Promise<void> => {
     setMessage(null);
     const { id: work, answers } = task;
+    if (
+      kind === 'remove' &&
+      !(await confirmDialog({
+        title: `Remove “${titleOf(task)}” from the list?`,
+        message:
+          'Orchevia deletes your answers about it and what it kept of it. A later look can find it again. Your files, mails and workflows stay as they are.',
+        confirmLabel: 'Remove from the list',
+        danger: true,
+      }))
+    )
+      return;
     if (kind === 'leave' || kind === 'take') {
       const { leave: _before, ...rest } = answers;
       const wanted = kind === 'leave' ? { ...rest, leave: true } : rest;
