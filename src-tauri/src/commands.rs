@@ -1855,29 +1855,48 @@ pub fn list_watchers(
 }
 
 #[tauri::command]
-pub fn save_watcher(
-    state: State<AppState>,
+pub async fn save_watcher(
+    state: State<'_, AppState>,
     mut watcher: orchevia_core::schedule::Watcher,
 ) -> Result<orchevia_core::schedule::Watcher, String> {
-    let previous = state
-        .db
-        .get_watcher(&watcher.id)
-        .map_err(|e| e.to_string())?;
-    watcher.prepare_save(previous.as_ref());
+    let stored = |id: &str| state.db.get_watcher(id).map_err(|e| e.to_string());
     // Enabling is the trust opt-in; declared repository bindings must agree.
     if watcher.enabled {
-        orchevia_core::scheduler::validate_watcher_workflow(&state.db, &watcher)?;
+        let known = stored(&watcher.id)?.is_some();
+        let problems = watcher_problems(&state.db, watcher.clone()).await?;
+        if let Some(problem) = problems.into_iter().next() {
+            return Err(problem);
+        }
+        if known && stored(&watcher.id)?.is_none() {
+            return Err("This watcher was deleted in the meantime.".into());
+        }
     }
+    // Read after that: it can have checked for something new meanwhile.
+    watcher.prepare_save(stored(&watcher.id)?.as_ref());
     state
         .db
         .upsert_watcher(&watcher)
         .map_err(|e| e.to_string())?;
     state.scheduler_wake.notify_one();
-    state
-        .db
-        .get_watcher(&watcher.id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Failed to read back saved watcher.".to_string())
+    stored(&watcher.id)?.ok_or_else(|| "Failed to read back saved watcher.".to_string())
+}
+
+/// Why this watcher cannot be on. It asks Git about its folders, which takes a
+/// while on a slow drive, so never on the thread of the window.
+async fn watcher_problems(
+    db: &Arc<orchevia_core::db::SqliteDb>,
+    mut watcher: orchevia_core::schedule::Watcher,
+) -> Result<Vec<String>, String> {
+    watcher.normalize();
+    let db = Arc::clone(db);
+    tokio::task::spawn_blocking(move || {
+        match orchevia_core::scheduler::validate_watcher_workflow(&db, &watcher) {
+            Ok(()) => Vec::new(),
+            Err(message) => vec![message],
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Look once at the site, page or mailbox of a watcher, to see what it finds
@@ -1893,18 +1912,9 @@ pub async fn try_watcher(
 #[tauri::command]
 pub async fn watcher_scope_issues(
     state: State<'_, AppState>,
-    mut watcher: orchevia_core::schedule::Watcher,
+    watcher: orchevia_core::schedule::Watcher,
 ) -> Result<Vec<String>, String> {
-    watcher.normalize();
-    let db = Arc::clone(&state.db);
-    tokio::task::spawn_blocking(move || {
-        match orchevia_core::scheduler::validate_watcher_workflow(&db, &watcher) {
-            Ok(()) => Vec::new(),
-            Err(message) => vec![message],
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())
+    watcher_problems(&state.db, watcher).await
 }
 
 #[tauri::command]
@@ -3900,16 +3910,6 @@ pub fn diagnostics_bundle(state: State<AppState>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_run_starts_only_the_version_the_person_saw() {
-        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
-        let mut workflow = orchevia_core::workflow::sample_workflow();
-        let seen = db.upsert_workflow(&workflow).unwrap();
-        assert!(super::chosen_version(seen.clone(), Some(seen.updated_at)).is_ok());
-        workflow.name = "Undone".into();
-        let undone = db.upsert_workflow(&workflow).unwrap();
-        let error = super::chosen_version(undone.clone(), Some(seen.updated_at)).unwrap_err();
-        assert!(error.contains("changed just before"), "{error}");
     /// A server that sends one byte of five every `pace`, but only `most`.
     async fn slow_file(most: usize, pace: std::time::Duration) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -3947,6 +3947,16 @@ mod tests {
         assert!(given_up.unwrap().is_err());
     }
 
+    #[test]
+    fn a_run_starts_only_the_version_the_person_saw() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let mut workflow = orchevia_core::workflow::sample_workflow();
+        let seen = db.upsert_workflow(&workflow).unwrap();
+        assert!(super::chosen_version(seen.clone(), Some(seen.updated_at)).is_ok());
+        workflow.name = "Undone".into();
+        let undone = db.upsert_workflow(&workflow).unwrap();
+        let error = super::chosen_version(undone.clone(), Some(seen.updated_at)).unwrap_err();
+        assert!(error.contains("changed just before"), "{error}");
         // Clients before 1.1 name no version.
         assert_eq!(super::chosen_version(undone, None).unwrap().name, "Undone");
     }

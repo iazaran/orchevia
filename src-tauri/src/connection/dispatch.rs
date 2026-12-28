@@ -441,7 +441,7 @@ pub(super) async fn dispatch(
             arg!("count"),
         )?),
         "list_watchers" => encode(commands::list_watchers(state)?),
-        "save_watcher" => encode(commands::save_watcher(state, arg!("watcher"))?),
+        "save_watcher" => encode(commands::save_watcher(state, arg!("watcher")).await?),
         "try_watcher" => encode(commands::try_watcher(state, arg!("watcher")).await?),
         "watcher_scope_issues" => {
             encode(commands::watcher_scope_issues(state, arg!("watcher")).await?)
