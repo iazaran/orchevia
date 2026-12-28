@@ -4,6 +4,10 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-28
+
+A careful look at everything that the last big releases brought.
+
 ## [1.3.0] - 2026-12-28
 
 Find the right action with your own words, get better drafts, and see what a workflow does before you
