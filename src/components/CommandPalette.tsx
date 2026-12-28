@@ -1,4 +1,8 @@
 import { useId, useMemo, useState } from 'react';
+import { choiceTitle, findAppChoices } from '../lib/app-choices';
+import { startWithAction } from '../lib/app-start';
+import { appNames } from '../lib/app-words';
+import { BUSINESS_APPS, type BusinessApp } from '../lib/business-apps';
 import { findable, shown, t } from '../lib/language';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
@@ -6,10 +10,12 @@ import { statusWords } from '../lib/run-status';
 import { errorMessage } from '../lib/errors';
 import { mayEdit, mayRun } from '../lib/backend';
 import { useAppStore, viewAllowed, type View } from '../store';
+import { BrandIcon } from './BrandIcon';
 import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
 import { mayFindRepeats } from './RepeatedWork';
 import { Modal } from './Modal';
+import { useAppConnections } from './useAppConnections';
 
 export interface PaletteCommand {
   id: string;
@@ -19,6 +25,8 @@ export interface PaletteCommand {
   /** Group shown on the right: Go to, Workflow, Template, Run, Action. */
   group: string;
   icon: IconName;
+  /** A business app, which shows its own sign in place of the icon. */
+  app?: BusinessApp;
   /** Extra words that match, not shown. */
   keywords?: string;
   run: () => void;
@@ -78,6 +86,21 @@ export function paletteMatches(command: PaletteCommand, query: string): boolean 
 }
 
 const MAX_RESULTS = 40;
+/** How many ready actions show when no app is named. */
+const FEW_ACTIONS = 6;
+
+/** Opens what an app can do, where one of its actions can be chosen. */
+const appCommand = (app: BusinessApp): PaletteCommand => ({
+  id: `app-${app.id}`,
+  label: app.name,
+  group: 'App',
+  icon: 'plug',
+  app,
+  keywords: [app.about, app.words, ...appNames(app.id)].join('\n'),
+  run: () => {
+    useAppStore.getState().setAppsOpen(app.id);
+  },
+});
 
 /**
  * Ctrl/⌘ + K: find a view, a workflow (open or run it), a template, a recent
@@ -206,6 +229,7 @@ export function CommandPalette({
         keywords: 'onboarding install sign in',
         run: onOpenWizard,
       },
+      ...(mayEdit() ? BUSINESS_APPS.map(appCommand) : []),
       ...workflows.flatMap((workflow) => [
         {
           id: `open-${workflow.id}`,
@@ -286,10 +310,64 @@ export function CommandPalette({
   ]);
 
   const trimmed = query.trim();
+  const { connections } = useAppConnections();
+  const inApps = useMemo(() => {
+    if (trimmed === '' || !mayEdit()) return { first: [], more: [], known: false };
+    const { choices, named, others, known, exact } = findAppChoices(
+      trimmed,
+      connections ?? [],
+    );
+    const actions = choices
+      .filter(({ weak }) => named.length > 0 || weak !== true)
+      .slice(0, named.length > 0 ? choices.length : FEW_ACTIONS)
+      .map((choice): PaletteCommand => ({
+        id: `app-action-${choice.id}`,
+        label: choiceTitle(choice),
+        group: 'Ready action',
+        icon: 'plug',
+        app: choice.app,
+        run: () => {
+          void startWithAction(choice);
+        },
+      }));
+    const isApp = named.length > 0 || exact;
+    // An app that is named comes first, and before it only a title in full.
+    const apps = named.map(appCommand);
+    // Another product has no ready action, but there can be a setup for AI steps.
+    const [other] = isApp ? [] : others;
+    const setups: PaletteCommand[] =
+      other === undefined
+        ? []
+        : [
+            {
+              id: 'app-other',
+              label: `Look for ${other.name} among the apps for AI steps`,
+              group: 'No ready action',
+              icon: 'plug',
+              run: () => {
+                useAppStore.getState().setPendingAppSearch(other.name);
+                useAppStore.getState().setView('apps');
+              },
+            },
+          ];
+    return {
+      first: isApp ? (exact ? [...actions, ...apps] : [...apps, ...actions]) : setups,
+      more: isApp ? [] : actions,
+      known: known && actions.length > 0,
+    };
+  }, [trimmed, connections]);
   const matches = useMemo(() => {
-    const found = commands.filter((c) => paletteMatches(c, trimmed));
+    const ids = new Set(inApps.first.map((c) => c.id));
+    const found = commands.filter((c) => !ids.has(c.id) && paletteMatches(c, trimmed));
+    // Somebody who already has a workflow with this name wants that one.
+    const own = found.filter(
+      (c) => c.group === 'Workflow' && c.label.toLowerCase() === trimmed.toLowerCase(),
+    );
     // With nothing typed, show places and actions, not every workflow twice.
-    const shown = trimmed === '' ? found.filter((c) => c.group !== 'Template') : found;
+    const shown =
+      trimmed === ''
+        ? found.filter((c) => c.group !== 'Template' && c.app === undefined)
+        : found;
     const draft: PaletteCommand[] =
       trimmed.length >= 8 && mayEdit()
         ? [
@@ -332,8 +410,16 @@ export function CommandPalette({
             },
           ]
         : [];
-    return [...shown.slice(0, MAX_RESULTS), ...draft];
-  }, [commands, trimmed]);
+    const usual = [
+      ...own,
+      ...inApps.first,
+      ...shown.filter((c) => !own.includes(c)),
+    ].slice(0, MAX_RESULTS);
+    // A sentence with more in it than an action does is first for the AI.
+    return inApps.known
+      ? [...usual, ...inApps.more, ...draft]
+      : [...usual, ...draft, ...inApps.more];
+  }, [commands, trimmed, inApps]);
   const current = Math.min(active, Math.max(0, matches.length - 1));
 
   const choose = (command: PaletteCommand | undefined): void => {
@@ -408,7 +494,16 @@ export function CommandPalette({
             }}
           >
             <span className="palette-item-icon" aria-hidden="true">
-              <Icon name={command.icon} size={16} />
+              {command.app === undefined ? (
+                <Icon name={command.icon} size={16} />
+              ) : (
+                <BrandIcon
+                  kind="mcp"
+                  id={command.app.id}
+                  name={command.app.name}
+                  size={18}
+                />
+              )}
             </span>
             {command.given === true ? (
               <span className="palette-item-label" dir="auto">

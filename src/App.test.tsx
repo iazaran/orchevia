@@ -115,6 +115,22 @@ it('opens the command palette with Ctrl+K, never over another dialog', async () 
   expect(screen.getAllByRole('dialog', { name: 'Command palette' })).toHaveLength(1);
 });
 
+it('opens an app from the command palette', async () => {
+  const backend = __setMockBackendForTests();
+  await backend.setSetting('onboarding.completed', '1');
+  useAppStore.setState({ view: 'templates', wizardOpen: false });
+  render(<App />);
+  await screen.findByRole('button', { name: 'Start from scratch' });
+  const user = userEvent.setup();
+  await user.keyboard('{Control>}k{/Control}');
+  await user.type(await screen.findByRole('combobox'), 'moneybird{Enter}');
+  expect(
+    await screen.findByRole('dialog', { name: 'What should it do in Moneybird?' }),
+  ).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(useAppStore.getState().appsOpen).toBeNull();
+});
+
 it('opens pages with Ctrl+1–5 and Ctrl+, and lists the keys with ?', async () => {
   vi.stubGlobal(
     'ResizeObserver',

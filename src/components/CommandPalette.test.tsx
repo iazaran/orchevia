@@ -1,15 +1,23 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CommandPalette } from './CommandPalette';
 import * as dialogs from './ConfirmDialog';
-import { __setMockBackendForTests } from '../lib/backend';
+import * as access from '../lib/backend';
+import { APP_CHOICES } from '../lib/app-choices';
+import { BUSINESS_APPS } from '../lib/business-apps';
+import { createEmptyWorkflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 
 beforeEach(() => {
   localStorage.clear();
-  __setMockBackendForTests();
+  access.__setMockBackendForTests();
   Element.prototype.scrollIntoView = vi.fn();
-  useAppStore.setState({ view: 'runs', homeTask: '', pendingIntent: null });
+  useAppStore.setState({
+    view: 'runs',
+    homeTask: '',
+    pendingIntent: null,
+    appsOpen: null,
+  });
 });
 afterEach(() => {
   useAppStore.setState({ homeTask: '', pendingIntent: null });
@@ -67,4 +75,81 @@ it('drafts a workflow from the same text', () => {
     goal: 'Collect the news of my town',
   });
   expect(useAppStore.getState().view).toBe('workflows');
+});
+
+const type = (value: string): void => {
+  fireEvent.change(screen.getByRole('combobox'), { target: { value } });
+};
+const found = (): string[] =>
+  screen
+    .getAllByRole('option')
+    .map((option) => option.querySelector('.palette-item-label')?.textContent ?? '');
+
+describe('business apps', () => {
+  it('finds each app by its name and each action by its title', () => {
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    // Nobody asked for an app yet.
+    expect(screen.queryByRole('option', { name: /Odoo/ })).toBeNull();
+    for (const { name } of BUSINESS_APPS) {
+      type(name);
+      expect(found()[0], name).toBe(name);
+    }
+    for (const { title } of APP_CHOICES) {
+      type(title);
+      expect(found()[0], title).toBe(title);
+    }
+  });
+
+  it('answers an everyday question with the actions, before a draft by an AI', () => {
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    type('Who owes me money?');
+    const actions = found().findIndex((name) => name.startsWith('List unpaid invoices'));
+    const draft = found().findIndex((name) => name.startsWith('Draft a workflow'));
+    expect(actions).toBeGreaterThanOrEqual(0);
+    expect(actions).toBeLessThan(draft);
+  });
+
+  it('opens the list with the chosen app', () => {
+    const close = vi.fn();
+    render(<CommandPalette onClose={close} onOpenWizard={vi.fn()} />);
+    type('odoo.com');
+    fireEvent.click(screen.getByRole('option', { name: /^Odoo/ }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(useAppStore.getState().appsOpen).toBe('odoo');
+  });
+
+  it('keeps another product apart, and looks for its setup', () => {
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    type('Google Drive');
+    expect(found()[0]).toBe('Look for Google Drive among the apps for AI steps');
+    expect(found().join(' ')).not.toMatch(/OneDrive/);
+    fireEvent.click(screen.getByRole('option', { name: /^Look for Google Drive/ }));
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'apps',
+      pendingAppSearch: 'Google Drive',
+    });
+  });
+
+  it('puts the own workflow first when its name is typed', () => {
+    const now = new Date().toISOString();
+    const definition = createEmptyWorkflow('Odoo');
+    useAppStore.setState({
+      workflows: [
+        { id: definition.id, name: 'Odoo', definition, createdAt: now, updatedAt: now },
+      ],
+    });
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    type('odoo');
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('Workflow');
+    expect(found().slice(0, 4)).toContain('Odoo');
+    useAppStore.setState({ workflows: [] });
+  });
+
+  it('offers no action to a browser that may not change workflows', () => {
+    vi.spyOn(access, 'mayEdit').mockReturnValue(false);
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    type('List unpaid invoices in Odoo');
+    expect(screen.queryByRole('option', { name: /Odoo/ })).toBeNull();
+    vi.restoreAllMocks();
+  });
 });

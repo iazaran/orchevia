@@ -138,6 +138,7 @@ export function AppPicker({
   connections,
   only,
   startWith,
+  intro,
   footer,
   onSearch,
   onClose,
@@ -148,6 +149,8 @@ export function AppPicker({
   only?: 'reads' | 'changes';
   /** Opens with the actions of this app. */
   startWith?: BusinessApp;
+  /** What happens with the chosen action. */
+  intro?: ReactNode;
   /** Buttons below the list. */
   footer?: ReactNode;
   /** Looks for another product in the list of all apps. */
@@ -208,6 +211,7 @@ export function AppPicker({
         />
       </div>
       <div className="modal-body">
+        {intro}
         {app === null && typed === '' ? (
           <>
             <AppTiles apps={BUSINESS_APPS} connections={connections} onOpen={setApp} />
