@@ -2,6 +2,7 @@ import { appActionChanges, appActionSaves } from './business-apps';
 import { writesFile } from './file-step';
 import { projectScope } from './memory';
 import { hasFullAccess, usesBrowser } from './agents';
+import { withItsRules } from './ai-rules';
 import type { AgentProfile } from './agents';
 import { secondOf } from './no-answer';
 import {
@@ -869,7 +870,9 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
       return (
         config.condition?.clauses.some((clause) => clause.left === variable) === true
       );
-    return variablesIn(templatesOf(node)).includes(variable);
+    return variablesIn(templatesOf(withItsRules(workflow.defaults, node))).includes(
+      variable,
+    );
   });
 }
 

@@ -26,6 +26,8 @@ export const MOST_ROUNDS = 2;
 const SHORTEST = 3;
 /** How a quote from the task itself is named. */
 export const TASK = 'The task of this step';
+/** The same for the rules that the AI got before its task. */
+export const RULES = 'The rules for every AI step';
 /** The longest answer that a person writes, in characters. */
 export const MAX_OWN_ANSWER = 100_000;
 

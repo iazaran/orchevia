@@ -569,6 +569,19 @@ See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110).
 
 See [language of the results](./languages.md#language-of-the-results).
 
+## Rules for every AI step (v1.3.0)
+
+- `defaults.aiRules` (optional string, at most 8,000 characters): what every AI of this workflow
+  keeps to. It goes before the task of each AI step. It may use `{{input.<name>}}` of a declared
+  input, `{{run.date}}`, `{{run.id}}`, `{{workflow.name}}` and `{{workflow.id}}`. The result of a
+  step is refused, because the first step has none (`ai-rules-invalid`, also when it is too long).
+- `skipAiRules` in the `config` of an AI step (optional boolean): `true` leaves the rules out there
+  (`step-settings-misplaced` on other steps).
+- A workflow that a step runs has rules of its own, and does not get the ones of the workflow above.
+- No schema bump: older versions ignore both fields.
+
+See [the rules of a workflow](./agents.md#the-rules-of-a-workflow-v130).
+
 ## Memory (v0.5.0)
 
 - `defaults.memory` (optional string): the memory runs continue unless the start

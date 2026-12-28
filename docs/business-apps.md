@@ -44,8 +44,15 @@ the search in the public list. It does not show the app of another company inste
    An action that adds or changes something has **Rehearse the workflow** instead. A
    [rehearsal](./execution.md#rehearse-a-workflow) shows what the step would do, without doing it.
 
-You can also describe the work to your AI. When you name an app, the draft can use its ready actions.
-You choose the connection yourself.
+You can also describe the work to your AI. The one that drafts gets the ready actions of every app
+that you name. When you name none, it gets a few that fit the words of your request, such as “list
+unpaid invoices”, as possible matches. Those of an app that you connected come first. It must not
+take another app than the one you name, and when it cannot know where the data is, the draft asks for
+a file and says so.
+
+The preview of the draft asks for the connections: once for all steps of an app. The only connection
+there is stands there already. If there is none, press **Connect**. The draft stays while you
+connect, also when you cancel. On a paired phone, connect the app on the computer first.
 
 ## Connect an app
 

@@ -296,7 +296,9 @@ impl Origins {
         }
         let read = crate::workflow::templates_of(node)
             .iter()
-            .flat_map(|template| crate::prompt::referenced_variables(template))
+            .map(String::as_str)
+            .chain(self.rules_of(node))
+            .flat_map(crate::prompt::referenced_variables)
             // Files that the person puts into a folder are theirs. A file
             // that came with a mail is not.
             .filter(|name| !matches!(name.as_str(), "input.filePath" | "input.filePaths"))
@@ -319,6 +321,11 @@ impl Origins {
                 _ => Outside::Text,
             }),
         }
+    }
+
+    /// The rules of the workflow that an AI step gets before its task.
+    pub(crate) fn rules_of(&self, node: &Node) -> Option<&str> {
+        crate::ai_rules::of(self.workflow.as_ref()?.defaults.as_ref(), node)
     }
 
     pub fn get(&self, name: &str) -> Option<Outside> {

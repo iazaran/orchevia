@@ -680,7 +680,7 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
         }
         NodeKind::Agent => Would {
             what: "Ask the AI".into(),
-            text: render_prompt(config.prompt.as_deref().unwrap_or(""), vars).0,
+            text: render_prompt(&task.whole_task(), vars).0,
         },
         NodeKind::Data => plain("Work on a list"),
         NodeKind::File => {

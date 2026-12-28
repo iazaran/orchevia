@@ -1685,6 +1685,8 @@ pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, inpu
             }
             crate::workflow::templates_of(node)
                 .iter()
+                .map(String::as_str)
+                .chain(crate::ai_rules::of(workflow.defaults.as_ref(), node))
                 .any(|template| crate::prompt::referenced_variables(template).contains(&wanted))
         })
 }

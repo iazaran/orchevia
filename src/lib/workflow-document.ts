@@ -87,6 +87,7 @@ const configKeys = [
   'checks',
   'secondOpinion',
   'language',
+  'skipAiRules',
 ];
 /** The step with other names for the AIs that check its answer. */
 function withCheckers(config: NodeConfig, named: (by: string) => string): NodeConfig {
@@ -181,6 +182,7 @@ function configShape(value: unknown, raw = false): void {
   boolField(config, 'exact');
   boolField(config, 'onlyReads');
   boolField(config, 'staysLocal');
+  boolField(config, 'skipAiRules');
   boolField(config, 'includeMemory');
   boolField(config, 'askQuestions');
   uintField(config, 'maxQuestionRounds', false, 4294967295);
@@ -376,6 +378,7 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     stringField(defaults, 'memory');
     boolField(defaults, 'worktree');
     stringField(defaults, 'language');
+    stringField(defaults, 'aiRules');
   }
   if (value.limits === null) delete value.limits;
   if (value.limits !== undefined) {

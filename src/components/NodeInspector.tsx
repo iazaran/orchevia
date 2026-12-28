@@ -44,8 +44,10 @@ import {
 } from '../lib/private-mode';
 import { keepMark, mayOnlyRead } from '../lib/rehearsal';
 import { WhatTheAiGets } from './AiTexts';
+import { AiRulesField, StepAiRules } from './AiRules';
 import { AnswerLanguageField, StepLanguageField } from './AnswerLanguage';
 import { WorkflowPrivacy } from './PrivacyChoice';
+import { wholeTask } from '../lib/ai-rules';
 import { withAnswerLanguage } from '../lib/answer-language';
 import { changedSettings, nameForQuestion, workflowSettings } from '../lib/step-settings';
 import { profileGrants } from '../lib/permissions';
@@ -1485,6 +1487,7 @@ export function NodeInspector(): React.JSX.Element | null {
             updateActiveWorkflow(withAnswerLanguage(workflow, language));
           }}
         />
+        <AiRulesField workflow={workflow} onChange={updateActiveWorkflow} />
         <WorkflowPrivacy workflow={workflow} onSave={updateActiveWorkflow} />
         <MoreSettings changed={workflowSettings(workflow)}>
           <div className="field">
@@ -1922,6 +1925,15 @@ export function NodeInspector(): React.JSX.Element | null {
                 : 'Write it as to a person. The names in {{…}} become the real texts when it runs. Files that you ask for appear on the run page.'}
             </span>
           </div>
+          <StepAiRules
+            workflow={workflow}
+            node={node}
+            onSkip={(skip) => {
+              const { skipAiRules: _was, ...config } = node.config;
+              patch(skip ? { ...config, skipAiRules: true } : config, node.label);
+            }}
+            onOpen={() => selectNode(null)}
+          />
           <div className="field">
             <label className="field-label" htmlFor="node-profile">
               Which AI does it?
@@ -2514,7 +2526,7 @@ export function NodeInspector(): React.JSX.Element | null {
               <ExactCommand
                 key={previewKey}
                 profileId={node.config.agentProfileId ?? ''}
-                prompt={node.config.prompt ?? ''}
+                prompt={wholeTask(workflow.defaults, node)}
                 workingDir={node.config.workingDir ?? workflow.defaults?.repoDir}
               />
             </>

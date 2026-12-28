@@ -10,6 +10,7 @@ import {
   type AgentProfile,
 } from './agents';
 import { aiMark } from './ai-mark';
+import { aiRulesOf } from './ai-rules';
 import { stoppedByCheck } from './checks';
 import { actsByItself } from './exact-steps';
 import type { MockJudge } from './mock-checks';
@@ -37,6 +38,7 @@ import {
   opinionQuestion,
   opinionRounds,
   opinionsIn,
+  RULES,
   stateOf,
   stoppedByOpinion,
   TASK,
@@ -337,6 +339,8 @@ interface Heard<T> {
 
 class Check {
   private readonly task: string;
+  /** What came before the task. Only the AI that wrote the answer gets it. */
+  private readonly rules: OpinionText[];
   private readonly texts: OpinionText[];
   private readonly quotable: OpinionText[];
   private readonly visit: StoredNodeResult[];
@@ -357,7 +361,12 @@ class Check {
     );
     this.task = task;
     this.texts = texts;
-    this.quotable = [...texts, { name: TASK, text: task }];
+    const rules = aiRulesOf(host.workflow.defaults, host.node);
+    this.rules =
+      rules === undefined
+        ? []
+        : [{ name: RULES, text: renderPromptLenient(rules, host.vars) }];
+    this.quotable = [...texts, { name: TASK, text: task }, ...this.rules];
   }
 
   async through(): Promise<Checked> {
@@ -527,7 +536,8 @@ class Check {
     for (const [at, { id, ai, part, points, round }] of questions.entries()) {
       heard.push({ problem: 'This AI is not there any more.' });
       if (ai === undefined) continue;
-      const asked: Asked = { task: this.task, texts: this.texts, answer, points };
+      const texts = part === 'reply' ? [...this.texts, ...this.rules] : this.texts;
+      const asked: Asked = { task: this.task, texts, answer, points };
       const key = this.host.nameOf(
         JSON.stringify([ai.adapter, ai.model ?? '', ai.connection ?? null, part, asked]),
       );

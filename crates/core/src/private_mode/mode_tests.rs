@@ -244,7 +244,8 @@ fn the_question_for_a_draft_keeps_the_words_of_orchevia() {
     let roles = crate::workflow::well_known_roles();
     let kinds = ["start", "command", "agent", "message", "end"];
     let goal = "Answer the mails of Jan Peeters <jan@example.com>.";
-    let question = |goal| crate::generation::build_generator_prompt(goal, &roles, &kinds, None, "");
+    let question =
+        |goal| crate::generation::build_generator_prompt(goal, &roles, &kinds, None, "", "");
     let db = db();
     let cloud = profile(
         json!({"id": "a", "name": "Big", "adapter": "direct", "model": "big",

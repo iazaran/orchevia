@@ -1,4 +1,4 @@
-import { shown } from './language';
+import { andList, shown } from './language';
 import { nestedProgress, readableOutput } from './nested';
 import { isRecord, resultMetadata, type RunOptions } from './run-controls';
 import { parseTestCounts } from './step-summary';
@@ -525,6 +525,10 @@ export function stepName(nodeId: string, step: WorkflowNode | undefined): string
     ? shown(stepLabel(nodeId, undefined))
     : nodeId;
 }
+
+/** The names of steps in a sentence: “Write” and “Check”. */
+export const stepNames = (steps: readonly WorkflowNode[]): string =>
+  andList(steps.map((step) => `“${stepName(step.id, step)}”`));
 
 /** Whether a round of corrections only looks again at something that changed. */
 export const looksAgain = (row: StoredNodeResult): boolean => {

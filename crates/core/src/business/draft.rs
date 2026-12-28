@@ -1,17 +1,61 @@
 //! What an AI that drafts a workflow learns about the apps in the request.
 
-use super::catalog::{catalog, App, Deed, Field};
+use super::catalog::{catalog, App, Deed, Field, MICROSOFT};
 
-/// So that a long list of names cannot fill the prompt.
-const MOST_APPS: usize = 4;
+/// How many letters the details of the actions of named apps can have. More of
+/// them come with the names of their fields only, so no app is ever left out.
+const ROOM: usize = 8_000;
+/// How many actions that possibly fit a draft gets when no app is named.
+pub const MOST_LIKELY: usize = 8;
 
-/// The request names the app: "odoo", "excel", "microsoft".
-fn named(app: &App, words: &[String]) -> bool {
-    app.name
-        .to_lowercase()
-        .split_whitespace()
-        .next()
-        .is_some_and(|name| words.iter().any(|word| word == name))
+/// How a step does such an action. The same for named and for possible ones.
+const HOW: &str = r#"Type "http" with config "appAction" {"app":"<app>","action":"<action>","account":"","fields":{"<field>":"<text>"}} and without "http". Leave "account" empty: the person chooses the connection. Every value is text and can hold variables. A field for a list takes that JSON as text, or the output of a step that gives such a list. Fields with * are needed; at least one when several of them search. Never make up a customer, an amount, a price or a VAT rate: declare an input or use an earlier result. A list is a JSON list for "forEach", "data", "record" and "message"; when exactly one thing is found, {{node.<key>.<name>}} holds each value that it gives. An app that the request names and that is not in this list has no ready action: say so and never use another app instead."#;
+
+/// What the request for a draft can use of business apps.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct AppActions {
+    /// For the AI. Empty when no app is named and none is likely.
+    pub text: String,
+    /// For the person: which actions the AI got without their details.
+    pub short: Option<String>,
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(Into::into)
+        .collect()
+}
+
+fn first_name(app: &App) -> String {
+    words(&app.name).into_iter().next().unwrap_or_default()
+}
+
+/// Where the request names the app first: "odoo", "excel", "microsoft".
+fn mention(app: &App, request: &[String]) -> Option<usize> {
+    let name = first_name(app);
+    let other = |word: &String| catalog().apps.iter().any(|app| &first_name(app) == word);
+    (request.iter().enumerate())
+        .find(|(at, word)| {
+            // "Microsoft Excel" is Excel, and not Microsoft To Do.
+            let of_other = name == MICROSOFT && request.get(at + 1).is_some_and(other);
+            **word == name && !of_other
+        })
+        .map(|(at, _)| at)
+}
+
+/// How well an action of a named app fits. What the interface found by the words
+/// of five languages comes first, then the words that both have.
+fn fit(app: &App, deed: &Deed, request: &[String], likely: &[(&App, &Deed)]) -> usize {
+    let found = likely
+        .iter()
+        .position(|(one, own)| one.id == app.id && own.id == deed.id);
+    let own = words(&format!("{} {}", deed.name, deed.words));
+    let same = (request.iter())
+        .filter(|word| word.chars().count() > 2 && own.iter().any(|one| one.starts_with(*word)))
+        .count();
+    found.map_or(0, |at| 1_000 - at.min(900)) + same
 }
 
 fn field(one: &Field, needed: bool) -> String {
@@ -55,30 +99,294 @@ fn line(deed: &Deed) -> String {
     )
 }
 
-/// The ready actions of the apps that the request names. Empty without one.
-pub fn actions_for(goal: &str) -> String {
-    let words: Vec<String> = goal
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(Into::into)
+/// Without what the fields mean and what the action gives.
+fn short_line(deed: &Deed) -> String {
+    let fields: Vec<_> = (deed.fields.iter())
+        .map(|one| {
+            let needed = one.required || deed.one_of.contains(&one.name);
+            format!("{}{}", one.name, if needed { "*" } else { "" })
+        })
         .collect();
-    let apps: Vec<_> = (catalog().apps.iter())
-        .filter(|app| named(app, &words))
-        .take(MOST_APPS)
-        .collect();
-    if apps.is_empty() {
-        return String::new();
-    }
-    let mut out = String::from(
-        r#"  - The request names apps with ready actions. Use such an action instead of a web address, an MCP Tool or an Agent step when it fits. Type "http" with config "appAction" {"app":"<app>","action":"<action>","account":"","fields":{"<field>":"<text>"}} and without "http". Leave "account" empty: the person chooses the connection. Every value is text and can hold variables. A field for a list takes that JSON as text, or the output of a step that gives such a list. Fields with * are needed; at least one when several of them search. Never make up a customer, an amount, a price or a VAT rate: declare an input or use an earlier result. A list is a JSON list for "forEach", "data", "record" and "message"; when exactly one thing is found, {{node.<key>.<name>}} holds each value that it gives.
-"#,
-    );
-    for app in apps {
-        out.push_str(&format!("    {}, app \"{}\":\n", app.name, app.id));
-        for deed in app.actions.iter().filter(|deed| !deed.hidden) {
+    format!(
+        "      \"{}\": {}{}. Names of its fields: {}\n",
+        deed.id,
+        deed.name,
+        if deed.reads { "" } else { ", a change" },
+        fields.join(", "),
+    )
+}
+
+fn head(app: &App, connected: bool) -> String {
+    let connected = if connected { ", connected" } else { "" };
+    format!("    {}, app \"{}\"{connected}:\n", app.name, app.id)
+}
+
+fn shown(app: &App) -> impl Iterator<Item = &Deed> {
+    app.actions.iter().filter(|deed| !deed.hidden)
+}
+
+/// The lines about apps are the same for everybody, whatever the request says.
+pub(crate) fn every_line() -> String {
+    let mut out = named_text("") + &likely_text("");
+    for app in &catalog().apps {
+        out.push_str(&head(app, true));
+        out.push_str(&head(app, false));
+        for deed in shown(app) {
             out.push_str(&line(deed));
+            out.push_str(&short_line(deed));
         }
     }
     out
+}
+
+fn named_text(actions: &str) -> String {
+    format!("  - The request names apps with ready actions. Use such an action instead of a web address, an MCP Tool or an Agent step when it fits. {HOW}\n{actions}")
+}
+
+fn likely_text(actions: &str) -> String {
+    format!("  - The request names no app of this list. These ready actions of apps share words with it, so they are only possible matches: use one when it does what the request asks and nothing in the request speaks against it, and prefer an app marked connected. When the request does not say where its data is and no connected app fits, or several do, do not choose for the person: take the data from an input of kind file that the person fills in, and begin the explanation with the question which app or file has it. {HOW}\n{actions}")
+}
+
+/// The ready actions for a draft: of every app that the request names, or, when
+/// it names none, those of `likely` ("odoo/list-orders") that exist. `connected`
+/// has the ids of the apps with a connection, and nothing else about them.
+pub fn actions_for(goal: &str, likely: &[String], connected: &[String]) -> AppActions {
+    let request = words(goal);
+    let mut possible: Vec<(&App, &Deed)> = Vec::new();
+    for id in likely {
+        let Some((app, deed)) = id.split_once('/').and_then(|(app, deed)| {
+            (super::app(app)).and_then(|app| Some((app, app.action(deed)?)))
+        }) else {
+            continue;
+        };
+        let known = |(one, own): &(&App, &Deed)| one.id == app.id && own.id == deed.id;
+        if possible.len() < MOST_LIKELY && !deed.hidden && !possible.iter().any(known) {
+            possible.push((app, deed));
+        }
+    }
+    let is_connected = |app: &App| connected.contains(&app.id);
+
+    let mut named: Vec<(usize, &App)> = (catalog().apps.iter())
+        .filter_map(|app| Some((mention(app, &request)?, app)))
+        .collect();
+    if named.is_empty() {
+        let mut apps: Vec<&App> = Vec::new();
+        for (app, _) in &possible {
+            if !apps.iter().any(|one| one.id == app.id) {
+                apps.push(app);
+            }
+        }
+        // Connected ones first. The sort keeps the order of the others.
+        apps.sort_by_key(|app| !is_connected(app));
+        let actions: String = (apps.into_iter())
+            .map(|app| {
+                let own = possible.iter().filter(|(one, _)| one.id == app.id);
+                let lines: String = own.map(|(_, deed)| line(deed)).collect();
+                head(app, is_connected(app)) + &lines
+            })
+            .collect();
+        return AppActions {
+            text: if actions.is_empty() {
+                actions
+            } else {
+                likely_text(&actions)
+            },
+            short: None,
+        };
+    }
+    // As the request names them. The catalog says nothing about this one.
+    named.sort_by_key(|(at, _)| *at);
+    let ranked: Vec<(&App, Vec<&Deed>)> = (named.iter())
+        .map(|(_, app)| {
+            let mut own: Vec<&Deed> = shown(app).collect();
+            own.sort_by_key(|deed| std::cmp::Reverse(fit(app, deed, &request, &possible)));
+            (*app, own)
+        })
+        .collect();
+    // First the best action of every app, then the second of each, and so on.
+    let mut room = ROOM;
+    let mut whole: Vec<usize> = vec![0; ranked.len()];
+    let most = ranked.iter().map(|(_, own)| own.len()).max().unwrap_or(0);
+    'all: for place in 0..most {
+        for (at, (_, own)) in ranked.iter().enumerate() {
+            let Some(deed) = own.get(place) else {
+                continue;
+            };
+            let long = line(deed).len();
+            // The best one of each app is always there.
+            if place > 0 && long > room {
+                break 'all;
+            }
+            room = room.saturating_sub(long);
+            whole[at] = place + 1;
+        }
+    }
+    let mut actions = String::new();
+    let mut left: Vec<String> = Vec::new();
+    for ((app, own), whole) in ranked.iter().zip(whole) {
+        actions.push_str(&head(app, is_connected(app)));
+        for (place, deed) in own.iter().enumerate() {
+            if place < whole {
+                actions.push_str(&line(deed));
+            } else {
+                actions.push_str(&short_line(deed));
+            }
+        }
+        if whole < own.len() {
+            let names: Vec<_> = own[whole..].iter().map(|deed| deed.name.as_str()).collect();
+            left.push(format!("{} ({})", app.name, names.join(", ")));
+        }
+    }
+    AppActions {
+        text: named_text(&actions),
+        short: (!left.is_empty()).then(|| {
+            format!(
+                "You named many apps. For these actions the AI got only the names of the fields, so look at such steps with care: {}.",
+                left.join("; ")
+            )
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(all: &[&str]) -> Vec<String> {
+        all.iter().map(|id| (*id).to_string()).collect()
+    }
+
+    fn heads(text: &str) -> Vec<&str> {
+        text.lines()
+            .filter_map(|line| line.split_once(", app \"")?.1.split_once('"'))
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    #[test]
+    fn every_app_that_is_named_stays_in_the_order_of_the_request() {
+        let all: Vec<&str> = (catalog().apps.iter())
+            .filter(|app| app.id != "todo")
+            .rev()
+            .map(|app| app.name.as_str())
+            .collect();
+        let found = actions_for(&format!("Compare {}.", all.join(", ")), &[], &[]);
+        let named: Vec<&str> = (catalog().apps.iter())
+            .filter(|app| app.id != "todo")
+            .rev()
+            .map(|app| app.id.as_str())
+            .collect();
+        assert_eq!(heads(&found.text), named);
+        // Each of them has the details of one action at least, and every other
+        // action by its name.
+        for app in catalog().apps.iter().filter(|app| app.id != "todo") {
+            let whole = shown(app).filter(|deed| found.text.contains(&line(deed)));
+            assert!(whole.count() > 0, "{}", app.name);
+            for deed in shown(app) {
+                assert!(
+                    found.text.contains(&line(deed)) || found.text.contains(&short_line(deed)),
+                    "{}: {}",
+                    app.name,
+                    deed.id
+                );
+            }
+        }
+        // The person reads what the AI did not get.
+        let short = found.short.unwrap();
+        assert!(short.starts_with("You named many apps."), "{short}");
+        assert!(found.text.len() < 2 * ROOM, "{}", found.text.len());
+        // Five apps fit with all details, and nothing is left out.
+        let five = actions_for("Odoo, Stripe, Excel, HubSpot and Moneybird", &[], &[]);
+        assert_eq!(
+            heads(&five.text),
+            ["odoo", "stripe", "excel", "hubspot", "moneybird"]
+        );
+        assert_eq!(five.short, None);
+    }
+
+    #[test]
+    fn the_actions_that_fit_the_request_come_first() {
+        let first = |goal: &str, likely: &[&str]| {
+            let text = actions_for(goal, &ids(likely), &[]).text;
+            let line = text.lines().nth(2).unwrap_or_default().trim().to_string();
+            line.split('"').nth(1).unwrap_or_default().to_string()
+        };
+        assert_eq!(first("Show the orders of Odoo", &[]), "list-orders");
+        // In another language only the interface knows the words.
+        let goal = "Zeig die Bestellungen aus Odoo";
+        assert_eq!(first(goal, &["odoo/list-orders"]), "list-orders");
+    }
+
+    #[test]
+    fn microsoft_excel_is_excel_only() {
+        let named = |goal: &str| heads(&actions_for(goal, &[], &[]).text).join(" ");
+        assert_eq!(named("Add a row in Microsoft Excel"), "excel");
+        assert_eq!(named("Add a task in Microsoft To Do"), "todo");
+        assert_eq!(named("Microsoft To Do and Microsoft Excel"), "todo excel");
+        assert_eq!(named("Fill my spreadsheet"), "");
+    }
+
+    #[test]
+    fn without_a_name_the_likely_actions_that_exist_are_possible_matches() {
+        let goal = "List unpaid invoices";
+        assert_eq!(actions_for(goal, &[], &[]), AppActions::default());
+        let made_up = ids(&[
+            "odoo",
+            "odoo/delete-everything",
+            "nobody/list-orders",
+            // Only for the fields of other actions.
+            "moneybird/list-taxes",
+        ]);
+        assert_eq!(
+            actions_for(goal, &made_up, &ids(&["odoo"])),
+            AppActions::default()
+        );
+
+        let likely = ids(&[
+            "odoo/list-unpaid-invoices",
+            "nobody/list-orders",
+            "odoo/list-unpaid-invoices",
+            "sevdesk/list-unpaid-invoices",
+        ]);
+        let found = actions_for(goal, &likely, &ids(&["sevdesk", "Our Shop Ltd"]));
+        assert_eq!(heads(&found.text), ["sevdesk", "odoo"]);
+        assert!(found.text.contains("app \"sevdesk\", connected:"));
+        assert!(found.text.contains("app \"odoo\":"));
+        assert!(!found.text.contains("Our Shop"));
+        assert_eq!(found.text.matches("\"list-unpaid-invoices\"").count(), 2);
+        assert!(found.text.contains("only possible matches"));
+        assert!(found.text.contains("do not choose for the person"));
+
+        let every: Vec<String> = (catalog().apps.iter())
+            .flat_map(|app| shown(app).map(move |deed| format!("{}/{}", app.id, deed.id)))
+            .collect();
+        let many = actions_for(goal, &every, &[]).text;
+        assert_eq!(many.matches(". Gives: ").count(), MOST_LIKELY);
+    }
+
+    #[test]
+    fn a_named_app_is_never_replaced_by_a_likely_one() {
+        let likely = ids(&["odoo/list-unpaid-invoices"]);
+        let found = actions_for("List unpaid invoices in Sage", &likely, &ids(&["odoo"]));
+        assert_eq!(heads(&found.text), ["sage"]);
+        // For an app without ready actions the AI is told so.
+        let other = actions_for("List unpaid invoices in Acme Books", &likely, &[]);
+        assert!(other.text.contains("never use another app instead"));
+    }
+
+    #[test]
+    fn the_lines_are_the_same_for_everybody() {
+        let own = every_line();
+        let all: String = (catalog().apps.iter())
+            .map(|app| format!("{} ", app.name))
+            .collect();
+        for found in [
+            actions_for(&all, &[], &ids(&["odoo"])),
+            actions_for("x", &ids(&["odoo/list-orders"]), &ids(&["odoo"])),
+        ] {
+            for line in found.text.lines() {
+                assert!(own.lines().any(|one| one == line), "{line}");
+            }
+        }
+    }
 }

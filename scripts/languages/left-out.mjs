@@ -6,8 +6,17 @@
 /** For an AI. It answers in the language of the task. */
 const TO_AN_AI = {
   'crates/core/src/advisor/steps.rs': ['question'],
+  'crates/core/src/ai_rules.rs': ['HEADING', 'TASK'],
   'crates/core/src/answer_language.rs': ['section', 'english', 'to_person'],
-  'crates/core/src/business/draft.rs': true,
+  'crates/core/src/business/draft.rs': [
+    'HOW',
+    'field',
+    'line',
+    'short_line',
+    'head',
+    'named_text',
+    'likely_text',
+  ],
   'crates/core/src/checks.rs': ['section', 'again'],
   'crates/core/src/direct.rs': ['system', 'say', 'text'],
   'crates/core/src/direct/tools.rs': [
@@ -70,11 +79,13 @@ const TO_AN_AI = {
     'REPLIES',
     'listed',
     'LANGUAGE',
+    'HAD_RULES',
     'OF_THE_ANSWER',
     'INSTEAD',
   ],
   'crates/core/src/ticket.rs': ['prompt_context'],
   'crates/core/src/usage.rs': ['policy_coverage_note', 'build_usage_policy'],
+  'src/lib/ai-rules.ts': ['HEADING', 'TASK'],
   'src/lib/answer-language-prompt.ts': true,
   'src/lib/agents.ts': ['composeSkillPrompt', 'composeAgentContext', 'contextExcerpt'],
   'src/lib/checks.ts': ['checksSection', 'askedAgain', 'except'],

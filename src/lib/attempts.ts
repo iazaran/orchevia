@@ -12,7 +12,8 @@ import type { NodeConfig, Workflow, WorkflowNode } from './workflow';
 /** Reported costs needed before a range says anything. */
 export const MIN_COST_SAMPLES = 3;
 
-const visitsOf = (config: NodeConfig): number =>
+/** How often a run can come to a step. */
+export const visitsOf = (config: NodeConfig): number =>
   Math.min(Math.max(config.maxVisits ?? 1, 1), 100);
 
 /** The most attempts of the AI of one step: each visit may retry, and each

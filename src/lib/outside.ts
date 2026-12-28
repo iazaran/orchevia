@@ -1,4 +1,5 @@
 import { fieldOf, referencedVariables } from './agents';
+import { withItsRules } from './ai-rules';
 import { appActionGives } from './business-apps';
 import {
   fileTemplates,
@@ -246,7 +247,7 @@ function follow(
   for (let changed = true; changed;) {
     changed = false;
     for (const node of workflow.nodes) {
-      const result = resultOf(node, found);
+      const result = resultOf(withItsRules(workflow.defaults, node), found);
       const told = toldBy(node, found);
       const names: [string, Outside | undefined][] = [
         [`node.${node.id}`, result],

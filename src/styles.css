@@ -4076,6 +4076,14 @@ details[open] > .gen-summary::after {
   margin: 8px 0 0;
   overflow-wrap: anywhere;
 }
+.preview-ai-share {
+  margin-top: 8px;
+}
+.preview-ai-share p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .preview-details > summary {
   color: var(--text-1);
   cursor: pointer;
@@ -10465,6 +10473,10 @@ textarea.textarea,
   flex: 1 1 110px;
   min-width: 0;
   width: auto;
+}
+/* Narrow windows: the name of a connection stays readable, the button goes below. */
+.draft-connection .step-row > .input {
+  flex-basis: 200px;
 }
 .step-pairs,
 .app-keys {

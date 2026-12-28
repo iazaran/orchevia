@@ -38,6 +38,7 @@ import { plainStepShapes } from './plain-step-shape';
 import { replyDraftProblems, type ReplyDraft } from './outlook';
 import { checksProblems, type Check } from './checks';
 import { opinionProblems, type SecondOpinion } from './second-opinion';
+import { aiRulesProblems, withoutAiRules } from './ai-rules';
 import { answerLanguageProblems, AUTOMATIC } from './answer-language';
 import { canBeUnfinished, unfinishedProblem } from './unfinished';
 
@@ -600,6 +601,8 @@ export interface NodeConfig {
    * `automatic`, or the code of a language of the app. Mirrors `language`.
    */
   language?: string;
+  /** This AI step does without the rules of its workflow (v1.3.0). */
+  skipAiRules?: boolean;
 }
 
 export interface WorkflowNode {
@@ -718,6 +721,11 @@ export interface WorkflowDefaults {
    * of a language of the app. Absent: a question says nothing about it.
    */
   language?: string;
+  /**
+   * What every AI of this workflow keeps to (v1.3.0, `ai-rules.ts`). It goes
+   * before the task of each AI step.
+   */
+  aiRules?: string;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -1020,6 +1028,9 @@ export function setWorkflowDefaults(
     ...(workflow.defaults?.language === undefined
       ? {}
       : { language: workflow.defaults.language }),
+    ...(workflow.defaults?.aiRules === undefined
+      ? {}
+      : { aiRules: workflow.defaults.aiRules }),
   });
 }
 
@@ -1038,6 +1049,15 @@ export function setWorkflowMemory(workflow: Workflow, memory: string): Workflow 
   return withDefaults(workflow, {
     ...rest,
     ...(trimmed === '' ? {} : { memory: trimmed }),
+  });
+}
+
+/** Set (or clear, when blank) the rules that every AI step gets. */
+export function setWorkflowAiRules(workflow: Workflow, aiRules: string): Workflow {
+  const rest = withoutAiRules(workflow.defaults);
+  return withDefaults(workflow, {
+    ...rest,
+    ...(aiRules.trim() === '' ? {} : { aiRules }),
   });
 }
 
@@ -1458,6 +1478,7 @@ export const VALIDATION_CODES = [
   'step-second-opinion-invalid',
   'answer-language-invalid',
   'answer-language-misplaced',
+  'ai-rules-invalid',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -2322,6 +2343,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     (node.config.workingDir ?? '').trim() === '' && !hasDefaultDir;
 
   for (const [code, message, id] of answerLanguageProblems(wf)) error(code, message, id);
+  for (const problem of aiRulesProblems(wf)) error('ai-rules-invalid', problem);
 
   for (const node of wf.nodes) {
     const config = node.config;
@@ -2668,6 +2690,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       (node.type !== 'message' &&
         (config.sendTo ?? config.subject ?? config.draft) !== undefined) ||
       (node.type !== 'approval' && config.exact !== undefined) ||
+      (node.type !== 'agent' && config.skipAiRules !== undefined) ||
       config.unfinished !== undefined
     )
       error(

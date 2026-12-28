@@ -241,6 +241,8 @@ it('keeps repair reachable, shows progress and caps repair attempts', async () =
     {},
     undefined,
     expect.any(Object),
+    // The ready actions of apps that possibly fit.
+    expect.any(Array),
   );
   await act(async () => {
     finishRepair?.();
@@ -518,7 +520,11 @@ it('reviews the help of an AI before replacing the current workflow and never ru
   });
   await backend.setSetting('workflow.assistanceProfileId', profile.id);
   const initialWorkflowCount = (await backend.listWorkflows()).length;
-  const proposed = { ...structuredClone(original), name: 'Reviewed improvement' };
+  const proposed = {
+    ...structuredClone(original),
+    name: 'Reviewed improvement',
+    defaults: { ...original.defaults, aiRules: 'Use short labels.' },
+  };
   const generate = vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
     generationId: 'assistance',
     proposalName: proposed.name,
@@ -568,6 +574,10 @@ it('reviews the help of an AI before replacing the current workflow and never ru
   expect(
     within(changes).getByText('Rename the workflow to “Reviewed improvement”'),
   ).toBeVisible();
+  expect(within(changes).getByText('Change the rules for every AI step')).toBeVisible();
+  expect(within(region).getByRole('region', { name: 'For all steps' })).toHaveTextContent(
+    'Use short labels.',
+  );
   const exactChanges = within(changes).getByText('The exact changes (JSON)');
   expect(exactChanges.closest('details')).not.toHaveAttribute('open');
   await user.click(exactChanges);
@@ -587,6 +597,8 @@ it('reviews the help of an AI before replacing the current workflow and never ru
     { dir: '/project', branch: 'feature/current' },
     { workflowId: stored.id, mode: 'optimize' },
     expect.any(Object),
+    // The ready actions of apps that possibly fit.
+    expect.any(Array),
   );
   act(() =>
     useAppStore.setState({
@@ -679,6 +691,8 @@ it('repairs a workflow after a failed run and goes on with that run', async () =
     {},
     { workflowId: stored.id, mode: 'repair', runId: 'failed-run' },
     expect.any(Object),
+    // The ready actions of apps that possibly fit.
+    expect.any(Array),
   );
   // An AI that finds nothing to change only says what to do.
   expect(await screen.findByText(/a changed workflow would not help/)).toBeVisible();
@@ -1701,6 +1715,8 @@ it('starts unrelated goals without saved inputs, refinement text, folders or bra
     {},
     undefined,
     expect.any(Object),
+    // The ready actions of apps that possibly fit.
+    expect.any(Array),
   );
 });
 

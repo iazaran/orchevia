@@ -32,8 +32,8 @@ Safety rules enforced by the adapter (not just the UI):
 ## A worktree for each run (v1.1.0)
 
 Press the start in **Steps**, or the background of the **Map**, and turn on **Give each run its
-own Git worktree** below the project folder. It is off unless you choose it, or create a workflow from the
-**Ticket to Draft PR** template.
+own Git worktree** below the project folder. It is off unless you choose it, create a workflow from the
+**Ticket to Draft PR** template, or use a draft for work on code that turns it on.
 
 - Each run works in its own folder:
   `<workspace>/Worktrees/<project>-<code>/<ticket or workflow>-<run>`. Your checkout

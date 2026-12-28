@@ -425,6 +425,8 @@ does not need to look for it:
 - your apps (MCP) and the tools they offer;
 - your other workflows with their inputs, for the step **Run a workflow**;
 - programs that are ready on this computer, such as Git, Docker or `pandoc`;
+- ready actions of [business apps](./business-apps.md) that you name or that fit your words, and which
+  of these apps are connected, but not the names of the connections;
 - in the folder you chose: the project type, its scripts and top-level names, the
   current Git branch and where its remotes are hosted.
 
@@ -435,6 +437,13 @@ drafts start no app. It starts at most four for one draft, those your goal is ab
 When one app, workflow or helper clearly fits a step, the preview has already chosen it and
 says so. Change it there if you want another. If a draft has a mistake that Orchevia can
 describe, it asks the same AI once to correct it, before you see the preview.
+
+The preview also says how many steps ask an AI each time the workflow runs, for example
+“3 of 9 steps ask an AI each time it runs. The others follow fixed rules.” Orchevia counts
+this from the steps, whatever the AI wrote about them. It names the steps that can ask more
+than once: for each entry of a list, in each round, or because another AI checks the answer.
+“No AI is needed to run it” does not mean that nothing leaves your computer, so the preview
+also names the steps that send or fetch something without an AI.
 
 Follow context preparation, connected app checks, the CLI wait and draft
 validation in the footer. A quiet CLI may still be working. **Cancel generation**

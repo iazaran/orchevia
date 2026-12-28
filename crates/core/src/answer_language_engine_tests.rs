@@ -19,12 +19,12 @@ const IN_FRENCH: &str = "Orchevia recognized French in the texts of this step.";
 const LOOKS: &str = "is no mistake";
 
 /// An AI that gives these answers, one after the other, and then none.
-struct Ai {
+pub(crate) struct Ai {
     dir: tempfile::TempDir,
 }
 
 impl Ai {
-    fn new(bench: &Bench, id: &str, answers: &[&str], more: Value) -> Self {
+    pub(crate) fn new(bench: &Bench, id: &str, answers: &[&str], more: Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
         // `can_only_read` knows this name of a folder in tests.
         let programs = dir.path().join("stand-in");
@@ -62,7 +62,7 @@ impl Ai {
     }
 
     /// What it was asked, call by call.
-    fn asked(&self) -> Vec<String> {
+    pub(crate) fn asked(&self) -> Vec<String> {
         (1..)
             .map_while(|n| std::fs::read_to_string(self.dir.path().join(format!("asked{n}"))).ok())
             .collect()

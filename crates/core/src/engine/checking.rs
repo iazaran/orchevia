@@ -27,7 +27,7 @@ impl Judge {
             let mails = origins.mails(&vars);
             Self {
                 checks,
-                given: Given::of(node, vars, mails),
+                given: Given::of(node, origins.rules_of(node), vars, mails),
                 again: false,
             }
         })
