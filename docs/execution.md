@@ -250,7 +250,7 @@ with it and partial output is kept. A normal exit does not signal the group.
 On Windows every child has its own job object, and cancel and timeouts end
 everything in it at once.
 Command and Agent stdout/stderr snapshots are stored in the running node row about
-every 250 ms when output changes. The Runs view polls while a run is running or
+every 250 ms when output changes, and every 2 s once they are long. The Runs view polls while a run is running or
 paused (every 1.5 s); a finished selected run is not reloaded unless its results can
 still change. Canvas overlays show status badges rather than log tails.
 
@@ -1083,6 +1083,12 @@ the spend limit, the agent attempt budget or feedback (v0.5.0).
 A step's process is checked for exit before its deadline on every poll, so a step
 that finished just as its timeout arrived counts as finished, never as timed out
 and retried (v0.5.0).
+
+The program of an AI can stay open after its answer, for example for a server that it
+started. When Claude Code or Codex reported a whole and good answer and then nothing for
+60 seconds, Orchevia ends the program and takes the answer (v1.3.1); the step says so.
+While Claude Code reports work that goes on in the background, Orchevia waits for it
+until the time limit of the step, as before.
 
 ## Reading a run (v0.2.0)
 

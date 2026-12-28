@@ -3582,14 +3582,36 @@ impl SqliteDb {
         Self::node_results_in(&*self.connection()?, run_id)
     }
 
+    /// The same without what the programs printed: to add up what AIs used.
+    /// Those texts are most of the database, and nothing there is counted.
+    pub(crate) fn list_node_usage(&self, run_id: &str) -> DbResult<Vec<StoredNodeResult>> {
+        Self::node_results_with(
+            &*self.connection()?,
+            run_id,
+            "'', '', NULL",
+            "CASE WHEN json_valid(structured_json)
+                  THEN json_remove(structured_json, '$.agentActivity', '$.agentDigest')
+                  ELSE structured_json END",
+        )
+    }
+
     pub(crate) fn node_results_in(
         conn: &Connection,
         run_id: &str,
     ) -> DbResult<Vec<StoredNodeResult>> {
-        let mut stmt = conn.prepare(
-            "SELECT id, run_id, node_id, status, exit_code, stdout, stderr, error, started_at, finished_at, attempt, duration_ms, structured_json
+        Self::node_results_with(conn, run_id, "stdout, stderr, error", "structured_json")
+    }
+
+    fn node_results_with(
+        conn: &Connection,
+        run_id: &str,
+        texts: &str,
+        about: &str,
+    ) -> DbResult<Vec<StoredNodeResult>> {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT id, run_id, node_id, status, exit_code, {texts}, started_at, finished_at, attempt, duration_ms, {about}
              FROM node_results WHERE run_id = ?1 ORDER BY id ASC",
-        )?;
+        ))?;
         let rows = stmt.query_map(params![run_id], |row| {
             Ok((
                 row.get::<_, i64>(0)?,

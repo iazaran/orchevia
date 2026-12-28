@@ -2288,13 +2288,40 @@ pub fn run_generator_observed(
         return Err("Generator timed out.".to_string());
     }
     if result.exit_code != Some(0) {
-        return Err(format!(
-            "Generator exited with status {}: {}",
-            result.exit_code.unwrap_or(-1),
-            snippet(&apart.restore(result.stderr), 500)
-        ));
+        let code = result.exit_code.unwrap_or(-1);
+        let (errors, output) = (apart.restore(result.stderr), apart.restore(result.stdout));
+        return Err(why_it_stopped(profile, code, &errors, &output));
     }
     Ok(apart.restore(result.stdout))
+}
+
+/// Some programs write their reason where the answer belongs: Claude Code says
+/// there that nobody is signed in.
+fn why_it_stopped(
+    profile: &crate::agents::AgentProfile,
+    code: i32,
+    errors: &str,
+    output: &str,
+) -> String {
+    let mut reason = snippet(errors, 500);
+    if reason.is_empty() {
+        let flat = snippet(output, usize::MAX);
+        let start = flat.char_indices().rev().nth(499).map_or(0, |(at, _)| at);
+        reason = flat[start..].to_string();
+    }
+    if reason.is_empty() {
+        return format!("The AI stopped with code {code} and gave no reason. Run its program in a terminal to see more.");
+    }
+    // A long text can be half a draft, and that may speak of signing in.
+    let signed_out = profile.connection.is_none()
+        && reason.chars().count() < 300
+        && crate::setup_check::is_signed_out(&reason);
+    if signed_out {
+        let reason = reason.trim_end_matches('.');
+        let hint = crate::setup_check::sign_in_hint(profile.adapter);
+        return format!("The AI stopped with code {code}: {reason}. {hint}");
+    }
+    format!("The AI stopped with code {code}: {reason}")
 }
 
 fn snippet(text: &str, max: usize) -> String {
@@ -2308,6 +2335,45 @@ fn snippet(text: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_program_that_stops_says_why_wherever_it_wrote_it() {
+        use crate::process::test_support::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let say = |body: &str| {
+            let cli = dir.path().join("fake-claude");
+            std::fs::write(&cli, format!("#!/bin/sh\ncat > /dev/null\n{body}\n")).unwrap();
+            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let profile: crate::agents::AgentProfile = serde_json::from_value(serde_json::json!({
+                "id": "c", "name": "C", "adapter": "claude", "executable": cli,
+            }))
+            .unwrap();
+            let cancel = Default::default();
+            let db = crate::SqliteDb::open_in_memory().unwrap();
+            let apart =
+                crate::private_mode::Apart::new(&db, &Default::default(), &profile).unwrap();
+            run_generator_cli(&apart, &profile, "Draft it", None, &cancel).unwrap_err()
+        };
+        assert_eq!(
+            say("echo 'Not logged in · Please run /login'; exit 1"),
+            "The AI stopped with code 1: Not logged in · Please run /login. Run `claude` once in a terminal and sign in (`/login`), then check again."
+        );
+        assert_eq!(
+            say("echo 'half a draft'; echo 'No credit left' >&2; exit 2"),
+            "The AI stopped with code 2: No credit left"
+        );
+        assert_eq!(
+            say("exit 3"),
+            "The AI stopped with code 3 and gave no reason. Run its program in a terminal to see more."
+        );
+        // The end of a long text says more, and a draft may speak of signing in.
+        let long = say("for n in $(seq 200); do echo \"please run /login $n\"; done; exit 1");
+        assert!(
+            long.ends_with("/login 200") && long.chars().count() < 600,
+            "{long}"
+        );
+    }
+
     #[test]
     fn draft_resources_are_metadata_only_and_bound_to_the_chosen_folder() {
         let root = tempfile::tempdir().unwrap();

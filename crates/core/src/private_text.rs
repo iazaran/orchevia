@@ -14,7 +14,8 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 /// What was found. The order says what wins when two rules find the same place.
 /// Mirrored by `PrivateKind` in `src/lib/private-text.ts`.
@@ -291,6 +292,26 @@ impl Kind {
     }
 }
 
+/// How long the same copies of the patterns are used.
+const COPIES_LAST: Duration = Duration::from_secs(30);
+
+/// Copies of the patterns to search with. A pattern keeps memory for every thread
+/// that ever used it, some megabytes for a long one, and only gives it back
+/// when it goes. A copy for each search would make short texts slow.
+fn patterns() -> Arc<[Regex]> {
+    static COPIES: Mutex<Option<(Instant, Arc<[Regex]>)>> = Mutex::new(None);
+    let mut copies = COPIES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((since, all)) = copies.as_ref() {
+        if since.elapsed() < COPIES_LAST {
+            return Arc::clone(all);
+        }
+    }
+    let rules = words().rules.iter();
+    let all: Arc<[Regex]> = rules.map(|(_, pattern)| pattern.clone()).collect();
+    *copies = Some((Instant::now(), Arc::clone(&all)));
+    all
+}
+
 /// Every private text that the rules find, in the order of the text. No two
 /// of them overlap. `own_words` are found in any case, as whole words.
 ///
@@ -315,7 +336,7 @@ pub fn find_only(text: &str, own_words: &[String], wanted: impl Fn(Kind) -> bool
     }
     let numbers = Numbers::of(text);
     numbers.find(text, &wanted, &mut found);
-    for (rule, pattern) in &words().rules {
+    for ((rule, _), pattern) in words().rules.iter().zip(patterns().iter()) {
         if wanted(rule.kind) {
             by_rule(text, rule, pattern, &mut found);
         }

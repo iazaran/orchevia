@@ -545,6 +545,20 @@ pub(crate) fn fenced(text: &str) -> Option<&str> {
     body.get(..body.find("```")?)
 }
 
+/// The text begins with JSON whose end is missing: it is not whole itself, or
+/// the ``` fence around it never closes.
+fn is_half_json(text: &str) -> bool {
+    let inside = text
+        .split_once("```")
+        .and_then(|(_, rest)| rest.split_once('\n'))
+        .map(|(_, body)| body.trim_start())
+        .filter(|body| !body.contains("```"));
+    [Some(text), inside]
+        .into_iter()
+        .flatten()
+        .any(|text| text.starts_with(['{', '[']))
+}
+
 /// The data, and whether it was plain text with one item for each line.
 /// `is_shown`: its rows are only written for people.
 fn read(text: &str, how: ReadAs, is_shown: bool) -> Result<(Value, bool), String> {
@@ -563,7 +577,7 @@ fn read(text: &str, how: ReadAs, is_shown: bool) -> Result<(Value, bool), String
             if let Some(value) = fenced(text).and_then(|t| serde_json::from_str(t.trim()).ok()) {
                 return Ok((value, false));
             }
-            if how == ReadAs::Json || text.starts_with(['{', '[']) {
+            if how == ReadAs::Json || is_half_json(text) {
                 return Err(
                     "The data is not complete JSON. It may have been cut off: ask the step before for fewer items."
                         .into(),
@@ -965,7 +979,7 @@ fn as_table(text: &str, own: Option<char>) -> Result<(Option<Cells>, Vec<Cells>)
         let (names, rows) = table(&value)?;
         return Ok((Some(names), rows));
     }
-    if text.starts_with(['{', '[']) {
+    if is_half_json(text) {
         return Err("The data is not complete JSON. It may have been cut off.".into());
     }
     let sign = own

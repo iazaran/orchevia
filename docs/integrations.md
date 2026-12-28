@@ -334,6 +334,13 @@ schema asks for when it reads as one: `5` for a number, `true` for true/false,
 schema allows as text, and values that do not read as the asked type, stay text. A
 value with more lines is written with `|` at the start of each further line.
 
+The output of the step is the text of the answer. Since 1.3.1 that includes the text of
+the files an app sends and the addresses of files it only names. A picture or another
+file cannot be passed on; when an app sends nothing else, the output says so. An answer
+that is JSON stays alone, so the next step can read it. Of an answer longer than 100,000
+characters the output keeps the beginning and ends with `… [truncated]`. Lines of a
+server that are no MCP messages, such as a greeting, are passed over.
+
 **Settings → Apps → Check this app** checks one app when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and
 the tools your saved workflows use on it are there (MCP steps' tools and the

@@ -1102,16 +1102,33 @@ fn edit(folder: &Path, input: &Value, stop: &AtomicBool, shade: Option<&Shade>) 
     let content = String::from_utf8(bytes)
         .map_err(|_| "This file is not in UTF-8, so it cannot be changed here.")?;
     let all = input["replace_all"].as_bool() == Some(true);
-    let changed = match shade {
-        Some(shade) => shade.veil.replace(&content, old, new, all),
-        None => {
-            let places = content.matches(old).count();
-            let fine = places == 1 || (all && places > 1);
-            let grows = new.len().saturating_sub(old.len()).saturating_mul(places);
-            if fine && content.len().saturating_add(grows) as u64 > MAX_FILE {
-                return Err(too_large());
-            }
-            fine.then(|| content.replace(old, new)).ok_or(places)
+    // Not changed when the text is there never, or too often: so many times.
+    let swap = |old: &str, new: &str| -> Result<Result<String, usize>, String> {
+        if let Some(shade) = shade {
+            return Ok(shade.veil.replace(&content, old, new, all));
+        }
+        let places = content.matches(old).count();
+        let fine = places == 1 || (all && places > 1);
+        let grows = new.len().saturating_sub(old.len()).saturating_mul(places);
+        if fine && content.len().saturating_add(grows) as u64 > MAX_FILE {
+            return Err(too_large());
+        }
+        Ok(fine.then(|| content.replace(old, new)).ok_or(places))
+    };
+    // What the model read has no `\r`: lines of Windows end as they did.
+    let windows = content.matches("\r\n").count();
+    let changed = if windows == 0 || old.contains('\r') {
+        swap(old, new)?
+    } else {
+        let ended = |text: &str| text.replace("\r\n", "\n").replace('\n', "\r\n");
+        let as_said = match windows == content.matches('\n').count() {
+            true => Err(0),
+            // A file with both kinds of lines.
+            false => swap(old, new)?,
+        };
+        match as_said {
+            Err(0) => swap(&ended(old), &ended(new))?,
+            other => other,
         }
     };
     let changed = match changed {

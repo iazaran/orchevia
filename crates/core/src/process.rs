@@ -454,7 +454,7 @@ fn truncate_lossy(bytes: Vec<u8>) -> String {
 }
 
 /// What stands at the end of an output that is not whole.
-const CUT: &str = "\n… [truncated]";
+pub(crate) const CUT: &str = "\n… [truncated]";
 
 /// Whether an output was cut off, so what is missing there says nothing.
 pub(crate) fn is_cut(output: &str) -> bool {

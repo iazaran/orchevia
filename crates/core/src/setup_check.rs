@@ -101,7 +101,7 @@ fn check_with_timeout(profile: &AgentProfile, timeout: Duration) -> SetupCheckRe
     }
 }
 
-fn sign_in_hint(adapter: AdapterKind) -> &'static str {
+pub(crate) fn sign_in_hint(adapter: AdapterKind) -> &'static str {
     match adapter {
         AdapterKind::Claude => {
             "Run `claude` once in a terminal and sign in (`/login`), then check again."
@@ -392,6 +392,12 @@ const SIGN_IN_MARKERS: &[&str] = &[
     "codex login",
 ];
 
+/// Whether a program says that nobody is signed in.
+pub(crate) fn is_signed_out(message: &str) -> bool {
+    let lower = message.to_lowercase();
+    SIGN_IN_MARKERS.iter().any(|marker| lower.contains(marker))
+}
+
 fn answer_failure(
     profile: &AgentProfile,
     outcome: &Outcome,
@@ -450,9 +456,8 @@ fn answer_failure(
             Some(code) => format!("The program ended with code {code} and no answer."),
             None => "The program stopped without an answer.".into(),
         });
-    let lower = format!("{message}\n{}", outcome.raw).to_lowercase();
     // An AI service already says what is wrong with a key, in plain words.
-    let signed_out = !direct && SIGN_IN_MARKERS.iter().any(|m| lower.contains(m));
+    let signed_out = !direct && is_signed_out(&format!("{message}\n{}", outcome.raw));
     Some(if signed_out {
         with_hint(
             item(

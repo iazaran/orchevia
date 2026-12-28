@@ -294,7 +294,34 @@ impl Capture {
         stream.extend_from_slice(&bytes[..retain]);
         self.last_output = awake_time();
     }
+
+    /// The whole answer is there and nothing came after it, only the program
+    /// did not end. What it still writes while it is ended changes nothing.
+    fn answer_stands(&mut self) -> bool {
+        if awake_time().saturating_sub(self.last_output) < QUIET_AFTER_ANSWER {
+            return false;
+        }
+        let stands = self
+            .agent_output
+            .as_ref()
+            .and_then(|output| output.lock().ok())
+            .is_some_and(|mut output| {
+                output.stayed_open = output.settled();
+                output.stayed_open
+            });
+        if stands {
+            self.agent_output = None;
+        }
+        stands
+    }
 }
+/// From this many bytes on the live view of a step is saved less often.
+const LARGE_PROGRESS: usize = 50_000;
+/// How long a program may stay silent after its whole answer before it is ended.
+const QUIET_AFTER_ANSWER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 60 });
+/// What the step then says about it.
+const STAYED_OPEN: &str =
+    "The program of this AI did not end after its answer, so Orchevia ended it and took the answer.";
 /// How the message ends when a failed step ended the run.
 pub(crate) const NO_FAILURE_ROUTE: &str = "failed, and no way is set for that.";
 /// How the message of a run ends when it came to a step that is not finished.
@@ -9251,6 +9278,9 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     if let Some(a) = agent {
                         metadata["agentSession"] = serde_json::json!({"key":a.key,"group":a.group,"id":decoded.session_id,"turn":if attempt == 1 {a.turn}else{1},"reused":expected_id.is_some(),"usable":code == Some(0) && decoded.success() && decoded.session_id.is_some()});
                     }
+                    if decoded.stayed_open {
+                        metadata["agentOutputNote"] = serde_json::json!(STAYED_OPEN);
+                    }
                     metadata["agentUsage"] = decoded.usage.clone();
                     metadata["agentActivity"] = serde_json::json!(decoded.activity);
                     if !decoded.digest.is_empty() {
@@ -10126,8 +10156,11 @@ async fn run_command_with_output(
         }
         (truncate_chars(stdout), stderr)
     };
-    let mut last_persisted = (0usize, 0usize);
+    // How much was there when the live view was saved last. Large texts are
+    // saved less often: each time the whole text goes into the database.
+    let mut last_persisted = (0u64, 0usize);
     let mut last_flush = started;
+    let mut flush_every = Duration::from_millis(250);
     loop {
         if cancel.load(Ordering::SeqCst) {
             work.stop().await;
@@ -10144,15 +10177,16 @@ async fn run_command_with_output(
             return CommandOutcome::Cancelled { stdout, stderr };
         }
         let now = awake_time();
-        if now.saturating_sub(last_flush) >= Duration::from_millis(250) {
+        if now.saturating_sub(last_flush) >= flush_every {
             if let Some((db, id)) = progress {
                 if let Ok(guard) = capture.lock() {
                     let current = (
+                        // Not the length of its text, which has a limit: after
+                        // that it still says what it does now.
                         agent_output
                             .as_ref()
                             .and_then(|s| s.lock().ok())
-                            .map(|s| s.activity.len())
-                            .unwrap_or(guard.stdout.len()),
+                            .map_or(guard.stdout.len() as u64, |s| s.events),
                         guard.stderr.len(),
                     );
                     if current != last_persisted {
@@ -10175,6 +10209,9 @@ async fn run_command_with_output(
                             truncate_chars(String::from_utf8_lossy(&guard.stderr).into_owned());
                         let _ = db.update_node_progress(id, &stdout, &stderr, digest.as_deref());
                         last_persisted = current;
+                        if stdout.len() + stderr.len() > LARGE_PROGRESS {
+                            flush_every = Duration::from_secs(2);
+                        }
                     }
                 }
             }
@@ -10223,6 +10260,22 @@ async fn run_command_with_output(
                     started: true,
                 };
             }
+        }
+        if capture.lock().is_ok_and(|mut c| c.answer_stands()) {
+            work.stop().await;
+            stop_stdin(&stdin_task);
+            let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                let _ = tokio::join!(out_handle, err_handle);
+            })
+            .await;
+            let (stdout, stderr) = take_output(false);
+            return CommandOutcome::Completed {
+                code: Some(0),
+                stdout,
+                stderr,
+                timed_out: false,
+                started: true,
+            };
         }
         if now >= absolute_ceiling && extend_on_output {
             work.stop().await;

@@ -688,16 +688,49 @@ impl McpPipes {
         Ok(())
     }
 
+    /// The next message. Some servers print a greeting or a log line there
+    /// too: like other clients do, Orchevia passes over what is no message.
     fn recv(&mut self) -> Result<serde_json::Value, String> {
-        let mut line = String::new();
-        let n = self
-            .stdout
-            .read_line(&mut line)
-            .map_err(|e| format!("MCP read failed: {e}"))?;
-        if n == 0 {
-            return Err("MCP server closed stdout.".to_string());
+        let mut other = String::new();
+        loop {
+            let mut line = Vec::new();
+            let n = self
+                .stdout
+                .read_until(b'\n', &mut line)
+                .map_err(|e| format!("MCP read failed: {e}"))?;
+            if n == 0 {
+                let closed = "MCP server closed stdout.";
+                return Err(match other.is_empty() {
+                    true => closed.into(),
+                    false => format!("{closed} It last printed: {other}"),
+                });
+            }
+            match serde_json::from_slice::<serde_json::Value>(&line) {
+                Ok(message) if message.is_object() => return Ok(message),
+                _ => {
+                    let line = String::from_utf8_lossy(&line);
+                    if !line.trim().is_empty() {
+                        let hidden = crate::keys::hide(line.trim(), &self.secrets);
+                        other = hidden.chars().take(300).collect();
+                    }
+                }
+            }
         }
-        serde_json::from_str(line.trim()).map_err(|e| format!("MCP bad JSON: {e}"))
+    }
+
+    /// The server asks something itself. It gets an answer, so that it does not
+    /// wait: it may ask whether Orchevia is still there, and nothing else.
+    fn answer(&mut self, id: &serde_json::Value, method: &str) {
+        let mut answer = serde_json::json!({"jsonrpc": "2.0", "id": id});
+        match method {
+            "ping" => answer["result"] = serde_json::json!({}),
+            _ => {
+                answer["error"] =
+                    serde_json::json!({"code": -32601, "message": "Method not found"});
+            }
+        }
+        // A server that does not read any more says so by its own answer.
+        let _ = self.send(&answer);
     }
 
     fn request(
@@ -722,7 +755,14 @@ impl McpPipes {
         }))?;
         loop {
             let msg = self.recv()?;
-            // Skip notifications / other ids; match our response id.
+            // Its own questions have numbers of their own, also ours.
+            if let Some(method) = msg["method"].as_str() {
+                if !msg["id"].is_null() {
+                    self.answer(&msg["id"], method);
+                }
+                continue;
+            }
+            // Skip other ids; match our response id.
             if msg.get("id").and_then(|v| v.as_i64()) == Some(id) {
                 let part = |name: &str| {
                     let part = msg.get(name).cloned();
@@ -856,19 +896,64 @@ impl McpPipes {
             .get("isError")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let text = result
-            .get("content")
-            .and_then(|v| v.as_array())
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| item.get("text").and_then(|v| v.as_str()))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default();
-        Ok((is_error, text.chars().take(100_000).collect()))
+        Ok((is_error, answer_text(&result)))
     }
+}
+
+/// The longest answer of an app that a step passes on.
+const MAX_ANSWER: usize = 100_000;
+/// What the result says when an app sent nothing that is text.
+const NO_TEXT: &str =
+    "The app sent a picture or another file and no text. A step can pass on only text.";
+
+/// What a tool answered, as text: its texts, the texts of the files that it
+/// sent, and the addresses of those that it only names.
+fn answer_text(result: &serde_json::Value) -> String {
+    let parts = result["content"].as_array().map_or(&[][..], Vec::as_slice);
+    let texts: Vec<&str> = parts.iter().filter_map(|p| p["text"].as_str()).collect();
+    let said = texts.join("\n");
+    // Data stays alone: with anything beside it nobody could read it any more.
+    let is_data = said.trim_start().starts_with(['{', '['])
+        && serde_json::from_str::<serde::de::IgnoredAny>(&said).is_ok();
+    let mut text = match is_data {
+        true => said,
+        false => {
+            let all = parts.iter().filter_map(|part| match &part["text"] {
+                serde_json::Value::String(text) => Some(text.clone()),
+                _ => sent_file(part),
+            });
+            all.collect::<Vec<_>>().join("\n")
+        }
+    };
+    if text.trim().is_empty() {
+        match &result["structuredContent"] {
+            serde_json::Value::Null if parts.iter().any(|p| p["text"].is_null()) => {
+                text = NO_TEXT.into();
+            }
+            serde_json::Value::Null => {}
+            data => text = data.to_string(),
+        }
+    }
+    if let Some((end, _)) = text.char_indices().nth(MAX_ANSWER) {
+        text.truncate(end);
+        text.push_str(crate::process::CUT);
+    }
+    text
+}
+
+/// A file in an answer: its text, or where it is. Nothing for a picture and
+/// for other files, whose bytes are no text for anybody.
+fn sent_file(part: &serde_json::Value) -> Option<String> {
+    if let Some(text) = part["resource"]["text"].as_str() {
+        return Some(text.to_string());
+    }
+    let address = part["uri"]
+        .as_str()
+        .filter(|_| part["type"] == "resource_link")?;
+    Some(match part["name"].as_str().map(str::trim) {
+        Some(name) if !name.is_empty() => format!("{name}: {address}"),
+        _ => address.to_string(),
+    })
 }
 
 /// One line of an MCP server check.
@@ -1739,6 +1824,116 @@ done"#,
         assert!(!result.is_error);
         assert!(result.text.contains("DEV-1234"));
         assert_eq!(result.server_id, "jira");
+    }
+
+    /// Many servers send a file as a part of its own and only a word as text.
+    #[test]
+    fn an_answer_has_the_text_of_the_files_that_were_sent() {
+        let text = |text: &str| serde_json::json!({"type":"text","text":text});
+        let picture = serde_json::json!({"type":"image","data":"QUJD","mimeType":"image/png"});
+        let file = serde_json::json!({"type":"resource","resource":{"uri":"repo://a.md","text":"# Title"}});
+        let blob =
+            serde_json::json!({"type":"resource","resource":{"uri":"repo://a.png","blob":"QUJD"}});
+        let link =
+            serde_json::json!({"type":"resource_link","uri":"https://example.com/a","name":"A"});
+        for (parts, expected) in [
+            (vec![text("one"), text("two")], "one\ntwo"),
+            (
+                vec![text("downloaded"), file.clone()],
+                "downloaded\n# Title",
+            ),
+            (
+                vec![text("Look:"), link.clone()],
+                "Look:\nA: https://example.com/a",
+            ),
+            (vec![text("Here"), picture.clone(), blob.clone()], "Here"),
+            (vec![picture.clone()], NO_TEXT),
+            (vec![blob], NO_TEXT),
+            // Data can still be read as data.
+            (vec![text("[1,2]"), picture, link, file], "[1,2]"),
+            (vec![], ""),
+            (vec![text("")], ""),
+        ] {
+            let result = serde_json::json!({ "content": parts });
+            assert_eq!(answer_text(&result), expected, "{result}");
+        }
+        let data = serde_json::json!({"content": [], "structuredContent": {"a": 1}});
+        assert_eq!(answer_text(&data), r#"{"a":1}"#);
+        let both = serde_json::json!({"content": [text("one")], "structuredContent": {"a": 1}});
+        assert_eq!(answer_text(&both), "one");
+    }
+
+    /// A step after it must see that something is missing.
+    #[test]
+    fn a_long_answer_says_that_it_was_cut() {
+        let said = |text: String| {
+            answer_text(&serde_json::json!({"content":[{"type":"text","text":text}]}))
+        };
+        let whole = "é".repeat(MAX_ANSWER);
+        assert_eq!(said(whole.clone()), whole);
+        assert_eq!(
+            said(format!("{whole}é")),
+            format!("{whole}{}", crate::process::CUT)
+        );
+        // A list that was cut is no shorter list.
+        let items: Vec<u32> = (0..40_000).collect();
+        let list = said(serde_json::to_string(&items).unwrap());
+        assert!(list.starts_with("[0,1,") && list.ends_with(crate::process::CUT));
+        assert!(serde_json::from_str::<serde_json::Value>(&list).is_err());
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn other_lines_and_questions_of_a_server_do_not_end_the_call() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let body = |after: &str| {
+            r#"echo 'Server started'
+echo ''
+echo '"ready"'
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$0.log"
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"loud","version":"0"}}}\n' "$n" ;;
+    *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"find"}]}}\n' "$n" ;;
+    *'"method":"tools/call"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"method":"ping"}\n' "$n"
+      printf '{"jsonrpc":"2.0","id":"r1","method":"roots/list"}\n'
+      printf '{"jsonrpc":"2.0","method":"notifications/message","params":{}}\n'
+      echo 'Looking it up'
+      AFTER ;;
+  esac
+done"#
+                .replace("AFTER", after)
+        };
+        let answers = r#"IFS= read -r one; IFS= read -r two; printf '%s\n%s\n' "$one" "$two" >> "$0.log"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"found"}]}}\n' "$n""#;
+        let call = |config: &McpServerConfig| {
+            let none = serde_json::json!({});
+            call_tool(
+                config,
+                "find",
+                &none,
+                Duration::from_secs(10),
+                &cancel_flag(),
+            )
+        };
+        let loud = script_config(&dir, "loud", &body(answers));
+        assert_eq!(call(&loud).expect("call").text, "found");
+        let log = std::fs::read_to_string(dir.path().join("loud.log")).expect("log");
+        let replies: Vec<serde_json::Value> = log
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .filter(|message: &serde_json::Value| message.get("method").is_none())
+            .collect();
+        assert_eq!(replies.len(), 2, "{log}");
+        assert_eq!(replies[0]["result"], serde_json::json!({}));
+        assert_eq!(replies[1]["id"], "r1");
+        assert_eq!(replies[1]["error"]["code"], -32601);
+        // Without an answer, the last of these lines helps to see why.
+        let gone = script_config(&dir, "gone", &body("exit 1"));
+        let error = call(&gone).expect_err("no answer");
+        assert!(error.contains("It last printed: Looking it up"), "{error}");
     }
 
     /// Fixture server that dies immediately after printing the real cause
