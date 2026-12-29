@@ -192,7 +192,8 @@ it.each<View>([...PAGES, 'agents', 'apps', 'keys', 'templates', 'memory', 'runMe
   async (view) => {
     // A window on top holds every refresh back.
     await getBackend().setSetting('onboarding.completed', '1');
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Keep the polling check away from day and month changes, which refresh reports.
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 11, 15, 12) });
     try {
       let asked = new Set<string>();
       note(
@@ -214,6 +215,28 @@ it.each<View>([...PAGES, 'agents', 'apps', 'keys', 'templates', 'memory', 'runMe
     }
   },
 );
+
+it('refreshes the Home reporting window once at local midnight', async () => {
+  await getBackend().setSetting('onboarding.completed', '1');
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 11, 15, 23, 59) });
+  try {
+    const reads: string[] = [];
+    note(
+      (command) => kinds[command] === 'read' && !liveReads.includes(command),
+      (command) => reads.push(command),
+    );
+    render(<App />);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    reads.length = 0;
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(reads).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(40_000));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(reads).toEqual(['run_stamps']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level) => {
   it('does not look for new files or headlines on the computer', () => {
