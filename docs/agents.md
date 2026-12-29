@@ -190,8 +190,9 @@ Dev, Qoder and Kilo arrived in 0.5.3, Letta Code, Pi, Hermes, Devin and OpenClaw
 For [AIChat](https://github.com/sigoden/aichat/wiki/Command-Line-Guide) and
 [ShellGPT](https://github.com/TheR1D/shell_gpt), configure the provider in a terminal first.
 Ask a short question there, then check the profile. Leave Model empty. The provider you
-choose can receive your prompts and charge for them. The 1.4 presets follow the published
-command options. They were not tested with a live provider.
+choose can receive your prompts and charge for them. Use `uv tool install --with click shell-gpt`
+for a new ShellGPT installation. ShellGPT 1.5.1 imports Click but a clean install can
+leave it out. We checked both commands with a local test server and no live provider.
 
 The Continue CLI is no longer developed and was removed in 1.1.0; a profile that uses it
 keeps working. ForgeCode is left out: Atlassian's Forge CLI installs a program

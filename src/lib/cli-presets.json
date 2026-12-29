@@ -317,7 +317,7 @@
     "executable": "sgpt",
     "alternatives": [],
     "extraArgs": ["--no-md", "--no-cache", "--no-functions", "--"],
-    "install": "uv tool install shell-gpt",
+    "install": "uv tool install --with click shell-gpt",
     "notes": "Asks the configured provider for plain text with functions and caching off. Leave Model empty.",
     "setup": "Run sgpt with a short question in a terminal first and set up your provider key.",
     "textOnly": true

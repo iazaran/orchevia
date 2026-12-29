@@ -449,6 +449,14 @@ describe('more AI CLIs', () => {
     expect(CUSTOM_CLI_PRESETS.find((p) => p.id === 'ollama')?.extraArgs[0]).toBe('run');
   });
 
+  it('installs Click with ShellGPT even when Typer no longer brings it in', () => {
+    const sgpt = CUSTOM_CLI_PRESETS.find((p) => p.executable === 'sgpt');
+    if (!sgpt) throw new Error('Missing ShellGPT profile');
+    for (const system of ['linux', 'macos', 'windows'] as const) {
+      expect(presetInstall(sgpt, system)).toBe('uv tool install --with click shell-gpt');
+    }
+  });
+
   it('keeps option-like questions after the argument delimiter', () => {
     for (const executable of ['aichat', 'sgpt']) {
       const preset = CUSTOM_CLI_PRESETS.find((p) => p.executable === executable);
