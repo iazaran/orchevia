@@ -6167,7 +6167,7 @@
 "No AI. Everything is worked out on this computer, and it costs nothing.": {"in":["src/components/AlongsideBegin.tsx"],"as":["dd"]},
 "No CI checks reported for {0} within {1} s.": {"in":["crates/core/src/engine.rs"],"as":["ci_checks_outcome"],"with":["target","CI_START_GRACE.as_secs()"]},
 "No Git history was found in this folder, so the sample checks this computer instead.": {"in":["src/components/FirstResult.tsx"],"as":["folderHint"]},
-"No JSON proposal found in generator output.": {"in":["crates/core/src/generation.rs"],"as":["extract_proposal_json","parse_proposal","unwrap_or_else"]},
+"No JSON proposal found in generator output.": {"in":["crates/core/src/generation.rs"],"as":["ok_or_else","parse_proposal","unwrap_or_else"]},
 "No Operation": {"in":["src/lib/n8n-file.ts"],"as":["Map"]},
 "No VAT (exempt)": {"in":["src/lib/business-apps.json"],"as":["label"]},
 "No action has these words. Try another one, such as create, list or send.": {"in":["src/components/ServicePicker.tsx"],"as":["p"]},
