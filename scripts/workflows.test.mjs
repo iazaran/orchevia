@@ -1183,50 +1183,115 @@ test('every job has a limit and failed jobs cannot save partial Rust caches', ()
   }
 });
 
-test('closed PR cleanup touches only its own merge ref and runs no PR code', () => {
+test('closed PR cleanup deletes only verified merge caches and runs no PR code', () => {
   const file = '.github/workflows/cleanup.yml';
   const source = readFileSync(file, 'utf8');
-  assert.match(source, /pull_request_target:\n    types: \[closed\]/);
+  assert.match(
+    source,
+    /on:\n  push:\n    branches: \[main\]\n  schedule:\n    - cron: '37 \*\/4 \* \* \*'/,
+  );
+  assert.match(source, /group: closed-pr-caches\n  cancel-in-progress: false/);
+  assert.match(source, /- name: Delete the closed PR merge caches\n        shell: bash/);
   assert.match(source, /permissions: \{\}/);
-  assert.match(source, /permissions:\n      actions: write\n    steps:/);
-  assert.doesNotMatch(source, /uses:|checkout@|secrets\.|pull_request\.head/);
+  assert.match(
+    source,
+    /permissions:\n      actions: write\n      pull-requests: read\n    steps:/,
+  );
+  assert.doesNotMatch(source, /uses:|checkout@|secrets\.|pull_request/);
   const script = runBlock(file, 'Delete the closed PR merge caches');
   assert.doesNotMatch(script, /\$\{\{/);
-  const run = (value, caches = '') =>
+  const run = (refs, caches = '', state = 'closed', scenario = '') =>
     execute(
       `
       gh() {
-        if [ "$2" = --paginate ]; then
-          [ "$3" = "repos/example/project/actions/caches?ref=refs/pull/132/merge&per_page=100" ] || return 1
-          printf '%s' "$CACHES"
-        else
-          echo "$*"
-        fi
+        case "$2 $3" in
+          '--paginate repos/example/project/actions/caches?per_page=100')
+            printf '%s' "$REFS"
+            [ "$SCENARIO" != failed-list ] ;;
+          'repos/example/project/pulls/132 --jq')
+            [ "$4" = .state ] || return 1
+            printf '%s' "$STATE" ;;
+          'repos/example/project/pulls/10 --jq') echo open ;;
+          'repos/example/project/pulls/11 --jq') echo closed; return 1 ;;
+          '--paginate repos/example/project/actions/caches?ref=refs/pull/132/merge&per_page=100')
+            printf '%s' "$CACHES"
+            [ "$SCENARIO" != failed-scope ] ;;
+          '--paginate repos/example/project/actions/caches?ref=refs/pull/10/merge&per_page=100')
+            printf '21\\trefs/pull/10/merge' ;;
+          '--paginate repos/example/project/actions/caches?ref=refs/pull/11/merge&per_page=100')
+            printf '22\\trefs/pull/11/merge' ;;
+          '--method DELETE')
+            echo "$*"
+            if [ "$4" = repos/example/project/actions/caches/7 ]; then
+              case "$SCENARIO" in
+                reopen) STATE=open ;;
+                fail) return 1 ;;
+              esac
+            fi ;;
+          *) echo "Unexpected call $*" >&2; return 1 ;;
+        esac
       }
       ${script}`,
       {
-        env: { PR_NUMBER: value, GITHUB_REPOSITORY: 'example/project', CACHES: caches },
+        env: {
+          GITHUB_REPOSITORY: 'example/project',
+          REFS: refs,
+          CACHES: caches,
+          STATE: state,
+          SCENARIO: scenario,
+        },
       },
     );
-  const ok = run('132', '7\trefs/pull/132/merge\n9\trefs/pull/132/merge');
-  assert.equal(ok.status, 0);
+  const ref = 'refs/pull/132/merge';
+  const rows = '7\trefs/pull/132/merge\n9\trefs/pull/132/merge';
+  const ok = run(
+    [ref, 'refs/heads/main', 'refs/tags/v1', 'refs/pull/10/merge', ref].join('\n'),
+    rows,
+  );
+  assert.equal(ok.status, 0, ok.stderr);
   assert.equal(
     ok.stdout.trim(),
     'api --method DELETE repos/example/project/actions/caches/7\napi --method DELETE repos/example/project/actions/caches/9',
   );
-  assert.equal(run('132').status, 0);
+  const reopened = run(ref, rows, 'closed', 'reopen');
+  assert.equal(reopened.status, 0, reopened.stderr);
+  assert.equal(
+    reopened.stdout.trim(),
+    'api --method DELETE repos/example/project/actions/caches/7',
+  );
+  const disappeared = run(ref, rows, 'closed', 'fail');
+  assert.notEqual(disappeared.status, 0);
+  assert.equal(disappeared.stdout, ok.stdout);
+  assert.equal(run(ref).status, 0);
+  assert.equal(run('').status, 0);
   for (const caches of [
     '7\trefs/heads/main',
     '9\trefs/pull/13/merge',
     'key\trefs/pull/132/merge',
   ]) {
-    const bad = run('132', caches);
+    const bad = run(ref, caches);
     assert.notEqual(bad.status, 0);
     assert.equal(bad.stdout, '');
   }
   for (const value of ['', '0', '*', 'main', '1/merge', '1 2', '-a']) {
-    const bad = run(value);
+    const bad = run(`refs/pull/${value}/merge`, rows);
+    assert.equal(bad.status, 0, bad.stderr);
+    assert.equal(bad.stdout, '');
+  }
+  for (const scenario of ['failed-list', 'failed-scope']) {
+    const bad = run(ref, rows, 'closed', scenario);
     assert.notEqual(bad.status, 0);
     assert.equal(bad.stdout, '');
   }
+  for (const state of ['open', '', 'unknown']) {
+    const bad = run(ref, rows, state);
+    assert.equal(bad.stdout, '');
+    assert.equal(bad.status, state === 'open' ? 0 : 1);
+  }
+  const failed = run('refs/pull/11/merge', rows);
+  assert.notEqual(failed.status, 0);
+  assert.equal(failed.stdout, '');
+  const recover = run(['refs/pull/11/merge', ref].join('\n'), rows);
+  assert.notEqual(recover.status, 0);
+  assert.equal(recover.stdout, ok.stdout);
 });

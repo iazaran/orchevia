@@ -114,8 +114,10 @@ pnpm caches its store by lockfile. Rust caches the actual workspace `target/`
 (no redundant `src-tauri/target`), with separate core-check and desktop-check keys.
 Main and PRs save successful CI dependency caches. GitHub isolates PR writes in their
 merge-ref scope, so later updates of that PR can restore them, while main and release
-tags cannot. Closing a PR removes its merge-ref caches. Failed and cancelled jobs
-leave the Rust caches alone. Release validation restores the trusted main core cache without saving.
+tags cannot. After a push to main, a separate job checks the state of each PR with
+merge-ref caches and removes only those for closed PRs. A scheduled run every four
+hours catches unmerged closures and late writes. Failed and cancelled jobs leave the
+Rust caches alone. Release validation restores the trusted main core cache without saving.
 Release builds use no cache at all: caches from one tag cannot be restored by another
 tag, so saving them only cost time and cache space. Toolchain/lock changes also cause
 misses. Compiled workspace crates and installers are not a release reuse path.
