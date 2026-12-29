@@ -92,6 +92,10 @@ old. With it, Orchevia fetches first, right before the first step.
 - Your own branches, your files and what you have checked out stay as they are. In your
   repository only Git's note of that branch on the server changes, as with every
   `git fetch`.
+- When several runs in the app need the same Git project, they take turns fetching.
+  This also applies to linked worktrees. You can stop a waiting run. Other projects
+  can fetch in parallel unless Git cannot tell Orchevia where it stores a project's
+  objects. In that case, Orchevia runs that fetch on its own.
 - Git signs in with what your computer has already, such as an SSH key or a saved password.
   It never asks for one, so a run that starts at night does not wait for you. An SSH key with a
   passphrase has to be in your SSH agent.

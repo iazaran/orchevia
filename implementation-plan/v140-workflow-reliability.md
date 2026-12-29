@@ -38,6 +38,15 @@ CLI profiles use Custom CLI. The three MCP setups use the existing bridge to
 third-party documentation services. Nothing connects when an entry is added to
 the catalogue.
 
+## Two runs starting together
+
+The Windows test reproduced a failed write of a Git object during two simultaneous
+fetches. When a run starts from the newest state on the server, give one fetch at
+a time to each Git object directory in this process. Linked worktrees share that
+directory. Ask the server after waiting and let a cancelled run leave the queue.
+If the object directory is unknown, run that fetch alone. Keep the same four-run
+test and cover separate repositories too.
+
 ## Updating and going back
 
 - There is no database or workflow schema change. The report writes no run data.

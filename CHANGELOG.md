@@ -19,6 +19,8 @@ All notable changes are recorded here, following
 - Home keeps practice and future runs out of the figures. An unreadable run no longer
   breaks the window. If the history is unavailable, Home offers another try.
 - Run filters follow status changes and can be cleared even when results remain.
+- When runs start together, they take turns fetching into the same Git project.
+  This prevents a failed write on Windows when both need the same new commit.
 - Step copies get distinct names in the app language on the plan and the map.
 
 ## [1.3.1] - 2026-12-28

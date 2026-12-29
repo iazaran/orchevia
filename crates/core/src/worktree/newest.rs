@@ -9,7 +9,9 @@
 
 use crate::process::{run_prepared, CommandObserver, CommandSpec};
 use crate::workflow::{GitOp, NodeKind, Workflow};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// The server answers a question about its branches at once. One that wants a
@@ -66,6 +68,56 @@ pub(crate) fn remote(repo: &str, branch: Option<&str>) -> Result<String, String>
     })
 }
 
+// Two fetches can race writing the same loose object on Windows, before
+// either has updated the remote ref. Linked worktrees share these files.
+static FETCHING: Mutex<Vec<Option<PathBuf>>> = Mutex::new(Vec::new());
+
+// The Git directory can have a name we cannot represent as text. If we
+// cannot identify the object directory, let this fetch run on its own.
+fn object_dir(repo: &str, cancelled: &AtomicBool) -> Option<PathBuf> {
+    let dir = git(repo, &["rev-parse", "--git-path", "objects"], 10, cancelled).ok()?;
+    let dir = dir.trim_end_matches(['\r', '\n']);
+    if dir.is_empty() || dir.contains('\u{fffd}') {
+        return None;
+    }
+    crate::paths::real(Path::new(repo).join(dir)).ok()
+}
+
+struct FetchGuard(Option<PathBuf>);
+
+impl FetchGuard {
+    fn claim(objects: Option<&Path>) -> Option<Self> {
+        let mut busy = FETCHING.lock().unwrap_or_else(|e| e.into_inner());
+        if busy
+            .iter()
+            .any(|dir| objects.is_none() || dir.is_none() || dir.as_deref() == objects)
+        {
+            return None;
+        }
+        let key = objects.map(Path::to_owned);
+        busy.push(key.clone());
+        Some(Self(key))
+    }
+
+    fn wait(repo: &str, cancelled: &AtomicBool) -> Result<Self, Missing> {
+        let objects = object_dir(repo, cancelled);
+        while !cancelled.load(Ordering::SeqCst) {
+            if let Some(guard) = Self::claim(objects.as_deref()) {
+                return Ok(guard);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Err(Missing::Cancelled)
+    }
+}
+
+impl Drop for FetchGuard {
+    fn drop(&mut self) {
+        let mut busy = FETCHING.lock().unwrap_or_else(|e| e.into_inner());
+        busy.retain(|dir| dir != &self.0);
+    }
+}
+
 /// Fetch the branch and return its newest commit.
 pub(crate) fn fetch(
     repo: &str,
@@ -87,6 +139,8 @@ pub(crate) fn fetch(
     let wanted = branch.map(|branch| format!("refs/heads/{branch}"));
     let mut question = vec!["ls-remote", "--symref", "--", &remote, "HEAD"];
     question.extend(wanted.as_deref());
+    // Ask after waiting. The server and the local ref can both move meanwhile.
+    let _fetch = FetchGuard::wait(repo, cancelled)?;
     let answer = ask(&question, ASK_SECS).map_err(or_failed)?;
     let (name, there) = match &wanted {
         Some(name) => (name.clone(), commit_in(&answer, name)),
@@ -158,7 +212,11 @@ fn git(repo: &str, args: &[&str], limit: u64, cancelled: &AtomicBool) -> Result<
         working_dir: Some(repo.to_string()),
         stdin: None,
     };
-    let ssh = ssh_without_questions(repo);
+    let ssh = if args.first() == Some(&"rev-parse") {
+        None
+    } else {
+        ssh_without_questions(repo)
+    };
     let observer = CommandObserver {
         grace: None,
         cancel: cancelled,
@@ -237,7 +295,44 @@ fn said(errors: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::said;
+    use super::*;
+
+    #[test]
+    fn linked_worktrees_take_turns_but_other_projects_do_not_wait() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().to_str().unwrap();
+        let run = |args: &[&str]| crate::git::git(repo, args, 30).unwrap();
+        run(&["init", "-q"]);
+        run(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "one",
+            "--allow-empty",
+        ]);
+        run(&["worktree", "add", "-q", "--detach", "linked", "HEAD"]);
+        run(&["init", "-q", "other"]);
+        let go = AtomicBool::new(false);
+        let objects = object_dir(repo, &go).unwrap();
+        let sibling =
+            |name: &str| object_dir(root.path().join(name).to_str().unwrap(), &go).unwrap();
+        let linked = sibling("linked");
+        let first = FetchGuard::claim(Some(&objects)).unwrap();
+        assert!(FetchGuard::claim(Some(&linked)).is_none());
+        assert!(FetchGuard::claim(None).is_none());
+        assert!(FetchGuard::claim(Some(&sibling("other"))).is_some());
+        assert!(matches!(
+            FetchGuard::wait(repo, &AtomicBool::new(true)),
+            Err(Missing::Cancelled)
+        ));
+        drop(first);
+        assert!(FetchGuard::claim(Some(&linked)).is_some());
+    }
 
     #[test]
     fn what_git_said_is_one_line_without_a_password() {
