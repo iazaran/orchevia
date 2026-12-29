@@ -57,11 +57,42 @@ fn invented(kind: Kind, number: usize) -> String {
     }
 }
 
+// Keep text echoed from inputs and answers consistent with the expected
+// outcome. Use the same path names as the portable example and its proof.
+fn portable(mut example: Example, project: Option<&str>) -> Example {
+    let places = Places::here(project);
+    for value in example.inputs.values_mut() {
+        *value = places.plain(value);
+    }
+    for answer in &mut example.answers {
+        answer.result.stdout = places.plain(&answer.result.stdout);
+        answer.result.stderr = places.plain(&answer.result.stderr);
+        answer.problem = places.plain(&answer.problem);
+        private::each_text(&mut answer.result.structured, &|text| places.plain(text));
+    }
+    example.expected = places.outcome(example.expected);
+    example
+}
+
 /// The texts of an example, one under the other.
 fn texts(example: &Example) -> String {
     let mut all: Vec<&str> = example.inputs.values().map(String::as_str).collect();
-    all.extend(example.answers.iter().map(|one| one.result.stdout.as_str()));
+    fn fields<'a>(value: &'a Value, all: &mut Vec<&'a str>) {
+        match value {
+            Value::String(s) => all.push(s),
+            Value::Object(map) => map.values().for_each(|v| fields(v, all)),
+            Value::Array(items) => items.iter().for_each(|v| fields(v, all)),
+            _ => {}
+        }
+    }
+    for answer in &example.answers {
+        all.push(&answer.result.stdout);
+        all.push(&answer.result.stderr);
+        all.push(&answer.problem);
+        fields(&answer.result.structured, &mut all);
+    }
     all.push(&example.expected.text);
+    all.push(&example.expected.problem);
     for act in &example.expected.actions {
         all.extend([act.what.as_str(), act.text.as_str()]);
     }
@@ -92,7 +123,6 @@ pub(crate) fn words_with(
     known: &private::Known,
 ) -> Result<Vec<Word>, String> {
     let example = real(db, id)?;
-    let text = texts(&example);
     let home = crate::workspace::home_dir();
     let home = home.map(|home| crate::paths::with_slashes(&home));
     let known: Vec<(Kind, &str)> = (known.iter())
@@ -101,7 +131,17 @@ pub(crate) fn words_with(
         .collect();
     let workflow = db.get_workflow(&example.workflow_id);
     let workflow = workflow.map_err(|error| error.to_string())?;
-    let own = Own::of(db, workflow.map(|stored| stored.definition).as_ref());
+    let workflow = workflow.map(|stored| stored.definition);
+    let project = workflow
+        .as_ref()
+        .and_then(|w| w.defaults.as_ref())
+        .and_then(|d| d.repo_dir.as_deref())
+        .filter(|s| !s.trim().is_empty());
+    // Match proof's portable paths before discovering sample values. A part
+    // of the home or project folder may itself look like a value to replace.
+    let example = portable(example, project);
+    let text = texts(&example);
+    let own = Own::of(db, workflow.as_ref(), project);
     let mut counts = std::collections::HashMap::<Kind, usize>::new();
     let mut words: Vec<Word> = (redact::values(&text, &known).into_iter())
         .filter(|one| !own.has(one.kind, &one.value))
@@ -134,8 +174,8 @@ struct Own {
 }
 
 impl Own {
-    fn of(db: &SqliteDb, workflow: Option<&Workflow>) -> Self {
-        let places = Places::here(None);
+    fn of(db: &SqliteDb, workflow: Option<&Workflow>, project: Option<&str>) -> Self {
+        let places = Places::here(project);
         let mut value = serde_json::to_value(workflow).unwrap_or_default();
         let all = std::cell::RefCell::new(String::new());
         private::each_text(&mut value, &|text| {
@@ -217,17 +257,20 @@ pub async fn make(
         .go_free(&workflow, &old, false)
         .await
         .map_err(crate::engine::plainly)?;
-    let mut new = Example {
-        id: format!("example-{}", uuid::Uuid::new_v4().simple()),
-        name: name.trim().into(),
-        invented: true,
-        apart: false,
-        run_id: None,
-        memory: None,
-        note: String::new(),
-        answers: gone.answers,
-        ..old
-    };
+    let mut new = portable(
+        Example {
+            id: format!("example-{}", uuid::Uuid::new_v4().simple()),
+            name: name.trim().into(),
+            invented: true,
+            apart: false,
+            run_id: None,
+            memory: None,
+            note: String::new(),
+            answers: gone.answers,
+            ..old
+        },
+        gone.folder.as_deref(),
+    );
     for value in new.inputs.values_mut() {
         *value = change(value);
     }
@@ -236,17 +279,14 @@ pub async fn make(
         answer.target = None;
         answer.problem = change(&answer.problem);
         answer.result.stdout = change(&answer.result.stdout);
-        let mut more: Value = answer.result.structured.take();
-        private::each_text(&mut more, &change);
-        answer.result.structured = more;
+        answer.result.stderr = change(&answer.result.stderr);
+        private::each_text(&mut answer.result.structured, &change);
     }
     new.expected.text = change(&new.expected.text);
     new.expected.problem = change(&new.expected.problem);
     for act in &mut new.expected.actions {
         act.what = change(&act.what);
         act.text = change(&act.text);
-        act.to = None;
-        act.stored = None;
     }
     let id = new.id.clone();
     db.save_example(new).map_err(say)?;
@@ -256,4 +296,36 @@ pub async fn make(
     }
     let made = db.example(&id).map_err(say)?;
     Ok(made.ok_or("This example was deleted.")?.short())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn echoed_locations_agree_with_the_expected_result() {
+        let path = "/Work/Examples/Letters/hello.txt";
+        let sample = portable(
+            serde_json::from_value(json!({
+                "id":"one", "workflowId":"work", "name":"test", "inputs":{"letter":path},
+                "at":"2026-12-24T23:30:00Z", "zone":780, "invented":true,
+                "answers":[{"nodeId":"read","asked":"","problem":path,
+                    "result":{"status":"succeeded","stdout":path,"structured":{"file":path}}}],
+                "expected":{"text":path},
+            }))
+            .unwrap(),
+            Some("/Work/Examples"),
+        );
+        let text = &sample.expected.text;
+        assert_eq!(text, "the folder of the run/Letters/hello.txt");
+        assert_eq!(&sample.inputs["letter"], text);
+        let answer = &sample.answers[0];
+        assert_eq!(&answer.result.stdout, text);
+        assert_eq!(&answer.problem, text);
+        assert_eq!(
+            answer.result.structured["file"].as_str(),
+            Some(text.as_str())
+        );
+    }
 }
