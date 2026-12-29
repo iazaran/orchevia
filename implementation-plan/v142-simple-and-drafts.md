@@ -1,4 +1,4 @@
-# Everyday work in 1.4.1
+# Everyday work in 1.4.2
 
 A change of view should keep the same places, facts and decisions. Keep navigation,
 Generate, reports, costs, practice choices and run identifiers in both views. Give
@@ -19,6 +19,14 @@ Test a tool at position 132, missing arguments, small budgets, stale lists and
 multiple operations. Compare a task table, a shipment lookup and PDF extraction.
 Check the compiled steps, order, required inputs, actual commands and ending.
 Generation can itself use AI. Check the plan before running it.
+
+## Editing a saved workflow
+
+Desktop saves update linked outlines. Online draft changes wait for desktop
+review. Test accepting, keeping a separate copy and rejecting against the exact
+revision. Keep the earlier version in history. Never identify an unlinked draft
+by its name. Verify switching between maps after zooming and arranging, including
+a second Arrange that should leave the workflow unchanged.
 
 ## Compatibility
 

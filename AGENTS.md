@@ -97,6 +97,12 @@ an installed Orchevia first, or the dev build just focuses it and exits.
   SQLite via `open_in_memory`, `__setMockBackendForTests` for frontend). Add or
   adjust tests for every behavior change.
 
+## Release versions
+
+Use the same version and tag for the desktop and website. Check the current
+tags in both repositories before choosing a version. Keep published tags
+intact. Run the version check before packaging the desktop app.
+
 ## Docs to update with behavior changes
 
 `CHANGELOG.md` (Keep a Changelog), `implementation-plan/` notes, `docs/*.md`
