@@ -73,6 +73,8 @@ const result = runBlock(
   'Require every applicable check to pass',
 );
 const passing = {
+  REUSED: 'false',
+  MAIN_PUSH: 'false',
   CHANGES_RESULT: 'success',
   FRONTEND_RESULT: 'success',
   RUST_RESULT: 'success',
@@ -802,12 +804,12 @@ function job(path, name) {
 
 test('the Windows preview can never hold up or change a Linux or macOS release', () => {
   const release = '.github/workflows/release.yml';
-  for (const name of ['validate', 'build', 'publish'])
+  for (const name of ['settings', 'interface', 'rust', 'validate', 'build', 'publish'])
     assert.doesNotMatch(job(release, name), /windows/i, name);
   assert.match(job(release, 'publish'), /pattern: release-\*\n/);
 
   const build = job(release, 'windows-build');
-  assert.match(build, /needs: \[validate\]\n/);
+  assert.match(build, /needs: \[settings\]\n/);
   assert.match(build, /name: windows-preview\n/);
   assert.match(build, /verify-windows-app\.ps1 target\/release\/bundle\n/);
   assert.doesNotMatch(build, /permissions:|secrets\.|name: release-/);
@@ -825,6 +827,7 @@ test('the Windows preview can never hold up or change a Linux or macOS release',
 test('only the signing job of Windows can ask for an identity, and it stores no secret', () => {
   const release = '.github/workflows/release.yml';
   const sign = job(release, 'windows-sign');
+  assert.match(sign, /needs: \[validate, windows-build\]\n/);
   assert.match(sign, /if: needs\.windows-build\.outputs\.sign == 'true'\n/);
   assert.match(
     sign,
@@ -852,7 +855,8 @@ test('only the signing job of Windows can ask for an identity, and it stores no 
 
   // A failed signature stops the Windows files: nothing falls back to unsigned.
   const update = job(release, 'windows-update');
-  assert.match(update, /needs: \[windows-build, windows-sign\]\n/);
+  assert.match(update, /needs: \[validate, windows-build, windows-sign\]\n/);
+  assert.match(update, /!cancelled\(\) && needs\.validate\.result == 'success' &&\n/);
   assert.match(
     update,
     /needs\.windows-build\.result == 'success' &&\n\s+\(needs\.windows-sign\.result == 'success' \|\| needs\.windows-build\.outputs\.sign == 'false'\)\n/,
@@ -1046,11 +1050,183 @@ test('the Windows workflow reports on its own and can only read', () => {
   assert.match(after, /ORCHEVIA_WORKSPACE_ORIGIN/);
   // People try the unsigned installer. The one with a test signature stays here.
   const signed = after.indexOf('./scripts/package-windows.ps1');
-  assert.ok(signed > after.indexOf('name: orchevia-windows-x86_64-preview'));
+  const installer = after.indexOf('name: orchevia-windows-x86_64-preview');
+  const check = after.indexOf('run: ./scripts/verify-windows-app.ps1');
+  assert.ok(installer > 0 && check > installer && signed > check);
+  assert.match(windows, /windows-11:\n[^\n]*\n    needs: \[app\]/);
   assert.match(
     after.slice(signed),
     /verify-windows-app\.ps1 target\/release\/bundle -Publisher '[^']+' -Update\n/,
   );
   // Every script of the Windows release starts this workflow.
   assert.match(windows, /- 'scripts\/\*windows\*\.ps1'\n/);
+});
+
+test('CI result accepts skipped builds only on a verified main push', () => {
+  const reuse = {
+    ...passing,
+    REUSED: 'true',
+    MAIN_PUSH: 'true',
+    FRONTEND_RESULT: 'skipped',
+    RUST_CHANGED: 'false',
+    RUST_RESULT: 'skipped',
+    DESKTOP_CHANGED: 'false',
+    DESKTOP_RESULT: 'skipped',
+    MACOS_CHANGED: 'false',
+    MACOS_RESULT: 'skipped',
+  };
+  assert.equal(execute(result, { env: reuse }).status, 0);
+  for (const change of [
+    { MAIN_PUSH: 'false' },
+    { REUSED: 'false' },
+    { REUSED: '' },
+    { CHANGES_RESULT: 'failure' },
+    { FRONTEND_RESULT: 'cancelled' },
+    { RUST_RESULT: 'failure' },
+    { DESKTOP_RESULT: 'cancelled' },
+    { MACOS_RESULT: 'failure' },
+    { RUST_CHANGED: 'true', RUST_RESULT: 'success' },
+  ]) {
+    assert.notEqual(execute(result, { env: { ...reuse, ...change } }).status, 0);
+  }
+  const ci = '.github/workflows/ci.yml';
+  assert.match(job(ci, 'result'), /name: CI result\n[\s\S]+if: always\(\)/);
+  assert.match(
+    job(ci, 'result'),
+    /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/,
+  );
+  assert.match(job(ci, 'frontend'), /if: needs\.changes\.outputs\.reused != 'true'/);
+  const changes = job(ci, 'changes');
+  assert.match(
+    changes,
+    /node scripts\/ci-main\.mjs\n\s+else\n\s+node scripts\/ci-changes\.mjs/,
+  );
+  assert.match(changes, /git rev-parse 'HEAD\^\{tree\}'/);
+  assert.ok(changes.includes("git rev-parse 'HEAD^1'"));
+  assert.ok(
+    changes.includes(
+      'PR ${{ github.event.number }} on ${{ steps.paths.outputs.base }} tested ${{ steps.paths.outputs.tree }}',
+    ),
+  );
+  for (const id of ['rust', 'desktop', 'macos'])
+    assert.ok(job(ci, id).includes('name: Rust ${{ steps.compiler.outputs.cachekey }}'));
+  assert.ok(changes.includes('RUST_KEY: ${{ steps.toolchain.outputs.cachekey }}'));
+  for (const [id, key] of [
+    ['core', 'core-checks'],
+    ['desktop', 'desktop-checks'],
+  ]) {
+    assert.ok(
+      changes.includes(
+        `shared-key: ${key}\n          lookup-only: true\n          save-if: false`,
+      ),
+    );
+    assert.ok(
+      changes.includes(
+        `steps.${id}.outcome == 'success' && steps.${id}.outputs.cache-hit == 'true'`,
+      ),
+    );
+  }
+});
+
+test('tag checks and builds start together after the version check, publication needs both suites', () => {
+  const file = '.github/workflows/release.yml';
+  const settings = job(file, 'settings');
+  assert.match(settings, /pnpm version:check "\$GITHUB_REF_NAME"/);
+  assert.match(settings, /Select macOS signing mode/);
+  // check-version.test.mjs exercises this script in a fixture with no dependencies.
+  assert.equal(
+    JSON.parse(readFileSync('package.json', 'utf8')).scripts['version:check'],
+    'node scripts/check-version.mjs',
+  );
+  for (const id of ['interface', 'rust', 'build', 'windows-build'])
+    assert.match(job(file, id), /needs: \[settings\]\n/);
+  const ui = job(file, 'interface');
+  for (const cmd of ['test:delivery', 'format:check', 'lint', 'typecheck', 'test'])
+    assert.ok(ui.includes(`- run: pnpm ${cmd}\n`));
+  const rust = job(file, 'rust');
+  for (const cmd of [
+    'fmt --all -- --check',
+    'clippy -p orchevia-core --locked --all-targets -- -D warnings',
+    'test -p orchevia-core --locked',
+  ])
+    assert.ok(rust.includes(`- run: cargo ${cmd}\n`));
+  const build = job(file, 'build');
+  assert.equal(build.match(/needs\.settings\.outputs\.macos_notarize/g)?.length, 3);
+  assert.doesNotMatch(build, /needs\.validate/);
+  const gate = job(file, 'validate');
+  assert.match(gate, /needs: \[settings, interface, rust\]/);
+  assert.match(gate, /needs\.settings\.outputs\.macos_notarize/);
+  const checks = runBlock(file, 'Require both validation jobs');
+  const env = { SETTINGS: 'success', INTERFACE: 'success', RUST: 'success' };
+  assert.equal(execute(checks, { env }).status, 0);
+  for (const key of Object.keys(env)) {
+    assert.ok(gate.includes(`needs.${key.toLowerCase()}.result`));
+    for (const state of ['skipped', 'cancelled', 'failure', ''])
+      assert.notEqual(execute(checks, { env: { ...env, [key]: state } }).status, 0);
+  }
+  const publish = job(file, 'publish');
+  assert.match(publish, /needs: \[validate, build\]/);
+  assert.match(publish, /needs\.validate\.outputs\.macos_notarize/);
+  assert.doesNotMatch(publish, /^    if:/m);
+});
+
+test('every job has a limit and failed jobs cannot save partial Rust caches', () => {
+  for (const name of readdirSync('.github/workflows').filter((n) => n.endsWith('.yml'))) {
+    const path = join('.github/workflows', name);
+    const source = readFileSync(path, 'utf8');
+    const jobs = source.split('\njobs:\n')[1];
+    for (const [, id] of jobs.matchAll(/^  ([\w-]+):$/gm)) {
+      const body = job(path, id);
+      assert.match(body, /^    timeout-minutes: [1-9]\d?$/m, `${name}/${id}`);
+    }
+    assert.doesNotMatch(source, /cache-on-failure:/);
+  }
+});
+
+test('closed PR cleanup touches only its own merge ref and runs no PR code', () => {
+  const file = '.github/workflows/cleanup.yml';
+  const source = readFileSync(file, 'utf8');
+  assert.match(source, /pull_request_target:\n    types: \[closed\]/);
+  assert.match(source, /permissions: \{\}/);
+  assert.match(source, /permissions:\n      actions: write\n    steps:/);
+  assert.doesNotMatch(source, /uses:|checkout@|secrets\.|pull_request\.head/);
+  const script = runBlock(file, 'Delete the closed PR merge caches');
+  assert.doesNotMatch(script, /\$\{\{/);
+  const run = (value, caches = '') =>
+    execute(
+      `
+      gh() {
+        if [ "$2" = --paginate ]; then
+          [ "$3" = "repos/example/project/actions/caches?ref=refs/pull/132/merge&per_page=100" ] || return 1
+          printf '%s' "$CACHES"
+        else
+          echo "$*"
+        fi
+      }
+      ${script}`,
+      {
+        env: { PR_NUMBER: value, GITHUB_REPOSITORY: 'example/project', CACHES: caches },
+      },
+    );
+  const ok = run('132', '7\trefs/pull/132/merge\n9\trefs/pull/132/merge');
+  assert.equal(ok.status, 0);
+  assert.equal(
+    ok.stdout.trim(),
+    'api --method DELETE repos/example/project/actions/caches/7\napi --method DELETE repos/example/project/actions/caches/9',
+  );
+  assert.equal(run('132').status, 0);
+  for (const caches of [
+    '7\trefs/heads/main',
+    '9\trefs/pull/13/merge',
+    'key\trefs/pull/132/merge',
+  ]) {
+    const bad = run('132', caches);
+    assert.notEqual(bad.status, 0);
+    assert.equal(bad.stdout, '');
+  }
+  for (const value of ['', '0', '*', 'main', '1/merge', '1 2', '-a']) {
+    const bad = run(value);
+    assert.notEqual(bad.status, 0);
+    assert.equal(bad.stdout, '');
+  }
 });

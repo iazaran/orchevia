@@ -13,9 +13,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  validate:
-    name: Validate before release
+  settings:
+    name: Check the tag and select the signing mode
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       macos_notarize: ${{ steps.macmode.outputs.notarize }}
     steps:
@@ -36,31 +37,76 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Check tag and application versions
+        run: pnpm version:check "$GITHUB_REF_NAME"
+
+  interface:
+    name: Validate the interface and delivery scripts
+    needs: [settings]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
           cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:delivery
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  rust:
+    name: Validate Rust
+    needs: [settings]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: pnpm install --frozen-lockfile
-      - name: Check tag and application versions
-        run: pnpm version:check "$GITHUB_REF_NAME"
       # Restore main's dependency cache; a tag-scoped copy is never restored again.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
           shared-key: core-checks
           save-if: false
-      - run: pnpm test:delivery
-      - run: pnpm format:check
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
       - run: cargo fmt --all -- --check
       - run: cargo clippy -p orchevia-core --locked --all-targets -- -D warnings
       - run: cargo test -p orchevia-core --locked
 
+  # Builds run alongside both suites. Publication and Windows signing still
+  # require the two suites to pass, including when a dependency was skipped.
+  validate:
+    name: Validate before release
+    needs: [settings, interface, rust]
+    if: '!cancelled()'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      macos_notarize: ${{ needs.settings.outputs.macos_notarize }}
+    steps:
+      - name: Require both validation jobs
+        env:
+          SETTINGS: ${{ needs.settings.result }}
+          INTERFACE: ${{ needs.interface.result }}
+          RUST: ${{ needs.rust.result }}
+        run: |
+          test "$SETTINGS" = success
+          test "$INTERFACE" = success
+          test "$RUST" = success
+
   build:
     name: Build release (${{ matrix.os }} ${{ matrix.arch }})
-    needs: [validate]
+    needs: [settings]
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +130,7 @@ jobs:
             target: x86_64-apple-darwin
             bundles: app,dmg
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     # No dependency caches: a tag run can only restore caches saved by the same
     # tag or by main, so a release-scoped cache is never reused by the next tag.
     steps:
@@ -117,7 +164,7 @@ jobs:
           # Public, and empty until the owner registers the app: docs/microsoft-sign-in.md
           ORCHEVIA_MICROSOFT_CLIENT_ID: ${{ vars.ORCHEVIA_MICROSOFT_CLIENT_ID }}
           RELEASE_BUNDLES: ${{ matrix.bundles }}
-          MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
+          MACOS_NOTARIZE: ${{ needs.settings.outputs.macos_notarize }}
           RELEASE_TARGET: ${{ matrix.target }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -141,7 +188,7 @@ jobs:
           fi
       - name: Sign and notarize the macOS app and DMG
         timeout-minutes: 45
-        if: runner.os == 'macOS' && needs.validate.outputs.macos_notarize == 'true'
+        if: runner.os == 'macOS' && needs.settings.outputs.macos_notarize == 'true'
         shell: bash
         env:
           RELEASE_TARGET: ${{ matrix.target }}
@@ -189,7 +236,7 @@ jobs:
         timeout-minutes: 10
         env:
           RELEASE_TARGET: ${{ matrix.target }}
-          MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
+          MACOS_NOTARIZE: ${{ needs.settings.outputs.macos_notarize }}
           APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
         run: bash scripts/verify-macos-app.sh "target/$RELEASE_TARGET/release/bundle" --launch
       # The Linux counterpart: start the app from the .deb (unpacked) and the
@@ -293,6 +340,7 @@ jobs:
       actions: write
     needs: [validate, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -370,7 +418,7 @@ jobs:
   # no Windows installer and is complete in every other way.
   windows-build:
     name: Build the Windows preview
-    needs: [validate]
+    needs: [settings]
     runs-on: windows-latest
     timeout-minutes: 60
     outputs:
@@ -453,7 +501,7 @@ jobs:
   # environment that Azure trusts. No password or certificate is stored.
   windows-sign:
     name: Sign the Windows preview
-    needs: [windows-build]
+    needs: [validate, windows-build]
     if: needs.windows-build.outputs.sign == 'true'
     permissions:
       contents: read
@@ -519,11 +567,13 @@ jobs:
   # the installer alone, and copies offer the download.
   windows-update:
     name: Prepare the Windows files
-    needs: [windows-build, windows-sign]
+    needs: [validate, windows-build, windows-sign]
     if: >-
-      !cancelled() && needs.windows-build.result == 'success' &&
+      !cancelled() && needs.validate.result == 'success' &&
+      needs.windows-build.result == 'success' &&
       (needs.windows-sign.result == 'success' || needs.windows-build.outputs.sign == 'false')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -574,6 +624,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v8
         with:

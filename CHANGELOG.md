@@ -4,6 +4,24 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.2] - 2026-12-29
+
+### Changed
+
+- Desktop saves still update shared outlines. Online draft edits wait for review on desktop. Accept changes, reject them to restore the desktop outline online, or save a separate copy. You can also delete a draft that has no linked workflow here.
+- Simple shows the date and time, activity, costs, shortcuts and recent runs on Home. Choose one result or a reusable workflow. Both views keep the same Settings tabs, Run ID, budget estimate, Dry run and Generate button. Technical step options still fold away.
+- Workflow drafts match the names and words in descriptions of MCP tools before applying the limit of 100 per server. A large tool list could hide the requested action or drop its required arguments. Drafts now favor direct commands and app actions for routine work and ask for an explicit end to every route.
+
+### Added
+
+- Read project sections and tasks in one section of Todoist or Asana. The four new actions use the same connections. They were tested with local stand-ins.
+- Set up LM Studio CLI for text tasks and Nuxt UI for documentation searches. Check the connection before using either in a workflow.
+
+### Fixed
+
+- After Arrange, reopening a workflow no longer brings back an earlier pan or zoom. Repeating the same arrangement avoids an unnecessary save.
+- Making a sample from a real example could change the expected file location when part of the home folder name looked like a value to replace. The sample now keeps the same destination relative to home.
+
 ## [1.4.0] - 2026-12-29
 
 ### Added

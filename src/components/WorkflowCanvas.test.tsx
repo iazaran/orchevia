@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConfirmHost } from './ConfirmDialog';
-import { toFlowEdges, WorkflowCanvas } from './WorkflowCanvas';
+import { readWorkflowViewport, toFlowEdges, WorkflowCanvas } from './WorkflowCanvas';
 import { createEmptyWorkflow, type WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 
@@ -11,6 +11,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   useAppStore.setState({ updateActiveWorkflow: originalUpdate });
   localStorage.removeItem('orchevia.canvas.minimap');
+  localStorage.removeItem('orchevia.canvasViewport.v1');
 });
 it('changes arrangement only after Arrange and preserves connections/config', async () => {
   vi.stubGlobal(
@@ -38,13 +39,24 @@ it('changes arrangement only after Arrange and preserves connections/config', as
     profiles: [],
     updateActiveWorkflow: update,
   });
-  render(<WorkflowCanvas workflow={wf} />);
+  const pan = { x: 18, y: 39, zoom: 0.85 };
+  localStorage.setItem(
+    'orchevia.canvasViewport.v1',
+    JSON.stringify({ [wf.id]: pan, other: pan }),
+  );
+  const canvas = render(<WorkflowCanvas workflow={wf} />);
   const user = userEvent.setup();
+  expect(readWorkflowViewport(wf.id)).toEqual(pan);
   await user.selectOptions(screen.getByLabelText('Arrange direction'), 'horizontal');
   expect(update).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: '⤢ Arrange' }));
   expect(update).toHaveBeenCalledTimes(1);
   const changed = update.mock.calls[0]?.[0] as typeof wf;
+  expect(readWorkflowViewport(wf.id)).toBeNull();
+  expect(readWorkflowViewport('other')).toEqual(pan);
+  canvas.rerender(<WorkflowCanvas key={changed.id} workflow={changed} />);
+  await user.click(screen.getByRole('button', { name: '⤢ Arrange' }));
+  expect(update).toHaveBeenCalledTimes(1);
   expect(changed.edges).toEqual(wf.edges);
   expect(changed.nodes.map((n) => n.config)).toEqual(wf.nodes.map((n) => n.config));
   expect(changed.nodes[1]?.position.x).toBeGreaterThan(changed.nodes[0]?.position.x ?? 0);

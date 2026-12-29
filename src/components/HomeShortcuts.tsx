@@ -8,7 +8,6 @@ import {
   SHORTCUTS_SETTING,
   shortcutsOf,
 } from '../lib/home-shortcuts';
-import { useSimple } from '../lib/ui-mode';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import './HomeShortcuts.css';
@@ -115,7 +114,6 @@ export function HomeShortcuts({
   const workflows = useAppStore((s) => s.workflows);
   const schedules = useAppStore((s) => s.schedules);
   const watchers = useAppStore((s) => s.watchers);
-  const simple = useSimple();
   const startsByItself = useMemo(
     () =>
       new Set(
@@ -131,7 +129,7 @@ export function HomeShortcuts({
     chosen,
     startsByItself,
     now,
-    most: simple ? 4 : 6,
+    most: 6,
   });
   if (shortcuts.length === 0) return null;
   return (

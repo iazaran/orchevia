@@ -733,6 +733,12 @@ mod tests {
                 later,
             )
             .unwrap();
+        assert!(state.links[0].conflict);
+        assert!(c.targets(&db, &state, &json!({})).unwrap().is_empty());
+        let fp = state.links[0].fingerprint.clone();
+        state
+            .apply_version(&db, &d, &fp, d.revision, false)
+            .unwrap();
         prune(&db, &mut state);
         let mut payload = state.outgoing(&db, later, "new").unwrap();
         c.offer(&db, &state, &mut payload, later).unwrap();
@@ -887,6 +893,10 @@ mod tests {
             now,
         )
         .unwrap();
+        assert!(data.links[0].conflict);
+        let fp = data.links[0].fingerprint.clone();
+        data.apply_version(&db, &saved, &fp, saved.revision, false)
+            .unwrap();
         let mut payload = data.outgoing(&db, now, "a").unwrap();
         c.offer(&db, &data, &mut payload, now).unwrap();
         let workflow = &payload["controls"]["targets"][0];
@@ -931,6 +941,10 @@ mod tests {
                     now,
                 )
                 .unwrap();
+                assert!(data.links[0].conflict);
+                let fp = data.links[0].fingerprint.clone();
+                data.apply_version(&db, &saved, &fp, saved.revision, false)
+                    .unwrap();
             }
             let gate = &current["controls"]["targets"][1];
             assert_eq!(gate["actions"], json!(["cancel", "approve", "reject"]));

@@ -1181,6 +1181,28 @@ async fn task_apps_only_read_and_follow_opaque_cursors() {
         };
         let projects = bench.run("list-projects", project).await.unwrap();
         let fields = json!({"project":value(&projects.records[0], "id")});
+        let sections = bench.run("list-sections", fields.clone()).await.unwrap();
+        assert_eq!((sections.records.len(), sections.more), (2, false));
+        assert_eq!(value(&sections.records[0], "name"), "Packing");
+        assert_eq!(value(&sections.records[1], "name"), "Shipping");
+        let section = value(&sections.records[0], "id");
+        let section_tasks = bench
+            .run("list-section-tasks", json!({"section":section}))
+            .await
+            .unwrap();
+        assert_eq!(
+            (section_tasks.records.len(), section_tasks.more),
+            (2, false)
+        );
+        assert_eq!(value(&section_tasks.records[0], "title"), "Pack");
+        assert_eq!(value(&section_tasks.records[1], "title"), "Ship");
+        if asana {
+            assert_eq!(value(&section_tasks.records[0], "state"), "open");
+            assert_eq!(value(&section_tasks.records[1], "state"), "completed");
+        }
+        for id in ["list-sections", "list-section-tasks"] {
+            assert!(fields::read(bench.deed(id), &Default::default()).is_err());
+        }
         let tasks = bench.run("list-tasks", fields.clone()).await.unwrap();
         assert_eq!((tasks.records.len(), tasks.more), (2, false));
         let (a, b) = (&tasks.records[0], &tasks.records[1]);

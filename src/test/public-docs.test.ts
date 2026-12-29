@@ -43,15 +43,16 @@ describe('public documentation', () => {
     expect(readme).toContain(`${String(builtinTemplates().length)} templates for code`);
   });
 
-  it('keeps guide and roadmap totals in sync with the desktop catalogs', () => {
-    const roadmap = readFileSync('ROADMAP.md', 'utf8');
+  it('keeps guide totals in sync with the desktop catalogs', () => {
+    const agents = readFileSync('docs/agents.md', 'utf8');
+    const integrations = readFileSync('docs/integrations.md', 'utf8');
     const setup = readFileSync('docs/getting-started.md', 'utf8');
     const templates = readFileSync('docs/memory.md', 'utf8');
     const cliCount = BUILTIN_ADAPTERS.length + CUSTOM_CLI_PRESETS.length;
-    expect(roadmap).toContain(`${String(cliCount)} AI CLIs`);
-    expect(roadmap).toContain(`${String(MCP_PRESETS.length)} MCP setups`);
+    expect(agents).toContain(`${String(cliCount)} AI CLIs`);
+    expect(integrations).toContain(`${String(MCP_PRESETS.length)} MCP setups`);
     expect(setup).toContain(`${String(MCP_PRESETS.length)} setups`);
-    for (const text of [templates, roadmap])
+    for (const text of [templates, setup])
       expect(text).toContain(`${String(builtinTemplates().length)} built-in templates`);
   });
 

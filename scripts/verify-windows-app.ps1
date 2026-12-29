@@ -40,6 +40,25 @@ $database = Join-Path $env:APPDATA "$identifier\orchevia.db"
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orchevia'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 
+# Keep runner diagnostics usable when a later step (including cleanup) stalls.
+# Report resource use and process names only, never arguments or environment.
+function Show-RunnerState([string] $Stage) {
+  try {
+    $os = Get-CimInstance Win32_OperatingSystem -OperationTimeoutSec 5
+    $free = [Math]::Round($os.FreePhysicalMemory / 1024)
+    $disks = Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name):$([Math]::Round($_.Free / 1MB))" }
+    Write-Host "[$Stage] $free MiB RAM free, disk MiB free $disks"
+    $all = @(Get-Process)
+    $largest = @($all | Sort-Object WorkingSet64 -Descending | Select-Object -First 8)
+    $related = @($all | Where-Object ProcessName -Match '^(orchevia|msedgewebview2|node|uninstall|Un_|Au_|setup|pwsh|Runner\.)')
+    $summary = @($largest + $related) | Sort-Object Id -Unique | ForEach-Object {
+      "$($_.ProcessName)#$($_.Id)=$([Math]::Round($_.WorkingSet64 / 1MB))"
+    }
+    Write-Host "[$Stage] $($all.Count) processes, working sets in MiB: $summary"
+  }
+  catch { Write-Warning "Could not read runner usage at $Stage" }
+}
+
 function Wait-Until([string] $What, [int] $Seconds, [scriptblock] $Check) {
   $end = (Get-Date).AddSeconds($Seconds)
   while ((Get-Date) -lt $end) {
@@ -56,9 +75,10 @@ function Assert([bool] $Holds, [string] $What) {
 }
 # Go on after a problem that does not get in the way of the next checks.
 $problems = [System.Collections.Generic.List[string]]::new()
-function Check([bool] $Holds, [string] $What, $Seen = '') {
+function Check([bool] $Holds, [string] $What, $Seen = '', $Code = $null) {
   if ($Holds) { Write-Host "ok - $What"; return }
-  Write-Host "WRONG - $What`n  exit code $LASTEXITCODE, output: $Seen"
+  if ($null -eq $Code) { $Code = $LASTEXITCODE }
+  Write-Host "WRONG - $What`n  exit code $Code, output: $Seen"
   $problems.Add($What)
 }
 
@@ -162,6 +182,7 @@ try {
 
   # Then like somebody new: from the first start to a restart, without the old data.
   if ($Walk) {
+    Show-RunnerState 'before walk'
     Wait-Until 'the old data is gone' 30 {
       foreach ($place in $env:APPDATA, $env:LOCALAPPDATA) {
         Remove-Item (Join-Path $place $identifier) -Recurse -Force -ErrorAction SilentlyContinue
@@ -175,8 +196,20 @@ try {
     $before = Get-ItemProperty $policy -Name orchevia.exe -ErrorAction SilentlyContinue
     try {
       Set-ItemProperty $policy -Name orchevia.exe -Value '--remote-debugging-port=9333'
-      node (Join-Path $PSScriptRoot 'app-walk/walk.mjs') $app $Walk | Out-Host
-      Check ($LASTEXITCODE -eq 0) 'a person can use it, from the first start to a restart' 'see above'
+      $script = Join-Path $PSScriptRoot 'app-walk/walk.mjs'
+      $walkProcess = Start-Process node -NoNewWindow -PassThru -ArgumentList ('"{0}" "{1}" "{2}"' -f $script, $app, $Walk.TrimEnd('\'))
+      $deadline = (Get-Date).AddMinutes(5)
+      $sampleMs = 3000
+      while (-not $walkProcess.WaitForExit($sampleMs)) {
+        $sampleMs = 15000
+        Show-RunnerState 'during walk'
+        if ((Get-Date) -gt $deadline) {
+          if (-not $walkProcess.HasExited) { $walkProcess.Kill($true) }
+          throw 'The app walk did not finish in five minutes'
+        }
+      }
+      Check ($walkProcess.ExitCode -eq 0) 'a person can use it, from the first start to a restart' 'see above' $walkProcess.ExitCode
+      Show-RunnerState 'after walk'
     }
     finally {
       if ($before) { Set-ItemProperty $policy -Name orchevia.exe -Value $before.'orchevia.exe' }
@@ -195,11 +228,35 @@ finally {
 }
 
 # The uninstaller removes the program and the start at sign-in, not the data.
+# A fresh Windows user can have no Run key yet. Keep any other entries.
+if (-not (Test-Path $runKey)) {
+  Write-Host 'Creating the missing start-at-sign-in key for this test user.'
+  New-Item -Path $runKey | Out-Null
+}
 Set-ItemProperty $runKey -Name Orchevia -Value "`"$app`" --background"
-Start-Process (Join-Path $folder 'uninstall.exe') -ArgumentList '/S' -Wait
+Assert ((Get-ItemPropertyValue $runKey -Name Orchevia) -eq "`"$app`" --background") 'the start at sign-in is present before uninstall'
+Show-RunnerState 'before uninstall'
+# NSIS starts a temporary copy to remove itself. Wait for the launcher and
+# then check actual removal below, without waiting for every child process.
+$uninstaller = Start-Process (Join-Path $folder 'uninstall.exe') -ArgumentList '/S' -PassThru
+Write-Host "Uninstaller started, process $($uninstaller.Id)"
+if (-not $uninstaller.WaitForExit(60000)) {
+  Show-RunnerState 'uninstall timeout'
+  if (-not $uninstaller.HasExited) { $uninstaller.Kill($true) }
+  throw 'The uninstaller did not exit within 60 seconds'
+}
+Assert ($uninstaller.ExitCode -eq 0) "the uninstaller ends well (exit $($uninstaller.ExitCode))"
+Show-RunnerState 'after uninstall launcher'
 Wait-Until 'the program is gone' 60 { -not (Test-Path $app) } | Out-Null
 Wait-Until 'the uninstall entry is gone' 30 { -not (Test-Path $uninstallKey) } | Out-Null
-Check (-not (Get-ItemProperty $runKey -Name Orchevia -ErrorAction SilentlyContinue)) 'nothing starts at sign-in any more'
+Wait-Until 'nothing starts at sign-in any more' 30 {
+  -not (Get-ItemProperty $runKey -Name Orchevia -ErrorAction SilentlyContinue)
+} | Out-Null
+# The NSIS worker runs from a temporary directory after its launcher exits.
+Wait-Until 'the temporary uninstaller has exited' 60 {
+  -not (Get-Process -Name 'Un_*', 'Au_' -ErrorAction SilentlyContinue)
+} | Out-Null
 Check (Test-Path $database) 'the data stays'
+Show-RunnerState 'after uninstall'
 if ($problems.Count -gt 0) { throw "Wrong: $($problems -join '; ')" }
 Write-Host 'Installed, started, used from a terminal and uninstalled Orchevia.'

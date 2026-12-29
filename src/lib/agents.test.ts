@@ -445,6 +445,11 @@ describe('more AI CLIs', () => {
       expect(profile.adapter).toBe('custom');
       expect(preset.install).not.toMatch(/sudo/);
     }
+    const lms = CUSTOM_CLI_PRESETS.find((preset) => preset.executable === 'lms');
+    if (!lms) throw new Error('Missing LM Studio CLI');
+    expect(profileFromPreset(lms).extraArgs).toEqual(['chat', 'orchevia', '-p']);
+    expect(lms.textOnly).toBe(true);
+    expect(installIsCommand(lms.install)).toBe(false);
     // Ollama needs no account and keeps the model in its own arguments.
     expect(CUSTOM_CLI_PRESETS.find((p) => p.id === 'ollama')?.extraArgs[0]).toBe('run');
   });

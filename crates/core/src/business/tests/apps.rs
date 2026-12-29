@@ -959,6 +959,66 @@ pub(crate) fn task_lists() -> Stand {
                 200,
                 json!({"results":[{"id":"A1","name":"Shop"}],"next_cursor":null}),
             ),
+            "/api/v1/sections" => {
+                assert_eq!(asked.q("project_id"), "A1");
+                match asked.q("cursor") {
+                    "" => says(
+                        200,
+                        json!({"results":[{"id":"B2","name":"Packing"}],"next_cursor":"b+2"}),
+                    ),
+                    "b+2" => says(
+                        200,
+                        json!({"results":[{"id":"B3","name":"Shipping"}],"next_cursor":null}),
+                    ),
+                    _ => says(400, json!({})),
+                }
+            }
+            "/api/1.0/projects/1001/sections" => {
+                assert_eq!(asked.q("opt_fields"), "gid,name");
+                match asked.q("offset") {
+                    "" => says(
+                        200,
+                        json!({"data":[{"gid":"2002","name":"Packing"}],"next_page":{"offset":"b+2"}}),
+                    ),
+                    "b+2" => says(
+                        200,
+                        json!({"data":[{"gid":"2003","name":"Shipping"}],"next_page":null}),
+                    ),
+                    _ => says(400, json!({})),
+                }
+            }
+            "/api/v1/tasks" if !asked.q("section_id").is_empty() => {
+                assert_eq!(asked.q("section_id"), "B2");
+                assert!(asked.q("project_id").is_empty());
+                match asked.q("cursor") {
+                    "" => says(
+                        200,
+                        json!({"results":[{"id":"C3","content":"Pack","priority":3}],"next_cursor":"b+2"}),
+                    ),
+                    "b+2" => says(
+                        200,
+                        json!({"results":[{"id":"C4","content":"Ship","priority":4}],"next_cursor":null}),
+                    ),
+                    _ => says(400, json!({})),
+                }
+            }
+            "/api/1.0/sections/2002/tasks" => {
+                assert_eq!(
+                    asked.q("opt_fields"),
+                    "gid,name,assignee.name,due_on,due_at,completed,permalink_url"
+                );
+                match asked.q("offset") {
+                    "" => says(
+                        200,
+                        json!({"data":[{"gid":"3003","name":"Pack","completed":false}],"next_page":{"offset":"b+2"}}),
+                    ),
+                    "b+2" => says(
+                        200,
+                        json!({"data":[{"gid":"3004","name":"Ship","completed":true}],"next_page":null}),
+                    ),
+                    _ => says(400, json!({})),
+                }
+            }
             "/api/v1/tasks" => {
                 if asked.q("project_id").is_empty() {
                     return says(200, json!({"results":[],"next_cursor":null}));

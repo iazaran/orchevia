@@ -1761,7 +1761,7 @@ export function UsageView(): React.JSX.Element {
             </section>
           </EditOnly>
         )}
-        {part === 'costs' && (!simple || target.trim() !== '') && (
+        {part === 'costs' && (
           <section aria-label="What a budget is enough for">
             <h2>What a budget is enough for</h2>
             <details className="field-hint usage-about">

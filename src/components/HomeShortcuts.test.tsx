@@ -101,6 +101,8 @@ it('shows only what has something to say in the simple view', () => {
   const needs = screen.getByRole('region', { name: 'Needs you' });
   expect(needs.previousElementSibling).toHaveClass('home-hero');
   expect(screen.getByRole('region', { name: 'Recent runs' })).toBeInTheDocument();
-  for (const name of ['Running now', 'Up next', 'Usage this month', 'At a glance'])
+  for (const name of ['Usage this month', 'At a glance', 'Activity · last 14 days'])
+    expect(screen.getByRole('region', { name })).toBeVisible();
+  for (const name of ['Running now', 'Up next'])
     expect(screen.queryByRole('region', { name })).toBeNull();
 });

@@ -230,20 +230,27 @@ becomes available. **Resume sharing** is only needed after an explicit pause.
 
 ## Work on another computer
 
-Automatic sync brings names, step labels and positions back to the linked
-workflow. A workflow name used in a command or working folder needs local
-confirmation. A decision tree with no tools or approvals can also accept
-valid edits to its choices and routes. Private commands, profiles, prompts
-and credentials never come from an online outline.
+Saving on desktop updates the shared outline. Edits to the online draft
+wait for you on desktop, including changes to names and positions. A paired
+**Full workspace** edits the desktop directly with the permissions you gave it.
+Private commands, profiles, prompts and credentials stay out of shared outlines.
 
-Under **Connected devices → Online drafts**, choose **View draft** to see a
-matching copy. **Review changes** appears for a newer linked version or a
-conflict. Compare moved steps, names and connections. **Apply to current
-workflow** preserves its identity, schedules and settings for matching steps.
-Use **Save separate local copy** for an independent outline. Changes to
-executable routing and approvals require local acceptance. Set up new tools
-locally before running them. **Keep both and share** retains separate versions
-after simultaneous edits.
+Open **Workflows → Online drafts** or **Connected devices → Online drafts and
+version history**. Choose **Review changes** to compare both outlines.
+
+- **Accept changes** updates the current workflow. Matching steps keep their
+  local settings. Check routes, approvals and schedules before accepting.
+- **Reject changes** leaves the desktop workflow alone and publishes its
+  saved outline as the latest online version. If the draft changes while
+  you decide, sync and review the new version.
+- **Save separate local copy** keeps an independent outline. Set up tools
+  and schedules on desktop. The original stays available for review.
+  For simultaneous edits, **Keep both and share** publishes a second outline.
+
+**View draft** shows a matching copy or a draft without a linked workflow on
+this computer. An unlinked draft can be saved as a new workflow or removed
+with **Delete online draft**. Deleting it removes it from the online workspace
+for all devices. Local workflows are unaffected.
 
 **Version history** keeps the current outline and up to four earlier ones.
 The desktop keeps local settings for its retained versions in the local

@@ -105,6 +105,8 @@ export type WorkspaceAction =
       latest: number;
       restore: boolean;
     }
+  | { type: 'rejectVersion'; draft: SharedDraft; fingerprint: string }
+  | { type: 'deleteDraft'; draft: SharedDraft }
   | { type: 'import'; draft: SharedDraft };
 export interface SharePreview {
   fingerprint: string;
@@ -370,6 +372,66 @@ function localCopy(g: SharedGraph): Workflow {
     })),
     inputs: g.inputs.map((i) => ({ ...i, required: true })),
   };
+}
+// The simulation follows the desktop's public step IDs. Never take local
+// tool settings from an online step or match two workflows by name.
+function applyOutline(w: Workflow, base: SharedGraph, graph: SharedGraph): Workflow {
+  const copy = localCopy(graph);
+  const ids = new Map<string, string>();
+  const nodes = copy.nodes.map((node, i) => {
+    const index = base.steps.findIndex((s) => s.id === node.id);
+    const old = base.steps[index];
+    const local = w.nodes[index];
+    const next = graph.steps[i];
+    if (!next) throw new Error('Unresolved connection.');
+    if (old && (!local || local.type !== node.type || old.kind !== node.type))
+      throw new Error('A shared step changed type. Use a separate local copy.');
+    const id = local?.id ?? crypto.randomUUID();
+    ids.set(node.id, id);
+    if (!local || !old) return { ...node, id };
+    const result = { ...local, position: node.position };
+    if (next.label !== old.label) result.label = next.label;
+    if (JSON.stringify(next.condition) !== JSON.stringify(old.condition)) {
+      result.config = { ...local.config };
+      if (node.config.condition) result.config.condition = node.config.condition;
+      else delete result.config.condition;
+    }
+    return result;
+  });
+  const edges = copy.edges.map((e, i) => {
+    const prior = base.edges.findIndex(
+      (b) => JSON.stringify(b) === JSON.stringify(graph.edges[i]),
+    );
+    const source = ids.get(e.source);
+    const target = ids.get(e.target);
+    if (!source || !target) throw new Error('Unresolved connection.');
+    const old = w.edges[prior];
+    if (old && old.source === source && old.target === target) return old;
+    return { ...e, id: crypto.randomUUID(), source, target };
+  });
+  const updated = { ...w, name: graph.name, nodes, edges };
+  if (JSON.stringify(base.inputs) !== JSON.stringify(graph.inputs)) {
+    updated.inputs = (w.inputs ?? []).filter((input) => {
+      if (!base.inputs.some((b) => b.name === input.name)) return true;
+      const choices = graph.inputs.find((i) => i.name === input.name);
+      if (input.default !== undefined && !choices?.options.includes(input.default))
+        throw new Error(
+          'An online choice would remove a local default. Update the default on desktop first.',
+        );
+      return false;
+    });
+    for (const choice of copy.inputs ?? []) {
+      if (updated.inputs.some((i) => i.name === choice.name))
+        throw new Error('An input would replace a private desktop input.');
+      const local = w.inputs?.find((i) => i.name === choice.name);
+      updated.inputs.push(local ? { ...local, options: choice.options } : choice);
+    }
+  }
+  if (validateWorkflowLocal(updated).some((i) => i.severity === 'error'))
+    throw new Error(
+      'This version needs configuration. Save a separate copy and fix the flagged steps before replacing the workflow.',
+    );
+  return updated;
 }
 const initial = (): WorkspaceView => ({
   endpoint: 'simulation',
@@ -839,6 +901,7 @@ export class MockWorkspace {
             const current = data.drafts.find((d) => d.id === l.grant.id);
             if (current && current.revision !== l.grant.revision) {
               l.conflict = true;
+              l.pending = false;
               l.grant.canCheck = false;
               continue;
             }
@@ -873,8 +936,70 @@ export class MockWorkspace {
         data.reports = a.enabled;
         data.reportSalt = a.enabled ? (data.reportSalt ?? crypto.randomUUID()) : null;
         break;
-      case 'applyVersion':
-        throw new Error('Apply to a saved workflow in the connected desktop app.');
+      case 'deleteDraft':
+      case 'rejectVersion':
+      case 'applyVersion': {
+        const draft = a.draft;
+        const link = data.links.find((l) => l.grant.id === draft.id);
+        const current = data.drafts.find((d) => d.id === draft.id && !d.deleted);
+        const restore = a.type === 'applyVersion' && a.restore;
+        const same = (d: SharedDraft): boolean =>
+          JSON.stringify(d) === JSON.stringify(draft);
+        if (
+          !s.connected ||
+          data.paused ||
+          data.allowed?.workflows === false ||
+          !current ||
+          (a.type === 'applyVersion' && a.latest !== current.revision) ||
+          (restore
+            ? draft.revision >= current.revision || !data.history?.some(same)
+            : !same(current))
+        )
+          throw new Error('Check the current draft and sharing permissions.');
+        if (a.type === 'deleteDraft') {
+          if (link) throw new Error('This workflow changed. Compare it again.');
+          data.drafts = data.drafts.filter((d) => d.id !== draft.id);
+          data.history = (data.history ?? []).filter((d) => d.id !== draft.id);
+          break;
+        }
+        if (
+          !link?.grant.canEdit ||
+          link.suspended ||
+          link.pending ||
+          (!restore &&
+            (link.grant.revision >= draft.revision ||
+              (!link.conflict && !link.grant.revision))) ||
+          link.fingerprint !== a.fingerprint ||
+          (await preview(link.localId)).fingerprint !== a.fingerprint
+        )
+          throw new Error('This workflow changed. Compare it again.');
+        if (a.type === 'rejectVersion') {
+          const old = data.history ?? [];
+          data.history = [
+            structuredClone(current),
+            ...old.filter((d) => d.id === draft.id).slice(0, 3),
+            ...old.filter((d) => d.id !== draft.id),
+          ];
+          current.graph = structuredClone(link.graph);
+          current.revision++;
+          current.updatedAt = Date.now();
+          link.grant.revision = current.revision;
+          this.pointers.set(link.localId, { id: draft.id, revision: current.revision });
+        } else {
+          const original = workflows.find((w) => w.id === link.localId)?.definition;
+          if (!original) throw new Error('Workflow no longer available.');
+          const updated = applyOutline(original, link.graph, draft.graph);
+          const saved = await save(updated);
+          link.fingerprint = (await previewLocal(saved.definition)).fingerprint;
+          link.graph = structuredClone(draft.graph);
+          link.grant.revision = current.revision;
+          link.pending = restore;
+          data.applied = (data.applied ?? 0) + 1;
+        }
+        link.conflict = false;
+        link.grant.canCheck = false;
+        break;
+      }
       case 'import':
         if (
           a.draft.deleted ||
@@ -904,7 +1029,17 @@ export class MockWorkspace {
       }
     if (
       !s.connected ||
-      ['configure', 'share', 'unshare', 'follow', 'import', 'confirm'].includes(a.type) ||
+      [
+        'configure',
+        'share',
+        'unshare',
+        'follow',
+        'import',
+        'confirm',
+        'applyVersion',
+        'rejectVersion',
+        'deleteDraft',
+      ].includes(a.type) ||
       (s.controlUntil ?? 0) < Date.now()
     )
       s.controlUntil = null;

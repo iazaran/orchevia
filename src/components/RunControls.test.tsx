@@ -142,7 +142,7 @@ it('begins with the questions in the simple view', async () => {
   );
   const { unmount } = render(dialog({}));
   await screen.findByRole('dialog');
-  expect(screen.queryByRole('button', { name: /^Dry run/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Dry run/ })).toBeVisible();
   const more = screen.getByText('Memory and limits (optional)').closest('details');
   expect(more).not.toHaveAttribute('open');
   expect(more).toContainElement(screen.getByLabelText('Memory (optional)'));

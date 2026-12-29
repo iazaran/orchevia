@@ -223,9 +223,19 @@ export const appFamily = (app: BusinessApp): string =>
 export const isMicrosoftApp = (app: BusinessApp): boolean =>
   app.signIn.kind === 'microsoft';
 
+// A paired browser can update before its computer. Only that computer can
+// execute a ready action, so offer section reads once it confirms support.
+let taskSections = true;
+export function setTaskSectionsAvailable(available: boolean): void {
+  taskSections = available;
+}
+
+export const offersDeed = (deed: AppDeed): boolean =>
+  deed.hidden !== true &&
+  (taskSections || (deed.id !== 'list-sections' && deed.id !== 'list-section-tasks'));
+
 /** What a person can choose in an app. */
-export const appDeeds = (app: BusinessApp): AppDeed[] =>
-  app.actions.filter((deed) => deed.hidden !== true);
+export const appDeeds = (app: BusinessApp): AppDeed[] => app.actions.filter(offersDeed);
 
 /**
  * Whether it was tried with a real account: one action, or all of an app. When
@@ -242,7 +252,9 @@ export function knownAction(
   const deed =
     app === undefined
       ? undefined
-      : appDeeds(app).find((one) => one.id === action.action.trim());
+      : // Already saved steps still need their labels and fields while a
+        // paired browser waits for the computer's capabilities.
+        app.actions.find((one) => one.hidden !== true && one.id === action.action.trim());
   return app === undefined || deed === undefined ? null : { app, deed };
 }
 

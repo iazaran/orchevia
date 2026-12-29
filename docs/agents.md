@@ -1,6 +1,7 @@
 # AI CLI adapters & Agent Profiles
 
-Orchevia works with your AI in three ways:
+Orchevia supports 39 AI CLIs through built-in adapters and presets.
+Choose how to connect your AI.
 
 - **An AI program (CLI) on your computer**, with its own sign-in and your plan. This needs no
   key.
@@ -174,6 +175,7 @@ the profile, save it and use **Check setup**.
 | Deep Agents Code   | `dcode`        | `-q --no-stream -n`                         | Final answer only. Add `-S recommended` before `-n` for safe commands.               |
 | gptme              | `gptme`        | `-n`                                        | Acts without asking.                                                                 |
 | AIChat             | `aichat`       | `--no-stream --`                            | Use your configured model. Its tools and saved history settings still apply.         |
+| LM Studio CLI      | `lms`          | `chat orchevia -p`                          | Text only. Leave Model empty.                                                        |
 | ShellGPT           | `sgpt`         | `--no-md --no-cache --no-functions --`      | Text only, with functions and caching off. Leave Model empty.                        |
 | MiMo Code          | `mimo`         | `run`                                       | May edit files and run commands. Leave Model empty.                                  |
 
@@ -186,6 +188,12 @@ as a draft, a summary or a translation of pasted text. These commands were check
 against each project's documentation in December 2026; Auggie, Cline, Junie, Rovo
 Dev, Qoder and Kilo arrived in 0.5.3, Letta Code, Pi, Hermes, Devin and OpenClaw in
 0.6.0, and CodeBuddy Code, Command Code, Deep Agents Code, gptme and MiMo Code in 1.1.0.
+
+LM Studio includes the `lms` program. Run `lms ls`, then [load a downloaded model](https://lmstudio.ai/docs/cli/local-models/load)
+with `lms load MODEL_KEY --identifier orchevia`, replacing `MODEL_KEY` with its key.
+Check [one prompt](https://lmstudio.ai/docs/cli/local-models/chat) with `lms chat orchevia -p Hello` first. A different identifier belongs in the extra arguments.
+This CLI profile follows the usual rules for external programs. For local-only
+work use the direct LM Studio connection to this computer.
 
 For [AIChat](https://github.com/sigoden/aichat/wiki/Command-Line-Guide) and
 [ShellGPT](https://github.com/TheR1D/shell_gpt), configure the provider in a terminal first.

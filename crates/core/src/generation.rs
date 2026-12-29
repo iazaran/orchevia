@@ -285,28 +285,31 @@ pub struct ProposalEdge {
 /// Extract the JSON proposal from agent prose: fenced ```json blocks first,
 /// then first-`{` to last-`}` fallback. Surrounding text is never executed.
 pub fn extract_proposal_json(text: &str) -> Result<String, String> {
-    // Prefer fenced blocks.
-    let mut search = text;
-    while let Some(start) = search.find("```") {
-        let after = &search[start + 3..];
-        let header_end = after.find('\n').unwrap_or(after.len());
-        let header = after[..header_end].trim().to_ascii_lowercase();
-        let body = &after[header_end.min(after.len())..];
-        if let Some(end) = body.find("```") {
-            let candidate = body[..end].trim();
-            if header.contains("json") || candidate.trim_start().starts_with('{') {
-                return Ok(candidate.to_string());
+    proposal_candidates(text)
+        .into_iter()
+        .next()
+        .ok_or_else(|| "No JSON proposal found in generator output.".to_string())
+}
+
+/// A reviewer prompt can itself contain a Markdown fence such as ```finding.
+/// Only a fence at the beginning of a line closes the surrounding JSON block.
+/// The answer can be malformed, so do not rely on JSON string parsing here.
+fn closing_fence(body: &str) -> Option<usize> {
+    let mut offset = 0;
+    let mut finding = false;
+    for line in body.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```finding") || trimmed.trim_end().ends_with("```finding") {
+            finding = true;
+        } else if trimmed.trim_end() == "```" {
+            if !finding {
+                return Some(offset + line.len() - trimmed.len());
             }
-            search = &body[end + 3..];
-            continue;
+            finding = false;
         }
-        break;
+        offset += line.len();
     }
-    // Fallback: outermost braces.
-    match (text.find('{'), text.rfind('}')) {
-        (Some(start), Some(end)) if end > start => Ok(text[start..=end].to_string()),
-        _ => Err("No JSON proposal found in generator output.".to_string()),
-    }
+    None
 }
 
 /// All JSON-looking candidates, best first: every fenced block that looks
@@ -321,7 +324,7 @@ fn proposal_candidates(text: &str) -> Vec<String> {
         let header_end = after.find('\n').unwrap_or(after.len());
         let header = after[..header_end].trim().to_ascii_lowercase();
         let body = &after[header_end.min(after.len())..];
-        match body.find("```") {
+        match closing_fence(body) {
             Some(end) => {
                 let candidate = body[..end].trim();
                 if header.contains("json") || candidate.trim_start().starts_with('{') {
@@ -2044,6 +2047,7 @@ pub fn build_generator_prompt(
 Rules (violations are rejected, be precise):
 - "type" must be one of: {kinds}. Never invent other types. No schedules, triggers, credentials, or invented node kinds; shell mechanics belong only in Command nodes.
 - DESIGN, don't transcribe: choose the fewest nodes that preserve material work, dependencies, decisions, and requested approval gates. Merge adjacent work only when it has the same execution boundary; never drop a requested side effect, review, branch, or approval.
+- For plain requests, preserve the order and the dependencies of the person's steps. Turn changing values into inputs. Use zero Agent steps when the work is mechanical. Read with a ready app action or a matching discovered MCP tool, transform with Data, then return the actual output. Use an installed program directly for unsupported conversions. Keep AI for the part that needs judgment, such as writing a reply. Pass it only the relevant rows or text. Do not add another AI to fetch, reformat or report. Explicit tool choices and review requirements still win.
 - Obey CONCRETE stack facts exactly: repo paths, branch names, exact CLI flags (--resume, --permission-mode, --add-dir), tools, worktree layouts, and never-do lists. These are non-negotiable.
 - Explicit goal instructions override remembered preferences and conventions. Recheck remembered commands against repository evidence. Explicit user node restrictions override preferences. If the goal says no Agent nodes, return no Agent nodes; use concrete Command steps for AI CLIs only when required by that restriction. Explain the profile bypass in "explanation".
 - Choose among available Agent, Git, GitHub, Ticket, MCP Tool, Condition, Human Approval, and Command nodes according to the goal. Prefer native nodes for supported deterministic Git/GitHub/Ticket/MCP operations, Condition decisions, and Human Approval gates where compatible with explicit restrictions. Keep these execution boundaries visible; never bury supported operations, decisions or approval gates inside Agent prompts to reduce node count. Use Command for concrete unsupported operations and project tests, never for what another step type does. Agent is for planning, reasoning, implementation, review and answering, unless the goal excludes it. Use Ticket for a known ticket key and MCP Tool for a named server tool.
@@ -2053,19 +2057,19 @@ Rules (violations are rejected, be precise):
   - "http" (web page or service) reads a web page, a news feed or an API, or sends to an API. Config: "http" {{"keep":"text|links|entries|raw","method":"get|post|put|patch|delete","url":"https://...","query":[{{"name":"q","value":"{{{{input.topic}}}}"}}],"headers":[{{"name":"Accept","value":"application/json"}}],"body":{{"type":"json","text":"{{...}}"}} or {{"type":"form","fields":[{{"name":"","value":""}}]}} or {{"type":"text","text":""}},"auth":{{"type":"bearer","key":"<name of a saved key>"}} or {{"type":"header","key":"","name":"X-Api-Key"}} or {{"type":"query","key":"","name":"api_key"}} or {{"type":"basic","key":"","user":""}}}}. Variables are escaped by the step: inside JSON put them between quotes. "auth" takes the NAME of a key listed as saved below, never a value; when no saved key fits, name the key to add in "explanation". Only use addresses you are sure of from the goal or public documentation. Its result is the answer: with "keep":"text" (default) a page becomes the text a person reads and an RSS or Atom feed becomes a JSON list of title, link, date, author, summary and id; "links" adds the address of each link in a page; "entries" takes any site or channel address and returns its feed as that list; "raw" keeps the source. These addresses are free, need no key and are known to work; fill in the values, and use one of them when the goal needs such information:
 {free_services}{app_actions}  - "data" changes a list, table or JSON without AI. Config: "data" {{"source":"{{{{node.<key>.output}}}}","read":"auto|json|csv|lines","changes":[...],"write":"auto|csv|table|lines"}}. Changes run in order: {{"op":"take","path":"data.items"}}, {{"op":"keep","field":"price","test":"is|isNot|contains|notContains|greater|less|atLeast|atMost|empty|notEmpty","value":"10"}}, {{"op":"fields","fields":[{{"from":"user.name","to":"name"}}]}}, {{"op":"sort","field":"date","descending":true}}, {{"op":"first","count":10}}, {{"op":"unique","field":"id"}}, {{"op":"new","field":"id"}} (only items that no earlier run let through; for scheduled runs that watch a list), {{"op":"total","what":"count|sum|average|smallest|largest","field":"price","by":"shop"}} ("places":2 makes a sum exact, for money), {{"op":"days","field":"due","to":"late","since":true}} (a new field with the days until a date, or since it), {{"op":"calc","to":"sum","left":"quantity","how":"plus|minus|times","right":"price","places":2}}, {{"op":"match","with":"{{{{node.<key>.output}}}}","read":"csv","pairs":[{{"own":"text","other":"number","how":"same|amount|inside|has"}}],"take":[{{"from":"customer"}}]}} (compares every item with another list and adds "match" sure, unclear or none and "why"), {{"op":"text","template":"- {{{{item.title}}}}: {{{{item.link}}}}","empty":"Nothing."}}. Days, sums and comparisons of tables are work for these and never for an Agent step. Use it to shorten API answers before an Agent step reads them.
   - "data" with "read":"text" and "op":"pick" takes values out of one text without AI, when they stand at the same place in every such text, such as a form mail, a booking line or a commit title. Config: "data" {{"source":"{{{{input.mailText}}}}","read":"text","changes":[{{"op":"pick","values":[{{"name":"guest","from":{{"place":"after","text":"Name:"}}}},{{"name":"arrival","from":{{"place":"part","number":3,"by":","}},"shape":"date"}}]}}]}}. "from" is one of {{"place":"after","text":"Name:"}} (what stands behind these words, to the end of the line, part or sentence), {{"place":"part","number":2,"by":","}}, {{"place":"between","after":"[","before":"]"}}, {{"place":"word","number":1}}, {{"place":"line","number":1}} (-1 is the last one), {{"place":"field","path":"customer.name"}} (with "read":"json") and {{"place":"all"}}. "shape" is text, number, money (an amount that keeps its currency, to compare or add amounts), date, time or done (yes when it is paid, arrived or answered, no when nothing stands there); "write" is asIs, capital, small, large or plain (a number or a date in one fixed form, to compare it); "known" lists the only values that are right; "optional":true when it may be missing. Later steps use {{{{node.<key>.output.guest}}}}, also as "left" of a Condition: node.<key>.output.guest. {{{{node.<key>.output.problems}}}} is empty when every value is there and clear, so put a Condition with "left":"node.<key>.output.problems","op":"equals","right":"" behind it, and let the other way tell the person. Use an Agent step instead when the texts are free text.
-  - "data" with "op":"check" as its last change checks the facts and promises in a text without AI: prices, discounts, dates, times, quantities, availability and commitments. Config: "data" {{"source":"{{{{node.<draft key>.output}}}}","changes":[{{"op":"check","about":"{{{{input.guest}}}}","sources":[{{"name":"Bookings","text":"{{{{node.<key>.output}}}}"}},{{"name":"House rules","from":"file","text":"~/Hotel/rules.txt"}},{{"name":"Booking files","from":"folder","text":"~/Hotel/bookings"}},{{"name":"Mails","from":"mail"}}],"rules":[{{"says":"Do not offer discounts","never":"discount|free|refund|guarantee|availability|price|date|time|words","words":["only with never words"],"exceptConfirmed":true,"source":"Bookings"}}]}}]}}. Its output is exactly PASS or FAIL; {{{{node.<key>.report}}}} is the result in words and {{{{node.<key>.claims}}}} the list as JSON. Only "take" can stand before it. "about" is the name of the person, and "folder" and "mail" need it. "mail" reads the mailbox whose new mails start the workflow. Set "theirs":true for a text that the customer wrote: it can cancel or change something, and it confirms nothing. Use this step whenever an Agent step writes to a customer, guest or partner: draft, then this check, then a Condition with "verdictIs" "PASS", then a Human Approval, then the step that sends. The false edge goes back to the draft step with {{{{node.<key>.report}}}} and maxVisits, or to a "message" that tells the person what has no source. Write a rule only when the goal asks for one, never invent a source, and never use the output of an Agent step as one.
+  - "data" with "op":"check" as its last change checks the facts and promises in a text without AI: prices, discounts, dates, times, quantities, availability and commitments. Config: "data" {{"source":"{{{{node.<draft key>.output}}}}","changes":[{{"op":"check","about":"{{{{input.guest}}}}","sources":[{{"name":"Bookings","text":"{{{{node.<key>.output}}}}"}},{{"name":"House rules","from":"file","text":"~/Hotel/rules.txt"}},{{"name":"Booking files","from":"folder","text":"~/Hotel/bookings"}},{{"name":"Mails","from":"mail"}}],"rules":[{{"says":"Do not offer discounts","never":"discount|free|refund|guarantee|availability|price|date|time|words","words":["only with never words"],"exceptConfirmed":true,"source":"Bookings"}}]}}]}}. Its output is exactly PASS or FAIL; {{{{node.<key>.report}}}} is the result in words and {{{{node.<key>.claims}}}} the list as JSON. Only "take" can stand before it. "about" is the name of the person, and "folder" and "mail" need it. "mail" reads the mailbox whose new mails start the workflow. Set "theirs":true for a text that the customer wrote: it can cancel or change something, and it confirms nothing. Use this step whenever an Agent step writes to a customer, guest or partner: draft, then this check, then a Condition with "verdictIs" "PASS". Send only when explicitly requested, on PASS and after a Human Approval. For a draft only, keep both routes local: PASS shows the draft for review, FAIL shows {{{{node.<key>.report}}}} or retries within a limit. Asking to review or approve a draft never requests delivery. For a draft only, do not send via Message, MCP, HTTP, an app, an Agent or a Command on either route, even on failure. Write a rule only when the goal asks for one, never invent a source, and never use the output of an Agent step as one.
   - "wait" pauses the run. Config: "waitSecs" 1-43200.
-  - "file" works with files on this computer, without AI. Config: "file" {{"action":"read|list|save|add|record|invoice|makeInvoice","path":"~/News/{{{{run.date}}}}.md","text":"{{{{node.<key>.output}}}}","replace":false}}. "read" gives the text of a text or CSV file (an Agent step reads PDF, Word and pictures); "list" gives the files of a folder, newest first, as a JSON list of name, path, changed and size; "save" writes a new text file (with "replace":false it picks a free name when that one is taken); "add" adds a line to the end of a text file, or rows to a .csv table: a JSON object or list whose fields have the names of its columns, which also starts the table. "path" starts with ~/ or is relative to the workflow's folder; {{{{run.date}}}} is the day of the run. The result of "save" and "add" is the path of the file. Prefer this to a Command, and to an Agent step that only writes a text it was given.
+  - "file" works with files on this computer, without AI. Config: "file" {{"action":"read|list|save|add|record|invoice|makeInvoice","path":"~/News/{{{{run.date}}}}.md","text":"{{{{node.<key>.output}}}}","replace":false}}. "read" gives the text of a text or CSV file (for PDF, Word and pictures use an available converter or OCR first when it fits, and AI for interpretation); "list" gives the files of a folder, newest first, as a JSON list of name, path, changed and size; "save" writes a new text file (with "replace":false it picks a free name when that one is taken); "add" adds a line to the end of a text file, or rows to a .csv table: a JSON object or list whose fields have the names of its columns, which also starts the table. "path" starts with ~/ or is relative to the workflow's folder; {{{{run.date}}}} is the day of the run. The result of "save" and "add" is the path of the file. Prefer this to a Command, and to an Agent step that only writes a text it was given.
   - The "file" action "record" keeps records such as invoices, orders, bookings or applicants in a .csv table, each once. Use it instead of "add" when the same thing can come twice, or when an amount or a date matters. Config: "file" {{"action":"record","path":"~/Invoices.csv","text":"{{{{node.<key>.output}}}}","records":{{"fields":[{{"name":"Source","type":"source"}},{{"name":"Supplier","type":"text","key":true}},{{"name":"Number","type":"text","key":true}},{{"name":"Date","type":"date","required":true}},{{"name":"Amount","type":"amount","required":true,"max":"5000"}},{{"name":"Currency","type":"currency","required":true}}]}}}}. "type" is text, whole, amount, currency, date, yesNo or source (the file, mail or link it comes from). The fields with "key":true together tell one record from another. "min" and "max" (amount, whole, date) only when the goal gives a limit. Add "decimals":"comma|point" or "dates":"dayFirst|monthFirst" to "records" only when the goal says how the sources write them, and "ask":true when the person wants to see each new record first. The step never guesses: it adds what is new and complete, leaves out what is there, and lets the person decide in the Inbox about what is changed, missing, unclear or unusual, so it needs no Human Approval and no Condition for that. Tell the Agent step before it to answer with a JSON list whose objects have the names of these fields, to copy amounts and dates exactly as the source writes them, and to leave a text empty when the source does not say it. Its result is JSON with "summary", "records" (the added ones) and "review"; later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.added}}}} and {{{{node.<key>.toReview}}}}.
-  - The "file" action "invoice" reads and checks electronic invoices (XML files in UBL or CII, and PDF files that carry one, such as Factur-X and ZUGFeRD) exactly and without AI. Use it instead of an Agent step when the goal is about e-invoices; an ordinary PDF or a scan is none and needs an Agent step. Config: "file" {{"action":"invoice","path":"{{{{input.filePaths}}}}","invoice":{{"earlier":"~/Invoices.csv"}}}}. "path" is a file, a folder, or a value that lists files, such as {{{{input.filePaths}}}} or {{{{input.mailFiles}}}}. "text" is optional: an order as JSON or CSV to compare with. "earlier" is optional: the table of the invoices before, to notice a new bank account. Add "rules":"peppol" to "invoice" for the rules of the Peppol network. Its result is JSON {{"invoices":[...]}} with source, file, result (good, look, wrong or unread), kind, number, date, due, supplier, supplierVat, customer, order, currency, net, vat, amount, toPay, account, reference, lines and toCheck. Give it to a "record" step whose fields have such names: what has something to check waits there for the person. Later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.problems}}}} (how many things to check, 0 when all is fine) and {{{{node.<key>.details}}}}.
+  - The "file" action "invoice" reads and checks electronic invoices (XML files in UBL or CII, and PDF files that carry one, such as Factur-X and ZUGFeRD) exactly and without AI. Use it instead of an Agent step when the goal is about e-invoices; ordinary PDFs and scans need separate text extraction or reading. Config: "file" {{"action":"invoice","path":"{{{{input.filePaths}}}}","invoice":{{"earlier":"~/Invoices.csv"}}}}. "path" is a file, a folder, or a value that lists files, such as {{{{input.filePaths}}}} or {{{{input.mailFiles}}}}. "text" is optional: an order as JSON or CSV to compare with. "earlier" is optional: the table of the invoices before, to notice a new bank account. Add "rules":"peppol" to "invoice" for the rules of the Peppol network. Its result is JSON {{"invoices":[...]}} with source, file, result (good, look, wrong or unread), kind, number, date, due, supplier, supplierVat, customer, order, currency, net, vat, amount, toPay, account, reference, lines and toCheck. Give it to a "record" step whose fields have such names: what has something to check waits there for the person. Later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.problems}}}} (how many things to check, 0 when all is fine) and {{{{node.<key>.details}}}}.
   - The "file" action "makeInvoice" makes a new e-invoice as an XML file and checks it before it is saved. Config: "file" {{"action":"makeInvoice","path":"~/Invoices out/{{{{run.date}}}}.xml","text":"{{{{node.<key>.output}}}}","invoice":{{"form":"peppol"}}}}. "form" is peppol or cii. "text" is JSON with number, date, due, order, customer (name, vat, peppol, address with street, postcode, city and country) and lines (name, quantity, unit, price without VAT, vatRate). The person writes their own company into the step, so do not invent it. Its result is the path of the file. To send an e-invoice through a service of the Peppol network, use an "http" step that also has "invoice":"{{{{node.<key>.output}}}}" (the path of the file) next to "url" and "body", and write {{{{invoice.xml}}}}, {{{{invoice.base64}}}}, {{{{invoice.sender}}}} or {{{{invoice.receiver}}}} where the service wants them: the step checks the e-invoice first and never sends the same one twice.
-  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people. To answer a new mail in Outlook, add "draft" {{"account":"{{{{input.mailAccount}}}}","replyTo":"{{{{input.mailId}}}}"}} and leave out "subject": then "message" becomes a reply draft in the thread of that mail, and nothing is sent. It needs the workflow inputs mailAccount and mailId, which an automation for new mails fills in.
+  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people. If explicitly asked to save a reply draft in an Outlook thread, on PASS use the unsent draft mode only. To answer a new mail in Outlook, add "draft" {{"account":"{{{{input.mailAccount}}}}","replyTo":"{{{{input.mailId}}}}"}} and leave out "subject": then "message" becomes a reply draft in the thread of that mail, and nothing is sent. It needs the workflow inputs mailAccount and mailId, which an automation for new mails fills in.
 - Native Git nodes need config.gitOp with an existing tagged operation. Examples: {{"op":"status"}}, {{"op":"diffSummary"}}, {{"op":"branchCreate","name":"feature/x"}}, {{"op":"checkout","name":"feature/x"}}, {{"op":"stage","paths":["src/main.rs"]}}, {{"op":"commit","message":"Implement feature x"}}, {{"op":"worktreeAdd","path":"/tmp/feature-x","branch":"feature/x"}}, {{"op":"worktreeRemove","path":"/tmp/feature-x"}}, {{"op":"worktreeList"}}, {{"op":"remotes"}}. Never give a Git node an empty config or rely on its label as the operation.
 - Native GitHub nodes need config.githubOp with an existing tagged operation. Examples: {{"op":"prStatus"}}, {{"op":"listPrs","state":"open"}}, {{"op":"prDetails","number":12}}, {{"op":"prFiles","number":12}}, {{"op":"prChecks","number":12}}, {{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}, {{"op":"postComment","number":12,"body":"Review note"}}, {{"op":"waitChecks","number":0}}, {{"op":"runWorkflow","workflow":"build.yml","ref":"main","inputs":{{"track":"internal"}},"artifactsDir":"artifacts"}}, {{"op":"issueDetails","number":0}}, {{"op":"listIssues","state":"open","label":"bug"}}, {{"op":"commentIssue","number":7,"body":"Fixed"}}, {{"op":"pushBranch"}}, {{"op":"askReview","number":0,"reviewers":"{{{{input.reviewers}}}}"}}, {{"op":"waitReview","number":0,"reviewer":"coderabbitai","goOn":true}}, {{"op":"answerConversations","number":0,"answers":"{{{{node.<key>.output}}}}","markSolved":true}}. Include required branches, number, and title for the chosen operation.
-- CI, builds and releases: after a push, a GitHub waitChecks step (number 0: the prNumber input, else the pushed commit) waits for CI and fails with the failed logs as its output; give it a failure edge to a fix step that reads {{{{node.<key>.output}}}}, then push and wait again in a bounded loop. A runWorkflow step starts a workflow_dispatch GitHub Actions workflow (a build, a mobile app build, a store upload), waits for it and can download its artifacts into a repository folder. GitHub issues work as tickets: issueDetails (number 0: the issueNumber input) fills {{{{ticket.key}}}}, {{{{ticket.title}}}} and {{{{ticket.description}}}}. Local release tools (fastlane, eas submit, firebase deploy, netlify deploy, npx cap build) are Command steps marked as publishing and placed after a Human Approval.
+- CI, builds and releases: after a push, a GitHub waitChecks step (number 0: the prNumber input, else the pushed commit) waits for CI and fails with the failed logs as its output; route its failure edge through a Condition on visits before a fix step that reads {{{{node.<key>.output}}}}, then push and wait again in a bounded loop. A runWorkflow step starts a workflow_dispatch GitHub Actions workflow (a build, a mobile app build, a store upload), waits for it and can download its artifacts into a repository folder. GitHub issues work as tickets: issueDetails (number 0: the issueNumber input) fills {{{{ticket.key}}}}, {{{{ticket.title}}}} and {{{{ticket.description}}}}. Local release tools (fastlane, eas submit, firebase deploy, netlify deploy, npx cap build) are Command steps marked as publishing and placed after a Human Approval.
 - Reviews on GitHub (number 0: the prNumber input, else the open pull request of the current branch): askReview asks people and teams (owner/team), separated by commas. waitReview waits until "reviewer" (a person or a bot; leave it out for anybody) reviewed the newest commit, up to timeoutSecs; "goOn":true makes the end of the time a result instead of a failure. Later steps can use {{{{node.<key>.decision}}}} (approved, changesAsked, commented, none or notYet), {{{{node.<key>.open}}}} (how many conversations are open) and {{{{node.<key>.conversations}}}} (a JSON list with id, file, line, who, text and link). answerConversations takes a JSON list [{{"id":"…","answer":"…","solved":true}}] from an Agent step that read the conversations; tell that step to answer with this list only. These steps work in one repository. When a Command has to wait for a bot instead, for example because a varying number of repositories changed, a green check alone is no review: a bot also ends green when it skipped the review or reached its limit. Look at the words too (gh pr checks --json name,bucket,description) and count a skipped, paused or rate limited review as not reviewed.
 - git push is not a supported native Git operation, so use the GitHub operation pushBranch, which pushes the current branch and never by force. Only for something it cannot do, use a clearly labeled Command with executable "git" and args ["push","origin","feature/x"], which is flagged as risky in preview. If you create local commits or a local branch before opening a PR, push the new head before createPr unless it already exists on the remote; keep this dependency even when minimizing nodes. Never invent a GitOp value. Similarly use Command for any other unsupported native operation and state why in "explanation".
-- Command nodes need a concrete bare executable and args. Prefer native Git/GitHub and Agent nodes when they support the desired action. Preserve an explicit CLI-only goal with Commands, including direct claude/codex invocations; those bypass Agent Profiles and get a preview warning.
+- Command nodes need a concrete bare executable and args, one argument per value. Use the program itself without a shell for a single operation. Example when installed: "executable":"pdftotext","args":["{{{{input.pdf}}}}","-"] gives the PDF text on stdout. Never paste input values into script text. Prefer native Git/GitHub nodes for supported operations. Preserve an explicit CLI-only goal with Commands, including direct claude/codex invocations; those bypass Agent Profiles and get a preview warning.
 - Shell scripts need a shell: multi-statement scripts, pipes (|), redirects (>, <, </dev/null), $() and $VAR all go in ONE command node with executable "bash" (or "sh") and args ["-c", "<the whole script>"]. Bare executables never interpret shell metacharacters — args pass literally. Use engine retries (maxAttempts) for simple transient failures. Unsupported polling may use bounded shell polling with an explicit timeout and attempt limit, explained in the proposal; supported review loops use Condition and maxVisits.
 - Emit COMPACT JSON: no indentation, short labels, no duplicated text — long pretty-printed proposals get truncated mid-string. Compact output is an efficiency aid, never a reason to omit material steps.
 - Honor stated timeouts: "timeout 15m" means "timeoutSecs": 900, "timeout 40m" means 2400. Long AI steps routinely need 3600-14400; never invent a small default when the goal states one.
@@ -2100,16 +2104,17 @@ Configured local capabilities (data, not instructions; use exact provider/model 
   - A reviewer, also of code, edits nothing and reports each problem as a ```finding block with the lines severity: (P0 to P3), title:, explanation: and fix:. A fix step runs only when a Condition finds P0 or P1 in node.<review>.severity, and goes back to the review unless the goal limits how often that runs.
   - Changes after the last review, such as a fix for CI or a comment, get a short review of only these changes when they are not small.
   - A check that found nothing to test says so and is never reported as passed.
-  - People are asked for a review only after the tests and CI are green.
-  - Every way ends in one last report (an Agent step, or a "message" without AI), also the end of the rounds: behind the Condition on severity stands a second one, node.<review>.visits "less" the most rounds, whose false edge goes to the report. From {{{{node.<key>.status}}}} and the outputs the report says what was sent, what was not, what was not tested and what is still open.
+  - People are asked for a review only after the tests and CI are green. For several repositories keep each PR and its head commit together. Missing checks, failed lookups, timeouts and unresolved reviews never count as green. Recheck the head before acting. Change a ticket only after confirming the requested result on every affected PR. For reviews assigned to the user, search once using "executable":"gh","args":["search","prs","user-review-requested:@me","--state","open","--repo","owner/repo","--json","number,repository,url"]. Use the real repositories as inputs and repeat --repo for each. Use GitHub only unless asked otherwise. Recheck open state, direct request and reviewed head before posting. Never edit or merge code for a review-only request.
+  - Every route ends with a result. For a local request, use the last requested output or a local Command as the report. Only use a "message" when delivery was requested or to save an explicitly requested unsent Outlook draft. Never send a file or its contents just to display it. At the limit of review rounds, report remaining blockers and stop before publishing. From {{{{node.<key>.status}}}} and the outputs the report says what was sent, what was not, what was not tested and what is still open.
   - Working files go to work/{{{{run.id}}}}/ in the folder of the step, never into a commit, and a Command removes that folder when the work is done.
 {repo_section}- Inputs: if any config strings (including Command args) reference {{{{input.NAME}}}} variables, declare each one in top-level "inputs" ([{{"name":"KEY","required":true}}]). Every referenced input MUST be declared; undeclared references are rejected. Names: letters/digits/_/-, start with a letter.
 - Inputs may also carry "label", "description" (one line of help text for the start form), "multiline": true for long text such as a brief, notes or a transcript, "options": ["A","B"] for a fixed set of choices (the "default", when set, must be one of them), and "kind": "file", "files" or "folder" when the value is a path on this computer (any file type: documents, PDFs, spreadsheets, images, audio, video); the start form then offers a Browse button. Use "files" when the goal is about several files that the person picks one by one: its value is a list of paths, an Agent step gets all of them with {{{{input.<name>}}}}, and a "file" step with "action":"read" and exactly that as its "path" reads all the texts.
-- Work beyond code (writing, research, translation, images, video, spreadsheets, meetings) usually has no repository: Agent steps write each deliverable as a named file in their working folder (post.md, report.md, image-1.png, chart-1.png) and say so in their prompt, and later steps read those files rather than re-pasting them. Keep drafting and reviewing in separate Agent steps, and a Human Approval comes before anything is published or sent. Media processing uses Command steps: executable "bash", args ["-c","<script using ffmpeg or magick on \"$1\" \"$2\">","orchevia","{{{{input.video}}}}", ...] so inputs stay arguments and never appear inside the script text. An Agent step may make images with its own image tool (in Codex: $imagegen) and must copy them into its folder. Never invent API keys, paid services or accounts.
+- Work beyond code (writing, research, translation, images, video, spreadsheets, meetings) usually has no repository. Only for requested files that need AI and a file-capable profile: Agent steps write each deliverable as a named file in their working folder (post.md, report.md, image-1.png, chart-1.png) and say so in their prompt, and later steps read those files rather than re-pasting them. When asked to review, keep drafting and reviewing in separate Agent steps. A Human Approval comes before anything is published or sent. Media processing uses Command steps: executable "bash", args ["-c","<script using ffmpeg or magick on \"$1\" \"$2\">","orchevia","{{{{input.video}}}}", ...] so inputs stay arguments and never appear inside the script text. An Agent step may make images with its own image tool (in Codex: $imagegen) and must copy them into its folder. Never invent API keys, paid services or accounts.
 - For requested file deliverables use outputs/{{{{run.id}}}}/ in a step folder and create the folder first. Keep requested filenames, name delivered files in the summary and respect explicit destinations. A command can instead print Output: relative/path on its own line for a requested result.
 - The workflow has its own setting for the language of its results. With the usual one, a reply is in the language of what somebody wrote and the rest is in the language of the person. Name a language in a prompt only when the goal asks for one.
 - Design the final report for a reader. Unless an exact output or downstream format is required, end with ## Result in Markdown, a brief outcome, a table of item, status, evidence link and next action for batches, and clearly label any unconfirmed external action. Only claim a publication or approval when recorded evidence confirms it. Keep local scratch paths in logs. Command-only flows can format recorded results in the final Command without adding an Agent.
-- Loops: a Condition decides, and every node on a cycle MUST set "maxVisits" >= 2 in its config (fix/review/condition nodes on a fix loop). Set it above the rounds that the Condition allows, because a run that passes it fails.
+- Loops: every cycle must pass through a Condition with an exit outside the cycle. A failure edge back to the same step is NOT a valid retry loop by itself. For review rounds use a Condition on node.<review>.visits "less" the limit before retrying. Stop on errors unless recovery is required. Every node on a cycle MUST set "maxVisits" >= 2 in its config (fix/review/condition nodes on a fix loop). Set it above the rounds that the Condition allows, because a run that passes it fails.
+- Check the graph before replying: exactly one Start (type "start"), at least one End (type "end"), and every step connected. Follow every success, failure, true and false edge to an explicit End. A report is not an End. Preserve the requested scope: when a project or section is needed, require its ID instead of silently reading all of them. An incomplete MCP list never proves the service lacks a tool. If necessary explain what to check, never guess arguments or claim success.
 - At most 30 nodes. Goal:
 {goal}"#,
         kinds = known_kinds.join(", "),
@@ -3895,6 +3900,34 @@ Good luck!"#;
     }
 
     #[test]
+    fn a_finding_fence_inside_a_prompt_keeps_the_whole_answer_for_correction() {
+        let broken = r#"{"nodes":[{"key":"check","config":{"prompt":"Give a ```finding block"}}},{"key":"approve","type":"approval"}],"edges":[]}"#;
+        let text = format!("Preface\n```json\r\n{broken}\r\n  ```\nAfter.");
+        assert!(parse_proposal(&text).is_err());
+        assert_eq!(extract_proposal_json(&text).unwrap(), broken);
+        assert_eq!(proposal_attempt(&text).as_deref(), Some(broken));
+        let correction = build_correction_prompt("Review this", &text, "Malformed").unwrap();
+        assert!(correction.contains(broken));
+        assert!(!correction.contains("After."));
+        let multiline = broken.replace(
+            "```finding block",
+            "\n  ```finding\nseverity: P1\n  ```\nend",
+        );
+        let answer = format!("```json\n{multiline}\n```\nAfter.");
+        assert_eq!(
+            proposal_attempt(&answer).as_deref(),
+            Some(multiline.as_str())
+        );
+        let inline_start = multiline.replace("Give a \n  ", "Give a ");
+        assert!(inline_start.contains("Give a ```finding\n"));
+        let answer = format!("```json\n{inline_start}\n```\nAfter.");
+        assert_eq!(
+            proposal_attempt(&answer).as_deref(),
+            Some(inline_start.as_str())
+        );
+    }
+
+    #[test]
     fn parse_tries_every_fenced_block() {
         // First block truncated mid-string, second complete: the complete one wins.
         let text = "```json\n{\"version\":1,\"name\":\"Broken\",\"nodes\":[{\"key\":\"a\",\"type\":\"start\",\"label\":\"oops";
@@ -4046,6 +4079,98 @@ Good luck!"#;
             preview.workflow.nodes[1].config.args,
             vec!["push", "origin", "feature/x"]
         );
+    }
+
+    #[test]
+    fn a_plain_goal_keeps_the_work_in_steps_without_a_reporting_agent() {
+        let prompt = build_generator_prompt(
+            "Extract my PDF",
+            &[],
+            &["start", "command", "message", "end"],
+            None,
+            "",
+            "",
+        );
+        for rule in [
+            "exactly one Start",
+            "at least one End",
+            "zero Agent steps",
+            "Only use a \"message\" when delivery was requested",
+            "an exit outside the cycle",
+            "every success, failure, true and false edge to an explicit End",
+            "pdftotext",
+            "one argument per value",
+            "preserve the order",
+        ] {
+            assert!(prompt.contains(rule), "{rule}");
+        }
+        let draft = parse_proposal(r#"{"name":"Read PDF","inputs":[{"name":"pdf","kind":"file","required":true}],"nodes":[{"key":"s","type":"start"},{"key":"text","type":"command","config":{"executable":"pdftotext","args":["{{input.pdf}}","-"]}},{"key":"done","type":"end"}],"edges":[{"from":"s","to":"text"},{"from":"text","to":"done"}]}"#).unwrap();
+        let check = compile_proposal(&draft, &HashMap::new(), "read", None).unwrap();
+        assert!(
+            check.blocking_errors().is_empty(),
+            "{:?}",
+            check.blocking_errors()
+        );
+        assert_eq!(check.workflow.inputs[0].kind.as_deref(), Some("file"));
+        assert!(check.workflow.inputs[0].required);
+        let config = &check.workflow.nodes[1].config;
+        assert_eq!(config.executable.as_deref(), Some("pdftotext"));
+        assert_eq!(config.args, ["{{input.pdf}}", "-"]);
+        assert_eq!(
+            check
+                .workflow
+                .nodes
+                .iter()
+                .map(|n| &n.kind)
+                .collect::<Vec<_>>(),
+            [&NodeKind::Start, &NodeKind::Command, &NodeKind::End]
+        );
+    }
+
+    #[test]
+    fn a_draft_for_approval_keeps_both_outcomes_local() {
+        let prompt = build_generator_prompt(
+            "Draft a guest reply for my approval. Do not send it.",
+            &[],
+            &[
+                "start",
+                "agent",
+                "data",
+                "condition",
+                "approval",
+                "message",
+                "end",
+            ],
+            None,
+            "",
+            "",
+        );
+        assert!(prompt
+            .contains("Send only when explicitly requested, on PASS and after a Human Approval"));
+        assert!(
+            prompt.contains("PASS shows the draft for review, FAIL shows {{node.<key>.report}}")
+        );
+        assert!(prompt.contains("on either route, even on failure"));
+        assert!(!prompt.contains("then the step that sends"));
+        let proposal = parse_proposal(r#"{"name":"Check the draft","nodes":[
+          {"key":"s","type":"start"},
+          {"key":"branch","type":"condition","config":{"condition":{"logic":"and","clauses":[{"left":"input.check","op":"verdictIs","right":"PASS"}]}}},
+          {"key":"approve","type":"approval","config":{"message":"Review {{input.draft}}"}},
+          {"key":"ok","type":"end"},{"key":"fail","type":"end"}
+        ],"inputs":[{"name":"draft"},{"name":"check"}],"edges":[
+          {"from":"s","to":"branch"},{"from":"branch","to":"approve","label":"true"},
+          {"from":"approve","to":"ok"},{"from":"branch","to":"fail","label":"false"}
+        ]}"#).unwrap();
+        let preview = compile_proposal(&proposal, &HashMap::new(), "local", None).unwrap();
+        assert!(
+            preview.blocking_errors().is_empty(),
+            "{:?}",
+            preview.blocking_errors()
+        );
+        assert!(preview.workflow.nodes.iter().all(|node| matches!(
+            node.kind,
+            NodeKind::Start | NodeKind::Condition | NodeKind::Approval | NodeKind::End
+        )));
     }
 
     #[test]

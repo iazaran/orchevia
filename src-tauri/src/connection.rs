@@ -124,6 +124,13 @@ pub enum Action {
     Unshare {
         workflow_id: String,
     },
+    RejectVersion {
+        draft: Draft,
+        fingerprint: String,
+    },
+    DeleteDraft {
+        draft: Draft,
+    },
     ApplyVersion {
         draft: Draft,
         fingerprint: String,
@@ -929,6 +936,30 @@ impl Connector {
         })
     }
     pub async fn act(&self, db: &SqliteDb, action: Action) -> Result<View> {
+        // Serialize decisions with sync, but release the session lock during
+        // the network request so pause and disconnect can still take effect.
+        let _review = if matches!(
+            action,
+            Action::ApplyVersion { .. } | Action::RejectVersion { .. } | Action::DeleteDraft { .. }
+        ) {
+            Some(self.poll.lock().await)
+        } else {
+            None
+        };
+        if matches!(action, Action::ApplyVersion { .. }) {
+            // Accept changes the workflow that schedules run. Refresh the
+            // online head first, then apply_version rechecks both snapshots.
+            // Sync rotates the challenge even within a single clock tick.
+            let before = self.inner.lock().await.challenge.clone();
+            self.poll_once(db).await;
+            let local = self.inner.lock().await;
+            if local.challenge.is_none() || before == local.challenge {
+                return Err(local
+                    .issue
+                    .clone()
+                    .unwrap_or_else(|| "Reconnect before applying a version.".into()));
+            }
+        }
         let mut imported = None;
         let _pairing = if matches!(action, Action::Confirm { .. }) {
             Some(self.pairing.lock().await)
@@ -1558,6 +1589,39 @@ impl Connector {
                     workspace.exclude(&workflow_id);
                     workspace.links.retain(|l| l.local_id != workflow_id);
                     local.update(db, workspace)?;
+                }
+                Action::RejectVersion { .. } | Action::DeleteDraft { .. } => {
+                    let (draft, fingerprint) = match &action {
+                        Action::RejectVersion { draft, fingerprint } => {
+                            (draft, Some(fingerprint.as_str()))
+                        }
+                        Action::DeleteDraft { draft } => (draft, None),
+                        _ => return Err("Check the current draft and sharing permissions.".into()),
+                    };
+                    let key = local
+                        .active
+                        .clone()
+                        .ok_or("Reconnect before applying a version.")?;
+                    let body = workspace.rejection(db, draft, fingerprint)?;
+                    let generation = local.generation;
+                    drop(local);
+                    let saved = post::<Draft>(&key, "drafts", body).await?;
+                    let mut local = self.inner.lock().await;
+                    if local.active.as_ref() != Some(&key) {
+                        return Err(
+                            "The connection changed. Sync to confirm the online version.".into(),
+                        );
+                    }
+                    if local.generation != generation {
+                        // Another link may have changed during the request.
+                        // Validate against the live state and never undo that change.
+                        workspace = local.read(db)?;
+                    }
+                    local.changed = true;
+                    self.nudge.notify_one();
+                    workspace.rejected(db, draft, fingerprint, saved)?;
+                    local.update(db, workspace)?;
+                    local.unanswered.remove(&draft.id);
                 }
                 Action::ApplyVersion {
                     draft,
@@ -3036,9 +3100,15 @@ mod tests {
         .error_for_status()
         .unwrap();
         assert!(!local.view(&db, None).await.unwrap().connected);
-        local.inner.lock().await.active = Some(key.clone());
+        // Simulate an unlocked vault without using the system key store.
+        {
+            let mut session = local.inner.lock().await;
+            let mut state = session.read(&db).unwrap();
+            state.paused = false;
+            session.update(&db, state).unwrap();
+            session.active = Some(key.clone());
+        }
         let view = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
-        let _: Value = post(&key, "disconnect", json!({"v":1})).await.unwrap();
         assert!(view.workspace.links[0].conflict);
         let draft = view
             .workspace
@@ -3047,9 +3117,125 @@ mod tests {
             .find(|d| d.id == *id)
             .unwrap();
         assert_eq!(draft.revision, 2);
-        let imported = local.act(&db, Action::Import { draft }).await.unwrap();
+        let imported = local
+            .act(
+                &db,
+                Action::Import {
+                    draft: draft.clone(),
+                },
+            )
+            .await
+            .unwrap();
         assert_ne!(imported.imported.unwrap(), w.id);
+        let reject = |draft| Action::RejectVersion {
+            draft,
+            fingerprint: view.workspace.links[0].fingerprint.clone(),
+        };
+        let rejected = local.act(&db, reject(draft.clone())).await.unwrap();
+        assert_eq!(rejected.workspace.links[0].grant.revision, 3);
+        assert!(!rejected.workspace.links[0].conflict);
         assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+        let later = local.act(&db, Action::Sync { unlock: true }).await.unwrap();
+        assert_eq!(
+            later
+                .workspace
+                .drafts
+                .iter()
+                .find(|d| &d.id == id)
+                .unwrap()
+                .graph,
+            sync.workspace.links[0].graph
+        );
+        for rev in [3, 4] {
+            let mut changed = json!(graph);
+            changed["name"] = json!(format!("Web version {}", rev + 1));
+            browser(
+                "drafts",
+                Some(json!({"id":id,"baseRevision":rev,"graph":changed,"deleted":false})),
+            )
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+            if rev == 3 {
+                local.tick(&db).await;
+            }
+        }
+        let stale = local
+            .view(&db, None)
+            .await
+            .unwrap()
+            .workspace
+            .drafts
+            .into_iter()
+            .find(|d| &d.id == id)
+            .unwrap();
+        assert_eq!(stale.revision, 4);
+        assert!(local.act(&db, reject(stale)).await.is_err());
+        local.tick(&db).await;
+        let newest = local
+            .view(&db, None)
+            .await
+            .unwrap()
+            .workspace
+            .drafts
+            .into_iter()
+            .find(|d| &d.id == id)
+            .unwrap();
+        assert_eq!(newest.revision, 5);
+        local
+            .act(
+                &db,
+                Action::ApplyVersion {
+                    draft: newest.clone(),
+                    fingerprint: view.workspace.links[0].fingerprint.clone(),
+                    latest: 5,
+                    restore: false,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_workflow(&w.id).unwrap().unwrap().name,
+            "Web version 5"
+        );
+        assert!(local
+            .act(
+                &db,
+                Action::DeleteDraft {
+                    draft: newest.clone()
+                }
+            )
+            .await
+            .is_err());
+        local
+            .act(
+                &db,
+                Action::Unshare {
+                    workflow_id: w.id.clone(),
+                },
+            )
+            .await
+            .unwrap();
+        local
+            .act(&db, Action::DeleteDraft { draft: newest })
+            .await
+            .unwrap();
+        local.tick(&db).await;
+        assert!(!local
+            .view(&db, None)
+            .await
+            .unwrap()
+            .workspace
+            .drafts
+            .iter()
+            .any(|d| &d.id == id));
+        assert_eq!(
+            db.get_workflow(&w.id).unwrap().unwrap().name,
+            "Web version 5"
+        );
+        let _: Value = post(&key, "disconnect", json!({"v":1})).await.unwrap();
         local.tick(&db).await;
         assert!(!local.view(&db, None).await.unwrap().connected);
     }

@@ -73,8 +73,6 @@ it('starts a new person with a sample instead of the setup questions', async () 
   await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 6000 });
   await user.click(screen.getByRole('button', { name: 'Close' }));
   // Home follows, without the news of a version that is the person's first.
-  expect(screen.queryByRole('region', { name: /Get set up/ })).toBeNull();
-  await user.click(await screen.findByRole('button', { name: 'More ways to start' }));
   const setup = await screen.findByRole('region', { name: /Get set up/ });
   expect(within(setup).getByText('Run your first workflow').closest('li')).toHaveClass(
     'done',

@@ -86,9 +86,8 @@ impl Link {
         self.grant.can_watch = false;
         self.grant.can_edit = false;
     }
-    /// Older clients marked even a move as a conflict. Only upgrade an
-    /// already-seen layout when the local copy predates sharing. Never
-    /// treat an upload collision or an edited local copy as a plain move.
+    /// Preserve the original layout when accepting an edit first seen
+    /// by an older client without version history.
     fn legacy_layout(&self, db: &SqliteDb, draft: &Draft) -> Option<Draft> {
         if !self.node_ids.is_empty()
             || self.relinking
@@ -983,6 +982,26 @@ impl State {
         link.grant.revision = draft.revision;
         true
     }
+    fn keep_previous(&mut self, d: &Draft) {
+        if let Some(old) = self
+            .drafts
+            .iter()
+            .find(|x| x.id == d.id && !x.deleted && x.revision < d.revision)
+        {
+            self.history
+                .retain(|v| v.id != old.id || v.revision != old.revision);
+            self.history.insert(0, old.clone());
+        }
+        let mut count = 0;
+        self.history.retain(|v| {
+            if v.id != d.id {
+                return true;
+            }
+            count += 1;
+            count < 5 && v.revision < d.revision
+        });
+    }
+
     pub fn receive(
         &mut self,
         db: &SqliteDb,
@@ -1005,68 +1024,27 @@ impl State {
                 }
             }
         }
-        let mut changes = Vec::new();
         for d in &response.drafts {
-            if d.deleted {
-                continue;
+            if !d.deleted {
+                self.keep_previous(d);
             }
-            if let Some(old) = self
-                .drafts
-                .iter()
-                .find(|x| x.id == d.id && !x.deleted && x.revision < d.revision)
-            {
-                self.history
-                    .retain(|v| v.id != old.id || v.revision != old.revision);
-                self.history.insert(0, old.clone());
-            }
-            let mut count = 0;
-            self.history.retain(|v| {
-                if v.id != d.id {
-                    return true;
-                }
-                count += 1;
-                count < 5 && v.revision < d.revision
-            });
         }
         self.history
             .retain(|v| response.drafts.iter().any(|d| !d.deleted && d.id == v.id));
         for link in &mut self.links {
-            let follows = self
-                .followed
-                .get(&link.local_id)
-                .is_some_and(|s| s.workflows)
-                || self.automatic.as_ref().is_some_and(|o| {
-                    o.scope.workflows
-                        && o.includes(&link.local_id)
-                        && !self.exceptions.contains(&link.local_id)
-                });
-            if follows
-                && !self.paused
-                && self.allowed.is_none_or(|s| s.workflows)
-                && !link.suspended
-                && !link.pending
-                && link.grant.can_edit
-                && link.grant.revision > 0
-            {
-                if let Some(new) = response.drafts.iter().find(|d| {
-                    !d.deleted && d.id == link.grant.id && d.revision > link.grant.revision
+            // Receiving an outline never edits the saved workflow. A newer
+            // identical outline (e.g. a lost reply to Reject) needs no review.
+            if !link.pending && !link.suspended && link.grant.can_edit && link.grant.revision > 0 {
+                if let Some(same) = response.drafts.iter().find(|d| {
+                    d.id == link.grant.id
+                        && !d.deleted
+                        && d.revision > link.grant.revision
+                        && d.graph == link.graph
                 }) {
-                    let prior = if link.conflict && self.drafts.contains(new) {
-                        link.legacy_layout(db, new)
-                    } else {
-                        None
-                    };
-                    if !link.conflict || prior.is_some() {
-                        if let Ok(change) = link.updated_workflow(db, new, false, false) {
-                            if let Some(old) = prior {
-                                self.history
-                                    .retain(|v| v.id != old.id || v.revision != old.revision);
-                                self.history.insert(0, old);
-                            }
-                            changes.push(change);
-                            self.applied = self.applied.wrapping_add(1);
-                        }
-                    }
+                    link.grant.revision = same.revision;
+                    link.grant.can_check = false;
+                    link.conflict = false;
+                    link.relinking = false;
                 }
             }
             if !link.suspended
@@ -1100,9 +1078,6 @@ impl State {
         self.receipts.clear();
         self.drafts = response.drafts;
         self.last_sync = Some(now);
-        if !changes.is_empty() {
-            self.save_changes(db, &changes)?;
-        }
         if let Some(session) = session {
             for c in response.requests {
                 if !identifier(&c.id)
@@ -1134,6 +1109,90 @@ impl State {
         }
         Ok(())
     }
+    /// Prepare a single conditional write. Never queue a rejection for a
+    /// later sync. An absent fingerprint means delete an unlinked draft only.
+    pub fn rejection(
+        &self,
+        db: &SqliteDb,
+        draft: &Draft,
+        fingerprint: Option<&str>,
+    ) -> Result<Value> {
+        if self.device_id.is_empty()
+            || self.paused
+            || self.allowed.is_some_and(|s| !s.workflows)
+            || draft.deleted
+            || !self.drafts.contains(draft)
+        {
+            return Err("Check the current draft and sharing permissions.".into());
+        }
+        let found = self.links.iter().find(|link| link.grant.id == draft.id);
+        if found.is_none() && fingerprint.is_none() {
+            return Ok(
+                json!({"v":1,"draft":{"id":draft.id,"baseRevision":draft.revision,"deleted":true}}),
+            );
+        }
+        let link = found
+            .filter(|l| {
+                l.grant.can_edit
+                    && !l.suspended
+                    && !l.pending
+                    && (l.conflict || l.grant.revision > 0)
+                    && l.grant.revision < draft.revision
+                    && Some(l.fingerprint.as_str()) == fingerprint
+            })
+            .ok_or("This workflow changed. Compare it again.")?;
+        let mut local = preview(db, &link.local_id)?;
+        local
+            .graph
+            .aliases(link.graph.steps.iter().map(|s| s.id.clone()).collect())?;
+        if !local.outline_available
+            || local.fingerprint != link.fingerprint
+            || local.graph != link.graph
+        {
+            return Err("This workflow changed. Compare it again.".into());
+        }
+        Ok(
+            json!({"v":1,"draft":{"id":draft.id,"baseRevision":draft.revision,"graph":link.graph,"deleted":false}}),
+        )
+    }
+
+    /// The service also returns the current version on conflict. Acknowledge
+    /// only the requested result, never advance to an unseen edit.
+    pub fn rejected(
+        &mut self,
+        db: &SqliteDb,
+        draft: &Draft,
+        fingerprint: Option<&str>,
+        saved: Draft,
+    ) -> Result<()> {
+        self.rejection(db, draft, fingerprint)?;
+        if saved.id != draft.id
+            || saved.revision != draft.revision.saturating_add(1)
+            || saved.deleted != fingerprint.is_none()
+        {
+            return Err("The online version changed. Compare it again.".into());
+        }
+        if saved.deleted {
+            self.drafts.retain(|d| d.id != draft.id);
+            self.history.retain(|d| d.id != draft.id);
+        } else {
+            saved.validate()?;
+            let link = self
+                .links
+                .iter_mut()
+                .find(|l| l.grant.id == draft.id && l.graph == saved.graph)
+                .ok_or("The online version changed. Compare it again.")?;
+            link.grant.revision = saved.revision;
+            link.grant.can_check = false;
+            link.conflict = false;
+            link.relinking = false;
+            self.keep_previous(&saved);
+            self.drafts.retain(|d| d.id != draft.id);
+            self.drafts.push(saved);
+        }
+        Ok(())
+    }
+
     /// Apply a reviewed online draft or republish a retained revision.
     /// Neither the relay nor the renderer gets to select the local row.
     pub fn apply_version(
@@ -1168,6 +1227,17 @@ impl State {
                     && l.fingerprint == expected
             })
             .ok_or("This workflow changed. Compare it again.")?;
+        if !restore {
+            if !link.conflict && (link.grant.revision == 0 || draft.revision <= link.grant.revision)
+            {
+                return Err("The online version changed. Compare it again.".into());
+            }
+            if let Some(old) = link.legacy_layout(db, draft) {
+                if !next.history.iter().any(|d| d.id == old.id) {
+                    next.history.insert(0, old);
+                }
+            }
+        }
         let change = link.updated_workflow(db, draft, true, restore)?;
         if restore {
             link.grant.revision = latest;

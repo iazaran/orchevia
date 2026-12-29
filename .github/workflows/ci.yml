@@ -17,7 +17,13 @@ jobs:
   changes:
     name: Detect changed inputs
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     outputs:
+      reused: ${{ steps.paths.outputs.reused }}
       frontend: ${{ steps.paths.outputs.frontend }}
       rust: ${{ steps.paths.outputs.rust }}
       desktop: ${{ steps.paths.outputs.desktop }}
@@ -31,13 +37,63 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # A new stable compiler changes both Rust cache keys. Look for exact
+      # matches on main without downloading targets or saving an empty cache.
+      - uses: dtolnay/rust-toolchain@stable
+        id: toolchain
+        if: github.event_name == 'push'
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        id: core
+        if: steps.toolchain.outcome == 'success'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          workspaces: . -> target
+          shared-key: core-checks
+          lookup-only: true
+          save-if: false
+      - uses: Swatinem/rust-cache@v2
+        id: desktop
+        if: steps.toolchain.outcome == 'success'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          workspaces: . -> target
+          shared-key: desktop-checks
+          lookup-only: true
+          save-if: false
       - id: paths
-        run: node scripts/ci-changes.mjs
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
+          RUST_KEY: ${{ steps.toolchain.outputs.cachekey }}
+          HAVE_CACHES: >-
+            ${{ steps.core.outcome == 'success' && steps.core.outputs.cache-hit == 'true' &&
+                steps.desktop.outcome == 'success' && steps.desktop.outputs.cache-hit == 'true' }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            node scripts/ci-main.mjs
+          else
+            node scripts/ci-changes.mjs
+            base=$(git rev-parse 'HEAD^1')
+            tree=$(git rev-parse 'HEAD^{tree}')
+            printf 'reused=false\nbase=%s\ntree=%s\n' "$base" "$tree" >> "$GITHUB_OUTPUT"
+          fi
+      # Merged PRs can disappear from the Actions API's pull_requests array.
+      # Record the base and the actual checked-out merge tree with the PR run.
+      - name: PR ${{ github.event.number }} on ${{ steps.paths.outputs.base }} tested ${{ steps.paths.outputs.tree }}
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: echo 'Recorded the checked tree for main.'
 
   frontend:
     name: Frontend (format · lint · typecheck · tests · build)
     needs: [changes]
+    if: needs.changes.outputs.reused != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,13 +137,17 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        id: compiler
         with:
           components: rustfmt, clippy
+      - name: Rust ${{ steps.compiler.outputs.cachekey }}
+        run: rustc --version
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
@@ -102,6 +162,7 @@ jobs:
     needs: [changes, frontend]
     if: needs.changes.outputs.desktop == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -112,6 +173,9 @@ jobs:
           name: ci-frontend
           path: dist
       - uses: dtolnay/rust-toolchain@stable
+        id: compiler
+      - name: Rust ${{ steps.compiler.outputs.cachekey }}
+        run: rustc --version
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
@@ -141,8 +205,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
+        id: compiler
         with:
           targets: aarch64-apple-darwin
+      - name: Rust ${{ steps.compiler.outputs.cachekey }}
+        run: rustc --version
       # No pull request can sign or notarize. This runs that path with the shell
       # and tools of macOS, and with stand-ins for the certificate and Apple.
       - name: Rehearse signing and notarization
@@ -212,9 +279,12 @@ jobs:
     needs: [changes, frontend, rust, desktop, macos]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require every applicable check to pass
         env:
+          REUSED: ${{ needs.changes.outputs.reused }}
+          MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           RUST_RESULT: ${{ needs.rust.result }}
@@ -225,7 +295,16 @@ jobs:
           MACOS_CHANGED: ${{ needs.changes.outputs.macos }}
         run: |
           test "$CHANGES_RESULT" = success
-          test "$FRONTEND_RESULT" = success
+          if [ "$REUSED" = true ]; then
+            test "$MAIN_PUSH" = true
+            test "$FRONTEND_RESULT" = skipped
+            test "$RUST_CHANGED" = false
+            test "$DESKTOP_CHANGED" = false
+            test "$MACOS_CHANGED" = false
+          else
+            test "$REUSED" = false
+            test "$FRONTEND_RESULT" = success
+          fi
           test "$RUST_CHANGED" = true || test "$RUST_CHANGED" = false
           test "$DESKTOP_CHANGED" = true || test "$DESKTOP_CHANGED" = false
           test "$MACOS_CHANGED" = true || test "$MACOS_CHANGED" = false

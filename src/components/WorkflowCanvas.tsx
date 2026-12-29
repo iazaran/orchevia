@@ -271,8 +271,8 @@ export function readWorkflowViewport(workflowId: string): SavedViewport | null {
   }
 }
 
-function writeWorkflowViewport(workflowId: string, viewport: SavedViewport): void {
-  if (!isValidViewport(viewport)) return;
+function writeWorkflowViewport(workflowId: string, viewport: SavedViewport | null): void {
+  if (viewport !== null && !isValidViewport(viewport)) return;
   const raw = readLocal(VIEWPORT_STORAGE_KEY);
   let map: Record<string, unknown> = {};
   try {
@@ -284,7 +284,8 @@ function writeWorkflowViewport(workflowId: string, viewport: SavedViewport): voi
   } catch {
     // Replace a corrupt map so future viewport changes can persist again.
   }
-  map[workflowId] = viewport;
+  if (viewport === null) Reflect.deleteProperty(map, workflowId);
+  else map[workflowId] = viewport;
   writeLocal(VIEWPORT_STORAGE_KEY, JSON.stringify(map));
 }
 
@@ -791,6 +792,11 @@ export function WorkflowCanvas({
         ]),
       ),
     });
+    // Arrange replaces any earlier pan/zoom with a fit to the new layout.
+    // Forget the old view now, even if we switch workflows mid-animation.
+    byPerson.current = false;
+    touched.current = false;
+    writeWorkflowViewport(workflow.id, null);
     needsFit.current = true;
     setAppliedDirection(layoutDirection);
     setNodes((current) =>
@@ -800,13 +806,20 @@ export function WorkflowCanvas({
         data: { ...n.data, direction: layoutDirection },
       })),
     );
-    updateActiveWorkflow({
-      ...workflow,
-      nodes: workflow.nodes.map((n) => ({
-        ...n,
-        position: positions[n.id] ?? { ...n.position },
-      })),
-    });
+    if (
+      workflow.nodes.some(({ id, position }) => {
+        const next = positions[id];
+        return next && (next.x !== position.x || next.y !== position.y);
+      })
+    ) {
+      updateActiveWorkflow({
+        ...workflow,
+        nodes: workflow.nodes.map((n) => ({
+          ...n,
+          position: positions[n.id] ?? { ...n.position },
+        })),
+      });
+    }
     // Positions don't affect validation, but re-fit so the result is visible.
   }, [workflow, nodes, layoutDirection, setNodes, updateActiveWorkflow]);
   // Arrange always fits the full graph after the final node synchronization.

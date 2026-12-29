@@ -151,12 +151,7 @@ export function StartRunDialog({
   const simple = useSimple();
   const rehearses = !limited && canRehearse(workflow);
   const [picksMode, setMode] = useState(initialMode);
-  const modes = MODES.filter(({ id }) => {
-    if (id === 'rehearse') return rehearses;
-    // For developers, unless somebody asked for it or for a rehearsal.
-    const asked = initialMode === 'dry' || picksMode === 'dry';
-    return id === 'live' || !simple || asked || (picksMode === 'rehearse' && !rehearses);
-  });
+  const modes = MODES.filter(({ id }) => id !== 'rehearse' || rehearses);
   // Never a real run for somebody who asked for a rehearsal.
   const mode =
     modes.find((item) => item.id === picksMode) ??

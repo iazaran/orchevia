@@ -79,6 +79,9 @@ an installed Orchevia first, or the dev build just focuses it and exits.
 
 ## Domain notes
 
+- Simple and Advanced share navigation, reports, identifiers and permission
+  checks. In Simple, explain everyday choices and fold technical settings
+  where they are used. Keep the current draft when switching views.
 - Generation: goal → local CLI drafts JSON → `parse_proposal` →
   `compile_proposal` (repairs, never silent drops) → preview (never auto-runs).
   Prompt lives in `build_generator_prompt`; explicit user instructions override
@@ -94,7 +97,15 @@ an installed Orchevia first, or the dev build just focuses it and exits.
   SQLite via `open_in_memory`, `__setMockBackendForTests` for frontend). Add or
   adjust tests for every behavior change.
 
+## Release versions
+
+Use the same version and tag for the desktop and website. Check the current
+tags in both repositories before choosing a version. Keep published tags
+intact. Run the version check before packaging the desktop app.
+
 ## Docs to update with behavior changes
 
-`CHANGELOG.md` (Keep a Changelog), `implementation-plan/` notes, `ROADMAP.md`
-if direction changes, `docs/*.md` for the area you touched.
+`CHANGELOG.md` (Keep a Changelog), `implementation-plan/` notes, `docs/*.md`
+for the area you touched. Keep the public `ROADMAP.md` short and high level.
+Document released features in the guides and changelog. Keep internal planning,
+future implementation details and competitive research out of the public repo.

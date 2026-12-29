@@ -2244,13 +2244,6 @@ export function WorkflowsView(): React.JSX.Element {
   }, [editing, mac, redoWorkflow, undoWorkflow]);
   const newActions: MenuItem[] = [
     {
-      id: 'generate',
-      label: 'Say what you want',
-      icon: 'sparkle',
-      title: 'Your AI drafts the steps, and you check them before anything runs',
-      onSelect: generate,
-    },
-    {
       id: 'from-template',
       label: 'Begin with a template',
       icon: 'templates',
@@ -2414,13 +2407,14 @@ export function WorkflowsView(): React.JSX.Element {
                   Retry save
                 </button>
               )}
-            {!compact && !simple && mayEdit() && (
+            {mayEdit() && (
               <button
-                className="btn"
+                className={compact ? 'btn btn-icon' : 'btn'}
+                aria-label={compact ? 'Generate' : undefined}
                 title="Say what you want, and your AI drafts the workflow"
                 onClick={generate}
               >
-                ✦ Generate
+                {compact ? <Icon name="sparkle" /> : '✦ Generate'}
               </button>
             )}
           </div>
@@ -2493,7 +2487,6 @@ export function WorkflowsView(): React.JSX.Element {
               ...compactActions,
               {
                 id: 'run-options',
-                rare: true,
                 label: 'Run options…',
                 disabled: active === null || starting,
                 onSelect: () => openStartForm('live'),
@@ -2594,7 +2587,6 @@ export function WorkflowsView(): React.JSX.Element {
               },
               {
                 id: 'samples',
-                rare: true,
                 label: 'Samples…',
                 icon: 'flask',
                 title: 'Ready-made sample workflows to explore and adapt',
@@ -2604,7 +2596,6 @@ export function WorkflowsView(): React.JSX.Element {
               },
               {
                 id: 'template',
-                rare: true,
                 label: 'Save as template',
                 icon: 'bookmark',
                 disabled: active === null,
@@ -2634,7 +2625,6 @@ export function WorkflowsView(): React.JSX.Element {
               },
               {
                 id: 'limits',
-                rare: true,
                 label: 'Usage limits',
                 icon: 'gauge',
                 title: 'How much one run may use',

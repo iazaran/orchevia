@@ -69,26 +69,52 @@ it('keeps drafts and attention visible while switching the amount shown on Home'
   render(<HomeView />);
   const box = screen.getByLabelText('Describe what you want done');
   expect(screen.getByRole('heading', { name: 'Needs you' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Teach by example' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Draft a workflow' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Apps' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
   expect(
     within(screen.getByRole('group', { name: 'Example goals' })).getAllByRole('button'),
-  ).toHaveLength(3);
+  ).toHaveLength(4);
   fireEvent.click(
     screen.getByRole('button', { name: 'Turn meeting notes into actions' }),
   );
   expect(box).toHaveFocus();
+  expect(document.querySelector('.home-date time')).toHaveTextContent(/\d+:\d{2}/);
   expect((box as HTMLTextAreaElement).value).toContain('summer fair');
   expect(useAppStore.getState().pendingIntent).toBeNull();
   fireEvent.change(box, { target: { value: 'My unfinished idea' } });
-  fireEvent.click(screen.getByRole('button', { name: 'More ways to start' }));
-  expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'More examples' }));
+  expect(
+    within(screen.getByRole('group', { name: 'Example goals' })).getAllByRole('button')
+      .length,
+  ).toBeGreaterThan(4);
   act(() => setUiMode('advanced'));
-  expect(box).toHaveValue('My unfinished idea');
+  expect(screen.getByLabelText('Describe what you want done')).toHaveValue(
+    'My unfinished idea',
+  );
   expect(screen.getByRole('button', { name: 'Apps' })).toBeVisible();
   act(() => setUiMode('simple'));
   expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
-  expect(box).toHaveValue('My unfinished idea');
+  expect(screen.getByLabelText('Describe what you want done')).toHaveValue(
+    'My unfinished idea',
+  );
   act(() => setUiMode('advanced'));
+});
+
+it('keeps monthly usage even with no recent runs in Simple', async () => {
+  seed();
+  setUiMode('simple');
+  try {
+    useAppStore.setState({ runs: [], schedules: [] });
+    const usage = emptyUsageSummary();
+    usage.totals.agentAttempts = 3;
+    vi.spyOn(getBackend(), 'usageSummary').mockResolvedValue(usage);
+    render(<HomeView />);
+    const month = screen.getByRole('region', { name: 'Usage this month' });
+    expect(await within(month).findByText('Tokens unknown')).toBeVisible();
+  } finally {
+    act(() => setUiMode('advanced'));
+  }
 });
 
 it('drafts a typed goal in the generator and starts from a kind of work', () => {

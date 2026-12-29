@@ -1321,6 +1321,76 @@ fn a_step_that_cannot_work_on_a_system_says_so() {
     assert!(found[0].why.contains("Windows does not have"), "{found:?}");
 }
 
+#[test]
+fn sample_discovery_finds_values_in_answers_even_when_a_folder_has_the_same_name() {
+    let bench = Bench::new();
+    let mut workflow = letters();
+    let address = "alice@hotel-claes.be";
+    let project = format!("/Work/{address}");
+    workflow.defaults = Some(crate::workflow::WorkflowDefaults {
+        repo_dir: Some(project.clone()),
+        ..Default::default()
+    });
+    bench.db.upsert_workflow(&workflow).unwrap();
+    let mut real = typed(&workflow, json!({"guests":project}), json!({"text":"ok"}));
+    real.invented = false;
+    real.answers = serde_json::from_value(json!([{
+        "nodeId":"save","asked":"","problem":"error@hotel-claes.be",
+        "result":{"status":"failed", "stderr":"help@hotel-claes.be","structured":{"facts":[address]}}
+    }])).unwrap();
+    let real = bench.db.save_example(real).unwrap();
+    let values = made_up::words_with(&bench.db, &real.id, &known()).unwrap();
+    for mail in [address, "help@hotel-claes.be", "error@hotel-claes.be"] {
+        assert!(values.iter().any(|w| w.value == mail), "{values:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_sample_keeps_a_project_below_home_and_replaces_values_outside_it() {
+    let bench = Bench::new();
+    let mut workflow = letters();
+    let name = "orchevia-example-folder-7LongName";
+    let project = format!("{}/{name}", home());
+    workflow.defaults = Some(crate::workflow::WorkflowDefaults {
+        repo_dir: Some(project.clone()),
+        ..Default::default()
+    });
+    bench.db.upsert_workflow(&workflow).unwrap();
+    let location = format!("Saved to {project}/Letters/Noor.md");
+    let mut real = typed(
+        &workflow,
+        json!({"title": name, "guests": "Noor"}),
+        json!({"text": location, "problem": location, "actions": [
+            {"nodeId": "save", "step": "save", "text": format!("{location} for {name}"),
+             "what": location,"to":project,"stored":"local-only"},
+            {"nodeId": "other", "step": "other", "text": name, "what": format!("{project}-other")},
+        ]}),
+    );
+    real.invented = false;
+    let real = bench.db.save_example(real).unwrap();
+    let replacements = [made_up::Word {
+        kind: Kind::Secret,
+        value: name.into(),
+        word: "Example".into(),
+    }];
+    let new = made_up::make(&bench.engine(), &real.id, "Sample", &replacements)
+        .await
+        .unwrap();
+    let saved = bench.db.example(&new.id).unwrap().unwrap();
+    let portable = "Saved to the folder of the run/Letters/Noor.md";
+    let actions = &saved.expected.actions;
+    assert_eq!(actions[0].what, portable);
+    assert_eq!(actions[0].to, None);
+    assert_eq!(actions[0].stored, None);
+    assert_eq!(saved.expected.text, portable);
+    assert_eq!(saved.expected.problem, portable);
+    assert_eq!(actions[0].text, format!("{portable} for Example"));
+    assert_eq!(actions[1].text, "Example");
+    assert_eq!(actions[1].what, format!("~/{name}-other"));
+    assert_eq!(saved.inputs["title"], "Example");
+    assert_eq!(bench.db.example(&real.id).unwrap().unwrap(), real);
+}
+
 #[tokio::test]
 async fn a_real_example_becomes_a_made_up_one() {
     let bench = Bench::new();
@@ -1361,6 +1431,7 @@ async fn a_real_example_becomes_a_made_up_one() {
     assert!(!text.contains("Ruben") && !text.contains("claes"), "{text}");
     // The real one is as it was.
     let kept = bench.db.example(&real.id).unwrap().unwrap();
+    assert_eq!(kept.expected, real.expected);
     assert_eq!((kept.invented, &kept.inputs), (false, &real.inputs));
     let made = made(&bench, &workflow, wish(&[&new.id]), true).await;
     let proof = made.proof.unwrap();

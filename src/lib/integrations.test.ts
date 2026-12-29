@@ -246,7 +246,13 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(126);
+    expect(MCP_PRESETS).toHaveLength(127);
+    const nuxt = matchMcpPreset({
+      command: 'npx',
+      args: ['-y', 'mcp-remote', 'https://ui.nuxt.com/mcp'],
+    });
+    expect(nuxt).toMatchObject({ id: 'nuxt-ui', readOnly: true, auth: 'none' });
+    expect(nuxt?.tools).toContainEqual({ name: 'search-components', args: '' });
     for (const id of ['astro-docs', 'svelte', 'deepwiki']) {
       const setup = MCP_PRESETS.find((item) => item.id === id);
       expect(setup).toMatchObject({ auth: 'none', env: [], readOnly: id !== 'svelte' });

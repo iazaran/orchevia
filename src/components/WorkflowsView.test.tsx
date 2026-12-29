@@ -14,12 +14,40 @@ import {
 } from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
 import type { GenerationPreview } from '../lib/generation';
+import { setUiMode } from '../lib/ui-mode';
 import { useAppStore } from '../store';
 
 // Detected tools stay in the shared store and change which helpers are offered.
 afterEach(() => useAppStore.setState({ tools: [] }));
 vi.mock('./WorkflowCanvas', () => ({ WorkflowCanvas: () => null }));
 vi.mock('./NodeInspector', () => ({ NodeInspector: () => null }));
+
+it('opens Generate directly from the Simple toolbar and keeps the draft on switching views', async () => {
+  __setMockBackendForTests();
+  setUiMode('simple');
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    profiles: [createDefaultProfile('codex')],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+  });
+  const user = userEvent.setup();
+  try {
+    render(<WorkflowsView />);
+    await user.click(screen.getByRole('button', { name: '✦ Generate' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Generate workflow' }));
+    const box = dialog.getByLabelText('Describe what you want to do');
+    await user.type(box, 'Check my tasks');
+    act(() => setUiMode('advanced'));
+    expect(screen.getByLabelText('Describe what you want to do')).toHaveValue(
+      'Check my tasks',
+    );
+  } finally {
+    act(() => setUiMode('advanced'));
+  }
+});
 
 it('keeps the generator heading, close and submit controls outside the request scroll area', async () => {
   localStorage.clear();
@@ -2326,6 +2354,7 @@ it('keeps the workflow picker, run controls and inspector accessible on narrow s
     const user = userEvent.setup();
     render(<WorkflowsView />);
     expect(screen.getByRole('button', { name: /▶ Run/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Generate/ })).toBeEnabled();
     await user.click(
       screen.getByRole('button', { name: /Choose workflow.*Release checks/ }),
     );

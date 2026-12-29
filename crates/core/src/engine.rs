@@ -7288,9 +7288,10 @@ const CI_DEFAULT_TIMEOUT_SECS: u64 = 3600;
 /// for a minute, or a computer that wakes up, is no answer.
 #[cfg(not(test))]
 const CI_PATIENCE: Duration = Duration::from_secs(600);
-// Starting `gh` a few times takes more than a second on a slow Windows computer.
+// Each simulated GitHub poll starts several Git Bash processes on Windows.
+// Five failures can take over seven seconds before the fixture recovers.
 #[cfg(test)]
-const CI_PATIENCE: Duration = Duration::from_secs(5);
+const CI_PATIENCE: Duration = Duration::from_secs(if cfg!(windows) { 20 } else { 5 });
 
 /// Looks at GitHub that failed one after another.
 #[derive(Default)]
@@ -17646,7 +17647,7 @@ exit 1
                 NodeConfig {
                     github_op: Some(op),
                     working_dir: Some(root.clone()),
-                    timeout_secs: Some(20),
+                    timeout_secs: Some(CI_PATIENCE.as_secs() * 4),
                     ..NodeConfig::default()
                 },
             ),
@@ -17787,6 +17788,23 @@ esac
         let row = rows.iter().find(|r| r.node_id == "g").unwrap();
         let error = row.error.as_deref().unwrap_or("");
         assert!(error.contains("Bad credentials"), "{error}");
+    }
+
+    #[test]
+    fn github_retry_limits_depend_on_the_error_and_elapsed_time() {
+        let transient = "error connecting to api.github.com";
+        let mut network = FailedLooks::default();
+        for _ in 0..5 {
+            assert!(!network.is_enough(transient));
+        }
+        // Exercise expiry without making the test sleep or starting a shell.
+        network.since = Some(Instant::now() - CI_PATIENCE);
+        assert!(network.is_enough(transient));
+
+        let mut permanent = FailedLooks::default();
+        assert!(!permanent.is_enough("HTTP 401"));
+        assert!(!permanent.is_enough("HTTP 401"));
+        assert!(permanent.is_enough("HTTP 401"));
     }
 
     /// The network is away for more than three looks. Each `gh` counts its
@@ -17951,7 +17969,7 @@ esac
             runner,
             root,
             number,
-            Instant::now() + Duration::from_secs(10),
+            Instant::now() + CI_PATIENCE * 2,
             &flag,
         )
     }

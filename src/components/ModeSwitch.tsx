@@ -12,15 +12,13 @@ function Changed({ to }: { to: UiMode }): React.JSX.Element {
     <span>
       {to === 'simple' ? (
         <>
-          <strong>Simple is on.</strong> Everything is still there: under{' '}
-          <strong>More</strong> in Settings, <strong>Show all</strong> in a menu and{' '}
-          <strong>More settings</strong> in a step. Your workflows do the same as before.
+          <strong>Simple is on.</strong> Start with a task and follow the steps. Technical
+          options are under More settings in each step.
         </>
       ) : (
         <>
-          <strong>Advanced is on.</strong> Menus, steps and Settings show everything at
-          once, and Home shows the numbers of your work. Your workflows do the same as
-          before.
+          <strong>Advanced is on.</strong> The map, developer tools and step settings open
+          first. Your workflows stay the same.
         </>
       )}{' '}
       <button
