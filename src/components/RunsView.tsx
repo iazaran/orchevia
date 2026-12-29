@@ -56,7 +56,6 @@ import {
   planCostGap,
   type PlanCost,
 } from '../lib/usage';
-import { useSimple } from '../lib/ui-mode';
 import { planOf } from '../lib/plan';
 import {
   answersSentText,
@@ -234,7 +233,6 @@ function RunFacts({
   const setView = useAppStore((s) => s.setView);
   const saved = useAppStore((s) => s.workflows).find((w) => w.id === run.workflowId);
   const dry = run.execution?.options.dryRun === true;
-  const simple = useSimple();
   const live = run.status === 'running' || run.status === 'paused';
   const limit = run.execution?.resolvedLimits?.maxAgentAttempts;
   const consumed =
@@ -369,12 +367,10 @@ function RunFacts({
           )}
         </>
       )}
-      {!simple && (
-        <div>
-          <dt>Run ID</dt>
-          <dd className="run-header-id">{run.id}</dd>
-        </div>
-      )}
+      <div>
+        <dt>Run ID</dt>
+        <dd className="run-header-id">{run.id}</dd>
+      </div>
     </dl>
   );
 }

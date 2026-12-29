@@ -15,8 +15,7 @@ import {
 } from './words.mjs';
 
 /**
- * The run that the page shows: its state, its number and what the page says about it. The
- * simple view leaves the number out, and there it is the newest one.
+ * Read the run number in either view. Older pages may only show the state.
  */
 function shownRun(text, newest) {
   const heads =

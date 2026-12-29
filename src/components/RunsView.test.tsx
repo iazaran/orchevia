@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
 import { setLanguage, setWordsForTests } from '../lib/language';
+import { setUiMode } from '../lib/ui-mode';
 import { useAppStore } from '../store';
 import type { GroupedFinding } from '../lib/scheduler';
 import type {
@@ -62,6 +63,14 @@ it('opens finished runs on the canvas through exact snapshot navigation', async 
   expect(history).toHaveAttribute('tabindex', '0');
   expect(details).toHaveAttribute('tabindex', '0');
   expect(history).not.toContainElement(details);
+  act(() => setUiMode('simple'));
+  try {
+    expect(
+      (await within(details).findByText('Run ID')).nextElementSibling,
+    ).toHaveTextContent('finished-run');
+  } finally {
+    act(() => setUiMode('advanced'));
+  }
   expect(details).toContainElement(
     await screen.findByRole('button', { name: 'Show on the map' }),
   );

@@ -169,8 +169,14 @@ it('starts a new paired browser in Simple even with past runs and remembers its 
   expect(
     screen.queryByRole('heading', { name: 'What could Orchevia do for you?' }),
   ).toBeNull();
-  await user.click(screen.getByRole('radio', { name: 'Advanced' }));
-  expect(screen.queryByRole('button', { name: 'Browse templates' })).toBeNull();
+  for (const name of ['Simple', 'Advanced']) {
+    await user.click(screen.getByRole('radio', { name }));
+    expect(await screen.findByRole('region', { name: 'Usage this month' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Browse templates' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Draft a workflow/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Teach by example' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Answer setup questions' })).toBeNull();
+  }
   first.unmount();
   render(<App />);
   expect(await screen.findByRole('radio', { name: 'Advanced' })).toBeChecked();
@@ -300,7 +306,7 @@ it('shows a run-and-approve browser how to run a workflow, but not how to change
   expect(await screen.findByRole('button', { name: '▶ Run' })).toBeEnabled();
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
   expect(screen.getByRole('menuitem', { name: 'Check before running' })).toBeVisible();
-  await user.click(screen.getByRole('menuitem', { name: 'Show all' }));
+  expect(screen.queryByRole('button', { name: /Generate/ })).toBeNull();
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent.trim())).toEqual([
     'Run options…',
     'Check before running',

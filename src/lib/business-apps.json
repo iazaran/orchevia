@@ -4475,6 +4475,69 @@
           },
           "needs": "Your Todoist account can see the project.",
           "docs": "https://developer.todoist.com/api/v1/"
+        },
+        {
+          "id": "list-sections",
+          "name": "List sections",
+          "help": "Sections in one project and their IDs.",
+          "words": "section sections rubriques secties abschnitte secciones",
+          "reads": true,
+          "fields": [
+            {
+              "name": "project",
+              "label": "Project ID",
+              "example": "6XGgm6PHrGgMpCFX",
+              "help": "Use the ID from List projects.",
+              "required": true
+            }
+          ],
+          "request": {
+            "path": "/api/v1/sections",
+            "query": {
+              "project_id": "{project}"
+            }
+          },
+          "list": "results",
+          "results": {
+            "id": "id",
+            "name": "name"
+          },
+          "needs": "Your Todoist account can see the project.",
+          "docs": "https://developer.todoist.com/api/v1/"
+        },
+        {
+          "id": "list-section-tasks",
+          "name": "List section tasks",
+          "help": "Unfinished tasks in one section.",
+          "words": "section tasks tasks per section tâches par section taken per sectie aufgaben pro abschnitt tareas por sección",
+          "reads": true,
+          "fields": [
+            {
+              "name": "section",
+              "label": "Section ID",
+              "example": "6fFPHV272WWh3gpW",
+              "help": "Use the ID from List sections.",
+              "required": true
+            }
+          ],
+          "request": {
+            "path": "/api/v1/tasks",
+            "query": {
+              "section_id": "{section}"
+            }
+          },
+          "list": "results",
+          "results": {
+            "id": "id",
+            "title": "content",
+            "description": "description",
+            "reference": "project_id",
+            "due": ["due/date|todoistDay", "due/datetime|todoistDay"],
+            "dueAt": ["due/datetime", "due/date"],
+            "importance": "priority|todoistPriority"
+          },
+          "needs": "Your Todoist account can see the project.",
+          "docs": "https://developer.todoist.com/api/v1/"
         }
       ]
     },
@@ -4588,6 +4651,69 @@
           },
           "needs": "Your account can read tasks in this project.",
           "docs": "https://developers.asana.com/reference/gettasksforproject"
+        },
+        {
+          "id": "list-sections",
+          "name": "List sections",
+          "help": "Sections in one project and their IDs.",
+          "words": "section sections rubriques secties abschnitte secciones",
+          "reads": true,
+          "fields": [
+            {
+              "name": "project",
+              "label": "Project ID",
+              "example": "1200000000000002",
+              "help": "Use the ID from List projects.",
+              "required": true
+            }
+          ],
+          "request": {
+            "path": "/api/1.0/projects/{project}/sections",
+            "query": {
+              "opt_fields": "gid,name"
+            }
+          },
+          "list": "data",
+          "results": {
+            "id": "gid",
+            "name": "name"
+          },
+          "needs": "Your account can read tasks in this project.",
+          "docs": "https://developers.asana.com/reference/getsectionsforproject"
+        },
+        {
+          "id": "list-section-tasks",
+          "name": "List section tasks",
+          "help": "Open and completed tasks in one section.",
+          "words": "section tasks tasks per section tâches par section taken per sectie aufgaben pro abschnitt tareas por sección",
+          "reads": true,
+          "fields": [
+            {
+              "name": "section",
+              "label": "Section ID",
+              "example": "1200000000000003",
+              "help": "Use the ID from List sections.",
+              "required": true
+            }
+          ],
+          "request": {
+            "path": "/api/1.0/sections/{section}/tasks",
+            "query": {
+              "opt_fields": "gid,name,assignee.name,due_on,due_at,completed,permalink_url"
+            }
+          },
+          "list": "data",
+          "results": {
+            "id": "gid",
+            "title": "name",
+            "person": "assignee/name",
+            "due": ["due_on", "due_at"],
+            "dueAt": ["due_at", "due_on"],
+            "state": "completed|taskState",
+            "link": "permalink_url"
+          },
+          "needs": "Your account can read tasks in this project.",
+          "docs": "https://developers.asana.com/reference/gettasksforsection"
         }
       ]
     }

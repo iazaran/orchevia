@@ -56,8 +56,7 @@ async function open() {
     if (await sees('Welcome to Orchevia')) await main.press('Skip');
     return sees('Settings');
   });
-  // A new person begins with Simple, which has the page of the websites under More.
-  await until('the button "Advanced"', 20, () => main.press('Advanced'));
+  // Websites is a direct Settings tab even on a fresh start in Simple.
   leaveOverview();
   // The first press of a new mouse gets lost.
   moveTo(5, 5);

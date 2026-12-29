@@ -97,6 +97,8 @@ Orchevia only looks. It never opens, moves or changes your files.
 
 ## Try a run with an approval
 
+You can search the 69 built-in templates by the job you want to do.
+
 1. In **Templates**, choose **First Workflow**, then **Create workflow**. It needs
    no AI account.
 2. Choose **Run** and check the workflow name at the top of the form.
@@ -331,7 +333,7 @@ answers. **Let it start by itself** opens a schedule with that time. Nothing sta
 ## Add the tools you need
 
 Setup is optional. Open it with **Answer setup questions** on the first screen or
-under **Get set up** on Home (in Simple, choose **More ways to start** first),
+under **Get set up** on Home,
 with **Settings → General → Run setup again**, or
 search for **Open setup** in the command palette. Select any step at the top to
 jump to it.
@@ -342,7 +344,7 @@ jump to it.
    reads your past requests to Claude Code, Codex and Gemini CLI (and your terminal
    history if you tick it) on this computer, counts their topics and suggests your
    answers. Nothing is sent anywhere; only the answers you confirm are saved.
-2. **Your AI.** Search the 38 tools by name, such as ChatGPT or Codex. A CLI
+2. **Your AI.** Search the 39 tools by name, such as ChatGPT or Codex. A CLI
    is the program Orchevia uses to talk to the AI. Review the instructions
    for your computer. If needed, copy the install command into a terminal,
    sign in with the tool and choose **Check again**. **Found** means the
@@ -399,7 +401,7 @@ Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Sett
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps → + Add an app** and pick one of 126 setups, such as Google
+Open **Settings → Apps → + Add an app** and pick one of 127 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow
@@ -553,33 +555,25 @@ While you look at a run, both show how far each step is.
 ## Simple and Advanced
 
 The switch at the top of the sidebar, in **Settings → General** and on a phone
-under **More** decides how much you see at once. **Simple** begins with the steps
-and shows what most people need, with the rest one click away. **Advanced** opens
-every setting. Your workflows do exactly the same in both, a setting that is in
-use is always named, and search finds every page. The choice is for this device.
+under **More** changes how you work through a task. Both views keep the same
+Settings tabs, reports, Run ID and actions for starting and checking work.
+Your workflows and access stay the same.
 
-On Home, choose an example and edit it before you start. If you already picked
-files, you get the instructions alone. If you add files to an untouched example,
-Orchevia asks before replacing the made-up details. **More ways to start**
-shows extra ideas, **Teach by example**, **Apps** and optional setup. The task
-you type stays in the box when you switch views. Work waiting for you and running
-tasks stay visible. The first page of the setup wizard lets you change views too.
+In Simple, **Do it now** asks your AI for one result. **Draft a workflow** lets
+you check and reuse a plan. Choose **More examples** to see other starting points.
+If you already picked files, an example adds only instructions. If you add files
+to an untouched example, Orchevia asks before replacing the made-up details.
+Switching views keeps the text in the box.
 
-After a switch outside setup, a message links here.
-
-| Place          | In **Simple**                                                           | In **Advanced**                                          |
-| -------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
-| Home           | Your work, 4 shortcuts and the last 3 runs                              | Also numbers, activity and costs, 6 shortcuts and 6 runs |
-| A workflow     | Opens as **Steps**, and **+ New** is one menu                           | Opens as **Map**, with **Generate** beside it            |
-| A menu         | What people often use, and **Show all** for the rest                    | Everything                                               |
-| A step         | The task, and **More settings** for the rest                            | More settings are open                                   |
-| Adding a step  | Steps for everybody, and **Show the steps for developers**              | All steps                                                |
-| Starting a run | The questions, and **Memory and limits**                                | Also memory, limits and **Dry run**                      |
-| A schedule     | Day and time                                                            | Also a cron expression                                   |
-| Settings       | General, AI agents, Apps and Usage & costs, and **More** for the others | All sections                                             |
-
-What you use already stays in sight in **Simple**, such as a schedule with a cron
-expression.
+| Place          | Simple                                                                     | Advanced                                            |
+| -------------- | -------------------------------------------------------------------------- | --------------------------------------------------- |
+| Home           | Guided choices and editable everyday examples                              | Compact actions and keyboard hints                  |
+| Workflows      | Opens as **Steps** with **Generate** beside the **+ New** menu             | Opens as **Map** with **Generate** beside **+ New** |
+| Workflow menu  | **Show all** reveals technical tools such as JSON                          | All tools                                           |
+| A step         | **More settings** names any options already in use                         | Opens the options                                   |
+| Adding a step  | Search or choose **Show the steps for developers**                         | All steps                                           |
+| Starting a run | Memory and limits together, with Live, Rehearse when available and Dry run | Separate memory and limits                          |
+| A schedule     | Day and time, or a cron expression already in use                          | Also offers a new cron expression                   |
 
 A new desktop and a newly paired browser start in **Simple**. Each remembers
 its own choice. An existing desktop with your work and no saved preference keeps
@@ -607,8 +601,8 @@ workflow name to switch workflows. **Steps** opens first, and a tap on a step
 opens its **Details**. On the **Map**, swipe to pan, tap **Move** to drag a step
 and **Done** when it is right. **Fit View** shows the whole workflow, and
 **Focus step** returns to the selected step. **Tools** holds Duplicate and
-Arrange. The menu beside **Run** has Undo, Rehearse, New workflow, Generate and
-Refine.
+Arrange. Tap the sparkle beside **Run** to generate a workflow. The menu also
+has Generate, Undo, Rehearse, New workflow and Refine.
 
 ## Reuse the parts that work
 

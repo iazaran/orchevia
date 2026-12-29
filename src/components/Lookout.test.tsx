@@ -362,9 +362,6 @@ it('keeps the lines of a message and opens only whole addresses', async () => {
 it('is on Home for people who start, and in the search later', async () => {
   await backend.setSetting('onboarding.completed', '1');
   render(<App />);
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'More ways to start' }),
-  );
   const card = await screen.findByRole('button', { name: /^Collect new headlines/ });
   await userEvent.click(card);
   expect(screen.getByRole('dialog', { name: 'Collect new headlines' })).toBeVisible();

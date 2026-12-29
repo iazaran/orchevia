@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { APP_CHOICES, appStep, choiceTitle, findAppChoices } from './app-choices';
-import type { AppConnection } from './business-apps';
+import {
+  knownAction,
+  setTaskSectionsAvailable,
+  type AppConnection,
+} from './business-apps';
 import { insertStep, stepPlaces } from './add-step';
 import { findChoices, materialAt, stepOf } from './step-choices';
 import { LANGUAGES, setLanguage } from './language';
@@ -19,6 +23,12 @@ const ids = (query: string, connections: AppConnection[] = []): string[] =>
 describe('actions of business apps by the words people use', () => {
   it.each([
     ['Todoist tasks', 'todoist/list-tasks'],
+    ['Todoist sections', 'todoist/list-sections'],
+    ['Asana section tasks', 'asana/list-section-tasks'],
+    ['Asana sections', 'asana/list-sections'],
+    ['Asana Abschnitte', 'asana/list-sections'],
+    ['Todoist secciones', 'todoist/list-sections'],
+    ['Todoist section tasks', 'todoist/list-section-tasks'],
     ['Projets Asana', 'asana/list-projects'],
     ['Taken in Todoist', 'todoist/list-tasks'],
     ['Asana Aufgaben', 'asana/list-tasks'],
@@ -33,6 +43,27 @@ describe('actions of business apps by the words people use', () => {
     ['klant', 'moneybird/add-customer'],
   ])('finds “%s”', (query, id) => {
     expect(ids(query)).toContain(id);
+  });
+
+  it('waits for the paired computer to support section actions', () => {
+    try {
+      setTaskSectionsAvailable(false);
+      for (const app of ['asana', 'todoist']) {
+        expect(ids(app)).toContain(app + '/list-tasks');
+        expect(ids(app + ' sections')).not.toContain(app + '/list-sections');
+        const saved = { app, action: 'list-section-tasks' };
+        const before = knownAction(saved);
+        expect(before?.deed.reads).toBe(true);
+        setTaskSectionsAvailable(true);
+        expect(knownAction(saved)).toEqual(before);
+        expect(ids(app + ' section tasks')).toContain(app + '/list-section-tasks');
+        setTaskSectionsAvailable(false);
+        expect(ids(app + ' section tasks')).not.toContain(app + '/list-section-tasks');
+      }
+    } finally {
+      setTaskSectionsAvailable(true);
+    }
+    expect(ids('Asana sections')).toContain('asana/list-sections');
   });
 
   it('finds customers and invoices in every app that has them', () => {

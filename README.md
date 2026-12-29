@@ -42,7 +42,7 @@ these made-up invoices.
 
 **What you need:** a computer with macOS or Linux, or Windows 11 as a preview. For a job that needs an
 AI, use the one you already have (**Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cursor CLI,
-OpenCode, Ollama** and 31 more), an AI service with a key, or an AI that runs only on your computer.
+OpenCode, Ollama** and 32 more), an AI service with a key, or an AI that runs only on your computer.
 **Rehearse** shows what a workflow would do and sends nothing. **Run** does it.
 
 - **For any work.** A hotel, a shop, an office, a studio or a software team. Choose what you do
@@ -290,7 +290,7 @@ model and permissions. **Find an AI to install** shows the others.
 <tr>
 <td width="50%" valign="top">
 
-**Connect your apps.** 19 business apps work in a step without any AI. 126 more setups are for
+**Connect your apps.** 19 business apps work in a step without any AI. 127 more setups are for
 the apps that your AI may use. Each one says how you sign in.
 
 <img src="./docs/images/mcp-setups.webp" alt="Add an app: business apps such as Odoo and Pennylane, and apps for an AI step such as Google Workspace and Slack, with how you sign in." />
@@ -407,7 +407,7 @@ or a passed test never merges or sends anything unless you add that step.
 
 ### And also
 
-- **126 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
+- **127 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Canva and Airtable, thousands more from the public registry, and any
   [online service that describes itself](./docs/steps-without-ai.md#find-a-service-by-name).
 - **Questions and feedback.** An AI step can [ask you first](./docs/execution.md#questions-from-an-ai-step-v053),

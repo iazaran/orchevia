@@ -648,8 +648,8 @@ export function HomeView(): React.JSX.Element {
   const setFirstResultOpen = useAppStore((s) => s.setFirstResultOpen);
   const { personal, questionsLeft } = usePersonalProfile();
   const simple = useSimple();
-  const [moreStarts, setMoreStarts] = useState(false);
-  const showAll = !simple || moreStarts;
+  const [moreExamples, setMoreExamples] = useState(false);
+  const showAllExamples = !simple || moreExamples;
   const { chosen, toggle } = useChosenShortcuts();
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const goal = useAppStore((s) => s.homeTask);
@@ -854,7 +854,7 @@ export function HomeView(): React.JSX.Element {
   const ready = simple ? firstTasks(personal ?? null).slice(0, 3) : [];
   const examples = [
     ...ready,
-    ...(showAll
+    ...(showAllExamples
       ? exampleTasks(personal)
           .filter(([label]) => !ready.some((one) => one.label === label))
           .map(([label, task]) => ({
@@ -1241,6 +1241,13 @@ export function HomeView(): React.JSX.Element {
                   month: 'long',
                   day: 'numeric',
                 })}
+                {' · '}
+                <time dateTime={today.toISOString()}>
+                  {today.toLocaleTimeString(locale(), {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}
+                </time>
               </p>
               <h2 id="home-goal-title">
                 {greeting(today)}.{mayEdit() && ' What do you want done?'}
@@ -1272,7 +1279,6 @@ export function HomeView(): React.JSX.Element {
                 </label>
                 <textarea
                   id="home-goal"
-                  data-help={!showAll && goal.trim() === '' ? 'home-draft' : undefined}
                   ref={goalInput}
                   className="textarea"
                   rows={2}
@@ -1290,26 +1296,62 @@ export function HomeView(): React.JSX.Element {
                 />
                 <TaskFiles agent={agent} />
                 <div className="home-goal-actions">
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    title="Your AI does it once, right away"
-                    disabled={goal.trim() === '' || doing}
-                  >
-                    {doing ? 'Starting…' : 'Do it now'}
-                  </button>
-                  {(showAll || goal.trim() !== '') && (
+                  <div className="home-task-choices">
+                    <button
+                      type="submit"
+                      className={simple ? 'choice-card' : 'btn btn-primary'}
+                      aria-labelledby={simple ? 'home-once-label' : undefined}
+                      aria-describedby={simple ? 'home-once' : undefined}
+                      title="Your AI does it once, right away"
+                      disabled={goal.trim() === '' || doing}
+                    >
+                      {simple ? (
+                        <>
+                          <span className="choice-card-icon">
+                            <Icon name="play" />
+                          </span>
+                          <span className="choice-card-text">
+                            <strong id="home-once-label">
+                              {doing ? 'Starting…' : 'Do it now'}
+                            </strong>
+                            <span id="home-once">Ask your AI for one result now.</span>
+                          </span>
+                        </>
+                      ) : doing ? (
+                        'Starting…'
+                      ) : (
+                        'Do it now'
+                      )}
+                    </button>
                     <button
                       type="button"
-                      className="btn"
+                      className={simple ? 'choice-card' : 'btn'}
+                      aria-labelledby={simple ? 'home-plan-label' : undefined}
+                      aria-describedby={simple ? 'home-plan' : undefined}
                       data-help="home-draft"
                       title="An AI plans the steps, and you check them before anything runs"
                       disabled={goal.trim() === ''}
                       onClick={draftTask}
                     >
-                      <Icon name="sparkle" size={15} /> Draft a workflow
+                      {simple ? (
+                        <>
+                          <span className="choice-card-icon">
+                            <Icon name="sparkle" />
+                          </span>
+                          <span className="choice-card-text">
+                            <strong id="home-plan-label">Draft a workflow</strong>
+                            <span id="home-plan">
+                              Review the steps before you run them. Reuse them later.
+                            </span>
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Icon name="sparkle" size={15} /> Draft a workflow
+                        </>
+                      )}
                     </button>
-                  )}
+                  </div>
                   <button
                     type="button"
                     className="btn"
@@ -1321,51 +1363,38 @@ export function HomeView(): React.JSX.Element {
                   >
                     Browse templates
                   </button>
-                  {simple && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      aria-expanded={moreStarts}
-                      onClick={() => setMoreStarts(!moreStarts)}
-                    >
-                      <Icon name="more" size={15} /> More ways to start
-                    </button>
-                  )}
-                  {showAll && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn"
-                        title="Show two answers that you wrote, and Orchevia finds the rule. It needs no AI"
-                        onClick={() => useAppStore.getState().setTeachOpen(true)}
-                      >
-                        Teach by example
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        title="What a step can do in Odoo, Excel, Stripe and other apps, without AI"
-                        onClick={() => useAppStore.getState().setAppsOpen('')}
-                      >
-                        <Icon name="plug" size={15} /> Apps
-                      </button>
-                      {touch ? (
-                        <span className="field-hint home-shortcut">
-                          A task with several steps? Draft a workflow and check it before
-                          it runs.
-                        </span>
-                      ) : (
-                        <span className="field-hint home-shortcut">
-                          A task with several steps? Draft a workflow (
-                          <kbd>
-                            {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
-                            {shown('Enter')}
-                          </kbd>
-                          ) and check it before it runs.
-                        </span>
-                      )}
-                    </>
-                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    title="Show two answers that you wrote, and Orchevia finds the rule. It needs no AI"
+                    onClick={() => useAppStore.getState().setTeachOpen(true)}
+                  >
+                    Teach by example
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    title="What a step can do in Odoo, Excel, Stripe and other apps, without AI"
+                    onClick={() => useAppStore.getState().setAppsOpen('')}
+                  >
+                    <Icon name="plug" size={15} /> Apps
+                  </button>
+                  {!simple &&
+                    (touch ? (
+                      <span className="field-hint home-shortcut">
+                        A task with several steps? Draft a workflow and check it before it
+                        runs.
+                      </span>
+                    ) : (
+                      <span className="field-hint home-shortcut">
+                        A task with several steps? Draft a workflow (
+                        <kbd>
+                          {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
+                          {shown('Enter')}
+                        </kbd>
+                        ) and check it before it runs.
+                      </span>
+                    ))}
                 </div>
                 {simple && goal.trim() !== '' && profiles.length === 0 && (
                   <span className="field-hint">
@@ -1397,6 +1426,16 @@ export function HomeView(): React.JSX.Element {
                     {label}
                   </button>
                 ))}
+                {simple && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    aria-expanded={moreExamples}
+                    onClick={() => setMoreExamples(!moreExamples)}
+                  >
+                    {moreExamples ? 'Fewer examples' : 'More examples'}
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -1425,7 +1464,7 @@ export function HomeView(): React.JSX.Element {
             </button>
           </p>
         )}
-        {runs.length > 0 && !simple && (
+        {runs.length > 0 && (
           <section className="home-stats" aria-label="At a glance">
             <button
               type="button"
@@ -1519,13 +1558,13 @@ export function HomeView(): React.JSX.Element {
         )}
 
         {/* One thing after the other: first something that works. */}
-        {mayEdit() && showAll && (
+        {mayEdit() && (
           <>
             {advisor.offered && <AdvisorCard onDismiss={advisor.dismiss} />}
             <RepeatedWork offer={!advisor.offered} />
           </>
         )}
-        {mayEdit() && showAll && setupLeft > 0 && (
+        {mayEdit() && setupLeft > 0 && (
           <section className="home-card home-setup" aria-labelledby="home-setup-title">
             <div className="home-card-head">
               <h2 id="home-setup-title" className="section-title">
@@ -1586,16 +1625,16 @@ export function HomeView(): React.JSX.Element {
           <>
             {/* Read after the first screen closes, which marks it as seen. */}
             {!firstResultOpen && <WhatsNew />}
-            {showAll && setupLeft > 0 && runs.length < 10 && <LookoutCards />}
-            {showAll && <ForYou profile={personal} onDraft={draft} />}
-            {showAll && <AssistantsOffer work={personal?.roles ?? []} />}
+            {setupLeft > 0 && runs.length < 10 && <LookoutCards />}
+            <ForYou profile={personal} onDraft={draft} />
+            <AssistantsOffer work={personal?.roles ?? []} />
           </>
         )}
 
-        {(!simple || hasNews) && (
-          <div className={simple ? 'home-grid is-simple' : 'home-grid'}>
+        <div className={!simple || hasNews ? 'home-grid' : 'home-col'}>
+          {(!simple || hasNews) && (
             <div className="home-col">
-              {runs.length > 0 && !simple && (
+              {runs.length > 0 && (
                 <section className="home-card" aria-labelledby="home-activity-title">
                   <div className="home-card-head">
                     <h2 id="home-activity-title" className="section-title">
@@ -1810,7 +1849,7 @@ export function HomeView(): React.JSX.Element {
                     </p>
                   ) : (
                     <ul className="home-list">
-                      {runs.slice(0, simple ? 3 : 6).map((run) => (
+                      {runs.slice(0, 6).map((run) => (
                         <li key={run.id}>
                           {!runsCurrent && unfinished(run) ? (
                             <span
@@ -1852,35 +1891,32 @@ export function HomeView(): React.JSX.Element {
                 </section>
               )}
             </div>
-
-            {!simple && (
-              <div className="home-col">
-                {attention.total === 0 && needsYou}
-                <section className="home-card" aria-labelledby="home-usage-title">
-                  <div className="home-card-head">
-                    <h2 id="home-usage-title" className="section-title">
-                      Usage this month
-                    </h2>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      onClick={() => {
-                        setView('usage');
-                      }}
-                    >
-                      Details <Icon name="arrowRight" size={14} />
-                    </button>
-                  </div>
-                  {connection?.online === false ? (
-                    <p className="field-hint">Reconnect the computer to update usage.</p>
-                  ) : (
-                    <HomeUsage usage={usage} />
-                  )}
-                </section>
+          )}
+          <div className="home-col">
+            {attention.total === 0 && needsYou}
+            <section className="home-card" aria-labelledby="home-usage-title">
+              <div className="home-card-head">
+                <h2 id="home-usage-title" className="section-title">
+                  Usage this month
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setView('usage');
+                  }}
+                >
+                  Details <Icon name="arrowRight" size={14} />
+                </button>
               </div>
-            )}
+              {connection?.online === false ? (
+                <p className="field-hint">Reconnect the computer to update usage.</p>
+              ) : (
+                <HomeUsage usage={usage} />
+              )}
+            </section>
           </div>
-        )}
+        </div>
 
         <section aria-labelledby="home-workflows-title">
           <div className="home-card-head">
@@ -1998,7 +2034,7 @@ export function HomeView(): React.JSX.Element {
           )}
         </section>
 
-        {mayEdit() && showAll && (
+        {mayEdit() && (
           <section aria-labelledby="home-kinds-title">
             <h2 id="home-kinds-title" className="section-title">
               Start from a kind of work

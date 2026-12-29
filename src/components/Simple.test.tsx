@@ -61,17 +61,31 @@ it('names what is set while it is hidden', () => {
   expect(screen.getByText('Everything else')).toBeVisible();
 });
 
-it('shows the settings that most people need, and always the open one', async () => {
+it('keeps the same settings in the same order across views', () => {
   const { rerender } = render(<SettingsHeader current="settings" />);
   const tabs = (): string[] =>
     within(screen.getByRole('navigation', { name: 'Settings sections' }))
       .getAllByRole('button')
       .map((tab) => tab.textContent);
-  expect(tabs()).toEqual(['General', 'AI agents', 'Apps', 'Usage & costs', 'More']);
+  const sections = [
+    'General',
+    'AI agents',
+    'Apps',
+    'Keys',
+    'Websites',
+    'Tools & folders',
+    'Playbooks',
+    'Memory',
+    'Usage & costs',
+  ];
+  expect(tabs()).toEqual(sections);
   rerender(<SettingsHeader current="keys" />);
-  expect(tabs()).toContain('Keys');
-  await userEvent.click(screen.getByRole('button', { name: 'More sections' }));
-  expect(tabs()).toHaveLength(9);
+  expect(screen.getByRole('button', { name: 'Keys' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  act(() => setUiMode('advanced'));
+  expect(tabs()).toEqual(sections);
 });
 
 it('keeps the steps for developers apart, but finds them', async () => {

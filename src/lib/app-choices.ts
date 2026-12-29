@@ -8,7 +8,7 @@ import type { NewStep } from './add-step';
 import { askedFor, plainWords, type Asked, type OtherApp } from './app-words';
 import {
   appActionTitle,
-  appDeeds,
+  offersDeed,
   appFamily,
   BUSINESS_APPS,
   newAppAction,
@@ -42,12 +42,14 @@ export interface FoundApps extends Ranked<AppChoice> {
 }
 
 export const APP_CHOICES: readonly AppChoice[] = BUSINESS_APPS.flatMap((app) =>
-  appDeeds(app).map((deed) => ({
-    id: `${app.id}/${deed.id}`,
-    app,
-    deed,
-    title: appActionTitle(newAppAction(app, deed)),
-  })),
+  app.actions
+    .filter((deed) => deed.hidden !== true)
+    .map((deed) => ({
+      id: `${app.id}/${deed.id}`,
+      app,
+      deed,
+      title: appActionTitle(newAppAction(app, deed)),
+    })),
 );
 
 /** The title in the language of the person. Its words alone are too few for
@@ -122,6 +124,7 @@ export function findAppChoices(
   const has = ({ app }: AppChoice): boolean => isConnected(app, connections);
   const all = APP_CHOICES.filter(
     ({ app, deed }) =>
+      offersDeed(deed) &&
       (inside === undefined || app.id === inside.id) &&
       (only === undefined || (deed.reads === true) === (only === 'reads')),
   );

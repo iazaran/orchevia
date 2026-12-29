@@ -81,6 +81,17 @@
     "textOnly": true
   },
   {
+    "id": "lmstudio-cli",
+    "name": "LM Studio CLI",
+    "executable": "lms",
+    "alternatives": [],
+    "extraArgs": ["chat", "orchevia", "-p"],
+    "install": "Install LM Studio from https://lmstudio.ai and open it once.",
+    "notes": "Sends one text prompt to the loaded model named orchevia. To use a different identifier, replace orchevia in the extra arguments. Leave Model empty.",
+    "setup": "Use lms ls to find a model. Run lms load MODEL_KEY --identifier orchevia with that model key, then try lms chat orchevia -p Hello.",
+    "textOnly": true
+  },
+  {
     "id": "llm",
     "name": "LLM",
     "executable": "llm",

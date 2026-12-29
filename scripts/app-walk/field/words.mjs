@@ -11,7 +11,7 @@ export const START = {
 /** The two views, and what the simple one keeps back. `true`: the name goes on. */
 export const VIEWS = { simple: 'Simple', advanced: 'Advanced' };
 export const OPENERS = [
-  ['More ways to start', false],
+  ['More examples', false],
   ['More settings', true],
   ['Show the steps for developers', true],
   ['Show all', false],

@@ -4,6 +4,18 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-29
+
+### Changed
+
+- Simple shows the date and time, activity, costs, shortcuts and recent runs on Home. Choose one result or a reusable workflow. Both views keep the same Settings tabs, Run ID, budget estimate, Dry run and Generate button. Technical step options still fold away.
+- Workflow drafts match the names and words in descriptions of MCP tools before applying the limit of 100 per server. A large tool list could hide the requested action or drop its required arguments. Drafts now favor direct commands and app actions for routine work and ask for an explicit end to every route.
+
+### Added
+
+- Read project sections and tasks in one section of Todoist or Asana. The four new actions use the same connections. They were tested with local stand-ins.
+- Set up LM Studio CLI for text tasks and Nuxt UI for documentation searches. Check the connection before using either in a workflow.
+
 ## [1.4.0] - 2026-12-29
 
 ### Added

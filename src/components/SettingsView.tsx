@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useSimple } from '../lib/ui-mode';
 import { useAppStore, viewAllowed, type View } from '../store';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
@@ -40,8 +39,6 @@ export const SETTINGS_SECTIONS: {
   label: string;
   icon: IconName;
   hint: string;
-  /** The simple view shows it after “More”, or while it is open. */
-  rare?: true;
 }[] = [
   {
     id: 'settings',
@@ -63,35 +60,30 @@ export const SETTINGS_SECTIONS: {
   },
   {
     id: 'keys',
-    rare: true,
     label: 'Keys',
     icon: 'key',
     hint: 'Keys of online services, kept safely on this computer',
   },
   {
     id: 'websites',
-    rare: true,
     label: 'Websites',
     icon: 'compass',
     hint: 'Lists on websites that you showed once and Orchevia reads for you',
   },
   {
     id: 'tools',
-    rare: true,
     label: 'Tools & folders',
     icon: 'terminal',
     hint: 'Programs that some workflows need, and the folder for their files',
   },
   {
     id: 'memory',
-    rare: true,
     label: 'Playbooks',
     icon: 'playbooks',
     hint: 'What Orchevia knows about each of your projects',
   },
   {
     id: 'runMemory',
-    rare: true,
     label: 'Memory',
     icon: 'memory',
     hint: 'What a run remembers for the next one',
@@ -124,13 +116,7 @@ export function SettingsHeader({
   const setView = useAppStore((s) => s.setView);
   const pending = useAppStore((s) => s.pendingSettingsSection);
   const section = SETTINGS_SECTIONS.find((item) => item.id === current);
-  const simple = useSimple();
-  const [all, setAll] = useState(false);
-  const offered = SETTINGS_SECTIONS.filter((item) => viewAllowed(item.id));
-  const shown =
-    simple && !all
-      ? offered.filter((item) => item.rare !== true || item.id === current)
-      : offered;
+  const shown = SETTINGS_SECTIONS.filter((item) => viewAllowed(item.id));
   useEffect(() => {
     const tab = document.querySelector<HTMLElement>('.settings-tab[aria-current="page"]');
     if (tab && tab.offsetWidth > 0)
@@ -166,18 +152,6 @@ export function SettingsHeader({
             {item.label}
           </button>
         ))}
-        {shown.length < offered.length && (
-          <button
-            type="button"
-            className="settings-tab"
-            aria-label="More sections"
-            title="Keys, websites, folders, playbooks and memory"
-            onClick={() => setAll(true)}
-          >
-            <Icon name="more" size={15} />
-            More
-          </button>
-        )}
       </nav>
       {section && (
         <div className="settings-section-head">

@@ -340,24 +340,79 @@ pub fn order_apps(goal: &str, apps: Vec<AppFacts>) -> Vec<AppFacts> {
     by_goal(&words(goal), apps, app_text)
 }
 
-/// The app lines of the prompt. Apps the goal speaks about come with a short
-/// description of each tool. Past `max_chars` an app comes with the names of
-/// its tools only, and past twice that it is left out.
+/// A person can name a tool directly, or describe its job. Score before
+/// taking MAX_TOOLS. Keep the server's order for ties and never change the
+/// full list used to resolve the draft after generation.
+fn ranked_tools<'a>(
+    goal: &HashSet<String>,
+    names: &HashSet<&str>,
+    tools: &'a [KnownTool],
+) -> Vec<(&'a KnownTool, bool)> {
+    let mut ranked: Vec<_> = tools
+        .iter()
+        .map(|tool| {
+            let exact = names.contains(tool.name.to_lowercase().as_str());
+            let score = shared(goal, &tool.name) * 2 + shared(goal, &tool.about);
+            ((exact, score), tool)
+        })
+        .collect();
+    ranked.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    ranked
+        .into_iter()
+        .take(MAX_TOOLS)
+        .map(|((exact, score), tool)| (tool, exact || score > 0))
+        .collect()
+}
+
+/// Never shorten a name or cut an argument list in half. Optional names
+/// come only from a schema with a closed, checked list of fields.
+fn tool_line(tool: &KnownTool, details: bool) -> String {
+    let required = if tool.required.is_empty() {
+        "none".to_string()
+    } else {
+        tool.required.join(", ")
+    };
+    let mut line = format!("\n  - {} (required args: {required})", tool.name);
+    if details {
+        if let Some(only) = &tool.only {
+            let optional: Vec<_> = only
+                .iter()
+                .filter(|name| {
+                    !tool
+                        .required
+                        .iter()
+                        .any(|arg| arg.rsplit_once(": ").is_some_and(|(key, _)| key == *name))
+                })
+                .map(String::as_str)
+                .take(12)
+                .collect();
+            if !optional.is_empty() {
+                line.push_str(&format!(" (optional: {})", optional.join(", ")));
+            }
+        }
+        if !tool.about.is_empty() {
+            line.push_str(&format!(": {}", tool.about));
+        }
+    }
+    line
+}
+
+/// Prefer useful contracts over a long directory. When space is tight,
+/// keep each matching tool with its required arguments before adding names.
 pub fn describe_apps(goal: &str, apps: &[AppFacts], max_chars: usize) -> String {
+    let lower = goal.to_lowercase();
+    let names = lower
+        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-' | '.' | '/'))
+        .map(|name| name.trim_matches('.'))
+        .collect();
     let goal = words(goal);
     let mut out = String::new();
+    let mut remaining = max_chars.saturating_mul(2);
     for app in apps {
-        let name = one_line(&app.server.name, 120);
-        if app.tools.is_empty() {
-            let line = format!(
-                "\n- MCP server {name}: configured, tool discovery unavailable; do not guess tools or arguments"
-            );
-            if out.chars().count() + line.chars().count() <= max_chars * 2 {
-                out.push_str(&line);
-            }
-            continue;
+        if remaining == 0 {
+            break;
         }
-        let full = apps.len() <= 2 || shared(&goal, &app_text(app)) > 0;
+        let name = one_line(&app.server.name, 120);
         let note = if app.checked {
             ""
         } else if app.asked {
@@ -365,28 +420,70 @@ pub fn describe_apps(goal: &str, apps: &[AppFacts], max_chars: usize) -> String 
         } else {
             " (seen earlier)"
         };
-        let mut block = format!("\n- MCP server {name}{note} tools:");
-        for tool in app.tools.iter().take(MAX_TOOLS) {
-            let required = if tool.required.is_empty() {
-                "none".to_string()
+        let header = format!("\n- MCP server {name}{note}");
+        let tools = ranked_tools(&goal, &names, &app.tools);
+        let mut block = if tools.is_empty() {
+            format!("\n- MCP server {name}: configured, tool discovery unavailable; do not guess tools or arguments")
+        } else {
+            // A weak match must never crowd out a synonym or another language.
+            // Keep names and required fields up to the original per-server limit.
+            let no_hit = !tools.iter().any(|(_, hit)| *hit);
+            let count = tools.len();
+            let mut full = if count < app.tools.len() {
+                format!(
+                    "{header} tools ({} more not shown):",
+                    app.tools.len() - count
+                )
             } else {
-                tool.required.join(", ")
+                format!("{header} tools:")
             };
-            block.push_str(&format!("\n  - {} (required args: {required})", tool.name));
-            if full && !tool.about.is_empty() {
-                block.push_str(&format!(": {}", tool.about));
+            let detailed = apps.len() <= 2 || shared(&goal, &app_text(app)) > 0;
+            for (tool, hit) in &tools {
+                full.push_str(&tool_line(
+                    tool,
+                    *hit || (detailed && (no_hit || count <= 20)),
+                ));
+            }
+            full
+        };
+        let room = remaining.saturating_sub(max_chars);
+        if !tools.is_empty() && block.chars().count() > room {
+            block.clear();
+            let mut space = remaining;
+            let mut intro = format!("{header} selected tools:");
+            for (tool, _) in tools.iter().take_while(|(_, hit)| *hit) {
+                let line = tool_line(tool, false);
+                let cost = intro.chars().count() + line.chars().count();
+                if cost > space {
+                    if names.contains(tool.name.to_lowercase().as_str()) && block.is_empty() {
+                        break;
+                    }
+                    continue;
+                }
+                block.push_str(&intro);
+                intro.clear();
+                block.push_str(&line);
+                space -= cost;
+            }
+            if block.is_empty() {
+                let mut prefix = format!("{header} also has these tools (arguments not listed): ");
+                let mut space = remaining.min(1500);
+                for (tool, _) in tools {
+                    let cost = prefix.chars().count() + tool.name.chars().count();
+                    if cost > space {
+                        break;
+                    }
+                    block.push_str(&prefix);
+                    prefix = ", ".into();
+                    block.push_str(&tool.name);
+                    space -= cost;
+                }
             }
         }
-        if out.chars().count() + block.chars().count() > max_chars {
-            let told = app.tools.iter().take(MAX_TOOLS);
-            let names: Vec<&str> = told.map(|t| t.name.as_str()).collect();
-            block = format!(
-                "\n- MCP server {name}{note} also has these tools (arguments not listed): {}",
-                one_line(&names.join(", "), 1500)
-            );
-        }
-        if out.chars().count() + block.chars().count() <= max_chars * 2 {
+        let size = block.chars().count();
+        if size <= remaining {
             out.push_str(&block);
+            remaining -= size;
         }
     }
     out
@@ -503,6 +600,11 @@ const PROGRAMS: &[&str] = &[
     "sqlite3",
     "psql",
     "ffmpeg",
+    "ffprobe",
+    "pdfinfo",
+    "pdfunite",
+    "pdftoppm",
+    "soffice",
     "magick",
     "convert",
     "pandoc",
@@ -800,6 +902,96 @@ mod tests {
                 "{told}"
             );
         }
+    }
+
+    #[test]
+    fn draft_finds_late_tools_by_name_or_purpose_before_cutting_the_list() {
+        let mut tools: Vec<_> = (0..131)
+            .map(|at| tool(&format!("read_counter_{at}"), "Fetch a daily count"))
+            .collect();
+        let mut shipment = tool("lookup_shipment", "Track a package / Suivre un colis");
+        shipment.required.push("tracking_number: string".into());
+        shipment.only = Some(vec!["tracking_number".into(), "language".into()]);
+        tools.push(shipment);
+        tools.push(tool("lookup_invoice", "Read open invoices"));
+        let app = AppFacts {
+            server: server("big", "Warehouse", &[]),
+            tools,
+            checked: true,
+            asked: false,
+        };
+        for goal in [
+            "Track a package",
+            "Suivre un colis",
+            "Use lookup_shipment",
+            "Lire avec lookup_shipment puis lookup_invoice",
+        ] {
+            for room in [180, 24_000] {
+                let told = describe_apps(goal, std::slice::from_ref(&app), room);
+                assert!(
+                    told.contains("lookup_shipment (required args: tracking_number: string)"),
+                    "{told}"
+                );
+                assert!(told.chars().count() <= room * 2);
+                if goal.contains("invoice") {
+                    assert!(told.contains("lookup_invoice"));
+                }
+                if room > 180 {
+                    assert!(told.contains("optional: language"));
+                    assert!(told.contains("more not shown"));
+                    assert!(
+                        told.find("read_counter_0").unwrap() < told.find("read_counter_1").unwrap()
+                    );
+                    assert!(told.contains("read_counter_95 (required args: none)"));
+                }
+                assert!(!told.contains("read_counter_99 "), "{told}");
+            }
+        }
+        assert_eq!(app.tools[0].name, "read_counter_0");
+    }
+
+    #[test]
+    fn a_weak_or_missing_match_preserves_the_rest_of_a_medium_server() {
+        let mut tools: Vec<_> = (0..29)
+            .map(|i| tool(&format!("count_{i}"), "Read metrics"))
+            .collect();
+        let mut reply = tool("post_message", "Notify someone");
+        reply.required.push("channel: string".into());
+        tools.push(reply);
+        let app = AppFacts {
+            server: server("a", "Chat", &[]),
+            tools,
+            checked: true,
+            asked: false,
+        };
+        for goal in ["Read my inbox", "Benachrichtige das Team"] {
+            let text = describe_apps(goal, std::slice::from_ref(&app), 24_000);
+            assert!(text.contains("post_message (required args: channel: string)"));
+            if goal.starts_with("Benachrichtige") {
+                assert!(text.contains("Notify someone"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_dotted_name_keeps_its_required_fields_beyond_the_soft_budget() {
+        let mut tools = vec![tool("warehouse_lookup", "lookup"); 120];
+        let mut exact = tool("warehouse.lookup", "Lookup");
+        exact.required = (0..12).map(|i| format!("parameter_{i}: string")).collect();
+        tools.push(exact);
+        let app = AppFacts {
+            server: server("a", "Warehouse", &[]),
+            tools,
+            checked: true,
+            asked: false,
+        };
+        let text = describe_apps("Use warehouse.lookup.", &[app], 180);
+        assert!(
+            text.contains("warehouse.lookup (required args: parameter_0: string"),
+            "{text}"
+        );
+        assert!(text.contains("parameter_11: string)"), "{text}");
+        assert!(text.chars().count() <= 360);
     }
 
     #[test]

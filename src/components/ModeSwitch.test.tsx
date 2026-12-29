@@ -20,7 +20,7 @@ it('says once what changed, and where the rest went', async () => {
   await user.click(screen.getByRole('radio', { name: 'Simple' }));
   expect(uiMode()).toBe('simple');
   expect(await screen.findByText('Simple is on.')).toBeVisible();
-  expect(screen.getByText(/Everything is still there/)).toBeVisible();
+  expect(screen.getByText(/Technical options/)).toBeVisible();
   // The other way replaces the message, so the two never stand together.
   await user.click(screen.getByRole('radio', { name: 'Advanced' }));
   expect(await screen.findByText('Advanced is on.')).toBeVisible();

@@ -3,6 +3,9 @@
 Orchevia integrates with developer systems through tools you already
 authenticated — never through Orchevia-owned credentials.
 
+Choose from 127 MCP setups under **Settings → Apps** or add a server of your own.
+Check which tools it offers before using one in a workflow.
+
 ## Priority order
 
 1. **Local CLI** where practical (`git`, `gh`).
@@ -365,7 +368,11 @@ access before connecting. Follow the preset’s sign-in instructions and
 check the tools the server offers.
 
 During generation, Orchevia checks up to four enabled servers in parallel
-and includes up to 100 tools per server in the draft context. In **Proposed
+and includes up to 100 tools per server in the draft context. It ranks up to 500
+known tools by name and description first. Name the tool explicitly when you
+know it. With little room, matching tools keep their required arguments before
+other details. A missing suggestion does not mean the server lacks the tool.
+Check the server and the arguments before using a draft. In **Proposed
 steps**, choose a matching app for each new tool step. Ticket steps need
 Jira or Shortcut lookup. Choose the account you intend to use, even if only
 one appears. Refining an existing step preserves its connection.
@@ -579,6 +586,10 @@ Asana, Box and HubSpot ask you to register your own app first; use the redirect 
 Kubernetes is read-only only when your configuration file has the line `read_only = true`.
 Orchevia cannot check that, so the setup is not marked Read-only. Secrets that your account
 can read are shown in both cases.
+
+The [Nuxt UI server](https://ui.nuxt.com/docs/getting-started/ai/mcp) offers
+component and documentation searches and a list of examples. Its preset uses
+`npx -y mcp-remote https://ui.nuxt.com/mcp`. Searches go to Nuxt UI.
 
 Version 1.4 also offers [DeepWiki](https://docs.devin.ai/work-with-devin/deepwiki-mcp)
 for public repositories, [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/)

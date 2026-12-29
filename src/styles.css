@@ -7154,8 +7154,32 @@ body:has(.phone-nav) > .notice-stack {
 .home-view > section > .home-card-head {
   margin-bottom: 12px;
 }
-.home-simple .home-date {
-  display: none;
+.home-task-choices {
+  display: contents;
+}
+.home-simple .home-task-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.home-task-choices .choice-card {
+  align-items: center;
+  border-color: var(--border);
+}
+.home-task-choices .choice-card:disabled {
+  opacity: 0.76;
+  background: transparent;
+}
+.home-task-choices .choice-card:disabled .choice-card-icon {
+  color: var(--text-2);
+}
+.home-task-choices .choice-card:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.home-task-choices .choice-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--tab-selected-bg);
 }
 .home-simple .home-examples .filter-chip {
   min-height: 36px;
@@ -7571,9 +7595,6 @@ body:has(.phone-nav) > .notice-stack {
   flex-direction: column;
   gap: 20px;
   min-width: 0;
-}
-.home-grid.is-simple {
-  grid-template-columns: minmax(0, 1fr);
 }
 @media (max-width: 1180px) {
   .home-grid {
