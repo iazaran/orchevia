@@ -1,30 +1,61 @@
 <div align="center">
 
-<img src="./docs/favicon.png" alt="Orchevia logo: orbit-and-nodes mark on a blue-violet gradient" width="96" height="96" />
+<img src="./docs/favicon.png" alt="Orchevia" width="72" height="72" />
 
 # Orchevia
 
-**Hand over the work that comes back. Check it before it goes out. Keep it on your computer.**
+**Describe a task. Review the steps. Run it again whenever you need it.**
+
+[**Download Orchevia**](#download) · [Try it in your browser](https://orchevia.dev/demo) ·
+[Open Orchevia Web](https://orchevia.dev/app) · [Getting started](./docs/getting-started.md)
 
 [![CI](https://github.com/iazaran/orchevia/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/iazaran/orchevia/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/iazaran/orchevia?sort=semver&color=6ea8fe)](https://github.com/iazaran/orchevia/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/iazaran/orchevia/total?color=34d399)](https://github.com/iazaran/orchevia/releases)
+[![Downloads](https://img.shields.io/github/downloads/iazaran/orchevia/total?color=34d399)](https://github.com/iazaran/orchevia/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
-![Platforms: macOS, Linux and a Windows preview](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20preview-lightgrey)
-[![Built with Tauri 2](https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20React-24c8db)](./docs/architecture.md)
-[![GitHub stars](https://img.shields.io/github/stars/iazaran/orchevia?style=flat&color=fbbf24)](https://github.com/iazaran/orchevia/stargazers)
-
-[**Download**](#download) · [Open Orchevia Web](https://orchevia.dev/app) ·
-[Getting started](./docs/getting-started.md) · [Docs](./docs/architecture.md) ·
-[Changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 
 </div>
 
-Orchevia is a free desktop app for work that comes back: answering mails, putting invoices
-into a table, collecting news, checking a pull request. Say what you want in your own words,
-try it on real work without sending anything, and let it repeat when you trust it.
+Orchevia is a free, open-source **AI workflow builder** for your computer.
+Turn meeting notes into follow-up emails, track changes on a website or review
+pull requests. Connect the AI agents and apps you already use, and choose
+where the workflow should stop for your approval.
 
-**A list of invoices goes in**, here on 14 December:
+**Start without an Orchevia account.** Orchevia runs workflows locally and
+collects no telemetry. Your AI provider and connected apps may charge for their services.
+
+## Download
+
+Choose your computer to get the [latest release](https://github.com/iazaran/orchevia/releases/latest).
+
+| System                      | Download                                                                                                         | Install                                                                     |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| macOS · Apple silicon       | [Download DMG](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-arm64.dmg)            | Drag Orchevia to Applications. [First launch](#first-start-on-a-mac)        |
+| macOS · Intel               | [Download DMG](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg)           | Drag Orchevia to Applications. [First launch](#first-start-on-a-mac)        |
+| Debian or Ubuntu · x86_64   | [Download DEB](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.deb)           | [Install with apt](#debian-and-ubuntu)                                      |
+| Other Linux · x86_64        | [Download AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage) | [Allow it to run](#other-linux-systems)                                     |
+| Windows 11 · x86_64 preview | [Open the latest release](https://github.com/iazaran/orchevia/releases/latest)                                   | Look for the setup EXE under **Assets**. [Preview notes](./docs/windows.md) |
+
+Linux requires a system from 2024 or newer. The Windows preview is available
+when the release includes the installer. [Install, update or recover Orchevia](./docs/install-and-recover.md).
+
+## Your first workflow
+
+Open Orchevia and pick a starting point.
+
+- **Start without AI.** Choose **Try an example** on the welcome screen or in
+  **Templates**. Orchevia uses sample data and sends nothing.
+- **Get one result.** After [connecting an AI](#connect-your-tools), paste
+  meeting notes on Home and ask for a follow-up email. Choose **Do it now**.
+- **Make it repeatable.** On Home, ask for a draft email, a check against your
+  notes and a pause for approval. Choose **Draft a workflow** to
+  [review the steps](#generate-a-workflow-from-a-goal) before you run them.
+
+<details>
+<summary><strong>Try the invoice example without an account or AI</strong></summary>
+
+[Open the demo](https://orchevia.dev/demo#try-invoices). On 14 December, which
+customers should get a reminder if you wait seven days after the due date?
 
 | Invoice | Customer    | Amount       | Due    | Paid |
 | ------- | ----------- | ------------ | ------ | ---- |
@@ -34,190 +65,70 @@ try it on real work without sending anything, and let it repeat when you trust i
 | INV-207 | Pine Studio | 320.00 EUR   |        |      |
 | INV-208 | Lea Moreau  | 99.00 EUR    | 1 Dec  | open |
 
-**This comes out: 2 reminders ready · 1 invoice needs a due date · nothing was sent.** Ada Lind is 24
-days late and Lea Moreau 13, so there is a reminder for each. Tom Becker is late for only 4 days, and
-this workflow waits for 7. Pine Studio has no due date, so you decide. Fixed rules do this, without an
-AI and without an account. [Try it in your browser](https://orchevia.dev/demo#try-invoices), with
-these made-up invoices.
-
-**What you need:** a computer with macOS or Linux, or Windows 11 as a preview. For a job that needs an
-AI, use the one you already have (**Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cursor CLI,
-OpenCode, Ollama** and 32 more), an AI service with a key, or an AI that runs only on your computer.
-**Rehearse** shows what a workflow would do and sends nothing. **Run** does it.
-
-- **For any work.** A hotel, a shop, an office, a studio or a software team. Choose what you do
-  and start with a real task from it.
-- **You decide.** Read the exact words before they are sent. Orchevia keeps a line for each
-  thing it sent or changed, and asks you when it is not sure that something arrived.
-- **On your computer.** No account, no telemetry, and your workflows and results stay here. You
-  see which service gets which text.
-
-**Orchevia Desktop and Orchevia Web are free**, and the desktop app is open source. Your AI
-providers and connected apps may charge for their own services. English, French, Dutch, German
-and Spanish.
-
-**For developers:** a ticket becomes a draft pull request, with a review that finds a mistake and a fix
-before anybody else sees it. [See its steps](https://orchevia.dev/templates/ticket-to-pr).
-
-<img src="./docs/images/run-on-canvas.webp" alt="Ticket to Draft PR on the map. The deep review found that a discount was lost, and the review after the fix has no further findings." width="100%" />
-
-## Take your work with you
-
-Start a workflow before you leave your desk. On your phone, follow each step,
-check the result and approve the next action. You can also open your workspace
-from another computer.
-
-1. Install **Orchevia Desktop 1.1.0** or newer. Open **Settings → General →
-   Connected devices**, sign in with Google, scan the QR code with your phone and
-   compare the numbers.
-2. Choose what each device may do: **View only**, **Run and approve** or
-   **Full control**. A new device waits until you approve it on the computer. Turn on
-   alerts on the phone to know when a run needs you.
-3. Keep the computer **awake and online with Orchevia running**. Open
-   [orchevia.dev](https://orchevia.dev/) on your phone or another PC and sign
-   in with the same Google account. Your computer runs each workflow.
-
-[Review what syncs and how to disconnect](./docs/connected-workspace.md).
-The service can read shared outlines and progress. Full workspace messages
-and shared reports are encrypted between the computer and browser.
-
-## Download
-
-Every link below is the [latest release](https://github.com/iazaran/orchevia/releases/latest).
-
-| Your computer                            | Download                                                                                                                      | Then                                       |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Debian, Ubuntu and systems based on them | [Orchevia-linux-x86_64.deb](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.deb)           | Install it with the command below          |
-| Mac with Apple silicon (M1 or newer)     | [Orchevia-macos-arm64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-arm64.dmg)             | Open it and drag Orchevia to Applications  |
-| Mac with an Intel processor              | [Orchevia-macos-x86_64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg)           | Open it and drag Orchevia to Applications  |
-| Other Linux                              | [Orchevia-linux-x86_64.AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage) | Allow it to run as a program, then open it |
-
-The Linux files need an x86_64 (Intel or AMD) processor and a system from 2024 or
-newer. From 1.2.0, each release is installed, started, updated and removed on Debian 13,
-Ubuntu 24.04 and Ubuntu 26.04 before it is published.
-
-**Need help?** [Install, update and recover](./docs/install-and-recover.md) explains the
-warnings you can see, how to go back to an older version, and what to do when Orchevia does
-not start.
-
-**Windows 11 is a preview.** Read [how to install it, what differs and what was not
-tested](./docs/windows.md) before you download it.
-
-### Debian and Ubuntu
-
-Open a terminal in the folder with the download and run:
-
-```bash
-sudo apt install ./Orchevia-linux-x86_64.deb
-```
-
-To update Orchevia together with your other packages, add its signed package
-repository. A [short script](./scripts/install.sh) does this and installs the app.
-Read it, then run it:
-
-```bash
-wget -O install.sh https://iazaran.github.io/orchevia/install.sh
-less install.sh
-sh install.sh
-```
-
-After that, `sudo apt update && sudo apt upgrade` brings new versions. The first
-lines of the script say what it changes and how to remove it.
-
-<details>
-<summary><strong>Add the repository without the script</strong></summary>
-
-```bash
-wget -qO- https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
-  | sudo tee /usr/share/keyrings/orchevia-archive-keyring.gpg > /dev/null
-echo "deb [arch=amd64 signed-by=/usr/share/keyrings/orchevia-archive-keyring.gpg]" \
-  "https://iazaran.github.io/orchevia/apt stable main" \
-  | sudo tee /etc/apt/sources.list.d/orchevia.list
-sudo apt update && sudo apt install orchevia
-```
+Two reminders are ready. Ada Lind is 24 days late and Lea Moreau is 13 days late.
+Blue Harbor already paid. Tom Becker is only four days late, and Pine Studio needs
+a due date. You can inspect the results before connecting any of your own data.
 
 </details>
 
-### First start on a Mac
+### Simple or Advanced
 
-macOS may block the first start with a warning that it cannot verify Orchevia,
-because Apple has not checked (notarized) this app. If you trust the download, close
-the warning and choose **Open Anyway** in **System Settings → Privacy & Security**
-(**System Preferences → Security & Privacy** on macOS 12 and earlier). You can also
-run `xattr -dr com.apple.quarantine /Applications/Orchevia.app`.
+- **Simple** starts with a list of steps. Search for a developer step or choose
+  **Show the steps for developers**. Open **More settings** to adjust technical options.
+- **Advanced** starts with the map, shows all step types and expands the technical options.
 
-### Other Linux systems
+Switch between Simple and Advanced in the sidebar or under **More** on a phone.
+Both keep **Generate**, **Dry run**, run IDs, budget estimates, reports and every
+Settings tab. Orchevia keeps your draft, permissions and any explicit choice of
+Steps or Map. [Compare the views](./docs/getting-started.md#simple-and-advanced).
 
-```bash
-chmod +x Orchevia-linux-x86_64.AppImage
-./Orchevia-linux-x86_64.AppImage
-```
+### Connect your tools
 
-<details>
-<summary><strong>Check the download</strong></summary>
+Open **Settings → AI agents** to set up Claude Code, Codex, Gemini CLI,
+GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama and 32 more command-line tools.
+You can also use an AI service with a key or run a model locally.
+Orchevia supports English, French, Dutch, German and Spanish.
 
-Download [SHA256SUMS](https://github.com/iazaran/orchevia/releases/latest/download/SHA256SUMS) into the same folder, keep the published file
-names, and look for an `OK` line:
-
-```bash
-# Linux
-sha256sum -c SHA256SUMS --ignore-missing
-# macOS
-shasum -a 256 -c SHA256SUMS --ignore-missing
-```
-
-</details>
-
-<details>
-<summary><strong>Updates</strong></summary>
-
-Orchevia tells you when a new version is ready (a banner, an Inbox entry and the
-installer link under **Settings → General → Updates**, where you can also turn the check
-off). AppImage and macOS copies, and Windows copies from 1.2.0, can choose **Install and
-restart** there: Orchevia downloads the signed update, checks its signature and restarts. With the
-package repository run `sudo apt update && sudo apt upgrade`; otherwise install the
-new file over the old one. Your workflows and history are kept.
-
-If an older Mac copy says it "is damaged", that was a signing bug fixed in v0.1.21:
-install the latest DMG, or run the `xattr` command above.
-
-</details>
-
-## Your first workflow
-
-1. Install and open Orchevia. The first screen asks what you do and offers real
-   tasks from that work, with a made-up text to try them on. Nothing runs before
-   you choose its button.
-   - Signed in to Claude Code or Codex: the AI gets only that text and uses your
-     own plan.
-   - Without AI: see what is new in a folder or on a website, or check this computer.
-2. Read the result there. Choose **Change this workflow** to edit the sample, or
-   **Describe your own work** to draft a new one.
-3. The setup questions are optional. Open them from **Get set up** on Home or
-   **Settings → General → Run setup again**. On **Your AI**, search for the tool
-   you use, follow its install and sign-in steps and choose **Check again**.
-   Review the helpers under **Your setup**.
-4. Choose **Notes to a Follow-up Email** at the top of **Templates**. Review
-   the Writer and choose **Create workflow**. Choose **Run**, paste a few notes
-   and start the run. Read the draft and checklist in **Runs**. Nothing is sent
-   by email. You don’t need a project folder or a connected app.
-
-[First-run guide](./docs/getting-started.md) · [Agent setup](./docs/agents.md#supported-clis) ·
-[MCP setups](./docs/integrations.md#connection-recipes) · [Import and export](./docs/integrations.md#n8n-import-and-export)
-
-If Orchevia is useful to you, [star the repository on GitHub](https://github.com/iazaran/orchevia).
+[Agent setup](./docs/agents.md#supported-clis) · [MCP setups](./docs/integrations.md#connection-recipes) ·
+[App actions](./docs/business-apps.md) · [Import and export](./docs/integrations.md#n8n-import-and-export)
 
 ## What's new
 
-**Version 1.4** helps you see which workflows need attention.
+**Version 1.4** adds [workflow reliability reports](./docs/getting-started.md#workflow-reliability)
+and a choice of Simple or Advanced. **1.4.2** keeps everyday tools visible in both views.
 
-- Open [Workflow reliability](./docs/getting-started.md#workflow-reliability) on Home.
-  See failures in a row, open the latest failure or save totals without names.
-- Type **Todoist tasks** or **Asana tasks** to [read your tasks without AI](./docs/business-apps.md#read-a-project-without-ai).
-- Add AIChat or ShellGPT, or connect DeepWiki, Astro Docs or Svelte to an AI step.
+- Review a linked online draft on desktop and accept, reject or copy it.
+- Reopen an arranged workflow with the same positions and zoom.
+- [Read a section of a Todoist or Asana project](./docs/business-apps.md#read-a-project-without-ai)
+  without an AI call. You can also connect LM Studio CLI and Nuxt UI MCP.
 
-From 1.0.0 to 1.0.2, install it once by hand or with apt: these versions could not check for
-updates. See the [changelog](./CHANGELOG.md) for everything else and for earlier releases.
+[Read the changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
+
+## Take your work with you
+
+Start a workflow on your computer. Follow it on your phone, check the result
+and approve the next action.
+
+1. On desktop, open **Settings → General → Connected devices**. Name your
+   computer and choose **Connect this computer**.
+2. Scan the QR code with your phone and sign in to [Orchevia Web](https://orchevia.dev/app).
+   Compare the numbers on both screens. If they match, tap **Yes, they match** on the phone.
+3. On desktop, choose **View only**, **Run and approve** or **Full control** for
+   the browser and select **Confirm pairing**. Keep the computer awake, online
+   and running Orchevia.
+
+**Editing an online draft?** Desktop saves update the shared outline.
+For changes made to a linked draft online, open **Workflows → Online drafts**
+on desktop. **Accept changes** updates the existing workflow. **Reject changes**
+restores the saved desktop outline online. **Save separate local copy** leaves
+the original alone.
+
+**Full workspace** opens your desktop workspace in a paired browser. With
+**Full control**, edits there change the desktop workflow directly.
+
+The service can read shared outlines and progress. Full workspace messages
+and shared reports are encrypted between the computer and browser.
+[Review what syncs and how to disconnect](./docs/connected-workspace.md).
 
 ## Why Orchevia
 
@@ -249,6 +160,11 @@ Orchevia, another tool or doing it by hand.
 <img src="./docs/images/run-files.webp" alt="The Product Launch Kit with its five files: the landing page, the posts, the email, the ads and the positioning." width="100%" />
 
 ## See it in action
+
+[Turn a ticket into a draft pull request](https://orchevia.dev/templates/ticket-to-pr).
+Plan the change, run the tests and get a second review before sharing the result.
+
+<img src="./docs/images/run-on-canvas.webp" alt="Ticket to Draft PR on the map. The deep review found that a discount was lost, and the review after the fix has no further findings." width="100%" />
 
 <table>
 <tr>
@@ -332,36 +248,33 @@ The screenshots show the browser build with fictional projects and run data.
 
 <img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A draft of a workflow with one AI that writes an email in French, another one that checks dates and promises, and an approval." />
 
-1. Open **Workflows → ✦ Generate**, choose **Who drafts it** (an AI profile, or the AI CLI you
-   use), and optionally point it at
-   a repository so the draft uses your real paths and conventions. The AI is asked to
-   inspect it without changing anything, but it runs with that profile's permissions.
-2. Describe the result and any limits in your own words. For example, “Use
-   Client updates to draft an email in French from my notes. Have a different
-   helper check dates and promises. Let me review it without sending it.”
-   For software work, you can also specify commands and approval points.
+Type a goal on Home and choose **Draft a workflow**, or open **Workflows → Generate**.
+Choose **Who drafts it**. If you select a project folder, Orchevia asks the AI
+to inspect it without making changes. The AI still runs with its profile's permissions.
 
-   > Read Jira ticket {{input.ticket}} and plan it with Claude, then pause for my
-   > approval. Implement it on branch {{input.branch}}, run pnpm test, and have Claude
-   > and Codex review the diff in parallel. Fix P0/P1 findings (at most twice), then open
-   > a draft PR.
+You can ask for the email workflow shown here or describe a task in your own words.
 
-3. Under **Proposed steps**, check the suggested profiles. Change an individual
-   helper or choose an app that offers the required tool. Review risk labels,
-   setup items and any repairs. **Ask AI to fix it** sends blocking problems
-   back for another round. Check the request size before retrying. The
-   12,000-character limit includes inputs and repair notes.
-4. **Accept & edit** opens it on the canvas. **Rehearse** it first: it works with real data
-   and real AI, and shows every message or change instead of doing it.
+> Find the open pull requests that need my review. If there are none, stop.
+> Use GitHub to get the changes and checks. Ask my AI to review the code.
+> Show me the findings and wait for my approval before posting anything.
 
-Drafts start from what you already have: your apps and their tools, your other workflows,
-the programs on your computer and the kind of project in your folder. Clear matches are
-chosen for you in the preview, and you can change each one. The AI gets names and short
-descriptions, never keys or file contents.
+The generator looks for matching actions in your connected apps, MCP tools
+and local commands. For example, GitHub can list changed files and report
+build results, leaving the code review to your AI. The preview shows which
+steps use AI each time you run the workflow.
 
-Generation prefers native Agent, Git, GitHub, Ticket, MCP, Condition and Approval nodes;
-Command nodes cover your own tools. Explicit instructions such as "CLI only" win.
-**✦ Refine** proposes edits or layout changes to an existing workflow.
+1. Check the proposed tools, inputs and commands.
+2. Review what happens when a step fails and where approval is required.
+   If the draft has a blocking problem, choose **Ask the AI to fix it**.
+3. Choose **Use this draft** to edit it. If the draft needs new AI profiles,
+   the button offers to add them first. Accepting a draft does not run it.
+
+In **Dry run**, you supply sample results and the steps do no real work.
+When **Rehearse** is available, it uses real data and AI while holding back
+messages and changes.
+
+[Review a generated workflow](./docs/getting-started.md#draft-a-workflow-from-a-goal) ·
+[See an AI workflow example](https://orchevia.dev/guides/ai-workflow-automation)
 
 <br clear="all" />
 
@@ -464,7 +377,95 @@ Details: [security model](./docs/security.md) and [SECURITY.md](./SECURITY.md).
   whose extra arguments force text output (`--output-format`), so refused tools in
   those steps are not detected.
 
+## Installation details
+
+If you use versions 1.0.0 through 1.0.2, update manually or with apt once.
+These versions cannot check for updates.
+
+### Debian and Ubuntu
+
+Each release goes through installation, launch, update and removal on Debian 13,
+Ubuntu 24.04 and Ubuntu 26.04. Run this command in the folder where you downloaded the file.
+
+```bash
+sudo apt install ./Orchevia-linux-x86_64.deb
+```
+
+To update Orchevia together with your other packages, add its signed package
+repository. A [short script](./scripts/install.sh) does this and installs the app.
+Read it before running it.
+
+```bash
+wget -O install.sh https://iazaran.github.io/orchevia/install.sh
+less install.sh
+sh install.sh
+```
+
+After that, `sudo apt update && sudo apt upgrade` brings new versions. The first
+lines of the script say what it changes and how to remove it.
+
+<details>
+<summary><strong>Add the repository without the script</strong></summary>
+
+```bash
+wget -qO- https://iazaran.github.io/orchevia/apt/orchevia-archive-keyring.gpg \
+  | sudo tee /usr/share/keyrings/orchevia-archive-keyring.gpg > /dev/null
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/orchevia-archive-keyring.gpg]" \
+  "https://iazaran.github.io/orchevia/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/orchevia.list
+sudo apt update && sudo apt install orchevia
+```
+
+</details>
+
+### First start on a Mac
+
+macOS may block the first start with a warning that it cannot verify Orchevia,
+because Apple has not checked (notarized) this app. If you trust the download, close
+the warning and choose **Open Anyway** in **System Settings → Privacy & Security**
+(**System Preferences → Security & Privacy** on macOS 12 and earlier). You can also
+run `xattr -dr com.apple.quarantine /Applications/Orchevia.app`.
+
+### Other Linux systems
+
+```bash
+chmod +x Orchevia-linux-x86_64.AppImage
+./Orchevia-linux-x86_64.AppImage
+```
+
+<details>
+<summary><strong>Check the download</strong></summary>
+
+Download [SHA256SUMS](https://github.com/iazaran/orchevia/releases/latest/download/SHA256SUMS) into the same folder, keep the published file
+names, and look for an `OK` line.
+
+```bash
+# Linux
+sha256sum -c SHA256SUMS --ignore-missing
+# macOS
+shasum -a 256 -c SHA256SUMS --ignore-missing
+```
+
+</details>
+
+<details>
+<summary><strong>Updates</strong></summary>
+
+Orchevia tells you when a new version is ready (a banner, an Inbox entry and the
+installer link under **Settings → General → Updates**, where you can also turn the check
+off). AppImage and macOS copies, and Windows copies from 1.2.0, can choose **Install and
+restart** there. Orchevia downloads the signed update, checks its signature and restarts.
+If you use the package repository, run `sudo apt update && sudo apt upgrade`.
+Otherwise, install the new file over the old one. Your workflows and history are kept.
+
+If an older Mac copy says it "is damaged", install the latest DMG.
+Version 0.1.21 fixed the signing issue.
+
+</details>
+
 ## Build from source
+
+[![Built with Tauri 2](https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20React-24c8db)](./docs/architecture.md)
 
 ```bash
 git clone https://github.com/iazaran/orchevia.git
@@ -495,7 +496,7 @@ improvements, bug reports with a redacted log, or code. Start with
 [roadmap](./ROADMAP.md). Questions go through [SUPPORT.md](./SUPPORT.md); please report
 vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
 
-If Orchevia gives you back some time, a ⭐ helps others find it.
+If Orchevia helps you, [star the repository](https://github.com/iazaran/orchevia) to help others find it.
 
 ## License
 
