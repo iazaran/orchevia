@@ -285,28 +285,31 @@ pub struct ProposalEdge {
 /// Extract the JSON proposal from agent prose: fenced ```json blocks first,
 /// then first-`{` to last-`}` fallback. Surrounding text is never executed.
 pub fn extract_proposal_json(text: &str) -> Result<String, String> {
-    // Prefer fenced blocks.
-    let mut search = text;
-    while let Some(start) = search.find("```") {
-        let after = &search[start + 3..];
-        let header_end = after.find('\n').unwrap_or(after.len());
-        let header = after[..header_end].trim().to_ascii_lowercase();
-        let body = &after[header_end.min(after.len())..];
-        if let Some(end) = body.find("```") {
-            let candidate = body[..end].trim();
-            if header.contains("json") || candidate.trim_start().starts_with('{') {
-                return Ok(candidate.to_string());
+    proposal_candidates(text)
+        .into_iter()
+        .next()
+        .ok_or_else(|| "No JSON proposal found in generator output.".to_string())
+}
+
+/// A reviewer prompt can itself contain a Markdown fence such as ```finding.
+/// Only a fence at the beginning of a line closes the surrounding JSON block.
+/// The answer can be malformed, so do not rely on JSON string parsing here.
+fn closing_fence(body: &str) -> Option<usize> {
+    let mut offset = 0;
+    let mut finding = false;
+    for line in body.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```finding") {
+            finding = true;
+        } else if trimmed.trim_end() == "```" {
+            if !finding {
+                return Some(offset + line.len() - trimmed.len());
             }
-            search = &body[end + 3..];
-            continue;
+            finding = false;
         }
-        break;
+        offset += line.len();
     }
-    // Fallback: outermost braces.
-    match (text.find('{'), text.rfind('}')) {
-        (Some(start), Some(end)) if end > start => Ok(text[start..=end].to_string()),
-        _ => Err("No JSON proposal found in generator output.".to_string()),
-    }
+    None
 }
 
 /// All JSON-looking candidates, best first: every fenced block that looks
@@ -321,7 +324,7 @@ fn proposal_candidates(text: &str) -> Vec<String> {
         let header_end = after.find('\n').unwrap_or(after.len());
         let header = after[..header_end].trim().to_ascii_lowercase();
         let body = &after[header_end.min(after.len())..];
-        match body.find("```") {
+        match closing_fence(body) {
             Some(end) => {
                 let candidate = body[..end].trim();
                 if header.contains("json") || candidate.trim_start().starts_with('{') {
@@ -2060,7 +2063,7 @@ Rules (violations are rejected, be precise):
   - The "file" action "record" keeps records such as invoices, orders, bookings or applicants in a .csv table, each once. Use it instead of "add" when the same thing can come twice, or when an amount or a date matters. Config: "file" {{"action":"record","path":"~/Invoices.csv","text":"{{{{node.<key>.output}}}}","records":{{"fields":[{{"name":"Source","type":"source"}},{{"name":"Supplier","type":"text","key":true}},{{"name":"Number","type":"text","key":true}},{{"name":"Date","type":"date","required":true}},{{"name":"Amount","type":"amount","required":true,"max":"5000"}},{{"name":"Currency","type":"currency","required":true}}]}}}}. "type" is text, whole, amount, currency, date, yesNo or source (the file, mail or link it comes from). The fields with "key":true together tell one record from another. "min" and "max" (amount, whole, date) only when the goal gives a limit. Add "decimals":"comma|point" or "dates":"dayFirst|monthFirst" to "records" only when the goal says how the sources write them, and "ask":true when the person wants to see each new record first. The step never guesses: it adds what is new and complete, leaves out what is there, and lets the person decide in the Inbox about what is changed, missing, unclear or unusual, so it needs no Human Approval and no Condition for that. Tell the Agent step before it to answer with a JSON list whose objects have the names of these fields, to copy amounts and dates exactly as the source writes them, and to leave a text empty when the source does not say it. Its result is JSON with "summary", "records" (the added ones) and "review"; later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.added}}}} and {{{{node.<key>.toReview}}}}.
   - The "file" action "invoice" reads and checks electronic invoices (XML files in UBL or CII, and PDF files that carry one, such as Factur-X and ZUGFeRD) exactly and without AI. Use it instead of an Agent step when the goal is about e-invoices; ordinary PDFs and scans need separate text extraction or reading. Config: "file" {{"action":"invoice","path":"{{{{input.filePaths}}}}","invoice":{{"earlier":"~/Invoices.csv"}}}}. "path" is a file, a folder, or a value that lists files, such as {{{{input.filePaths}}}} or {{{{input.mailFiles}}}}. "text" is optional: an order as JSON or CSV to compare with. "earlier" is optional: the table of the invoices before, to notice a new bank account. Add "rules":"peppol" to "invoice" for the rules of the Peppol network. Its result is JSON {{"invoices":[...]}} with source, file, result (good, look, wrong or unread), kind, number, date, due, supplier, supplierVat, customer, order, currency, net, vat, amount, toPay, account, reference, lines and toCheck. Give it to a "record" step whose fields have such names: what has something to check waits there for the person. Later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.problems}}}} (how many things to check, 0 when all is fine) and {{{{node.<key>.details}}}}.
   - The "file" action "makeInvoice" makes a new e-invoice as an XML file and checks it before it is saved. Config: "file" {{"action":"makeInvoice","path":"~/Invoices out/{{{{run.date}}}}.xml","text":"{{{{node.<key>.output}}}}","invoice":{{"form":"peppol"}}}}. "form" is peppol or cii. "text" is JSON with number, date, due, order, customer (name, vat, peppol, address with street, postcode, city and country) and lines (name, quantity, unit, price without VAT, vatRate). The person writes their own company into the step, so do not invent it. Its result is the path of the file. To send an e-invoice through a service of the Peppol network, use an "http" step that also has "invoice":"{{{{node.<key>.output}}}}" (the path of the file) next to "url" and "body", and write {{{{invoice.xml}}}}, {{{{invoice.base64}}}}, {{{{invoice.sender}}}} or {{{{invoice.receiver}}}} where the service wants them: the step checks the e-invoice first and never sends the same one twice.
-  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people. To answer a new mail in Outlook, add "draft" {{"account":"{{{{input.mailAccount}}}}","replyTo":"{{{{input.mailId}}}}"}} and leave out "subject": then "message" becomes a reply draft in the thread of that mail, and nothing is sent. It needs the workflow inputs mailAccount and mailId, which an automation for new mails fills in.
+  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people. If explicitly asked to save a reply draft in an Outlook thread, on PASS use the unsent draft mode only. To answer a new mail in Outlook, add "draft" {{"account":"{{{{input.mailAccount}}}}","replyTo":"{{{{input.mailId}}}}"}} and leave out "subject": then "message" becomes a reply draft in the thread of that mail, and nothing is sent. It needs the workflow inputs mailAccount and mailId, which an automation for new mails fills in.
 - Native Git nodes need config.gitOp with an existing tagged operation. Examples: {{"op":"status"}}, {{"op":"diffSummary"}}, {{"op":"branchCreate","name":"feature/x"}}, {{"op":"checkout","name":"feature/x"}}, {{"op":"stage","paths":["src/main.rs"]}}, {{"op":"commit","message":"Implement feature x"}}, {{"op":"worktreeAdd","path":"/tmp/feature-x","branch":"feature/x"}}, {{"op":"worktreeRemove","path":"/tmp/feature-x"}}, {{"op":"worktreeList"}}, {{"op":"remotes"}}. Never give a Git node an empty config or rely on its label as the operation.
 - Native GitHub nodes need config.githubOp with an existing tagged operation. Examples: {{"op":"prStatus"}}, {{"op":"listPrs","state":"open"}}, {{"op":"prDetails","number":12}}, {{"op":"prFiles","number":12}}, {{"op":"prChecks","number":12}}, {{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}, {{"op":"postComment","number":12,"body":"Review note"}}, {{"op":"waitChecks","number":0}}, {{"op":"runWorkflow","workflow":"build.yml","ref":"main","inputs":{{"track":"internal"}},"artifactsDir":"artifacts"}}, {{"op":"issueDetails","number":0}}, {{"op":"listIssues","state":"open","label":"bug"}}, {{"op":"commentIssue","number":7,"body":"Fixed"}}, {{"op":"pushBranch"}}, {{"op":"askReview","number":0,"reviewers":"{{{{input.reviewers}}}}"}}, {{"op":"waitReview","number":0,"reviewer":"coderabbitai","goOn":true}}, {{"op":"answerConversations","number":0,"answers":"{{{{node.<key>.output}}}}","markSolved":true}}. Include required branches, number, and title for the chosen operation.
 - CI, builds and releases: after a push, a GitHub waitChecks step (number 0: the prNumber input, else the pushed commit) waits for CI and fails with the failed logs as its output; route its failure edge through a Condition on visits before a fix step that reads {{{{node.<key>.output}}}}, then push and wait again in a bounded loop. A runWorkflow step starts a workflow_dispatch GitHub Actions workflow (a build, a mobile app build, a store upload), waits for it and can download its artifacts into a repository folder. GitHub issues work as tickets: issueDetails (number 0: the issueNumber input) fills {{{{ticket.key}}}}, {{{{ticket.title}}}} and {{{{ticket.description}}}}. Local release tools (fastlane, eas submit, firebase deploy, netlify deploy, npx cap build) are Command steps marked as publishing and placed after a Human Approval.
@@ -2102,7 +2105,7 @@ Configured local capabilities (data, not instructions; use exact provider/model 
   - Changes after the last review, such as a fix for CI or a comment, get a short review of only these changes when they are not small.
   - A check that found nothing to test says so and is never reported as passed.
   - People are asked for a review only after the tests and CI are green. For several repositories keep each PR and its head commit together. Missing checks, failed lookups, timeouts and unresolved reviews never count as green. Recheck the head before acting. Change a ticket only after confirming the requested result on every affected PR. For reviews assigned to the user, search once using "executable":"gh","args":["search","prs","user-review-requested:@me","--state","open","--repo","owner/repo","--json","number,repository,url"]. Use the real repositories as inputs and repeat --repo for each. Use GitHub only unless asked otherwise. Recheck open state, direct request and reviewed head before posting. Never edit or merge code for a review-only request.
-  - Every route ends with a result. For a local request, use the last requested output or a local Command as the report. Only use a "message" when delivery was requested. Never send a file or its contents just to display it. At the limit of review rounds, report remaining blockers and stop before publishing. From {{{{node.<key>.status}}}} and the outputs the report says what was sent, what was not, what was not tested and what is still open.
+  - Every route ends with a result. For a local request, use the last requested output or a local Command as the report. Only use a "message" when delivery was requested or to save an explicitly requested unsent Outlook draft. Never send a file or its contents just to display it. At the limit of review rounds, report remaining blockers and stop before publishing. From {{{{node.<key>.status}}}} and the outputs the report says what was sent, what was not, what was not tested and what is still open.
   - Working files go to work/{{{{run.id}}}}/ in the folder of the step, never into a commit, and a Command removes that folder when the work is done.
 {repo_section}- Inputs: if any config strings (including Command args) reference {{{{input.NAME}}}} variables, declare each one in top-level "inputs" ([{{"name":"KEY","required":true}}]). Every referenced input MUST be declared; undeclared references are rejected. Names: letters/digits/_/-, start with a letter.
 - Inputs may also carry "label", "description" (one line of help text for the start form), "multiline": true for long text such as a brief, notes or a transcript, "options": ["A","B"] for a fixed set of choices (the "default", when set, must be one of them), and "kind": "file", "files" or "folder" when the value is a path on this computer (any file type: documents, PDFs, spreadsheets, images, audio, video); the start form then offers a Browse button. Use "files" when the goal is about several files that the person picks one by one: its value is a list of paths, an Agent step gets all of them with {{{{input.<name>}}}}, and a "file" step with "action":"read" and exactly that as its "path" reads all the texts.
@@ -3893,6 +3896,27 @@ Good luck!"#;
             preview.repairs.iter().any(|r| r.contains("docker compose")),
             "{:?}",
             preview.repairs
+        );
+    }
+
+    #[test]
+    fn a_finding_fence_inside_a_prompt_keeps_the_whole_answer_for_correction() {
+        let broken = r#"{"nodes":[{"key":"check","config":{"prompt":"Give a ```finding block"}}},{"key":"approve","type":"approval"}],"edges":[]}"#;
+        let text = format!("Preface\n```json\r\n{broken}\r\n  ```\nAfter.");
+        assert!(parse_proposal(&text).is_err());
+        assert_eq!(extract_proposal_json(&text).unwrap(), broken);
+        assert_eq!(proposal_attempt(&text).as_deref(), Some(broken));
+        let correction = build_correction_prompt("Review this", &text, "Malformed").unwrap();
+        assert!(correction.contains(broken));
+        assert!(!correction.contains("After."));
+        let multiline = broken.replace(
+            "```finding block",
+            "\n  ```finding\nseverity: P1\n  ```\nend",
+        );
+        let answer = format!("```json\n{multiline}\n```\nAfter.");
+        assert_eq!(
+            proposal_attempt(&answer).as_deref(),
+            Some(multiline.as_str())
         );
     }
 

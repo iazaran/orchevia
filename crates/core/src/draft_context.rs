@@ -408,8 +408,14 @@ pub fn describe_apps(goal: &str, apps: &[AppFacts], max_chars: usize) -> String 
     let goal = words(goal);
     let mut out = String::new();
     let mut remaining = max_chars.saturating_mul(2);
+    // Keep a bounded alternative without descriptions. A verbose first
+    // server must not crowd out another server when all contracts fit.
+    let mut compact = String::new();
+    let mut compact_left = remaining;
+    let mut complete = true;
+    let mut shortened = false;
     for app in apps {
-        if remaining == 0 {
+        if remaining == 0 && !complete {
             break;
         }
         let name = one_line(&app.server.name, 120);
@@ -422,8 +428,10 @@ pub fn describe_apps(goal: &str, apps: &[AppFacts], max_chars: usize) -> String 
         };
         let header = format!("\n- MCP server {name}{note}");
         let tools = ranked_tools(&goal, &names, &app.tools);
-        let mut block = if tools.is_empty() {
-            format!("\n- MCP server {name}: configured, tool discovery unavailable; do not guess tools or arguments")
+        let room = remaining.saturating_sub(max_chars);
+        let (mut block, required) = if tools.is_empty() {
+            let note = format!("\n- MCP server {name}: configured, tool discovery unavailable; do not guess tools or arguments");
+            (note.clone(), note)
         } else {
             // A weak match must never crowd out a synonym or another language.
             // Keep names and required fields up to the original per-server limit.
@@ -437,20 +445,36 @@ pub fn describe_apps(goal: &str, apps: &[AppFacts], max_chars: usize) -> String 
             } else {
                 format!("{header} tools:")
             };
+            let mut required = full.clone();
             let detailed = apps.len() <= 2 || shared(&goal, &app_text(app)) > 0;
             for (tool, hit) in &tools {
+                required.push_str(&tool_line(tool, false));
                 full.push_str(&tool_line(
                     tool,
                     *hit || (detailed && (no_hit || count <= 20)),
                 ));
             }
-            full
+            (full, required)
         };
-        let room = remaining.saturating_sub(max_chars);
+        if complete {
+            let size = required.chars().count();
+            if size <= compact_left {
+                compact.push_str(&required);
+                compact_left -= size;
+            } else {
+                complete = false;
+            }
+        }
+        // Drop descriptions and optional fields before dropping a tool.
+        if block.chars().count() > room {
+            block = required;
+        }
         if !tools.is_empty() && block.chars().count() > room {
+            shortened = true;
             block.clear();
             let mut space = remaining;
             let mut intro = format!("{header} selected tools:");
+            let mut selected = HashSet::new();
             for (tool, _) in tools.iter().take_while(|(_, hit)| *hit) {
                 let line = tool_line(tool, false);
                 let cost = intro.chars().count() + line.chars().count();
@@ -461,14 +485,22 @@ pub fn describe_apps(goal: &str, apps: &[AppFacts], max_chars: usize) -> String 
                     continue;
                 }
                 block.push_str(&intro);
+                selected.insert(tool.name.as_str());
                 intro.clear();
                 block.push_str(&line);
                 space -= cost;
             }
-            if block.is_empty() {
-                let mut prefix = format!("{header} also has these tools (arguments not listed): ");
-                let mut space = remaining.min(1500);
+            if selected.len() < tools.len() {
+                let mut prefix = if block.is_empty() {
+                    format!("{header} also has these tools (arguments not listed): ")
+                } else {
+                    "\n  Other names (partial list, arguments not listed): ".to_string()
+                };
+                let mut space = space.min(1500);
                 for (tool, _) in tools {
+                    if selected.contains(tool.name.as_str()) {
+                        continue;
+                    }
                     let cost = prefix.chars().count() + tool.name.chars().count();
                     if cost > space {
                         break;
@@ -484,9 +516,15 @@ pub fn describe_apps(goal: &str, apps: &[AppFacts], max_chars: usize) -> String 
         if size <= remaining {
             out.push_str(&block);
             remaining -= size;
+        } else {
+            shortened = true;
         }
     }
-    out
+    if shortened && complete {
+        compact
+    } else {
+        out
+    }
 }
 
 /// The longest workflow name a draft can ask for.
@@ -964,7 +1002,25 @@ mod tests {
             checked: true,
             asked: false,
         };
+        let previous = AppFacts {
+            server: server("b", "First", &[]),
+            tools: vec![tool("read", "Read the inbox"); 15],
+            checked: true,
+            asked: false,
+        };
+        let multiple = describe_apps("Read my inbox", &[previous, app.clone()], 1_200);
+        assert!(
+            multiple.contains("post_message (required args: channel: string)"),
+            "{multiple}"
+        );
+        assert_eq!(multiple.matches("required args:").count(), 45);
         for goal in ["Read my inbox", "Benachrichtige das Team"] {
+            let compact = describe_apps(goal, std::slice::from_ref(&app), 1_200);
+            assert!(compact.contains("post_message (required args: channel: string)"));
+            assert_eq!(compact.matches("required args:").count(), 30);
+            assert!(compact.chars().count() <= 1_200);
+            let short = describe_apps(goal, std::slice::from_ref(&app), 1_000);
+            assert_eq!(short, compact);
             let text = describe_apps(goal, std::slice::from_ref(&app), 24_000);
             assert!(text.contains("post_message (required args: channel: string)"));
             if goal.starts_with("Benachrichtige") {
