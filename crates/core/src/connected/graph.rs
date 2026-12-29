@@ -396,6 +396,21 @@ impl Graph {
                 }));
         }
         if self.inputs != base.inputs {
+            // Check the original choices before filtering. Removing or renaming
+            // the whole input can also discard a default kept only on desktop.
+            for input in &current.inputs {
+                let Some(default) = &input.default else {
+                    continue;
+                };
+                if base.inputs.iter().any(|old| old.name == input.name)
+                    && !self
+                        .inputs
+                        .iter()
+                        .any(|next| next.name == input.name && next.options.contains(default))
+                {
+                    return Err("An online choice would remove a local default. Update the default on desktop first.".into());
+                }
+            }
             updated
                 .inputs
                 .retain(|i| !base.inputs.iter().any(|old| old.name == i.name));
@@ -410,13 +425,6 @@ impl Graph {
                     .cloned()
                     .unwrap_or_else(|| choice.clone());
                 next.options = choice.options;
-                if next
-                    .default
-                    .as_ref()
-                    .is_some_and(|value| !next.options.contains(value))
-                {
-                    return Err("An online choice would remove a local default. Update the default on desktop first.".into());
-                }
                 updated.inputs.push(next);
             }
         }

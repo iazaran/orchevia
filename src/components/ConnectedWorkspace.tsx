@@ -864,8 +864,10 @@ function LocalWorkspace(): React.JSX.Element {
     if (asked) {
       acting.current++;
       setBusy(true);
-      setIssue('');
-      if (!after) setNote('');
+      if (!after) {
+        setIssue('');
+        setNote('');
+      }
     }
     try {
       const result = await getBackend().workspaceAction(action);
@@ -928,6 +930,14 @@ function LocalWorkspace(): React.JSX.Element {
           action.draft.revision < action.latest
             ? 'Restored this version. The next sync will publish it as a new version.'
             : 'Updated the current workflow. Your local tool settings were kept for matching steps.',
+        );
+      }
+      if (action.type === 'rejectVersion' || action.type === 'deleteDraft') {
+        setReview(null);
+        setNote(
+          action.type === 'rejectVersion'
+            ? 'Rejected the changes. The online outline matches this computer again.'
+            : 'Deleted the online draft. Local workflows are unchanged.',
         );
       }
       if (result.imported) {
@@ -1027,22 +1037,64 @@ function LocalWorkspace(): React.JSX.Element {
     (selection.latest !== latestDraft?.revision ||
       selection.fingerprint !==
         data?.links.find((l) => l.grant.id === selection.draft.id)?.fingerprint);
-  const current =
-    review &&
-    (historical ? data?.links.find((l) => l.grant.id === review.id) : comparison(review));
+  const link = data?.links.find((l) => l.grant.id === review?.id);
+  const current = review && (historical ? link : comparison(review));
+  const saveStatus = useAppStore(
+    (s) => link && s.workflowSaveStates[link.localId]?.status,
+  );
+  const unsaved = saveStatus === 'saving' || saveStatus === 'error';
+  const canDecide =
+    !changedDuringReview &&
+    view?.connected &&
+    !data?.paused &&
+    data?.allowed?.workflows !== false;
   const draftTitle = historical
     ? 'Version history'
     : current
       ? 'Review online changes'
       : 'Online draft';
   const canApply =
-    !changedDuringReview &&
+    canDecide &&
+    !unsaved &&
     current &&
     current.grant.canEdit &&
     !current.suspended &&
-    !current.pending &&
-    view?.connected &&
-    data?.allowed?.workflows !== false;
+    !current.pending;
+  const reject = async (): Promise<void> => {
+    if (!review || historical || !canDecide || (link && !canApply)) return;
+    const confirmed = await confirmDialog(
+      link
+        ? {
+            title: 'Reject online changes?',
+            message:
+              'Publish the saved desktop outline as the latest online version. The previous version stays in history. Your desktop workflow stays as it is.',
+            confirmLabel: 'Reject changes',
+            danger: true,
+          }
+        : {
+            title: 'Delete online draft?',
+            message:
+              'This draft has no linked workflow on this computer. Deleting it removes it from the online workspace for every device. Local workflows stay as they are.',
+            confirmLabel: 'Delete online draft',
+            danger: true,
+          },
+    );
+    if (!confirmed) return;
+    const latestSave =
+      link && useAppStore.getState().workflowSaveStates[link.localId]?.status;
+    if (latestSave === 'saving' || latestSave === 'error') {
+      setIssue('Save your local changes before deciding.');
+      return;
+    }
+    const result = await run(
+      link
+        ? { type: 'rejectVersion', draft: review, fingerprint: link.fingerprint }
+        : { type: 'deleteDraft', draft: review },
+    );
+    // A conflict is also a reason to refresh. Keep its explanation, and
+    // invalidate the comparison immediately if the service has a newer draft.
+    if (result?.connected !== false) await run({ type: 'sync' }, true);
+  };
   const applyVersion = async (): Promise<void> => {
     if (!selection || !review || !current || !latestDraft || !canApply) return;
     const accepted = await run({
@@ -1053,6 +1105,7 @@ function LocalWorkspace(): React.JSX.Element {
       restore: historical,
     });
     if (accepted?.connected) await run({ type: 'sync' }, true);
+    else if (!accepted) await run({ type: 'status' });
   };
   const previewShare = async (): Promise<void> => {
     setIssue('');
@@ -2371,6 +2424,17 @@ function LocalWorkspace(): React.JSX.Element {
               <Notice inline variant="warn">
                 This workflow changed. Reopen the comparison before applying a version.
               </Notice>
+            ) : !historical && !link ? (
+              <p className="field-hint">
+                No workflow on this computer is linked to this draft. Save a copy to work
+                on it here, or delete the online draft.
+              </p>
+            ) : !historical && !current ? (
+              <p className="field-hint">There are no online changes to review.</p>
+            ) : unsaved ? (
+              <Notice inline variant="warn">
+                Save your local changes before deciding.
+              </Notice>
             ) : canApply ? (
               <Notice inline variant="warn">
                 {historical
@@ -2381,8 +2445,8 @@ function LocalWorkspace(): React.JSX.Element {
               </Notice>
             ) : (
               <p className="field-hint">
-                A separate copy contains the outline only. Configure its tools, paths and
-                schedules on desktop.
+                Reconnect and check workflow sharing to review this version. A separate
+                copy contains the outline only.
               </p>
             )}
             <div className="workspace-compare">
@@ -2401,18 +2465,27 @@ function LocalWorkspace(): React.JSX.Element {
             </button>
             <button
               className={canApply ? 'btn' : 'btn btn-primary'}
-              disabled={busy || historical}
+              disabled={busy || historical || !!changedDuringReview}
               onClick={send({ type: 'import', draft: review })}
             >
               Save separate local copy
             </button>
-            {canApply && (
+            {!historical && !changedDuringReview && (!link || current) && (
+              <button
+                className="btn btn-ghost danger-hover"
+                disabled={busy || !canDecide || (!!link && !canApply)}
+                onClick={() => void reject()}
+              >
+                {link ? 'Reject changes' : 'Delete online draft'}
+              </button>
+            )}
+            {current && !changedDuringReview && (
               <button
                 className="btn btn-primary"
-                disabled={busy}
+                disabled={busy || !canApply}
                 onClick={() => void applyVersion()}
               >
-                {historical ? 'Restore this version' : 'Apply to current workflow'}
+                {historical ? 'Restore this version' : 'Accept changes'}
               </button>
             )}
           </div>

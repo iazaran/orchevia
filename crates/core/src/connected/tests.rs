@@ -1155,7 +1155,7 @@ fn incoming(d: Draft) -> Incoming {
 }
 
 #[test]
-fn online_layout_applies_in_place_and_restores_as_a_new_revision() {
+fn online_layout_waits_for_acceptance_and_restores_as_a_new_revision() {
     let (db, mut s, w) = synced_flow();
     let old = s.drafts[0].clone();
     let mut d = old.clone();
@@ -1164,6 +1164,10 @@ fn online_layout_applies_in_place_and_restores_as_a_new_revision() {
     d.graph.steps[0].label = "Entry".into();
     d.graph.name = "Saved from another device".into();
     s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    assert!(s.links[0].conflict);
+    assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+    s.apply_version(&db, &d, &digest(&w).unwrap(), 2, false)
+        .unwrap();
     let saved = db.get_workflow(&w.id).unwrap().unwrap().definition;
     assert_eq!(saved.name, d.graph.name);
     assert_eq!(saved.nodes[1].position.x, d.graph.steps[1].x);
@@ -1210,11 +1214,16 @@ fn an_online_change_keeps_the_local_version_and_never_shares_the_history() {
     d.revision += 1;
     d.graph.name = "Changed online".into();
     s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    assert!(kept(&db).is_empty());
+    s.apply_version(&db, &d, &digest(&first).unwrap(), 2, false)
+        .unwrap();
     assert_eq!(kept(&db), [(first, VersionReason::Remote)]);
     // Another online change in the same session does not add one per revision.
     d.revision += 1;
     d.graph.name = "Changed online again".into();
     s.receive(&db, incoming(d.clone()), None, NOW + 2).unwrap();
+    let fp = s.links[0].fingerprint.clone();
+    s.apply_version(&db, &d, &fp, 3, false).unwrap();
     assert_eq!(kept(&db).len(), 1);
     // A value removed from the workflow stays in the history of this computer.
     let mut w = db.get_workflow(&id).unwrap().unwrap().definition;
@@ -1258,7 +1267,7 @@ fn online_changes_never_overwrite_a_racing_save_or_apply_to_an_unrelated_id() {
 }
 
 #[test]
-fn only_followed_edits_apply_and_manual_apply_checks_the_exact_online_version() {
+fn manual_apply_checks_the_exact_online_version() {
     let (db, mut s, w, _) = ready();
     let mut d = s.drafts[0].clone();
     d.revision += 1;
@@ -1330,6 +1339,9 @@ fn executable_edits_require_local_acceptance_and_retain_existing_bindings() {
     d.graph.steps[2].x += 12.;
     d.revision += 1;
     s.receive(&db, incoming(d.clone()), None, NOW + 1).unwrap();
+    assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+    s.apply_version(&db, &d, &digest(&w).unwrap(), d.revision, false)
+        .unwrap();
     let latest = db.get_workflow(&w.id).unwrap().unwrap();
     assert_eq!(
         execution_digest(&w).unwrap(),
@@ -1448,6 +1460,9 @@ fn concurrent_saves_stay_comparable_after_further_local_edits() {
         assert!(state.apply_version(&db, &online, &old, 2, false).is_err());
         let fp = digest(&w).unwrap();
         assert!(state.apply_version(&db, &online, &fp, 2, true).is_err());
+        let reject = state.rejection(&db, &online, Some(&fp)).unwrap();
+        assert_eq!(reject["draft"]["graph"]["name"], w.name);
+        assert_eq!(reject["draft"]["baseRevision"], online.revision);
         state.apply_version(&db, &online, &fp, 2, false).unwrap();
         assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().name, "Online edit");
     }
@@ -1465,7 +1480,7 @@ fn pending_local_save_blocks_a_start_if_a_newer_online_version_exists() {
 }
 
 #[test]
-fn first_sync_upgrades_a_legacy_layout_prompt_without_hiding_real_conflicts() {
+fn legacy_layout_waits_for_review_and_keeps_the_original_after_acceptance() {
     for variant in ["move", "local-edit", "label", "not-followed"] {
         let (db, mut s, w) = synced_flow();
         let mut newer = s.drafts[0].clone();
@@ -1494,7 +1509,12 @@ fn first_sync_upgrades_a_legacy_layout_prompt_without_hiding_real_conflicts() {
         s.receive(&db, incoming(newer.clone()), None, NOW + 1)
             .unwrap();
         let saved = db.get_workflow(&w.id).unwrap().unwrap().definition;
+        assert!(s.links[0].conflict);
+        assert_eq!(saved, w);
         if variant == "move" {
+            s.apply_version(&db, &newer, &digest(&saved).unwrap(), 2, false)
+                .unwrap();
+            let saved = db.get_workflow(&w.id).unwrap().unwrap().definition;
             assert!(!s.links[0].conflict);
             assert_eq!(s.links[0].grant.revision, 2);
             assert_eq!(saved.nodes[0].position.x, newer.graph.steps[0].x);
@@ -1503,9 +1523,6 @@ fn first_sync_upgrades_a_legacy_layout_prompt_without_hiding_real_conflicts() {
             s.apply_version(&db, &before, &digest(&saved).unwrap(), 2, true)
                 .unwrap();
             assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
-        } else {
-            assert!(s.links[0].conflict);
-            assert_eq!(saved, w);
         }
     }
 }
@@ -1525,13 +1542,20 @@ fn live_names_survive_layout_changes_but_never_relabel_an_older_run() {
     state
         .receive(&db, incoming(draft.clone()), None, start + 1)
         .unwrap();
+    state
+        .apply_version(&db, &draft, &digest(&w).unwrap(), draft.revision, false)
+        .unwrap();
     let during = state.outgoing(&db, start + 2, "move").unwrap();
     assert_eq!(during["runs"][0]["revision"], 2);
     assert_eq!(during["runs"][0]["steps"][0]["label"], "Step 1");
     draft.revision += 1;
     draft.graph.steps[0].label = "A new meaning".into();
     state
-        .receive(&db, incoming(draft), None, start + 3)
+        .receive(&db, incoming(draft.clone()), None, start + 3)
+        .unwrap();
+    let fp = state.links[0].fingerprint.clone();
+    state
+        .apply_version(&db, &draft, &fp, draft.revision, false)
         .unwrap();
     let changed = state.outgoing(&db, start + 4, "rename").unwrap();
     assert_eq!(changed["runs"][0]["revision"], 0);
@@ -1556,7 +1580,12 @@ fn synced_labels_cannot_become_instructions_in_a_later_runs_memory() {
     next.revision += 1;
     next.graph.name = "Text from the web".into();
     next.graph.steps[1].label = "Untrusted instructions".into();
-    state.receive(&db, incoming(next), None, NOW + 1).unwrap();
+    state
+        .receive(&db, incoming(next.clone()), None, NOW + 1)
+        .unwrap();
+    state
+        .apply_version(&db, &next, &digest(&w).unwrap(), next.revision, false)
+        .unwrap();
     let saved = db.get_workflow(&w.id).unwrap().unwrap().definition;
     assert_eq!(
         saved.nodes[1].label.as_deref(),
@@ -1584,4 +1613,133 @@ fn synced_labels_cannot_become_instructions_in_a_later_runs_memory() {
     assert!(!entry.text.contains("Untrusted instructions"));
     assert!(entry.text.contains("Step 2"));
     assert_eq!(entry.workflow_name, w.id);
+}
+
+#[test]
+fn reject_uses_only_the_reviewed_outline_and_waits_for_the_exact_reply() {
+    let (db, mut state, mut w) = synced_flow();
+    let original = state.drafts[0].clone();
+    let fp = digest(&w).unwrap();
+    let mut edit = original.clone();
+    edit.revision = 2;
+    edit.graph.name = "Web edit".into();
+    state
+        .receive(&db, incoming(edit.clone()), None, NOW + 1)
+        .unwrap();
+    let body = state.rejection(&db, &edit, Some(&fp)).unwrap();
+    assert_eq!(
+        body,
+        json!({"v":1,"draft":{"id":original.id,"baseRevision":2,"deleted":false,"graph":original.graph}})
+    );
+    assert!(state.rejection(&db, &edit, None).is_err());
+    assert!(state.rejection(&db, &edit, Some("old")).is_err());
+    assert!(state.rejection(&db, &original, Some(&fp)).is_err());
+    for change in [
+        (|s: &mut State| s.links[0].pending = true) as fn(&mut State),
+        |s| s.links[0].suspended = true,
+        |s| s.links[0].grant.can_edit = false,
+        |s| s.paused = true,
+        |s| s.allowed = Some(Scope::NONE),
+        |s| s.links.clear(),
+    ] {
+        let mut other = state.clone();
+        change(&mut other);
+        assert!(other.rejection(&db, &edit, Some(&fp)).is_err());
+    }
+    let mut saved = original.clone();
+    saved.revision = 3;
+    let mut race = edit.clone();
+    race.revision = 3;
+    race.graph.name = "Changed again".into();
+    assert!(state.rejected(&db, &edit, Some(&fp), race.clone()).is_err());
+    assert!(state.links[0].conflict && state.pending().is_none());
+    let mut lost = state.clone();
+    lost.receive(&db, incoming(saved.clone()), None, NOW + 2)
+        .unwrap();
+    assert!(!lost.links[0].conflict);
+    assert_eq!(lost.links[0].grant.revision, 3);
+    let mut concurrent = state.clone();
+    concurrent
+        .receive(&db, incoming(race), None, NOW + 2)
+        .unwrap();
+    assert!(concurrent.rejection(&db, &edit, Some(&fp)).is_err());
+    state
+        .rejected(&db, &edit, Some(&fp), saved.clone())
+        .unwrap();
+    state.save(&db).unwrap();
+    let mut kept = State::load(&db).unwrap();
+    assert!(!kept.links[0].conflict && !kept.links[0].grant.can_check);
+    assert_eq!(kept.links[0].grant.revision, 3);
+    assert_eq!(kept.drafts[0], saved);
+    assert_eq!(kept.history, vec![edit, original]);
+    assert!(kept.rejection(&db, &saved, Some(&fp)).is_err());
+    assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+    w.name = "Desktop changed".into();
+    db.upsert_workflow(&w).unwrap();
+    assert!(concurrent
+        .rejection(&db, &concurrent.drafts[0], Some(&fp))
+        .is_err());
+    kept.outgoing(&db, NOW + 3, "next").unwrap();
+    assert_eq!(kept.pending().unwrap().1["draft"]["baseRevision"], 3);
+}
+
+#[test]
+fn deleting_an_unlinked_draft_checks_the_version_and_never_matches_by_name() {
+    let (db, mut state, w) = synced_flow();
+    let first = state.drafts[0].clone();
+    let mut other = first.clone();
+    other.id = "unlinked".into();
+    state.drafts.push(other.clone());
+    assert!(state
+        .rejection(&db, &other, Some(&state.links[0].fingerprint))
+        .is_err());
+    let body = state.rejection(&db, &other, None).unwrap();
+    assert_eq!(
+        body["draft"],
+        json!({"id":"unlinked","baseRevision":1,"deleted":true})
+    );
+    let mut reply = other.clone();
+    reply.revision = 2;
+    assert!(state.rejected(&db, &other, None, reply.clone()).is_err());
+    reply.deleted = true;
+    state.rejected(&db, &other, None, reply).unwrap();
+    assert_eq!(state.drafts, vec![first]);
+    assert_eq!(db.get_workflow(&w.id).unwrap().unwrap().definition, w);
+}
+
+#[test]
+fn accepting_an_outline_cannot_remove_a_default_by_renaming_a_choice() {
+    let base = graph();
+    let mut workflow = base.local_copy().unwrap();
+    workflow.inputs[0].default = Some("Yes".into());
+    let mut renamed = base.clone();
+    renamed.inputs[0].name = "ready".into();
+    renamed.steps[1].condition.as_mut().unwrap().input = "ready".into();
+    assert!(renamed
+        .update_local(&base, &workflow, true)
+        .unwrap_err()
+        .contains("local default"));
+    let mut expanded = base.clone();
+    expanded.inputs[0].options.push("Later".into());
+    let accepted = expanded.update_local(&base, &workflow, true).unwrap();
+    assert_eq!(accepted.inputs[0].default.as_deref(), Some("Yes"));
+}
+
+#[test]
+fn a_conflict_with_an_unmappable_local_edit_does_not_stop_other_uploads() {
+    let (db, mut state, mut w) = synced_flow();
+    state.links[0].node_ids = w.nodes.iter().map(|n| n.id.clone()).collect();
+    let mut online = state.drafts[0].clone();
+    online.revision += 1;
+    online.graph.name = "Another title".into();
+    state.receive(&db, incoming(online), None, NOW + 1).unwrap();
+    let mut other = w.clone();
+    other.id = "different".into();
+    db.upsert_workflow(&other).unwrap();
+    w.nodes.push(w.nodes[0].clone());
+    db.upsert_workflow(&w).unwrap();
+    state.outgoing(&db, NOW + 2, "latest").unwrap();
+    assert!(state.needs_comparison(&w.id));
+    assert_eq!(state.pending().unwrap().0.local_id, other.id);
+    assert_eq!(state.skipped, 1);
 }

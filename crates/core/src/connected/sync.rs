@@ -194,8 +194,15 @@ impl State {
                     if link.grant.can_edit {
                         if let Ok(mut p) = preview(db, id) {
                             if p.outline_available && p.fingerprint != link.fingerprint {
-                                p.graph
-                                    .aliases(super::step_aliases(&p.node_ids, Some(link)))?;
+                                if p.graph
+                                    .aliases(super::step_aliases(&p.node_ids, Some(link)))
+                                    .is_err()
+                                {
+                                    // An unfinished local edit can temporarily repeat a
+                                    // step ID. Keep its conflict and sync the other links.
+                                    self.skipped += 1;
+                                    continue;
+                                }
                                 if link.grant.can_watch {
                                     link.prior_versions.insert(0, link.fingerprint.clone());
                                     link.prior_versions.truncate(16);

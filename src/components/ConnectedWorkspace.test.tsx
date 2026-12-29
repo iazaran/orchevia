@@ -231,7 +231,12 @@ it('only offers review for a changed online version of the same shared draft', a
   view.workspace.drafts.push(other);
   const action = vi.spyOn(backend, 'workspaceAction').mockResolvedValue(view);
   const user = userEvent.setup();
-  render(<ConnectedWorkspace />);
+  render(
+    <>
+      <ConnectedWorkspace />
+      <ConfirmHost />
+    </>,
+  );
   expect(await screen.findAllByRole('button', { name: 'View draft' })).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
   const changed = structuredClone(view);
@@ -249,22 +254,119 @@ it('only offers review for a changed online version of the same shared draft', a
   expect(within(dialog).getByText('Last shared from this computer')).toBeInTheDocument();
   expect(within(dialog).getByText('Online version 2')).toBeInTheDocument();
   expect(within(dialog).getByText('Workflow renamed')).toBeInTheDocument();
-  expect(
-    within(dialog).getByRole('button', { name: 'Apply to current workflow' }),
-  ).toBeEnabled();
+  expect(within(dialog).getByRole('button', { name: 'Accept changes' })).toBeEnabled();
   expect(
     within(dialog).getByRole('button', { name: 'Save separate local copy' }),
   ).toBeEnabled();
+  expect(within(dialog).getByRole('button', { name: 'Reject changes' })).toBeEnabled();
   const advanced = structuredClone(changed);
   advanced.workspace.history = [advanced.workspace.drafts[0]!];
   advanced.workspace.drafts[0] = { ...first, revision: first.revision + 2 };
-  action.mockResolvedValue(advanced);
-  await user.click(screen.getByRole('button', { name: 'Sync now' }));
-  expect(within(dialog).getByText(/Reopen the comparison/)).toBeTruthy();
+  await user.click(within(dialog).getByRole('button', { name: 'Reject changes' }));
+  action
+    .mockRejectedValueOnce(new Error('The online version changed. Compare it again.'))
+    .mockResolvedValue(advanced);
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Reject changes',
+    }),
+  );
+  expect(action).toHaveBeenLastCalledWith({ type: 'sync' });
+  expect(await within(dialog).findByText(/Reopen the comparison/)).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: 'Reject changes' })).toBeNull();
+  expect(
+    within(dialog).getByRole('button', { name: 'Save separate local copy' }),
+  ).toBeDisabled();
   expect(
     within(dialog).queryByRole('button', { name: 'Restore this version' }),
   ).toBeNull();
 });
+
+it.each(['Accept changes', 'Reject changes', 'Delete online draft'])(
+  'reviews a draft from Workflows using %s',
+  async (choice) => {
+    const backend = await pairedWorkspace();
+    await backend.workspaceAction({
+      type: 'configure',
+      automatic: {
+        scope: { workflows: true, runs: true, schedules: false, preferences: false },
+        only: ['flow'],
+      },
+    });
+    const view = await backend.workspaceAction({ type: 'sync' });
+    const first = view.workspace.drafts[0]!;
+    const link = view.workspace.links[0]!;
+    const unlinked = choice === 'Delete online draft';
+    const draft = {
+      ...first,
+      id: unlinked ? 'other-device' : first.id,
+      revision: first.revision + 1,
+      graph: { ...first.graph, name: 'Edited online' },
+    };
+    if (unlinked) view.workspace.drafts.push(draft);
+    else {
+      view.workspace.drafts[0] = draft;
+      link.conflict = true;
+    }
+    localStorage.setItem('orchevia.mock-workspace.v1', JSON.stringify(view.workspace));
+    const connected = __setMockBackendForTests();
+    const action = vi.spyOn(connected, 'workspaceAction');
+    const user = userEvent.setup();
+    useAppStore.setState({ pendingOnlineDraft: draft.id });
+    render(
+      <>
+        <ConnectedWorkspace />
+        <ConfirmHost />
+      </>,
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: unlinked ? 'Online draft' : 'Review online changes',
+    });
+    if (unlinked) {
+      expect(within(dialog).getByText(/No workflow on this computer/)).toBeVisible();
+      expect(within(dialog).queryByRole('button', { name: 'Accept changes' })).toBeNull();
+    } else {
+      expect(
+        within(dialog).queryByRole('button', { name: 'Delete online draft' }),
+      ).toBeNull();
+    }
+    const button = within(dialog).getByRole('button', { name: choice });
+    await user.click(button);
+    if (choice !== 'Accept changes') {
+      const confirm = await screen.findByRole('alertdialog');
+      await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      expect(action).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: unlinked ? 'deleteDraft' : 'rejectVersion' }),
+      );
+      await user.click(button);
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: choice,
+        }),
+      );
+    }
+    expect(
+      await screen.findByText(
+        /Updated the current workflow|Rejected the changes|Deleted the online draft/,
+      ),
+    ).toBeVisible();
+    const saved = (await connected.workspaceAction({ type: 'status' })).workspace;
+    expect(saved.links[0]?.conflict).toBe(false);
+    expect(saved.drafts).toHaveLength(1);
+    expect(saved.drafts[0]?.revision).toBe(
+      unlinked ? 1 : choice === 'Accept changes' ? 2 : 3,
+    );
+    expect(saved.drafts[0]?.graph.name).toBe(
+      choice === 'Accept changes' ? draft.graph.name : first.graph.name,
+    );
+    const local = (await connected.listWorkflows()).find((w) => w.id === 'flow');
+    expect(local?.name).toBe(
+      choice === 'Accept changes' ? draft.graph.name : first.graph.name,
+    );
+    expect(local?.definition.nodes).toEqual(sample().nodes);
+    if (choice === 'Reject changes') expect(saved.history?.[0]).toEqual(draft);
+  },
+);
 
 it('shares only the explicitly previewed version and saves a separate copy', async () => {
   const backend = __setMockBackendForTests();
