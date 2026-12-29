@@ -299,7 +299,7 @@ fn closing_fence(body: &str) -> Option<usize> {
     let mut finding = false;
     for line in body.split_inclusive('\n') {
         let trimmed = line.trim_start();
-        if trimmed.starts_with("```finding") {
+        if trimmed.starts_with("```finding") || trimmed.trim_end().ends_with("```finding") {
             finding = true;
         } else if trimmed.trim_end() == "```" {
             if !finding {
@@ -3917,6 +3917,13 @@ Good luck!"#;
         assert_eq!(
             proposal_attempt(&answer).as_deref(),
             Some(multiline.as_str())
+        );
+        let inline_start = multiline.replace("Give a \n  ", "Give a ");
+        assert!(inline_start.contains("Give a ```finding\n"));
+        let answer = format!("```json\n{inline_start}\n```\nAfter.");
+        assert_eq!(
+            proposal_attempt(&answer).as_deref(),
+            Some(inline_start.as_str())
         );
     }
 
