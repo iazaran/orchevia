@@ -14,6 +14,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run's outcome and times (Rust `db::RunStamp`); a `StoredRun` is one too. */
 export interface RunStamp {
+  /** Available on 1.4 and later for failed runs outside practice. */
+  failedRunId?: string;
+  unreadable?: boolean;
   workflowId: string;
   /** It only showed what it would do. */
   practice?: boolean;
@@ -83,7 +86,7 @@ export function activityByDay(
   }
   for (const run of runs) {
     const started = Date.parse(run.startedAt);
-    if (!Number.isFinite(started)) continue;
+    if (!Number.isFinite(started) || started > now) continue;
     const entry = index.get(localDay(started));
     if (entry === undefined) continue;
     if (run.status === 'succeeded') entry.succeeded += 1;

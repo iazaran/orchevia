@@ -76,7 +76,13 @@ export function shortcutsOf({
   const seen = new Map<string, { times: number; last: number; sameDays: Set<string> }>();
   for (const stamp of stamps) {
     const at = new Date(stamp.startedAt);
-    if (stamp.practice === true || Number.isNaN(at.getTime())) continue;
+    if (
+      stamp.practice ||
+      stamp.unreadable ||
+      Number.isNaN(at.getTime()) ||
+      at.getTime() > now
+    )
+      continue;
     const one = seen.get(stamp.workflowId) ?? {
       times: 0,
       last: 0,

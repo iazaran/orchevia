@@ -57,9 +57,17 @@ export function timeBack(
 ): TimeBack {
   const since = localDayStart(now, TIME_BACK_DAYS - 1);
   const worked = new Map<string, number>();
-  for (const { status, startedAt, workflowId, practice } of stamps)
-    if (status === 'succeeded' && practice !== true && Date.parse(startedAt) >= since)
+  for (const { status, startedAt, workflowId, practice, unreadable } of stamps) {
+    const started = Date.parse(startedAt);
+    if (
+      status === 'succeeded' &&
+      !practice &&
+      !unreadable &&
+      started >= since &&
+      started <= now
+    )
       worked.set(workflowId, (worked.get(workflowId) ?? 0) + 1);
+  }
   let minutes = 0;
   let runs = 0;
   for (const [id, count] of worked) {

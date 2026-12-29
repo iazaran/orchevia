@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { stepPlaces } from '../lib/add-step';
 import { KIND_ICONS } from '../lib/node-icons';
 import {
+  canCopyInPlan,
   copyInPlan,
   moveInPlan,
   moveProblem,
@@ -177,17 +178,19 @@ export function PlanView({
     const failure = `${node.id}:failure`;
     const canFail =
       places.some(({ id, moves }) => id === failure && moves.length === 0) && !loose;
-    const copied = copyInPlan(workflow, node.id);
     return [
       ...(loose ? [] : [move(-1), move(1)]),
-      ...(copied === null
+      ...(!canCopyInPlan(node)
         ? []
         : [
             {
               id: 'copy',
               label: 'Make a copy',
               icon: 'transfer' as const,
-              onSelect: () => onChange(copied.workflow, copied.id),
+              onSelect: () => {
+                const copied = copyInPlan(workflow, node.id);
+                if (copied) onChange(copied.workflow, copied.id);
+              },
             },
           ]),
       ...(canFail

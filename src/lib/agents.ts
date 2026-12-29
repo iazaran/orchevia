@@ -223,7 +223,7 @@ export function profilePreset(profile: AgentProfile): CustomCliPreset | undefine
 }
 
 export function installIsCommand(install: string): boolean {
-  return /^(?:npm(?:\.cmd)?|curl|python|uv|irm) /.test(install);
+  return /^(?:npm(?:\.cmd)?|curl|python|uv|irm|cargo) /.test(install);
 }
 export const CLI_PRESET_TOOL_PREFIX = 'cli-';
 

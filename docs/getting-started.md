@@ -155,6 +155,28 @@ need by hand for one run. Orchevia multiplies that by the runs that worked in th
 Rehearsals and runs you deleted do not count. The answers are kept on this computer. They are not a part of
 the workflow or of an export, but your connected browsers show them too.
 
+### Workflow reliability
+
+On **Home**, open **Workflow reliability** after a run. Choose **Last 7 days** or **Last 30 days**.
+Both start at local midnight and include today. A run belongs to the day it started. The report
+uses saved history on this computer. Deleted runs stay out. It also works in a paired workspace.
+A browser that sees only shared summaries has a separate overview of the runs shared with it.
+
+- The weekly figures and the report count a workflow once, including its child steps.
+  Real manual and automatic starts count. Practice, rehearsals and private tests stay out.
+- Workflows with the most failures in a row come first, then the most failures overall.
+  A success ends a streak. Choose **Open last failure** to see the steps in Runs. This button
+  needs desktop 1.4 or newer and a saved run that version can open.
+- The success rate counts successes out of successes and failures. Cancelled, waiting and
+  running work stays separate. The median uses the same finished runs when both times make
+  sense. It includes approval waits. The numbers beside it say how many had times.
+- **Save report as CSV** reads the history again and saves all rows on this device. The row numbers match the
+  current display and can change on the next report. The file has dates, time zone, totals,
+  whole percentages and milliseconds. Names, run IDs, inputs and results stay out.
+- A missing rate or time stays blank in the file. A count of unreadable runs refers to the
+  whole period. A run without a readable start belongs to no period. When history cannot be
+  read, try again before saving. Future starts wait until the clock catches up.
+
 ## Everyday helpers
 
 **Templates → Everyday helpers** holds nine workflows that start by themselves:
@@ -310,7 +332,7 @@ jump to it.
    reads your past requests to Claude Code, Codex and Gemini CLI (and your terminal
    history if you tick it) on this computer, counts their topics and suggests your
    answers. Nothing is sent anywhere; only the answers you confirm are saved.
-2. **Your AI.** Search the 36 tools by name, such as ChatGPT or Codex. A CLI
+2. **Your AI.** Search the 38 tools by name, such as ChatGPT or Codex. A CLI
    is the program Orchevia uses to talk to the AI. Review the instructions
    for your computer. If needed, copy the install command into a terminal,
    sign in with the tool and choose **Check again**. **Found** means the
@@ -367,7 +389,7 @@ Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Sett
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps → + Add an app** and pick one of 123 setups, such as Google
+Open **Settings → Apps → + Add an app** and pick one of 126 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow

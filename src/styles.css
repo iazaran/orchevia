@@ -151,7 +151,8 @@ details[open]:where(
       .settings-card,
       .setup-status,
       .tool-card,
-      .waiting-run
+      .waiting-run,
+      .workflow-reliability
     )
   ) {
   --opened-room: 8px;
@@ -7333,6 +7334,48 @@ body:has(.phone-nav) > .notice-stack {
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--accent), #a855f7);
+}
+
+/* The report stays folded until someone asks for the breakdown. */
+.workflow-reliability > summary {
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 6px;
+}
+.reliability-report {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.reliability-report .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.reliability-report .row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.reliability-report .row > .field-hint {
+  flex: 1 1 240px;
+}
+.reliability-report select.input {
+  width: auto;
+}
+.reliability-report ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 48vh;
+  overflow: auto;
+}
+.reliability-report li {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--border-card);
+  padding-block: 12px;
 }
 
 /* At a glance: five figures, each opening where it comes from. */

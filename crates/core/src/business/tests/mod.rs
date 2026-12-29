@@ -1156,6 +1156,61 @@ async fn hubspot_searches_and_finds_a_contact_again() {
 }
 
 #[tokio::test]
+async fn task_apps_only_read_and_follow_opaque_cursors() {
+    for id in ["asana", "todoist"] {
+        let bench = Bench::new(id, apps::task_lists(), "");
+        for action in &bench.app.actions {
+            assert!(
+                action.reads && matches!(action.request.method, crate::web_request::Method::Get)
+            );
+            assert!(action.first.is_empty() && action.also.is_none());
+        }
+        let asana = id == "asana";
+        let project = if asana {
+            let spaces = bench.run("list-workspaces", json!({})).await.unwrap();
+            assert_eq!(value(&spaces.records[0], "id"), "1001");
+            json!({"workspace":"1001"})
+        } else {
+            assert!(bench
+                .run("list-tasks", json!({}))
+                .await
+                .unwrap()
+                .records
+                .is_empty());
+            json!({})
+        };
+        let projects = bench.run("list-projects", project).await.unwrap();
+        let fields = json!({"project":value(&projects.records[0], "id")});
+        let tasks = bench.run("list-tasks", fields.clone()).await.unwrap();
+        assert_eq!((tasks.records.len(), tasks.more), (2, false));
+        let (a, b) = (&tasks.records[0], &tasks.records[1]);
+        assert_eq!(value(a, "due"), "2026-12-31");
+        assert_eq!(value(b, "due"), "2027-01-02");
+        assert_eq!(value(b, "dueAt"), "2027-01-03T01:00:00Z");
+        if asana {
+            assert_eq!(value(a, "person"), "Emma");
+            assert_eq!(value(a, "state"), "open");
+            assert_eq!(value(b, "state"), "completed");
+        } else {
+            assert_eq!(value(a, "title"), "Ship");
+            assert_eq!(value(a, "importance"), "P1");
+            assert_eq!(value(b, "importance"), "P4");
+        }
+        let mut limited = fields.clone();
+        limited["most"] = json!(1);
+        assert!(bench.run("list-tasks", limited).await.unwrap().more);
+        bench.stand.trick("tasks", Trick::Answer(busy("600")));
+        assert!(bench
+            .no("list-tasks", fields.clone())
+            .await
+            .contains("too many requests"));
+        let bad = Bench::with(id, bench.stand.clone(), "", &[], None, "other-key");
+        let error = bad.no("list-tasks", fields).await;
+        assert!(!error.contains("other-key"));
+    }
+}
+
+#[tokio::test]
 async fn pipedrive_lists_adds_and_moves() {
     let settings = [("address", "my-company.pipedrive.com")];
     let bench = Bench::with(

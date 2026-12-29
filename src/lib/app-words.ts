@@ -175,6 +175,8 @@ function placesOf(
 /** Reads a few words or a whole sentence. */
 export function askedFor(query: string): Asked {
   const typed = plainWords(query);
+  // “To Do” alone is the Microsoft product. In a sentence it can be any task.
+  if (typed.join(' ') === 'to do') typed.unshift('microsoft');
   const left: (string | null)[] = [...typed];
   const found = new Map<number, Entry[]>();
   const take = (index: Map<string, Entry[]>, between: number, least: number): void => {

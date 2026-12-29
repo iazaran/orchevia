@@ -241,6 +241,20 @@ it('puts AI behind a ready action that fits all the words', async () => {
   );
 });
 
+it.each(['List Todoist reminders', 'List Asana teams', 'Asana tasks by priority'])(
+  'keeps the request on Enter when a task connector cannot answer “%s”',
+  async (query) => {
+    const { user, onAdd } = open();
+    await user.click(screen.getByLabelText('What should happen?'));
+    await user.paste(query);
+    await user.keyboard('{Enter}');
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'agent' }),
+      expect.anything(),
+    );
+  },
+);
+
 it('shows Excel before a table in a CSV file when Excel is named', async () => {
   const { user } = open();
   const what = screen.getByLabelText('What should happen?');

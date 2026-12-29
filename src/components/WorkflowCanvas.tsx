@@ -1,3 +1,4 @@
+import { copiedStepLabel } from '../lib/plan';
 import {
   useCallback,
   useEffect,
@@ -840,7 +841,10 @@ export function WorkflowCanvas({
       ...def,
       id,
       position: { x: def.position.x + 40, y: def.position.y + 40 },
-      label: `${def.label ?? stepMeta(def).label} copy`,
+      label: copiedStepLabel(
+        def.label ?? stepMeta(def).label,
+        workflow.nodes.map((n) => n.label ?? stepMeta(n).label),
+      ),
       config: JSON.parse(JSON.stringify(def.config)) as WorkflowNode['config'],
     };
     const updated: Workflow = { ...workflow, nodes: [...workflow.nodes, copy] };

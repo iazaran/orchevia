@@ -1,0 +1,53 @@
+# Workflow reliability and task lists in 1.4.0
+
+A person who uses the same workflow each morning needs to know when it last worked,
+how often it went wrong and which run to open. Home already reads the last 30 local
+days from the computer. Use that reading on Home and in the full paired workspace.
+
+## What counts
+
+- Use the start of each saved top-level run, in local time. Include today and either
+  the six or the 29 days before it. Exclude future starts, rehearsals, dry runs and
+  private tests. A run that starts other runs counts once. Retries of a step stay in
+  that run. A new recovery run counts separately.
+- Keep the final status from the engine. A streak counts failures until the first
+  success in newest-start order. Running, waiting and cancelled runs change neither
+  the streak nor the rate. Show both counts even for a single outcome.
+- Measure elapsed time from start to end for successes and failures when both times
+  are usable. Include waits. Show the median and how many of those runs had times.
+  Rank by streak, then failures, then number of finished runs.
+- A missing or invalid start cannot be put in a window. When the start is known
+  but the practice flags or the outcome cannot be read, count the omission. A
+  failed history request leaves recent figures and a retry. Only a current reading
+  can be saved. Read again before saving in case another device removed an old run.
+  The CSV includes the number of omissions across the window on each
+  row. The row numbers are temporary and match the order shown on screen.
+- Count shared summaries separately. The small website overview sees only what the
+  computer shares and can include practice runs. A pause has no final run time.
+
+## What stays local
+
+Only the existing history request gains optional fields. The failure link is for a
+real failed run whose details the installed version can read. The separate feed for shared summaries keeps its existing opaque
+identifiers. Save on the device making the report, with no names, run identifiers,
+inputs, outputs or step details in the file. No new service, polling or storage.
+
+Todoist and Asana use the business app catalogue, the existing credential store
+and paged GET requests. A personal token can do more than these actions. The two
+CLI profiles use Custom CLI. The three MCP setups use the existing bridge to
+third-party documentation services. Nothing connects when an entry is added to
+the catalogue.
+
+## Updating and going back
+
+- There is no database or workflow schema change. The report writes no run data.
+  Older web pages ignore the extra fields. Older desktops can supply the usual
+  history but cannot provide links to failures or report unreadable entries.
+- To use the new business actions, update the computer too. Leave workflows using
+  those actions stopped when going back to an older version. Keep a backup before
+  changing versions. Existing workflows and MCP entries need no conversion.
+- Check the Home report against a known failure and a practice run. Change the
+  period and download the file. Check a disconnected browser, a read error and a
+  report with no usable rows. Test both connectors with local HTTP responses
+  including pagination, a refused token and rate limiting. A real account check
+  is separate from the automated tests.

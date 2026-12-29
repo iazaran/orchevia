@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { entryWords, locale, shown, t } from '../lib/language';
 import { useAppStore } from '../store';
 import { HelpMark } from './HelpMark';
@@ -70,6 +70,7 @@ import { AdvisorCard, useAdvisorCard } from './AdvisorCard';
 import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
 import { TaskFiles } from './TaskFiles';
+import { WorkflowReliability } from './WorkflowReliability';
 import { TimeBack } from './TimeBack';
 import { TryExampleOffer } from './TryExample';
 import { WhatsNew } from './WhatsNew';
@@ -168,27 +169,41 @@ function useLiveProgress(runIds: string[]): Record<string, LiveProgress> {
  * the recent list changes: the figures count the whole window, not the
  * store's capped list. Null until the first answer; 'error' if it failed.
  */
-function useRunStamps(refreshKey: string): RunStamp[] | 'error' | null {
-  const [stamps, setStamps] = useState<RunStamp[] | 'error' | null>(null);
+function useRunStamps(
+  refreshKey: string,
+  setNow: (now: number) => void,
+): {
+  stamps: RunStamp[] | 'error' | null;
+  updating: boolean;
+  refresh: () => Promise<{ stamps: RunStamp[]; now: number } | null>;
+} {
+  const [read, setRead] = useState<{ key: string; stamps: RunStamp[] | 'error' } | null>(
+    null,
+  );
+  const request = useRef<symbol | null>(null);
+  const refresh = useCallback(async () => {
+    const turn = Symbol();
+    request.current = turn;
+    // The first day starts at local midnight, including across a DST change.
+    const since = new Date(localDayStart(Date.now(), TIME_BACK_DAYS - 1));
+    const stamps = await getBackend()
+      .runStamps(since.toISOString())
+      .catch(() => 'error' as const);
+    if (turn !== request.current) return null;
+    setRead({ key: refreshKey, stamps });
+    if (stamps === 'error') return null;
+    // A run can start and finish between ticks of the Home clock.
+    const now = Date.now();
+    setNow(now);
+    return { stamps, now };
+  }, [refreshKey, setNow]);
   useEffect(() => {
-    let alive = true;
-    const load = async (): Promise<void> => {
-      try {
-        // The first day starts at local midnight; count from there (a fixed
-        // number of hours can start an hour late across a DST change).
-        const since = new Date(localDayStart(Date.now(), TIME_BACK_DAYS - 1));
-        const result = await getBackend().runStamps(since.toISOString());
-        if (alive) setStamps(result);
-      } catch {
-        if (alive) setStamps('error');
-      }
-    };
-    void load();
+    void refresh();
     return () => {
-      alive = false;
+      request.current = null;
     };
-  }, [refreshKey]);
-  return stamps;
+  }, [refresh]);
+  return { stamps: read?.stamps ?? null, updating: read?.key !== refreshKey, refresh };
 }
 
 interface MonthUsage {
@@ -701,11 +716,21 @@ export function HomeView(): React.JSX.Element {
     [],
   );
 
-  const nameOf = useMemo(() => {
-    const names = new Map(workflows.map((w) => [w.id, w.name]));
-    return (run: StoredRun): string =>
-      names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId;
-  }, [workflows]);
+  const workflowNames = useMemo(
+    () => new Map(workflows.map((w) => [w.id, w.name])),
+    [workflows],
+  );
+  const nameOf = (run: StoredRun): string =>
+    workflowNames.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId;
+  const reportName = useMemo(() => {
+    // File runs can exist without a matching library entry.
+    const known = new Map(workflowNames);
+    for (const run of runs) {
+      const file = run.execution?.file;
+      if (file && !known.has(run.workflowId)) known.set(run.workflowId, file.name);
+    }
+    return (id: string): string => known.get(id) ?? id;
+  }, [workflowNames, runs]);
   const liveRuns = running.slice(0, LIVE_LIMIT);
   const progress = useLiveProgress(liveRuns.map((r) => r.id));
   const waiting = current.filter((r) => r.status === 'paused' && heldBy(r) === null);
@@ -722,13 +747,17 @@ export function HomeView(): React.JSX.Element {
   const runsKey =
     String(runsCurrent) + current.map((run) => `${run.id}:${run.status}`).join('|');
   const monthKey = new Date(now).toISOString().slice(0, 7);
-  const stamps = useRunStamps(runsKey);
+  const [retry, setRetry] = useState(0);
+  const { stamps, updating, refresh } = useRunStamps(
+    JSON.stringify([runsKey, retry, localDayStart(now, 0), connection?.online, unsure]),
+    setNow,
+  );
   // Until the window arrives (or if it cannot be read) count what is listed.
   const counted = useMemo(
     () =>
       Array.isArray(stamps)
-        ? stamps
-        : runs.map((run) => ({ ...run, practice: isPractice(run) })),
+        ? stamps.filter((stamp) => !stamp.unreadable && !stamp.practice)
+        : runs.filter((run) => !isNestedRun(run) && !isPractice(run)),
     [stamps, runs],
   );
   const stats = weekStats(counted, now);
@@ -1339,6 +1368,18 @@ export function HomeView(): React.JSX.Element {
           onOpen={openWorkflow}
         />
 
+        {stamps === 'error' && (
+          <p className="field-hint" role="status">
+            Only recent runs are available. The workflow report needs the full history.{' '}
+            <button
+              className="btn"
+              disabled={updating}
+              onClick={() => setRetry(retry + 1)}
+            >
+              Try again
+            </button>
+          </p>
+        )}
         {runs.length > 0 && !simple && (
           <section className="home-stats" aria-label="At a glance">
             <button
@@ -1365,7 +1406,12 @@ export function HomeView(): React.JSX.Element {
                 setView('runs');
               }}
             >
-              <span className="home-stat-label">Runs, last 7 days</span>
+              <span
+                className="home-stat-label"
+                title="Saved runs by start time, including today. Practice and child runs stay out."
+              >
+                Runs, last 7 days
+              </span>
               <span className="home-stat-row">
                 <span className="home-stat-value">{stats.runs}</span>
                 <Sparkline days={activity.slice(-7)} />
@@ -1414,6 +1460,17 @@ export function HomeView(): React.JSX.Element {
               <span className="home-stat-hint">{costTile.hint}</span>
             </button>
           </section>
+        )}
+
+        {Array.isArray(stamps) && stamps.length > 0 && (
+          <WorkflowReliability
+            stamps={stamps}
+            now={now}
+            workflowName={reportName}
+            openRun={openRun}
+            refresh={refresh}
+            updating={updating || connection?.online === false || unsure}
+          />
         )}
 
         {/* One thing after the other: first something that works. */}

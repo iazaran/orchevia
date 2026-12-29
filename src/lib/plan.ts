@@ -4,6 +4,7 @@
  * map shows the same steps with their connections (v1.2.0).
  */
 import { textBetween, type StepPlace } from './add-step';
+import { shown } from './language';
 import { usesWorkOf } from './run-controls';
 import {
   classifyEdgeLabel,
@@ -634,14 +635,35 @@ export function moveInPlan(workflow: Workflow, id: string, by: -1 | 1): Workflow
   };
 }
 
+/** Keep user names verbatim and fit translated suffixes on compact web steps. */
+export function copiedStepLabel(
+  label: string,
+  taken: Iterable<string>,
+  max = Infinity,
+): string {
+  const used = new Set([...taken].map((name) => name.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const suffix = ' ' + shown('copy') + (n === 1 ? '' : ' (' + String(n) + ')');
+    const candidate =
+      label
+        .slice(0, max - suffix.length)
+        .replace(/[\uD800-\uDBFF]$/, '')
+        .trimEnd() + suffix;
+    if (!used.has(candidate.trim().toLowerCase())) return candidate;
+  }
+}
+
+export const canCopyInPlan = (node: WorkflowNode): boolean =>
+  !['start', 'end', 'condition'].includes(node.type);
+
 /** The workflow with a copy of the step right behind it, and the id of the copy. */
 export function copyInPlan(
   workflow: Workflow,
   id: string,
+  maxLabel = Infinity,
 ): { workflow: Workflow; id: string } | null {
   const node = workflow.nodes.find((one) => one.id === id);
-  if (node === undefined || ['start', 'end', 'condition'].includes(node.type))
-    return null;
+  if (node === undefined || !canCopyInPlan(node)) return null;
   const main = workflow.edges.filter((edge) => edge.source === id && !isFailure(edge));
   const copy = newId('node');
   const following = new Set(main.map((edge) => edge.id));
@@ -654,7 +676,7 @@ export function copyInPlan(
         {
           ...node,
           id: copy,
-          label: `${nameOf(node)} copy`,
+          label: copiedStepLabel(nameOf(node), workflow.nodes.map(nameOf), maxLabel),
           position: { x: node.position.x + 40, y: node.position.y + 80 },
           config: JSON.parse(JSON.stringify(node.config)) as WorkflowNode['config'],
         },

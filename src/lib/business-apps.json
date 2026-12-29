@@ -25,6 +25,7 @@
     { "name": "place", "label": "Place", "example": "Market Street 1, Ghent" },
     { "name": "date", "label": "Date", "type": "date", "example": "2026-11-03" },
     { "name": "due", "label": "Due date", "type": "date", "example": "2026-12-03" },
+    { "name": "dueAt", "label": "Due as supplied", "example": "2026-12-03T12:00:00Z" },
     { "name": "start", "label": "Start", "example": "2026-12-28 14:00" },
     { "name": "end", "label": "End", "example": "2026-12-28 14:30" },
     { "name": "total", "label": "Total", "type": "amount", "example": "1210.00" },
@@ -4394,6 +4395,199 @@
           "again": { "by": "ask", "where": "the history of the deal in Pipedrive" },
           "needs": "Your user in Pipedrive may add notes.",
           "docs": "https://developers.pipedrive.com/docs/api/v1/Notes"
+        }
+      ]
+    },
+    {
+      "id": "todoist",
+      "name": "Todoist",
+      "about": "Active projects and unfinished tasks.",
+      "words": "planner",
+      "docs": "https://developer.todoist.com/api/v1/",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "API token",
+        "steps": [
+          "Open Todoist settings, then Integrations and Developer.",
+          "Copy your personal API token."
+        ],
+        "link": "https://app.todoist.com/app/settings/integrations/developer",
+        "note": "These actions only read. Your token can also make changes. Keep it private."
+      },
+      "base": "https://api.todoist.com",
+      "hosts": ["api.todoist.com"],
+      "says": ["error", "error_extra/message"],
+      "pages": {
+        "by": "cursor",
+        "send": "cursor",
+        "next": "next_cursor",
+        "size": "limit",
+        "most": 100
+      },
+      "actions": [
+        {
+          "id": "list-projects",
+          "name": "List projects",
+          "help": "Active projects and their IDs.",
+          "words": "project projects projets projecten projekte proyectos",
+          "reads": true,
+          "fields": [],
+          "request": {
+            "path": "/api/v1/projects"
+          },
+          "list": "results",
+          "results": {
+            "id": "id",
+            "name": "name"
+          },
+          "needs": "Your Todoist account can see the project.",
+          "docs": "https://developer.todoist.com/api/v1/"
+        },
+        {
+          "id": "list-tasks",
+          "name": "List active tasks",
+          "help": "Unfinished tasks in one project or all your projects. P1 is the highest priority.",
+          "words": "task tasks to do checklist list due priority open active unfinished",
+          "reads": true,
+          "fields": [
+            {
+              "name": "project",
+              "label": "Project ID",
+              "example": "6XGgm6PHrGgMpCFX",
+              "help": "Use the ID from List projects. Leave empty for all projects."
+            }
+          ],
+          "request": {
+            "path": "/api/v1/tasks",
+            "query": {
+              "project_id": "{project}"
+            }
+          },
+          "list": "results",
+          "results": {
+            "id": "id",
+            "title": "content",
+            "description": "description",
+            "reference": "project_id",
+            "due": ["due/date|todoistDay", "due/datetime|todoistDay"],
+            "dueAt": ["due/datetime", "due/date"],
+            "importance": "priority|todoistPriority"
+          },
+          "needs": "Your Todoist account can see the project.",
+          "docs": "https://developer.todoist.com/api/v1/"
+        }
+      ]
+    },
+    {
+      "id": "asana",
+      "name": "Asana",
+      "about": "Workspaces, projects and their tasks.",
+      "words": "planner",
+      "docs": "https://developers.asana.com/docs/personal-access-token",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Personal access token",
+        "steps": [
+          "Open the Asana developer console.",
+          "Create a personal access token and copy it."
+        ],
+        "link": "https://app.asana.com/0/my-apps",
+        "note": "These actions only read. Your token can also make changes. Keep it private."
+      },
+      "base": "https://app.asana.com",
+      "hosts": ["app.asana.com"],
+      "says": ["errors/0/message"],
+      "pages": {
+        "by": "cursor",
+        "send": "offset",
+        "next": "next_page/offset",
+        "size": "limit",
+        "most": 100
+      },
+      "actions": [
+        {
+          "id": "list-workspaces",
+          "name": "List workspaces",
+          "help": "Workspaces and organizations you belong to.",
+          "words": "workspace organization spaces",
+          "reads": true,
+          "fields": [],
+          "request": {
+            "path": "/api/1.0/workspaces",
+            "query": {
+              "opt_fields": "gid,name"
+            }
+          },
+          "list": "data",
+          "results": {
+            "id": "gid",
+            "name": "name"
+          },
+          "needs": "Your account can read workspaces.",
+          "docs": "https://developers.asana.com/reference/getworkspaces"
+        },
+        {
+          "id": "list-projects",
+          "name": "List projects",
+          "help": "Projects in one workspace.",
+          "words": "project projects projets projecten projekte proyectos",
+          "reads": true,
+          "fields": [
+            {
+              "name": "workspace",
+              "label": "Workspace ID",
+              "example": "1200000000000001",
+              "help": "Use the ID from List workspaces.",
+              "required": true
+            }
+          ],
+          "request": {
+            "path": "/api/1.0/workspaces/{workspace}/projects",
+            "query": {
+              "opt_fields": "gid,name"
+            }
+          },
+          "list": "data",
+          "results": {
+            "id": "gid",
+            "name": "name"
+          },
+          "needs": "Your account can read projects.",
+          "docs": "https://developers.asana.com/reference/getprojectsforworkspace"
+        },
+        {
+          "id": "list-tasks",
+          "name": "List project tasks",
+          "help": "Open and completed tasks in one project, with the person responsible and the due date.",
+          "words": "task tasks to do checklist list due completed open assignee",
+          "reads": true,
+          "fields": [
+            {
+              "name": "project",
+              "label": "Project ID",
+              "example": "1200000000000002",
+              "help": "Use the ID from List projects.",
+              "required": true
+            }
+          ],
+          "request": {
+            "path": "/api/1.0/projects/{project}/tasks",
+            "query": {
+              "opt_fields": "gid,name,assignee.name,due_on,due_at,completed,permalink_url"
+            }
+          },
+          "list": "data",
+          "results": {
+            "id": "gid",
+            "title": "name",
+            "person": "assignee/name",
+            "due": ["due_on", "due_at"],
+            "dueAt": ["due_at", "due_on"],
+            "state": "completed|taskState",
+            "link": "permalink_url"
+          },
+          "needs": "Your account can read tasks in this project.",
+          "docs": "https://developers.asana.com/reference/gettasksforproject"
         }
       ]
     }

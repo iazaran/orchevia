@@ -13,6 +13,12 @@ export interface RunFilter {
   limit: number;
 }
 
+export function matchesStatus(status: RunStatus, wanted: RunFilter['status']): boolean {
+  return wanted === 'active'
+    ? ['pending', 'running', 'paused'].includes(status)
+    : wanted === '' || wanted === status;
+}
+
 /** The rule of `search_runs`, for the mock and for runs already on screen. */
 export function runMatches(
   run: StoredRun,
@@ -29,12 +35,7 @@ export function runMatches(
     filter.text.trim() === ''
   )
     return false;
-  if (
-    filter.status === 'active'
-      ? !['pending', 'running', 'paused'].includes(run.status)
-      : filter.status !== '' && run.status !== filter.status
-  )
-    return false;
+  if (!matchesStatus(run.status, filter.status)) return false;
   const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
   const known = [...names, ...Object.values(run.inputs ?? {}), run.id].map((part) =>
     (part ?? '').toLowerCase(),

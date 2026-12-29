@@ -2830,6 +2830,66 @@ it('finds older runs, opens them and falls back to the recent ones', async () =>
   expect(titles()).toBe(1);
 }, 20_000);
 
+it('keeps a newer failed search result until the recent list catches up', async () => {
+  const backend = __setMockBackendForTests();
+  const running: StoredRun = {
+    id: 'recent-running',
+    workflowId: 'wf',
+    startedAt: new Date().toISOString(),
+    status: 'running',
+  };
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([running]);
+  vi.spyOn(backend, 'searchRuns').mockResolvedValue([{ ...running, status: 'failed' }]);
+  useAppStore.setState({
+    runs: [running],
+    activeRunId: null,
+    workflows: [],
+    profiles: [],
+    runResults: {},
+  });
+  render(<RunsView />);
+  await userEvent
+    .setup()
+    .selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'failed');
+  const history = screen.getByRole('region', { name: 'Run history' });
+  await waitFor(() => expect(history).toHaveTextContent('Failed'));
+  expect(history).not.toHaveTextContent('Running');
+});
+
+it('drops a waiting run from an active search while a failed refresh is pending', async () => {
+  const backend = __setMockBackendForTests();
+  const waiting: StoredRun = {
+    id: 'waiting',
+    workflowId: 'wf',
+    startedAt: new Date().toISOString(),
+    status: 'paused',
+  };
+  const done: StoredRun = { ...waiting, status: 'succeeded' };
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([waiting]);
+  const search = vi
+    .spyOn(backend, 'searchRuns')
+    .mockResolvedValueOnce([waiting])
+    .mockRejectedValue(new Error('Offline'));
+  useAppStore.setState({
+    runs: [waiting],
+    activeRunId: null,
+    workflows: [],
+    profiles: [],
+    runResults: {},
+  });
+  render(<RunsView />);
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'active');
+  await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
+  const history = screen.getByRole('region', { name: 'Run history' });
+  expect(history).toHaveTextContent('Waiting');
+  expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+  act(() => useAppStore.setState({ runs: [done] }));
+  expect(history).not.toHaveTextContent('Succeeded');
+  await waitFor(() => expect(history).toHaveTextContent(/has not answered/));
+  expect(history).not.toHaveTextContent('Succeeded');
+});
+
 it('keeps opening an older run while updates arrive', async () => {
   const backend = __setMockBackendForTests();
   const run = (id: string, status: StoredRun['status']): StoredRun => ({

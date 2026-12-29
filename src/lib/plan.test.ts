@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import templates from './builtin-templates.json';
 import { insertStep, placeOnEdge, stepPlaces, type NewStep } from './add-step';
 import {
+  copiedStepLabel,
   copyInPlan,
   deleteSteps,
   moveInPlan,
@@ -667,4 +668,12 @@ describe('changing the plan', () => {
       }
     expect(Object.keys(WITH).filter((at) => !met.has(at))).toEqual([]);
   });
+});
+
+it('numbers step copies within the limit of a web outline', () => {
+  expect(copiedStepLabel('My step', ['My step COPY'])).toBe('My step copy (2)');
+  const name = 'A'.repeat(75) + '😀';
+  const first = copiedStepLabel(name, [], 80);
+  expect(first.length).toBeLessThanOrEqual(80);
+  expect(copiedStepLabel(name, [first], 80)).toHaveLength(80);
 });

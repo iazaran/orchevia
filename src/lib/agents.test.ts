@@ -449,6 +449,19 @@ describe('more AI CLIs', () => {
     expect(CUSTOM_CLI_PRESETS.find((p) => p.id === 'ollama')?.extraArgs[0]).toBe('run');
   });
 
+  it('keeps option-like questions after the argument delimiter', () => {
+    for (const executable of ['aichat', 'sgpt']) {
+      const preset = CUSTOM_CLI_PRESETS.find((p) => p.executable === executable);
+      if (!preset) throw new Error(executable);
+      expect(installIsCommand(preset.install)).toBe(true);
+      expect(profileFromPreset(preset).extraArgs).toEqual(
+        executable === 'aichat'
+          ? ['--no-stream', '--']
+          : ['--no-md', '--no-cache', '--no-functions', '--'],
+      );
+    }
+  });
+
   it('shows no command for a Unix shell on Windows', () => {
     const windows = [
       ...BUILTIN_ADAPTERS.map((id) => agentInstall(id, 'windows')),
