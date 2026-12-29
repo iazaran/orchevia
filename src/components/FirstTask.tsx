@@ -13,7 +13,9 @@ import {
 } from '../lib/personal';
 import { nameOf, taskWorkflow } from '../lib/repeated-work';
 import { firstTasks, type TaskDrafts } from '../lib/role-examples';
-import { setUiMode } from '../lib/ui-mode';
+import { useSimple } from '../lib/ui-mode';
+import { ChooseView } from './ModeSwitch';
+import { TryExampleButton } from './TryExample';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
@@ -40,21 +42,28 @@ export function WhatYouDo({
   titleRef: TitleRef;
   profile: PersonalProfile | null;
   onNext: (profile: PersonalProfile) => void;
-  onSkip: () => void;
+  onSkip: (then?: () => void) => void;
 }): React.JSX.Element {
   const [roles, setRoles] = useState<readonly string[]>(profile?.roles ?? []);
+  const simple = useSimple();
+  const [all, setAll] = useState(false);
+  const quick = ['office', 'localBusiness', 'sales', 'founder', 'developer', 'other'];
+  const choices =
+    !simple || all
+      ? WORK_ROLES
+      : WORK_ROLES.filter(({ id }) => roles.includes(id) || quick.includes(id)).sort(
+          (a, b) => quick.indexOf(a.id) - quick.indexOf(b.id),
+        );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const next = (): void => {
+  const save = (then: (now: PersonalProfile) => void): void => {
     setBusy(true);
     const now = { ...(profile ?? EMPTY_PROFILE), roles: [...roles] };
     getBackend()
       .setSetting(PERSONAL_SETTING, serializePersonalProfile(now))
       .then(() => {
-        // Who builds software starts with everything in view.
-        if (roles.some((id) => id === 'developer' || id === 'techLead'))
-          setUiMode('advanced');
-        onNext(now);
+        setBusy(false);
+        then(now);
       })
       .catch((err: unknown) => {
         setError(errorMessage(err));
@@ -65,16 +74,49 @@ export function WhatYouDo({
     <>
       <div className="wizard-heading">
         <h2 className="wizard-title" ref={titleRef} tabIndex={-1}>
-          Welcome. What do you do?
+          Welcome to Orchevia
         </h2>
       </div>
       <div className="modal-body">
+        <ChooseView />
+        <div className="wizard-example">
+          <Icon name="sparkle" size={20} />
+          <div>
+            <strong>See it work without AI</strong>
+            <p className="field-hint">
+              Find late invoices and draft reminders using made-up data. Nothing is sent.
+            </p>
+          </div>
+          <TryExampleButton
+            beforeUse={(open) => {
+              if (roles.length === 0) onSkip(open);
+              else save(() => onSkip(open));
+            }}
+            disabled={busy}
+          />
+        </div>
         <p className="wizard-lead">
-          Orchevia then shows you what fits your work. Choose up to {MAX_ROLES}. You can
-          change it later, and the answer stays on this computer.
+          Pick up to {MAX_ROLES} kinds of work for examples that fit you. You can skip
+          this.
         </p>
-        <div className="first-work" role="group" aria-label="Kinds of work">
-          {WORK_ROLES.map((role) => {
+        {simple && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            aria-expanded={all}
+            aria-controls="welcome-roles"
+            onClick={() => setAll(!all)}
+          >
+            {all ? 'Show fewer' : 'Show all kinds of work'}
+          </button>
+        )}
+        <div
+          className="first-work"
+          id="welcome-roles"
+          role="group"
+          aria-label="Kinds of work"
+        >
+          {choices.map((role) => {
             const on = roles.includes(role.id);
             return (
               <button
@@ -82,7 +124,7 @@ export function WhatYouDo({
                 type="button"
                 className="first-work-choice"
                 aria-pressed={on}
-                disabled={!on && roles.length >= MAX_ROLES}
+                disabled={busy || (!on && roles.length >= MAX_ROLES)}
                 onClick={() => {
                   setRoles(
                     on ? roles.filter((id) => id !== role.id) : [...roles, role.id],
@@ -102,7 +144,7 @@ export function WhatYouDo({
           type="button"
           className="btn btn-primary"
           disabled={roles.length === 0 || busy}
-          onClick={next}
+          onClick={() => save(onNext)}
         >
           Show me what it can do
         </button>
@@ -110,7 +152,7 @@ export function WhatYouDo({
           type="button"
           className="btn btn-ghost first-result-skip"
           disabled={busy}
-          onClick={onSkip}
+          onClick={() => onSkip()}
         >
           Skip
         </button>

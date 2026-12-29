@@ -39,14 +39,27 @@ function Changed({ to }: { to: UiMode }): React.JSX.Element {
 }
 
 /** Simple or advanced: how much is shown at once, never what a workflow does. */
-export function ModeSwitch({ size }: { size?: 'small' }): React.JSX.Element {
+export function ModeSwitch({
+  size,
+  setup = false,
+}: {
+  size?: 'small';
+  setup?: boolean;
+}): React.JSX.Element {
   const mode = useUiMode();
   const change = (next: UiMode): void => {
     setUiMode(next);
+    if (setup) {
+      const store = useAppStore.getState();
+      for (const notice of store.uiNotices)
+        if (notice.group === 'ui-mode') store.removeUiNotice(notice.id);
+      return;
+    }
     useAppStore.getState().pushUiNotice({
       content: <Changed to={next} />,
       text: next === 'simple' ? 'Simple is on.' : 'Advanced is on.',
       group: 'ui-mode',
+      waits: true,
       variant: 'info',
       offers: true,
     });
@@ -71,5 +84,25 @@ export function ModeSwitch({ size }: { size?: 'small' }): React.JSX.Element {
         },
       ]}
     />
+  );
+}
+
+/** Keep the same choice on the first screen and when reopening setup. */
+export function ChooseView(): React.JSX.Element {
+  return (
+    <div className="wizard-view">
+      <div className="row">
+        <strong>Choose your view</strong>
+        <ModeSwitch setup />
+      </div>
+      <p>
+        Simple shows everyday tasks and a step-by-step plan. Advanced shows all tools and
+        settings.
+      </p>
+      <p className="field-hint">
+        Switch any time in the sidebar or under More on a phone. Your workflows stay the
+        same.
+      </p>
+    </div>
   );
 }

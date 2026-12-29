@@ -3,9 +3,45 @@ import { opensFiles } from '../lib/do-once';
 import { asksFirst, ruleProblem } from '../lib/picked-names';
 import { MAX_INPUT_FILES } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { confirmDialog } from './ConfirmDialog';
 import { BrowseButton, canBrowse } from './DirPicker';
 import { PickedFiles } from './FilesField';
 import { Notice } from './Notice';
+
+/**
+ * Pause for confirmation when adding real files to a sample. Also check
+ * before starting or drafting in case undo restored the sample afterwards.
+ */
+export function checkExampleFiles(paths: readonly string[] = []): boolean {
+  const { homeTask, homeExample, homeFiles } = useAppStore.getState();
+  if (
+    (!paths.length && !homeFiles.length) ||
+    homeExample === null ||
+    homeTask.trim() !== homeExample.text.trim()
+  )
+    return false;
+  void confirmDialog({
+    title: 'Use your files instead of the made-up details?',
+    message:
+      'Keep the instructions and replace the example details with your files. Nothing runs yet.',
+    confirmLabel: 'Use my files',
+  }).then((yes) => {
+    const now = useAppStore.getState();
+    if (
+      !yes ||
+      now.homeTask !== homeTask ||
+      now.homeFiles !== homeFiles ||
+      now.homeExample !== homeExample
+    )
+      return;
+    useAppStore.setState({
+      // Keep the original sample in memory in case an undo restores it.
+      homeTask: homeExample.instruction,
+      homeFiles: [...new Set([...homeFiles, ...paths])],
+    });
+  });
+  return true;
+}
 
 /** The files that go with the task in the box of Home. */
 export function TaskFiles({
@@ -18,6 +54,10 @@ export function TaskFiles({
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const keep = (next: readonly string[]): void =>
     useAppStore.setState({ homeFiles: [...new Set(next)] });
+  const add = (paths: string[]): void => {
+    if (paths.length && !checkExampleFiles(paths))
+      keep([...useAppStore.getState().homeFiles, ...paths]);
+  };
   if (!canBrowse()) return null;
   return (
     <div className="home-files">
@@ -35,8 +75,8 @@ export function TaskFiles({
         refuse={(path) =>
           agent !== undefined && asksFirst(agent, appDefault) ? ruleProblem(path) : null
         }
-        onPicked={(path) => keep([...files, path])}
-        onPickedAll={(paths) => keep([...files, ...paths])}
+        onPicked={(path) => add([path])}
+        onPickedAll={add}
       />
       {files.length > MAX_INPUT_FILES && (
         <Notice inline variant="warn">

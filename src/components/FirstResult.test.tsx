@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PERMISSION_DEFAULT_SETTING } from '../lib/agents';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setUiMode, uiMode } from '../lib/ui-mode';
 import { setLanguage } from '../lib/language';
 import {
   EMPTY_PROFILE,
@@ -64,6 +65,53 @@ afterEach(() => {
 const plan = (): HTMLElement => screen.getByRole('region', { name: 'What will run' });
 const names = async (backend: Mock): Promise<string[]> =>
   (await backend.listWorkflows()).map((w) => w.name);
+
+it('keeps the chosen view for every role and offers a no-AI result first', async () => {
+  const backend = setup();
+  setUiMode('simple');
+  const user = userEvent.setup();
+  render(<FirstResult />);
+  const simple = await screen.findByRole('radio', { name: 'Simple' });
+  expect(simple).toBeChecked();
+  expect(screen.queryByRole('button', { name: 'CTO or tech lead' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Developer' }));
+  await user.click(screen.getByRole('button', { name: 'Try an example' }));
+  expect(await screen.findByText('2 reminders are ready.')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Close the example' }));
+  expect(await backend.getSetting('onboarding.completed')).toBeNull();
+  expect(await backend.listRuns()).toEqual([]);
+  expect(screen.getByRole('button', { name: 'Developer' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  const expand = screen.getByRole('button', { name: 'Show all kinds of work' });
+  await user.click(expand);
+  expect(expand).toHaveFocus();
+  expect(expand).toHaveAttribute('aria-expanded', 'true');
+  await user.click(screen.getByRole('button', { name: 'CTO or tech lead' }));
+  await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
+  await screen.findByRole('heading', { name: 'Try it with a real task' });
+  expect(uiMode()).toBe('simple');
+});
+
+it('opens a template from the welcome example only after the user asks', async () => {
+  const backend = setup();
+  setUiMode('simple');
+  const user = userEvent.setup();
+  render(<FirstResult />);
+  await user.click(await screen.findByRole('button', { name: 'Sales' }));
+  await user.click(screen.getByRole('button', { name: 'Try an example' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Use it with your own invoices' }),
+  );
+  await waitFor(() => expect(useAppStore.getState().firstResultOpen).toBe(false));
+  expect(await backend.getSetting('onboarding.completed')).toBe('later');
+  expect(useAppStore.getState().templateSetup).toBeTruthy();
+  expect(await backend.getSetting(PERSONAL_SETTING)).toBe(
+    serializePersonalProfile({ ...EMPTY_PROFILE, roles: ['sales'] }),
+  );
+  expect(await backend.listRuns()).toEqual([]);
+});
 
 it('runs nothing and saves nothing before the click', async () => {
   const backend = setup({ tools: [tool('claude', true)] });

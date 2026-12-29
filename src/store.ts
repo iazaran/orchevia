@@ -246,7 +246,9 @@ interface AppState {
   setPendingIntent: (intent: WorkflowIntent | null) => void;
   /** What is typed in the box of Home. It stays there while other pages are open. */
   homeTask: string;
-  setHomeTask: (task: string) => void;
+  /** Keep the last example through edits so undoing one restores the file prompt. */
+  homeExample: { text: string; instruction: string } | null;
+  setHomeTask: (task: string, instruction?: string | null) => void;
   /** The files that go with it, with their full paths. */
   homeFiles: readonly string[];
   /** What is typed for the AI that drafts, by what it is about (`requestKey`). It
@@ -567,8 +569,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ pendingAutomation });
   },
   homeTask: '',
-  setHomeTask: (homeTask) => {
-    set({ homeTask });
+  homeExample: null,
+  setHomeTask: (homeTask, instruction) => {
+    if (instruction === undefined) set({ homeTask });
+    else
+      set({
+        homeTask,
+        homeExample: instruction === null ? null : { text: homeTask, instruction },
+      });
   },
   homeFiles: [],
   typedRequests: {},
@@ -724,6 +732,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   refreshAll: async () => {
+    // A newly paired browser starts in Simple even if the computer has years
+    // of history or cannot answer the first refresh.
+    if (pairedBrowser()) beginUiMode([], 0);
     set({ loading: true, error: null });
     try {
       // These two run command-line tools, which can take seconds or wait for
@@ -742,7 +753,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         get().refreshNotifications(),
         get().refreshLibrary(),
       ]);
-      beginUiMode(get().workflows, get().runs.length);
+      if (!pairedBrowser()) beginUiMode(get().workflows, get().runs.length);
     } catch (err) {
       set({ error: errorMessage(err) });
     } finally {

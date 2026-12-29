@@ -2,7 +2,8 @@
 // button gets another name, only this file changes. `scripts/field-walk.test.mjs` looks for
 // each of them in the app.
 export const START = {
-  question: 'Welcome. What do you do?',
+  question: 'Welcome to Orchevia',
+  all: 'Show all kinds of work',
   work: 'Hotel or guest house',
   next: 'Show me what it can do',
 };
@@ -10,6 +11,7 @@ export const START = {
 /** The two views, and what the simple one keeps back. `true`: the name goes on. */
 export const VIEWS = { simple: 'Simple', advanced: 'Advanced' };
 export const OPENERS = [
+  ['More ways to start', false],
   ['More settings', true],
   ['Show the steps for developers', true],
   ['Show all', false],

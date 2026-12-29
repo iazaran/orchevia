@@ -14,6 +14,7 @@ import { builtinTemplates } from '../lib/templates';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { localDayStart } from '../lib/dashboard';
 import { daysInMonth, emptyUsageSummary, formatUsd } from '../lib/usage';
+import { setUiMode } from '../lib/ui-mode';
 import { TOUCH } from '../lib/use-media';
 import { useAppStore } from '../store';
 import { HomeView } from './HomeView';
@@ -61,6 +62,34 @@ function seed(): void {
     templateQuery: '',
   });
 }
+
+it('keeps drafts and attention visible while switching the amount shown on Home', () => {
+  seed();
+  setUiMode('simple');
+  render(<HomeView />);
+  const box = screen.getByLabelText('Describe what you want done');
+  expect(screen.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Teach by example' })).toBeNull();
+  expect(
+    within(screen.getByRole('group', { name: 'Example goals' })).getAllByRole('button'),
+  ).toHaveLength(3);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Turn meeting notes into actions' }),
+  );
+  expect(box).toHaveFocus();
+  expect((box as HTMLTextAreaElement).value).toContain('summer fair');
+  expect(useAppStore.getState().pendingIntent).toBeNull();
+  fireEvent.change(box, { target: { value: 'My unfinished idea' } });
+  fireEvent.click(screen.getByRole('button', { name: 'More ways to start' }));
+  expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
+  act(() => setUiMode('advanced'));
+  expect(box).toHaveValue('My unfinished idea');
+  expect(screen.getByRole('button', { name: 'Apps' })).toBeVisible();
+  act(() => setUiMode('simple'));
+  expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
+  expect(box).toHaveValue('My unfinished idea');
+  act(() => setUiMode('advanced'));
+});
 
 it('drafts a typed goal in the generator and starts from a kind of work', () => {
   seed();

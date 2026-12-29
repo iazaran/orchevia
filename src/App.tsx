@@ -407,6 +407,7 @@ export function App(): React.JSX.Element {
               </svg>
             </button>
           </div>
+          {!collapsed && <ModeSwitch size="small" />}
           <button
             className="nav-search"
             onClick={() => {
@@ -461,7 +462,6 @@ export function App(): React.JSX.Element {
           })}
           <div className="sidebar-foot">
             {loading ? 'Loading…' : 'Saved on your computer'}
-            {!collapsed && <ModeSwitch size="small" />}
           </div>
           <WorkspaceShortcut />
           <button

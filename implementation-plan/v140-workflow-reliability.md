@@ -4,6 +4,19 @@ A person who uses the same workflow each morning needs to know when it last work
 how often it went wrong and which run to open. Home already reads the last 30 local
 days from the computer. Use that reading on Home and in the full paired workspace.
 
+## A first result
+
+Use the same view switch in first setup, the optional wizard, the sidebar and
+the phone menu. Keep the choice on this device. A new browser starts in Simple
+even when the computer has past runs. Changing a role changes suggestions only.
+Offer the invoice example before any setup. Reading it does not finish setup,
+save a run or create a workflow. Use the existing template editor on request.
+
+In Simple, offer editable everyday tasks before extra tools and keep the draft
+on a view change. Keep live work, errors and decisions visible in both views.
+Verify the paired browser at view-only access and exercise both views in the
+native walkthrough.
+
 ## What counts
 
 - Use the start of each saved top-level run, in local time. Include today and either

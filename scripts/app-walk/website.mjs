@@ -53,7 +53,7 @@ async function open() {
   main = await webkit(port, 'tauri://');
   // The first start asks about the work of the person.
   await until('the app', 60, async () => {
-    if (await sees('Welcome. What do you do?')) await main.press('Skip');
+    if (await sees('Welcome to Orchevia')) await main.press('Skip');
     return sees('Settings');
   });
   // A new person begins with Simple, which has the page of the websites under More.

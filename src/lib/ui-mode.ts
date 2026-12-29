@@ -14,6 +14,11 @@ export type WorkflowLook = 'steps' | 'map';
 const MODE_KEY = 'orchevia.uiMode.v1';
 const LOOK_KEY = 'orchevia.workflowLook.v1';
 
+// Storage can be blocked or full. Keep a choice for the current page
+// in that case, and go back to saved preferences when a write succeeds.
+let temporaryMode: UiMode | null = null;
+let temporaryLook: WorkflowLook | null = null;
+
 const listeners = new Set<() => void>();
 const tell = (): void => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void): (() => void) => {
@@ -23,7 +28,7 @@ const subscribe = (listener: () => void): (() => void) => {
 
 /** What was chosen, or `null` before there is a choice. */
 function savedMode(): UiMode | null {
-  const saved = readLocal(MODE_KEY);
+  const saved = temporaryMode ?? readLocal(MODE_KEY);
   return saved === 'simple' || saved === 'advanced' ? saved : null;
 }
 
@@ -31,6 +36,7 @@ export const uiMode = (): UiMode => savedMode() ?? 'advanced';
 
 export function setUiMode(mode: UiMode): void {
   writeLocal(MODE_KEY, mode);
+  temporaryMode = readLocal(MODE_KEY) === mode ? null : mode;
   tell();
 }
 
@@ -55,13 +61,14 @@ export function useUiMode(): UiMode {
 export const useSimple = (): boolean => useUiMode() === 'simple';
 
 export function workflowLook(): WorkflowLook {
-  const saved = readLocal(LOOK_KEY);
+  const saved = temporaryLook ?? readLocal(LOOK_KEY);
   if (saved === 'steps' || saved === 'map') return saved;
   return uiMode() === 'simple' ? 'steps' : 'map';
 }
 
 export function setWorkflowLook(look: WorkflowLook): void {
   writeLocal(LOOK_KEY, look);
+  temporaryLook = readLocal(LOOK_KEY) === look ? null : look;
   tell();
 }
 

@@ -8,6 +8,10 @@ All notable changes are recorded here, following
 
 ### Added
 
+- Choose Simple or Advanced on the welcome screen or in setup. Try a made-up invoice
+  example without AI. In Simple, Home starts with a few editable everyday tasks.
+  Switch at the top of the sidebar or under More on a phone. Each browser remembers
+  its own view and choosing a kind of work keeps it.
 - Workflow reliability on Home for 7 or 30 days, with failure streaks, links to failed runs,
   median times and a CSV of totals without names.
 - Five actions to read projects and tasks from Todoist and Asana and list Asana workspaces.

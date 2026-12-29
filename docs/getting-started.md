@@ -28,7 +28,16 @@ The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubunt
 
 ## See a first result
 
-The first screen asks what you do and offers a few tasks from that work, such as an
+Start with **Simple** or choose **Advanced** on the welcome screen. You can change
+this [at any time](#simple-and-advanced). **Try an example** shows how Orchevia
+finds overdue invoices and writes reminders using made-up data. It needs no AI or
+account and sends nothing. Close the example to return to your choices.
+
+Choose up to three kinds of work for examples that fit you, or **Skip** to go
+straight to Home. **Show all kinds of work** reveals the full list. Selecting
+Developer or any other role keeps your chosen view.
+
+**Show me what it can do** offers a few tasks from your work, such as an
 answer to a guest or a reminder for an open invoice. Choose one: a made-up text is
 already there, or paste your own. **Do it now** runs it once with your AI, which only
 gets that text. You read the result on the same screen. Nothing runs before you choose
@@ -322,7 +331,8 @@ answers. **Let it start by itself** opens a schedule with that time. Nothing sta
 ## Add the tools you need
 
 Setup is optional. Open it with **Answer setup questions** on the first screen or
-under **Get set up** on Home, with **Settings → General → Run setup again**, or
+under **Get set up** on Home (in Simple, choose **More ways to start** first),
+with **Settings → General → Run setup again**, or
 search for **Open setup** in the command palette. Select any step at the top to
 jump to it.
 
@@ -542,13 +552,20 @@ While you look at a run, both show how far each step is.
 
 ## Simple and Advanced
 
-The switch at the foot of the sidebar, in **Settings → General** and on a phone
+The switch at the top of the sidebar, in **Settings → General** and on a phone
 under **More** decides how much you see at once. **Simple** begins with the steps
 and shows what most people need, with the rest one click away. **Advanced** opens
 every setting. Your workflows do exactly the same in both, a setting that is in
 use is always named, and search finds every page. The choice is for this device.
 
-After a switch, a message says what changed and brings you to this list:
+On Home, choose an example and edit it before you start. If you already picked
+files, you get the instructions alone. If you add files to an untouched example,
+Orchevia asks before replacing the made-up details. **More ways to start**
+shows extra ideas, **Teach by example**, **Apps** and optional setup. The task
+you type stays in the box when you switch views. Work waiting for you and running
+tasks stay visible. The first page of the setup wizard lets you change views too.
+
+After a switch outside setup, a message links here.
 
 | Place          | In **Simple**                                                           | In **Advanced**                                          |
 | -------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
@@ -564,8 +581,9 @@ After a switch, a message says what changed and brings you to this list:
 What you use already stays in sight in **Simple**, such as a schedule with a cron
 expression.
 
-A computer on which nobody made a workflow or ran one begins with **Simple**. If you
-already work with Orchevia, you keep **Advanced** until you change it.
+A new desktop and a newly paired browser start in **Simple**. Each remembers
+its own choice. An existing desktop with your work and no saved preference keeps
+**Advanced**. Switching views never changes what a paired browser may do.
 
 ## Help on every page
 

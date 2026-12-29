@@ -374,8 +374,9 @@ body:has(.app-shell.sidebar-collapsed) {
   font-size: 12px;
   color: var(--text-2);
 }
-.sidebar-foot > .segmented {
-  margin-top: 8px;
+.sidebar > .segmented {
+  margin-bottom: 8px;
+  flex-shrink: 0;
 }
 .nav-workspace .nav-icon,
 .home-workspace > svg {
@@ -2376,6 +2377,43 @@ fieldset > .check-row + .field {
   border-radius: var(--radius-m);
   background: var(--bg-1);
   font-size: 13px;
+}
+.wizard-view,
+.wizard-example {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.wizard-view {
+  flex-direction: column;
+}
+.wizard-view p,
+.wizard-example p {
+  margin: 0;
+}
+.wizard-view .row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.wizard-view .segmented {
+  min-width: min(240px, 100%);
+}
+.wizard-example {
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-card));
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-1));
+  border-radius: var(--radius-m);
+  padding: 14px;
+}
+.wizard-example > div {
+  flex: 1 1 220px;
+}
+.wizard-example > svg {
+  color: var(--accent);
 }
 .wizard-lead {
   font-size: 14px;
@@ -7115,6 +7153,39 @@ body:has(.phone-nav) > .notice-stack {
 .home-view > section > .section-title,
 .home-view > section > .home-card-head {
   margin-bottom: 12px;
+}
+.home-simple .home-date {
+  display: none;
+}
+.home-simple .home-examples .filter-chip {
+  min-height: 36px;
+  white-space: normal;
+}
+@media (max-width: 580px) {
+  .home-simple .home-hero {
+    padding: 16px;
+  }
+  .home-simple .home-hero h2 {
+    font-size: 1.3rem;
+  }
+  .home-simple .home-goal-actions > .btn {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
+  .home-simple .home-examples {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .home-simple .home-examples .filter-chip {
+    justify-content: flex-start;
+    min-height: 42px;
+  }
+  .wizard-example > svg {
+    display: none;
+  }
+  .wizard-example > .btn {
+    width: 100%;
+  }
 }
 .home-hero {
   position: relative;

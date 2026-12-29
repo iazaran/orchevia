@@ -12,6 +12,7 @@ import {
   type ExampleInvoice,
   type ReminderExample,
 } from '../lib/template-example';
+import { useMedia } from '../lib/use-media';
 import { useAppStore } from '../store';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -26,32 +27,66 @@ const shownDay = (day: string, year?: 'numeric'): string =>
     timeZone: 'UTC',
   });
 
-function Given({ invoices }: { invoices: ExampleInvoice[] }): React.JSX.Element {
-  return (
-    <div className="demo-table example-given">
-      <table>
-        <caption className="sr-only">The made-up invoices</caption>
-        <thead>
-          <tr>
-            <th scope="col">Invoice</th>
-            <th scope="col">Customer</th>
-            <th scope="col">Due</th>
-            <th scope="col">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
+function Given({
+  invoices,
+  day,
+}: {
+  invoices: ExampleInvoice[];
+  day: string;
+}): React.JSX.Element {
+  const title = `The invoices on ${shownDay(day, 'numeric')}`;
+  const due = (one: ExampleInvoice): string =>
+    one.paid ? 'Paid' : one.due === '' ? 'Not given' : shownDay(one.due);
+  if (useMedia('(max-width: 480px)'))
+    return (
+      <details className="example-list">
+        <summary>{title}</summary>
+        <ul className="example-receipts" aria-label="The made-up invoices">
           {invoices.map((one) => (
-            <tr key={one.invoice}>
-              <td>{one.invoice}</td>
-              <td>{one.customer}</td>
-              <td>
-                {one.paid ? 'Paid' : one.due === '' ? 'Not given' : shownDay(one.due)}
-              </td>
-              <td>{one.amount}</td>
-            </tr>
+            <li key={one.invoice}>
+              <strong>{one.customer}</strong>
+              <span>{one.invoice}</span>
+              <dl>
+                <div>
+                  <dt>Due</dt>
+                  <dd>{due(one)}</dd>
+                </div>
+                <div>
+                  <dt>Amount</dt>
+                  <dd>{one.amount}</dd>
+                </div>
+              </dl>
+            </li>
           ))}
-        </tbody>
-      </table>
+        </ul>
+      </details>
+    );
+  return (
+    <div className="field">
+      <span className="field-label">{title}</span>
+      <div className="demo-table example-given">
+        <table>
+          <caption className="sr-only">The made-up invoices</caption>
+          <thead>
+            <tr>
+              <th scope="col">Invoice</th>
+              <th scope="col">Customer</th>
+              <th scope="col">Due</th>
+              <th scope="col">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoices.map((one) => (
+              <tr key={one.invoice}>
+                <td>{one.invoice}</td>
+                <td>{one.customer}</td>
+                <td>{due(one)}</td>
+                <td>{one.amount}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -78,7 +113,14 @@ function Result({
   );
 }
 
-export function ExampleWindow({ onClose }: { onClose: () => void }): React.JSX.Element {
+interface ExampleOptions {
+  /** Close first-time setup before opening the template editor. */
+  beforeUse?: (open: () => void) => void;
+}
+export function ExampleWindow({
+  onClose,
+  beforeUse,
+}: ExampleOptions & { onClose: () => void }): React.JSX.Element {
   const [tried, setTried] = useState<{ day: string; found: ReminderExample } | null>(
     null,
   );
@@ -99,10 +141,13 @@ export function ExampleWindow({ onClose }: { onClose: () => void }): React.JSX.E
   }, []);
   const use = (): void => {
     onClose();
-    useAppStore.getState().openTemplateSetup(EXAMPLE_TEMPLATE);
+    const open = (): void => useAppStore.getState().openTemplateSetup(EXAMPLE_TEMPLATE);
+    if (beforeUse) beforeUse(open);
+    else open();
   };
   return (
     <Modal
+      className="invoice-example"
       label="Example with made-up invoices"
       onClose={onClose}
       onBackdrop={onClose}
@@ -123,12 +168,7 @@ export function ExampleWindow({ onClose }: { onClose: () => void }): React.JSX.E
         {tried !== null && (
           <>
             <Result found={tried.found} />
-            <div className="field">
-              <span className="field-label">
-                {`The invoices on ${shownDay(tried.day, 'numeric')}`}
-              </span>
-              <Given invoices={tried.found.given} />
-            </div>
+            <Given invoices={tried.found.given} day={tried.day} />
             <div className="field">
               <span className="field-label" id="example-drafts">
                 The reminders
@@ -166,14 +206,22 @@ export function ExampleWindow({ onClose }: { onClose: () => void }): React.JSX.E
 }
 
 /** The button alone, as on the page Templates. */
-export function TryExampleButton(): React.JSX.Element {
+export function TryExampleButton({
+  disabled,
+  ...options
+}: ExampleOptions & { disabled?: boolean } = {}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="btn" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="btn"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
         Try an example
       </button>
-      {open && <ExampleWindow onClose={() => setOpen(false)} />}
+      {open && <ExampleWindow {...options} onClose={() => setOpen(false)} />}
     </>
   );
 }
