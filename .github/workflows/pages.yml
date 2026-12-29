@@ -37,6 +37,7 @@ jobs:
   validate:
     name: Validate docs site
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       site: ${{ steps.paths.outputs.site }}
     steps:
@@ -95,6 +96,7 @@ jobs:
       (needs.validate.outputs.site == 'true' || github.event_name == 'workflow_dispatch')
     needs: [validate]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_2.outputs.page_url || steps.deployment_3.outputs.page_url }}

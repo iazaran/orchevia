@@ -1,0 +1,33 @@
+name: Clean up closed PR caches
+
+# Use the base workflow even for a fork. Never check out or run PR code here.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Remove caches for this PR only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the closed PR merge caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 1
+          ref="refs/pull/$PR_NUMBER/merge"
+          path="repos/$GITHUB_REPOSITORY/actions/caches"
+          # Snapshot every page before deleting. Never delete by a shared key.
+          rows=$(gh api --paginate "$path?ref=$ref&per_page=100" \
+            --jq '.actions_caches[] | [.id, .ref] | @tsv')
+          while read -r id scope; do
+            [ -n "$id" ] || continue
+            [[ "$id" =~ ^[1-9][0-9]*$ && "$scope" = "$ref" ]] || exit 1
+            gh api --method DELETE "$path/$id"
+          done <<< "$rows"

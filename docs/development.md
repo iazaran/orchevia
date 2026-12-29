@@ -65,7 +65,7 @@ that profile before relying on the skill in an automation. The profile's
 
 ## CI (`.github/workflows/ci.yml`)
 
-On every PR and `main` push, the frontend check always runs version consistency,
+On every PR, the frontend check runs version consistency,
 repository formatting, delivery-script tests, and public-documentation tests.
 Changed frontend inputs also run lint, typecheck, all UI tests, and a production
 build. Native inputs run core fmt/clippy/tests and Linux desktop compilation and
@@ -77,8 +77,14 @@ and run both stacks as well. Pure prose changes avoid compilers; formatting stil
 
 `scripts/ci-changes.mjs` compares the PR head with its merge base, or the entire
 before/after range on a main push. Deleted and renamed inputs remain visible.
-Jobs are gated, not PR workflow triggers: skipped jobs have a conclusion and the
-always-running **CI result** check fails if any applicable job fails or is cancelled.
+
+Every push to `main` starts CI and reports **CI result**. `scripts/ci-main.mjs`
+can reuse a merged PR's successful checks when the head tree, the tree tested
+against the previous main commit and the new main tree all match. It checks
+the previous main run, the PR run, **CI result** and the applicable jobs. Missing
+evidence, API errors, changed locks or Rust settings, or missing exact Rust caches
+run all checks and refresh the caches. **CI result** fails on an unexpected skip,
+failure or cancellation.
 Use **CI result** as the required check if adding branch rules; **Validate docs site**
 runs only for site changes, so it must not be required. The old Tauri matrix check names have been retired; no status contexts were
 required when this change was prepared. Repository protection is not changed here.
@@ -108,7 +114,8 @@ pnpm caches its store by lockfile. Rust caches the actual workspace `target/`
 (no redundant `src-tauri/target`), with separate core-check and desktop-check keys.
 Main and PRs save successful CI dependency caches. GitHub isolates PR writes in their
 merge-ref scope, so later updates of that PR can restore them, while main and release
-tags cannot. Release validation restores the trusted main core cache without saving.
+tags cannot. Closing a PR removes its merge-ref caches. Failed and cancelled jobs
+leave the Rust caches alone. Release validation restores the trusted main core cache without saving.
 Release builds use no cache at all: caches from one tag cannot be restored by another
 tag, so saving them only cost time and cache space. Toolchain/lock changes also cause
 misses. Compiled workspace crates and installers are not a release reuse path.
@@ -277,8 +284,12 @@ dump it as SQL, and write `{{folder}}` for the folder of the runs.
 
 ## Releases (`.github/workflows/release.yml`)
 
-A matching `v*.*.*` tag runs fresh validation, then Linux x86_64 (`.deb`, AppImage)
-and both macOS DMGs. The two DMGs build on Apple Silicon `macos-15` runners:
+A matching `v*.*.*` tag checks the version and selects the macOS signing mode.
+Interface and Rust validation run alongside the Linux, macOS and Windows builds.
+Publication waits for both suites and the Linux and macOS builds. Windows signing
+and update preparation also wait for validation. Windows remains a separate preview.
+The Linux build produces x86_64 `.deb` and AppImage packages.
+The two DMGs build on Apple Silicon `macos-15` runners:
 `aarch64-apple-darwin` natively and `x86_64-apple-darwin` cross-compiled, which is
 much faster than an Intel runner. Before staging, every executable in the `.app`
 must report exactly the requested architecture (`lipo -archs`), so an Apple Silicon

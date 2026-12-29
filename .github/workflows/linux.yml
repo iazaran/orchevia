@@ -41,7 +41,6 @@ jobs:
         with:
           workspaces: . -> target
           shared-key: linux-packages
-          cache-on-failure: true
       - name: Install Linux deps
         run: bash scripts/install-linux-deps.sh
       - run: pnpm install --frozen-lockfile

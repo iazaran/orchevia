@@ -35,6 +35,7 @@ export function classifyChanges(paths) {
       // source, but package for macOS: both workflows build and verify the DMG.
       changes.workflows = changes.macos = true;
     } else if (
+      path === '.github/workflows/cleanup.yml' ||
       path === '.github/workflows/cli-canary.yml' ||
       path === '.github/workflows/linux.yml' ||
       path === '.github/workflows/windows.yml' ||
@@ -42,7 +43,7 @@ export function classifyChanges(paths) {
       path === 'scripts/verify-linux-install.sh' ||
       /^scripts\/[\w-]*windows[\w-]*\.ps1$/.test(path)
     ) {
-      // The weekly canary, the Windows preview and the launch checks: actionlint
+      // PR cleanup, the weekly canary, the Windows preview and the launch checks: actionlint
       // and the delivery tests cover them; none compiles or packages in CI.
       changes.workflows = true;
     } else if (path.startsWith('crates/') || path.startsWith('src-tauri/')) {
