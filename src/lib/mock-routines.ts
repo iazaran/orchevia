@@ -714,6 +714,17 @@ export class MockRoutines {
     const workflow = inYourWords(structuredClone(template.workflow));
     const { language } = currentLanguage();
     const example = asExample({ ...sample, language }, workflow.id);
+    // Like try_first, use the translated defaults only in the built-in preview.
+    for (const [i, original] of (template.workflow.inputs ?? []).entries()) {
+      const words = workflow.inputs?.[i]?.default;
+      if (
+        words !== undefined &&
+        original.kind === undefined &&
+        !original.options?.length &&
+        original.default === example.inputs[original.name]
+      )
+        example.inputs[original.name] = words;
+    }
     const { outcome, results } = await this.host.free(workflow, example, true);
     if (outcome.problem) throw new Error(outcome.problem);
     return { name: sample.name, day: sample.day, results };

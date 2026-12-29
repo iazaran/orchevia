@@ -138,6 +138,21 @@ pub async fn try_first(template_id: &str, language: Language) -> Result<Tried, S
     let mut workflow = template.workflow.clone();
     in_your_words(&mut workflow, language);
     let mut sample = sample.clone();
+    // Only this preview uses the built-in wording. A saved example or an
+    // explicitly different value must stay exactly as the person wrote it.
+    for (original, local) in template.workflow.inputs.iter().zip(&workflow.inputs) {
+        let Some(given) = sample.inputs.get_mut(&original.name) else {
+            continue;
+        };
+        if original.kind.is_none()
+            && original.options.is_empty()
+            && original.default.as_ref() == Some(given)
+        {
+            if let Some(words) = &local.default {
+                given.clone_from(words);
+            }
+        }
+    }
     chosen_here(&mut sample, &template.workflow, &workflow);
     sample.language = Some(language.code().into());
     let engine = proof::apart(&workflow)?;

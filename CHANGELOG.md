@@ -4,6 +4,29 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-29
+
+### Added
+
+- Choose Simple or Advanced on the welcome screen or in setup. Try a made-up invoice
+  example without AI. In Simple, Home starts with a few editable everyday tasks.
+  Switch at the top of the sidebar or under More on a phone. Each browser remembers
+  its own view and choosing a kind of work keeps it.
+- Workflow reliability on Home for 7 or 30 days, with failure streaks, links to failed runs,
+  median times and a CSV of totals without names.
+- Five actions to read projects and tasks from Todoist and Asana and list Asana workspaces.
+  They were checked against stand-ins. Try a small project first.
+- AIChat and ShellGPT profiles and MCP setups for DeepWiki, Astro Docs and Svelte.
+
+### Fixed
+
+- Home keeps practice and future runs out of the figures. An unreadable run no longer
+  breaks the window. If the history is unavailable, Home offers another try.
+- Run filters follow status changes and can be cleared even when results remain.
+- When runs start together, they take turns fetching into the same Git project.
+  This prevents a failed write on Windows when both need the same new commit.
+- Step copies get distinct names in the app language on the plan and the map.
+
 ## [1.3.1] - 2026-12-28
 
 A careful look at everything that the last big releases brought. There is nothing new to learn: what

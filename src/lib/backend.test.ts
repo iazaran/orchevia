@@ -2385,6 +2385,7 @@ it('mock run stamps list every run in the window, newest first, like the core', 
   const stamps = await backend.runStamps(at(14));
   expect(stamps).toHaveLength(150);
   expect(stamps[0]).toEqual({
+    failedRunId: runs[0]?.id,
     workflowId: 'w',
     status: 'failed',
     startedAt: runs[0]?.startedAt,

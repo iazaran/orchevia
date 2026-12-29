@@ -52,6 +52,7 @@ import {
 } from '../lib/personal';
 import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
 import { AI_SERVICES, aiService, type LocalAi } from '../lib/ai-services';
+import { ChooseView } from './ModeSwitch';
 import { AiServiceEditor } from './AiServiceFields';
 import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
@@ -2081,6 +2082,7 @@ export function OnboardingWizard({
                   Turn a task you repeat into a workflow you can run again. Start with a
                   local example or choose AI helpers for your work.
                 </p>
+                <ChooseView />
                 <ul className="wizard-points">
                   <li>
                     <strong>Tell it about your work.</strong> A YouTuber, a tour leader, a

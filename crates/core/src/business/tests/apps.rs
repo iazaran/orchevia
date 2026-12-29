@@ -947,6 +947,61 @@ pub(crate) fn hubspot(contacts: &Rows) -> Stand {
     })
 }
 
+pub(crate) fn task_lists() -> Stand {
+    Stand::start(|asked| {
+        if asked.h("authorization") != "Bearer good-key" {
+            return says(401, json!({"error":"Unauthorized"}));
+        }
+        assert_eq!(asked.method, "GET");
+        assert!((1..=100).contains(&asked.number("limit", 0)));
+        match asked.path.as_str() {
+            "/api/v1/projects" => says(
+                200,
+                json!({"results":[{"id":"A1","name":"Shop"}],"next_cursor":null}),
+            ),
+            "/api/v1/tasks" => {
+                if asked.q("project_id").is_empty() {
+                    return says(200, json!({"results":[],"next_cursor":null}));
+                }
+                assert_eq!(asked.q("project_id"), "A1");
+                match asked.q("cursor") {
+                    "" => says(
+                        200,
+                        json!({"results":[{"content":"Ship","id":"big-id","project_id":"A1","priority":4,"due":{"date":"2026-12-31"}}],"next_cursor":"next+/="}),
+                    ),
+                    "next+/=" => says(
+                        200,
+                        json!({"results":[{"content":"Review","id":"two","priority":1,"due":{"date":"2027-01-03T01:00:00Z","timezone":"America/New_York"}}],"next_cursor":null}),
+                    ),
+                    _ => says(400, json!({})),
+                }
+            }
+            "/api/1.0/workspaces" | "/api/1.0/workspaces/1001/projects" => says(
+                200,
+                json!({"data":[{"gid":"1001","name":"Workshop"}],"next_page":null}),
+            ),
+            "/api/1.0/projects/1001/tasks" => {
+                assert_eq!(
+                    asked.q("opt_fields"),
+                    "gid,name,assignee.name,due_on,due_at,completed,permalink_url"
+                );
+                match asked.q("offset") {
+                    "" => says(
+                        200,
+                        json!({"data":[{"gid":"3001","name":"Review","assignee":{"name":"Emma"},"due_on":"2026-12-31","due_at":null,"completed":false}],"next_page":{"offset":"b+2"}}),
+                    ),
+                    "b+2" => says(
+                        200,
+                        json!({"data":[{"gid":"3002","name":"Ship","assignee":null,"completed":true,"due_at":"2027-01-03T01:00:00Z","due_on":"2027-01-02"}],"next_page":null}),
+                    ),
+                    _ => says(400, json!({})),
+                }
+            }
+            _ => says(404, json!({})),
+        }
+    })
+}
+
 pub(crate) fn pipedrive() -> Stand {
     Stand::start(|asked| {
         if asked.h("x-api-token") != "good-key" {

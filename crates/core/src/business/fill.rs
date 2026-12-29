@@ -451,6 +451,27 @@ fn shown(found: &Value, filter: &str, whole: &Value) -> Value {
     let text = text_of(found);
     let made = match filter {
         "upper" => text.to_uppercase(),
+        // A fixed Todoist time is UTC. Calculate its calendar day in the
+        // task's zone. Full-day dates and floating times already use that day.
+        "todoistDay" => {
+            let zone = at(whole, "due/timezone")
+                .as_str()
+                .and_then(|name| name.parse::<chrono_tz::Tz>().ok());
+            let instant = chrono::DateTime::parse_from_rfc3339(&text).ok();
+            instant.zip(zone).map_or(text, |(instant, zone)| {
+                instant.with_timezone(&zone).date_naive().to_string()
+            })
+        }
+        // Todoist numbers the highest priority 4 in its API, P1 in its app.
+        "todoistPriority" => match found.as_u64() {
+            Some(n @ 1..=4) => format!("P{}", 5 - n),
+            _ => String::new(),
+        },
+        "taskState" => match found.as_bool() {
+            Some(true) => "completed".into(),
+            Some(false) => "open".into(),
+            None => String::new(),
+        },
         "local" => {
             // Some apps leave the zone out and mean UTC.
             let bare: String = text.chars().take(19).collect();
@@ -509,6 +530,27 @@ mod tests {
             scope.set(name.clone(), value.clone());
         }
         scope
+    }
+
+    #[test]
+    fn todoist_days_keep_floating_dates_and_use_the_tasks_own_zone() {
+        let day = |date: &str, timezone: Option<&str>| {
+            let task = json!({"due":{"date":date,"timezone":timezone}});
+            first_at(&task, &["due/date|todoistDay".to_string()])
+        };
+        assert_eq!(day("2026-12-31", None), "2026-12-31");
+        assert_eq!(
+            day("2026-12-31T23:30:00.000000", None),
+            "2026-12-31T23:30:00.000000"
+        );
+        assert_eq!(
+            day("2026-12-31T23:30:00.000000Z", Some("Europe/Paris")),
+            "2027-01-01"
+        );
+        assert_eq!(
+            day("2026-07-01T04:30:00Z", Some("America/New_York")),
+            "2026-07-01"
+        );
     }
 
     #[test]

@@ -52,6 +52,18 @@ const heading = (): HTMLElement => {
   return first;
 };
 
+it('explains both views on Welcome and lets people change them without leaving setup', async () => {
+  setup();
+  const user = userEvent.setup();
+  render(<OnboardingWizard onClose={() => {}} />);
+  const view = screen.getByRole('radiogroup', { name: 'How much to show' });
+  expect(screen.getByText(/Switch any time/)).toBeVisible();
+  await user.click(within(view).getByRole('radio', { name: 'Simple' }));
+  await user.keyboard('{ArrowRight}');
+  expect(within(view).getByRole('radio', { name: 'Advanced' })).toBeChecked();
+  expect(heading()).toHaveTextContent('Make Orchevia yours');
+});
+
 it('shows the current step once, and jumps to any step', async () => {
   setup();
   render(<OnboardingWizard onClose={() => {}} />);

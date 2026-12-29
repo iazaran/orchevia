@@ -92,6 +92,10 @@ old. With it, Orchevia fetches first, right before the first step.
 - Your own branches, your files and what you have checked out stay as they are. In your
   repository only Git's note of that branch on the server changes, as with every
   `git fetch`.
+- When several runs in the app need the same Git project, they take turns fetching.
+  This also applies to linked worktrees. You can stop a waiting run. Other projects
+  can fetch in parallel unless Git cannot tell Orchevia where it stores a project's
+  objects. In that case, Orchevia runs that fetch on its own.
 - Git signs in with what your computer has already, such as an SSH key or a saved password.
   It never asks for one, so a run that starts at night does not wait for you. An SSH key with a
   passphrase has to be in your SSH agent.
@@ -575,6 +579,14 @@ Asana, Box and HubSpot ask you to register your own app first; use the redirect 
 Kubernetes is read-only only when your configuration file has the line `read_only = true`.
 Orchevia cannot check that, so the setup is not marked Read-only. Secrets that your account
 can read are shown in both cases.
+
+Version 1.4 also offers [DeepWiki](https://docs.devin.ai/work-with-devin/deepwiki-mcp)
+for public repositories, [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/)
+and [Svelte](https://svelte.dev/docs/ai/remote-setup). Each uses the existing Node.js
+bridge to a hosted server. They need no account. Queries leave your computer. Svelte
+also offers code checks and playground links. Send only material you can share.
+Use **Check server** to see which tools the service offers today.
+
 Home Assistant expects an `https` address. For plain `http` at home, use port 8123 and add
 the argument `--allow-http`. Your token then travels unencrypted on your network.
 PostHog, Neon, MongoDB, Grafana, Klaviyo and Google Analytics open read-only, and

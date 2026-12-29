@@ -323,6 +323,7 @@ mod tests {
         assert_eq!(named("Add a row in Microsoft Excel"), "excel");
         assert_eq!(named("Add a task in Microsoft To Do"), "todo");
         assert_eq!(named("Microsoft To Do and Microsoft Excel"), "todo excel");
+        assert_eq!(named("Tasks from Todoist and Asana"), "todoist asana");
         assert_eq!(named("Fill my spreadsheet"), "");
     }
 

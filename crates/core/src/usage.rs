@@ -1031,6 +1031,42 @@ mod tests {
     }
 
     #[test]
+    fn home_does_not_count_unknown_work_as_real_or_lose_the_whole_history() {
+        let db = analytics_db();
+        db.finish_run("r", crate::db::RunStatus::Failed).unwrap();
+        let stamp = || run_stamps(&db, "2000-01-01T00:00:00Z").unwrap().remove(0);
+        assert_eq!(stamp().failed_run_id.as_deref(), Some("r"));
+        db.connection().unwrap().execute(
+            "UPDATE runs SET execution_json = json_set(execution_json, '$.options.fromTomorrow', 1)",
+            [],
+        ).unwrap();
+        assert!(db.get_run("r").is_err());
+        let newer = stamp();
+        assert_eq!(newer.status, crate::db::RunStatus::Failed);
+        assert!(!newer.unreadable);
+        assert!(newer.failed_run_id.is_none());
+        for (metadata, unreadable, practice) in [
+            ("broken", true, false),
+            ("{}", true, false),
+            (r#"{"options":{"dryRun":"maybe"}}"#, true, false),
+            (r#"{"options":{"dryRun":true}}"#, false, true),
+            (
+                r#"{"options":{"dryRun":false,"rehearsal":true}}"#,
+                false,
+                true,
+            ),
+        ] {
+            db.connection()
+                .unwrap()
+                .execute("UPDATE runs SET execution_json = ?1", [metadata])
+                .unwrap();
+            let row = stamp();
+            assert_eq!((row.unreadable, row.practice), (unreadable, practice));
+            assert!(row.failed_run_id.is_none());
+        }
+    }
+
+    #[test]
     fn a_run_of_another_version_was_paid_as_well() {
         let db = analytics_db();
         let cost = serde_json::json!({"adapter":"claude","model":"m","reported_cost_usd":2});

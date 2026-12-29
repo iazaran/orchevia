@@ -94,6 +94,26 @@ tools for an AI step. The two are set up separately.
 | [Stripe](https://docs.stripe.com/keys/restricted-api-keys)                                                            | List invoices; Find a customer                                                                       | Add a customer                                                                   |
 | [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys) | Find a contact; Find deals                                                                           | Add a contact; Add a deal; Move a deal to another stage; Add a note to a contact |
 | [Pipedrive](https://pipedrive.readme.io/docs/how-to-find-the-api-token)                                               | List deals; Find a person                                                                            | Add a deal; Change a deal; Add a person; Add a note to a deal                    |
+| [Todoist](https://developer.todoist.com/api/v1/)                                                                      | List projects; List active tasks                                                                     |                                                                                  |
+| [Asana](https://developers.asana.com/reference/gettasksforproject)                                                    | List workspaces; List projects; List project tasks                                                   |                                                                                  |
+
+### Read a project without AI
+
+On Home enter **Todoist tasks** or **Asana tasks**, choose the action and connect
+a personal API token on your computer. The token goes in the credential store.
+The five actions above only read, even when the token itself allows changes.
+These new actions were checked against local stand-ins. Try them on a small project first.
+
+- **Todoist** can list active tasks across projects. To narrow the list, use **List projects** first and
+  copy the project ID. Priority 4 in the API appears as P1. A task with a fixed time uses its own
+  time zone for the calendar day when the zone is recognized.
+- **Asana** needs a project ID. Get the workspace ID with **List workspaces**, then use **List projects**.
+  A task can be open or completed. An unassigned task has no person.
+- **Due date** uses the calendar day supplied by Asana or calculated for Todoist. Where no
+  local date or usable zone is available, it keeps the day in the supplied value.
+  **Due as supplied** keeps the original time when present.
+- Both follow pages up to the limit in the step. Check any note about more results before treating a list
+  as complete. An AI step can still use the separate MCP setup for other operations.
 
 Actions that save or get a file put it into a folder on your computer. The same file is not saved
 twice, and another one with the same name gets a number.

@@ -42,7 +42,7 @@ these made-up invoices.
 
 **What you need:** a computer with macOS or Linux, or Windows 11 as a preview. For a job that needs an
 AI, use the one you already have (**Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cursor CLI,
-OpenCode, Ollama** and 29 more), an AI service with a key, or an AI that runs only on your computer.
+OpenCode, Ollama** and 31 more), an AI service with a key, or an AI that runs only on your computer.
 **Rehearse** shows what a workflow would do and sends nothing. **Run** does it.
 
 - **For any work.** A hotel, a shop, an office, a studio or a software team. Choose what you do
@@ -209,18 +209,12 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.3** helps you find what fits your work, and shows what it does before you set anything up.
+**Version 1.4** helps you see which workflows need attention.
 
-- **Try an example** on Home: made-up invoices go in, reminders come out, without an AI or an account.
-- **Search in your own words.** Write "Which customers are overdue?" and see
-  [ready actions of your apps](./docs/business-apps.md#find-an-action). They need no AI.
-- **[Reminders for unpaid invoices](./docs/business-apps.md#reminders-for-the-invoices-in-your-app)** from
-  Odoo, Pennylane, Billit, Lexware Office, sevdesk, Moneybird, Sage Accounting or Holded. You read them
-  before they go out.
-- **Better drafts.** They use the actions of the apps that you name, and say how many steps ask an AI
-  each time. [Rules for every AI step](./docs/agents.md#the-rules-of-a-workflow-v130) are written once.
-- **A pull request to its end.** Steps [push the branch, ask for a review, wait for it and answer its
-  conversations](./docs/pr-review.md#reviews-by-people-and-bots-on-github).
+- Open [Workflow reliability](./docs/getting-started.md#workflow-reliability) on Home.
+  See failures in a row, open the latest failure or save totals without names.
+- Type **Todoist tasks** or **Asana tasks** to [read your tasks without AI](./docs/business-apps.md#read-a-project-without-ai).
+- Add AIChat or ShellGPT, or connect DeepWiki, Astro Docs or Svelte to an AI step.
 
 From 1.0.0 to 1.0.2, install it once by hand or with apt: these versions could not check for
 updates. See the [changelog](./CHANGELOG.md) for everything else and for earlier releases.
@@ -296,7 +290,7 @@ model and permissions. **Find an AI to install** shows the others.
 <tr>
 <td width="50%" valign="top">
 
-**Connect your apps.** 17 business apps work in a step without any AI. 123 more setups are for
+**Connect your apps.** 19 business apps work in a step without any AI. 126 more setups are for
 the apps that your AI may use. Each one says how you sign in.
 
 <img src="./docs/images/mcp-setups.webp" alt="Add an app: business apps such as Odoo and Pennylane, and apps for an AI step such as Google Workspace and Slack, with how you sign in." />
@@ -413,7 +407,7 @@ or a passed test never merges or sends anything unless you add that step.
 
 ### And also
 
-- **123 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
+- **126 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Canva and Airtable, thousands more from the public registry, and any
   [online service that describes itself](./docs/steps-without-ai.md#find-a-service-by-name).
 - **Questions and feedback.** An AI step can [ask you first](./docs/execution.md#questions-from-an-ai-step-v053),

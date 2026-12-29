@@ -6760,6 +6760,7 @@ class MockBackend implements Backend {
         status: run.status,
         startedAt: run.startedAt,
         ...(isPractice(run) && { practice: true }),
+        ...(run.status === 'failed' && !isPractice(run) && { failedRunId: run.id }),
         ...(run.finishedAt === undefined ? {} : { finishedAt: run.finishedAt }),
       }));
   }

@@ -89,8 +89,7 @@ export async function walk(open, log = console.log) {
 
   try {
     app = await open();
-    await sees('Welcome. What do you do?', 'first start', 60);
-    // This kind of work starts with everything in view, also what few people need.
+    await sees('Welcome to Orchevia', 'first start', 60);
     await press('Developer');
     await press('Show me what it can do');
     await sees('Try it with a real task', 'the first task');
@@ -99,6 +98,8 @@ export async function walk(open, log = console.log) {
     await sees('Your first result', 'first result', 60);
     await press('Open in Runs');
     await sees('Free space', 'the run of the sample');
+    // Choosing a role only changes examples. Ask explicitly for the full menus.
+    await press('Advanced');
 
     for (const [name, text] of PAGES) {
       await press(name);

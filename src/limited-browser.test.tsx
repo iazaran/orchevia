@@ -157,6 +157,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('starts a new paired browser in Simple even with past runs and remembers its choice', async () => {
+  localStorage.clear();
+  await getBackend().setSetting('onboarding.completed', '1');
+  browser.level = 'view';
+  watch('view');
+  const user = userEvent.setup();
+  const first = render(<App />);
+  expect(await screen.findByRole('radio', { name: 'Simple' })).toBeChecked();
+  expect(screen.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+  expect(
+    screen.queryByRole('heading', { name: 'What could Orchevia do for you?' }),
+  ).toBeNull();
+  await user.click(screen.getByRole('radio', { name: 'Advanced' }));
+  expect(screen.queryByRole('button', { name: 'Browse templates' })).toBeNull();
+  first.unmount();
+  render(<App />);
+  expect(await screen.findByRole('radio', { name: 'Advanced' })).toBeChecked();
+  expect(browser.level).toBe('view');
+  expect(refused).toEqual([]);
+  localStorage.clear();
+});
+
 // A question over the live channel costs nothing. Every other one is stored by
 // the service first, and an open page would use up the day in about an hour.
 it.each<View>([...PAGES, 'agents', 'apps', 'keys', 'templates', 'memory', 'runMemory'])(
@@ -277,6 +299,8 @@ it('shows a run-and-approve browser how to run a workflow, but not how to change
   });
   expect(await screen.findByRole('button', { name: '▶ Run' })).toBeEnabled();
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  expect(screen.getByRole('menuitem', { name: 'Check before running' })).toBeVisible();
+  await user.click(screen.getByRole('menuitem', { name: 'Show all' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent.trim())).toEqual([
     'Run options…',
     'Check before running',

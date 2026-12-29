@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react';
 import { locale } from '../lib/language';
 import { getBackend } from '../lib/backend';
 import { unfinished } from '../lib/dashboard';
-import { MAX_FOUND_RUNS, runMatches, type RunFilter } from '../lib/run-search';
+import {
+  matchesStatus,
+  MAX_FOUND_RUNS,
+  runMatches,
+  type RunFilter,
+} from '../lib/run-search';
 import type { StoredRun, StoredWorkflow } from '../lib/workflow';
 import type { useAppStore } from '../store';
 
@@ -76,6 +81,7 @@ export function useRunSearch(
   const [reads, setReads] = useState(0);
   const [found, setFound] = useState<{
     key: string;
+    changes: string;
     /** How many the last look asked for, and the look that brought `runs`. */
     asked: number;
     limit: number;
@@ -97,7 +103,7 @@ export function useRunSearch(
       setFound((before) => {
         if (runs === null && before?.key === key && before.runs !== null)
           return { ...before, asked: limit, late: true };
-        return { key, asked: limit, limit, runs, late: false };
+        return { key, changes, asked: limit, limit, runs, late: false };
       });
     };
     const timer = setTimeout(() => {
@@ -124,7 +130,14 @@ export function useRunSearch(
       ? matching()
       : answered.late
         ? withRecent(answered.runs, recent, matching())
-        : answered.runs.map((run) => current.get(run.id) ?? run);
+        : answered.runs.flatMap((run) => {
+            // A fresh search can know the outcome before the recent list.
+            // Only override it when that list changes afterwards. Only the
+            // backend knows past names that may have matched this text.
+            const latest = current.get(run.id);
+            if (latest === undefined || answered.changes === changes) return [run];
+            return matchesStatus(latest.status, status) ? [latest] : [];
+          });
   // The recent list does not tell when an older run finishes.
   const older = answered?.runs?.some((run) => !current.has(run.id) && unfinished(run));
   useEffect(() => {
@@ -224,6 +237,11 @@ export function RunFilters({
           ))}
         </select>
       )}
+      {search.filtered && (
+        <button className="btn" onClick={() => setQuery(EVERY_RUN)}>
+          Clear filters
+        </button>
+      )}
     </div>
   );
 }
@@ -235,16 +253,6 @@ export function RunSearchFooter({ search }: { search: RunSearch }): React.JSX.El
       {search.filtered && search.runs.length === 0 && (
         <div className="run-search-empty" role="status">
           <p>{search.searching ? 'Searching all runs…' : 'No runs match.'}</p>
-          {!search.searching && (
-            <button
-              className="btn"
-              onClick={() => {
-                search.setQuery(EVERY_RUN);
-              }}
-            >
-              Clear filters
-            </button>
-          )}
         </div>
       )}
       {search.showOlder !== null && (

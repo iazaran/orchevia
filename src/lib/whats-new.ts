@@ -24,49 +24,35 @@ export interface WhatsNewItem {
  * the changelog.
  */
 export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
-  version: '1.3',
+  version: '1.4',
   items: [
+    {
+      id: 'reliability',
+      icon: 'check',
+      title: 'Which workflows need attention?',
+      text: 'Open Workflow reliability on Home to see repeated failures, open the last one or save a report.',
+      action: { label: 'Open Runs', view: 'runs' },
+    },
+    {
+      id: 'task-lists',
+      icon: 'search',
+      title: 'Read tasks without AI',
+      text: 'Try “Todoist tasks” or “Asana tasks” on Home. Pick a project to read its tasks.',
+      action: { label: 'Go to the field', here: 'task' },
+    },
+    {
+      id: 'more-tools',
+      icon: 'plug',
+      title: 'New AI tools',
+      text: 'Set up AIChat or ShellGPT. Look up public repositories with DeepWiki or read the Astro and Svelte guides.',
+      action: { label: 'Open AI agents', view: 'agents' },
+    },
     {
       id: 'try-an-example',
       icon: 'play',
       title: 'See it work before you set anything up',
       text: 'Try an example: made-up invoices go in, and reminders come out. You need no AI and no account.',
       action: { label: 'Try an example', here: 'example' },
-    },
-    {
-      id: 'your-own-words',
-      icon: 'search',
-      title: 'Find an action in your own words',
-      text: 'Write “Which customers are overdue?” on Home, and Orchevia shows what your apps can do for that, without an AI.',
-      action: { label: 'Go to the field', here: 'task' },
-    },
-    {
-      id: 'reminders-from-an-app',
-      icon: 'file',
-      title: 'Reminders from your invoices',
-      text: 'Unpaid invoices can come from Odoo, Pennylane, Billit, Lexware, sevdesk, Moneybird, Sage or Holded. You read each reminder first.',
-      action: { label: 'Open Templates', view: 'templates' },
-    },
-    {
-      id: 'better-drafts',
-      icon: 'sparkle',
-      title: 'Better drafts',
-      text: 'A draft uses the apps that you name and says how many of its steps ask an AI. Rules for every AI step are written only once.',
-      action: { label: 'Open Workflows', view: 'workflows' },
-    },
-    {
-      id: 'review-on-github',
-      icon: 'check',
-      title: 'A pull request to its end',
-      text: 'New steps push the branch, ask for a review, wait for it and answer its conversations.',
-      action: { label: 'Open Workflows', view: 'workflows' },
-    },
-    {
-      id: 'left-behind',
-      icon: 'folder',
-      title: 'What runs left behind',
-      text: 'See the copies of projects that are still on your computer, and remove those that Git has all the work of.',
-      action: { label: 'Open Tools & folders', view: 'tools' },
     },
   ],
 };

@@ -20,6 +20,8 @@ import { useAppStore } from '../store';
 import { AppFieldRow } from './AppFields';
 import { DoAgain } from './DoAgain';
 import { McpEditor } from './EnvironmentView';
+import { setUiMode } from '../lib/ui-mode';
+import { ConfirmHost } from './ConfirmDialog';
 import { HomeView } from './HomeView';
 import { NodeInspector } from './NodeInspector';
 
@@ -179,6 +181,96 @@ it('has one for the program of a command', async () => {
   pick.mockResolvedValueOnce('/opt/tool');
   fireEvent.click(button('Browse for the program'));
   await waitFor(() => expect(config().executable).toBe('/opt/tool'));
+});
+
+function openMeetingExample(): {
+  add: () => void;
+  box: HTMLTextAreaElement;
+  draft: string;
+  backend: ReturnType<typeof __setMockBackendForTests>;
+} {
+  const backend = __setMockBackendForTests();
+  setUiMode('simple');
+  useAppStore.setState({
+    view: 'home',
+    pendingIntent: null,
+    workflows: [],
+    runs: [],
+    profiles: [],
+    homeTask: '',
+    homeFiles: [],
+  });
+  render(
+    <>
+      <HomeView />
+      <ConfirmHost />
+    </>,
+  );
+  const box = screen.getByLabelText<HTMLTextAreaElement>('Describe what you want done');
+  const add = (): void => {
+    pick.mockResolvedValueOnce(['/home/me/notes.txt']);
+    fireEvent.click(button('Add files for the task'));
+  };
+  fireEvent.click(button('Turn meeting notes into actions'));
+  const draft = box.value;
+  expect(draft).toContain('summer fair');
+  return { add, box, draft, backend };
+}
+
+it('keeps real files separate from made-up task details in either order', async () => {
+  const { add, box, draft, backend } = openMeetingExample();
+  add();
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(box).toHaveValue(draft);
+  expect(useAppStore.getState().homeFiles).toEqual([]);
+  // Undoing an edit leaves the same fictional details in the box.
+  fireEvent.change(box, { target: { value: draft + 'x' } });
+  fireEvent.change(box, { target: { value: draft } });
+  add();
+  fireEvent.click(await screen.findByRole('button', { name: 'Use my files' }));
+  await waitFor(() =>
+    expect(useAppStore.getState().homeFiles).toEqual(['/home/me/notes.txt']),
+  );
+  expect(box.value).toContain('meeting notes');
+  expect(box.value).not.toContain('summer fair');
+  // Restoring the same sample after confirmation still needs a choice.
+  fireEvent.change(box, { target: { value: draft } });
+  fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(useAppStore.getState().pendingIntent).toBeNull();
+  expect(box).toHaveValue(draft);
+  fireEvent.change(box, { target: { value: '' } });
+  fireEvent.click(button('Turn meeting notes into actions'));
+  expect(box.value).toContain('meeting notes');
+  expect(box.value).not.toContain('summer fair');
+  expect(useAppStore.getState().homeFiles).toEqual(['/home/me/notes.txt']);
+  expect(await backend.listRuns()).toEqual([]);
+});
+
+it('checks again before starting or drafting if undo restored the sample after adding files', async () => {
+  const { add, box, draft, backend } = openMeetingExample();
+  fireEvent.change(box, { target: { value: 'Summarize my own notes' } });
+  add();
+  const files = ['/home/me/notes.txt'];
+  await waitFor(() => expect(useAppStore.getState().homeFiles).toEqual(files));
+  fireEvent.change(box, { target: { value: draft } });
+  fireEvent.click(button('Do it now'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(box).toHaveValue(draft);
+  expect(useAppStore.getState().homeFiles).toEqual(files);
+  fireEvent.click(button('Draft a workflow'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Use my files' }));
+  await waitFor(() => expect(box.value).not.toContain('summer fair'));
+  expect(box.value).toContain('meeting notes');
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'home',
+    homeFiles: files,
+    pendingIntent: null,
+  });
+  expect(await backend.listRuns()).toEqual([]);
 });
 
 it('takes files with a task on Home, and keeps them for the next time', async () => {

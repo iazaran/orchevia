@@ -300,5 +300,26 @@
     "install": "npm install -g @mimo-ai/cli",
     "notes": "Runs mimo run with the task. Run mimo once to sign in to Xiaomi MiMo or to add another provider. Its default agent may edit files and run commands, so use it in folders you trust. Leave Model empty and add -m provider/model after run instead.",
     "setup": "Open `mimo` and set up a provider. This tool can edit files and run commands."
+  },
+  {
+    "id": "aichat",
+    "name": "AIChat",
+    "executable": "aichat",
+    "alternatives": [],
+    "extraArgs": ["--no-stream", "--"],
+    "install": "cargo install aichat",
+    "notes": "Sends one prompt to the model configured in AIChat. Its provider, tools and history settings apply. Leave Model empty.",
+    "setup": "Run aichat in a terminal first. Choose a provider and model, then try a short question."
+  },
+  {
+    "id": "sgpt",
+    "name": "ShellGPT",
+    "executable": "sgpt",
+    "alternatives": [],
+    "extraArgs": ["--no-md", "--no-cache", "--no-functions", "--"],
+    "install": "uv tool install --with click shell-gpt",
+    "notes": "Asks the configured provider for plain text with functions and caching off. Leave Model empty.",
+    "setup": "Run sgpt with a short question in a terminal first and set up your provider key.",
+    "textOnly": true
   }
 ]

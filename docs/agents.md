@@ -173,17 +173,27 @@ the profile, save it and use **Check setup**.
 | Command Code       | `command-code` | `--skip-onboarding -p`                      | Read-only; add `--yolo` before `-p` to let it act.                                   |
 | Deep Agents Code   | `dcode`        | `-q --no-stream -n`                         | Final answer only. Add `-S recommended` before `-n` for safe commands.               |
 | gptme              | `gptme`        | `-n`                                        | Acts without asking.                                                                 |
+| AIChat             | `aichat`       | `--no-stream --`                            | Use your configured model. Its tools and saved history settings still apply.         |
+| ShellGPT           | `sgpt`         | `--no-md --no-cache --no-functions --`      | Text only, with functions and caching off. Leave Model empty.                        |
 | MiMo Code          | `mimo`         | `run`                                       | May edit files and run commands. Leave Model empty.                                  |
 
 A Custom CLI adds `--model <m>` before the extra arguments when Model is set, so
 leave Model empty for CLIs whose model flag belongs after a subcommand (Goose,
-Kiro CLI, Ollama, Crush, Factory Droid, Rovo Dev, Kilo, Hermes, OpenClaw, MiMo Code). The closing `--` on Ollama, LLM and Crush
+Kiro CLI, Ollama, Crush, Factory Droid, Rovo Dev, Kilo, Hermes, OpenClaw, MiMo Code). The closing `--` on AIChat, ShellGPT, Ollama, LLM and Crush
 keeps a prompt that starts with a dash from reading as a flag. Ollama and LLM only answer in text: they
 cannot read or write files, so use them for steps whose answer is the output, such
 as a draft, a summary or a translation of pasted text. These commands were checked
 against each project's documentation in December 2026; Auggie, Cline, Junie, Rovo
 Dev, Qoder and Kilo arrived in 0.5.3, Letta Code, Pi, Hermes, Devin and OpenClaw in
 0.6.0, and CodeBuddy Code, Command Code, Deep Agents Code, gptme and MiMo Code in 1.1.0.
+
+For [AIChat](https://github.com/sigoden/aichat/wiki/Command-Line-Guide) and
+[ShellGPT](https://github.com/TheR1D/shell_gpt), configure the provider in a terminal first.
+Ask a short question there, then check the profile. Leave Model empty. The provider you
+choose can receive your prompts and charge for them. Use `uv tool install --with click shell-gpt`
+for a new ShellGPT installation. ShellGPT 1.5.1 imports Click but a clean install can
+leave it out. We checked both commands with a local test server and no live provider.
+
 The Continue CLI is no longer developed and was removed in 1.1.0; a profile that uses it
 keeps working. ForgeCode is left out: Atlassian's Forge CLI installs a program
 with the same name (`forge`), so finding it on `PATH` could pick the wrong one.

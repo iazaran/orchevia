@@ -28,7 +28,16 @@ The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubunt
 
 ## See a first result
 
-The first screen asks what you do and offers a few tasks from that work, such as an
+Start with **Simple** or choose **Advanced** on the welcome screen. You can change
+this [at any time](#simple-and-advanced). **Try an example** shows how Orchevia
+finds overdue invoices and writes reminders using made-up data. It needs no AI or
+account and sends nothing. Close the example to return to your choices.
+
+Choose up to three kinds of work for examples that fit you, or **Skip** to go
+straight to Home. **Show all kinds of work** reveals the full list. Selecting
+Developer or any other role keeps your chosen view.
+
+**Show me what it can do** offers a few tasks from your work, such as an
 answer to a guest or a reminder for an open invoice. Choose one: a made-up text is
 already there, or paste your own. **Do it now** runs it once with your AI, which only
 gets that text. You read the result on the same screen. Nothing runs before you choose
@@ -154,6 +163,28 @@ choose **Draft a workflow** instead.
 need by hand for one run. Orchevia multiplies that by the runs that worked in the last 30 days.
 Rehearsals and runs you deleted do not count. The answers are kept on this computer. They are not a part of
 the workflow or of an export, but your connected browsers show them too.
+
+### Workflow reliability
+
+On **Home**, open **Workflow reliability** after a run. Choose **Last 7 days** or **Last 30 days**.
+Both start at local midnight and include today. A run belongs to the day it started. The report
+uses saved history on this computer. Deleted runs stay out. It also works in a paired workspace.
+A browser that sees only shared summaries has a separate overview of the runs shared with it.
+
+- The weekly figures and the report count a workflow once, including its child steps.
+  Real manual and automatic starts count. Practice, rehearsals and private tests stay out.
+- Workflows with the most failures in a row come first, then the most failures overall.
+  A success ends a streak. Choose **Open last failure** to see the steps in Runs. This button
+  needs desktop 1.4 or newer and a saved run that version can open.
+- The success rate counts successes out of successes and failures. Cancelled, waiting and
+  running work stays separate. The median uses the same finished runs when both times make
+  sense. It includes approval waits. The numbers beside it say how many had times.
+- **Save report as CSV** reads the history again and saves all rows on this device. The row numbers match the
+  current display and can change on the next report. The file has dates, time zone, totals,
+  whole percentages and milliseconds. Names, run IDs, inputs and results stay out.
+- A missing rate or time stays blank in the file. A count of unreadable runs refers to the
+  whole period. A run without a readable start belongs to no period. When history cannot be
+  read, try again before saving. Future starts wait until the clock catches up.
 
 ## Everyday helpers
 
@@ -300,7 +331,8 @@ answers. **Let it start by itself** opens a schedule with that time. Nothing sta
 ## Add the tools you need
 
 Setup is optional. Open it with **Answer setup questions** on the first screen or
-under **Get set up** on Home, with **Settings → General → Run setup again**, or
+under **Get set up** on Home (in Simple, choose **More ways to start** first),
+with **Settings → General → Run setup again**, or
 search for **Open setup** in the command palette. Select any step at the top to
 jump to it.
 
@@ -310,7 +342,7 @@ jump to it.
    reads your past requests to Claude Code, Codex and Gemini CLI (and your terminal
    history if you tick it) on this computer, counts their topics and suggests your
    answers. Nothing is sent anywhere; only the answers you confirm are saved.
-2. **Your AI.** Search the 36 tools by name, such as ChatGPT or Codex. A CLI
+2. **Your AI.** Search the 38 tools by name, such as ChatGPT or Codex. A CLI
    is the program Orchevia uses to talk to the AI. Review the instructions
    for your computer. If needed, copy the install command into a terminal,
    sign in with the tool and choose **Check again**. **Found** means the
@@ -367,7 +399,7 @@ Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Sett
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps → + Add an app** and pick one of 123 setups, such as Google
+Open **Settings → Apps → + Add an app** and pick one of 126 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow
@@ -520,13 +552,20 @@ While you look at a run, both show how far each step is.
 
 ## Simple and Advanced
 
-The switch at the foot of the sidebar, in **Settings → General** and on a phone
+The switch at the top of the sidebar, in **Settings → General** and on a phone
 under **More** decides how much you see at once. **Simple** begins with the steps
 and shows what most people need, with the rest one click away. **Advanced** opens
 every setting. Your workflows do exactly the same in both, a setting that is in
 use is always named, and search finds every page. The choice is for this device.
 
-After a switch, a message says what changed and brings you to this list:
+On Home, choose an example and edit it before you start. If you already picked
+files, you get the instructions alone. If you add files to an untouched example,
+Orchevia asks before replacing the made-up details. **More ways to start**
+shows extra ideas, **Teach by example**, **Apps** and optional setup. The task
+you type stays in the box when you switch views. Work waiting for you and running
+tasks stay visible. The first page of the setup wizard lets you change views too.
+
+After a switch outside setup, a message links here.
 
 | Place          | In **Simple**                                                           | In **Advanced**                                          |
 | -------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
@@ -542,8 +581,9 @@ After a switch, a message says what changed and brings you to this list:
 What you use already stays in sight in **Simple**, such as a schedule with a cron
 expression.
 
-A computer on which nobody made a workflow or ran one begins with **Simple**. If you
-already work with Orchevia, you keep **Advanced** until you change it.
+A new desktop and a newly paired browser start in **Simple**. Each remembers
+its own choice. An existing desktop with your work and no saved preference keeps
+**Advanced**. Switching views never changes what a paired browser may do.
 
 ## Help on every page
 

@@ -18,6 +18,11 @@ const ids = (query: string, connections: AppConnection[] = []): string[] =>
 
 describe('actions of business apps by the words people use', () => {
   it.each([
+    ['Todoist tasks', 'todoist/list-tasks'],
+    ['Projets Asana', 'asana/list-projects'],
+    ['Taken in Todoist', 'todoist/list-tasks'],
+    ['Asana Aufgaben', 'asana/list-tasks'],
+    ['Tareas en Todoist', 'todoist/list-tasks'],
     ['draft invoice odoo', 'odoo/create-invoice-draft'],
     ['create a draft invoice in pennylane', 'pennylane/create-invoice-draft'],
     ['booking', 'calendar/list-events'],

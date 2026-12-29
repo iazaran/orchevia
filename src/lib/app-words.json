@@ -12,6 +12,8 @@
     "onedrive": "onedrive, one drive, microsoft onedrive, ms onedrive",
     "sharepoint": "sharepoint, share point, microsoft sharepoint, ms sharepoint",
     "calendar": "outlook calendar, microsoft calendar, ms calendar, calendar in outlook, calendrier outlook, agenda outlook, outlook agenda, agenda van outlook, outlook kalender, kalender in outlook, calendario outlook, calendario de outlook",
+    "todoist": "todoist, todoist.com",
+    "asana": "asana, asana.com",
     "todo": "microsoft to do, ms to do, microsoft todo, ms todo",
     "woocommerce": "woocommerce, woo commerce, woo, woocommerce.com",
     "stripe": "stripe, stripe.com",
@@ -45,7 +47,7 @@
     },
     "tasks": {
       "under": "Work & docs",
-      "apps": "todo"
+      "apps": "todo, todoist, asana"
     }
   },
   "others": [
@@ -137,22 +139,10 @@
       "setup": "notion"
     },
     {
-      "name": "Todoist",
-      "words": "todoist",
-      "kinds": "tasks",
-      "setup": "todoist"
-    },
-    {
       "name": "Trello",
       "words": "trello",
       "kinds": "tasks",
       "setup": "trello"
-    },
-    {
-      "name": "Asana",
-      "words": "asana",
-      "kinds": "tasks",
-      "setup": "asana"
     },
     {
       "name": "ClickUp",

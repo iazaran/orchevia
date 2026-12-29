@@ -120,6 +120,7 @@ export function PhoneNav({
         <Modal label="More" className="phone-sheet" onClose={close} onBackdrop={close}>
           <h2 className="modal-title">More</h2>
           <div className="modal-body">
+            <ModeSwitch />
             <button
               type="button"
               className="phone-place"
@@ -170,7 +171,6 @@ export function PhoneNav({
             <div className="phone-workspace">
               <WorkspaceShortcut onOpen={close} />
             </div>
-            <ModeSwitch />
           </div>
         </Modal>
       )}

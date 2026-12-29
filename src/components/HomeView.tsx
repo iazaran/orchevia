@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { entryWords, locale, shown, t } from '../lib/language';
 import { useAppStore } from '../store';
 import { HelpMark } from './HelpMark';
@@ -59,7 +59,7 @@ import {
   type PersonalProfile,
 } from '../lib/personal';
 import { setupQuestionsLeft } from '../lib/onboarding';
-import { exampleTasks } from '../lib/role-examples';
+import { exampleTasks, firstTasks } from '../lib/role-examples';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useSimple } from '../lib/ui-mode';
 import { CloseButton } from './CloseButton';
@@ -69,7 +69,8 @@ import { TIME_BACK_DAYS } from '../lib/time-back';
 import { AdvisorCard, useAdvisorCard } from './AdvisorCard';
 import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
-import { TaskFiles } from './TaskFiles';
+import { checkExampleFiles, TaskFiles } from './TaskFiles';
+import { WorkflowReliability } from './WorkflowReliability';
 import { TimeBack } from './TimeBack';
 import { TryExampleOffer } from './TryExample';
 import { WhatsNew } from './WhatsNew';
@@ -168,27 +169,41 @@ function useLiveProgress(runIds: string[]): Record<string, LiveProgress> {
  * the recent list changes: the figures count the whole window, not the
  * store's capped list. Null until the first answer; 'error' if it failed.
  */
-function useRunStamps(refreshKey: string): RunStamp[] | 'error' | null {
-  const [stamps, setStamps] = useState<RunStamp[] | 'error' | null>(null);
+function useRunStamps(
+  refreshKey: string,
+  setNow: (now: number) => void,
+): {
+  stamps: RunStamp[] | 'error' | null;
+  updating: boolean;
+  refresh: () => Promise<{ stamps: RunStamp[]; now: number } | null>;
+} {
+  const [read, setRead] = useState<{ key: string; stamps: RunStamp[] | 'error' } | null>(
+    null,
+  );
+  const request = useRef<symbol | null>(null);
+  const refresh = useCallback(async () => {
+    const turn = Symbol();
+    request.current = turn;
+    // The first day starts at local midnight, including across a DST change.
+    const since = new Date(localDayStart(Date.now(), TIME_BACK_DAYS - 1));
+    const stamps = await getBackend()
+      .runStamps(since.toISOString())
+      .catch(() => 'error' as const);
+    if (turn !== request.current) return null;
+    setRead({ key: refreshKey, stamps });
+    if (stamps === 'error') return null;
+    // A run can start and finish between ticks of the Home clock.
+    const now = Date.now();
+    setNow(now);
+    return { stamps, now };
+  }, [refreshKey, setNow]);
   useEffect(() => {
-    let alive = true;
-    const load = async (): Promise<void> => {
-      try {
-        // The first day starts at local midnight; count from there (a fixed
-        // number of hours can start an hour late across a DST change).
-        const since = new Date(localDayStart(Date.now(), TIME_BACK_DAYS - 1));
-        const result = await getBackend().runStamps(since.toISOString());
-        if (alive) setStamps(result);
-      } catch {
-        if (alive) setStamps('error');
-      }
-    };
-    void load();
+    void refresh();
     return () => {
-      alive = false;
+      request.current = null;
     };
-  }, [refreshKey]);
-  return stamps;
+  }, [refresh]);
+  return { stamps: read?.stamps ?? null, updating: read?.key !== refreshKey, refresh };
 }
 
 interface MonthUsage {
@@ -633,6 +648,8 @@ export function HomeView(): React.JSX.Element {
   const setFirstResultOpen = useAppStore((s) => s.setFirstResultOpen);
   const { personal, questionsLeft } = usePersonalProfile();
   const simple = useSimple();
+  const [moreStarts, setMoreStarts] = useState(false);
+  const showAll = !simple || moreStarts;
   const { chosen, toggle } = useChosenShortcuts();
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const goal = useAppStore((s) => s.homeTask);
@@ -701,11 +718,21 @@ export function HomeView(): React.JSX.Element {
     [],
   );
 
-  const nameOf = useMemo(() => {
-    const names = new Map(workflows.map((w) => [w.id, w.name]));
-    return (run: StoredRun): string =>
-      names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId;
-  }, [workflows]);
+  const workflowNames = useMemo(
+    () => new Map(workflows.map((w) => [w.id, w.name])),
+    [workflows],
+  );
+  const nameOf = (run: StoredRun): string =>
+    workflowNames.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId;
+  const reportName = useMemo(() => {
+    // File runs can exist without a matching library entry.
+    const known = new Map(workflowNames);
+    for (const run of runs) {
+      const file = run.execution?.file;
+      if (file && !known.has(run.workflowId)) known.set(run.workflowId, file.name);
+    }
+    return (id: string): string => known.get(id) ?? id;
+  }, [workflowNames, runs]);
   const liveRuns = running.slice(0, LIVE_LIMIT);
   const progress = useLiveProgress(liveRuns.map((r) => r.id));
   const waiting = current.filter((r) => r.status === 'paused' && heldBy(r) === null);
@@ -722,13 +749,17 @@ export function HomeView(): React.JSX.Element {
   const runsKey =
     String(runsCurrent) + current.map((run) => `${run.id}:${run.status}`).join('|');
   const monthKey = new Date(now).toISOString().slice(0, 7);
-  const stamps = useRunStamps(runsKey);
+  const [retry, setRetry] = useState(0);
+  const { stamps, updating, refresh } = useRunStamps(
+    JSON.stringify([runsKey, retry, localDayStart(now, 0), connection?.online, unsure]),
+    setNow,
+  );
   // Until the window arrives (or if it cannot be read) count what is listed.
   const counted = useMemo(
     () =>
       Array.isArray(stamps)
-        ? stamps
-        : runs.map((run) => ({ ...run, practice: isPractice(run) })),
+        ? stamps.filter((stamp) => !stamp.unreadable && !stamp.practice)
+        : runs.filter((run) => !isNestedRun(run) && !isPractice(run)),
     [stamps, runs],
   );
   const stats = weekStats(counted, now);
@@ -820,9 +851,25 @@ export function HomeView(): React.JSX.Element {
     });
     setView('workflows');
   };
-  const showExample = (example: string): void => {
+  const ready = simple ? firstTasks(personal ?? null).slice(0, 3) : [];
+  const examples = [
+    ...ready,
+    ...(showAll
+      ? exampleTasks(personal)
+          .filter(([label]) => !ready.some((one) => one.label === label))
+          .map(([label, task]) => ({
+            label,
+            task: shown(task),
+            instruction: shown(task),
+          }))
+      : []),
+  ];
+  const showExample = (task: string, instruction: string): void => {
     const show = (): void => {
-      setGoal(example);
+      // An example can contain an entire made-up letter or invoice. Never
+      // use that as the contents of a real file.
+      const example = useAppStore.getState().homeFiles.length ? instruction : task;
+      setGoal(example, example === instruction ? null : instruction);
       const box = goalInput.current;
       box?.focus();
       // What the person pastes goes behind it.
@@ -831,6 +878,7 @@ export function HomeView(): React.JSX.Element {
     const own = goal.trim();
     if (
       own === '' ||
+      firstTasks(personal ?? null).some(({ task }) => task.trim() === own) ||
       exampleTasks(personal).some(([, text]) => shown(text).trim() === own)
     )
       show();
@@ -846,9 +894,9 @@ export function HomeView(): React.JSX.Element {
   };
   /** The task in the box with its files. A suggestion leaves both alone. */
   const draftTask = (): void => {
-    if (goal.trim() === '') return;
+    if (goal.trim() === '' || checkExampleFiles()) return;
     draft(goal, useAppStore.getState().homeFiles);
-    setGoal('');
+    setGoal('', null);
     useAppStore.setState({ homeFiles: [] });
   };
   /** One AI does it now. A task that comes back is kept on the page of its run. */
@@ -872,6 +920,7 @@ export function HomeView(): React.JSX.Element {
       );
     };
     if (seen.startingTask || task.trim() === '') return;
+    if (!chosen && checkExampleFiles()) return;
     useAppStore.setState({ startingTask: true });
     // Only the AI that the person sees starts, as it is now.
     const told =
@@ -917,7 +966,7 @@ export function HomeView(): React.JSX.Element {
         const runId = await doTask(task, by, files);
         // The next task can be in the box already.
         if (isInBox()) {
-          setGoal('');
+          setGoal('', null);
           useAppStore.setState({ homeFiles: [] });
         }
         await showStarted(runId, () => openRunInRuns(runId));
@@ -978,7 +1027,7 @@ export function HomeView(): React.JSX.Element {
       tone: 'idle',
       text: `${next.kind === 'schedule' ? 'Next run' : 'Next check'}: ${next.name}, ${whenDue(next.at, now)}`,
     });
-  if (pulse.length === 0)
+  if (!simple && pulse.length === 0)
     pulse.push({ key: 'quiet', tone: 'idle', text: 'Nothing running right now' });
 
   const attentionRow = (item: AttentionItem): React.JSX.Element => {
@@ -1168,7 +1217,7 @@ export function HomeView(): React.JSX.Element {
         <HelpMark />
         <span className="topbar-sub">Your AI does the work. You stay in charge.</span>
       </div>
-      <div className="view home-view">
+      <div className={simple ? 'view home-view home-simple' : 'view home-view'}>
         <WorkspaceShortcut home />
         {asking !== null && (
           <ChooseTaskAgent
@@ -1197,14 +1246,16 @@ export function HomeView(): React.JSX.Element {
                 {greeting(today)}.{mayEdit() && ' What do you want done?'}
               </h2>
             </div>
-            <ul className="home-pulse" aria-label="Right now">
-              {pulse.map((item) => (
-                <li key={item.key} className={`home-pulse-item tone-${item.tone}`}>
-                  <span className="home-pulse-dot" aria-hidden="true" />
-                  {item.text}
-                </li>
-              ))}
-            </ul>
+            {pulse.length > 0 && (
+              <ul className="home-pulse" aria-label="Right now">
+                {pulse.map((item) => (
+                  <li key={item.key} className={`home-pulse-item tone-${item.tone}`}>
+                    <span className="home-pulse-dot" aria-hidden="true" />
+                    {item.text}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           {mayEdit() && (
             <>
@@ -1221,6 +1272,7 @@ export function HomeView(): React.JSX.Element {
                 </label>
                 <textarea
                   id="home-goal"
+                  data-help={!showAll && goal.trim() === '' ? 'home-draft' : undefined}
                   ref={goalInput}
                   className="textarea"
                   rows={2}
@@ -1246,24 +1298,18 @@ export function HomeView(): React.JSX.Element {
                   >
                     {doing ? 'Starting…' : 'Do it now'}
                   </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    data-help="home-draft"
-                    title="An AI plans the steps, and you check them before anything runs"
-                    disabled={goal.trim() === ''}
-                    onClick={draftTask}
-                  >
-                    <Icon name="sparkle" size={15} /> Draft a workflow
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    title="Show two answers that you wrote, and Orchevia finds the rule. It needs no AI"
-                    onClick={() => useAppStore.getState().setTeachOpen(true)}
-                  >
-                    Teach by example
-                  </button>
+                  {(showAll || goal.trim() !== '') && (
+                    <button
+                      type="button"
+                      className="btn"
+                      data-help="home-draft"
+                      title="An AI plans the steps, and you check them before anything runs"
+                      disabled={goal.trim() === ''}
+                      onClick={draftTask}
+                    >
+                      <Icon name="sparkle" size={15} /> Draft a workflow
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn"
@@ -1275,30 +1321,58 @@ export function HomeView(): React.JSX.Element {
                   >
                     Browse templates
                   </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    title="What a step can do in Odoo, Excel, Stripe and other apps, without AI"
-                    onClick={() => useAppStore.getState().setAppsOpen('')}
-                  >
-                    <Icon name="plug" size={15} /> Apps
-                  </button>
-                  {touch ? (
-                    <span className="field-hint home-shortcut">
-                      A task with several steps? Draft a workflow and check it before it
-                      runs.
-                    </span>
-                  ) : (
-                    <span className="field-hint home-shortcut">
-                      A task with several steps? Draft a workflow (
-                      <kbd>
-                        {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
-                        {shown('Enter')}
-                      </kbd>
-                      ) and check it before it runs.
-                    </span>
+                  {simple && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      aria-expanded={moreStarts}
+                      onClick={() => setMoreStarts(!moreStarts)}
+                    >
+                      <Icon name="more" size={15} /> More ways to start
+                    </button>
+                  )}
+                  {showAll && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn"
+                        title="Show two answers that you wrote, and Orchevia finds the rule. It needs no AI"
+                        onClick={() => useAppStore.getState().setTeachOpen(true)}
+                      >
+                        Teach by example
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        title="What a step can do in Odoo, Excel, Stripe and other apps, without AI"
+                        onClick={() => useAppStore.getState().setAppsOpen('')}
+                      >
+                        <Icon name="plug" size={15} /> Apps
+                      </button>
+                      {touch ? (
+                        <span className="field-hint home-shortcut">
+                          A task with several steps? Draft a workflow and check it before
+                          it runs.
+                        </span>
+                      ) : (
+                        <span className="field-hint home-shortcut">
+                          A task with several steps? Draft a workflow (
+                          <kbd>
+                            {windowSystem() === 'macos' ? '⌘' : shown('Ctrl')} +{' '}
+                            {shown('Enter')}
+                          </kbd>
+                          ) and check it before it runs.
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
+                {simple && goal.trim() !== '' && profiles.length === 0 && (
+                  <span className="field-hint">
+                    Do it now needs an AI. You can connect one next. Your draft stays
+                    here.
+                  </span>
+                )}
                 {goal.trim() !== '' && agent !== undefined && (
                   <TaskAgentLine
                     agent={agent}
@@ -1313,12 +1387,12 @@ export function HomeView(): React.JSX.Element {
               </form>
               <div className="home-examples" role="group" aria-label="Example goals">
                 <span className="field-hint">Examples:</span>
-                {exampleTasks(personal).map(([label, example]) => (
+                {examples.map(({ label, task, instruction }) => (
                   <button
-                    key={example}
+                    key={label}
                     type="button"
                     className="filter-chip"
-                    onClick={() => showExample(shown(example))}
+                    onClick={() => showExample(task, instruction)}
                   >
                     {label}
                   </button>
@@ -1328,7 +1402,7 @@ export function HomeView(): React.JSX.Element {
           )}
         </section>
 
-        <TryExampleOffer />
+        {!firstResultOpen && <TryExampleOffer />}
         {attention.total > 0 && needsYou}
 
         <HomeShortcuts
@@ -1339,6 +1413,18 @@ export function HomeView(): React.JSX.Element {
           onOpen={openWorkflow}
         />
 
+        {stamps === 'error' && (
+          <p className="field-hint" role="status">
+            Only recent runs are available. The workflow report needs the full history.{' '}
+            <button
+              className="btn"
+              disabled={updating}
+              onClick={() => setRetry(retry + 1)}
+            >
+              Try again
+            </button>
+          </p>
+        )}
         {runs.length > 0 && !simple && (
           <section className="home-stats" aria-label="At a glance">
             <button
@@ -1365,7 +1451,12 @@ export function HomeView(): React.JSX.Element {
                 setView('runs');
               }}
             >
-              <span className="home-stat-label">Runs, last 7 days</span>
+              <span
+                className="home-stat-label"
+                title="Saved runs by start time, including today. Practice and child runs stay out."
+              >
+                Runs, last 7 days
+              </span>
               <span className="home-stat-row">
                 <span className="home-stat-value">{stats.runs}</span>
                 <Sparkline days={activity.slice(-7)} />
@@ -1416,14 +1507,25 @@ export function HomeView(): React.JSX.Element {
           </section>
         )}
 
+        {Array.isArray(stamps) && stamps.length > 0 && (
+          <WorkflowReliability
+            stamps={stamps}
+            now={now}
+            workflowName={reportName}
+            openRun={openRun}
+            refresh={refresh}
+            updating={updating || connection?.online === false || unsure}
+          />
+        )}
+
         {/* One thing after the other: first something that works. */}
-        {(!simple || setupLeft === 0) && (
+        {mayEdit() && showAll && (
           <>
             {advisor.offered && <AdvisorCard onDismiss={advisor.dismiss} />}
             <RepeatedWork offer={!advisor.offered} />
           </>
         )}
-        {mayEdit() && setupLeft > 0 && (
+        {mayEdit() && showAll && setupLeft > 0 && (
           <section className="home-card home-setup" aria-labelledby="home-setup-title">
             <div className="home-card-head">
               <h2 id="home-setup-title" className="section-title">
@@ -1484,11 +1586,9 @@ export function HomeView(): React.JSX.Element {
           <>
             {/* Read after the first screen closes, which marks it as seen. */}
             {!firstResultOpen && <WhatsNew />}
-            {setupLeft > 0 && runs.length < 10 && <LookoutCards />}
-            <ForYou profile={personal} onDraft={draft} />
-            {(!simple || setupLeft === 0) && (
-              <AssistantsOffer work={personal?.roles ?? []} />
-            )}
+            {showAll && setupLeft > 0 && runs.length < 10 && <LookoutCards />}
+            {showAll && <ForYou profile={personal} onDraft={draft} />}
+            {showAll && <AssistantsOffer work={personal?.roles ?? []} />}
           </>
         )}
 
@@ -1898,7 +1998,7 @@ export function HomeView(): React.JSX.Element {
           )}
         </section>
 
-        {mayEdit() && (
+        {mayEdit() && showAll && (
           <section aria-labelledby="home-kinds-title">
             <h2 id="home-kinds-title" className="section-title">
               Start from a kind of work

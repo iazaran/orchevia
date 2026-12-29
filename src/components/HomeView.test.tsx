@@ -14,6 +14,7 @@ import { builtinTemplates } from '../lib/templates';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { localDayStart } from '../lib/dashboard';
 import { daysInMonth, emptyUsageSummary, formatUsd } from '../lib/usage';
+import { setUiMode } from '../lib/ui-mode';
 import { TOUCH } from '../lib/use-media';
 import { useAppStore } from '../store';
 import { HomeView } from './HomeView';
@@ -61,6 +62,34 @@ function seed(): void {
     templateQuery: '',
   });
 }
+
+it('keeps drafts and attention visible while switching the amount shown on Home', () => {
+  seed();
+  setUiMode('simple');
+  render(<HomeView />);
+  const box = screen.getByLabelText('Describe what you want done');
+  expect(screen.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Teach by example' })).toBeNull();
+  expect(
+    within(screen.getByRole('group', { name: 'Example goals' })).getAllByRole('button'),
+  ).toHaveLength(3);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Turn meeting notes into actions' }),
+  );
+  expect(box).toHaveFocus();
+  expect((box as HTMLTextAreaElement).value).toContain('summer fair');
+  expect(useAppStore.getState().pendingIntent).toBeNull();
+  fireEvent.change(box, { target: { value: 'My unfinished idea' } });
+  fireEvent.click(screen.getByRole('button', { name: 'More ways to start' }));
+  expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
+  act(() => setUiMode('advanced'));
+  expect(box).toHaveValue('My unfinished idea');
+  expect(screen.getByRole('button', { name: 'Apps' })).toBeVisible();
+  act(() => setUiMode('simple'));
+  expect(screen.getByRole('button', { name: 'Teach by example' })).toBeVisible();
+  expect(box).toHaveValue('My unfinished idea');
+  act(() => setUiMode('advanced'));
+});
 
 it('drafts a typed goal in the generator and starts from a kind of work', () => {
   seed();
@@ -595,6 +624,96 @@ it('shows a running run’s progress, what needs you, this month’s usage and w
   const next = screen.getByRole('region', { name: /Up next/ });
   expect(within(next).getByText('Morning digest')).toBeInTheDocument();
   expect(within(next).getByText(/^in (29|30) min$/)).toBeInTheDocument();
+});
+
+it('uses the time of the history reply for a run that finished between Home ticks', async () => {
+  seed();
+  const before = new Date(2026, 10, 3, 12).getTime();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(before);
+  vi.spyOn(getBackend(), 'runStamps').mockImplementation(() => {
+    clock.mockReturnValue(before + 3000);
+    return Promise.resolve([
+      {
+        workflowId: 'w',
+        status: 'succeeded',
+        startedAt: new Date(before + 1000).toISOString(),
+        finishedAt: new Date(before + 2000).toISOString(),
+      },
+    ]);
+  });
+  render(<HomeView />);
+  fireEvent.click(await screen.findByText('Workflow reliability'));
+  expect(await screen.findByText('Succeeded: 1')).toBeInTheDocument();
+  expect(screen.getByText(/Median time:/)).toHaveTextContent('1/1');
+});
+
+it('waits for older active runs and refreshes the report on recovery', async () => {
+  seed();
+  useAppStore.setState({ activeRunsLate: false, runsCurrent: true });
+  const read = vi
+    .spyOn(getBackend(), 'runStamps')
+    .mockResolvedValue([
+      { workflowId: 'w', startedAt: new Date().toISOString(), status: 'succeeded' },
+    ]);
+  render(<HomeView />);
+  fireEvent.click(await screen.findByText('Workflow reliability'));
+  const save = await screen.findByRole('button', { name: 'Save report as CSV' });
+  expect(save).toBeEnabled();
+  act(() => useAppStore.setState({ activeRunsLate: true }));
+  expect(save).toBeDisabled();
+  act(() => useAppStore.setState({ activeRunsLate: false }));
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(read.mock.calls.length).toBeGreaterThan(1);
+});
+
+it('rereads the full window before saving if an old run vanished on another device', async () => {
+  seed();
+  const backend = getBackend();
+  const save = vi.spyOn(backend, 'saveTextAs').mockResolvedValue(null);
+  const startedAt = new Date().toISOString();
+  const kept = { workflowId: 'kept', startedAt, status: 'succeeded' as const };
+  const removed = {
+    workflowId: 'gone',
+    startedAt,
+    status: 'failed' as const,
+    failedRunId: 'old',
+  };
+  const read = vi
+    .spyOn(backend, 'runStamps')
+    .mockResolvedValueOnce([kept, removed])
+    .mockResolvedValue([kept]);
+  render(<HomeView />);
+  fireEvent.click(await screen.findByText('Workflow reliability'));
+  expect(await screen.findByText('Open last failure')).toBeVisible();
+  fireEvent.click(screen.getByText('Save report as CSV'));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0]?.[1].split('\n')).toHaveLength(2);
+  expect(screen.queryByText('Open last failure')).toBeNull();
+  read.mockRejectedValueOnce(new Error('Offline'));
+  fireEvent.click(screen.getByText('Save report as CSV'));
+  expect(await screen.findByText('Try again')).toBeVisible();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+it('retries a partial history without offering an incomplete download', async () => {
+  seed();
+  const backend = __setMockBackendForTests();
+  const startedAt = new Date().toISOString();
+  const read = vi
+    .spyOn(backend, 'runStamps')
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValue([
+      { workflowId: 'w', startedAt, status: 'succeeded' },
+      { workflowId: 'w', startedAt, status: 'failed', practice: true },
+      { workflowId: 'w', startedAt, status: 'failed', unreadable: true },
+    ]);
+  render(<HomeView />);
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.queryByText('Workflow reliability')).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText('Workflow reliability')).toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('button', { name: /Success rate/ })).toHaveTextContent('100%');
 });
 
 it('counts the whole window from the backend, not the capped recent list', async () => {

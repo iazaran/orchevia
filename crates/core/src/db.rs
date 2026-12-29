@@ -122,6 +122,12 @@ pub struct StepState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunStamp {
+    /// Only Home needs a link to a failure. The limited relay has its own opaque ids.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed_run_id: Option<String>,
+    /// The start is known, but the outcome or practice flags cannot be trusted.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unreadable: bool,
     pub workflow_id: String,
     pub status: RunStatus,
     pub started_at: DateTime<Utc>,
@@ -2093,7 +2099,7 @@ impl SqliteDb {
     }
 
     /// Status and times of every run started at or after `since`, newest
-    /// first. Reads three columns only, so Home can count a whole window
+    /// first. Only run metadata, so Home can count a whole window
     /// (never the capped recent list) cheaply. A run with the runs its steps
     /// started counts once.
     pub fn list_run_stamps(&self, since: DateTime<Utc>) -> DbResult<Vec<RunStamp>> {
@@ -2103,22 +2109,20 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let mut stmt = conn.prepare(
             "SELECT status, started_at, finished_at, workflow_id,
-                        COALESCE(json_extract(execution_json, '$.options.dryRun'), 0)
-                          OR COALESCE(json_extract(execution_json, '$.options.rehearsal'), 0)
+                        CASE WHEN json_valid(execution_json) THEN
+                          CASE
+                            WHEN json_type(execution_json, '$.options.dryRun') = 'true'
+                              OR json_type(execution_json, '$.options.rehearsal') = 'true' THEN 1
+                            WHEN json_type(execution_json, '$.options.dryRun') = 'false'
+                              AND COALESCE(json_type(execution_json, '$.options.rehearsal'), 'false') = 'false' THEN 0
+                          END
+                        END, id, execution_json
                       FROM runs WHERE parent_run_id IS NULL AND trial_id IS NULL ORDER BY started_at DESC",
         )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
-        })?;
+        let mut rows = stmt.query([])?;
         let mut out = Vec::new();
-        for row in rows {
-            let (status, started_at, finished_at, workflow_id, practice) = row?;
+        while let Some(row) = rows.next()? {
+            let started_at: String = row.get(1)?;
             // An unreadable start belongs to no window; skip it rather than
             // guess, and keep scanning (no early stop on text order).
             let Ok(started_at) = started_at.parse::<DateTime<Utc>>() else {
@@ -2127,12 +2131,29 @@ impl SqliteDb {
             if started_at < since {
                 continue;
             }
+            let status: String = row.get(0)?;
+            let practice: Option<bool> = row.get(4)?;
+            let outcome = RunStatus::parse_status(&status);
+            let unreadable = practice.is_none() || outcome.as_str() != status;
+            // A newer version can have written options get_run cannot open.
+            // Only inspect the full execution for a possible failure link.
+            let link = outcome == RunStatus::Failed
+                && !unreadable
+                && practice == Some(false)
+                && row
+                    .get_ref(6)?
+                    .as_str()
+                    .is_ok_and(|s| serde_json::from_str::<RunExecution>(s).is_ok());
             out.push(RunStamp {
-                workflow_id,
-                status: RunStatus::parse_status(&status),
+                failed_run_id: if link { Some(row.get(5)?) } else { None },
+                unreadable,
+                workflow_id: row.get(3)?,
+                status: outcome,
                 started_at,
-                finished_at: finished_at.and_then(|s| s.parse().ok()),
-                practice,
+                finished_at: row
+                    .get::<_, Option<String>>(2)?
+                    .and_then(|s| s.parse().ok()),
+                practice: practice.unwrap_or_default(),
             });
         }
         out.sort_by_key(|stamp| std::cmp::Reverse(stamp.started_at));
@@ -2253,6 +2274,8 @@ impl SqliteDb {
                 continue;
             };
             let stamp = RunStamp {
+                failed_run_id: None,
+                unreadable: false,
                 workflow_id: row.get(1)?,
                 practice: false,
                 status: RunStatus::parse_status(&row.get::<_, String>(2)?),
@@ -5956,6 +5979,11 @@ mod run_stamp_tests {
             [],
         )
         .expect("insert odd");
+        conn.execute(
+            "UPDATE runs SET execution_json = ?1 WHERE id = 'r0'",
+            params![serde_json::to_string(&RunExecution::default()).unwrap()],
+        )
+        .unwrap();
         drop(conn);
         let since = now - chrono::Duration::days(14);
         for kind in ["dryRun", "rehearsal"] {
@@ -5986,7 +6014,10 @@ mod run_stamp_tests {
         assert_eq!(json["status"], "failed");
         assert!(json["startedAt"].is_string() && json["finishedAt"].is_string());
         assert_eq!(json["workflowId"], "w");
-        assert_eq!(json.as_object().map(|o| o.len()), Some(4));
+        assert_eq!(json["failedRunId"], "r0");
+        assert_eq!(json.as_object().map(|o| o.len()), Some(5));
+        assert_eq!(stamps.iter().filter(|s| s.unreadable).count(), 148);
+        assert!(stamps[1..].iter().all(|s| s.failed_run_id.is_none()));
     }
 }
 

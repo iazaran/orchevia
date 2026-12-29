@@ -830,6 +830,10 @@ async fn the_first_example_can_be_tried_with_nothing_set_up() {
         .await
         .unwrap();
     assert!(german.results["drafts"].contains("20. November 2026"));
+    assert!(german.results["drafts"].contains("Hallo Ada Lind,"));
+    assert!(german.results["drafts"].contains("Ihre Rechnung"));
+    assert!(german.results["drafts"].contains("Viele Grüße"));
+    assert!(!german.results["drafts"].contains("Our records show"));
     assert_eq!(german.results["count"], "2");
     // Nothing is written, not even the list that the workflow saves.
     let path = tried.results["save"].rsplit(' ').next().unwrap();

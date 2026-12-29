@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
+import { setLanguage } from '../lib/language';
 import { OLDER_COMPUTER } from '../lib/lookout';
 import { builtinTemplates } from '../lib/templates';
 import type { StoredRun } from '../lib/workflow';
@@ -28,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const open = async (): Promise<HTMLElement> => {
@@ -65,6 +67,41 @@ it('shows a real result of made-up invoices, and leaves nothing behind', async (
     runs: await backend.listRuns(),
     inbox: await backend.listNotifications(),
   }).toEqual(before);
+});
+
+it('uses translated template defaults for the made-up reminders only', async () => {
+  try {
+    await setLanguage('fr');
+    const { results } = await backend.tryTemplateSample('payment-reminders');
+    expect(results.drafts).toContain('Bonjour Ada Lind,');
+    expect(results.drafts).toContain('D’après nos comptes');
+    expect(results.drafts).not.toContain('Our records show');
+  } finally {
+    await setLanguage('en');
+  }
+  const { results } = await backend.tryTemplateSample('payment-reminders');
+  expect(results.drafts).toContain('Dear Ada Lind,');
+});
+it('keeps amounts and due dates readable on a phone without a wide table', async () => {
+  vi.stubGlobal('matchMedia', (query: string) =>
+    Object.assign(new EventTarget(), { matches: query.includes('480px') }),
+  );
+  render(<TryExampleOffer />);
+  const dialog = await open();
+  await within(dialog).findByText('2 reminders are ready.');
+  expect(within(dialog).getByLabelText('The reminders')).toBeVisible();
+  await user.click(within(dialog).getByText(/^The invoices on /));
+  const invoices = await within(dialog).findByRole('list', {
+    name: 'The made-up invoices',
+  });
+  const entries = within(invoices).getAllByRole('listitem');
+  expect(entries).toHaveLength(5);
+  expect(entries[0]).toHaveTextContent('Ada Lind');
+  expect(entries[0]).toHaveTextContent('INV-204');
+  expect(entries[0]).toHaveTextContent('Amount1250.50');
+  expect(entries[1]).toHaveTextContent('Paid');
+  expect(invoices).toHaveTextContent('Not given');
+  await expectNoAxeViolations(dialog);
 });
 
 it('goes on to the setup with own invoices', async () => {

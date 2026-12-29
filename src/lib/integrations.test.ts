@@ -246,7 +246,16 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(123);
+    expect(MCP_PRESETS).toHaveLength(126);
+    for (const id of ['astro-docs', 'svelte', 'deepwiki']) {
+      const setup = MCP_PRESETS.find((item) => item.id === id);
+      expect(setup).toMatchObject({ auth: 'none', env: [], readOnly: id !== 'svelte' });
+      expect(setup?.args).toEqual([
+        '-y',
+        'mcp-remote',
+        expect.stringMatching(/^https:.*\/mcp$/),
+      ]);
+    }
     for (const category of MCP_CATEGORIES)
       expect(
         MCP_PRESETS.some((p) => p.category === category),

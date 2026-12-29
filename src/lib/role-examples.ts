@@ -1,7 +1,7 @@
 /**
- * Tasks to try, for each kind of work (ids of `work-profiles.json`). On Home a
- * person adds their own text behind a task. The first screen adds the made-up
- * text, so that the task works at once. `''` needs no text, and a task
+ * Tasks to try, for each kind of work (ids of `work-profiles.json`). On the
+ * first screen and in Simple on Home, a ready example includes made-up text.
+ * Other starters leave room for the person’s own text. `''` needs no text, and a task
  * without one needs something of the person, like a project.
  */
 import { shown } from './language';
@@ -397,12 +397,13 @@ const BY_ROLE: Record<string, readonly ExampleTask[]> = {
 /** Tasks that work at once, with a made-up text where they need one. */
 export const firstTasks = (
   profile: PersonalProfile | null,
-): { label: string; task: string }[] =>
+): { label: string; task: string; instruction: string }[] =>
   exampleTasks(profile)
     .filter(([, , madeUp]) => madeUp !== undefined)
     .slice(0, 4)
     .map(([label, task, madeUp = '']) => ({
       label,
+      instruction: shown(task.trimEnd()),
       // The person changes this text, so it is in their language from the start.
       task: `${shown(task.trimEnd())}${
         madeUp === '' ? '' : `${task.endsWith('\n\n') ? '' : ':'}\n\n${shown(madeUp)}`

@@ -143,6 +143,7 @@ try {
   await me.sees(START.question, 90);
   await me.onlyStandIns(PROGRAMS);
   await me.picture('first start');
+  await me.pressIfThere(START.all);
   await me.press(START.work);
   await me.press(START.next);
   if (jobs.includes('a')) await folderCases(context);
