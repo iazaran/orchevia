@@ -748,6 +748,17 @@ describe('how it started in n8n', () => {
     [{ field: 'weeks', weeksInterval: 2 }, /every 2 weeks/],
     [{ field: 'months', monthsInterval: 6 }, /every 6 months/],
     [{ field: 'cronExpression', expression: '*/10 * * * * *' }, /at most once a minute/],
+    [{ field: 'cronExpression', expression: '0 0 9 * * 1 3' }, /cannot read this rule/],
+    [
+      { field: 'hours', hoursInterval: 5, triggerAtMinute: '={{ 5 }}' },
+      /cannot read this rule/,
+    ],
+    [{ field: 'days', daysInterval: '={{ $vars.days }}' }, /cannot read this rule/],
+    [{ field: 'minutes', minutesInterval: 2.5 }, /cannot read this rule/],
+    [{ field: 'weeks', triggerAtDay: '={{ day }}' }, /cannot read this rule/],
+    [{ field: 'weeks', triggerAtDay: [2, 9] }, /cannot read this rule/],
+    [{ field: 'months', monthsInterval: 0 }, /cannot read this rule/],
+    [{ field: 'weeks', weeksInterval: 1.3 }, /cannot read this rule/],
     [{ field: 'cronExpression', expression: 'whenever' }, /cannot read this rule/],
     [{ field: 'hours', hoursInterval: '={{ 3 }}' }, /cannot read this rule/],
   ])('makes no proposal for %o', (rule, why) => {
@@ -755,6 +766,24 @@ describe('how it started in n8n', () => {
     expect(made.report.starts).toEqual([]);
     expect(line(made, 'When').result).toBe('unsupported');
     expect(said(made, 'When')).toMatch(why);
+  });
+
+  it.each(['0 9 * * 1, 3', '0 0 9 * * 1 , 3'])(
+    'preserves spaced lists in %s',
+    (expression) => {
+      expect(
+        every({ field: 'cronExpression', expression }).report.starts[0]?.start,
+      ).toEqual({ by: 'time', at: { kind: 'cron', expr: '0 9 * * 1,3' } });
+    },
+  );
+
+  it('reports a minute that the interval cannot keep', () => {
+    const made = every({ field: 'hours', hoursInterval: 5, triggerAtMinute: 30 });
+    expect(said(made, 'When')).toMatch(/minute 30/);
+    expect(made.report.starts[0]?.start).toEqual({
+      by: 'time',
+      at: { kind: 'interval', everySecs: 18000 },
+    });
   });
 
   it('says when the file does not name the hour', () => {

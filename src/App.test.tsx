@@ -547,6 +547,17 @@ it('reads what a browser changed while the window was hidden, once it is seen ag
     expect(read).toHaveBeenCalledTimes(1);
     seen();
     expect(read).toHaveBeenCalledTimes(1);
+    act(() => {
+      void confirmDialog({ title: 'Stay here?', message: 'An edit can arrive now.' });
+    });
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    act(() => {
+      heard.get('orchevia://workspace-changed')?.();
+      heard.get('orchevia://workspace-changed')?.();
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    await userEvent.setup().click(cancel);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   } finally {
     Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
     hidden.mockRestore();

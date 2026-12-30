@@ -4,7 +4,7 @@
 
 use super::Case;
 
-pub(super) const WITH_SAMPLES: [&str; 24] = [
+pub(super) const WITH_SAMPLES: [&str; 26] = [
     "payment-reminders",
     "payments-match",
     "ends-soon",
@@ -26,6 +26,8 @@ pub(super) const WITH_SAMPLES: [&str; 24] = [
     "guest-welcome",
     "folder-table",
     "quick-follow-up",
+    "shift-handover",
+    "triage-log",
     "invoice-check",
     "meeting-actions",
     "weekly-briefing",
@@ -73,6 +75,14 @@ pub(super) fn cases(template: &str) -> Vec<Case> {
         "guest-welcome" => guests(),
         "folder-table" => papers(),
         "quick-follow-up" => notes(),
+        "shift-handover" => vec![
+            case("The delivery is still waiting", vec![("notes","Till closed. Jules will call the courier by 17:00. Stockroom door still jammed.")], vec![("Write a shift handover","Done: Till closed.\nOpen: Jules to call the courier by 17:00.\nBlocked: Stockroom door jammed. Owner and deadline unknown.")]),
+            case("Two different pickup times", vec![("notes","Pickup at 14:00 in the diary, 16:00 on the slip. Confirm before packing.")], vec![("Write a shift handover","Open: Confirm the pickup time before packing. Owner and deadline unknown.\nConflict: Diary says 14:00, slip says 16:00.")]),
+        ],
+        "triage-log" => vec![
+            case("A missing input stops two checks", vec![("notes","Build line 9: missing prices.csv. Report skipped. Upload skipped.")], vec![("Identify the first actionable failure","Build line 9: missing prices.csv. The report and upload were skipped. Check that the input exists before the build, then run the build step alone.")]),
+            case("Only the final error is visible", vec![("notes","Job finished with exit code 1.")], vec![("Identify the first actionable failure","Exit code 1 does not identify the failing check. Find the first error above this line before trying to reproduce it.")]),
+        ],
         "invoice-check" => e_invoices(),
         "meeting-actions" => meetings(),
         "weekly-briefing" => weeks(),

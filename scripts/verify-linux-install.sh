@@ -199,6 +199,16 @@ EOF
   rm /usr/local/bin/curl
 }
 
+check_tray_library() {
+  # The tray library is loaded by name while the app runs.
+  # Read the whole cache first. Piping into grep -q can give ldconfig
+  # SIGPIPE after a match, failing the check under pipefail.
+  local libraries
+  libraries=$(ldconfig -p) || fail "ldconfig could not read the library cache."
+  grep -Eq '^[[:space:]]*libayatana-appindicator3\.so\.1[[:space:]]' <<<"$libraries" ||
+    fail "the package does not bring the library of the tray icon."
+}
+
 on_a_clean_system() {
   local new=/check/new.deb previous=/check/previous.deb file size
   export_apt
@@ -216,9 +226,7 @@ on_a_clean_system() {
       fail "$file needs a library that the package does not ask for."
     fi
   done
-  # The tray library is loaded by name while the app runs.
-  ldconfig -p | grep -q 'libayatana-appindicator3\.so\.1 ' ||
-    fail "the package does not bring the library of the tray icon."
+  check_tray_library
   echo "Installed Orchevia $(version_of) with everything it needs."
 
   quietly "${apt[@]}" install -y --no-install-recommends \

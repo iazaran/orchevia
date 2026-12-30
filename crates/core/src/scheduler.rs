@@ -370,8 +370,26 @@ pub fn save_schedule(
     schedule: &crate::schedule::Schedule,
     now: DateTime<Utc>,
 ) -> Result<crate::schedule::Schedule, String> {
+    save_schedule_if_unchanged(db, schedule, now, None)
+}
+
+/// An editor can supply the row it checked, including when a paired browser
+/// has asked to replace a newer version. Check it on every retry.
+pub fn save_schedule_if_unchanged(
+    db: &SqliteDb,
+    schedule: &crate::schedule::Schedule,
+    now: DateTime<Utc>,
+    expected: Option<&crate::schedule::Schedule>,
+) -> Result<crate::schedule::Schedule, String> {
     for _ in 0..5 {
         let previous = db.get_schedule(&schedule.id).map_err(|e| e.to_string())?;
+        if expected.is_some_and(|old| {
+            previous
+                .as_ref()
+                .is_none_or(|current| !current.same_settings(old))
+        }) {
+            return Err("This automation was changed meanwhile. Try again.".into());
+        }
         let mut prepared = schedule.clone();
         prepared.prepare_save(previous.as_ref(), now);
         // Only turning a schedule on is refused; an enabled one-time schedule
@@ -380,6 +398,23 @@ pub fn save_schedule(
         if prepared.enabled && turning_on {
             if let Some(reason) = prepared.one_time_spent(now) {
                 return Err(reason.into());
+            }
+        }
+        // A person can still pause an older, malformed schedule. This does not
+        // allow a new invalid time or a change to any other setting.
+        if !prepared.enabled && prepared.kind.problem().is_some() {
+            if let Some(old) = previous.as_ref() {
+                let mut paused = old.clone();
+                paused.enabled = false;
+                if paused.same_settings(&prepared) {
+                    if db
+                        .record_schedule_check(old, &prepared)
+                        .map_err(|e| e.to_string())?
+                    {
+                        return Ok(prepared);
+                    }
+                    continue;
+                }
             }
         }
         let errors = prepared.validate();
@@ -617,6 +652,28 @@ impl Scheduler {
                     if decision == ScheduleDecision::Retire {
                         schedule.enabled = false;
                         schedule.deferred_slot = None;
+                        if schedule.kind.problem().is_some() {
+                            let message = "Check the time of this schedule.";
+                            schedule.last_status = Some(format!("blocked: {message}"));
+                            // Exactly the tick that turns it off owns the notice.
+                            if self
+                                .db
+                                .record_schedule_check(&before, &schedule)
+                                .unwrap_or(false)
+                            {
+                                self.notify(
+                                    "schedule-blocked",
+                                    "A schedule could not start",
+                                    &format!("Schedule '{}': {message}", schedule.name),
+                                    None,
+                                );
+                                notes.push(format!(
+                                    "schedule '{}' paused: {message}",
+                                    schedule.name
+                                ));
+                            }
+                            continue;
+                        }
                     }
                     self.record_schedule(&before, &schedule, false);
                 }
@@ -2157,6 +2214,32 @@ mod tick_tests {
         assert!(sched.next_run_at.map(|n| n > now).unwrap_or(false));
     }
 
+    #[test]
+    fn a_switch_does_not_overwrite_a_schedule_changed_or_deleted_after_the_last_read() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let now = Utc::now();
+        let old = skip_schedule("today", now);
+        let mut newer = old.clone();
+        newer.name = "Edited".into();
+        db.upsert_schedule(&newer).unwrap();
+        let mut paused = old.clone();
+        paused.enabled = false;
+        let pause = || save_schedule_if_unchanged(&db, &paused, now, Some(&old));
+        assert!(pause().is_err());
+        assert_eq!(db.get_schedule("today").unwrap().as_ref(), Some(&newer));
+        db.delete_schedule("today").unwrap();
+        assert!(pause().is_err());
+        assert!(db.get_schedule("today").unwrap().is_none());
+        let mut checked = old.clone();
+        checked.last_run_at = Some(now);
+        checked.last_status = Some("finished".into());
+        db.upsert_schedule(&checked).unwrap();
+        let saved = pause().unwrap();
+        assert!(!saved.enabled);
+        assert_eq!(saved.last_run_at, Some(now));
+        assert_eq!(saved.last_status, checked.last_status);
+    }
+
     fn skip_schedule(id: &str, next_run_at: DateTime<Utc>) -> Schedule {
         Schedule {
             approved_risks: Vec::new(),
@@ -2174,6 +2257,43 @@ mod tick_tests {
             last_status: None,
             deferred_slot: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_legacy_invalid_time_is_paused_and_explained_once() {
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        let now = Utc::now();
+        let mut old = skip_schedule("legacy", now);
+        db.upsert_schedule(&old).unwrap();
+        let valid = old.clone();
+        old.kind = crate::schedule::ScheduleKind::Cron {
+            expr: "0 8 * * 1,".into(),
+        };
+        assert!(db.record_schedule_check(&valid, &old).unwrap());
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let starter: Arc<dyn RunStarter> = Arc::new(FakeStarter {
+            started: Mutex::new(Vec::new()),
+        });
+        for _ in 0..2 {
+            scheduler.tick_once(&starter, now).await;
+        }
+        let saved = db.get_schedule("legacy").unwrap().unwrap();
+        assert!(!saved.enabled && saved.next_run_at.is_none());
+        assert!(saved
+            .last_status
+            .as_deref()
+            .unwrap()
+            .contains("Check the time"));
+        assert_eq!(db.list_notifications(10, false).unwrap().len(), 1);
+        assert!(db.record_schedule_check(&saved, &old).unwrap());
+        let mut paused = old.clone();
+        paused.enabled = false;
+        assert!(
+            !save_schedule_if_unchanged(&db, &paused, now, Some(&old))
+                .unwrap()
+                .enabled
+        );
+        assert!(save_schedule(&db, &old, now).is_err());
     }
 
     #[tokio::test]

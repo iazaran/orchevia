@@ -51,8 +51,9 @@ pub async fn resume_watcher(
     state: State<'_, AppState>,
     id: String,
     tell: bool,
+    expected: Option<Watcher>,
 ) -> Result<Watcher, String> {
-    let watcher = lookout::resume(&state.db, &id, tell).await?;
+    let watcher = lookout::resume_if_unchanged(&state.db, &id, tell, expected.as_ref()).await?;
     state.scheduler_wake.notify_one();
     Ok(watcher)
 }

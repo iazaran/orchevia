@@ -224,3 +224,17 @@ test('event comparison uses PR merge-base and all commits in a main push', async
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('JSON shared with the native app runs both suites', () => {
+  for (const path of [
+    'src/lib/app-words.json',
+    'src/test/data-change.json',
+    'src/languages/de.json',
+  ])
+    assert.deepEqual(classifyChanges([path]), {
+      ...none,
+      frontend: true,
+      rust: true,
+      desktop: true,
+    });
+});

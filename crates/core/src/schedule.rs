@@ -173,6 +173,16 @@ impl ScheduleKind {
 }
 
 impl Schedule {
+    /// Scheduler bookkeeping is not an edit. Mirror sameSettings in scheduler.ts.
+    pub(crate) fn same_settings(&self, expected: &Self) -> bool {
+        let mut before = expected.clone();
+        before.last_run_at = self.last_run_at;
+        before.next_run_at = self.next_run_at;
+        before.last_status = self.last_status.clone();
+        before.deferred_slot = self.deferred_slot;
+        self == &before
+    }
+
     pub fn validate(&self) -> Vec<String> {
         let mut errors = Vec::new();
         if self.id.trim().is_empty() {
@@ -468,6 +478,10 @@ fn parse_cron_field(text: &str, min: u32, max: u32) -> Result<Vec<u32>, String> 
     let mut values = Vec::new();
     for part in text.split(',') {
         let part = part.trim();
+        // A dangling comma must never make a schedule run at every minute.
+        if part.is_empty() {
+            return Err(format!("Bad value '{part}' in '{text}'."));
+        }
         let (range, step) = match part.split_once('/') {
             Some((range, step)) => (
                 range,
@@ -630,6 +644,10 @@ pub fn evaluate_with_grace(
 ) -> (ScheduleDecision, Option<DateTime<Utc>>) {
     if !schedule.enabled {
         return (ScheduleDecision::Wait, schedule.next_run_at);
+    }
+    // Older versions could store a next slot for a malformed cron list.
+    if schedule.kind.problem().is_some() {
+        return (ScheduleDecision::Retire, None);
     }
     match &schedule.kind {
         ScheduleKind::OneTime { at } => {
@@ -942,6 +960,19 @@ fn filled(value: Option<&str>) -> Option<&str> {
 }
 
 impl Watcher {
+    /// A poll can finish between the last read and pressing Pause.
+    pub(crate) fn same_settings(&self, expected: &Self) -> bool {
+        let mut before = expected.clone();
+        before.last_head_sha = self.last_head_sha.clone();
+        before.last_checked_at = self.last_checked_at;
+        before.last_result = self.last_result.clone();
+        before.more = self.more;
+        if self.enabled && self.last_checked_at.is_some() {
+            before.start_with_newest = self.start_with_newest;
+        }
+        self == &before
+    }
+
     /// Keep only the details this kind uses, without stray spaces.
     pub fn normalize(&mut self) {
         let keep = |value: &Option<String>, used: bool| {
@@ -1724,6 +1755,26 @@ mod tests {
         // TypeScript preview gives [59].
         assert_eq!(parse_cron_field("59/4294967295", 0, 59).unwrap(), vec![59]);
         assert_eq!(parse_cron_field("*/4294967295", 0, 59).unwrap(), vec![0]);
+    }
+
+    #[test]
+    fn a_missing_cron_entry_does_not_add_every_slot() {
+        for expr in ["5, 9 * * *", "5,,20 9 * * *", "0 9 * * ,1"] {
+            let kind = ScheduleKind::Cron { expr: expr.into() };
+            assert!(kind.problem().is_some(), "{expr}");
+            assert_eq!(next_run(&kind, "utc", utc(2026, 4, 9, 8, 0)), None);
+        }
+    }
+
+    #[test]
+    fn an_invalid_saved_cron_cannot_fire_its_cached_slot() {
+        let now = utc(2026, 4, 9, 8, 0);
+        let mut saved = interval(3600, Some(now));
+        saved.kind = ScheduleKind::Cron {
+            expr: "0 8 * * 1,".into(),
+        };
+        assert_eq!(evaluate(&saved, now), (ScheduleDecision::Retire, None));
+        assert!(parse_cron("/15 * * * *").is_ok());
     }
 
     #[test]

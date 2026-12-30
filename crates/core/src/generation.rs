@@ -1475,6 +1475,9 @@ pub fn compile_assistance_proposal(
         if let Some(old) = base.nodes.iter().find(|n| n.id == node.key) {
             let mut config = serde_json::to_value(&old.config).map_err(|e| e.to_string())?;
             if let Some(map) = config.as_object_mut() {
+                // Saved checkers are profile IDs. A proposal names profiles instead.
+                // Only resolve an explicit replacement, then restore saved bindings below.
+                map.remove("secondOpinion");
                 if let Some(role) = map.remove("agentRole") {
                     map.insert("role".into(), role);
                 }
@@ -2998,6 +3001,49 @@ mod tests {
 "edges":[{"from":"start","to":"plan"},{"from":"plan","to":"gate"},{"from":"gate","to":"impl"},{"from":"impl","to":"end"}]}
 ```
 Good luck!"#;
+
+    #[test]
+    fn assistance_keeps_saved_checker_ids_without_looking_them_up_as_names() {
+        let profile: crate::agents::AgentProfile = serde_json::from_value(
+            serde_json::json!({"id":"review-id","name":"Another AI","adapter":"claude"}),
+        )
+        .unwrap();
+        let proposal = parse_proposal(PROPOSAL).unwrap();
+        let mut base = compile_proposal(&proposal, &role_map(), "saved", None)
+            .unwrap()
+            .workflow;
+        base.nodes[1].config.second_opinion = Some(crate::second_opinion::SecondOpinion {
+            by: vec![profile.id.clone()],
+            rounds: Some(2),
+            when_open: None,
+        });
+        for mode in [
+            AssistanceMode::Arrange,
+            AssistanceMode::Optimize,
+            AssistanceMode::Repair,
+        ] {
+            let preview = compile_assistance_proposal(
+                &proposal,
+                &base,
+                mode,
+                &role_map(),
+                std::slice::from_ref(&profile),
+            )
+            .unwrap();
+            assert_eq!(
+                preview.workflow.nodes[1].config.second_opinion,
+                base.nodes[1].config.second_opinion
+            );
+            assert!(
+                !preview
+                    .repairs
+                    .iter()
+                    .any(|note| note.contains("no other AI was set")),
+                "{:?}",
+                preview.repairs
+            );
+        }
+    }
 
     #[test]
     fn named_profiles_resolve_uniquely_in_proposals() {

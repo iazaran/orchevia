@@ -24,6 +24,11 @@ describe('the words that people use for apps', () => {
     expect(appCategories('excel')).toEqual(['Work & docs']);
   });
 
+  it('only treats ambiguous aliases as names on their own', () => {
+    expect(askedFor('When ready, bill it to my customer').named).toEqual([]);
+    expect(askedFor('Read orders.xlsx').named).toEqual([]);
+  });
+
   it('names only things that exist', () => {
     for (const [name, kind] of Object.entries(list.kinds)) {
       expect(MCP_CATEGORIES, name).toContain(kind.under);

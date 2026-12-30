@@ -599,6 +599,11 @@ pub(crate) struct AgentOutput {
     pub error: Option<String>,
     /// `error` is something Codex reported itself. It may still recover.
     codex_notice: bool,
+    /// Only an error from a preceding Claude result can be superseded.
+    /// A damaged stream, a refused tool or a separate CLI error stays failed.
+    claude_result_error: bool,
+    /// The current turn has assistant text that a failed result can retain.
+    claude_partial: bool,
     /// A provider cap or missing required structured completion left the task
     /// unfinished. It must never release an ordinary failure route.
     pub incomplete: bool,
@@ -658,6 +663,8 @@ impl AgentOutput {
             usage: Value::Null,
             error: None,
             codex_notice: false,
+            claude_result_error: false,
+            claude_partial: false,
             incomplete: false,
             limit_exhausted: false,
             permission_denials: Vec::new(),
@@ -1262,6 +1269,7 @@ impl AgentOutput {
     fn damaged(&mut self, problem: &str) {
         self.touched = true;
         self.codex_notice = false;
+        self.claude_result_error = false;
         self.error = Some(problem.into());
     }
 
@@ -1323,7 +1331,10 @@ impl AgentOutput {
                         if block.get("type").and_then(Value::as_str) == Some("text") {
                             if let Some(text) = block.get("text").and_then(Value::as_str) {
                                 self.add_activity(text);
-                                self.response(text);
+                                if !text.trim().is_empty() {
+                                    self.response(text);
+                                    self.claude_partial = true;
+                                }
                             }
                         } else if let Some(name) = block.get("name").and_then(Value::as_str) {
                             // Any named content block is a tool invocation
@@ -1349,14 +1360,18 @@ impl AgentOutput {
             // What an AI service step used so far, for one that is stopped.
             (AdapterKind::Claude, "sum") if self.direct => self.claude_usage(&value),
             (AdapterKind::Claude, "result") => {
+                // Background work can finish with another top-level result.
+                if std::mem::take(&mut self.claude_result_error) {
+                    self.error = None;
+                    self.incomplete = false;
+                    self.limit_exhausted = false;
+                }
+                let replaceable = !self.direct && self.error.is_none();
                 self.complete = true;
                 self.answered = true;
                 self.touched |= self.direct && value[crate::no_answer::AT_WORK] == true;
                 let why = &value[crate::no_answer::MARK];
                 self.no_answer = Why::deserialize(why).ok().filter(|_| self.direct);
-                if let Some(text) = value.get("result").and_then(Value::as_str) {
-                    self.response(text);
-                }
                 self.claude_usage(&value);
                 let cap = matches!(
                     value["subtype"].as_str(),
@@ -1366,6 +1381,17 @@ impl AgentOutput {
                             | "error_max_structured_output_retries"
                     )
                 ) || value["stop_reason"].as_str() == Some("max_tokens");
+                let partial = std::mem::take(&mut self.claude_partial);
+                if let Some(text) = value
+                    .get("result")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    self.response(text);
+                } else if !partial {
+                    // An earlier turn cannot stand in for this one.
+                    self.text = None;
+                }
                 if cap {
                     self.incomplete = true;
                     self.limit_exhausted = true;
@@ -1399,11 +1425,18 @@ impl AgentOutput {
                 }
                 // Refused tools leave `subtype: success`; only this list says
                 // the gated work never ran.
-                self.permission_denials =
+                let denied =
                     claude_denials(value.get("permission_denials").unwrap_or(&Value::Null));
+                if self.permission_denials.is_empty() {
+                    self.permission_denials = denied;
+                }
+                self.claude_result_error = replaceable
+                    && self.permission_denials.is_empty()
+                    && (self.error.is_some() || self.text.is_none());
                 if !self.permission_denials.is_empty() {
                     let denied = denial_message(&self.permission_denials);
                     self.error = Some(match self.error.take() {
+                        Some(previous) if previous.starts_with(&denied) => previous,
                         Some(previous) => format!("{denied}\n{previous}"),
                         None => denied,
                     });
@@ -1442,6 +1475,7 @@ impl AgentOutput {
                 self.flush_counts();
             }
             (_, "error" | "turn.failed") => {
+                self.claude_result_error = false;
                 // Codex ends a failed turn without turn.completed. That is a
                 // failed result, which a failure route may handle. A stream
                 // that just stops stays incomplete.
@@ -1488,6 +1522,82 @@ fn is_part_of_an_event(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_blank_claude_success_can_use_the_answer_from_this_turn_only() {
+        let mut out = AgentOutput::new(AdapterKind::Claude);
+        out.push(br#"{"type":"assistant","message":{"content":[{"type":"text","text":"ready"}]}}"#);
+        out.push(b"\n");
+        let blank = br#"{"type":"result","subtype":"success","result":""}"#;
+        out.push(blank);
+        out.push(b"\n");
+        assert!(out.success());
+        assert_eq!(out.text.as_deref(), Some("ready"));
+        out.push(blank);
+        out.push(b"\n");
+        assert!(!out.success() && out.text.is_none());
+    }
+
+    #[test]
+    fn a_claude_limit_keeps_only_the_current_turns_partial_answer() {
+        for failed in [
+            r#"{"type":"result","subtype":"error_max_turns"}"#,
+            r#"{"type":"result","is_error":true,"errors":["failed"]}"#,
+        ] {
+            for partial in [false, true] {
+                let mut out = AgentOutput::new(AdapterKind::Claude);
+                out.push(br#"{"type":"result","result":"old"}"#);
+                out.push(b"\n");
+                if partial {
+                    out.push(br#"{"type":"assistant","message":{"content":[{"type":"text","text":"partial"}]}}"#);
+                    out.push(b"\n");
+                }
+                out.push(failed.as_bytes());
+                out.push(b"\n");
+                assert!(!out.success());
+                assert_eq!(out.text.as_deref(), partial.then_some("partial"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_later_claude_result_can_finish_background_work_but_never_hide_damage_or_denials() {
+        let done = br#"{"type":"result","subtype":"success","is_error":false,"result":"finished"}"#;
+        for first in [
+            r#"{"type":"result","is_error":true,"result":"initial failure"}"#,
+            r#"{"type":"result","subtype":"error_max_turns","result":"part"}"#,
+            r#"{"type":"result"}"#,
+            r#"{"type":"result","result":"   "}"#,
+            "{damaged",
+            r#"{"type":"result","permission_denials":[{"tool_name":"Write"}]}"#,
+        ] {
+            let mut out = AgentOutput::new(AdapterKind::Claude);
+            out.push(first.as_bytes());
+            out.push(b"\n");
+            assert!(!out.success(), "{first}");
+            out.push(done);
+            out.push(b"\n");
+            if first.contains("damaged") || first.contains("denials") {
+                assert!(!out.success(), "{first}");
+                if first.contains("denials") {
+                    assert_eq!(
+                        out.error
+                            .as_deref()
+                            .unwrap()
+                            .matches("Claude refused")
+                            .count(),
+                        1
+                    );
+                }
+            } else {
+                assert!(
+                    out.success() && !out.incomplete && !out.limit_exhausted,
+                    "{first}"
+                );
+                assert_eq!(out.text.as_deref(), Some("finished"));
+            }
+        }
+    }
+
     #[test]
     fn it_reads_the_same_test_counts_as_the_interface() {
         let cases: Vec<serde_json::Value> =

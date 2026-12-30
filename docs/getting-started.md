@@ -97,7 +97,7 @@ Orchevia only looks. It never opens, moves or changes your files.
 
 ## Try a run with an approval
 
-You can search the 69 built-in templates by the job you want to do.
+You can search the 70 built-in templates by the job you want to do.
 
 1. In **Templates**, choose **First Workflow**, then **Create workflow**. It needs
    no AI account.
@@ -401,7 +401,7 @@ Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Sett
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps → + Add an app** and pick one of 127 setups, such as Google
+Open **Settings → Apps → + Add an app** and pick one of 132 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow

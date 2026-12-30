@@ -1403,3 +1403,43 @@ it('brings an earlier version back as it was, and Undo takes it back', async () 
   useAppStore.getState().undoWorkflow();
   expect(now().nodes).toEqual(later.nodes);
 });
+
+it('keeps local automations after a failed read and waits for confirmed times', async () => {
+  const backend = __setMockBackendForTests();
+  useAppStore.setState({
+    pairedConnection: null,
+    schedules: [
+      {
+        id: 's',
+        workflowId: 'one',
+        name: 'At noon',
+        timezone: 'utc',
+        trusted: false,
+        missedPolicy: 'skip',
+        enabled: true,
+        kind: { kind: 'daily', hour: 12, minute: 0 },
+      },
+    ],
+    watchers: [
+      {
+        id: 'w',
+        workflowId: 'one',
+        name: 'Files',
+        kind: 'folderChanged',
+        repoDir: '/folder',
+        enabled: false,
+        checkIntervalSecs: 120,
+      },
+    ],
+  });
+  vi.spyOn(backend, 'listSchedules').mockRejectedValueOnce(new Error('busy'));
+  vi.spyOn(backend, 'listWatchers').mockRejectedValueOnce(new Error('busy'));
+  await useAppStore.getState().refreshAutomations();
+  expect(useAppStore.getState().schedules[0]?.id).toBe('s');
+  expect(useAppStore.getState().watchers[0]?.id).toBe('w');
+  expect(useAppStore.getState().automationsCurrent).toBe(false);
+  await useAppStore.getState().refreshAutomations();
+  expect(useAppStore.getState().schedules).toHaveLength(0);
+  expect(useAppStore.getState().watchers).toHaveLength(0);
+  expect(useAppStore.getState().automationsCurrent).toBe(true);
+});

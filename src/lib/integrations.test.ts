@@ -246,7 +246,7 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(127);
+    expect(MCP_PRESETS).toHaveLength(132);
     const nuxt = matchMcpPreset({
       command: 'npx',
       args: ['-y', 'mcp-remote', 'https://ui.nuxt.com/mcp'],
@@ -365,4 +365,17 @@ describe('MCP presets', () => {
         expect(matchMcpPreset(old)?.id).toBe(preset.id);
       }
   });
+});
+
+it.each([
+  ['rovo', 'https://mcp.atlassian.com/v2/mcp'],
+  ['mapbox', 'https://mcp.mapbox.com/mcp'],
+  ['digitalocean', 'https://mcp.digitalocean.com/mcp'],
+  ['cloudflare', 'https://mcp.cloudflare.com/mcp'],
+  ['google-developer', 'https://developerknowledge.googleapis.com/mcp'],
+])('recognizes a saved %s setup by its own endpoint', (id, address) => {
+  const preset = matchMcpPreset({ command: 'npx', args: ['-y', 'mcp-remote', address] });
+  expect(preset?.id).toBe(id);
+  expect(preset?.auth).toBe(id === 'google-developer' ? 'env' : 'oauth');
+  expect(preset?.readOnly).toBe(id === 'google-developer');
 });

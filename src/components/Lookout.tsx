@@ -309,7 +309,7 @@ function Result({
 }: {
   titleRef: TitleRef;
   looked: Looked;
-  onRepeat: (repeat: Repeat) => void;
+  onRepeat: (repeat: Repeat | null) => void;
   busy: boolean;
   error: string | null;
   onLook: () => void;
@@ -468,7 +468,7 @@ function RepeatPanel({
   said: string | null;
   disabled: boolean;
   onSaving: (saving: boolean) => void;
-  onChange: (repeat: Repeat, said: string) => void;
+  onChange: (repeat: Repeat | null, said: string) => void;
 }): React.JSX.Element {
   const { kind, place, name, repeat } = looked;
   const close = useAppStore((s) => s.setLookout);
@@ -491,6 +491,22 @@ function RepeatPanel({
   };
   const { resuming, resume, question } = useResume({
     onError: setProblem,
+    onChanged: (latest) => {
+      reload();
+      if (!latest || !repeat || latest.workflowId !== repeat.workflowId) {
+        onChange(
+          null,
+          latest
+            ? 'This automation was changed meanwhile. Try again.'
+            : 'This automation was deleted.',
+        );
+        return;
+      }
+      onChange(
+        { ...repeat, enabled: latest.enabled, everySecs: latest.checkIntervalSecs },
+        '',
+      );
+    },
     onResumed: (watcher, told) => {
       reload();
       if (repeat === null) return;
@@ -533,8 +549,13 @@ function RepeatPanel({
     save(async () => {
       const all = await getBackend().listWatchers();
       const watcher = all.find((one) => one.id === now.watcherId);
-      if (watcher === undefined) throw new Error('This automation was deleted.');
-      await getBackend().saveWatcher({ ...watcher, enabled: false });
+      if (watcher === undefined) {
+        onChange(null, 'This automation was deleted.');
+        return;
+      }
+      if (watcher.workflowId !== now.workflowId)
+        throw new Error('This automation was changed meanwhile. Try again.');
+      await getBackend().saveWatcher({ ...watcher, enabled: false }, watcher);
       onChange(
         { ...now, enabled: false },
         'Paused. Orchevia does not look by itself now.',

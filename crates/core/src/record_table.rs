@@ -50,6 +50,7 @@ pub(crate) struct Table {
     bytes: Vec<u8>,
     /// The file is there. An empty one gets the names of the columns too.
     pub exists: bool,
+    has_header: bool,
     letters: Letters,
     sign: u8,
     line_end: &'static str,
@@ -153,6 +154,7 @@ impl Table {
             letters,
             sign: if sign == '\t' { b'\t' } else { b',' },
             line_end: "\n",
+            has_header: false,
             columns: Vec::new(),
             rows: Vec::new(),
             bytes,
@@ -173,16 +175,17 @@ impl Table {
         let mut lines = table.lines(start).map_err(|line| {
             format!("A quotation mark in line {line} of “{name}” is never closed, so nobody can tell where its rows end. Correct the table first.")
         })?;
-        lines.retain(|line| !line.is_empty());
-        if lines.is_empty() {
-            table.columns = new.to_vec();
-            return Ok(table);
-        }
         let ends = table.bytes.iter().filter(|b| **b == b'\n').count();
         let long = table.bytes.windows(2).filter(|w| *w == b"\r\n").count();
         if long * 2 > ends {
             table.line_end = "\r\n";
         }
+        lines.retain(|line| !line.is_empty());
+        if lines.is_empty() {
+            table.columns = new.to_vec();
+            return Ok(table);
+        }
+        table.has_header = true;
         table.columns = (lines.remove(0).cells)
             .into_iter()
             .map(|cell| cell.text.trim().to_string())
@@ -434,7 +437,7 @@ impl Table {
         if !all.is_empty() && all != MARK && !all.ends_with(b"\n") {
             all.extend_from_slice(self.line_end.as_bytes());
         }
-        if self.is_new() {
+        if !self.has_header {
             // Excel takes a CSV file for one with old letters without it.
             if all.is_empty() && self.sign == b',' {
                 all.extend_from_slice(MARK);
@@ -447,15 +450,6 @@ impl Table {
             all.extend_from_slice(self.line_end.as_bytes());
         }
         Ok(all)
-    }
-
-    /// The file has no first line yet.
-    fn is_new(&self) -> bool {
-        self.rows.is_empty()
-            && self
-                .bytes
-                .iter()
-                .all(|b| b.is_ascii_whitespace() || MARK.contains(b))
     }
 
     /// Whether the file is still what was read.

@@ -1920,3 +1920,134 @@ fn the_interface_reads_actions_in_the_same_way() {
         }
     }
 }
+
+#[tokio::test]
+async fn six_read_only_connections_use_their_own_headers_paths_and_result_fields() {
+    for (id, header, key, first, action, fields, second, column, expected) in [
+        (
+            "github",
+            "authorization",
+            "Bearer good-key",
+            "/user/repos",
+            "list-pulls",
+            json!({"owner":"shop","repo":"cart"}),
+            "/repos/shop/cart/pulls",
+            "person",
+            "Sam",
+        ),
+        (
+            "gitlab",
+            "private-token",
+            "good-key",
+            "/api/v4/projects",
+            "list-merges",
+            json!({"project":"23"}),
+            "/api/v4/projects/23/merge_requests",
+            "title",
+            "Fix receipt",
+        ),
+        (
+            "clickup",
+            "authorization",
+            "good-key",
+            "/api/v2/team",
+            "list-tasks",
+            json!({"list":"7"}),
+            "/api/v2/list/7/task",
+            "state",
+            "in progress",
+        ),
+        (
+            "airtable",
+            "authorization",
+            "Bearer good-key",
+            "/v0/meta/bases",
+            "list-records",
+            json!({"base":"app1","table":"tbl2"}),
+            "/v0/app1/tbl2",
+            "description",
+            r#"{"Product":"Tea"}"#,
+        ),
+        (
+            "brevo",
+            "api-key",
+            "good-key",
+            "/v3/contacts/lists",
+            "list-contacts",
+            json!({}),
+            "/v3/contacts",
+            "email",
+            "sam@example.test",
+        ),
+        (
+            "clockify",
+            "x-api-key",
+            "good-key",
+            "/api/v1/workspaces",
+            "list-projects",
+            json!({"workspace":"27"}),
+            "/api/v1/workspaces/27/projects",
+            "customer",
+            "Harbor",
+        ),
+    ] {
+        let server = Stand::start(move |r| {
+            if r.method != "GET" || r.h(header) != key {
+                return says(401, json!({}));
+            }
+            let reply = match r.path.as_str() {
+                "/user/repos" => json!([{"id":1,"full_name":"shop/cart"}]),
+                "/repos/shop/cart/pulls" if r.q("state") == "open" => {
+                    json!([{"id":2,"number":4,"user":{"login":"Sam"}}])
+                }
+                "/api/v4/projects" if r.q("membership") == "true" => {
+                    json!([{"id":23,"name":"Shop"}])
+                }
+                "/api/v4/projects/23/merge_requests" if r.q("state") == "opened" => {
+                    json!([{"iid":6,"title":"Fix receipt"}])
+                }
+                "/api/v2/team" => json!({"teams":[{"id":"99","name":"Office"}]}),
+                "/api/v2/team/99/space" => json!({"spaces":[{"id":"12","name":"Support"}]}),
+                "/api/v2/list/7/task" => {
+                    json!({"tasks":[{"id":"1","name":"Delivery","status":{"status":"in progress"}}],"last_page":true})
+                }
+                "/v0/meta/bases" => json!({"bases":[{"id":"app1","name":"Shop"}]}),
+                "/v0/meta/bases/app1/tables" => json!({"tables":[{"id":"tbl2","name":"Orders"}]}),
+                "/v0/app1/tbl2" if r.q("offset").is_empty() => {
+                    json!({"records":[],"offset":"token/2+"})
+                }
+                "/v0/app1/tbl2" if r.q("offset") == "token/2+" => {
+                    json!({"records":[{"id":"r2","fields":{"Product":"Tea"}}]})
+                }
+                "/v3/contacts/lists" => json!({"lists":[{"id":4,"name":"Visitors"}]}),
+                "/v3/contacts" => json!({"contacts":[{"id":9,"email":"sam@example.test"}]}),
+                "/api/v1/workspaces" => json!([{"id":"27","name":"Work"}]),
+                "/api/v1/workspaces/27/projects" => json!([{"id":"29","clientName":"Harbor"}]),
+                _ => return says(400, json!({})),
+            };
+            says(200, reply)
+        });
+        let bench = Bench::new(id, server, "");
+        bench.door().check().await.unwrap();
+        assert_eq!(bench.stand.asked()[0].path, first);
+        let found = bench.run(action, fields).await.unwrap();
+        assert_eq!(value(&found.records[0], column), expected, "{id}");
+        assert_eq!(bench.stand.asked().last().unwrap().path, second);
+        if id == "clickup" || id == "airtable" {
+            let (action, fields, want) = if id == "clickup" {
+                ("list-spaces", json!({"workspace":"99"}), "Support")
+            } else {
+                ("list-tables", json!({"base":"app1"}), "Orders")
+            };
+            let found = bench.run(action, fields).await.unwrap();
+            assert_eq!(value(&found.records[0], "name"), want);
+        }
+        for deed in &bench.app.actions {
+            assert!(deed.reads && matches!(deed.request.method, crate::web_request::Method::Get));
+        }
+        bench
+            .stand
+            .trick(first, Trick::Answer(says(401, json!({}))));
+        assert_eq!(bench.door().check().await.unwrap_err().status, 401);
+    }
+}

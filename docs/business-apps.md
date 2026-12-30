@@ -5,11 +5,9 @@ customer, list unpaid invoices, write a draft invoice, add a row in Excel. You c
 the action by name, fill in a small form and connect the app once. No AI takes part, and you need
 no technical knowledge.
 
-> **State in 1.2.0.** Every action was made from the official documentation of the app, read on
-> 24 December 2026, and tested against a stand-in for the app on the same computer. **None was
-> tested with a real account.** Try a reading action first, rehearse a changing one, and look at
-> its first result in the app. Orchevia says this too, where you choose an app, where you connect it
-> and in the step, until that action was tried with a real account.
+> **In 1.4.3**, 25 apps offer 94 actions. We used the providers’ documentation and tested
+> with local stand-ins. **None has been tested with a real account.** Start with a read,
+> check the result in the app and rehearse any change first.
 
 ## Find an action
 
@@ -59,7 +57,7 @@ connect, also when you cancel. On a paired phone, connect the app on the compute
 Press **Connect** in a step, or open **Settings → Apps → Business apps**. The window says where the
 app shows its key. Paste it and press **Connect**: Orchevia asks the app whether the key works before it keeps
 it. **+ Add an app** marks the apps that are connected or set up already, and opens them. HubSpot,
-Pipedrive, Stripe and Excel can be used in two ways there: with ready actions, without AI, or as
+Pipedrive, Stripe, Excel, GitHub, GitLab and Airtable can be used in two ways there: with ready actions, without AI, or as
 tools for an AI step. The two are set up separately.
 
 - The key stays in the password store of your computer and goes only to that app. It is not in
@@ -75,27 +73,45 @@ tools for an AI step. The two are set up separately.
 
 ## Apps and actions
 
-| App                                                                                                                   | Only reads                                                                                           | Adds or changes                                                                  |
-| --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [Odoo](https://www.odoo.com/documentation/19.0/developer/reference/external_api.html)                                 | Find a customer; List unpaid invoices; List bills from suppliers; List orders                        | Add a customer; Create a draft invoice                                           |
-| [Pennylane](https://pennylane.readme.io/docs/generating-my-api-token)                                                 | Find a customer; List unpaid invoices; List supplier invoices; Save an invoice as a file             | Add a customer; Create a draft invoice                                           |
-| [Billit](https://docs.billit.be/docs/authentication)                                                                  | Find a customer or supplier; List unpaid invoices; List purchase invoices; Save an invoice as a file | Add a customer or supplier; Create an invoice that is not sent                   |
-| [Lexware Office](https://developers.lexware.io/docs/)                                                                 | Find a customer or supplier; List unpaid invoices; List draft invoices; Save an invoice as a file    | Add a customer; Create a draft invoice                                           |
-| [sevdesk](https://api.sevdesk.de/)                                                                                    | Find a customer or supplier; List unpaid invoices; Save an invoice as a file                         | Add a customer                                                                   |
-| [Moneybird](https://developer.moneybird.com/authentication)                                                           | Find a customer or supplier; List unpaid invoices; Save an invoice as a file                         | Add a customer; Create a draft invoice                                           |
-| [Sage Accounting](https://developer.sage.com/accounting/docs/v1.0.0/guides/quick-start.md)                            | Find a customer or supplier; List unpaid invoices                                                    | Add a customer or supplier; Create a draft invoice                               |
-| [Holded](https://www.holded.com/es/desarrolladores/autenticacion)                                                     | Find a customer or supplier; List unpaid invoices                                                    | Add a customer                                                                   |
-| [Excel](https://learn.microsoft.com/graph/api/resources/excel)                                                        | Read the rows of a table                                                                             | Add a row to a table                                                             |
-| [OneDrive](https://learn.microsoft.com/graph/api/resources/onedrive)                                                  | List the files in a folder; Get a file                                                               | Save a file                                                                      |
-| [SharePoint](https://learn.microsoft.com/graph/api/resources/sharepoint)                                              | List the files in a folder; Get a file                                                               | Save a file                                                                      |
-| [Outlook calendar](https://learn.microsoft.com/graph/api/resources/calendar)                                          | List appointments                                                                                    | Add an appointment                                                               |
-| [Microsoft To Do](https://learn.microsoft.com/graph/api/resources/todo-overview)                                      | List tasks                                                                                           | Add a task                                                                       |
-| [WooCommerce](https://developer.woocommerce.com/docs/apis/rest-api/v3/orders/)                                        | List orders; Find a customer                                                                         | Change the status of an order; Add a note to an order                            |
-| [Stripe](https://docs.stripe.com/keys/restricted-api-keys)                                                            | List invoices; Find a customer                                                                       | Add a customer                                                                   |
-| [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys) | Find a contact; Find deals                                                                           | Add a contact; Add a deal; Move a deal to another stage; Add a note to a contact |
-| [Pipedrive](https://pipedrive.readme.io/docs/how-to-find-the-api-token)                                               | List deals; Find a person                                                                            | Add a deal; Change a deal; Add a person; Add a note to a deal                    |
-| [Todoist](https://developer.todoist.com/api/v1/)                                                                      | List projects; List active tasks; List sections; List section tasks                                  |                                                                                  |
-| [Asana](https://developers.asana.com/reference/gettasksforproject)                                                    | List workspaces; List projects; List project tasks; List sections; List section tasks                |                                                                                  |
+| App                                                                                                                           | Only reads                                                                                           | Adds or changes                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [Odoo](https://www.odoo.com/documentation/19.0/developer/reference/external_api.html)                                         | Find a customer; List unpaid invoices; List bills from suppliers; List orders                        | Add a customer; Create a draft invoice                                           |
+| [Pennylane](https://pennylane.readme.io/docs/generating-my-api-token)                                                         | Find a customer; List unpaid invoices; List supplier invoices; Save an invoice as a file             | Add a customer; Create a draft invoice                                           |
+| [Billit](https://docs.billit.be/docs/authentication)                                                                          | Find a customer or supplier; List unpaid invoices; List purchase invoices; Save an invoice as a file | Add a customer or supplier; Create an invoice that is not sent                   |
+| [Lexware Office](https://developers.lexware.io/docs/)                                                                         | Find a customer or supplier; List unpaid invoices; List draft invoices; Save an invoice as a file    | Add a customer; Create a draft invoice                                           |
+| [sevdesk](https://api.sevdesk.de/)                                                                                            | Find a customer or supplier; List unpaid invoices; Save an invoice as a file                         | Add a customer                                                                   |
+| [Moneybird](https://developer.moneybird.com/authentication)                                                                   | Find a customer or supplier; List unpaid invoices; Save an invoice as a file                         | Add a customer; Create a draft invoice                                           |
+| [Sage Accounting](https://developer.sage.com/accounting/docs/v1.0.0/guides/quick-start.md)                                    | Find a customer or supplier; List unpaid invoices                                                    | Add a customer or supplier; Create a draft invoice                               |
+| [Holded](https://www.holded.com/es/desarrolladores/autenticacion)                                                             | Find a customer or supplier; List unpaid invoices                                                    | Add a customer                                                                   |
+| [Excel](https://learn.microsoft.com/graph/api/resources/excel)                                                                | Read the rows of a table                                                                             | Add a row to a table                                                             |
+| [OneDrive](https://learn.microsoft.com/graph/api/resources/onedrive)                                                          | List the files in a folder; Get a file                                                               | Save a file                                                                      |
+| [SharePoint](https://learn.microsoft.com/graph/api/resources/sharepoint)                                                      | List the files in a folder; Get a file                                                               | Save a file                                                                      |
+| [Outlook calendar](https://learn.microsoft.com/graph/api/resources/calendar)                                                  | List appointments                                                                                    | Add an appointment                                                               |
+| [Microsoft To Do](https://learn.microsoft.com/graph/api/resources/todo-overview)                                              | List tasks                                                                                           | Add a task                                                                       |
+| [WooCommerce](https://developer.woocommerce.com/docs/apis/rest-api/v3/orders/)                                                | List orders; Find a customer                                                                         | Change the status of an order; Add a note to an order                            |
+| [Stripe](https://docs.stripe.com/keys/restricted-api-keys)                                                                    | List invoices; Find a customer                                                                       | Add a customer                                                                   |
+| [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys)         | Find a contact; Find deals                                                                           | Add a contact; Add a deal; Move a deal to another stage; Add a note to a contact |
+| [Pipedrive](https://pipedrive.readme.io/docs/how-to-find-the-api-token)                                                       | List deals; Find a person                                                                            | Add a deal; Change a deal; Add a person; Add a note to a deal                    |
+| [Todoist](https://developer.todoist.com/api/v1/)                                                                              | List projects; List active tasks; List sections; List section tasks                                  |                                                                                  |
+| [Asana](https://developers.asana.com/reference/gettasksforproject)                                                            | List workspaces; List projects; List project tasks; List sections; List section tasks                |                                                                                  |
+| [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) | List repositories; List open pull requests                                                           |                                                                                  |
+| [GitLab](https://docs.gitlab.com/user/profile/personal_access_tokens/)                                                        | List projects; List open merge requests                                                              |                                                                                  |
+| [Airtable](https://airtable.com/developers/web/api/authentication)                                                            | List bases; List tables; List records                                                                |                                                                                  |
+| [ClickUp](https://developer.clickup.com/docs/authentication)                                                                  | List workspaces; List spaces; List tasks                                                             |                                                                                  |
+| [Brevo](https://developers.brevo.com/docs/getting-started)                                                                    | List contact lists; List contacts                                                                    |                                                                                  |
+| [Clockify](https://docs.clockify.me/)                                                                                         | List workspaces; List projects                                                                       |                                                                                  |
+
+### Read a list without AI
+
+On Home, type `GitHub pull requests` and choose **List open pull requests**. Connect a token limited to the repository, with permission to read pull requests. Enter the owner and the repository name separately, then run the step. Use the returned titles, authors and links in a report. This does not need a local clone. The GitHub steps for a checked-out project still use the GitHub CLI.
+
+- On GitLab.com, **List projects** gives you the numeric project ID for **List open merge requests**.
+- In Airtable, start with **List bases**, then **List tables**. Use the two IDs for **List records**. Each row keeps the table’s own field names as JSON in **Notes**.
+- For ClickUp, copy the list ID from ClickUp to read open tasks. A space ID and a list ID are different.
+- In Brevo, **List contact lists** shows the groups. **List contacts** reads account contacts, including email addresses. Share results only with the people who need them.
+- For Clockify’s global service, choose the workspace ID from **List workspaces** to read its projects.
+
+These 14 actions only read. Give each connection the smallest access it needs and check the note on a result before treating it as the complete list.
 
 ### Read a project without AI
 

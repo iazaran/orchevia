@@ -75,6 +75,23 @@ export interface LocalAi {
 
 export const AI_SERVICES = list as readonly AiService[];
 
+// Keep saved connections recognizable, even while waiting for the paired computer.
+let expanded = true;
+const addedServices = new Set([
+  'vercel',
+  'deepinfra',
+  'scaleway',
+  'sambanova',
+  'siliconflow',
+]);
+const earlierServices = AI_SERVICES.filter((one) => !addedServices.has(one.id));
+export function setExpandedServicesAvailable(available: boolean): void {
+  expanded = available;
+}
+
+export const availableServices = (): readonly AiService[] =>
+  expanded ? AI_SERVICES : earlierServices;
+
 export function aiService(id: string | undefined): AiService | undefined {
   return AI_SERVICES.find((service) => service.id === id);
 }

@@ -226,12 +226,33 @@ export const isMicrosoftApp = (app: BusinessApp): boolean =>
 // A paired browser can update before its computer. Only that computer can
 // execute a ready action, so offer section reads once it confirms support.
 let taskSections = true;
+let expanded = true;
+const addedApps = new Set([
+  'github',
+  'gitlab',
+  'airtable',
+  'clickup',
+  'brevo',
+  'clockify',
+]);
+const earlierApps = BUSINESS_APPS.filter((app) => !addedApps.has(app.id));
+const addedActions = new Set(
+  BUSINESS_APPS.filter((app) => addedApps.has(app.id)).flatMap((app) => app.actions),
+);
+export function setExpandedAppsAvailable(available: boolean): void {
+  expanded = available;
+}
+
+export const availableApps = (): readonly BusinessApp[] =>
+  expanded ? BUSINESS_APPS : earlierApps;
+
 export function setTaskSectionsAvailable(available: boolean): void {
   taskSections = available;
 }
 
 export const offersDeed = (deed: AppDeed): boolean =>
   deed.hidden !== true &&
+  (expanded || !addedActions.has(deed)) &&
   (taskSections || (deed.id !== 'list-sections' && deed.id !== 'list-section-tasks'));
 
 /** What a person can choose in an app. */

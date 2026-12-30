@@ -436,6 +436,10 @@ pub fn first_at(value: &Value, places: &[String]) -> Value {
         let (path, filter) = place.split_once('|').unwrap_or((place, ""));
         // `.` is for an answer that is only the number.
         let found = at(value, path);
+        // Airtable field names depend on the table. Keep them with their values.
+        if filter == "json" && found.is_object() {
+            return Value::String(found.to_string());
+        }
         if is_empty(found) || matches!(found, Value::Object(_) | Value::Array(_)) {
             continue;
         }

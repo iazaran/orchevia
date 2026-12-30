@@ -428,3 +428,69 @@ it('has no accessibility problems in any part', async () => {
   await screen.findByRole('button', { name: 'Start from now' });
   await expectNoAxeViolations();
 });
+
+it('never resumes a changed watcher with the answer for the old one', async () => {
+  await backend.lookForNew('feed', SITE);
+  await backend.repeatLookout('feed', SITE);
+  const [watcher] = await backend.listWatchers();
+  if (!watcher) throw new Error('fixture');
+  const paused = await backend.saveWatcher({ ...watcher, enabled: false });
+  backend.lookouts.add('feed', SITE, 'Late trains');
+  await useAppStore.getState().refreshAll();
+  render(<AutomationsView />);
+  await userEvent.click(screen.getByRole('switch', { name: /^Run watcher/ }));
+  await screen.findByText('1 headline came while this was paused.');
+  await backend.saveWatcher({ ...paused, name: 'Different request' });
+  const resume = vi.spyOn(backend, 'resumeWatcher');
+  await userEvent.click(button('Tell me about it'));
+  expect(
+    await screen.findByText('This automation was changed meanwhile. Try again.'),
+  ).toBeVisible();
+  expect(resume).not.toHaveBeenCalled();
+  expect((await backend.listWatchers())[0]?.enabled).toBe(false);
+});
+
+it.each(['resumed', 'deleted'])(
+  'updates a stale repeat after it was %s on another screen',
+  async (action) => {
+    await openAt();
+    await userEvent.click(button('Tell me when something new comes'));
+    const toggle = await screen.findByRole('switch', { name: /in Downloads$/ });
+    await userEvent.click(toggle);
+    await screen.findByText(/^Paused\. Orchevia does not look/);
+    const [paused] = await backend.listWatchers();
+    if (!paused) throw new Error('fixture');
+    if (action === 'deleted') await backend.deleteWatcher(paused.id);
+    else await backend.saveWatcher({ ...paused, enabled: true });
+    const resume = vi.spyOn(backend, 'resumeWatcher');
+    await userEvent.click(toggle);
+    if (action === 'deleted') {
+      expect(await screen.findByText('This automation was deleted.')).toBeVisible();
+      expect(button('Tell me when something new comes')).toBeEnabled();
+    } else {
+      await waitFor(() => expect(toggle).toBeChecked());
+      expect(screen.queryByText(/changed meanwhile/)).toBeNull();
+    }
+    expect(resume).not.toHaveBeenCalled();
+  },
+);
+
+it('pauses when a check just finished, without losing its result', async () => {
+  await backend.lookForNew('feed', SITE);
+  await backend.repeatLookout('feed', SITE);
+  const [checked] = await backend.listWatchers();
+  if (!checked) throw new Error('fixture');
+  const before = {
+    ...checked,
+    lastCheckedAt: '2025-03-10T09:00:00Z',
+    lastResult: 'earlier check',
+    more: !checked.more,
+  };
+  const paused = await backend.saveWatcher({ ...before, enabled: false }, before);
+  expect(paused.enabled).toBe(false);
+  expect(paused.lastCheckedAt).toBe(checked.lastCheckedAt);
+  expect(paused.lastResult).toBe(checked.lastResult);
+  await expect(backend.saveWatcher({ ...before, enabled: true }, before)).rejects.toThrow(
+    /changed meanwhile/,
+  );
+});

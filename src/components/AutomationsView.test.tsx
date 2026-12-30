@@ -1,3 +1,4 @@
+import * as backendModule from '../lib/backend';
 import userEvent from '@testing-library/user-event';
 import { createEmptyWorkflow } from '../lib/workflow';
 import { describe, expect, it, vi } from 'vitest';
@@ -781,4 +782,150 @@ it('labels watcher-supplied PR fields and leaves only user inputs editable', asy
   await user.click(save);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect((await backend.listWatchers())[0]?.inputs).toEqual({ reviewer: 'Alice' });
+});
+
+it('points to Edit instead of offering to resume a malformed saved schedule', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const old: Schedule = {
+    ...readOnlySchedule(true),
+    kind: { kind: 'cron', expr: '0 9 * * 1,' },
+    nextRunAt: '2026-06-30T09:00:00Z',
+  };
+  useAppStore.setState({
+    schedules: [old],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+  });
+  render(<AutomationsView />);
+  expect(screen.getByText('Check the time of this schedule.')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('switch', { name: "Run schedule 'Review PRs'" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+});
+
+it('lets a paired browser pause a malformed schedule on an older computer', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const paired = vi
+    .spyOn(backendModule, 'pairedBrowser')
+    .mockReturnValue({} as backendModule.PairedBrowser);
+  try {
+    useAppStore.setState({
+      schedules: [
+        { ...readOnlySchedule(true), kind: { kind: 'cron', expr: '0 9 * * 1,' } },
+      ],
+      watchers: [],
+      notifications: [],
+      notificationPrefs: null,
+    });
+    render(<AutomationsView />);
+    expect(screen.getByText(/This schedule may still run/)).toBeVisible();
+    expect(
+      screen.getByRole('switch', { name: "Run schedule 'Review PRs'" }),
+    ).toBeEnabled();
+  } finally {
+    paired.mockRestore();
+  }
+});
+
+it('asks before a switch replaces settings changed on a paired device', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const saved = await backend.saveSchedule(readOnlySchedule(true));
+  useAppStore.setState({
+    schedules: [saved],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+  });
+  const user = userEvent.setup();
+  render(
+    <>
+      <AutomationsView />
+      <ConfirmHost />
+    </>,
+  );
+  await backend.saveSchedule({ ...saved, name: 'New name' });
+  await user.click(screen.getByRole('switch', { name: "Run schedule 'Review PRs'" }));
+  expect(await screen.findByRole('button', { name: 'Replace' })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(
+    await screen.findByRole('switch', { name: "Run schedule 'New name'" }),
+  ).toBeVisible();
+  expect(screen.queryByText(/Close this form/)).toBeNull();
+  expect(screen.queryByText(/changed meanwhile/)).toBeNull();
+  expect((await backend.listSchedules())[0]).toMatchObject({
+    name: 'New name',
+    enabled: true,
+  });
+});
+
+it('protects edits that arrive between checking the switch and saving it', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const saved = await backend.saveSchedule(readOnlySchedule(true));
+  useAppStore.setState({
+    schedules: [saved],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+  });
+  render(<AutomationsView />);
+  const save = backend.saveSchedule.bind(backend);
+  const saving = vi
+    .spyOn(backend, 'saveSchedule')
+    .mockImplementationOnce(async (...args) => {
+      await save({ ...saved, name: 'Changed in between' });
+      return save(...args);
+    });
+  await userEvent.click(
+    screen.getByRole('switch', { name: "Run schedule 'Review PRs'" }),
+  );
+  await waitFor(() => expect(saving).toHaveBeenCalled());
+  expect((await backend.listSchedules())[0]).toMatchObject({
+    name: 'Changed in between',
+    enabled: true,
+  });
+  expect(
+    await screen.findByText('This automation was changed meanwhile. Try again.'),
+  ).toBeVisible();
+});
+
+it('explains when a confirmed switch is superseded during the question', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const saved = await backend.saveSchedule(readOnlySchedule(true));
+  useAppStore.setState({
+    schedules: [saved],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+  });
+  render(
+    <>
+      <AutomationsView />
+      <ConfirmHost />
+    </>,
+  );
+  await backend.saveSchedule({ ...saved, name: 'Second' });
+  await userEvent.click(
+    screen.getByRole('switch', { name: "Run schedule 'Review PRs'" }),
+  );
+  const replace = await screen.findByRole('button', { name: 'Replace' });
+  await backend.saveSchedule({ ...saved, name: 'Third' });
+  await userEvent.click(replace);
+  expect(
+    await screen.findByText('This automation was changed meanwhile. Try again.'),
+  ).toBeVisible();
+  expect(
+    await screen.findByRole('switch', { name: "Run schedule 'Third'" }),
+  ).toBeChecked();
 });

@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { decodeDocument } from '../lib/workflow-document';
 import { validateWorkflowLocal } from '../lib/workflow';
 import { BUILTIN_ADAPTERS, CUSTOM_CLI_PRESETS } from '../lib/agents';
+import { AI_SERVICES } from '../lib/ai-services';
+import { BUSINESS_APPS } from '../lib/business-apps';
 import { MCP_PRESETS } from '../lib/integrations';
 import { builtinTemplates } from '../lib/templates';
 
@@ -38,6 +40,16 @@ describe('public documentation', () => {
 
   it('states the numbers of AI CLIs, MCP setups and templates the app ships', () => {
     const clis = BUILTIN_ADAPTERS.length + CUSTOM_CLI_PRESETS.length;
+    const hosted = AI_SERVICES.filter(
+      (s) => s.local !== true && s.address !== '' && s.agent === undefined,
+    );
+    const actions = BUSINESS_APPS.flatMap((app) =>
+      app.actions.filter((deed) => !deed.hidden),
+    );
+    expect(readme).toContain(`${String(hosted.length)} hosted AI services`);
+    expect(readme).toContain(
+      `${String(BUSINESS_APPS.length)} business apps offer ${String(actions.length)} ready actions`,
+    );
     expect(readme).toContain(`and ${String(clis - 7)} more`);
     expect(readme).toContain(`${String(MCP_PRESETS.length)} ready-made MCP setups`);
     expect(readme).toContain(`${String(builtinTemplates().length)} templates for code`);

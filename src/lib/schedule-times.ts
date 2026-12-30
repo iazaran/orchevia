@@ -190,6 +190,7 @@ function parseCronField(text: string, min: number, max: number): number[] {
   const values: number[] = [];
   for (const raw of text.split(',')) {
     const part = raw.trim();
+    if (part === '') throw new Error(`Bad value '${part}' in '${text}'.`);
     const slash = part.indexOf('/');
     const range = slash === -1 ? part : part.slice(0, slash);
     let step = 1;

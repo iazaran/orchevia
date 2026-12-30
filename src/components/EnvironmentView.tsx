@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { KEPT_NEWER, replacement, toChange } from './mayReplace';
+import { useEffect, useRef, useState } from 'react';
 import { findable, orList, shown } from '../lib/language';
 import { uniqueName } from '../lib/unique-name';
 import { argsWithKeys, argsWithoutKeys, type RegistryApp } from '../lib/app-registry';
@@ -6,7 +7,7 @@ import { findAppChoices, isConnected } from '../lib/app-choices';
 import { appCategories } from '../lib/app-words';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import {
-  BUSINESS_APPS,
+  availableApps,
   type AppConnection,
   type BusinessApp,
 } from '../lib/business-apps';
@@ -304,17 +305,17 @@ export function AppsView(): React.JSX.Element {
     });
   };
 
-  const saveServer = (server: McpServerConfig): void => {
+  const saveServer = (server: McpServerConfig, expected?: McpServerConfig): void => {
     const errors = validateMcpServer(server);
     if (errors.length > 0) {
       setMessage(errors[0] ?? 'This app cannot be saved like this.', 'error');
       return;
     }
     void getBackend()
-      .saveMcpServer(server)
+      .saveMcpServer(server, expected)
       .then(() => refreshIntegrations())
       .then(() => {
-        setEditing(null);
+        setEditing((current) => (current === editing ? null : current));
         setMessage(`Saved '${server.name}'.`);
       })
       .catch((err: unknown) => {
@@ -1058,7 +1059,7 @@ function McpPresetPicker({
     );
   const isNameOf = (app: BusinessApp): boolean =>
     words.every((word) => app.name.toLowerCase().includes(word));
-  const allApps = BUSINESS_APPS.filter((app) => {
+  const allApps = availableApps().filter((app) => {
     const preset = presetOf(app);
     return (
       query === '' ||
@@ -1069,7 +1070,7 @@ function McpPresetPicker({
   });
   const allPresets = MCP_PRESETS.filter(
     (preset) =>
-      !BUSINESS_APPS.some((app) => app.id === preset.id) &&
+      !availableApps().some((app) => app.id === preset.id) &&
       (query === '' || fits(preset)),
   );
   const business = allApps
@@ -1335,7 +1336,7 @@ export function McpEditor({
   /** Saved servers, so the setup list can leave out what is already set up. */
   servers: McpServerConfig[];
   onCancel: () => void;
-  onSave: (s: McpServerConfig) => void;
+  onSave: (s: McpServerConfig, expected?: McpServerConfig) => void;
   /** Makes a workflow with an action of a business app that is connected. */
   onUse?: (app: BusinessApp) => void;
   /** What the list of all apps looks for when it opens. */
@@ -1351,7 +1352,38 @@ export function McpEditor({
   const [picking, setPicking] = useState(isNew);
   // What the chosen app filled in itself is no work of the person yet.
   const [begun, setBegun] = useState(initial);
-  const adding = !picking && !servers.some((s) => s.id === initial.id);
+  const [original, setOriginal] = useState(() => {
+    const saved = servers.find((s) => s.id === initial.id);
+    return saved ? toChange(saved) : null;
+  });
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [checkingSave, setCheckingSave] = useState(false);
+  // Closing the form cancels an in-flight read, including Escape and backdrop.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const adding = !picking && original === null;
+  const save = (next: McpServerConfig): void => {
+    if (original === null) return onSave(next);
+    setCheckingSave(true);
+    setConflict(null);
+    void replacement(next, original, async () => {
+      const all = await getBackend().listMcpServers();
+      if (!open.current) throw new Error(KEPT_NEWER);
+      return all;
+    })
+      .then((ok) => {
+        if (!open.current) return;
+        if (ok) onSave(next, ok.expected);
+        else setConflict(KEPT_NEWER);
+      })
+      .catch((error: unknown) => setConflict(errorMessage(error)))
+      .finally(() => setCheckingSave(false));
+  };
   useUnsaved(
     !sameContent(form, begun) || (notAdded !== undefined && adding),
     adding ? notAdded : undefined,
@@ -1420,6 +1452,7 @@ export function McpEditor({
         onAdd={choose}
         onOpen={(server) => {
           setPresetId(ways.preset?.id ?? null);
+          setOriginal(toChange(server));
           start({ ...server, args: [...server.args] });
         }}
       />
@@ -1561,27 +1594,40 @@ export function McpEditor({
         )}
         <h3 style={{ margin: 0 }}>{preset?.name ?? found?.name ?? 'MCP server'}</h3>
         {isNew && (
-          <button className="btn btn-ghost btn-inline" onClick={() => setPicking(true)}>
+          <button
+            className="btn btn-ghost btn-inline"
+            onClick={() => {
+              // A different setup starts from the blank form, never a saved server ID.
+              setOriginal(null);
+              setForm(initial);
+              setBegun(initial);
+              setConflict(null);
+              setWays(null);
+              setPicking(true);
+            }}
+            disabled={checkingSave}
+          >
             Choose another setup
           </button>
         )}
       </div>
       {fields}
       <div className="modal-footer">
-        <FormError error={validation.error} />
+        <FormError error={validation.error ?? conflict} />
         <button className="btn btn-ghost" onClick={onCancel}>
           Cancel
         </button>
         <button
           className="btn btn-primary"
+          disabled={checkingSave}
           onClick={() =>
             validation.attempt(() => {
               const own = preset === undefined && found === null;
-              const gone = Object.keys(initial.keys ?? {}).filter(
+              const gone = Object.keys(begun.keys ?? {}).filter(
                 // “No key” for these. Others may come from the computer itself.
                 (name) => name.startsWith('ORCHEVIA_') && !form.keys?.[name],
               );
-              onSave(own ? { ...form, args: argsWithoutKeys(form.args, gone) } : form);
+              save(own ? { ...form, args: argsWithoutKeys(form.args, gone) } : form);
             })
           }
         >

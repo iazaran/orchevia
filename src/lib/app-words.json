@@ -2,23 +2,35 @@
   "names": {
     "odoo": "odoo, odoo.com, odoo online",
     "pennylane": "pennylane, penny lane, pennylane.com",
-    "billit": "billit, billit.be, billit.eu, bill it",
+    "billit": "billit, billit.be, billit.eu",
     "lexware": "lexware, lexware office, lexoffice, lex office, lexware.de",
     "sevdesk": "sevdesk, sev desk, sevdesk.de, sevdesk.com",
     "moneybird": "moneybird, money bird, moneybird.nl, moneybird.com",
     "sage": "sage, sage accounting, sage one, sage business cloud, sage.com",
     "holded": "holded, holded.com",
-    "excel": "excel, ms excel, microsoft excel, excel online, xlsx",
+    "excel": "excel, ms excel, microsoft excel, excel online",
     "onedrive": "onedrive, one drive, microsoft onedrive, ms onedrive",
     "sharepoint": "sharepoint, share point, microsoft sharepoint, ms sharepoint",
     "calendar": "outlook calendar, microsoft calendar, ms calendar, calendar in outlook, calendrier outlook, agenda outlook, outlook agenda, agenda van outlook, outlook kalender, kalender in outlook, calendario outlook, calendario de outlook",
     "todoist": "todoist, todoist.com",
     "asana": "asana, asana.com",
     "todo": "microsoft to do, ms to do, microsoft todo, ms todo",
-    "woocommerce": "woocommerce, woo commerce, woo, woocommerce.com",
+    "woocommerce": "woocommerce, woo commerce, woocommerce.com",
     "stripe": "stripe, stripe.com",
     "hubspot": "hubspot, hub spot, hubspot.com",
-    "pipedrive": "pipedrive, pipe drive, pipedrive.com"
+    "pipedrive": "pipedrive, pipe drive, pipedrive.com",
+    "github": "github, github.com",
+    "gitlab": "gitlab, gitlab.com",
+    "airtable": "airtable, airtable.com",
+    "clickup": "clickup, clickup.com",
+    "brevo": "brevo, sendinblue",
+    "clockify": "clockify, clockify.me"
+  },
+  "searchOnly": {
+    "billit": "bill it",
+    "excel": "xlsx",
+    "woocommerce": "woo",
+    "clickup": "click up"
   },
   "kinds": {
     "accounting": {
@@ -27,7 +39,7 @@
     },
     "customers": {
       "under": "Business & sales",
-      "apps": "hubspot, pipedrive, odoo"
+      "apps": "hubspot, pipedrive, odoo, brevo"
     },
     "shop": {
       "under": "Business & sales",
@@ -35,7 +47,7 @@
     },
     "tables": {
       "under": "Work & docs",
-      "apps": "excel"
+      "apps": "excel, airtable"
     },
     "files": {
       "under": "Work & docs",
@@ -47,7 +59,11 @@
     },
     "tasks": {
       "under": "Work & docs",
-      "apps": "todo, todoist, asana"
+      "apps": "todo, todoist, asana, clickup, clockify"
+    },
+    "repositories": {
+      "under": "Code & tickets",
+      "apps": "github, gitlab"
     }
   },
   "others": [
@@ -127,12 +143,6 @@
       "kinds": "files, calendar"
     },
     {
-      "name": "Airtable",
-      "words": "airtable",
-      "kinds": "tables",
-      "setup": "airtable"
-    },
-    {
       "name": "Notion",
       "words": "notion",
       "kinds": "tables, tasks, files",
@@ -143,12 +153,6 @@
       "words": "trello",
       "kinds": "tasks",
       "setup": "trello"
-    },
-    {
-      "name": "ClickUp",
-      "words": "clickup, click up",
-      "kinds": "tasks",
-      "setup": "clickup"
     },
     {
       "name": "monday.com",

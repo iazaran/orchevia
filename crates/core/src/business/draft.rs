@@ -1,6 +1,6 @@
 //! What an AI that drafts a workflow learns about the apps in the request.
 
-use super::catalog::{catalog, App, Deed, Field, MICROSOFT};
+use super::catalog::{catalog, App, Deed, Field};
 
 /// How many letters the details of the actions of named apps can have. More of
 /// them come with the names of their fields only, so no app is ever left out.
@@ -9,7 +9,7 @@ const ROOM: usize = 8_000;
 pub const MOST_LIKELY: usize = 8;
 
 /// How a step does such an action. The same for named and for possible ones.
-const HOW: &str = r#"Type "http" with config "appAction" {"app":"<app>","action":"<action>","account":"","fields":{"<field>":"<text>"}} and without "http". Leave "account" empty: the person chooses the connection. Every value is text and can hold variables. A field for a list takes that JSON as text, or the output of a step that gives such a list. Fields with * are needed; at least one when several of them search. Never make up a customer, an amount, a price or a VAT rate: declare an input or use an earlier result. A list is a JSON list for "forEach", "data", "record" and "message"; when exactly one thing is found, {{node.<key>.<name>}} holds each value that it gives. An app that the request names and that is not in this list has no ready action: say so and never use another app instead."#;
+const HOW: &str = r#"Type "http" with config "appAction" {"app":"<app>","action":"<action>","account":"","fields":{"<field>":"<text>"}} and without "http". Leave "account" empty: the person chooses the connection. Every value is text and can hold variables. A field for a list takes that JSON as text, or the output of a step that gives such a list. Fields with * are needed; at least one when several of them search. Never make up a customer, an amount, a price or a VAT rate: declare an input or use an earlier result. A list is a JSON list for "forEach", "data", "record" and "message"; when exactly one thing is found, {{node.<key>.<name>}} holds each value that it gives. If the request names an app without a matching action here, say so and never use another app instead. For a local project prefer native GitHub steps for pull requests, reviews and CI. The GitHub app can read repository and pull request lists without a local project."#;
 
 /// What the request for a draft can use of business apps.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -28,21 +28,30 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn first_name(app: &App) -> String {
-    words(&app.name).into_iter().next().unwrap_or_default()
-}
-
-/// Where the request names the app first: "odoo", "excel", "microsoft".
+/// Use the same product names and aliases as the five-language action search.
+/// A vendor alone (for example Microsoft) does not identify a particular app.
 fn mention(app: &App, request: &[String]) -> Option<usize> {
-    let name = first_name(app);
-    let other = |word: &String| catalog().apps.iter().any(|app| &first_name(app) == word);
-    (request.iter().enumerate())
-        .find(|(at, word)| {
-            // "Microsoft Excel" is Excel, and not Microsoft To Do.
-            let of_other = name == MICROSOFT && request.get(at + 1).is_some_and(other);
-            **word == name && !of_other
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    #[derive(serde::Deserialize, Default)]
+    struct Words {
+        names: HashMap<String, String>,
+    }
+    static NAMES: OnceLock<Words> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../../src/lib/app-words.json")).unwrap_or_default()
+    });
+    let aliases = names.names.get(&app.id).unwrap_or(&app.name);
+    aliases
+        .split(',')
+        .filter_map(|alias| {
+            let name = words(alias);
+            if name.is_empty() {
+                return None;
+            }
+            request.windows(name.len()).position(|here| here == name)
         })
-        .map(|(at, _)| at)
+        .min()
 }
 
 /// How well an action of a named app fits. What the interface found by the words
@@ -318,6 +327,36 @@ mod tests {
     }
 
     #[test]
+    fn aliases_in_a_mixed_request_are_not_dropped_or_replaced() {
+        let likely = ids(&["odoo/list-orders"]);
+        for (goal, expected) in [
+            (
+                "Read invoices from Lexoffice and make a row in Excel",
+                vec!["lexware", "excel"],
+            ),
+            ("MS To Do und One Drive", vec!["todo", "onedrive"]),
+            (
+                "Compare Hub Spot to Pipedrive",
+                vec!["hubspot", "pipedrive"],
+            ),
+            (
+                "Microsoft One Drive and MS Excel",
+                vec!["onedrive", "excel"],
+            ),
+            (
+                "Calendario de Outlook y Woo Commerce",
+                vec!["calendar", "woocommerce"],
+            ),
+        ] {
+            assert_eq!(
+                heads(&actions_for(goal, &likely, &[]).text),
+                expected,
+                "{goal}"
+            );
+        }
+    }
+
+    #[test]
     fn microsoft_excel_is_excel_only() {
         let named = |goal: &str| heads(&actions_for(goal, &[], &[]).text).join(" ");
         assert_eq!(named("Add a row in Microsoft Excel"), "excel");
@@ -325,6 +364,17 @@ mod tests {
         assert_eq!(named("Microsoft To Do and Microsoft Excel"), "todo excel");
         assert_eq!(named("Tasks from Todoist and Asana"), "todoist asana");
         assert_eq!(named("Fill my spreadsheet"), "");
+        assert_eq!(named("Summarize orders.xlsx from my folder"), "");
+        assert_eq!(named("When a job is done, bill it to the customer"), "");
+        assert_eq!(named("Billit and Excel"), "billit excel");
+        let found = actions_for(
+            "Bill it to my customer",
+            &ids(&["moneybird/create-invoice-draft"]),
+            &[],
+        );
+        assert!(found.text.contains("moneybird"));
+        assert_eq!(named("Read mail in Outlook or Microsoft Teams"), "");
+        assert_eq!(named("Outlook calendar and Microsoft 365"), "calendar");
     }
 
     #[test]

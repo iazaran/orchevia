@@ -3899,12 +3899,37 @@ impl SqliteDb {
     // -- MCP servers (Milestone 4) -------------------------------------------
 
     pub fn upsert_mcp_server(&self, server: &McpServerConfig) -> DbResult<()> {
+        self.save_mcp_server_if_unchanged(server, None)
+    }
+
+    /// Guard edits using the last definition the editor saw, when available.
+    pub fn save_mcp_server_if_unchanged(
+        &self,
+        server: &McpServerConfig,
+        expected: Option<&McpServerConfig>,
+    ) -> DbResult<()> {
         let errors = server.validate();
         if !errors.is_empty() {
             return Err(DbError::Io(format!(
                 "Invalid MCP server: {}",
                 errors.join("; ")
             )));
+        }
+        if let Some(before) = expected {
+            if before.id != server.id
+                || !self.replace_definition_if_unchanged(
+                    "mcp_servers",
+                    &server.id,
+                    &server.name,
+                    before,
+                    server,
+                )?
+            {
+                return Err(DbError::Refused(
+                    "Nothing was saved. Close this form to see how it is now.".into(),
+                ));
+            }
+            return Ok(());
         }
         let now = Utc::now();
         let definition = serde_json::to_string(server)?;
@@ -4126,6 +4151,15 @@ impl SqliteDb {
     }
 
     pub fn upsert_watcher(&self, watcher: &crate::schedule::Watcher) -> DbResult<()> {
+        self.save_watcher_if_unchanged(watcher, None)
+    }
+
+    /// Guard edits using the last definition the editor saw, when available.
+    pub fn save_watcher_if_unchanged(
+        &self,
+        watcher: &crate::schedule::Watcher,
+        expected: Option<&crate::schedule::Watcher>,
+    ) -> DbResult<()> {
         let errors = watcher.validate();
         if !errors.is_empty() {
             return Err(DbError::Io(format!(
@@ -4133,7 +4167,32 @@ impl SqliteDb {
                 errors.join("; ")
             )));
         }
-        self.upsert_definition("watchers", &watcher.id, &watcher.name, watcher)?;
+        if let Some(expected) = expected {
+            // Keep the last poll. If it finishes while saving, check the settings
+            // again and retry against the updated row, as for schedules.
+            let mut saved = false;
+            for _ in 0..5 {
+                let Some(current) = self.get_watcher(&watcher.id)? else {
+                    break;
+                };
+                if !current.same_settings(expected) {
+                    break;
+                }
+                let mut next = watcher.clone();
+                next.prepare_save(Some(&current));
+                if self.record_watcher_check(&current, &next)? {
+                    saved = true;
+                    break;
+                }
+            }
+            if !saved {
+                return Err(DbError::Refused(
+                    "This automation was changed meanwhile. Try again.".into(),
+                ));
+            }
+        } else {
+            self.upsert_definition("watchers", &watcher.id, &watcher.name, watcher)?;
+        }
         if watcher.kind.records_first() {
             crate::watch_poll::forget_other_scopes(self, watcher)?;
         }
@@ -4175,7 +4234,7 @@ impl SqliteDb {
     where
         T: serde::Serialize + serde::de::DeserializeOwned + PartialEq,
     {
-        let allowed = ["schedules", "watchers"];
+        let allowed = ["schedules", "watchers", "mcp_servers"];
         if !allowed.contains(&table) {
             return Err(DbError::Io("Unknown definition table.".to_string()));
         }
@@ -6348,6 +6407,24 @@ mod feedback_tests {
             .expect("finish");
         db.delete_run("run-1").expect("delete");
         assert!(db.list_feedback("run-1").expect("list").is_empty());
+    }
+
+    #[test]
+    fn stale_edit_cannot_replace_a_changed_app_or_bring_it_back() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let old: McpServerConfig = serde_json::from_value(
+            serde_json::json!({"id":"notes","name":"Notes","command":"npx"}),
+        )
+        .unwrap();
+        let mut new = old.clone();
+        new.name = "Latest".into();
+        db.upsert_mcp_server(&old).unwrap();
+        db.save_mcp_server_if_unchanged(&new, Some(&old)).unwrap();
+        assert!(db.save_mcp_server_if_unchanged(&old, Some(&old)).is_err());
+        assert_eq!(db.get_mcp_server("notes").unwrap(), Some(new));
+        db.delete_mcp_server("notes").unwrap();
+        assert!(db.save_mcp_server_if_unchanged(&old, Some(&old)).is_err());
+        assert!(db.get_mcp_server("notes").unwrap().is_none());
     }
 
     #[test]

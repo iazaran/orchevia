@@ -528,7 +528,18 @@ pub fn current_branch(root: &str) -> Result<String, String> {
 /// Porcelain status with ahead/behind counts.
 pub fn status(root: &str) -> Result<GitStatus, String> {
     let branch = current_branch(root)?;
-    let porcelain = git(root, &["status", "--porcelain=v1", "--branch"], 15)?;
+    // A clipped response contains an ellipsis instead of a status and a path.
+    let porcelain = git_all(
+        root,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "status",
+            "--porcelain=v1",
+            "--branch",
+        ],
+        15,
+    )?;
     let mut changed_files = Vec::new();
     let mut ahead = 0u32;
     let mut behind = 0u32;
@@ -547,10 +558,11 @@ pub fn status(root: &str) -> Result<GitStatus, String> {
             }
             continue;
         }
-        if line.len() >= 4 {
+        if let (Some(status), Some(path)) = (line.get(..2), line.get(3..).filter(|s| !s.is_empty()))
+        {
             changed_files.push(ChangedFile {
-                status: line[..2].to_string(),
-                path: line[3..].to_string(),
+                status: status.to_string(),
+                path: path.to_string(),
             });
         }
     }
@@ -1306,9 +1318,16 @@ mod tests {
         };
         let root = dir.path().to_string_lossy().into_owned();
         for number in 0..3_000 {
-            let name = format!("{number:04}-{}.txt", "n".repeat(100));
+            let name = format!("{number:04}-été-{}.txt", "n".repeat(100));
             std::fs::write(dir.path().join(name), "").expect("write");
         }
+        let state = status(&root).expect("long status");
+        assert!(!state.clean);
+        assert_eq!(state.changed_files.len(), 3_000);
+        assert!(state
+            .changed_files
+            .iter()
+            .all(|f| f.path.ends_with(".txt") && !f.path.contains('\\')));
         let args = ["ls-files", "--others", "-z"];
         assert!(crate::process::is_cut(&git(&root, &args, 30).expect("git")));
         let all = git_all(&root, &args, 30).expect("git");

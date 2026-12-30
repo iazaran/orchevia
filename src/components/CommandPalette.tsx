@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { choiceTitle, findAppChoices } from '../lib/app-choices';
 import { startWithAction } from '../lib/app-start';
 import { appNames } from '../lib/app-words';
-import { BUSINESS_APPS, type BusinessApp } from '../lib/business-apps';
+import { availableApps, type BusinessApp } from '../lib/business-apps';
 import { findable, shown, t } from '../lib/language';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
@@ -229,7 +229,7 @@ export function CommandPalette({
         keywords: 'onboarding install sign in',
         run: onOpenWizard,
       },
-      ...(mayEdit() ? BUSINESS_APPS.map(appCommand) : []),
+      ...(mayEdit() ? availableApps().map(appCommand) : []),
       ...workflows.flatMap((workflow) => [
         {
           id: `open-${workflow.id}`,

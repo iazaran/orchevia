@@ -10,6 +10,7 @@ import {
   appActionTitle,
   offersDeed,
   appFamily,
+  availableApps,
   BUSINESS_APPS,
   newAppAction,
   type AppAction,
@@ -139,6 +140,16 @@ export function findAppChoices(
     };
   const asked = askedFor(query);
   const { words, named, others, near } = asked;
+  // A paired computer without these ready actions can still use its MCP setups.
+  for (const id of named) {
+    if (
+      (id === 'airtable' || id === 'clickup') &&
+      !availableApps().some((app) => app.id === id)
+    ) {
+      const app = BUSINESS_APPS.find((one) => one.id === id);
+      if (app) others.push({ name: app.name, setup: id, like: [] });
+    }
+  }
   const like = new Set(others.flatMap((other) => other.like));
   const fits = fitsByWords(
     words.map((word) => word.any),
@@ -241,7 +252,7 @@ export function findAppChoices(
     choices,
     found: best,
     known: exact || (others.length === 0 && best > 0 && best === words.length),
-    named: BUSINESS_APPS.filter((app) => named.includes(app.id)),
+    named: availableApps().filter((app) => named.includes(app.id)),
     others,
     exact,
   };

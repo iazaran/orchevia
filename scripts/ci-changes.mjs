@@ -70,6 +70,9 @@ export function classifyChanges(paths) {
       ].includes(path)
     ) {
       changes.frontend = true;
+      // The core embeds shared catalogs, translations and test fixtures.
+      if (path.startsWith('src/') && path.endsWith('.json'))
+        changes.rust = changes.desktop = true;
     } else if (
       path.endsWith('.md') ||
       path === 'LICENSE' ||

@@ -90,8 +90,10 @@ export const OTHER_APPS: readonly OtherApp[] = list.others.map(
 );
 
 /** The other names of a business app, for a search over names. */
-export const appNames = (app: string): string[] =>
-  parts((list.names as Record<string, string>)[app] ?? '');
+export const appNames = (app: string): string[] => [
+  ...parts((list.names as Record<string, string>)[app] ?? ''),
+  ...parts((list.searchOnly as Record<string, string>)[app] ?? ''),
+];
 
 /** The kinds of app under which a business app is listed. */
 export const appCategories = (app: string): McpCategory[] => [
@@ -177,6 +179,10 @@ export function askedFor(query: string): Asked {
   const typed = plainWords(query);
   // “To Do” alone is the Microsoft product. In a sentence it can be any task.
   if (typed.join(' ') === 'to do') typed.unshift('microsoft');
+  // Short directory aliases like “bill it” or “xlsx” can mean other things in prose.
+  for (const [app, names] of Object.entries(list.searchOnly)) {
+    if (parts(names).includes(typed.join(' '))) return askedFor(app);
+  }
   const left: (string | null)[] = [...typed];
   const found = new Map<number, Entry[]>();
   const take = (index: Map<string, Entry[]>, between: number, least: number): void => {

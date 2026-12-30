@@ -8,6 +8,8 @@ import {
   type Missed,
   type PlaceKind,
 } from '../lib/lookout';
+import type { Watcher } from '../lib/scheduler';
+import { sameContent } from '../lib/workflow';
 import { Modal } from './Modal';
 import { SeenList } from './SeenList';
 
@@ -18,6 +20,7 @@ export interface PausedWatcher {
   kind: PlaceKind;
   /** It puts what is new into the Inbox and does nothing else with it. */
   onlyTells: boolean;
+  original?: Watcher;
 }
 
 type Choice = 'tell' | 'now';
@@ -28,10 +31,12 @@ type Choice = 'tell' | 'now';
  */
 export function useResume({
   onResumed,
+  onChanged,
   onError,
 }: {
   /** `told`: how many things from the pause are on their way. */
   onResumed: (watcher: PausedWatcher, told: number) => void;
+  onChanged?: (current: Watcher | null) => void;
   onError: (message: string) => void;
 }): {
   /** The watcher that is being asked about or resumed. */
@@ -40,17 +45,46 @@ export function useResume({
   question: React.JSX.Element | null;
 } {
   const [resuming, setResuming] = useState<string | null>(null);
-  const [asked, setAsked] = useState<{ watcher: PausedWatcher; missed: Missed } | null>(
-    null,
-  );
+  const [asked, setAsked] = useState<{
+    watcher: PausedWatcher;
+    missed: Missed;
+    original: Watcher;
+  } | null>(null);
 
-  const finish = (watcher: PausedWatcher, tell: boolean, told: number): Promise<void> =>
-    getBackend()
-      .resumeWatcher(watcher.id, tell)
-      .then(() => {
-        setAsked(null);
-        onResumed(watcher, told);
-      });
+  const current = async (
+    watcher: PausedWatcher,
+    expected?: Watcher,
+  ): Promise<Watcher | null> => {
+    const found = (await getBackend().listWatchers()).find(
+      (one) => one.id === watcher.id,
+    );
+    if (!found || found.enabled) {
+      setAsked(null);
+      if (onChanged) {
+        onChanged(found ?? null);
+        return null;
+      }
+      if (!found) throw new Error('This automation was deleted.');
+      throw new Error('This automation was changed meanwhile. Try again.');
+    }
+    if (expected !== undefined && !sameContent(found, expected)) {
+      setAsked(null);
+      throw new Error('This automation was changed meanwhile. Try again.');
+    }
+    return found;
+  };
+  const finish = async (
+    watcher: PausedWatcher,
+    original: Watcher,
+    tell: boolean,
+    told: number,
+  ): Promise<void> => {
+    // Older computers cannot check the snapshot inside resume_watcher.
+    if (!(await current(watcher, original))) return;
+    await getBackend().resumeWatcher(watcher.id, tell, original);
+    setAsked(null);
+    onResumed(watcher, told);
+  };
   const work = (id: string, job: () => Promise<void>): void => {
     if (resuming !== null) return;
     setResuming(id);
@@ -67,6 +101,8 @@ export function useResume({
     resuming: resuming ?? asked?.watcher.id ?? null,
     resume: (watcher) => {
       work(watcher.id, async () => {
+        const original = await current(watcher, watcher.original);
+        if (!original) return;
         const missed = await getBackend()
           .missedByWatcher(watcher.id)
           .catch((err: unknown) => {
@@ -75,14 +111,13 @@ export function useResume({
           });
         if (missed === null) {
           // It starts from now, as that version always did.
-          const all = await getBackend().listWatchers();
-          const old = all.find((one) => one.id === watcher.id);
-          if (old !== undefined)
-            await getBackend().saveWatcher({ ...old, enabled: true });
+          const old = await current(watcher, original);
+          if (!old) return;
+          await getBackend().saveWatcher({ ...old, enabled: true }, old);
           onResumed(watcher, 0);
         } else if (missed.count === 0 && missed.problem === null)
-          await finish(watcher, true, 0);
-        else setAsked({ watcher, missed });
+          await finish(watcher, original, true, 0);
+        else setAsked({ watcher, missed, original });
       });
     },
     question: asked && (
@@ -95,7 +130,12 @@ export function useResume({
         onChoice={(choice) => {
           const { watcher, missed } = asked;
           work(watcher.id, () =>
-            finish(watcher, choice === 'tell', choice === 'tell' ? missed.count : 0),
+            finish(
+              watcher,
+              asked.original,
+              choice === 'tell',
+              choice === 'tell' ? missed.count : 0,
+            ),
           );
         }}
       />

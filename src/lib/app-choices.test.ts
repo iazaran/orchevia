@@ -22,6 +22,12 @@ const ids = (query: string, connections: AppConnection[] = []): string[] =>
 
 describe('actions of business apps by the words people use', () => {
   it.each([
+    ['GitHub pull requests', 'github/list-pulls'],
+    ['GitLab merge requests', 'gitlab/list-merges'],
+    ['ClickUp tasks', 'clickup/list-tasks'],
+    ['Airtable records', 'airtable/list-records'],
+    ['Clockify projects', 'clockify/list-projects'],
+    ['Brevo contacts', 'brevo/list-contacts'],
     ['Todoist tasks', 'todoist/list-tasks'],
     ['Todoist sections', 'todoist/list-sections'],
     ['Asana section tasks', 'asana/list-section-tasks'],
@@ -264,4 +270,27 @@ describe('actions of business apps by the words people use', () => {
       await setLanguage('en');
     }
   });
+});
+
+it('keeps saved labels but offers only actions a paired computer understands', async () => {
+  const apps = await import('./business-apps');
+  const ai = await import('./ai-services');
+  try {
+    apps.setExpandedAppsAvailable(false);
+    ai.setExpandedServicesAvailable(false);
+    expect(apps.availableApps().map((app) => app.id)).not.toContain('github');
+    expect(ids('GitHub')).toEqual([]);
+    expect(findAppChoices('Airtable').others[0]?.setup).toBe('airtable');
+    expect(findAppChoices('ClickUp').others[0]?.setup).toBe('clickup');
+    expect(ids('Asana tasks')).toContain('asana/list-tasks');
+    expect(knownAction({ app: 'github', action: 'list-pulls' })?.deed.reads).toBe(true);
+    expect(ai.availableServices().map((one) => one.id)).not.toContain('vercel');
+    expect(ai.availableServices().map((one) => one.id)).toContain('openai');
+  } finally {
+    apps.setExpandedAppsAvailable(true);
+    ai.setExpandedServicesAvailable(true);
+  }
+  expect(findAppChoices('Airtable').others).toEqual([]);
+  expect(ids('GitHub')).toContain('github/list-pulls');
+  expect(ai.availableServices().map((one) => one.id)).toContain('vercel');
 });
