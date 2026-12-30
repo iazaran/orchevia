@@ -2258,6 +2258,86 @@
       }
     }
   ],
+  "shift-handover": [
+    {
+      "name": "The delivery is still waiting",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "notes": "Till closed. Jules will call the courier by 17:00. Stockroom door still jammed."
+      },
+      "answers": [
+        {
+          "step": "handover",
+          "text": "Done: Till closed.\nOpen: Jules to call the courier by 17:00.\nBlocked: Stockroom door jammed. Owner and deadline unknown.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Done: Till closed.\nOpen: Jules to call the courier by 17:00.\nBlocked: Stockroom door jammed. Owner and deadline unknown.",
+        "actions": []
+      }
+    },
+    {
+      "name": "Two different pickup times",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "notes": "Pickup at 14:00 in the diary, 16:00 on the slip. Confirm before packing."
+      },
+      "answers": [
+        {
+          "step": "handover",
+          "text": "Open: Confirm the pickup time before packing. Owner and deadline unknown.\nConflict: Diary says 14:00, slip says 16:00.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Open: Confirm the pickup time before packing. Owner and deadline unknown.\nConflict: Diary says 14:00, slip says 16:00.",
+        "actions": []
+      }
+    }
+  ],
+  "triage-log": [
+    {
+      "name": "A missing input stops two checks",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "notes": "Build line 9: missing prices.csv. Report skipped. Upload skipped."
+      },
+      "answers": [
+        {
+          "step": "triage",
+          "text": "Build line 9: missing prices.csv. The report and upload were skipped. Check that the input exists before the build, then run the build step alone.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Build line 9: missing prices.csv. The report and upload were skipped. Check that the input exists before the build, then run the build step alone.",
+        "actions": []
+      }
+    },
+    {
+      "name": "Only the final error is visible",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "notes": "Job finished with exit code 1."
+      },
+      "answers": [
+        {
+          "step": "triage",
+          "text": "Exit code 1 does not identify the failing check. Find the first error above this line before trying to reproduce it.",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "Exit code 1 does not identify the failing check. Find the first error above this line before trying to reproduce it.",
+        "actions": []
+      }
+    }
+  ],
   "weekly-briefing": [
     {
       "name": "A week with numbers",

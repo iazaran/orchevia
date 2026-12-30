@@ -3,7 +3,7 @@
 Orchevia integrates with developer systems through tools you already
 authenticated — never through Orchevia-owned credentials.
 
-Choose from 127 MCP setups under **Settings → Apps** or add a server of your own.
+Choose from 132 MCP setups under **Settings → Apps** or add a server of your own.
 Check which tools it offers before using one in a workflow.
 
 ## Priority order
@@ -396,6 +396,15 @@ settings and check it again. You can also leave the choice blank and complete
 setup in the workflow before running.
 
 ## Connection recipes
+
+In **Settings → Apps → + Add an app**, search for the service by name. The five additions in 1.4.3 use Node.js. Check the setup on the computer before choosing tools in a workflow.
+
+- [Atlassian Rovo](https://support.atlassian.com/bitbucket-cloud/docs/connect-your-ai-coding-tools-to-bitbucket-cloud/) signs in to Jira, Confluence and Bitbucket Cloud. Keep the Jira & Confluence setup for existing Ticket steps that use its tool names.
+- [Mapbox](https://docs.mapbox.com/location-ai/mcp-servers/mcp-server/) can look up places and routes.
+- [Google Developer Knowledge](https://developers.google.com/knowledge/mcp) searches developer guides. Enable the API, restrict a key to it and set `GOOGLE_DEVELOPER_KNOWLEDGE_KEY` on the computer before restarting Orchevia.
+- [DigitalOcean](https://docs.digitalocean.com/reference/mcp/configure-mcp/) and the [Cloudflare API](https://github.com/cloudflare/mcp) can change resources. Check the account and access you grant before using either.
+
+The four browser sign-ins depend on the provider and your account. Check the tools it returns before running a workflow.
 
 Open **Settings → Apps → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the

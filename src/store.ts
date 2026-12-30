@@ -1029,11 +1029,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
       if (request !== automationsSequence || connection !== get().pairedConnection)
         return;
       set({
-        schedules: schedules ?? (connection ? get().schedules : []),
-        watchers: watchers ?? (connection ? get().watchers : []),
+        // An unsuccessful read cannot tell us that an automation was deleted.
+        schedules: schedules ?? get().schedules,
+        watchers: watchers ?? get().watchers,
         automationsCurrent:
-          connection === null ||
-          (connection.online && schedules !== null && watchers !== null),
+          (connection === null || connection.online) &&
+          schedules !== null &&
+          watchers !== null,
         // A failed read says nothing about them.
         observations: observations ?? get().observations,
         notificationPrefs: prefs ?? get().notificationPrefs,

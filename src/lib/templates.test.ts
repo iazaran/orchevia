@@ -31,7 +31,7 @@ it('creates independent workflow clones on repeated template use', () => {
 
 it('mirrors all portable templates, required commands and role setup', () => {
   const templates = builtinTemplates();
-  expect(templates).toHaveLength(69);
+  expect(templates).toHaveLength(70);
   for (const template of templates) {
     const roles = Object.fromEntries(
       template.workflow.nodes.flatMap((n) =>
@@ -495,3 +495,16 @@ it('runs Motif only on fresh inputs, observes the call cap, and rejects missing 
   const rows = await run({ motifWorkflow: 'missing' }, 'failed');
   expect(rows.some((r) => r.error?.includes('unavailable'))).toBe(true);
 }, 15000);
+
+it('lets people try a handover or a build failure from pasted text before sharing real data', () => {
+  for (const id of ['shift-handover', 'triage-log']) {
+    const template = builtinTemplates().find((t) => t.id === id);
+    expect(template?.samples?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(template?.workflow.nodes.map((n) => n.type)).toEqual([
+      'start',
+      'agent',
+      'end',
+    ]);
+    expect(template?.workflow.nodes[1]?.config.prompt).toContain('{{input.notes}}');
+  }
+});

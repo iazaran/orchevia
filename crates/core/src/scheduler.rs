@@ -370,8 +370,22 @@ pub fn save_schedule(
     schedule: &crate::schedule::Schedule,
     now: DateTime<Utc>,
 ) -> Result<crate::schedule::Schedule, String> {
+    save_schedule_if_unchanged(db, schedule, now, None)
+}
+
+/// An editor can supply the row it checked, including when a paired browser
+/// has asked to replace a newer version. Check it on every retry.
+pub fn save_schedule_if_unchanged(
+    db: &SqliteDb,
+    schedule: &crate::schedule::Schedule,
+    now: DateTime<Utc>,
+    expected: Option<&crate::schedule::Schedule>,
+) -> Result<crate::schedule::Schedule, String> {
     for _ in 0..5 {
         let previous = db.get_schedule(&schedule.id).map_err(|e| e.to_string())?;
+        if expected.is_some() && previous.as_ref() != expected {
+            return Err("This automation was changed meanwhile. Try again.".into());
+        }
         let mut prepared = schedule.clone();
         prepared.prepare_save(previous.as_ref(), now);
         // Only turning a schedule on is refused; an enabled one-time schedule
@@ -2155,6 +2169,26 @@ mod tick_tests {
         assert!(!notes.iter().any(|n| n.contains("started")), "{notes:?}");
         let sched = db.get_schedule("s1").expect("get").expect("exists");
         assert!(sched.next_run_at.map(|n| n > now).unwrap_or(false));
+    }
+
+    #[test]
+    fn a_switch_does_not_overwrite_a_schedule_changed_or_deleted_after_the_last_read() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let now = Utc::now();
+        let old = skip_schedule("today", now);
+        let mut newer = old.clone();
+        newer.name = "Edited".into();
+        db.upsert_schedule(&newer).unwrap();
+        let mut paused = old.clone();
+        paused.enabled = false;
+        let pause = || save_schedule_if_unchanged(&db, &paused, now, Some(&old));
+        assert!(pause().is_err());
+        assert_eq!(db.get_schedule("today").unwrap().as_ref(), Some(&newer));
+        db.delete_schedule("today").unwrap();
+        assert!(pause().is_err());
+        assert!(db.get_schedule("today").unwrap().is_none());
+        db.upsert_schedule(&old).unwrap();
+        assert!(!pause().unwrap().enabled);
     }
 
     fn skip_schedule(id: &str, next_run_at: DateTime<Utc>) -> Schedule {

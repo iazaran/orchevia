@@ -38,6 +38,7 @@ it('asks before an open form of a watcher replaces a newer version', async () =>
   await backend.saveWatcher(watcher);
   await useAppStore.getState().refreshWorkflows();
   await useAppStore.getState().refreshAutomations();
+  const other = backend.saveWatcher.bind(backend);
   const save = vi.spyOn(backend, 'saveWatcher');
   render(
     <>
@@ -50,11 +51,8 @@ it('asks before an open form of a watcher replaces a newer version', async () =>
     return screen.findByRole('dialog', { name: 'Watcher editor' });
   };
   // Saved by another device: the list on the screen does not know it yet.
-  const change = (now: Partial<Watcher>): void => {
-    vi.spyOn(backend, 'listWatchers').mockResolvedValue([{ ...watcher, ...now }]);
-  };
   let form = await open();
-  change({ words: 'cats' });
+  await other({ ...watcher, words: 'cats' });
   await user.click(within(form).getByRole('button', { name: /^Save/ }));
   await user.click(within(await question()).getByRole('button', { name: 'Cancel' }));
   expect(await within(form).findByText(KEPT_NEWER)).toBeVisible();
@@ -70,7 +68,11 @@ it('asks before an open form of a watcher replaces a newer version', async () =>
     expect(screen.queryByRole('dialog', { name: 'Watcher editor' })).toBeNull();
   });
   form = await open();
-  change({ words: 'cats', lastCheckedAt: '2026-12-28T09:00:00Z', lastResult: 'quiet' });
+  await other({
+    ...((await backend.listWatchers())[0] as Watcher),
+    lastCheckedAt: '2026-12-28T09:00:00Z',
+    lastResult: 'quiet',
+  });
   await user.click(within(form).getByRole('button', { name: /^Save/ }));
   await waitFor(() => {
     expect(save).toHaveBeenCalledTimes(2);
@@ -162,4 +164,18 @@ it('sees that somebody else took back the start with the newest one', async () =
     await userEvent.click(cancel);
     await expect(saving).resolves.toBe(false);
   }
+});
+
+it('does not overwrite another edit made while deciding', async () => {
+  render(<ConfirmHost />);
+  let latest = { id: 'one', name: 'Second' };
+  const pending = mayReplace(
+    { id: 'one', name: 'Mine' },
+    { id: 'one', name: 'First' },
+    () => Promise.resolve([latest]),
+  );
+  const dialog = await question();
+  latest = { id: 'one', name: 'Third' };
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Replace' }));
+  expect(await pending).toBe(false);
 });

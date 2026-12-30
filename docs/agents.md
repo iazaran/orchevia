@@ -19,8 +19,7 @@ You can hide personal data first, or let nothing leave your computer: see
 Choose **Settings → AI agents → AI services → Connect an AI**, or **Connect with a key** in the
 setup (v1.2.0).
 
-1. **Choose the service.** Anthropic, OpenAI, Google, OpenRouter, Mistral, Groq, DeepSeek, xAI, Perplexity, Together AI, Fireworks AI, Cerebras, Cohere, Moonshot, Hugging Face, NVIDIA, Z.ai, Alibaba Cloud, Meta, or your own: every service that works
-   like OpenAI. **Ollama** and **LM Studio** run models on your computer, without a key and
+1. **Choose the service.** Anthropic, OpenAI, Google, OpenRouter, Mistral, Groq, DeepSeek, xAI, Perplexity, Together AI, Fireworks AI, Cerebras, Cohere, Moonshot, Hugging Face, NVIDIA, Z.ai, Alibaba Cloud, Meta, Vercel AI Gateway, DeepInfra, Scaleway (default project), SambaNova and SiliconFlow (international). Choose **Another service or address** for your own OpenAI-compatible endpoint. **Ollama** and **LM Studio** run models on your computer, without a key and
    without a price for each answer. Start the program first.
 2. **Add your key.** It goes to the password store of your computer and only to the address of
    its service. See [saved keys](./steps-without-ai.md#keys).

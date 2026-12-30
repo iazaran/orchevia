@@ -4,6 +4,22 @@ All notable changes are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.3] - 2026-12-30
+
+### Added
+
+- Connect Vercel AI Gateway, DeepInfra, Scaleway, SambaNova and SiliconFlow with your own key. Set up Atlassian Rovo, Mapbox, Google Developer Knowledge, DigitalOcean and Cloudflare API for AI steps.
+- Read repositories, reviews, tasks, records, contacts and projects with 14 actions across GitHub, GitLab, ClickUp, Airtable, Brevo and Clockify. Tests use local stand-ins. Check your connection before relying on the result.
+- Draft a shift handover from notes. Try two handovers and two failing builds with made-up examples before using your own data.
+
+### Fixed
+
+- A missing value in a list of schedule times could start extra runs. Invalid schedules now wait for correction. Imported n8n schedules flag changes in timing.
+- Workflow drafts recognize more app names and keep a saved second reviewer. Usage can read additional provider cost formats.
+- A later Claude Code answer after background work can complete the step. Refused tools and damaged output still fail it.
+- Large Git status reports no longer crash the app. Adding records to a CSV that contains only a separator or blank rows now writes the column headings.
+- After a dialog closes, the computer picks up changes from paired devices. Saving an MCP setup or switching an automation on or off checks for newer edits first.
+
 ## [1.4.2] - 2026-12-29
 
 ### Changed

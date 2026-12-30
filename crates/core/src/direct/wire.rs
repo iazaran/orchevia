@@ -1297,7 +1297,16 @@ impl Reader {
             false => &usage["prompt_cache_hit_tokens"],
         };
         let (input, output) = (&usage["prompt_tokens"], &usage["completion_tokens"]);
-        self.count_all(input, cached, output, &usage["cost"]);
+        // Some providers give an itemized total or a separate estimate.
+        let cost = [
+            &usage["cost"],
+            &usage["cost"]["total_cost"],
+            &usage["estimated_cost"],
+        ]
+        .into_iter()
+        .find(|price| price.is_number())
+        .unwrap_or(&Value::Null);
+        self.count_all(input, cached, output, cost);
     }
 
     fn responses(&mut self, event: &Value) {

@@ -249,6 +249,12 @@ async fn a3_what_came_in_a_pause_is_shown_and_told_once_if_wanted() {
     assert_eq!((missed.count, missed.problem), (1, None));
     assert_eq!(names(&missed.items), ["notes.txt"]);
 
+    let mut old = app.db.get_watcher(&id).unwrap().unwrap();
+    old.name.push_str(" (old)");
+    assert!(resume_if_unchanged(&app.db, &id, true, Some(&old))
+        .await
+        .is_err());
+    assert!(!app.db.get_watcher(&id).unwrap().unwrap().enabled);
     let twice = tokio::join!(resume(&app.db, &id, true), resume(&app.db, &id, true));
     assert!(twice.0.unwrap().enabled && twice.1.unwrap().enabled);
     // It is due at once.

@@ -95,12 +95,11 @@ Orchevia supports English, French, Dutch, German and Spanish.
 ## What's new
 
 **Version 1.4** adds [workflow reliability reports](./docs/getting-started.md#workflow-reliability)
-and a choice of Simple or Advanced. **1.4.2** keeps everyday tools visible in both views.
+and a choice of Simple or Advanced. **1.4.3** adds 14 read-only actions and four examples you can try without an account.
 
-- Review a linked online draft on desktop and accept, reject or copy it.
-- Reopen an arranged workflow with the same positions and zoom.
-- [Read a section of a Todoist or Asana project](./docs/business-apps.md#read-a-project-without-ai)
-  without an AI call. You can also connect LM Studio CLI and Nuxt UI MCP.
+- [List open pull requests, project tasks or contacts](./docs/business-apps.md#read-a-list-without-ai) with GitHub, GitLab, ClickUp, Airtable, Brevo or Clockify.
+- [Choose from 24 hosted AI services](./docs/agents.md) including Vercel AI Gateway, DeepInfra, Scaleway, SambaNova and SiliconFlow. You can also connect five more [MCP servers](./docs/integrations.md#connection-recipes).
+- Try a [shift handover](https://orchevia.dev/templates/shift-handover) or [triage a failing build](https://orchevia.dev/templates/triage-log) using made-up notes. Open the template and choose **Test it** after creating the workflow.
 
 [Read the changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 
@@ -206,7 +205,7 @@ model and permissions. **Find an AI to install** shows the others.
 <tr>
 <td width="50%" valign="top">
 
-**Connect your apps.** 19 business apps work in a step without any AI. 127 more setups are for
+**Connect your apps.** 25 business apps offer 94 ready actions without AI. 132 guided setups are for
 the apps that your AI may use. Each one says how you sign in.
 
 <img src="./docs/images/mcp-setups.webp" alt="Add an app: business apps such as Odoo and Pennylane, and apps for an AI step such as Google Workspace and Slack, with how you sign in." />
@@ -214,7 +213,7 @@ the apps that your AI may use. Each one says how you sign in.
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 69 templates for code, content, research, media
+**Start from a template.** Search 70 templates for code, content, research, media
 and data, or for mail, news and invoices that start by themselves. Many bring made-up examples, so
 you can test them first. If nothing matches, **Draft from this search** starts from your words.
 
@@ -320,7 +319,7 @@ or a passed test never merges or sends anything unless you add that step.
 
 ### And also
 
-- **127 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
+- **132 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Canva and Airtable, thousands more from the public registry, and any
   [online service that describes itself](./docs/steps-without-ai.md#find-a-service-by-name).
 - **Questions and feedback.** An AI step can [ask you first](./docs/execution.md#questions-from-an-ai-step-v053),

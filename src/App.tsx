@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
+import { subscribeWindows, isWindowOpen } from './lib/windows';
 import { watchCardLayout } from './lib/card-layout';
 import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
@@ -135,6 +136,7 @@ export function App(): React.JSX.Element {
         return;
       }
       if (document.querySelector('[aria-modal="true"]')) {
+        missed = true;
         if (browser) resumeActivity();
         return;
       }
@@ -155,12 +157,15 @@ export function App(): React.JSX.Element {
     const readMissed = (): void => {
       if (missed && !document.hidden) refresh();
     };
+    const stopWatching = subscribeWindows(() => {
+      // Wait for the portal to leave the document. A nested dialog may replace it.
+      if (missed && !isWindowOpen()) queueMicrotask(readMissed);
+    });
     const browser = pairedBrowser();
     if (browser) {
       window.addEventListener('orchevia-workspace-changed', refresh);
       document.addEventListener('visibilitychange', resumeActivity);
     } else if ('__TAURI_INTERNALS__' in window) {
-      document.addEventListener('visibilitychange', readMissed);
       void import('@tauri-apps/api/event')
         .then(({ listen }) => listen('orchevia://workspace-changed', refresh))
         .then((stop) => {
@@ -168,8 +173,10 @@ export function App(): React.JSX.Element {
           else unlisten = stop;
         });
     }
+    document.addEventListener('visibilitychange', readMissed);
     return () => {
       disposed = true;
+      stopWatching();
       unlisten?.();
       window.removeEventListener('orchevia-workspace-changed', refresh);
       document.removeEventListener('visibilitychange', resumeActivity);

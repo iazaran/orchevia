@@ -113,3 +113,13 @@ describe('schedule times', () => {
     expect(() => checkCron('++5 * * * *')).toThrow("Bad value '++5'");
   });
 });
+
+it.each(['5, 9 * * *', '5,,20 9 * * *', '0 9 * * ,1'])(
+  'rejects an empty cron list item in %s instead of adding every slot',
+  (expr) => {
+    expect(() => checkCron(expr)).toThrow();
+    expect(
+      nextRun({ kind: 'cron', expr }, 'utc', new Date('2026-04-09T08:00:00Z')),
+    ).toBeUndefined();
+  },
+);

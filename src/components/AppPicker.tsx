@@ -10,7 +10,7 @@ import {
 import type { OtherApp } from '../lib/app-words';
 import {
   APPS_CHECKED,
-  BUSINESS_APPS,
+  availableApps,
   isTested,
   type AppConnection,
   type AppDeed,
@@ -214,11 +214,11 @@ export function AppPicker({
         {intro}
         {app === null && typed === '' ? (
           <>
-            <AppTiles apps={BUSINESS_APPS} connections={connections} onOpen={setApp} />
+            <AppTiles apps={availableApps()} connections={connections} onOpen={setApp} />
             <p className="field-hint">
               Made from the official documentation of each app, read on {day}. Try a step
               before you rely on it.{' '}
-              {BUSINESS_APPS.every((one) => !isTested(one)) &&
+              {availableApps().every((one) => !isTested(one)) &&
                 'None was tested with a real account yet.'}
             </p>
           </>

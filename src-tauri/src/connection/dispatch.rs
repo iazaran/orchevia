@@ -420,7 +420,11 @@ pub(super) async fn dispatch(
             encode(crate::business::try_app_action(state, arg!("action"), arg!("vars")).await?)
         }
         "list_mcp_servers" => encode(commands::list_mcp_servers(state)?),
-        "save_mcp_server" => encode(commands::save_mcp_server(state, arg!("server"))?),
+        "save_mcp_server" => encode(commands::save_mcp_server(
+            state,
+            arg!("server"),
+            arg!("expected"),
+        )?),
         "delete_mcp_server" => encode(commands::delete_mcp_server(state, arg!("id"))?),
         "mcp_list_tools" => encode(commands::mcp_list_tools(state, arg!("serverId")).await?),
         "remembered_mcp_tools" => encode(commands::remembered_mcp_tools(state)?),
@@ -428,7 +432,11 @@ pub(super) async fn dispatch(
         "cancel_mcp_check" => encode(commands::cancel_mcp_check(state, arg!("serverId"))),
         "mcp_env_present" => encode(commands::mcp_env_present(arg!("names"))),
         "list_schedules" => encode(commands::list_schedules(state)?),
-        "save_schedule" => encode(commands::save_schedule(state, arg!("schedule"))?),
+        "save_schedule" => encode(commands::save_schedule(
+            state,
+            arg!("schedule"),
+            arg!("expected"),
+        )?),
         "delete_schedule" => encode(commands::delete_schedule(state, arg!("id"))?),
         "fire_schedule_now" => {
             encode(commands::fire_schedule_now(state, arg!("id"), arg!("workflowId")).await?)
@@ -441,7 +449,9 @@ pub(super) async fn dispatch(
             arg!("count"),
         )?),
         "list_watchers" => encode(commands::list_watchers(state)?),
-        "save_watcher" => encode(commands::save_watcher(state, arg!("watcher")).await?),
+        "save_watcher" => {
+            encode(commands::save_watcher(state, arg!("watcher"), arg!("expected")).await?)
+        }
         "try_watcher" => encode(commands::try_watcher(state, arg!("watcher")).await?),
         "watcher_scope_issues" => {
             encode(commands::watcher_scope_issues(state, arg!("watcher")).await?)
@@ -460,7 +470,9 @@ pub(super) async fn dispatch(
             encode(lookout::repeat_lookout(state, arg!("kind"), arg!("place")).await?)
         }
         "missed_by_watcher" => encode(lookout::missed_by_watcher(state, arg!("id")).await?),
-        "resume_watcher" => encode(lookout::resume_watcher(state, arg!("id"), arg!("tell")).await?),
+        "resume_watcher" => encode(
+            lookout::resume_watcher(state, arg!("id"), arg!("tell"), arg!("expected")).await?,
+        ),
         "workflow_risks" => encode(commands::workflow_risks(state, arg!("workflow"))?),
         "preflight" => encode(
             preflight::preflight(state, arg!("workflow"), arg!("by"), arg!("programs")).await?,

@@ -40,35 +40,48 @@ export function toChange<T extends object>(one: T): T {
  * brings it back. `read` brings what is saved now: a list on the screen can be
  * older. Fails when that cannot be read.
  */
-export async function mayReplace<T extends { id: string; name: string }>(
+export async function replacement<T extends { id: string; name: string }>(
   form: T,
   began: T | null,
   read: () => Promise<readonly T[]>,
-): Promise<boolean> {
-  if (began === null) return true;
+): Promise<{ expected?: T } | null> {
+  if (began === null) return {};
   const now = (await read()).find((one) => one.id === form.id);
-  if (now === undefined)
-    return (
-      !stored.has(began) ||
-      confirmDialog({
-        title: `Bring back '${began.name}'?`,
-        message:
-          'It was deleted while this form was open, for example on another device. Saving makes it again.',
-        confirmLabel: 'Bring back',
-        danger: true,
-      })
-    );
+  if (now === undefined) {
+    if (!stored.has(began)) return {};
+    return (await confirmDialog({
+      title: `Bring back '${began.name}'?`,
+      message:
+        'It was deleted while this form was open, for example on another device. Saving makes it again.',
+      confirmLabel: 'Bring back',
+      danger: true,
+    })) && !(await read()).some((one) => one.id === form.id)
+      ? {}
+      : null;
+  }
   const checked = wasChecked(now);
   const isLike = (other: T): boolean =>
     sameContent(settings(now, checked), settings(other, checked));
-  if (isLike(began) || isLike(form)) return true;
-  return confirmDialog({
+  if (isLike(began) || isLike(form)) return { expected: now };
+  const agreed = await confirmDialog({
     title: `Replace the newer version of '${now.name}'?`,
     message:
       'It was changed while this form was open, for example on another device. Saving puts everything back as this form has it.',
     confirmLabel: 'Replace',
     danger: true,
   });
+  if (!agreed) return null;
+  // The decision applies only to the version shown in the dialog.
+  const latest = (await read()).find((one) => one.id === form.id);
+  return latest !== undefined && isLike(latest) ? { expected: latest } : null;
+}
+
+export async function mayReplace<T extends { id: string; name: string }>(
+  form: T,
+  began: T | null,
+  read: () => Promise<readonly T[]>,
+): Promise<boolean> {
+  return (await replacement(form, began, read)) !== null;
 }
 
 /** For a form that shows why it was not saved. */

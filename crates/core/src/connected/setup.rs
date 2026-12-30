@@ -181,7 +181,24 @@ impl Setup {
                 .get(&s.workflow_id)
                 .ok_or("Missing schedule workflow.")?
                 .clone();
-            if !s.validate().is_empty() {
+            // Old versions accepted a blank list entry as a wildcard. Validate
+            // that legacy spelling on a copy only. Keep the original paused,
+            // with the error visible, until its owner chooses the intended time.
+            let mut checked = s.clone();
+            if let crate::schedule::ScheduleKind::Cron { expr } = &mut checked.kind {
+                *expr = expr
+                    .split_whitespace()
+                    .map(|field| {
+                        field
+                            .split(',')
+                            .map(|part| if part.is_empty() { "*" } else { part })
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+            }
+            if !checked.validate().is_empty() {
                 return Err("This setup has an incompatible schedule.".into());
             }
         }
@@ -310,6 +327,27 @@ mod tests {
         assert_eq!(copy.profiles.len(), 1);
         assert_eq!(copy.profiles[0].second_choice, None);
     }
+    #[test]
+    fn a_legacy_cron_arrives_unchanged_and_stays_paused() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let workflow = crate::workflow::sample_workflow();
+        db.upsert_workflow(&workflow).unwrap();
+        let mut copy = Setup::capture(&db, std::slice::from_ref(&workflow.id)).unwrap();
+        copy.schedules.push(serde_json::from_value(serde_json::json!({"id":"old","name":"Morning","workflowId":workflow.id,"enabled":true,"kind":{"kind":"cron","expr":"0 8 * * 1,"}})).unwrap());
+        let kind = copy.schedules[0].kind.clone();
+        let mut state = State {
+            device_id: "computer".into(),
+            ..State::default()
+        };
+        state.save(&db).unwrap();
+        copy.restore(&db, &mut state, "receipt").unwrap();
+        assert_eq!(db.list_workflows().unwrap().len(), 2);
+        let saved = db.list_schedules().unwrap().pop().unwrap();
+        assert!(!saved.enabled && saved.next_run_at.is_none());
+        assert_eq!(saved.kind, kind);
+        assert!(saved.kind.problem().is_some());
+    }
+
     #[test]
     fn steps_that_run_a_workflow_follow_its_copy_or_ask_again() {
         let db = SqliteDb::open_in_memory().unwrap();

@@ -12,6 +12,7 @@ import {
   newScheduleId,
   oneTimeCompleted,
   oneTimeSpent,
+  scheduleKindProblem,
   recordsFirst,
   watcherNextCheck,
   type NotificationPrefs,
@@ -37,7 +38,7 @@ import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { AlongsideLines, useHandOver } from './Alongside';
 import { useResume } from './ResumeQuestion';
-import { KEPT_NEWER, mayReplace, toChange } from './mayReplace';
+import { KEPT_NEWER, replacement, toChange } from './mayReplace';
 import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
 import { Switch } from './Switch';
 import { TouchDialog } from './TouchLabel';
@@ -251,11 +252,11 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
 
   // A problem is shown in the form, where it can be corrected.
   const saveSchedule = async (schedule: Schedule): Promise<void> => {
-    if (
-      !(await mayReplace(schedule, editingSchedule, () => getBackend().listSchedules()))
-    )
-      throw new Error(KEPT_NEWER);
-    await getBackend().saveSchedule(schedule);
+    const checked = await replacement(schedule, editingSchedule, () =>
+      getBackend().listSchedules(),
+    );
+    if (!checked) throw new Error(KEPT_NEWER);
+    await getBackend().saveSchedule(schedule, checked.expected);
     setEditingSchedule(null);
     setMessage(
       schedule.enabled
@@ -265,15 +266,20 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     reload();
   };
   const saveWatcher = async (watcher: Watcher): Promise<void> => {
-    if (!(await mayReplace(watcher, editingWatcher, () => getBackend().listWatchers())))
-      throw new Error(KEPT_NEWER);
+    const checked = await replacement(watcher, editingWatcher, () =>
+      getBackend().listWatchers(),
+    );
+    if (!checked) throw new Error(KEPT_NEWER);
     const paused = watchers.some((one) => one.id === watcher.id && !one.enabled);
     if (watcher.enabled && paused && asksAboutPause(watcher)) {
       // Save the rest first: turning it on asks what to do with the pause.
-      await getBackend().saveWatcher({ ...watcher, enabled: false });
+      const saved = await getBackend().saveWatcher(
+        { ...watcher, enabled: false },
+        checked.expected,
+      );
       setEditingWatcher(null);
       reload();
-      resumeWatcher(watcher);
+      resumeWatcher(saved);
       return;
     }
     const compared = watcher.enabled
@@ -282,6 +288,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     // On, it would work with what is new before the question is answered.
     await getBackend().saveWatcher(
       compared === undefined ? watcher : { ...watcher, enabled: false },
+      checked.expected,
     );
     setEditingWatcher(null);
     if (compared !== undefined) {
@@ -326,8 +333,14 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
 
   const setScheduleEnabled = (schedule: Schedule, enabled: boolean): void => {
     markSaving(schedule.id, true);
-    void getBackend()
-      .saveSchedule({ ...schedule, enabled })
+    const next = { ...schedule, enabled };
+    void replacement(next, toChange(schedule), () => getBackend().listSchedules())
+      .then((ok) => {
+        if (!ok) {
+          throw new Error('This automation was changed meanwhile. Try again.');
+        }
+        return getBackend().saveSchedule(next, ok.expected);
+      })
       .then(() => {
         setMessage(
           enabled
@@ -337,6 +350,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
         reload();
       })
       .catch((err: unknown) => {
+        reload();
         const text = errorMessage(err);
         setMessage(
           enabled && /trust/i.test(text)
@@ -354,6 +368,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   const { resuming, resume, question } = useResume({
     onError: (text) => {
       setMessage(text, 'error');
+      reload();
     },
     onResumed: (watcher, told) => {
       setMessage(
@@ -368,6 +383,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     const workflow = workflows.find((one) => one.id === watcher.workflowId);
     resume({
       id: watcher.id,
+      original: watcher,
       name: watcher.name,
       kind: watcher.kind === 'folderChanged' ? 'folder' : 'feed',
       onlyTells: workflow !== undefined && tellsOnly(workflow.definition),
@@ -379,8 +395,14 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
       return;
     }
     markSaving(watcher.id, true);
-    void getBackend()
-      .saveWatcher({ ...watcher, enabled })
+    const next = { ...watcher, enabled };
+    void replacement(next, toChange(watcher), () => getBackend().listWatchers())
+      .then((ok) => {
+        if (!ok) {
+          throw new Error('This automation was changed meanwhile. Try again.');
+        }
+        return getBackend().saveWatcher(next, ok.expected);
+      })
       .then(() => {
         setMessage(
           enabled
@@ -392,6 +414,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
         reload();
       })
       .catch((err: unknown) => {
+        reload();
         setMessage(errorMessage(err), 'error');
       })
       .finally(() => {
@@ -918,6 +941,9 @@ function ScheduleCard({
   onDelete: () => void;
 }): React.JSX.Element {
   const current = useAppStore((state) => state.automationsCurrent);
+  const invalid = scheduleKindProblem(s.kind) !== null;
+  // An older computer may still honour a cached slot. Keep Pause available.
+  const stillOn = invalid && s.enabled && !!pairedBrowser();
   const when = scheduleWhen(s);
   return (
     <div
@@ -932,7 +958,9 @@ function ScheduleCard({
           </div>
         </div>
         <div className="automation-head-actions">
-          {!s.enabled && oneTimeSpent(s) !== null ? (
+          {invalid && !stillOn ? (
+            <span className="status-pill status-paused">Paused</span>
+          ) : !s.enabled && oneTimeSpent(s) !== null ? (
             // A spent one-time schedule needs a new time, not a switch.
             <span
               className="status-pill status-cancelled"
@@ -969,17 +997,21 @@ function ScheduleCard({
         </div>
         <div>
           <dt>Next start</dt>
-          <dd title={current ? s.nextRunAt : undefined}>
-            {!current
-              ? 'Not known'
-              : !s.enabled && oneTimeSpent(s) !== null
-                ? '—'
-                : !s.enabled
-                  ? 'Paused'
-                  : s.nextRunAt !== undefined
-                    ? formatTime(s.nextRunAt)
-                    : '—'}
-            {current && overdueNote(s) !== null && (
+          <dd title={current && !invalid ? s.nextRunAt : undefined}>
+            {stillOn
+              ? 'This schedule may still run. Pause it and check the time on the computer.'
+              : invalid
+                ? 'Check the time of this schedule.'
+                : !current
+                  ? 'Not known'
+                  : !s.enabled && oneTimeSpent(s) !== null
+                    ? '—'
+                    : !s.enabled
+                      ? 'Paused'
+                      : s.nextRunAt !== undefined
+                        ? formatTime(s.nextRunAt)
+                        : '—'}
+            {!invalid && current && overdueNote(s) !== null && (
               <span className="fact-note">{overdueNote(s)}</span>
             )}
           </dd>

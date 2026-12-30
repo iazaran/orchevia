@@ -32,7 +32,17 @@ export function likelyActions(
       const answer: Marked = findAppChoices(sentence, connections);
       // One word of a sentence, such as “list”, says nothing.
       if (answer.named === undefined && answer.found < 2 && !answer.known) return [];
-      const choices = answer.choices.filter((one) => one.weak !== true);
+      // Opening a pull or merge request is a write. A listing cannot do it.
+      const opens =
+        /\b(?:open (?:a |the |new )|(?:create|submit|raise|make) (?:a |the )?)(?:new )?(?:pull|merge) requests?\b/iu.test(
+          sentence,
+        );
+      const choices = answer.choices.filter(
+        (one) =>
+          one.weak !== true &&
+          !(opens && (one.id === 'github/list-pulls' || one.id === 'gitlab/list-merges')),
+      );
+
       const own = choices.filter(({ app }) => isConnected(app, connections));
       return own.length > 0 ? own : choices;
     });

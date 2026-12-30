@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import {
-  BUSINESS_APPS,
+  availableApps,
   businessApp,
   isMicrosoftApp,
   type AppCompany,
@@ -32,9 +32,6 @@ const uses = (workflow: Workflow, one: AppConnection): boolean =>
 const needsCompany = (app: BusinessApp, { company }: AppConnection): boolean =>
   app.who?.list !== undefined && company === undefined;
 
-/** The apps that a person can connect with a key or a sign-in of their own. */
-const OWN_APPS = BUSINESS_APPS.filter((app) => !isMicrosoftApp(app));
-
 export function AppConnections({
   connections,
   reload,
@@ -42,6 +39,7 @@ export function AppConnections({
   connections: AppConnection[] | null;
   reload: () => Promise<void>;
 }): React.JSX.Element {
+  const ownApps = availableApps().filter((app) => !isMicrosoftApp(app));
   const workflows = useAppStore((s) => s.workflows);
   const [choosing, setChoosing] = useState(false);
   const [editing, setEditing] = useState<{
@@ -111,7 +109,7 @@ export function AppConnections({
       <p className="field-hint">
         Connect an app once. Your workflows can then look something up in it or prepare
         something there, such as a draft invoice, without AI. You can connect{' '}
-        {OWN_APPS.map((app) => app.name).join(', ')}. Excel, OneDrive, SharePoint, the
+        {ownApps.map((app) => app.name).join(', ')}. Excel, OneDrive, SharePoint, the
         calendar and To Do use your Microsoft account under Mailboxes.
       </p>
       {message !== null && (
@@ -220,7 +218,7 @@ export function AppConnections({
           <h3 className="modal-title">Connect a business app</h3>
           <div className="modal-body">
             <AppTiles
-              apps={OWN_APPS}
+              apps={ownApps}
               connections={connections ?? []}
               onOpen={(app) => {
                 setChoosing(false);

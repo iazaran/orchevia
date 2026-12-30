@@ -1059,8 +1059,21 @@ async fn scan_matching(watcher: &Watcher) -> Result<Vec<FoundFile>, String> {
 /// known, and only what comes later counts. Kinds that cannot say what came
 /// always start from now.
 pub async fn resume(db: &Arc<SqliteDb>, id: &str, tell: bool) -> Result<Watcher, String> {
+    resume_if_unchanged(db, id, tell, None).await
+}
+
+/// Only apply an answer to the paused watcher it was given for.
+pub async fn resume_if_unchanged(
+    db: &Arc<SqliteDb>,
+    id: &str,
+    tell: bool,
+    expected: Option<&Watcher>,
+) -> Result<Watcher, String> {
     let _watcher = hold(db, id).await;
     let before = paused_watcher(db, id)?;
+    if expected.is_some_and(|one| one != &before) {
+        return Err("This automation was changed meanwhile. Try again.".into());
+    }
     if before.enabled {
         return Ok(before);
     }

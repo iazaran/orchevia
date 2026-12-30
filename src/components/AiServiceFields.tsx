@@ -2,7 +2,7 @@
 // on this computer, and what the model may do (v1.2.0).
 import { Fragment, useEffect, useId, useState } from 'react';
 import {
-  AI_SERVICES,
+  availableServices,
   aiService,
   connectionAddress,
   connectionHost,
@@ -219,23 +219,23 @@ export function AiServiceFields({
           {service === undefined && <option value="">Choose a service</option>}
           <ServiceOptions
             title="With your key"
-            services={AI_SERVICES.filter(
+            services={availableServices().filter(
               (s) => s.local !== true && s.address !== '' && s.agent === undefined,
             )}
           />
           <ServiceOptions
             title="On this computer, without a key"
-            services={AI_SERVICES.filter((s) => s.local === true)}
+            services={availableServices().filter((s) => s.local === true)}
           />
           <ServiceOptions
             title="Your own"
-            services={AI_SERVICES.filter(
+            services={availableServices().filter(
               (s) => s.address === '' && s.agent === undefined,
             )}
           />
           <ServiceOptions
             title="Agents of another system"
-            services={AI_SERVICES.filter((s) => s.agent !== undefined)}
+            services={availableServices().filter((s) => s.agent !== undefined)}
           />
         </select>
         {service !== undefined && service.page !== '' && (

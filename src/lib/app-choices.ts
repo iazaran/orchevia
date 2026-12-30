@@ -10,6 +10,7 @@ import {
   appActionTitle,
   offersDeed,
   appFamily,
+  availableApps,
   BUSINESS_APPS,
   newAppAction,
   type AppAction,
@@ -241,7 +242,7 @@ export function findAppChoices(
     choices,
     found: best,
     known: exact || (others.length === 0 && best > 0 && best === words.length),
-    named: BUSINESS_APPS.filter((app) => named.includes(app.id)),
+    named: availableApps().filter((app) => named.includes(app.id)),
     others,
     exact,
   };

@@ -61,6 +61,27 @@
   ],
   "cases": [
     {
+      "about": "the separator line only",
+      "file": "sep=;\r\n",
+      "text": "[{\"source\":\"a.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"amount\":\"EUR 120.00\",\"date\":\"2026-12-10\"}]",
+      "outcomes": ["ready"],
+      "after": "sep=;\r\nSource;Supplier;Number;Currency;Amount;Date\r\na.pdf;Blue Harbor;INV-7;EUR;120.00;2026-12-10\r\n"
+    },
+    {
+      "about": "empty columns left after clearing a table",
+      "file": ";;;\n",
+      "text": "[{\"source\":\"a.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"amount\":\"EUR 120.00\",\"date\":\"2026-12-10\"}]",
+      "outcomes": ["ready"],
+      "after": ";;;\nSource;Supplier;Number;Currency;Amount;Date\na.pdf;Blue Harbor;INV-7;EUR;120.00;2026-12-10\n"
+    },
+    {
+      "about": "a header without data",
+      "file": "Source;Supplier;Number;Currency;Amount;Date\n",
+      "text": "[{\"source\":\"a.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"amount\":\"EUR 120.00\",\"date\":\"2026-12-10\"}]",
+      "outcomes": ["ready"],
+      "after": "Source;Supplier;Number;Currency;Amount;Date\na.pdf;Blue Harbor;INV-7;EUR;120.00;2026-12-10\n"
+    },
+    {
       "about": "new, copied, of another supplier, missing, in German format and revised",
       "file": null,
       "text": "Here is what I found:\n```json\n[{\"source\":\"a.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"amount\":\"EUR 120.00\",\"date\":\"2026-12-10\"},{\"source\":\"copy of a.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"amount\":\"EUR 120.00\",\"date\":\"2026-12-10\"},{\"source\":\"b.pdf\",\"supplier\":\"Pine Studio\",\"number\":\"INV-7\",\"currency\":\"EUR\",\"amount\":120.00,\"date\":\"2026-12-10\"},{\"source\":\"c.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-8\",\"currency\":\"EUR\",\"amount\":null,\"date\":\"2026-12-11\"},{\"source\":\"d.pdf\",\"supplier\":\"Pine Studio\",\"number\":\"INV-9\",\"amount\":\"1.250,50 €\",\"date\":\"12.12.2026\"},{\"source\":\"e.pdf\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"currency\":\"EUR\",\"amount\":\"135.00\",\"date\":\"2026-12-10\",\"note\":\"revised\"}]\n```\nTell me if you need more.",

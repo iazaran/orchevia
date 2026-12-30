@@ -1213,10 +1213,11 @@ pub fn list_mcp_servers(state: State<AppState>) -> Result<Vec<McpServerConfig>, 
 pub fn save_mcp_server(
     state: State<AppState>,
     server: McpServerConfig,
+    expected: Option<McpServerConfig>,
 ) -> Result<McpServerConfig, String> {
     state
         .db
-        .upsert_mcp_server(&server)
+        .save_mcp_server_if_unchanged(&server, expected.as_ref())
         .map_err(|e| e.to_string())?;
     state
         .db
@@ -1460,11 +1461,17 @@ pub fn list_schedules(
 pub fn save_schedule(
     state: State<AppState>,
     schedule: orchevia_core::schedule::Schedule,
+    expected: Option<orchevia_core::schedule::Schedule>,
 ) -> Result<orchevia_core::schedule::Schedule, String> {
     // Keep run bookkeeping from the stored copy and recompute the next slot
     // when timing changes or the schedule is re-enabled, so the UI shows it
     // immediately and never keeps a slot from the old timing.
-    let saved = orchevia_core::scheduler::save_schedule(&state.db, &schedule, chrono::Utc::now())?;
+    let saved = orchevia_core::scheduler::save_schedule_if_unchanged(
+        &state.db,
+        &schedule,
+        chrono::Utc::now(),
+        expected.as_ref(),
+    )?;
     state.scheduler_wake.notify_one();
     Ok(saved)
 }
@@ -1862,13 +1869,15 @@ pub fn list_watchers(
 pub async fn save_watcher(
     state: State<'_, AppState>,
     watcher: orchevia_core::schedule::Watcher,
+    expected: Option<orchevia_core::schedule::Watcher>,
 ) -> Result<orchevia_core::schedule::Watcher, String> {
-    keep_watcher(&state, watcher).await
+    keep_watcher(&state, watcher, expected.as_ref()).await
 }
 
 async fn keep_watcher(
     state: &AppState,
     mut watcher: orchevia_core::schedule::Watcher,
+    expected: Option<&orchevia_core::schedule::Watcher>,
 ) -> Result<orchevia_core::schedule::Watcher, String> {
     let _turn = state.watcher_turn.lock().await;
     let stored = |id: &str| state.db.get_watcher(id).map_err(|e| e.to_string());
@@ -1887,7 +1896,7 @@ async fn keep_watcher(
     watcher.prepare_save(stored(&watcher.id)?.as_ref());
     state
         .db
-        .upsert_watcher(&watcher)
+        .save_watcher_if_unchanged(&watcher, expected)
         .map_err(|e| e.to_string())?;
     state.scheduler_wake.notify_one();
     stored(&watcher.id)?.ok_or_else(|| "Failed to read back saved watcher.".to_string())
@@ -4279,12 +4288,20 @@ mod tests {
             .expect("watcher")
         };
         let (on, off) = tokio::join!(
-            super::keep_watcher(&state, watcher(true)),
-            super::keep_watcher(&state, watcher(false)),
+            super::keep_watcher(&state, watcher(true), None),
+            super::keep_watcher(&state, watcher(false), None),
         );
         assert!(on.expect("on").enabled);
         assert!(!off.expect("off").enabled);
-        assert!(!db.get_watcher("news").expect("db").expect("saved").enabled);
+        let paused = db.get_watcher("news").expect("db").expect("saved");
+        assert!(!paused.enabled);
+        let mut edited = paused.clone();
+        edited.name = "Different".into();
+        db.upsert_watcher(&edited).unwrap();
+        assert!(super::keep_watcher(&state, watcher(true), Some(&paused))
+            .await
+            .is_err());
+        assert_eq!(db.get_watcher("news").unwrap(), Some(edited));
     }
 
     #[test]

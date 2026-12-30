@@ -31,6 +31,25 @@ fn line(service: &str) -> Line {
 }
 
 #[test]
+fn chat_usage_keeps_the_total_price_when_the_service_breaks_it_down() {
+    for (details, price) in [
+        (
+            json!({"cost":{"total_cost":0.012,"input_tokens_cost":0.004}}),
+            Some(0.012),
+        ),
+        (json!({"estimated_cost":0.001}), Some(0.001)),
+        (json!({"cost":0.2,"estimated_cost":0.4}), Some(0.2)),
+        (json!({"cost":{"total_cost":-1}}), None),
+    ] {
+        let mut usage = details;
+        usage["prompt_tokens"] = json!(8);
+        usage["completion_tokens"] = json!(2);
+        let reader = read(Protocol::Chat, &[json!({"choices":[],"usage":usage})]);
+        assert_eq!(reader.so_far().unwrap().used.cost, price);
+    }
+}
+
+#[test]
 fn a_stream_is_read_in_any_pieces() {
     let text = "event: a\r\ndata: {\"n\":\r\ndata: 1}\r\n\r\n: ping\n\ndata: {\"n\":2}\n\ndata: [DONE]\n\ndata: {\"n\":3}";
     for size in [1, 3, 7, text.len()] {
@@ -455,4 +474,29 @@ async fn what_a_service_did_before_its_answer_broke_off_still_counts() {
     // Nothing had begun.
     let created = json!({"type": "response.created", "response": {}});
     assert!(read(Protocol::Responses, &[created]).so_far().is_none());
+}
+
+#[test]
+fn additional_services_stream_chat_and_receive_only_the_offered_tool() {
+    for id in [
+        "vercel",
+        "deepinfra",
+        "scaleway",
+        "sambanova",
+        "siliconflow",
+    ] {
+        let mut chat = talk(id);
+        let body = chat.body();
+        assert_eq!(body["messages"][1]["content"], "Hello", "{id}");
+        assert_eq!(body["tools"][0]["function"]["name"], "Read", "{id}");
+        assert_eq!(body["stream"], true);
+        let reader = read(
+            chat.service.protocol,
+            &[
+                json!({"choices":[{"delta":{"content":"Hello there"},"finish_reason":null}]}),
+                json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
+            ],
+        );
+        assert_eq!(chat.keep(reader).text, "Hello there", "{id}");
+    }
 }

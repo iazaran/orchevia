@@ -38,6 +38,13 @@ describe('the actions that a request possibly means', () => {
     expect(found).toContain('odoo/list-unpaid-invoices');
   });
 
+  it('distinguishes listing requests from creating them', () => {
+    expect(likelyActions('List open pull requests', [])).toContain('github/list-pulls');
+    expect(likelyActions('Create a new merge request', [])).not.toContain(
+      'gitlab/list-merges',
+    );
+  });
+
   it('are none for a request about something else', () => {
     expect(likelyActions('Sum up the news', [])).toEqual([]);
     expect(likelyActions('Fix the bug and open a pull request', [])).toEqual([]);

@@ -179,6 +179,51 @@
     "efforts": []
   },
   {
+    "id": "vercel",
+    "name": "Vercel AI Gateway",
+    "protocol": "chat",
+    "address": "https://ai-gateway.vercel.sh/v1",
+    "page": "https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "deepinfra",
+    "name": "DeepInfra",
+    "protocol": "chat",
+    "address": "https://api.deepinfra.com/v1/openai",
+    "page": "https://deepinfra.com/dash/api_keys",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "scaleway",
+    "name": "Scaleway (default project)",
+    "protocol": "chat",
+    "address": "https://api.scaleway.ai/v1",
+    "page": "https://www.scaleway.com/en/docs/generative-apis/api-cli/using-chat-api/",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "sambanova",
+    "name": "SambaNova",
+    "protocol": "chat",
+    "address": "https://api.sambanova.ai/v1",
+    "page": "https://cloud.sambanova.ai/apis",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
+    "id": "siliconflow",
+    "name": "SiliconFlow",
+    "protocol": "chat",
+    "address": "https://api.siliconflow.com/v1",
+    "page": "https://cloud.siliconflow.com/account/ak",
+    "efforts": [],
+    "echo": ["reasoning_content"]
+  },
+  {
     "id": "ollama",
     "name": "Ollama",
     "protocol": "chat",

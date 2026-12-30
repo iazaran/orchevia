@@ -4716,6 +4716,474 @@
           "docs": "https://developers.asana.com/reference/gettasksforsection"
         }
       ]
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "about": "Repositories and open pull requests.",
+      "words": "code git repository repositories",
+      "docs": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Personal access token",
+        "steps": [
+          "Create a fine-grained token for the repositories you want to read.",
+          "Copy the token and paste it here."
+        ],
+        "link": "https://github.com/settings/personal-access-tokens/new",
+        "note": "These actions only read. Your token can also make changes. Keep it private."
+      },
+      "base": "https://api.github.com",
+      "hosts": ["api.github.com"],
+      "says": ["message", "error", "err", "error/message", "error/type", "detail"],
+      "actions": [
+        {
+          "id": "list-repositories",
+          "name": "List repositories",
+          "help": "Repositories you can access, with the owner and default branch.",
+          "words": "repositories repos projects projets projecten projekte proyectos",
+          "reads": true,
+          "fields": [],
+          "request": { "path": "/user/repos" },
+          "list": ".",
+          "results": {
+            "id": "id",
+            "name": "full_name",
+            "person": "owner/login",
+            "reference": "default_branch",
+            "link": "html_url"
+          },
+          "needs": "Read access to repository metadata.",
+          "docs": "https://docs.github.com/en/rest/repos/repos#list-repositories-for-the-authenticated-user"
+        },
+        {
+          "id": "list-pulls",
+          "name": "List open pull requests",
+          "help": "Open pull requests in one repository, with the author and link.",
+          "words": "pull requests pr prs review merge",
+          "reads": true,
+          "fields": [
+            {
+              "name": "owner",
+              "label": "Owner",
+              "example": "shop",
+              "required": true,
+              "help": "The account or organization that owns the repository."
+            },
+            {
+              "name": "repo",
+              "label": "Repository name",
+              "example": "cart",
+              "required": true,
+              "help": "Use the name without the owner."
+            }
+          ],
+          "request": {
+            "path": "/repos/{owner}/{repo}/pulls",
+            "query": { "state": "open" }
+          },
+          "list": ".",
+          "results": {
+            "id": "id",
+            "number": "number",
+            "title": "title",
+            "person": "user/login",
+            "reference": "head/ref",
+            "changed": "updated_at",
+            "link": "html_url"
+          },
+          "needs": "Read access to pull requests.",
+          "docs": "https://docs.github.com/en/rest/pulls/pulls#list-pull-requests"
+        }
+      ],
+      "pages": {
+        "by": "page",
+        "send": "page",
+        "size": "per_page",
+        "most": 100,
+        "from": 1
+      }
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "about": "Projects and open merge requests on GitLab.com.",
+      "words": "code git projects",
+      "docs": "https://docs.gitlab.com/user/profile/personal_access_tokens/",
+      "signIn": {
+        "kind": "header",
+        "header": "PRIVATE-TOKEN",
+        "keyLabel": "Personal access token",
+        "steps": [
+          "Create a personal access token with read_api.",
+          "Copy the token and paste it here."
+        ],
+        "link": "https://gitlab.com/-/user_settings/personal_access_tokens",
+        "note": "These actions only read. Your token can also make changes. Keep it private."
+      },
+      "base": "https://gitlab.com",
+      "hosts": ["gitlab.com"],
+      "says": ["message", "error", "err", "error/message", "error/type", "detail"],
+      "actions": [
+        {
+          "id": "list-projects",
+          "name": "List projects",
+          "help": "Projects you belong to, with their IDs and links.",
+          "words": "project projects projets projecten projekte proyectos",
+          "reads": true,
+          "fields": [],
+          "request": { "path": "/api/v4/projects", "query": { "membership": "true" } },
+          "list": ".",
+          "results": {
+            "id": "id",
+            "name": ["path_with_namespace", "name"],
+            "link": "web_url",
+            "reference": "default_branch"
+          },
+          "needs": "Read access to projects.",
+          "docs": "https://docs.gitlab.com/api/projects/#list-all-projects"
+        },
+        {
+          "id": "list-merges",
+          "name": "List open merge requests",
+          "help": "Open merge requests in one project, with the author and link.",
+          "words": "merge requests mr review",
+          "reads": true,
+          "fields": [
+            {
+              "name": "project",
+              "label": "Project ID",
+              "example": "23",
+              "required": true,
+              "help": "Use the ID from List projects."
+            }
+          ],
+          "request": {
+            "path": "/api/v4/projects/{project}/merge_requests",
+            "query": { "state": "opened" }
+          },
+          "list": ".",
+          "results": {
+            "id": "id",
+            "number": "iid",
+            "title": "title",
+            "person": "author/username",
+            "reference": "source_branch",
+            "changed": "updated_at",
+            "link": "web_url"
+          },
+          "needs": "Read access to merge requests.",
+          "docs": "https://docs.gitlab.com/api/merge_requests/#list-project-merge-requests"
+        }
+      ],
+      "pages": {
+        "by": "page",
+        "send": "page",
+        "size": "per_page",
+        "most": 100,
+        "from": 1
+      }
+    },
+    {
+      "id": "airtable",
+      "name": "Airtable",
+      "about": "Bases, tables and records.",
+      "words": "spreadsheet database",
+      "docs": "https://airtable.com/developers/web/api/authentication",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Personal access token",
+        "steps": [
+          "Create a personal access token with schema.bases:read and add the bases you want. Add data.records:read to read rows.",
+          "Copy the token and paste it here."
+        ],
+        "link": "https://airtable.com/create/tokens",
+        "note": "These actions only read. Your token can also make changes. Keep it private."
+      },
+      "base": "https://api.airtable.com",
+      "hosts": ["api.airtable.com"],
+      "says": ["message", "error", "err", "error/message", "error/type", "detail"],
+      "actions": [
+        {
+          "id": "list-bases",
+          "name": "List bases",
+          "help": "Bases the token can open, with their IDs.",
+          "words": "database databases bases",
+          "reads": true,
+          "fields": [],
+          "request": { "path": "/v0/meta/bases" },
+          "list": "bases",
+          "results": { "id": "id", "name": "name", "kind": "permissionLevel" },
+          "needs": "Read access to the structure of the base.",
+          "docs": "https://airtable.com/developers/web/api/list-bases",
+          "pages": { "by": "cursor", "send": "offset", "next": "offset" }
+        },
+        {
+          "id": "list-tables",
+          "name": "List tables",
+          "help": "Tables in one base, with their IDs.",
+          "words": "tables table tableaux tabellen tablas",
+          "reads": true,
+          "fields": [
+            {
+              "name": "base",
+              "label": "Base ID",
+              "example": "app12345678901234",
+              "required": true,
+              "help": "Use the ID from List bases."
+            }
+          ],
+          "request": { "path": "/v0/meta/bases/{base}/tables" },
+          "list": "tables",
+          "results": { "id": "id", "name": "name", "description": "description" },
+          "needs": "Read access to the structure of the base.",
+          "docs": "https://airtable.com/developers/web/api/get-base-schema"
+        },
+        {
+          "id": "list-records",
+          "name": "List records",
+          "help": "Rows of one table. Description holds the fields of each row as JSON.",
+          "words": "rows records lines lignes rijen zeilen filas",
+          "reads": true,
+          "fields": [
+            {
+              "name": "base",
+              "label": "Base ID",
+              "example": "app12345678901234",
+              "required": true,
+              "help": "Use the ID from List bases."
+            },
+            {
+              "name": "table",
+              "label": "Table ID",
+              "example": "tbl12345678901234",
+              "required": true,
+              "help": "Use the ID from List tables."
+            }
+          ],
+          "request": { "path": "/v0/{base}/{table}" },
+          "list": "records",
+          "results": { "id": "id", "start": "createdTime", "description": "fields|json" },
+          "needs": "Read access to records.",
+          "docs": "https://airtable.com/developers/web/api/list-records",
+          "pages": {
+            "by": "cursor",
+            "send": "offset",
+            "next": "offset",
+            "size": "pageSize",
+            "most": 100
+          }
+        }
+      ],
+      "pace": 210
+    },
+    {
+      "id": "clickup",
+      "name": "ClickUp",
+      "about": "Workspaces, spaces and tasks in a list.",
+      "words": "planner",
+      "docs": "https://developer.clickup.com/docs/authentication",
+      "signIn": {
+        "kind": "header",
+        "header": "Authorization",
+        "keyLabel": "Personal API token",
+        "steps": [
+          "In ClickUp settings, open Apps and generate a personal API token.",
+          "Copy the token and paste it here."
+        ],
+        "link": "https://developer.clickup.com/docs/authentication",
+        "note": "These actions only read. Your token can also make changes. Keep it private."
+      },
+      "base": "https://api.clickup.com",
+      "hosts": ["api.clickup.com"],
+      "says": ["message", "error", "err", "error/message", "error/type", "detail"],
+      "actions": [
+        {
+          "id": "list-workspaces",
+          "name": "List workspaces",
+          "help": "Workspaces you belong to.",
+          "words": "workspace organization spaces",
+          "reads": true,
+          "fields": [],
+          "request": { "path": "/api/v2/team" },
+          "list": "teams",
+          "results": { "id": "id", "name": "name" },
+          "needs": "Your account can read workspaces.",
+          "docs": "https://developer.clickup.com/reference/getauthorizedteams"
+        },
+        {
+          "id": "list-spaces",
+          "name": "List spaces",
+          "help": "Spaces in one workspace.",
+          "words": "space spaces espaces ruimten bereiche espacios",
+          "reads": true,
+          "fields": [
+            {
+              "name": "workspace",
+              "label": "Workspace ID",
+              "example": "123456",
+              "required": true,
+              "help": "Use the ID from List workspaces."
+            }
+          ],
+          "request": { "path": "/api/v2/team/{workspace}/space" },
+          "list": "spaces",
+          "results": { "id": "id", "name": "name" },
+          "needs": "Your account can read spaces.",
+          "docs": "https://developer.clickup.com/reference/getspaces"
+        },
+        {
+          "id": "list-tasks",
+          "name": "List tasks",
+          "help": "Open tasks in one list, with their status and link.",
+          "words": "task tasks to do checklist list open status",
+          "reads": true,
+          "fields": [
+            {
+              "name": "list",
+              "label": "List ID",
+              "example": "123456789",
+              "required": true,
+              "help": "Copy the list ID from ClickUp."
+            }
+          ],
+          "request": {
+            "path": "/api/v2/list/{list}/task",
+            "query": { "include_closed": "false" }
+          },
+          "list": "tasks",
+          "results": {
+            "id": "id",
+            "title": "name",
+            "state": "status/status",
+            "link": "url",
+            "importance": "priority/priority",
+            "person": "assignees/0/username"
+          },
+          "needs": "Your account can read this list.",
+          "docs": "https://developer.clickup.com/reference/gettasks",
+          "pages": { "by": "page", "send": "page", "most": 100, "last": "last_page" }
+        }
+      ]
+    },
+    {
+      "id": "brevo",
+      "name": "Brevo",
+      "about": "Contact lists and email addresses.",
+      "words": "marketing email newsletter",
+      "docs": "https://developers.brevo.com/docs/getting-started",
+      "signIn": {
+        "kind": "header",
+        "header": "api-key",
+        "keyLabel": "API key",
+        "steps": [
+          "In Brevo, open SMTP & API and create an API key.",
+          "Copy the key and paste it here."
+        ],
+        "link": "https://app.brevo.com/settings/keys/api",
+        "note": "These actions only read. Your token can also make changes. Keep it private."
+      },
+      "base": "https://api.brevo.com",
+      "hosts": ["api.brevo.com"],
+      "says": ["message", "error", "err", "error/message", "error/type", "detail"],
+      "actions": [
+        {
+          "id": "list-lists",
+          "name": "List contact lists",
+          "help": "Contact lists with their IDs and names.",
+          "words": "lists groups listes lijsten listen listas",
+          "reads": true,
+          "fields": [],
+          "request": { "path": "/v3/contacts/lists" },
+          "list": "lists",
+          "results": { "id": "id", "name": "name", "reference": "folderId" },
+          "needs": "Read access to contact lists.",
+          "docs": "https://developers.brevo.com/reference/get-lists"
+        },
+        {
+          "id": "list-contacts",
+          "name": "List contacts",
+          "help": "Contacts with their email addresses and last change.",
+          "words": "contacts customers email clients klanten kunden clientes",
+          "reads": true,
+          "fields": [],
+          "request": { "path": "/v3/contacts" },
+          "list": "contacts",
+          "results": { "id": "id", "email": "email", "changed": "modifiedAt" },
+          "needs": "Read access to contacts.",
+          "docs": "https://developers.brevo.com/reference/get-contacts"
+        }
+      ],
+      "pages": { "by": "offset", "send": "offset", "size": "limit", "most": 50 }
+    },
+    {
+      "id": "clockify",
+      "name": "Clockify",
+      "about": "Workspaces and their projects on the global service.",
+      "words": "time tracking projects",
+      "docs": "https://docs.clockify.me/",
+      "signIn": {
+        "kind": "header",
+        "header": "X-Api-Key",
+        "keyLabel": "API key",
+        "steps": [
+          "In Clockify, open your profile settings and generate an API key for the global service.",
+          "Copy the key and paste it here."
+        ],
+        "link": "https://clockify.me/user/settings",
+        "note": "These actions only read. Your token can also make changes. Keep it private."
+      },
+      "base": "https://api.clockify.me",
+      "hosts": ["api.clockify.me"],
+      "says": ["message", "error", "err", "error/message", "error/type", "detail"],
+      "actions": [
+        {
+          "id": "list-workspaces",
+          "name": "List workspaces",
+          "help": "Workspaces you belong to.",
+          "words": "workspace organization spaces",
+          "reads": true,
+          "fields": [],
+          "request": { "path": "/api/v1/workspaces" },
+          "list": ".",
+          "results": { "id": "id", "name": "name" },
+          "needs": "Your account can read workspaces.",
+          "docs": "https://docs.clockify.me/"
+        },
+        {
+          "id": "list-projects",
+          "name": "List projects",
+          "help": "Projects in one workspace, with the client name.",
+          "words": "project projects projets projecten projekte proyectos",
+          "reads": true,
+          "fields": [
+            {
+              "name": "workspace",
+              "label": "Workspace ID",
+              "example": "123456",
+              "required": true,
+              "help": "Use the ID from List workspaces."
+            }
+          ],
+          "request": { "path": "/api/v1/workspaces/{workspace}/projects" },
+          "list": ".",
+          "results": {
+            "id": "id",
+            "name": "name",
+            "customer": "clientName",
+            "reference": "clientId"
+          },
+          "needs": "Read access to projects.",
+          "docs": "https://docs.clockify.me/",
+          "pages": {
+            "by": "page",
+            "send": "page",
+            "size": "page-size",
+            "most": 50,
+            "from": 1
+          }
+        }
+      ]
     }
   ]
 }

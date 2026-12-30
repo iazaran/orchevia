@@ -468,6 +468,10 @@ fn parse_cron_field(text: &str, min: u32, max: u32) -> Result<Vec<u32>, String> 
     let mut values = Vec::new();
     for part in text.split(',') {
         let part = part.trim();
+        // A dangling comma must never make a schedule run at every minute.
+        if part.is_empty() {
+            return Err(format!("Bad value '{part}' in '{text}'."));
+        }
         let (range, step) = match part.split_once('/') {
             Some((range, step)) => (
                 range,
@@ -630,6 +634,10 @@ pub fn evaluate_with_grace(
 ) -> (ScheduleDecision, Option<DateTime<Utc>>) {
     if !schedule.enabled {
         return (ScheduleDecision::Wait, schedule.next_run_at);
+    }
+    // Older versions could store a next slot for a malformed cron list.
+    if schedule.kind.problem().is_some() {
+        return (ScheduleDecision::Retire, None);
     }
     match &schedule.kind {
         ScheduleKind::OneTime { at } => {
@@ -1724,6 +1732,26 @@ mod tests {
         // TypeScript preview gives [59].
         assert_eq!(parse_cron_field("59/4294967295", 0, 59).unwrap(), vec![59]);
         assert_eq!(parse_cron_field("*/4294967295", 0, 59).unwrap(), vec![0]);
+    }
+
+    #[test]
+    fn a_missing_cron_entry_does_not_add_every_slot() {
+        for expr in ["5, 9 * * *", "5,,20 9 * * *", "0 9 * * ,1"] {
+            let kind = ScheduleKind::Cron { expr: expr.into() };
+            assert!(kind.problem().is_some(), "{expr}");
+            assert_eq!(next_run(&kind, "utc", utc(2026, 4, 9, 8, 0)), None);
+        }
+    }
+
+    #[test]
+    fn an_invalid_saved_cron_cannot_fire_its_cached_slot() {
+        let now = utc(2026, 4, 9, 8, 0);
+        let mut saved = interval(3600, Some(now));
+        saved.kind = ScheduleKind::Cron {
+            expr: "0 8 * * 1,".into(),
+        };
+        assert_eq!(evaluate(&saved, now), (ScheduleDecision::Retire, None));
+        assert!(parse_cron("/15 * * * *").is_ok());
     }
 
     #[test]

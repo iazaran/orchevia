@@ -25,6 +25,7 @@ it('puts every built-in in a domain shown on Home and Templates', () => {
     'content-calendar',
     'write-after-questions',
     'quick-follow-up',
+    'shift-handover',
   ]);
   expect(byDomain.get('business')).toEqual([
     'trip-itinerary',

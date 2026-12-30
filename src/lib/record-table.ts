@@ -21,6 +21,7 @@ interface Line {
 
 export interface RecordTable {
   exists: boolean;
+  hasHeader: boolean;
   content: string;
   sign: string;
   lineEnd: string;
@@ -115,6 +116,7 @@ export function openTable(
   const name = tableName(path);
   const table: RecordTable = {
     exists: found !== null,
+    hasHeader: false,
     content,
     sign: usual,
     lineEnd: '\n',
@@ -145,9 +147,10 @@ export function openTable(
   const [head, ...rows] = lines.filter((line) =>
     hasContent(line.cells.map((cell) => cell.text)),
   );
-  if (head === undefined) return table;
   const long = content.split('\r\n').length - 1;
   if (long * 2 > content.split('\n').length - 1) table.lineEnd = '\r\n';
+  if (head === undefined) return table;
+  table.hasHeader = true;
   table.columns = head.cells.map((cell) => cell.text.trim());
   table.rows = rows;
   return table;
@@ -251,8 +254,7 @@ export function tableWith(
   all += table.content.slice(from);
   if (added.length === 0) return all;
   if (all !== '' && all !== '\uFEFF' && !all.endsWith('\n')) all += table.lineEnd;
-  const isNew = table.rows.length === 0 && /^[\s\uFEFF]*$/.test(table.content);
-  if (isNew) {
+  if (!table.hasHeader) {
     // Excel takes a CSV file for one with old letters without it.
     if (all === '' && table.sign === ',') all += '\uFEFF';
     all += headOf(table) + table.lineEnd;

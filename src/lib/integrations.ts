@@ -99,10 +99,9 @@ export interface LegacyMcpSetup {
 
 /**
  * Servers that the companies run themselves, with a sign-in in the browser:
- * id, name, category, what it does, address, website. Found in the official
- * registry under the companies' own domains on 2026-12-24. Each address
- * answered then, and all but trivago's accept the sign-in of `mcp-remote`.
- * Their tools show only after signing in, so none are named here.
+ * id, name, category, what it does, address, website. Addresses come from
+ * the official registry or provider documentation. Apart from trivago,
+ * discover tools after signing in, with the access that the user grants.
  */
 const HOSTED: [string, string, McpCategory, string, string, string][] = [
   [
@@ -344,6 +343,38 @@ const HOSTED: [string, string, McpCategory, string, string, string][] = [
     'Edit and publish your Mintlify documentation.',
     'https://mcp.mintlify.com',
     'https://www.mintlify.com',
+  ],
+  [
+    'rovo',
+    'Atlassian Rovo',
+    'Code & tickets',
+    'Work with Jira, Confluence and Bitbucket Cloud through your Atlassian account.',
+    'https://mcp.atlassian.com/v2/mcp',
+    'https://support.atlassian.com/bitbucket-cloud/docs/connect-your-ai-coding-tools-to-bitbucket-cloud/',
+  ],
+  [
+    'mapbox',
+    'Mapbox',
+    'Web & research',
+    'Find places, get directions and estimate travel times.',
+    'https://mcp.mapbox.com/mcp',
+    'https://docs.mapbox.com/location-ai/mcp-servers/mcp-server/',
+  ],
+  [
+    'digitalocean',
+    'DigitalOcean',
+    'Data & cloud',
+    'Inspect and manage cloud resources, including apps and databases.',
+    'https://mcp.digitalocean.com/mcp',
+    'https://docs.digitalocean.com/reference/mcp/configure-mcp/',
+  ],
+  [
+    'cloudflare',
+    'Cloudflare API',
+    'Data & cloud',
+    'Look up and change Cloudflare resources within the permissions you grant.',
+    'https://mcp.cloudflare.com/mcp',
+    'https://github.com/cloudflare/mcp',
   ],
 ];
 
@@ -2835,6 +2866,34 @@ export const MCP_PRESETS: McpPreset[] = [
     tools: [{ name: 'homeassistant__GetLiveContext', args: '' }],
     placeholder: 'YOUR_HOME_ASSISTANT',
     source: 'https://www.home-assistant.io/integrations/mcp_server/',
+  },
+  {
+    id: 'google-developer',
+    name: 'Google Developer Knowledge',
+    category: 'Web & research',
+    summary: 'Search official guides for Google Cloud, Android, Firebase and the web.',
+    command: 'npx',
+    args: [
+      '-y',
+      'mcp-remote',
+      'https://developerknowledge.googleapis.com/mcp',
+      '--header',
+      'X-Goog-Api-Key:${GOOGLE_DEVELOPER_KNOWLEDGE_KEY}',
+    ],
+    env: ['GOOGLE_DEVELOPER_KNOWLEDGE_KEY'],
+    auth: 'env',
+    readOnly: true,
+    needs: 'Node.js and a Google Developer Knowledge API key',
+    steps: [
+      'Enable the Developer Knowledge API in Google Cloud and create a key restricted to it.',
+      'Export GOOGLE_DEVELOPER_KNOWLEDGE_KEY and restart Orchevia.',
+    ],
+    tools: [
+      { name: 'search_documents', args: 'query' },
+      { name: 'get_documents', args: 'names' },
+      { name: 'answer_query', args: 'query' },
+    ],
+    source: 'https://developers.google.com/knowledge/mcp',
   },
   ...hosted,
 ];

@@ -4,6 +4,7 @@ import { AgentRulesSection, AppsView, ToolsView } from './EnvironmentView';
 import { useAppStore } from '../store';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
 import { BUSINESS_APPS } from '../lib/business-apps';
+import { ConfirmHost } from './ConfirmDialog';
 import { MCP_PRESETS } from '../lib/integrations';
 
 afterEach(() => vi.restoreAllMocks());
@@ -180,7 +181,6 @@ it('sets up a second one of an app that is there already', () => {
 
 it('offers to update a server saved from an older setup, and saves it under the same id', async () => {
   const backend = __setMockBackendForTests();
-  const save = vi.spyOn(backend, 'saveMcpServer');
   const jira = {
     id: 'mcp-old',
     name: 'Jira',
@@ -188,6 +188,8 @@ it('offers to update a server saved from an older setup, and saves it under the 
     args: ['mcp-atlassian'],
     enabled: true,
   };
+  await backend.saveMcpServer(jira);
+  const save = vi.spyOn(backend, 'saveMcpServer');
   useAppStore.setState({ mcpServers: [jira], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
   expect(screen.getByText('From the Jira & Confluence setup')).toBeInTheDocument();
@@ -205,13 +207,16 @@ it('offers to update a server saved from an older setup, and saves it under the 
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(within(editor).getByRole('button', { name: 'Save app' }));
   await screen.findByText("Saved 'Jira & Confluence'.");
-  expect(save).toHaveBeenCalledWith({
-    id: 'mcp-old',
-    name: 'Jira & Confluence',
-    command: 'uvx',
-    args: ['mcp-atlassian', '--read-only'],
-    enabled: true,
-  });
+  expect(save).toHaveBeenCalledWith(
+    {
+      id: 'mcp-old',
+      name: 'Jira & Confluence',
+      command: 'uvx',
+      args: ['mcp-atlassian', '--read-only'],
+      enabled: true,
+    },
+    jira,
+  );
 });
 
 it('keeps an older server as it is once the update is dismissed', () => {
@@ -296,8 +301,11 @@ it('shows every setup of a category as set up when all of them are there', () =>
   render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Code & tickets' }));
+  // A service with ready actions and an MCP setup has one shared tile.
+  const shared = servers.filter((s) => BUSINESS_APPS.some((a) => a.id === s.id));
+  expect(screen.getAllByText('Set up for AI steps')).toHaveLength(shared.length);
   expect(screen.getAllByRole('button', { name: /, set up$/ })).toHaveLength(
-    servers.length,
+    servers.length - shared.length,
   );
   expect(screen.queryByText(/There is no ready setup/)).toBeNull();
 });
@@ -592,4 +600,65 @@ describe('the list of all apps', () => {
     expect(screen.getByLabelText('Search apps')).toHaveValue('Trello');
     expect(useAppStore.getState().pendingAppSearch).toBeNull();
   });
+});
+
+it('keeps a newer server when a paired device changed it during editing', async () => {
+  const backend = __setMockBackendForTests();
+  const server = {
+    id: 'docs',
+    name: 'Docs',
+    command: 'uvx',
+    args: ['mcp-server-fetch'],
+    enabled: true,
+  };
+  await backend.saveMcpServer(server);
+  useAppStore.setState({ mcpServers: [server], tools: [], adapters: [], profiles: [] });
+  render(
+    <>
+      <AppsView />
+      <ConfirmHost />
+    </>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Local' } });
+  await backend.saveMcpServer({ ...server, name: 'Remote' });
+  const save = vi.spyOn(backend, 'saveMcpServer');
+  fireEvent.click(screen.getByRole('button', { name: 'Save app' }));
+  await screen.findByRole('button', { name: 'Replace' });
+  fireEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+  );
+  expect(await screen.findByText(/Nothing was saved/)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('does not save if the app editor closes during the version check', async () => {
+  const backend = __setMockBackendForTests();
+  const server = {
+    id: 'docs',
+    name: 'Docs',
+    command: 'uvx',
+    args: ['mcp-server-fetch'],
+    enabled: true,
+  };
+  await backend.saveMcpServer(server);
+  useAppStore.setState({ mcpServers: [server], tools: [], adapters: [], profiles: [] });
+  render(<AppsView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Cancelled' } });
+  const save = vi.spyOn(backend, 'saveMcpServer');
+  let respond: () => void = () => {};
+  vi.spyOn(backend, 'listMcpServers').mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        respond = () => resolve([server]);
+      }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Save app' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await act(async () => {
+    respond();
+    await Promise.resolve();
+  });
+  expect(save).not.toHaveBeenCalled();
 });

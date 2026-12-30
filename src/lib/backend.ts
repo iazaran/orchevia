@@ -1161,7 +1161,10 @@ export interface Backend {
   gitCurrentBranch(workingDir: string): Promise<string>;
   gitBranches(workingDir: string): Promise<{ current: string; branches: string[] }>;
   listMcpServers(): Promise<McpServerConfig[]>;
-  saveMcpServer(server: McpServerConfig): Promise<McpServerConfig>;
+  saveMcpServer(
+    server: McpServerConfig,
+    expected?: McpServerConfig,
+  ): Promise<McpServerConfig>;
   deleteMcpServer(id: string): Promise<boolean>;
   mcpListTools(serverId: string): Promise<McpToolInfo[]>;
   /** What each saved app could do when it was last asked, by its id. Starts nothing. */
@@ -1172,7 +1175,7 @@ export interface Backend {
   mcpEnvPresent(names: string[]): Promise<{ name: string; present: boolean }[]>;
   githubState(): Promise<GitHubState>;
   listSchedules(): Promise<Schedule[]>;
-  saveSchedule(schedule: Schedule): Promise<Schedule>;
+  saveSchedule(schedule: Schedule, expected?: Schedule): Promise<Schedule>;
   deleteSchedule(id: string): Promise<boolean>;
   fireScheduleNow(id: string): Promise<{ runId: string }>;
   schedulePreview(
@@ -1181,7 +1184,7 @@ export interface Backend {
     count?: number,
   ): Promise<string[]>;
   listWatchers(): Promise<Watcher[]>;
-  saveWatcher(watcher: Watcher): Promise<Watcher>;
+  saveWatcher(watcher: Watcher, expected?: Watcher): Promise<Watcher>;
   watcherScopeIssues(watcher: Watcher): Promise<string[]>;
   /** What the site, page or mailbox of a watcher holds now. Nothing starts. */
   tryWatcher(watcher: Watcher): Promise<WatchLook>;
@@ -1195,7 +1198,7 @@ export interface Backend {
   /** What came while a watcher was paused. Nothing is recorded or started. */
   missedByWatcher(id: string): Promise<Missed>;
   /** `tell`: also what came in the pause. Otherwise it starts from now. */
-  resumeWatcher(id: string, tell: boolean): Promise<Watcher>;
+  resumeWatcher(id: string, tell: boolean, expected?: Watcher): Promise<Watcher>;
   workflowRisks(workflow: Workflow): Promise<RiskCategory[]>;
   /**
    * What the workflow needs and does not find. Reads only. `programs` also
@@ -2241,8 +2244,11 @@ class TauriBackend implements Backend {
   listMcpServers(): Promise<McpServerConfig[]> {
     return this.invoke('list_mcp_servers');
   }
-  saveMcpServer(server: McpServerConfig): Promise<McpServerConfig> {
-    return this.invoke('save_mcp_server', { server });
+  saveMcpServer(
+    server: McpServerConfig,
+    expected?: McpServerConfig,
+  ): Promise<McpServerConfig> {
+    return this.invoke('save_mcp_server', { server, ...(expected && { expected }) });
   }
   deleteMcpServer(id: string): Promise<boolean> {
     return this.invoke('delete_mcp_server', { id });
@@ -2268,8 +2274,8 @@ class TauriBackend implements Backend {
   listSchedules(): Promise<Schedule[]> {
     return this.invoke('list_schedules');
   }
-  saveSchedule(schedule: Schedule): Promise<Schedule> {
-    return this.invoke('save_schedule', { schedule });
+  saveSchedule(schedule: Schedule, expected?: Schedule): Promise<Schedule> {
+    return this.invoke('save_schedule', { schedule, ...(expected && { expected }) });
   }
   deleteSchedule(id: string): Promise<boolean> {
     return this.invoke('delete_schedule', { id });
@@ -2283,8 +2289,8 @@ class TauriBackend implements Backend {
   listWatchers(): Promise<Watcher[]> {
     return this.invoke('list_watchers');
   }
-  saveWatcher(watcher: Watcher): Promise<Watcher> {
-    return this.invoke('save_watcher', { watcher });
+  saveWatcher(watcher: Watcher, expected?: Watcher): Promise<Watcher> {
+    return this.invoke('save_watcher', { watcher, ...(expected && { expected }) });
   }
   watcherScopeIssues(watcher: Watcher): Promise<string[]> {
     return this.invoke('watcher_scope_issues', { watcher });
@@ -2310,8 +2316,8 @@ class TauriBackend implements Backend {
   missedByWatcher(id: string): Promise<Missed> {
     return this.invoke('missed_by_watcher', { id });
   }
-  resumeWatcher(id: string, tell: boolean): Promise<Watcher> {
-    return this.invoke('resume_watcher', { id, tell });
+  resumeWatcher(id: string, tell: boolean, expected?: Watcher): Promise<Watcher> {
+    return this.invoke('resume_watcher', { id, tell, expected });
   }
   workflowRisks(workflow: Workflow): Promise<RiskCategory[]> {
     return this.invoke('workflow_risks', { workflow });
@@ -9115,7 +9121,12 @@ class MockBackend implements Backend {
     return [...this.mcpServers.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async saveMcpServer(server: McpServerConfig): Promise<McpServerConfig> {
+  async saveMcpServer(
+    server: McpServerConfig,
+    expected?: McpServerConfig,
+  ): Promise<McpServerConfig> {
+    if (expected !== undefined && !sameContent(this.mcpServers.get(server.id), expected))
+      throw new Error('Nothing was saved. Close this form to see how it is now.');
     // Like db.rs upsert_mcp_server.
     const errors = validateMcpServer(server);
     if (errors.length > 0) throw new Error(`Invalid MCP server: ${errors.join('; ')}`);
@@ -9224,8 +9235,10 @@ class MockBackend implements Backend {
     return resolveAutomationInputs(workflow, schedule, manual ? 'manual' : undefined);
   }
 
-  async saveSchedule(input: Schedule): Promise<Schedule> {
+  async saveSchedule(input: Schedule, expected?: Schedule): Promise<Schedule> {
     const previous = this.schedules.get(input.id);
+    if (expected !== undefined && !sameContent(previous, expected))
+      throw new Error('This automation was changed meanwhile. Try again.');
     const schedule = prepareScheduleSave(input, previous);
     // Only turning a schedule on is refused (scheduler::save_schedule).
     const turningOn = schedule.enabled && previous?.enabled !== true;
@@ -9294,7 +9307,7 @@ class MockBackend implements Backend {
     return [...this.watchers.values()].map((watcher) => ({ ...watcher }));
   }
 
-  async saveWatcher(draft: Watcher): Promise<Watcher> {
+  async saveWatcher(draft: Watcher, expected?: Watcher): Promise<Watcher> {
     const watcher = normalizeWatcher(draft);
     const errors = validateWatcher(watcher);
     if (errors.length > 0) throw new Error(`Invalid watcher: ${errors.join('; ')}`);
@@ -9304,7 +9317,10 @@ class MockBackend implements Backend {
       const scopeIssues = await this.watcherScopeIssues(watcher);
       if (scopeIssues.length > 0) throw new Error(scopeIssues.join('; '));
     }
-    const saved = prepareWatcherSave(watcher, this.watchers.get(watcher.id));
+    const previous = this.watchers.get(watcher.id);
+    if (expected !== undefined && !sameContent(previous, expected))
+      throw new Error('This automation was changed meanwhile. Try again.');
+    const saved = prepareWatcherSave(watcher, previous);
     this.watchers.set(watcher.id, saved);
     this.persist();
     return { ...saved };
@@ -9414,7 +9430,9 @@ class MockBackend implements Backend {
   async missedByWatcher(id: string): Promise<Missed> {
     return structuredClone(this.lookouts.missed(id));
   }
-  async resumeWatcher(id: string, tell: boolean): Promise<Watcher> {
+  async resumeWatcher(id: string, tell: boolean, expected?: Watcher): Promise<Watcher> {
+    if (expected !== undefined && !sameContent(this.watchers.get(id), expected))
+      throw new Error('This automation was changed meanwhile. Try again.');
     return this.lookouts.resume(id, tell);
   }
 

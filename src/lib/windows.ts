@@ -19,7 +19,7 @@ const put = (next: readonly HTMLElement[]): void => {
   places = next;
   listeners.forEach((listener) => listener());
 };
-const subscribe = (listener: () => void): (() => void) => {
+export const subscribeWindows = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
@@ -37,7 +37,7 @@ export const isWindowOpen = (): boolean => top() !== null;
 
 /** The place for messages in the window on top, or `null` without a window. */
 export const useTopWindow = (): HTMLElement | null =>
-  useSyncExternalStore(subscribe, top);
+  useSyncExternalStore(subscribeWindows, top);
 
 const watchHidden = (listener: () => void): (() => void) => {
   document.addEventListener('visibilitychange', listener);

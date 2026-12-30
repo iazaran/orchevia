@@ -1303,17 +1303,17 @@ function ConnectStep({
       setChecking(false);
     });
   };
-  const save = (server: McpServerConfig): void => {
+  const save = (server: McpServerConfig, expected?: McpServerConfig): void => {
     const errors = validateMcpServer(server);
     if (errors.length > 0) {
       onMessage(errors[0] ?? 'This app cannot be saved like this.', 'error');
       return;
     }
     void getBackend()
-      .saveMcpServer(server)
+      .saveMcpServer(server, expected)
       .then(() => refreshIntegrations())
       .then(() => {
-        setEditing(null);
+        setEditing((current) => (current === editing ? null : current));
         onMessage(`Saved '${server.name}'. Choose Check this app to see what it can do.`);
       })
       .catch((err: unknown) => {

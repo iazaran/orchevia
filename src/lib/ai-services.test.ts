@@ -168,3 +168,18 @@ describe('where the questions go', () => {
     expect(staysHere({ service: 'anthropic' })).toBe(false);
   });
 });
+
+it.each([
+  ['vercel', 'https://ai-gateway.vercel.sh/v1'],
+  ['deepinfra', 'https://api.deepinfra.com/v1/openai'],
+  ['scaleway', 'https://api.scaleway.ai/v1'],
+  ['sambanova', 'https://api.sambanova.ai/v1'],
+  ['siliconflow', 'https://api.siliconflow.com/v1'],
+])('keeps the %s service on its own host and asks for a key', (service, address) => {
+  const connection = { service, address: 'https://other.example/v1' };
+  expect(connectionAddress(connection)).toEqual({ address });
+  expect(connectionProblems(connection, 'vendor/model', undefined)).not.toEqual([]);
+  expect(
+    connectionProblems({ ...connection, key: 'my-key' }, 'vendor/model', undefined),
+  ).toEqual([]);
+});

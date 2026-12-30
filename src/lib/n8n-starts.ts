@@ -33,6 +33,7 @@ function readRule(rule: unknown): { at: ScheduleKind | null; notes: string[] } {
     return { hour: count('triggerAtHour', 0), minute: count('triggerAtMinute', 0) };
   };
   const every = (size: number, unit: 'days' | 'weeks' | 'months'): null => {
+    if (!Number.isSafeInteger(size) || size <= 1) return null;
     const said = {
       days: `n8n started it every ${String(size)} days.`,
       weeks: `n8n started it every ${String(size)} weeks.`,
@@ -48,19 +49,37 @@ function readRule(rule: unknown): { at: ScheduleKind | null; notes: string[] } {
     switch (kind) {
       case 'seconds': {
         const size = count('secondsInterval', 30);
-        if (!(size > 0)) return null;
+        if (!Number.isSafeInteger(size) || size <= 0) return null;
         notes.push(
           `n8n started it every ${String(size)} seconds. Orchevia starts at most once a minute.`,
         );
         return { kind: 'interval', everySecs: 60 };
       }
-      case 'minutes':
-        return { kind: 'interval', everySecs: count('minutesInterval', 5) * 60 };
+      case 'minutes': {
+        const size = count('minutesInterval', 5);
+        return Number.isSafeInteger(size)
+          ? { kind: 'interval', everySecs: size * 60 }
+          : null;
+      }
       case 'hours': {
         const size = count('hoursInterval', 1);
         const minute = count('triggerAtMinute', 0);
-        if (!(size >= 1 && size <= 23)) return null;
-        if (24 % size !== 0) return { kind: 'interval', everySecs: size * 3600 };
+        if (
+          !Number.isInteger(size) ||
+          size < 1 ||
+          size > 23 ||
+          !Number.isInteger(minute) ||
+          minute < 0 ||
+          minute > 59
+        )
+          return null;
+        if (24 % size !== 0) {
+          if (minute !== 0)
+            notes.push(
+              `The interval cannot keep minute ${String(minute)}. Check the proposed times before turning it on.`,
+            );
+          return { kind: 'interval', everySecs: size * 3600 };
+        }
         const hours = size === 1 ? '*' : `*/${String(size)}`;
         return { kind: 'cron', expr: `${String(minute)} ${hours} * * *` };
       }
@@ -72,6 +91,18 @@ function readRule(rule: unknown): { at: ScheduleKind | null; notes: string[] } {
         const size = count('weeksInterval', 1);
         if (size !== 1) return every(size, 'weeks');
         const named = field(rule, 'triggerAtDay');
+        if (
+          named !== undefined &&
+          (!Array.isArray(named) ||
+            listOf(named).some(
+              (day) =>
+                !(
+                  typeof day === 'number' ||
+                  (typeof day === 'string' && /^[0-6]$/u.test(day))
+                ) || DAYS[Number(day)] === undefined,
+            ))
+        )
+          return null;
         const days = (named === undefined ? [0] : listOf(named)).flatMap(
           (day) => DAYS[Number(day)] ?? [],
         );
@@ -91,13 +122,25 @@ function readRule(rule: unknown): { at: ScheduleKind | null; notes: string[] } {
         };
       }
       case 'cronExpression': {
-        const words = textOf(field(rule, 'expression')).trim().split(/\s+/);
+        const words = textOf(field(rule, 'expression'))
+          .trim()
+          .replace(/\s*,\s*/g, ',')
+          .split(/\s+/);
+        if (words.length !== 5 && words.length !== 6) return null;
         // n8n takes seconds in front. Orchevia starts at most once a minute.
         if (words.length === 6 && !/^\d+$/.test(words[0] ?? '')) {
           notes.push(
             'n8n started it more than once a minute. Orchevia starts at most once a minute.',
           );
           return null;
+        }
+        if (words.length === 6) {
+          const seconds = Number(words[0]);
+          if (seconds > 59) return null;
+          if (seconds !== 0)
+            notes.push(
+              'The proposal starts at the beginning of the minute. Check the time before turning it on.',
+            );
         }
         return { kind: 'cron', expr: words.slice(-5).join(' ') };
       }
