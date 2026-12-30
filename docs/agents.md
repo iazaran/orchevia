@@ -573,6 +573,14 @@ reconnecting a claude.ai connector can rename it, for example from
 The choice is stored as the `agents.abilities` setting:
 `{"browser": true, "allowedTools": ["mcp__claude_ai_Slack", "WebFetch"]}`.
 
+## Claude Code results
+
+When background work finishes, Claude Code can send another result. Orchevia uses
+the latest answer. If the final message is blank, it keeps assistant text from
+the same turn. A turn with no answer stays incomplete. If the program stops at a
+limit, you can still read the partial answer. A later message cannot turn a
+refused tool call or a damaged stream into a successful step.
+
 ## Refused tool calls
 
 Headless `claude -p` never asks for permission. A tool that the Claude Code

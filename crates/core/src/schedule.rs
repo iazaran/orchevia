@@ -173,6 +173,16 @@ impl ScheduleKind {
 }
 
 impl Schedule {
+    /// Scheduler bookkeeping is not an edit. Mirror sameSettings in scheduler.ts.
+    pub(crate) fn same_settings(&self, expected: &Self) -> bool {
+        let mut before = expected.clone();
+        before.last_run_at = self.last_run_at;
+        before.next_run_at = self.next_run_at;
+        before.last_status = self.last_status.clone();
+        before.deferred_slot = self.deferred_slot;
+        self == &before
+    }
+
     pub fn validate(&self) -> Vec<String> {
         let mut errors = Vec::new();
         if self.id.trim().is_empty() {
@@ -950,6 +960,19 @@ fn filled(value: Option<&str>) -> Option<&str> {
 }
 
 impl Watcher {
+    /// A poll can finish between the last read and pressing Pause.
+    pub(crate) fn same_settings(&self, expected: &Self) -> bool {
+        let mut before = expected.clone();
+        before.last_head_sha = self.last_head_sha.clone();
+        before.last_checked_at = self.last_checked_at;
+        before.last_result = self.last_result.clone();
+        before.more = self.more;
+        if self.enabled && self.last_checked_at.is_some() {
+            before.start_with_newest = self.start_with_newest;
+        }
+        self == &before
+    }
+
     /// Keep only the details this kind uses, without stray spaces.
     pub fn normalize(&mut self) {
         let keep = |value: &Option<String>, used: bool| {

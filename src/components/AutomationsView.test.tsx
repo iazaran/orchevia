@@ -859,6 +859,7 @@ it('asks before a switch replaces settings changed on a paired device', async ()
     await screen.findByRole('switch', { name: "Run schedule 'New name'" }),
   ).toBeVisible();
   expect(screen.queryByText(/Close this form/)).toBeNull();
+  expect(screen.queryByText(/changed meanwhile/)).toBeNull();
   expect((await backend.listSchedules())[0]).toMatchObject({
     name: 'New name',
     enabled: true,

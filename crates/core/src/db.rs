@@ -3925,7 +3925,7 @@ impl SqliteDb {
                     server,
                 )?
             {
-                return Err(DbError::Io(
+                return Err(DbError::Refused(
                     "Nothing was saved. Close this form to see how it is now.".into(),
                 ));
             }
@@ -4167,9 +4167,26 @@ impl SqliteDb {
                 errors.join("; ")
             )));
         }
-        if let Some(before) = expected {
-            if before.id != watcher.id || !self.record_watcher_check(before, watcher)? {
-                return Err(DbError::Io(
+        if let Some(expected) = expected {
+            // Keep the last poll. If it finishes while saving, check the settings
+            // again and retry against the updated row, as for schedules.
+            let mut saved = false;
+            for _ in 0..5 {
+                let Some(current) = self.get_watcher(&watcher.id)? else {
+                    break;
+                };
+                if !current.same_settings(expected) {
+                    break;
+                }
+                let mut next = watcher.clone();
+                next.prepare_save(Some(&current));
+                if self.record_watcher_check(&current, &next)? {
+                    saved = true;
+                    break;
+                }
+            }
+            if !saved {
+                return Err(DbError::Refused(
                     "This automation was changed meanwhile. Try again.".into(),
                 ));
             }

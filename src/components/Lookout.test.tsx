@@ -474,3 +474,23 @@ it.each(['resumed', 'deleted'])(
     expect(resume).not.toHaveBeenCalled();
   },
 );
+
+it('pauses when a check just finished, without losing its result', async () => {
+  await backend.lookForNew('feed', SITE);
+  await backend.repeatLookout('feed', SITE);
+  const [checked] = await backend.listWatchers();
+  if (!checked) throw new Error('fixture');
+  const before = {
+    ...checked,
+    lastCheckedAt: '2025-03-10T09:00:00Z',
+    lastResult: 'earlier check',
+    more: !checked.more,
+  };
+  const paused = await backend.saveWatcher({ ...before, enabled: false }, before);
+  expect(paused.enabled).toBe(false);
+  expect(paused.lastCheckedAt).toBe(checked.lastCheckedAt);
+  expect(paused.lastResult).toBe(checked.lastResult);
+  await expect(backend.saveWatcher({ ...before, enabled: true }, before)).rejects.toThrow(
+    /changed meanwhile/,
+  );
+});

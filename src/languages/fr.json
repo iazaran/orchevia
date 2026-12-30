@@ -8275,7 +8275,7 @@
   "Row {0}, {1}": "Ligne {0}, {1}",
   "Rows at most": "Lignes au maximum",
   "Rows in a table": "Des lignes dans un tableau",
-  "Rows of one table. Description holds the fields of each row as JSON.": "Lignes d’une table. La description contient les champs de chaque ligne au format JSON.",
+  "Rows of one table. The Notes column contains the fields of each row as JSON.": "Lignes d’une table. Les champs de chaque ligne figurent dans Notes au format JSON.",
   "Rules for every AI step (optional)": "Règles pour chaque étape d’IA (facultatif)",
   "Rules of Claude Code, one per line. When the AI agent may not use one of them, Orchevia asks you before the run.": "Des règles de Claude Code, une par ligne. Quand l’agent d’IA ne peut pas en utiliser une, Orchevia vous demande avant l’exécution.",
   "Rules of Claude Code, one per line. When the AI agent may not use one of them, Orchevia asks you before the run. {0} may not use: {1}.": "Des règles de Claude Code, une par ligne. Quand l’agent d’IA ne peut pas en utiliser une, Orchevia vous demande avant l’exécution. {0} ne peut pas utiliser : {1}.",

@@ -336,12 +336,13 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     const next = { ...schedule, enabled };
     void replacement(next, toChange(schedule), () => getBackend().listSchedules())
       .then((ok) => {
-        if (!ok) {
-          throw new Error('This automation was changed meanwhile. Try again.');
-        }
-        return getBackend().saveSchedule(next, ok.expected);
+        return ok ? getBackend().saveSchedule(next, ok.expected) : null;
       })
-      .then(() => {
+      .then((saved) => {
+        if (!saved) {
+          reload();
+          return;
+        }
         setMessage(
           enabled
             ? `Resumed schedule '${schedule.name}'.`
@@ -398,12 +399,13 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     const next = { ...watcher, enabled };
     void replacement(next, toChange(watcher), () => getBackend().listWatchers())
       .then((ok) => {
-        if (!ok) {
-          throw new Error('This automation was changed meanwhile. Try again.');
-        }
-        return getBackend().saveWatcher(next, ok.expected);
+        return ok ? getBackend().saveWatcher(next, ok.expected) : null;
       })
-      .then(() => {
+      .then((saved) => {
+        if (!saved) {
+          reload();
+          return;
+        }
         setMessage(
           enabled
             ? recordsFirst(watcher.kind)

@@ -106,7 +106,7 @@ tools for an AI step. The two are set up separately.
 On Home, type `GitHub pull requests` and choose **List open pull requests**. Connect a token limited to the repository, with permission to read pull requests. Enter the owner and the repository name separately, then run the step. Use the returned titles, authors and links in a report. This does not need a local clone. The GitHub steps for a checked-out project still use the GitHub CLI.
 
 - On GitLab.com, **List projects** gives you the numeric project ID for **List open merge requests**.
-- In Airtable, start with **List bases**, then **List tables**. Use the two IDs for **List records**. Each row keeps the table’s own field names as JSON in Description.
+- In Airtable, start with **List bases**, then **List tables**. Use the two IDs for **List records**. Each row keeps the table’s own field names as JSON in **Notes**.
 - For ClickUp, copy the list ID from ClickUp to read open tasks. A space ID and a list ID are different.
 - In Brevo, **List contact lists** shows the groups. **List contacts** reads account contacts, including email addresses. Share results only with the people who need them.
 - For Clockify’s global service, choose the workspace ID from **List workspaces** to read its projects.

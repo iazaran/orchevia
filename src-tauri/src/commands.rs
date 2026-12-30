@@ -1893,7 +1893,12 @@ async fn keep_watcher(
         }
     }
     // Read after that: it can have checked for something new meanwhile.
-    watcher.prepare_save(stored(&watcher.id)?.as_ref());
+    if expected.is_none() {
+        watcher.prepare_save(stored(&watcher.id)?.as_ref());
+    } else {
+        // The guarded write merges current poll information on every attempt.
+        watcher.normalize();
+    }
     state
         .db
         .save_watcher_if_unchanged(&watcher, expected)
@@ -4302,6 +4307,17 @@ mod tests {
             .await
             .is_err());
         assert_eq!(db.get_watcher("news").unwrap(), Some(edited));
+        let expected = watcher(true);
+        let mut checked = expected.clone();
+        checked.last_checked_at = Some(chrono::Utc::now());
+        checked.last_result = Some("quiet".into());
+        db.upsert_watcher(&checked).unwrap();
+        let paused = super::keep_watcher(&state, watcher(false), Some(&expected))
+            .await
+            .unwrap();
+        assert!(!paused.enabled);
+        assert_eq!(paused.last_checked_at, checked.last_checked_at);
+        assert_eq!(paused.last_result, checked.last_result);
     }
 
     #[test]

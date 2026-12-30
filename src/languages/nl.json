@@ -8275,7 +8275,7 @@
   "Row {0}, {1}": "Rij {0}, {1}",
   "Rows at most": "Maximaal aantal regels",
   "Rows in a table": "Regels in een tabel",
-  "Rows of one table. Description holds the fields of each row as JSON.": "Rijen van een tabel. De beschrijving bevat de velden van elke rij als JSON.",
+  "Rows of one table. The Notes column contains the fields of each row as JSON.": "Rijen van een tabel. In Notities staan de velden van elke rij als JSON.",
   "Rules for every AI step (optional)": "Regels voor elke AI-stap (optioneel)",
   "Rules of Claude Code, one per line. When the AI agent may not use one of them, Orchevia asks you before the run.": "Regels van Claude Code, één per regel. Als de AI-agent er een niet mag gebruiken, vraagt Orchevia het je vóór de uitvoering.",
   "Rules of Claude Code, one per line. When the AI agent may not use one of them, Orchevia asks you before the run. {0} may not use: {1}.": "Regels van Claude Code, één per regel. Als de AI-agent er een niet mag gebruiken, vraagt Orchevia het je vóór de uitvoering. {0} mag niet gebruiken: {1}.",

@@ -350,6 +350,7 @@ import type {
 import {
   isGithubKind,
   oneTimeSpent,
+  sameSettings,
   prepareScheduleSave,
   prepareWatcherSave,
   resolveAutomationInputs,
@@ -9237,7 +9238,7 @@ class MockBackend implements Backend {
 
   async saveSchedule(input: Schedule, expected?: Schedule): Promise<Schedule> {
     const previous = this.schedules.get(input.id);
-    if (expected !== undefined && !sameContent(previous, expected))
+    if (expected !== undefined && !sameSettings(previous, expected))
       throw new Error('This automation was changed meanwhile. Try again.');
     const schedule = prepareScheduleSave(input, previous);
     // Only turning a schedule on is refused (scheduler::save_schedule).
@@ -9318,7 +9319,7 @@ class MockBackend implements Backend {
       if (scopeIssues.length > 0) throw new Error(scopeIssues.join('; '));
     }
     const previous = this.watchers.get(watcher.id);
-    if (expected !== undefined && !sameContent(previous, expected))
+    if (expected !== undefined && !sameSettings(previous, expected))
       throw new Error('This automation was changed meanwhile. Try again.');
     const saved = prepareWatcherSave(watcher, previous);
     this.watchers.set(watcher.id, saved);

@@ -14,7 +14,7 @@ All notable changes are recorded here, following
 
 ### Fixed
 
-- A missing value in a list of schedule times could start extra runs. Invalid schedules now wait for correction. Imported n8n schedules flag changes in timing.
+- A missing value in a list of schedule times could start extra runs. Orchevia pauses invalid schedules and explains why in the Inbox. Imported n8n schedules flag changes in timing.
 - Workflow drafts recognize more app names and keep a saved second reviewer. Usage can read additional provider cost formats.
 - A later Claude Code answer after background work can complete the step. Refused tools and damaged output still fail it.
 - Large Git status reports no longer crash the app. Adding records to a CSV that contains only a separator or blank rows now writes the column headings.

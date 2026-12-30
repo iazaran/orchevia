@@ -6,6 +6,7 @@ import { withItsRules } from './ai-rules';
 import type { AgentProfile } from './agents';
 import { secondOf } from './no-answer';
 import {
+  sameContent,
   commandPublishes,
   isPublicationStep,
   resolveRunInputs,
@@ -946,4 +947,35 @@ export function validateWatcherScope(
       ];
   }
   return [];
+}
+
+/** What schedules and watchers change by themselves. */
+const BY_ITSELF = new Set([
+  'lastRunAt',
+  'nextRunAt',
+  'lastStatus',
+  'deferredSlot',
+  'lastHeadSha',
+  'lastCheckedAt',
+  'lastResult',
+  'more',
+]);
+const settings = (record: object, checked: boolean): object =>
+  Object.fromEntries(
+    Object.entries(record).filter(
+      // The first check of a watcher takes this back, and before it a person decides.
+      ([key]) => !BY_ITSELF.has(key) && !(checked && key === 'startWithNewest'),
+    ),
+  );
+const wasChecked = (record: object): boolean =>
+  'enabled' in record &&
+  record.enabled === true &&
+  'lastCheckedAt' in record &&
+  typeof record.lastCheckedAt === 'string';
+
+/** Compare the settings people can change. A completed check is not a change of settings. */
+export function sameSettings(now: object | undefined, previous: object): boolean {
+  if (now === undefined) return false;
+  const checked = wasChecked(now);
+  return sameContent(settings(now, checked), settings(previous, checked));
 }

@@ -280,6 +280,8 @@ it('keeps saved labels but offers only actions a paired computer understands', a
     ai.setExpandedServicesAvailable(false);
     expect(apps.availableApps().map((app) => app.id)).not.toContain('github');
     expect(ids('GitHub')).toEqual([]);
+    expect(findAppChoices('Airtable').others[0]?.setup).toBe('airtable');
+    expect(findAppChoices('ClickUp').others[0]?.setup).toBe('clickup');
     expect(ids('Asana tasks')).toContain('asana/list-tasks');
     expect(knownAction({ app: 'github', action: 'list-pulls' })?.deed.reads).toBe(true);
     expect(ai.availableServices().map((one) => one.id)).not.toContain('vercel');
@@ -288,6 +290,7 @@ it('keeps saved labels but offers only actions a paired computer understands', a
     apps.setExpandedAppsAvailable(true);
     ai.setExpandedServicesAvailable(true);
   }
+  expect(findAppChoices('Airtable').others).toEqual([]);
   expect(ids('GitHub')).toContain('github/list-pulls');
   expect(ai.availableServices().map((one) => one.id)).toContain('vercel');
 });

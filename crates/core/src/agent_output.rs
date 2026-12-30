@@ -1388,7 +1388,7 @@ impl AgentOutput {
                     .filter(|s| !s.trim().is_empty())
                 {
                     self.response(text);
-                } else if !partial || !(cap || value["is_error"] == true) {
+                } else if !partial {
                     // An earlier turn cannot stand in for this one.
                     self.text = None;
                 }
@@ -1436,6 +1436,7 @@ impl AgentOutput {
                 if !self.permission_denials.is_empty() {
                     let denied = denial_message(&self.permission_denials);
                     self.error = Some(match self.error.take() {
+                        Some(previous) if previous.starts_with(&denied) => previous,
                         Some(previous) => format!("{denied}\n{previous}"),
                         None => denied,
                     });
@@ -1522,6 +1523,21 @@ fn is_part_of_an_event(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_blank_claude_success_can_use_the_answer_from_this_turn_only() {
+        let mut out = AgentOutput::new(AdapterKind::Claude);
+        out.push(br#"{"type":"assistant","message":{"content":[{"type":"text","text":"ready"}]}}"#);
+        out.push(b"\n");
+        let blank = br#"{"type":"result","subtype":"success","result":""}"#;
+        out.push(blank);
+        out.push(b"\n");
+        assert!(out.success());
+        assert_eq!(out.text.as_deref(), Some("ready"));
+        out.push(blank);
+        out.push(b"\n");
+        assert!(!out.success() && out.text.is_none());
+    }
+
+    #[test]
     fn a_claude_limit_keeps_only_the_current_turns_partial_answer() {
         for failed in [
             r#"{"type":"result","subtype":"error_max_turns"}"#,
@@ -1562,6 +1578,16 @@ mod tests {
             out.push(b"\n");
             if first.contains("damaged") || first.contains("denials") {
                 assert!(!out.success(), "{first}");
+                if first.contains("denials") {
+                    assert_eq!(
+                        out.error
+                            .as_deref()
+                            .unwrap()
+                            .matches("Claude refused")
+                            .count(),
+                        1
+                    );
+                }
             } else {
                 assert!(
                     out.success() && !out.incomplete && !out.limit_exhausted,

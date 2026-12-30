@@ -4942,7 +4942,7 @@
         {
           "id": "list-records",
           "name": "List records",
-          "help": "Rows of one table. Description holds the fields of each row as JSON.",
+          "help": "Rows of one table. The Notes column contains the fields of each row as JSON.",
           "words": "rows records lines lignes rijen zeilen filas",
           "reads": true,
           "fields": [

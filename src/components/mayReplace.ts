@@ -1,29 +1,5 @@
-import { sameContent } from '../lib/workflow';
+import { sameSettings } from '../lib/scheduler';
 import { confirmDialog } from './ConfirmDialog';
-
-/** What schedules and watchers change by themselves. */
-const BY_ITSELF = new Set([
-  'lastRunAt',
-  'nextRunAt',
-  'lastStatus',
-  'deferredSlot',
-  'lastHeadSha',
-  'lastCheckedAt',
-  'lastResult',
-  'more',
-]);
-const settings = (record: object, checked: boolean): object =>
-  Object.fromEntries(
-    Object.entries(record).filter(
-      // The first check of a watcher takes this back, and before it a person decides.
-      ([key]) => !BY_ITSELF.has(key) && !(checked && key === 'startWithNewest'),
-    ),
-  );
-const wasChecked = (record: object): boolean =>
-  'enabled' in record &&
-  record.enabled === true &&
-  'lastCheckedAt' in record &&
-  typeof record.lastCheckedAt === 'string';
 
 /** What a form began with that was saved before, and is not a new one. */
 const stored = new WeakSet();
@@ -59,9 +35,7 @@ export async function replacement<T extends { id: string; name: string }>(
       ? {}
       : null;
   }
-  const checked = wasChecked(now);
-  const isLike = (other: T): boolean =>
-    sameContent(settings(now, checked), settings(other, checked));
+  const isLike = (other: T): boolean => sameSettings(now, other);
   if (isLike(began) || isLike(form)) return { expected: now };
   const agreed = await confirmDialog({
     title: `Replace the newer version of '${now.name}'?`,
