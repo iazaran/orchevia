@@ -191,6 +191,31 @@ as_person() { shift 2; ${list}; }
 // The script starts the app with setsid, which only Linux provides.
 const linux = { skip: process.platform !== 'linux' };
 
+test(
+  'the tray check reads the entire library cache and requires a successful lookup',
+  linux,
+  (t) => {
+    const run = container(t, { windows: [] });
+    const check = (output) =>
+      run(`ldconfig() { [ "$*" = -p ] || return 2; ${output}; }\ncheck_tray_library`);
+    const match = 'echo "\tlibayatana-appindicator3.so.1 (libc6,x86-64) => /lib/example"';
+    // A cache larger than the pipe still has entries after the match.
+    const found = check(`${match}; seq 1 500000`);
+    assert.equal(found.status, 0, found.stderr);
+    for (const output of [
+      'echo "libayatana-appindicator3.so.10 (libc6)"',
+      'echo "other-libayatana-appindicator3.so.1 (libc6)"',
+    ]) {
+      const failed = check(output);
+      assert.equal(failed.status, 1);
+      assert.match(failed.stderr, /library of the tray icon/);
+    }
+    const unreadable = check(`${match}; return 2`);
+    assert.equal(unreadable.status, 1);
+    assert.match(unreadable.stderr, /could not read the library cache/);
+  },
+);
+
 test('only the app with its workflows counts as started', linux, (t) => {
   const start = 'start root orchevia';
   const works = container(t, { windows: ['Orchevia'] })(start);
