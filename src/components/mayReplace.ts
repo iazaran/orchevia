@@ -20,20 +20,26 @@ export async function replacement<T extends { id: string; name: string }>(
   form: T,
   began: T | null,
   read: () => Promise<readonly T[]>,
+  // Switches reload quietly on Cancel. A further edit needs an explanation.
+  conflictMessage?: string,
 ): Promise<{ expected?: T } | null> {
+  const changedAgain = (): null => {
+    if (conflictMessage !== undefined) throw new Error(conflictMessage);
+    return null;
+  };
   if (began === null) return {};
   const now = (await read()).find((one) => one.id === form.id);
   if (now === undefined) {
     if (!stored.has(began)) return {};
-    return (await confirmDialog({
+    const restore = await confirmDialog({
       title: `Bring back '${began.name}'?`,
       message:
         'It was deleted while this form was open, for example on another device. Saving makes it again.',
       confirmLabel: 'Bring back',
       danger: true,
-    })) && !(await read()).some((one) => one.id === form.id)
-      ? {}
-      : null;
+    });
+    if (!restore) return null;
+    return (await read()).some((one) => one.id === form.id) ? changedAgain() : {};
   }
   const isLike = (other: T): boolean => sameSettings(now, other);
   if (isLike(began) || isLike(form)) return { expected: now };
@@ -47,7 +53,7 @@ export async function replacement<T extends { id: string; name: string }>(
   if (!agreed) return null;
   // The decision applies only to the version shown in the dialog.
   const latest = (await read()).find((one) => one.id === form.id);
-  return latest !== undefined && isLike(latest) ? { expected: latest } : null;
+  return latest !== undefined && isLike(latest) ? { expected: latest } : changedAgain();
 }
 
 export async function mayReplace<T extends { id: string; name: string }>(

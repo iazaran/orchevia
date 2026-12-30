@@ -334,7 +334,12 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   const setScheduleEnabled = (schedule: Schedule, enabled: boolean): void => {
     markSaving(schedule.id, true);
     const next = { ...schedule, enabled };
-    void replacement(next, toChange(schedule), () => getBackend().listSchedules())
+    void replacement(
+      next,
+      toChange(schedule),
+      () => getBackend().listSchedules(),
+      'This automation was changed meanwhile. Try again.',
+    )
       .then((ok) => {
         return ok ? getBackend().saveSchedule(next, ok.expected) : null;
       })
@@ -397,7 +402,12 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     }
     markSaving(watcher.id, true);
     const next = { ...watcher, enabled };
-    void replacement(next, toChange(watcher), () => getBackend().listWatchers())
+    void replacement(
+      next,
+      toChange(watcher),
+      () => getBackend().listWatchers(),
+      'This automation was changed meanwhile. Try again.',
+    )
       .then((ok) => {
         return ok ? getBackend().saveWatcher(next, ok.expected) : null;
       })

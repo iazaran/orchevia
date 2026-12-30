@@ -11319,7 +11319,7 @@
 "This automation is not there any more.": {"in":["src-tauri/src/preflight.rs","src/components/Preflight.tsx"],"as":["preflight_saved","setError"]},
 "This automation looked there already, so it starts with what comes from now on.": {"in":["crates/core/src/lookout.rs"],"as":["start_from"]},
 "This automation looks at another place, so it starts with what comes from now on.": {"in":["crates/core/src/engine/alongside.rs"],"as":["refuse"]},
-"This automation was changed meanwhile. Try again.": {"in":["crates/core/src/db.rs","crates/core/src/engine/alongside.rs","crates/core/src/lookout.rs","crates/core/src/scheduler.rs","src/components/Lookout.tsx","src/components/ResumeQuestion.tsx"],"as":["Error","Refused","onChange"]},
+"This automation was changed meanwhile. Try again.": {"in":["crates/core/src/db.rs","crates/core/src/engine/alongside.rs","crates/core/src/lookout.rs","crates/core/src/scheduler.rs","src/components/AutomationsView.tsx","src/components/Lookout.tsx","src/components/ResumeQuestion.tsx"],"as":["Error","Refused","onChange"]},
 "This automation was changed while it looked. It looks again at the next check.": {"in":["crates/core/src/watch_poll.rs"],"as":["CHANGED"]},
 "This automation was deleted.": {"in":["crates/core/src/lookout.rs","src/components/Lookout.tsx","src/components/ResumeQuestion.tsx"],"as":["Error","ok_or_else","onChange"]},
 "This backup was made by Orchevia {0}. Update Orchevia first, then restore it.": {"in":["crates/core/src/backup.rs"],"as":["prepare_candidate"],"with":["made_by"]},

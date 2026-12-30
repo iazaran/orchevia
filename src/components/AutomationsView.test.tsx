@@ -897,3 +897,35 @@ it('protects edits that arrive between checking the switch and saving it', async
     await screen.findByText('This automation was changed meanwhile. Try again.'),
   ).toBeVisible();
 });
+
+it('explains when a confirmed switch is superseded during the question', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const saved = await backend.saveSchedule(readOnlySchedule(true));
+  useAppStore.setState({
+    schedules: [saved],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+  });
+  render(
+    <>
+      <AutomationsView />
+      <ConfirmHost />
+    </>,
+  );
+  await backend.saveSchedule({ ...saved, name: 'Second' });
+  await userEvent.click(
+    screen.getByRole('switch', { name: "Run schedule 'Review PRs'" }),
+  );
+  const replace = await screen.findByRole('button', { name: 'Replace' });
+  await backend.saveSchedule({ ...saved, name: 'Third' });
+  await userEvent.click(replace);
+  expect(
+    await screen.findByText('This automation was changed meanwhile. Try again.'),
+  ).toBeVisible();
+  expect(
+    await screen.findByRole('switch', { name: "Run schedule 'Third'" }),
+  ).toBeChecked();
+});
