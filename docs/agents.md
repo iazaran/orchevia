@@ -448,7 +448,7 @@ An agent that works in its own system, such as an assistant of another company, 
 choice and never is one: nobody can see here what it already did.
 
 In **Runs** the step says who did it and why, for example “Claude reached its limit, so Ollama did
-this step.” The page with [what is certain](./execution.md#what-is-certain-v120) lists the same, and
+this step.” The part [Checks in this run](./execution.md#what-is-certain-v120) lists the same, and
 the costs count for the AI that did the work. When other AIs check the answer, the one that wrote
 it is not among them.
 

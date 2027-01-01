@@ -21,15 +21,26 @@ const words = (line: ProofLine | undefined): string =>
     .map((note) => `${note.words} ${note.quote ?? ''}`.trim())
     .join('\n');
 
-it('says in the first line what is certain and what is open', () => {
+it('says in the first line what ran and what is open', () => {
   const say = (some: Partial<Evidence['counts']>, status = evidence.status): string =>
     firstLine({ ...evidence, status, checks: [], counts: { ...counts, ...some } });
   expect(say({ ran: 3, skipped: 1, open: 1 })).toBe(
     '3 checks ran, 1 was skipped. 1 thing is open.',
   );
   expect(say({ ran: 1 })).toBe('1 check ran. Nothing is open.');
-  expect(say({})).toBe('No step of this run checked anything. Nothing is open.');
-  expect(say({ skipped: 2 })).toBe('No check ran, 2 were skipped. Nothing is open.');
+  expect(say({})).toBe(
+    'No test or check ran. Read the answer yourself before you use it.',
+  );
+  expect(say({}, 'paused')).toBe(
+    'This run is not over yet. This is what is known so far. No test or check ran.',
+  );
+  // Without an answer of an AI there is none to read.
+  expect(firstLine({ ...evidence, checks: [], statements: [], counts })).toBe(
+    'No test or check ran.',
+  );
+  expect(say({ open: 2 })).toContain('No test or check ran.');
+  expect(say({ open: 2 })).toContain('2 things are open.');
+  expect(say({ skipped: 2 })).toBe('No check ran, 2 were skipped.');
   expect(say({ ran: 1, skipped: 2, open: 2 })).toBe(
     '1 check ran, 2 were skipped. 2 things are open.',
   );

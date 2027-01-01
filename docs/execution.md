@@ -876,8 +876,8 @@ something by itself is not asked again, and neither is an AI that Orchevia canno
 own program or an agent of another system that can act. When the answer still breaks a check, the step stops and nothing after it runs. The run page then offers:
 
 - **Go on with my words**: change the answer, and the next steps get your words. No AI is asked. Your words
-  count, also when they break a check, and **What is certain** then names that check.
-- **Allow it this time**: the next steps get the answer as it is. The check stays, and **What is certain**
+  count, also when they break a check, and **Checks in this run** then names that check.
+- **Allow it this time**: the next steps get the answer as it is. The check stays, and **Checks in this run**
   says that you let it through.
 - **Ask the AI again**.
 
@@ -1146,14 +1146,22 @@ final answer, an integration's result and a short command output stay in view.
 Errors, refused tools, findings and feedback are never hidden. Runs from before
 v0.2.0 have no digest; their agent steps keep the earlier layout.
 
-### What is certain (v1.2.0)
+<a id="what-is-certain-v120"></a>
 
-Every run that waits or is over has a part **What is certain**: what Orchevia itself saw
-in the run, kept apart from what an AI only says. Its first line says in a few words what
-was checked and what is open, such as "3 checks ran, 1 was skipped. 1 thing is open."
-It counts a check once, with its last result. The list below also has the earlier tries
-and the results of an earlier run, and the first line then says how many. The details
-open below it:
+### Checks in this run
+
+An AI can say that something works. Every run that waits or is over has a part **Checks in
+this run**, with what really ran and how it ended, kept apart from what an AI only says.
+It had the name **What is certain** before.
+
+It is one closed line, **Checks in this run: none**, when no test or check ran, nothing is
+open, and nothing was sent, changed or decided. Open it to see what the AI says and in which
+language it was asked to write. Read such an answer yourself before you use it.
+
+In all other runs the part is open. Its first line says in a few words what ran and what is
+open, such as "3 checks ran, 1 was skipped. 1 thing is open." It counts a check once, with
+its last result. The list below also has the earlier tries and the results of an earlier
+run, and the first line then says how many. The details open below it:
 
 | Part                                               | What is in it                                                                                                                                                                                                                                                                                             |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1182,9 +1190,10 @@ No AI is asked for this. It comes from what Orchevia recorded while the run work
   Steps that only showed something, or used a sample result, count as skipped.
 
 **Changed since** marks a line whose file, folder or commit is not the same any more.
-Orchevia compares when you open the run and when you press **Look for changes**, and the
-last line says when that was. It reads files and Git on the computer. Only **Look for
-changes** also asks GitHub whether a pull request has newer commits. A check is compared
+Orchevia compares when you open the run and when you press **Compare with the files now**,
+and the last line says when that was. It reads files and Git on the computer. Only **Compare
+with the files now** also asks GitHub whether a pull request has newer commits. The button is
+there when the run has a check, a file or another thing that can be different by now. A check is compared
 with the files of its folder in Git: when they changed after it ran, its result is
 about an older version. A mix of files from before and after the check counts as changed
 too, because nobody tested it. Mails, web pages and folders without Git cannot be compared
@@ -1197,7 +1206,7 @@ a check ran on, and on which device somebody decided.
 
 ### A copy to share (v1.2.0)
 
-**Prepare a copy to share** makes a new text of all this for somebody else. Private
+**Share these checks…** makes a new text of all this for somebody else. Private
 details are replaced by neutral words, and the same detail always gets the same word:
 "Person 1", "Mail address 1", "Folder 1". These are names of people, mail addresses,
 phone numbers, folders, names of computers, links, passwords and keys, and accounts.

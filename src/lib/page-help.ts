@@ -187,8 +187,8 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         how: 'Change the text of the step and go on with your words. You can also turn the correction into a check for next time.',
       },
       {
-        want: 'Know what is certain',
-        how: 'What is certain in a run shows what was looked at, and what only an AI says.',
+        want: 'Know what really ran',
+        how: 'Checks in this run shows each test and check with how it ended, and what only an AI says.',
       },
     ],
     note: 'Nothing is sent twice when you go on with a run. If Orchevia cannot know whether something was sent, it asks you.',

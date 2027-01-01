@@ -144,8 +144,8 @@ and shared reports are encrypted between the computer and browser.
 - **It uses less AI when it can.** Orchevia finds steps that a [fixed
   rule](./docs/execution.md#does-this-step-need-an-ai) does as well, and compares AIs on your own
   examples before you pay for a bigger one.
-- **It says what is certain.** Each run separates what was
-  [observed](./docs/execution.md#what-is-certain-v120) from what an AI only said, and
+- **It shows what really ran.** Each run separates its
+  [tests and checks](./docs/execution.md#what-is-certain-v120) from what an AI only said, and
   [what it brought](./docs/what-if-and-benefit.md) opens every number to the runs behind it.
 - **No AI is a must.** Give an AI a [second one](./docs/agents.md#when-an-ai-does-not-answer) for when
   it does not answer, use [agents from other systems](./docs/agents-elsewhere.md), and let [other AIs

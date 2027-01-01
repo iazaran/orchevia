@@ -165,14 +165,18 @@ describe('public documentation', () => {
       const [path, section] = target.split('#');
       const text = readFileSync(resolve(dirname(file), path ?? ''), 'utf8');
       if (!section) return;
-      // Public guide links use unique headings with simple punctuation.
-      const headings = Array.from(text.matchAll(/^#+ (.+)$/gm), ([, title]) =>
-        title
-          ?.trim()
-          .toLowerCase()
-          .replace(/[^\w -]/g, '')
-          .replaceAll(' ', '-'),
-      );
+      // Public guide links use unique headings with simple punctuation. A heading
+      // with a new name keeps its old address, so that links from elsewhere work.
+      const headings = [
+        ...Array.from(text.matchAll(/^#+ (.+)$/gm), ([, title]) =>
+          title
+            ?.trim()
+            .toLowerCase()
+            .replace(/[^\w -]/g, '')
+            .replaceAll(' ', '-'),
+        ),
+        ...Array.from(text.matchAll(/^<a id="([\w-]+)"><\/a>$/gm), ([, id]) => id),
+      ];
       expect(headings, `${file} links to ${target}`).toContain(section);
     };
     for (const file of [

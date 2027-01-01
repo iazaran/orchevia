@@ -70,7 +70,7 @@ open files or pages, the other AI is told that there may be more than it sees.
 - **The same provider or the same model** can make the same mistakes. Orchevia says so in the step, in
   the [check before running](./execution.md#check-before-running-v120) and in the result.
 
-**What is certain** on the run page lists every opinion with its quotes, and
+**Checks in this run** on the run page lists every opinion with its quotes, and
 [a copy to share](./execution.md#a-copy-to-share-v120) can have them too.
 
 ## Good to know

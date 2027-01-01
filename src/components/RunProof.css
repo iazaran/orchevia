@@ -1,4 +1,4 @@
-/* What is certain about a run (v1.2.0). */
+/* The checks of a run (v1.2.0). */
 /* The first line comes before the buttons, also where they stand beside it. */
 .run-proof {
   display: grid;
@@ -18,6 +18,24 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+/* One line while there is nothing to show. */
+.tool-card.run-proof-none {
+  margin-bottom: 16px;
+  padding-block: 0;
+}
+.run-proof-none > summary {
+  padding-block: 12px;
+  cursor: pointer;
+}
+.run-proof-none h3 {
+  display: inline;
+  margin: 0;
+  font-size: 15px;
+}
+.run-proof-none > .run-proof > .run-proof-buttons {
+  grid-row: auto;
+  grid-column: 1 / -1;
 }
 .run-proof-head h3 {
   margin: 0;

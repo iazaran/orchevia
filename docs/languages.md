@@ -34,7 +34,7 @@ you choose. A workflow that you send to somebody else takes the setting along, a
 What you see of it:
 
 - **What the AI gets** in a step shows the exact sentences about the language.
-- **What is certain** in a finished run says in which language the AI was asked to write,
+- **Checks in this run** in a finished run says in which language the AI was asked to write,
   and when Orchevia did not recognize the language of a text. Orchevia asks for a language
   and does not test the answer for it.
 
