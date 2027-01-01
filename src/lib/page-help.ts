@@ -10,6 +10,8 @@ export interface HelpWay {
   how: string;
   /** The part of the page that it is about: a word of its `data-help`, or its id. */
   point?: string;
+  /** A browser that may only look cannot do it, so its Help leaves it out. */
+  acts?: true;
   go?: { label: string; action: HelpAction };
 }
 
@@ -22,6 +24,8 @@ export interface PageHelp {
   note?: string;
   /** Said first in a browser, where the page cannot do this. */
   inBrowser?: string;
+  /** Said instead in a browser that may only look. */
+  onlyLooking?: string;
   /** The guide in `docs`. */
   guide: string;
 }
@@ -209,11 +213,14 @@ export const PAGE_HELP: Record<View, PageHelp> = {
     what: 'Everybody who wrote to you on WhatsApp, Telegram, Slack, Discord or Teams, with every message and every answer.',
     inBrowser:
       'You connect a service in Orchevia on your computer. Here you can read, answer and give a conversation back.',
+    onlyLooking:
+      'This browser is set to “View only”, so here you can read. To answer or to give a conversation back, choose “Run and approve” for it on the computer, in Connected devices.',
     ways: [
       {
         want: 'Answer a customer yourself',
         how: 'Open the conversation and write. Workflows stay quiet there until you give it back to them.',
         point: 'conversations-list',
+        acts: true,
       },
       {
         want: 'See who needs you',

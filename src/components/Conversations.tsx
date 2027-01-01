@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { getBackend, mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import {
+  CHATS_AT_ONCE,
   chatName,
   serviceName,
   takesFiles,
@@ -28,7 +29,9 @@ import { Notice } from './Notice';
 import { Segmented } from './Segmented';
 import './Messages.css';
 
+/** How many messages of a conversation show first, and at most. */
 const FIRST = 60;
+const MOST = 10_000;
 
 /** What the list says about a conversation besides its last message. */
 function StatePill({ chat }: { chat: Chat }): React.JSX.Element | null {
@@ -203,7 +206,8 @@ function Bubble({
   );
 }
 
-/** The own answer. Sending takes the conversation over. */
+/** The own answer. Sending takes the conversation over. What is not sent yet is
+ * in the store, so another conversation or page does not lose it. */
 function Answer({
   opened: { chat, closed },
   onSent,
@@ -212,11 +216,19 @@ function Answer({
   onSent: () => Promise<void>;
 }): React.JSX.Element {
   const id = useId();
-  const [text, setText] = useState('');
-  const [file, setFile] = useState<string | null>(null);
+  const text = useAppStore((s) => s.chatDrafts[chat.id]?.text ?? '');
+  const file = useAppStore((s) => s.chatDrafts[chat.id]?.file ?? null);
+  const setChatDraft = useAppStore((s) => s.setChatDraft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   if (closed !== undefined)
     return (
       <Notice inline variant="warn">
@@ -227,18 +239,27 @@ function Answer({
     if (busy || (text.trim() === '' && file === null)) return;
     setBusy(true);
     setError(null);
+    // The field is free for the next answer while this one goes out.
+    setChatDraft(chat.id, null);
+    field.current?.focus();
     getBackend()
       .answerChat(chat.id, text.trim(), file)
-      .then(() => {
-        setText('');
-        setFile(null);
-        return onSent();
+      .then(onSent, (err: unknown) => {
+        // It comes back, with what was written since below it.
+        const { chatDrafts, pushUiNotice } = useAppStore.getState();
+        const since = chatDrafts[chat.id];
+        setChatDraft(chat.id, {
+          text: [text, since?.text ?? ''].filter((one) => one !== '').join('\n'),
+          file: since?.file ?? file,
+        });
+        if (here.current) setError(errorMessage(err));
+        else
+          pushUiNotice({
+            content: `There is a problem with your answer to ${chatName(chat)}: ${errorMessage(err)}`,
+            variant: 'error',
+          });
       })
-      .catch((err: unknown) => setError(errorMessage(err)))
-      .finally(() => {
-        setBusy(false);
-        field.current?.focus();
-      });
+      .finally(() => setBusy(false));
   };
   return (
     <form
@@ -260,7 +281,7 @@ function Answer({
         value={text}
         placeholder="Write your answer…"
         aria-describedby={`${id}-help`}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => setChatDraft(chat.id, { text: event.target.value, file })}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
@@ -275,7 +296,7 @@ function Answer({
           <button
             type="button"
             className="btn btn-ghost btn-inline"
-            onClick={() => setFile(null)}
+            onClick={() => setChatDraft(chat.id, { text, file: null })}
           >
             Remove the file
           </button>
@@ -299,7 +320,7 @@ function Answer({
             text="Attach a file"
             label="Attach a file"
             disabled={busy}
-            onPicked={setFile}
+            onPicked={(picked) => setChatDraft(chat.id, { text, file: picked })}
           />
         )}
         <button
@@ -314,6 +335,20 @@ function Answer({
   );
 }
 
+/** On a phone the list is away while a conversation is open. */
+function Back({ onBack }: { onBack: () => void }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost chat-back"
+      aria-label="Back to the conversations"
+      onClick={onBack}
+    >
+      <span aria-hidden="true">←</span>
+    </button>
+  );
+}
+
 function OpenedConversation({
   id,
   onBack,
@@ -324,6 +359,9 @@ function OpenedConversation({
   onError: (problem: string) => void;
 }): React.JSX.Element {
   const [opened, setOpened] = useState<OpenedChat | null | undefined>(undefined);
+  /** Why it could not be read the last time. */
+  const [problem, setProblem] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const [most, setMost] = useState(FIRST);
   const [busy, setBusy] = useState(false);
   const refreshChats = useAppStore((s) => s.refreshChats);
@@ -335,29 +373,38 @@ function OpenedConversation({
     const chat = s.chats.find((one) => one.id === id);
     return chat === undefined
       ? ''
-      : `${chat.lastAt} ${chat.state} ${chat.runId ?? ''} ${String(chat.waits)}`;
+      : `${chat.lastAt} ${String(chat.newest ?? chat.unread)} ${chat.state} ${chat.runId ?? ''} ${String(chat.waits)}`;
   });
-  const read = useCallback(async (): Promise<OpenedChat | null> => {
-    const found = await getBackend().openChat(id, most);
-    if (found !== null && found.chat.unread > 0 && mayRun()) {
-      await getBackend().chatSeen(id);
-      await refreshChats();
-    }
-    return found;
-  }, [id, most, refreshChats]);
+  const read = useCallback(async (): Promise<void> => {
+    setOpened(await getBackend().openChat(id, most));
+    setProblem(null);
+  }, [id, most]);
   useEffect(() => {
     let shown = true;
-    read()
+    getBackend()
+      .openChat(id, most)
       .then((found) => {
-        if (shown) setOpened(found);
+        if (!shown) return;
+        setOpened(found);
+        setProblem(null);
       })
       .catch((err: unknown) => {
-        if (shown) onError(errorMessage(err));
+        if (shown) setProblem(errorMessage(err));
       });
     return () => {
       shown = false;
     };
-  }, [read, version, onError]);
+  }, [id, most, version, tries]);
+  // Only what stands on the page counts as read. What came in the meantime makes
+  // another version, and shows first.
+  useEffect(() => {
+    if (!opened || opened.chat.unread === 0 || !mayRun()) return;
+    const last = opened.messages.reduce((most, one) => Math.max(most, one.id), 0);
+    getBackend()
+      .chatSeen(id, last)
+      .then(refreshChats)
+      .catch((err: unknown) => onError(errorMessage(err)));
+  }, [opened, id, refreshChats, onError]);
   const newest = opened?.messages.at(-1)?.id;
   useEffect(() => {
     if (newest !== undefined) end.current?.scrollIntoView({ block: 'end' });
@@ -367,11 +414,31 @@ function OpenedConversation({
     if (isThere) title.current?.focus({ preventScroll: true });
   }, [isThere, id]);
 
+  const again = (): void => {
+    setProblem(null);
+    setTries((before) => before + 1);
+  };
   if (opened === undefined)
-    return (
-      <p className="field-hint" role="status">
-        Loading…
-      </p>
+    return problem === null ? (
+      <div className="chat-head">
+        <Back onBack={onBack} />
+        <p className="field-hint" role="status">
+          Loading…
+        </p>
+      </div>
+    ) : (
+      <div className="empty-state">
+        <h2>The conversation could not be read</h2>
+        <p role="alert">{problem}</p>
+        <div className="chat-failed">
+          <button type="button" className="btn btn-primary" onClick={again}>
+            Try again
+          </button>
+          <button type="button" className="btn" onClick={onBack}>
+            Back to the conversations
+          </button>
+        </div>
+      </div>
     );
   if (opened === null)
     return (
@@ -386,7 +453,7 @@ function OpenedConversation({
   const act = (work: () => Promise<unknown>): void => {
     setBusy(true);
     work()
-      .then(() => Promise.all([read().then(setOpened), refreshChats()]))
+      .then(() => Promise.all([read(), refreshChats()]))
       .catch((err: unknown) => onError(errorMessage(err)))
       .finally(() => setBusy(false));
   };
@@ -401,6 +468,7 @@ function OpenedConversation({
     if (!ok) return;
     try {
       await getBackend().deleteChat(chat.id);
+      useAppStore.getState().setChatDraft(chat.id, null);
       onBack();
       await refreshChats();
     } catch (err) {
@@ -413,14 +481,7 @@ function OpenedConversation({
   return (
     <section className="chat-open" aria-label="Conversation">
       <header className="chat-head">
-        <button
-          type="button"
-          className="btn btn-ghost chat-back"
-          aria-label="Back to the conversations"
-          onClick={onBack}
-        >
-          <span aria-hidden="true">←</span>
-        </button>
+        <Back onBack={onBack} />
         <BrandIcon kind="mcp" id={chat.app} name={serviceName(chat.app)} size={34} />
         <div className="chat-who">
           <h2 ref={title} tabIndex={-1} dir="auto">
@@ -473,11 +534,11 @@ function OpenedConversation({
         </p>
       )}
       <div className="chat-scroll">
-        {opened.more && (
+        {opened.more && most < MOST && (
           <button
             type="button"
             className="btn btn-ghost chat-older"
-            onClick={() => setMost(most + FIRST * 2)}
+            onClick={() => setMost(Math.min(most * 3, MOST))}
           >
             Show older messages
           </button>
@@ -511,6 +572,14 @@ function OpenedConversation({
         </ol>
         <div ref={end} className="chat-end" />
       </div>
+      {problem !== null && (
+        <Notice inline variant="error">
+          {problem}{' '}
+          <button type="button" className="btn btn-inline" onClick={again}>
+            Try again
+          </button>
+        </Notice>
+      )}
       {chat.runId !== undefined && (
         <Notice inline variant={chat.waits ? 'warn' : 'info'}>
           {chat.waits
@@ -530,7 +599,8 @@ function OpenedConversation({
           key={chat.id}
           opened={opened}
           onSent={async () => {
-            await Promise.all([read().then(setOpened), refreshChats()]);
+            const shown = read().catch((err: unknown) => setProblem(errorMessage(err)));
+            await Promise.all([shown, refreshChats()]);
           }}
         />
       )}
@@ -570,11 +640,18 @@ function NoneYet(): React.JSX.Element {
 
 function ConversationList(): React.JSX.Element {
   const chats = useAppStore((s) => s.chats);
+  const most = useAppStore((s) => s.chatsMost);
+  const setMost = useAppStore((s) => s.setChatsMost);
   const refreshChats = useAppStore((s) => s.refreshChats);
   const openId = useAppStore((s) => s.openChat);
   const setOpenChat = useAppStore((s) => s.setOpenChat);
   const [wantsMine, setWantsMine] = useState(false);
   const [query, setQuery] = useState('');
+  /** What the computer found for these words, in all conversations and in every
+   * message. Null: it could not look. */
+  const [found, setFound] = useState<{ words: string; chats: Chat[] | null } | null>(
+    null,
+  );
   const [read, setRead] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -590,9 +667,32 @@ function ConversationList(): React.JSX.Element {
     return () => {
       shown = false;
       clearInterval(timer);
+      setMost(CHATS_AT_ONCE);
     };
-  }, [refreshChats]);
+  }, [refreshChats, setMost]);
   const fail = useCallback((problem: string) => setError(problem), []);
+  const words = query.trim();
+  useEffect(() => {
+    if (words === '') return undefined;
+    let shown = true;
+    const timer = setTimeout(() => {
+      getBackend()
+        .listChats(most, words)
+        .then((hits) => {
+          if (shown) setFound({ words, chats: hits });
+        })
+        .catch((err: unknown) => {
+          if (!shown) return;
+          setFound({ words, chats: null });
+          setError(errorMessage(err));
+        });
+    }, 250);
+    return () => {
+      shown = false;
+      clearTimeout(timer);
+    };
+    // A new message can bring another conversation that fits.
+  }, [words, most, chats]);
 
   if (chats.length === 0 && openId === '')
     return read ? (
@@ -605,15 +705,22 @@ function ConversationList(): React.JSX.Element {
   const mine = waitingChats(chats);
   // Once the last one is answered there is nothing to choose between.
   const only = wantsMine && mine > 0 ? 'mine' : 'all';
-  const wanted = query.trim().toLowerCase();
-  const list = chats.filter(
-    (chat) =>
-      (only === 'all' || chat.needsYou || chat.id === openId) &&
-      (wanted === '' ||
-        `${chat.name} ${chat.title} ${chat.lastText} ${serviceName(chat.app)}`
-          .toLowerCase()
-          .includes(wanted)),
+  const wanted = words.toLowerCase();
+  const searching = words !== '' && found?.words !== words;
+  // Until the computer answers, those that are here and fit.
+  const fitting =
+    words !== '' && !searching && found?.chats
+      ? found.chats
+      : chats.filter((chat) =>
+          `${chat.name} ${chat.title} ${chat.lastText} ${serviceName(chat.app)}`
+            .toLowerCase()
+            .includes(wanted),
+        );
+  const list = fitting.filter(
+    (chat) => only === 'all' || chat.needsYou || chat.id === openId,
   );
+  const more =
+    only === 'all' && !searching && (words === '' ? chats : fitting).length >= most;
   const isOpen = openId !== '';
   return (
     <>
@@ -624,7 +731,7 @@ function ConversationList(): React.JSX.Element {
       )}
       <div className={`chats${isOpen ? ' is-open' : ''}`}>
         <div className="chat-list" data-help="conversations-list">
-          {(mine > 0 || chats.length > 6) && (
+          {(mine > 0 || chats.length > 6 || query !== '') && (
             <div className="chat-filter">
               {mine > 0 && (
                 <Segmented
@@ -638,7 +745,7 @@ function ConversationList(): React.JSX.Element {
                   ]}
                 />
               )}
-              {chats.length > 6 && (
+              {(chats.length > 6 || query !== '') && (
                 <input
                   type="search"
                   className="input"
@@ -651,7 +758,9 @@ function ConversationList(): React.JSX.Element {
             </div>
           )}
           {list.length === 0 ? (
-            <p className="field-hint">No conversation fits.</p>
+            <p className="field-hint" role="status">
+              {searching ? 'Searching…' : 'No conversation fits.'}
+            </p>
           ) : (
             <ul>
               {list.map((chat) => (
@@ -666,6 +775,18 @@ function ConversationList(): React.JSX.Element {
                 />
               ))}
             </ul>
+          )}
+          {more && (
+            <button
+              type="button"
+              className="btn btn-ghost chat-more"
+              onClick={() => {
+                setMost(most + CHATS_AT_ONCE);
+                void refreshChats();
+              }}
+            >
+              Show more conversations
+            </button>
           )}
         </div>
         <div className="chat-pane">

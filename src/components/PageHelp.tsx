@@ -1,4 +1,4 @@
-import { mayEdit, pairedBrowser } from '../lib/backend';
+import { mayEdit, mayRun, pairedBrowser } from '../lib/backend';
 import { guideUrl, PAGE_HELP, type HelpAction } from '../lib/page-help';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
@@ -55,6 +55,8 @@ export function PageHelp(): React.JSX.Element {
   const view = useAppStore((s) => s.view);
   const setHelpOpen = useAppStore((s) => s.setHelpOpen);
   const help = PAGE_HELP[view];
+  const inBrowser = mayRun() ? help.inBrowser : (help.onlyLooking ?? help.inBrowser);
+  const ways = help.ways.filter(({ acts }) => acts !== true || mayRun());
   const close = (): void => setHelpOpen(false);
   // The window gives the focus back when it closes: whatever comes after waits.
   const then = (next: () => void): void => {
@@ -72,14 +74,14 @@ export function PageHelp(): React.JSX.Element {
       <h2 className="modal-title">{help.title}</h2>
       <div className="modal-body">
         <p className="page-help-what">{help.what}</p>
-        {help.inBrowser !== undefined && pairedBrowser() !== null && (
+        {inBrowser !== undefined && pairedBrowser() !== null && (
           <p className="page-help-note page-help-place">
             <Icon name="home" size={16} />
-            <span>{help.inBrowser}</span>
+            <span>{inBrowser}</span>
           </p>
         )}
         <ul className="page-help-ways">
-          {help.ways.map(({ want, how, point, go }) => (
+          {ways.map(({ want, how, point, go }) => (
             <li key={want}>
               <h3>{want}</h3>
               <p>{how}</p>

@@ -102,8 +102,11 @@ and read, and Home shows who waits for you. Open one to read its history, see wh
 answered, and write yourself. When you answer, the conversation is yours: workflows stay quiet
 until you choose **Give it back to the workflow**.
 
-In a paired browser you can read and answer too. Connecting a service, and opening a file of a
-customer, needs your computer.
+The search looks for a name or a word in all your conversations, also in old messages.
+
+In a paired browser you can read too. To answer there, or to give a conversation back, the browser
+needs **Run and approve** or **Full control** in **Connected devices**. Connecting a service, and
+opening a file of a customer, needs your computer. A browser sees only the name and the size of a file.
 
 ## Three ready workflows
 
@@ -152,10 +155,15 @@ WhatsApp Business and Teams, Orchevia sets up a small program in **your own free
 takes the messages and keeps them until your computer fetches them. Telegram, Slack, Discord and
 WhatsApp with Twilio do not need it.
 
-1. In **Settings → Apps → Messages**, choose **Set up the free receiver**.
-2. Make a free account at Cloudflare if you have none. Open the page for the token from the window. The
+1. In **Settings → Apps → Messages**, connect **WhatsApp Business** or **Microsoft Teams** first. The
+   window says what it needs. Nothing arrives yet.
+2. Below your connections you now see **Receiver for WhatsApp and Teams**. Choose
+   **Set up the free receiver** there.
+3. Make a free account at Cloudflare if you have none. Open the page for the token from the window. The
    rights are filled in already. Create the token and paste it.
-3. Orchevia shows an address for each connection. Copy it to Meta or Microsoft, as the window says.
+4. Orchevia shows an address for each connection. Copy it to Meta or Microsoft, as it says there.
+
+You do this once. A second connection gets its own address from the same receiver.
 
 What you should know about it:
 

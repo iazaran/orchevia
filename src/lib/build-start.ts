@@ -1,3 +1,4 @@
+import { offersMessages } from './business-apps';
 import { clockText, DAY_NAMES, daysText } from './schedule-text';
 import { WEEKDAYS, type WeekdayDto } from './schedule-times';
 import type { Rhythm } from './repeated-work';
@@ -266,7 +267,10 @@ export function startInText(words: string): BuildStart {
   const happens = eventIn(text);
   if (times !== null && (happens === null || times.at < happens.at))
     return { kind: 'times', rhythm: times.rhythm };
-  return happens === null ? { kind: 'hand' } : { kind: happens.kind };
+  // The computer of a paired browser can be too old for messages.
+  if (happens === null || (happens.kind === 'message' && !offersMessages()))
+    return { kind: 'hand' };
+  return { kind: happens.kind };
 }
 
 /** The starts that a person can choose, besides the one in the text. */

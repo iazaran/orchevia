@@ -2,7 +2,12 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { choiceTitle, findAppChoices } from '../lib/app-choices';
 import { startWithAction } from '../lib/app-start';
 import { appNames } from '../lib/app-words';
-import { availableApps, isOwnApp, type BusinessApp } from '../lib/business-apps';
+import {
+  availableApps,
+  isOwnApp,
+  offersMessages,
+  type BusinessApp,
+} from '../lib/business-apps';
 import { findable, shown, t } from '../lib/language';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
@@ -115,6 +120,7 @@ const PLACES: {
     icon: 'inbox',
     keywords:
       'settings connect chat whatsapp telegram slack discord teams bot customers reply',
+    allowed: offersMessages,
   },
   {
     section: 'settings-mailboxes-title',

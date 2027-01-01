@@ -173,6 +173,7 @@ export class MockChats {
       lastWay: last?.way ?? 'in',
       unread: chat.messages.filter(({ way, id }) => way === 'in' && id > chat.seen)
         .length,
+      newest: Math.max(0, ...chat.messages.map(({ id }) => id)),
       needsYou: chat.state === 'person' && own.at(-1)?.way !== 'out',
       ...(run !== undefined && { runId: run.id }),
       waits: run?.waits === true,
@@ -187,12 +188,23 @@ export class MockChats {
       : CLOSED;
   }
 
-  /** Those that wait for a person come first, then the last one. */
-  list(): Chat[] {
+  /** Those that wait for a person come first, then the last one. With words only
+   * those that have them in a name, the service or any message. */
+  list(find = ''): Chat[] {
+    const words = find.trim().toLowerCase();
+    const fits = (text: string): boolean => text.toLowerCase().includes(words);
     return this.kept()
       .filter(
         (chat) =>
           chat.state === 'person' || chat.messages.some(({ way }) => way === 'in'),
+      )
+      .filter(
+        (chat) =>
+          fits(`${chat.name} ${chat.title}`) ||
+          fits(serviceName(chat.app)) ||
+          chat.messages.some(
+            ({ way, sender, text }) => way !== 'note' && (fits(sender) || fits(text)),
+          ),
       )
       .map((chat) => this.shown(chat))
       .sort(
@@ -215,9 +227,11 @@ export class MockChats {
     };
   }
 
-  seen(id: string): void {
+  /** Up to this message, or all of them. */
+  seen(id: string, newest = Infinity): void {
     this.change(id, (chat) => {
-      chat.seen = chat.messages.at(-1)?.id ?? 0;
+      const last = Math.max(0, ...chat.messages.map((one) => one.id));
+      chat.seen = Math.max(chat.seen, Math.min(newest, last));
     });
   }
 

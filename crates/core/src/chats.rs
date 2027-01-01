@@ -85,6 +85,9 @@ pub(crate) const OLD_AFTER: i64 = 24;
 /// Automatic answers to one conversation within an hour. More of them means
 /// that two programs write to each other.
 pub(crate) const MOST_AN_HOUR: usize = 12;
+/// How many conversations a page can ask for, and how many messages of one.
+const MOST_CHATS: usize = 5_000;
+const MOST_MESSAGES: usize = 10_000;
 /// How many letters of the history a workflow gets.
 const MAX_HISTORY: usize = 6_000;
 
@@ -187,6 +190,9 @@ pub struct Chat {
     pub last_way: Direction,
     /// Messages that came since the person looked.
     pub unread: u32,
+    /// The number of its newest message, so that a page knows when to read it
+    /// again.
+    pub newest: i64,
     /// A person has to answer and has not done so yet. What a workflow sent in
     /// the meantime is no answer, and neither is having looked at it.
     pub needs_you: bool,
@@ -374,7 +380,8 @@ pub async fn file(
 ) -> Result<std::path::PathBuf, String> {
     let gone = "This file is not there any more.";
     let words = |error: crate::db::DbError| error.to_string();
-    let opened = db.open_chat(chat, 1_000).map_err(words)?.ok_or(gone)?;
+    let opened = db.open_chat(chat, MOST_MESSAGES);
+    let opened = opened.map_err(words)?.ok_or(gone)?;
     let found = opened.messages.into_iter().find(|one| one.id == message);
     let mut files = found.map(|one| one.files).unwrap_or_default();
     let file = files.get_mut(place).ok_or(gone)?;
@@ -456,7 +463,8 @@ const CHAT: &str = "SELECT c.id, c.app, c.account, c.name, c.title, c.direct, c.
    coalesce((SELECT m.text FROM chat_messages m WHERE m.chat_id = c.id AND m.way <> 'note' ORDER BY m.at DESC, m.id DESC LIMIT 1), ''),
    coalesce((SELECT m.way FROM chat_messages m WHERE m.chat_id = c.id AND m.way <> 'note' ORDER BY m.at DESC, m.id DESC LIMIT 1), 'in'),
    (SELECT count(*) FROM chat_messages m WHERE m.chat_id = c.id AND m.way = 'in' AND m.id > c.seen),
-   (c.state = 'person' AND coalesce((SELECT m.way FROM chat_messages m WHERE m.chat_id = c.id AND (m.way <> 'out' OR m.run_id IS NULL) ORDER BY m.at DESC, m.id DESC LIMIT 1), 'in') <> 'out') AS needs_you
+   (c.state = 'person' AND coalesce((SELECT m.way FROM chat_messages m WHERE m.chat_id = c.id AND (m.way <> 'out' OR m.run_id IS NULL) ORDER BY m.at DESC, m.id DESC LIMIT 1), 'in') <> 'out') AS needs_you,
+   coalesce((SELECT max(m.id) FROM chat_messages m WHERE m.chat_id = c.id), 0)
    FROM chats c";
 
 fn chat_of(row: &Row<'_>) -> rusqlite::Result<Chat> {
@@ -475,6 +483,7 @@ fn chat_of(row: &Row<'_>) -> rusqlite::Result<Chat> {
         last_way: Direction::of(&row.get::<_, String>(10)?),
         unread: row.get(11)?,
         needs_you: row.get(12)?,
+        newest: row.get(13)?,
         run_id: None,
         waits: false,
     })
@@ -819,14 +828,58 @@ impl SqliteDb {
     /// The conversations, the last one first. Those that wait for a person come
     /// before all others.
     pub fn list_chats(&self, most: usize) -> DbResult<Vec<Chat>> {
+        self.chats_among(None, most)
+    }
+
+    /// Those with these words in the name, the channel, the service or any
+    /// message, also when it is long ago.
+    pub fn find_chats(&self, words: &str, most: usize) -> DbResult<Vec<Chat>> {
+        let words = words.trim().to_lowercase();
+        if words.is_empty() {
+            return self.list_chats(most);
+        }
+        let fits = |text: &str| text.to_lowercase().contains(&words);
+        let mut ids = std::collections::BTreeSet::new();
+        {
+            let conn = self.connection()?;
+            let mut statement = conn.prepare("SELECT id, app, name, title FROM chats")?;
+            let mut rows = statement.query([])?;
+            while let Some(row) = rows.next()? {
+                let app: String = row.get(1)?;
+                let service = crate::business::app(&app).map_or("", |app| app.name.as_str());
+                let (name, title): (String, String) = (row.get(2)?, row.get(3)?);
+                if fits(&format!("{name} {title}")) || fits(service) {
+                    ids.insert(row.get::<_, String>(0)?);
+                }
+            }
+            // SQLite knows upper and lower case only of English letters.
+            let mut statement = conn
+                .prepare("SELECT chat_id, sender, text FROM chat_messages WHERE way <> 'note'")?;
+            let mut rows = statement.query([])?;
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(0)?;
+                if !ids.contains(&id)
+                    && (fits(&row.get::<_, String>(1)?) || fits(&row.get::<_, String>(2)?))
+                {
+                    ids.insert(id);
+                }
+            }
+        }
+        self.chats_among(Some(&serde_json::to_string(&ids)?), most)
+    }
+
+    /// The list, or what of it is in `ids`, a JSON list.
+    fn chats_among(&self, ids: Option<&str>, most: usize) -> DbResult<Vec<Chat>> {
         let mut found: Vec<Chat> = {
             let conn = self.connection()?;
             let sql = format!(
-                "{CHAT} WHERE c.state = 'person' OR EXISTS (SELECT 1 FROM chat_messages m WHERE m.chat_id = c.id AND m.way = 'in')
+                "{CHAT} WHERE (c.state = 'person' OR EXISTS (SELECT 1 FROM chat_messages m WHERE m.chat_id = c.id AND m.way = 'in'))
+                 AND (?2 IS NULL OR c.id IN (SELECT value FROM json_each(?2)))
                  ORDER BY needs_you DESC, c.last_at DESC, c.id LIMIT ?1"
             );
             let mut statement = conn.prepare(&sql)?;
-            let rows = statement.query_map([most.min(500) as i64], chat_of)?;
+            let most = most.min(MOST_CHATS) as i64;
+            let rows = statement.query_map(params![most, ids], chat_of)?;
             rows.collect::<Result<_, _>>()?
         };
         self.add_runs(&mut found)?;
@@ -847,6 +900,7 @@ impl SqliteDb {
 
     /// One conversation with its newest `most` messages in their order.
     pub fn open_chat(&self, id: &str, most: usize) -> DbResult<Option<Opened>> {
+        let most = most.clamp(1, MOST_MESSAGES);
         let (mut chat, mut messages) = {
             let conn = self.connection()?;
             let chat = conn
@@ -878,6 +932,16 @@ impl SqliteDb {
         self.connection()?.execute(
             "UPDATE chats SET seen = coalesce((SELECT max(m.id) FROM chat_messages m WHERE m.chat_id = ?1), seen) WHERE id = ?1",
             [id],
+        )?;
+        Ok(())
+    }
+
+    /// The person saw the messages up to this one. One that came while the page
+    /// was read stays new.
+    pub fn chat_seen_to(&self, id: &str, message: i64) -> DbResult<()> {
+        self.connection()?.execute(
+            "UPDATE chats SET seen = max(seen, min(?2, coalesce((SELECT max(m.id) FROM chat_messages m WHERE m.chat_id = ?1), 0))) WHERE id = ?1",
+            params![id, message],
         )?;
         Ok(())
     }
@@ -1240,7 +1304,7 @@ fn messages_of(conn: &Connection, chat: &str, most: usize) -> DbResult<Vec<Messa
         "SELECT id, way, sender, text, files, at, run_id FROM chat_messages
          WHERE chat_id = ?1 ORDER BY at DESC, id DESC LIMIT ?2",
     )?;
-    let rows = statement.query_map(params![chat, most.min(1_000) as i64], |row| {
+    let rows = statement.query_map(params![chat, most as i64], |row| {
         Ok(Message {
             id: row.get(0)?,
             way: Direction::of(&row.get::<_, String>(1)?),

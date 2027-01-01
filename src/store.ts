@@ -47,7 +47,12 @@ import type { DemoId } from './lib/catch-demos';
 import type { TemplateDomain } from './lib/template-domains';
 import type { AlongsideTarget, Glance } from './lib/alongside';
 import { offersMessages } from './lib/business-apps';
-import type { Chat, MessageSource } from './lib/chats';
+import {
+  CHATS_AT_ONCE,
+  type Chat,
+  type ChatDraft,
+  type MessageSource,
+} from './lib/chats';
 import type { LookoutTarget } from './lib/lookout';
 import { LEFT_OUT, leftOut } from './lib/older-computer';
 import { NO_DRAFTS, type TaskDrafts } from './lib/role-examples';
@@ -261,7 +266,13 @@ interface AppState {
   setMessageSource: (source: MessageSource | null) => void;
   /** The conversations, those that wait for the person first. */
   chats: Chat[];
+  /** How many of them it reads. More only while the person looks at more. */
+  chatsMost: number;
+  setChatsMost: (most: number) => void;
   refreshChats: () => Promise<void>;
+  /** Answers that are not sent yet, by conversation. */
+  chatDrafts: Readonly<Record<string, ChatDraft>>;
+  setChatDraft: (id: string, draft: ChatDraft | null) => void;
   /** The conversation that is open on its page. An empty text shows the list. */
   openChat: string;
   setOpenChat: (id: string) => void;
@@ -596,13 +607,26 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ messageSource });
   },
   chats: [],
+  chatsMost: CHATS_AT_ONCE,
+  setChatsMost: (chatsMost) => {
+    set({ chatsMost });
+  },
   refreshChats: async () => {
     // An older computer has none.
     if (!offersMessages()) return;
+    const most = get().chatsMost;
     const chats = await getBackend()
-      .listChats()
+      .listChats(most)
       .catch(() => null);
-    if (chats !== null) set({ chats: sameOrNew(get().chats, chats) });
+    // The person asked for more meanwhile: that answer is on its way.
+    if (chats !== null && most === get().chatsMost)
+      set({ chats: sameOrNew(get().chats, chats) });
+  },
+  chatDrafts: {},
+  setChatDraft: (id, draft) => {
+    const { [id]: _before, ...others } = get().chatDrafts;
+    const empty = draft === null || (draft.text === '' && draft.file === null);
+    set({ chatDrafts: empty ? others : { ...others, [id]: draft } });
   },
   openChat: '',
   setOpenChat: (openChat) => {
@@ -611,6 +635,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setPendingAutomation: (pendingAutomation) => {
     if (pendingAutomation !== null && !mayEdit()) {
       get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
+    if (
+      pendingAutomation?.kind === 'watcher' &&
+      pendingAutomation.preset?.kind === 'newMessage' &&
+      !offersMessages()
+    ) {
+      get().pushUiNotice({ content: OLDER_COMPUTER, variant: 'info' });
       return;
     }
     set({ pendingAutomation });
@@ -779,7 +811,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   setView: (view) => {
     if (!viewAllowed(view)) {
-      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      const older = view === 'conversations' && !offersMessages();
+      get().pushUiNotice({
+        content: older ? OLDER_COMPUTER : NOT_INCLUDED,
+        variant: 'info',
+      });
       return;
     }
     navigationSequence++;
@@ -1626,6 +1662,9 @@ export function selectActiveWorkflow(state: AppState): StoredWorkflow | null {
 
 const NOT_INCLUDED =
   'The access of this browser does not include this. Change it on the computer, in Connected devices.';
+/** A browser can be newer than the computer that it works with. */
+const OLDER_COMPUTER =
+  'Conversations need a newer Orchevia on your computer. Update it there.';
 /** Pages that show something without changing it. */
 const SHOWN: readonly View[] = [
   'home',
@@ -1653,8 +1692,10 @@ export const showsConversations = ({
     chats.length > 0 ||
     watchers.some(({ kind }) => kind === 'newMessage'));
 
-/** Whether this window offers a page. A paired browser may have less access. */
+/** Whether this window offers a page. A paired browser may have less access, and
+ * its computer may be older. */
 export function viewAllowed(view: View): boolean {
+  if (view === 'conversations' && !offersMessages()) return false;
   return mayEdit() || SHOWN.includes(view);
 }
 
