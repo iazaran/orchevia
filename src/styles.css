@@ -10930,3 +10930,59 @@ textarea.textarea,
 .usage-more-filters[open] > summary {
   margin-bottom: 12px;
 }
+
+/* Home, assistants and building (1.5.0) */
+.home-pulse-item:has(> button) {
+  padding: 0;
+}
+.home-pulse-item > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.home-pulse-item:has(> button:hover) {
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+.home-pulse-item > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.similar-starts .filter-chip:has(> .icon, > svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+}
+.home-kinds-fold > summary {
+  width: fit-content;
+  padding-block: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.home-kinds-fold > summary > h2 {
+  display: inline;
+}
+.home-kinds-fold[open] > summary {
+  margin-bottom: 8px;
+}
+.home-simple .home-workflow {
+  padding-block: 12px;
+}
+@media (pointer: coarse) {
+  .home-pulse-item > button,
+  .home-kinds-fold > summary {
+    min-height: 44px;
+  }
+  .home-kinds-fold > summary {
+    align-content: center;
+  }
+}

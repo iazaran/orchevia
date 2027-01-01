@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowTemplate } from './generation';
 import cases from '../test/goal-words.json';
-import { goalWords, similarStarts } from './similar';
+import { goalWords, similarAssistants, similarStarts } from './similar';
 import { createEmptyWorkflow, type StoredWorkflow } from './workflow';
 
 function saved(id: string, name: string, label?: string): StoredWorkflow {
@@ -81,5 +81,25 @@ describe('similarStarts', () => {
   it('shows at most three', () => {
     const many = ['1', '2', '3', '4'].map((id) => saved(id, `Sales report ${id}`));
     expect(similarStarts('sales report', many, templates)).toHaveLength(3);
+  });
+});
+
+describe('similarAssistants', () => {
+  const ids = (goal: string, work?: string[]): string[] =>
+    similarAssistants(goal, work).map(({ id }) => id);
+
+  it('finds the one whose job the goal describes', () => {
+    expect(ids("Answer guests' messages, but I want to read each answer first")).toEqual([
+      'front-desk',
+    ]);
+    expect(ids('Remind customers of unpaid invoices')).toEqual(['bookkeeping']);
+    expect(ids('Antworten auf E-Mails von Gästen')).toContain('front-desk');
+  });
+
+  it('asks for two words, and puts the work of the person first', () => {
+    expect(ids('Investigate a bug in the login page')).toEqual([]);
+    expect(ids('Answer')).toEqual([]);
+    expect(ids('Answer my mails')).toEqual(['front-desk', 'customer-care']);
+    expect(ids('Answer my mails', ['support'])[0]).toBe('customer-care');
   });
 });

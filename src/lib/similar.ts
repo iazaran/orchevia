@@ -3,7 +3,9 @@
  * without any AI, so nobody waits for a draft of something that is there.
  */
 
+import { ASSISTANTS, type AssistantKind } from './assistants';
 import type { WorkflowTemplate } from './generation';
+import { shown } from './language';
 import type { StoredWorkflow } from './workflow';
 
 /** Words that say nothing about the work itself (twin of `draft_context.rs`). */
@@ -33,9 +35,10 @@ export function goalWords(text: string): Set<string> {
  * something else, such as “Ask before …” for “ask me before you send it”. */
 const VAGUE = new Set(
   (
-    'about after again ask before between check day evening first friday get give monday ' +
-    'month morning page put read saturday send show start sunday tell then thursday ' +
-    'time today tomorrow tuesday two wednesday week work write yesterday'
+    'about after again ask before between but check day evening first friday get give how ' +
+    'monday month morning page put read saturday send show start sunday tell then ' +
+    'thursday time today tomorrow tuesday two wednesday week what which who work write ' +
+    'yesterday'
   ).split(' '),
 );
 
@@ -49,6 +52,36 @@ function shared(a: Set<string>, b: Set<string>): string[] {
   return [...a].filter((word) => b.has(word));
 }
 
+/** The words of a goal that say what it is about. */
+const aboutWork = (goal: string): Set<string> =>
+  new Set([...goalWords(goal)].filter((word) => !VAGUE.has(word)));
+
+/**
+ * At most two assistants with a job for this goal, the closest first. Two words have
+ * to match here as well. Those for the work of the person win a draw.
+ */
+export function similarAssistants(
+  goal: string,
+  work: readonly string[] = [],
+): AssistantKind[] {
+  const wanted = aboutWork(goal);
+  if (wanted.size < 2) return [];
+  return ASSISTANTS.flatMap((kind) => {
+    const score = Math.max(
+      ...kind.jobs.map((job) => {
+        const inName = shared(wanted, goalWords(shown(job.name))).length;
+        const inAll = shared(wanted, goalWords(`${shown(job.name)} ${job.words}`)).length;
+        return inAll > 1 ? inName * 2 + inAll : 0;
+      }),
+    );
+    const fits = kind.work.some((id) => work.includes(id));
+    return score > 0 ? [{ kind, score: score + (fits ? 0.5 : 0) }] : [];
+  })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2)
+    .map(({ kind }) => kind);
+}
+
 /**
  * At most three, the closest first. One word in the name and two words in all
  * have to match, so a single common word never brings up something unrelated.
@@ -58,7 +91,7 @@ export function similarStarts(
   workflows: readonly StoredWorkflow[],
   templates: readonly WorkflowTemplate[],
 ): SimilarStart[] {
-  const wanted = new Set([...goalWords(goal)].filter((word) => !VAGUE.has(word)));
+  const wanted = aboutWork(goal);
   if (wanted.size < 2) return [];
   const found: (SimilarStart & { score: number })[] = [];
   const consider = (

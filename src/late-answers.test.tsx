@@ -257,7 +257,7 @@ it('never says that nothing runs or waits while that is not known', async () => 
       .getState()
       .refreshActiveRuns()
       .catch(() => undefined);
-  useAppStore.setState({ runsCurrent: true });
+  useAppStore.setState({ runsCurrent: true, runs: [run('done', 'succeeded')] });
   render(<HomeView />);
   await act(look);
   expect(screen.getByText('Nothing is running.')).toBeVisible();
