@@ -38,6 +38,7 @@ import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, viewAllowed, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
+import { inboxCount } from './lib/inbox';
 import { shown, useLanguage } from './lib/language';
 import { syncLanguage } from './lib/language-choice';
 import { isNestedRun } from './lib/nested';
@@ -78,9 +79,12 @@ export function App(): React.JSX.Element {
   const error = useAppStore((s) => s.error);
   const setError = useAppStore((s) => s.setError);
   const notifications = useAppStore((s) => s.notifications);
-  const unread = notifications.filter((n) => !n.read).length;
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
+  const inbox = useMemo(
+    () => inboxCount(notifications, mergeActiveRuns(runs, activeRuns)),
+    [notifications, runs, activeRuns],
+  );
   const running = useMemo(
     () =>
       mergeActiveRuns(runs, activeRuns).filter(
@@ -479,16 +483,16 @@ export function App(): React.JSX.Element {
             }}
             title="Notifications"
             // The button's own label hides its content, so the count goes in it.
-            aria-label={unread > 0 ? `Inbox, ${String(unread)} unread` : 'Inbox'}
+            aria-label={inbox > 0 ? `Inbox, ${String(inbox)} to look at` : 'Inbox'}
             aria-current={view === 'inbox' ? 'page' : undefined}
           >
             <span className="nav-icon" aria-hidden="true">
               <Icon name="inbox" />
             </span>
             <span className="nav-btn-label">Inbox</span>
-            {unread > 0 && (
+            {inbox > 0 && (
               <span className="nav-badge" aria-hidden="true">
-                {unread}
+                {inbox}
               </span>
             )}
           </button>
@@ -649,7 +653,7 @@ export function App(): React.JSX.Element {
           onView={setView}
           onSearch={() => setPaletteOpen(true)}
           running={runningCount}
-          unread={unread}
+          inbox={inbox}
         />
       )}
     </div>

@@ -317,3 +317,25 @@ it('names a run from a file by its file, and keeps the newer answer of two looks
   expect(screen.getByText('Send the second offer?')).toBeVisible();
   expect(screen.queryByText('Send the first offer?')).toBeNull();
 });
+
+it('has one menu above the list on a phone, and the way to what was sent', async () => {
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+  const backend = __setMockBackendForTests();
+  const all = vi.spyOn(backend, 'markAllNotificationsRead').mockResolvedValue(undefined);
+  useAppStore.setState({
+    notifications: [notification, { ...notification, id: 2, title: 'Old', read: true }],
+    view: 'inbox',
+  });
+  const user = userEvent.setup();
+  render(<InboxView />);
+  expect(screen.queryByRole('button', { name: 'Mark all read' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'More for the Inbox' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Show what you read' }));
+  expect(screen.getByText('Old')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'More for the Inbox' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Mark all read' }));
+  expect(all).toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: /^Sent and changed/ }));
+  expect(useAppStore.getState().view).toBe('sent');
+  vi.unstubAllGlobals();
+});

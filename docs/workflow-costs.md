@@ -323,8 +323,10 @@ Pay per use uses the CLI's reported API value. Attempts with a missing
 dollar report stay unknown. The free/local setting allocates USD 0 and
 CLI-reported API value remains visible separately. Unattributed attempts and
 agents with unset billing leave the estimate partial.
-The overview shows the estimated cost beside the API value and, when both are
-complete, how many times the plan cost that value is; **Cost by provider** lists each provider's plan,
+The page begins with this month, the same days as on Home. The overview shows one amount: the
+estimated cost, or the API value while no plan is entered. **How this is counted** has the API
+value and, when both are complete, how many times the plan cost that value is, with the tools and
+helpers that the AIs used; **Cost by service** lists each provider's plan,
 days used, attempts, estimated cost and API value, and the daily table adds an
 estimated cost column. Each finished run's header shows its own part of the
 day's fee the same way (**Cost on your plans**). For example, a day with

@@ -25,6 +25,8 @@ it('says once what changed, and where the rest went', async () => {
   await user.click(screen.getByRole('radio', { name: 'Advanced' }));
   expect(await screen.findByText('Advanced is on.')).toBeVisible();
   expect(screen.queryByText('Simple is on.')).toBeNull();
+  // It covers a part of the page, so it goes away like other news.
+  expect(useAppStore.getState().uiNotices[0]).not.toHaveProperty('offers');
 });
 
 it('opens the list of all differences', async () => {

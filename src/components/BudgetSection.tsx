@@ -3,6 +3,7 @@ import { getBackend } from '../lib/backend';
 import { BUDGET_SETTING, monthName, type Budget, type BudgetStatus } from '../lib/budget';
 import { errorMessage } from '../lib/errors';
 import { formatUsd, type ProviderPlans, type UsageSummary } from '../lib/usage';
+import { useAppStore } from '../store';
 import { Notice, useNoticeMessage } from './Notice';
 
 /**
@@ -49,6 +50,17 @@ export function BudgetSection({
       setSaving(false);
     }
   };
+
+  const ready = status !== null;
+  const wanted = useAppStore((s) => s.pendingSettingsSection);
+  useEffect(() => {
+    // The section comes a moment later than the page, so it answers by itself.
+    if (!ready || (wanted !== 'usage-budget' && wanted !== 'budget-amount')) return;
+    useAppStore.getState().setPendingSettingsSection(null);
+    const target = document.getElementById(wanted);
+    target?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  }, [ready, wanted]);
 
   if (status === null) return null;
   const { budget } = status;

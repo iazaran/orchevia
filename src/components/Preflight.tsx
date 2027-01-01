@@ -178,7 +178,15 @@ const look = (groups: Sorted): { icon: IconName; tone: string } =>
       : { icon: 'check', tone: 'ready' };
 
 /** One line where a workflow starts: `Ready`, or what to fix first. */
-export function StartCheck(source: PreflightSource): React.JSX.Element {
+export function StartCheck({
+  missing = 0,
+  onShowMissing,
+  ...source
+}: PreflightSource & {
+  /** How many answers the form around it still needs. */
+  missing?: number;
+  onShowMissing?: () => void;
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [turn, setTurn] = useState(0);
   const { report, error, checking } = useLook(source.workflow, source.by, false, turn);
@@ -186,8 +194,11 @@ export function StartCheck(source: PreflightSource): React.JSX.Element {
   const [hiding, hide] = useHiding(source.workflow.id, () => setTurn(turn + 1));
   const offer = hiding === 'done' ? undefined : groups?.hints.find(isOffer);
   const yes = source.inForm === true && groups !== null && asksForYes(groups);
-  const { icon, tone } =
-    groups === null
+  // Whoever still writes the answers needs no other news, unless it cannot start.
+  const needsAnswers = missing > 0 && (yes || (groups?.stops.length ?? 0) === 0);
+  const { icon, tone } = needsAnswers
+    ? { icon: 'pen' as const, tone: 'yes' }
+    : groups === null
       ? { icon: 'search' as const, tone: 'checking' }
       : yes
         ? { icon: 'eye' as const, tone: 'yes' }
@@ -197,19 +208,29 @@ export function StartCheck(source: PreflightSource): React.JSX.Element {
       <div className={`start-check start-check-${tone}`}>
         <span className="start-check-line" role="status" aria-busy={checking}>
           <Icon name={icon} size={16} />
-          {groups !== null
-            ? yes
-              ? 'Look below at what it can touch, and allow it. Nothing else is missing.'
-              : readyLine(groups)
-            : error === null
-              ? 'Checking what it needs…'
-              : 'What it needs could not be checked.'}
+          {needsAnswers
+            ? missing === 1
+              ? '1 answer is missing'
+              : `${String(missing)} answers are missing`
+            : groups !== null
+              ? yes
+                ? 'Look below at what it can touch, and allow it. Nothing else is missing.'
+                : readyLine(groups)
+              : error === null
+                ? 'Checking what it needs…'
+                : 'What it needs could not be checked.'}
         </span>
-        <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>
-          {tone === 'stops' || tone === 'may-stop'
-            ? 'See what to do'
-            : 'See what is checked'}
-        </button>
+        {needsAnswers ? (
+          <button type="button" className="btn btn-ghost" onClick={onShowMissing}>
+            Go to the answer
+          </button>
+        ) : (
+          <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>
+            {tone === 'stops' || tone === 'may-stop'
+              ? 'See what to do'
+              : 'See what is checked'}
+          </button>
+        )}
         {open && <PreflightDialog {...source} onClose={() => setOpen(false)} />}
       </div>
       {offer !== undefined && mayEdit() && (

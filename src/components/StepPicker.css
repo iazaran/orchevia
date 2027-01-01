@@ -107,6 +107,12 @@
   color: var(--accent);
   cursor: pointer;
 }
+/* A finger needs more room than the eye. */
+.add-after::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
 .add-after:hover {
   background: var(--accent);
   color: var(--bg-0);

@@ -625,6 +625,9 @@ successful navigation marks the item read; errors remain visible and leave it
 unread. Show on the map in Runs opens the same run's saved graph and results as
 a read-only overlay instead. Run graphs are read-only snapshots and refresh
 their outputs while displayed.
+A run that waits for a person shows its question first and keeps the buttons for
+the answer in view. A finished run offers Run again, which opens the start form
+with the same answers, and Change how it works, which opens its workflow.
 Use Edit saved workflow to return to the editable definition. Historical runs
 created before snapshots use the saved definition as their existing fallback.
 
@@ -703,8 +706,9 @@ workflow [work alongside you](./work-alongside-me.md).
 You change one sentence in a workflow. Does it still handle last month's difficult mail? Keep that run
 as an example, and Orchevia tells you.
 
-1. Open a run that went well and choose **Keep as an example**. Or open the workflow, choose **More →
-   Examples and tests**, and pick from its past runs. Three to ten different ones are a good start.
+1. Open a run that went well and choose **⋯ → Keep as an example**. Or open the workflow, choose
+   **More → Examples and tests**, and pick from its past runs. Three to ten different ones are a good
+   start.
 2. Change the workflow. A moment after each change, Orchevia tries it on up to ten of your newest
    examples and shows a note at the top when one of them comes out differently. **Test on …
    examples** tries all that are on, up to 50.

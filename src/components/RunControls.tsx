@@ -158,6 +158,8 @@ export function StartRunDialog({
     modes.find((item) => item.id === (picksMode === 'rehearse' ? 'dry' : 'live'));
   const dryRun = mode?.id === 'dry';
   const rehearsing = mode?.id === 'rehearse';
+  const offered = simple && !dryRun ? modes.filter(({ id }) => id !== 'dry') : modes;
+  const otherModes = modes.filter((item) => !offered.includes(item));
   const profiles = useAppStore((s) => s.profiles);
   // The AI steps of the workflows it runs need their tools as well.
   const workflows = useAppStore((s) => s.workflows);
@@ -305,6 +307,28 @@ export function StartRunDialog({
           setTimeout(() => goToMissing(footer.current?.closest('.modal-card')));
       });
   };
+  const needed = cleanPathInputs(workflow, inputs);
+  const missing = (workflow.inputs ?? []).filter(
+    (input) => input.required === true && !needed[input.name]?.trim(),
+  ).length;
+  const modeCard = (item: (typeof MODES)[number]): React.JSX.Element => (
+    <button
+      key={item.id}
+      type="button"
+      className="choice-card"
+      aria-pressed={item === mode}
+      disabled={busy}
+      onClick={() => setMode(item.id)}
+    >
+      <span className="choice-card-icon">
+        <Icon name={item.icon} />
+      </span>
+      <span className="choice-card-text">
+        <strong>{item.label}</strong>
+        <span>{item.hint}</span>
+      </span>
+    </button>
+  );
   const limitHint = (label: string, value: number | undefined): string =>
     value === undefined
       ? `${label}: none is saved`
@@ -344,26 +368,9 @@ export function StartRunDialog({
   );
   const fields = (
     <div className="modal-body">
-      {modes.length > 1 && (
+      {offered.length > 1 && (
         <div className="start-mode" role="group" aria-label="How to run it">
-          {modes.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="choice-card"
-              aria-pressed={item === mode}
-              disabled={busy}
-              onClick={() => setMode(item.id)}
-            >
-              <span className="choice-card-icon">
-                <Icon name={item.icon} />
-              </span>
-              <span className="choice-card-text">
-                <strong>{item.label}</strong>
-                <span>{item.hint}</span>
-              </span>
-            </button>
-          ))}
+          {offered.map(modeCard)}
         </div>
       )}
       {rehearsing && <RehearsalPlan steps={plan} />}
@@ -542,6 +549,12 @@ export function StartRunDialog({
           </label>
         </details>
       )}
+      {otherModes.length > 0 && (
+        <details className="field start-run-limits">
+          <summary className="field-label">More ways to run</summary>
+          <div className="start-mode">{otherModes.map(modeCard)}</div>
+        </details>
+      )}
       {setupIssues.length > 0 && (
         <Notice inline variant="error" role="alert" className="node-setup">
           <strong>
@@ -576,8 +589,10 @@ export function StartRunDialog({
       {!dryRun && !rehearsing && (
         <StartCheck
           workflow={workflow}
-          by={{ kind: 'person', inputs: cleanPathInputs(workflow, inputs) }}
+          by={{ kind: 'person', inputs: needed }}
           inForm
+          missing={missing}
+          onShowMissing={() => goToMissing(footer.current?.closest('.modal-card'))}
           onLeave={onClose}
           {...(onShowNode && { onShowNode })}
         />

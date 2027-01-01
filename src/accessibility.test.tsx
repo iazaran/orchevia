@@ -282,7 +282,7 @@ describe('app shell', () => {
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: 'Inbox, 1 unread' }),
+      await screen.findByRole('button', { name: 'Inbox, 1 to look at' }),
     ).toBeInTheDocument();
     await expectNoAxeViolations();
   });

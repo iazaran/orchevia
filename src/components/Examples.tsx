@@ -31,6 +31,7 @@ import { CloseButton } from './CloseButton';
 import { CompareAis } from './CompareAis';
 import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
+import type { MenuItem } from './Menu';
 import { Notice } from './Notice';
 import { Switch } from './Switch';
 import { useTouchLabel } from './TouchLabel';
@@ -847,13 +848,13 @@ export function ExamplesPanel({
 }
 
 /** Keep a finished run, so that later changes are tested on it. */
-export function KeepExampleButton({
+export function useKeepExample({
   run,
   onMessage,
 }: {
   run: StoredRun;
   onMessage: (text: string, variant?: 'info' | 'error') => void;
-}): React.JSX.Element | null {
+}): MenuItem | null {
   const [busy, setBusy] = useState(false);
   const known = useAppStore((s) => s.workflows.some((w) => w.id === run.workflowId));
   if (
@@ -863,25 +864,23 @@ export function KeepExampleButton({
     isOnce(run)
   )
     return null;
-  return (
-    <button
-      className="btn btn-ghost"
-      disabled={busy}
-      title="Later changes of this workflow are tested on it"
-      onClick={() => {
-        setBusy(true);
-        void getBackend()
-          .keepExample(run.id)
-          .then(({ name }) =>
-            onMessage(
-              `“${name}” is an example now. Orchevia tries later changes of this workflow on it.`,
-            ),
-          )
-          .catch((err: unknown) => onMessage(errorMessage(err), 'error'))
-          .finally(() => setBusy(false));
-      }}
-    >
-      Keep as an example
-    </button>
-  );
+  return {
+    id: 'example',
+    label: 'Keep as an example',
+    icon: 'flask',
+    title: 'Later changes of this workflow are tested on it',
+    disabled: busy,
+    onSelect: () => {
+      setBusy(true);
+      void getBackend()
+        .keepExample(run.id)
+        .then(({ name }) =>
+          onMessage(
+            `“${name}” is an example now. Orchevia tries later changes of this workflow on it.`,
+          ),
+        )
+        .catch((err: unknown) => onMessage(errorMessage(err), 'error'))
+        .finally(() => setBusy(false));
+    },
+  };
 }

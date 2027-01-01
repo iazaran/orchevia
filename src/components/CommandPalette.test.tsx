@@ -175,3 +175,37 @@ describe('business apps', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('everyday words', () => {
+  const first = (words: string): string | null => {
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: words } });
+    return screen.getAllByRole('option')[0]?.textContent ?? null;
+  };
+
+  it.each([
+    ['dark', 'AppearanceSettings'],
+    ['language', 'LanguageSettings'],
+    ['mailbox', 'MailboxesSettings'],
+    ['connect mail', 'MailboxesSettings'],
+    ['stop automation', 'AutomationsGo to'],
+    ['connect phone', 'Connected devicesSettings'],
+    ['connect an ai', 'Connect an AIAction'],
+  ])('find the page for “%s”', (words, place) => {
+    useAppStore.setState({ workflows: [] });
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    expect(first(words)).toBe(place);
+  });
+
+  it('open the part of the page that was asked for', () => {
+    render(<CommandPalette onClose={vi.fn()} onOpenWizard={vi.fn()} />);
+    // Nobody asked yet, so these stay out of the list.
+    expect(screen.queryByRole('option', { name: /^Appearance/ })).toBeNull();
+    first('dark');
+    fireEvent.click(screen.getByRole('option', { name: /^Appearance/ }));
+    expect(useAppStore.getState()).toMatchObject({
+      view: 'settings',
+      pendingSettingsSection: 'settings-look',
+    });
+    useAppStore.setState({ pendingSettingsSection: null });
+  });
+});

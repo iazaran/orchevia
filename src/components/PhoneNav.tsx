@@ -42,12 +42,6 @@ const MORE: Place[] = [
     hint: 'They prepare the work that comes back',
   },
   {
-    id: 'sent',
-    label: 'Sent and changed',
-    icon: 'transfer',
-    hint: 'What your workflows did outside',
-  },
-  {
     id: 'settings',
     label: 'Settings',
     icon: 'settings',
@@ -61,25 +55,31 @@ export function PhoneNav({
   onView,
   onSearch,
   running,
-  unread,
+  inbox,
 }: {
   view: View;
   onView: (view: View) => void;
   onSearch: () => void;
   /** How many runs are running. */
   running: number;
-  unread: number;
+  /** How many things in the Inbox are new or wait for this person. */
+  inbox: number;
 }): React.JSX.Element {
   const [more, setMore] = useState(false);
   const setHelpOpen = useAppStore((s) => s.setHelpOpen);
-  const inBar = view === 'records' ? 'inbox' : view === 'advisor' ? 'home' : view;
+  const inBar =
+    view === 'records' || view === 'sent' ? 'inbox' : view === 'advisor' ? 'home' : view;
   const close = (): void => setMore(false);
   const go = (next: View): void => {
     close();
     onView(next);
   };
   const count = (id: View): [number, string] =>
-    id === 'runs' ? [running, 'running'] : id === 'inbox' ? [unread, 'unread'] : [0, ''];
+    id === 'runs'
+      ? [running, 'running']
+      : id === 'inbox'
+        ? [inbox, 'to look at']
+        : [0, ''];
   return (
     <>
       <nav className="phone-nav" aria-label="Primary">

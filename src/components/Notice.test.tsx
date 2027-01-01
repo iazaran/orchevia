@@ -7,6 +7,7 @@ import { useAppStore } from '../store';
 
 beforeEach(() => {
   vi.useFakeTimers();
+  useAppStore.setState({ uiNotices: [], view: 'home' });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -35,20 +36,63 @@ const pass = async (ms: number): Promise<void> => {
 };
 
 it('lets every message go by itself, a problem later than news and a long one last', async () => {
-  render(<Notice>Saved</Notice>);
-  push({ content: 'The folder is not there', variant: 'warn' });
+  for (const [content, variant, ms] of [
+    ['Saved', undefined, 5_000],
+    ['The folder is not there', 'warn', 10_000],
+    ['The mail could not be sent', 'error', 15_000],
+    ['x'.repeat(300), 'error', 18_000],
+  ] as const) {
+    push({ content, ...(variant !== undefined && { variant }) });
+    await pass(ms - 200);
+    expect(screen.getByText(content)).toBeInTheDocument();
+    await pass(500);
+    expect(screen.queryByText(content)).toBeNull();
+  }
+});
+
+it('shows one message at a time, and a problem comes back after the news', async () => {
   push({ content: 'The mail could not be sent', variant: 'error' });
-  push({ content: 'x'.repeat(300), variant: 'error' });
-  await pass(9_800);
-  expect(screen.queryByText('Saved')).toBeNull();
-  expect(screen.getByText('The folder is not there')).toBeInTheDocument();
-  await pass(500);
-  expect(screen.queryByText('The folder is not there')).toBeNull();
-  expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
-  await pass(5_000);
+  push({ content: 'Saved' });
   expect(screen.queryByText('The mail could not be sent')).toBeNull();
-  await pass(3_000);
-  expect(screen.queryByText('x'.repeat(300))).toBeNull();
+  // The newer news takes the place of the older for good.
+  push({ content: 'Renamed' });
+  expect(screen.queryByText('Saved')).toBeNull();
+  expect(useAppStore.getState().uiNotices).toHaveLength(2);
+  await pass(5_200);
+  expect(screen.queryByText('Renamed')).toBeNull();
+  expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
+  await pass(15_200);
+  expect(screen.queryByRole('region', { name: 'Messages' })).toBeNull();
+});
+
+it('shows both of two news that come at once', async () => {
+  act(() => {
+    useAppStore.getState().pushUiNotice({ content: 'Moved' });
+    useAppStore.getState().pushUiNotice({ content: 'Renamed' });
+  });
+  expect(screen.getByText('Renamed')).toBeInTheDocument();
+  await pass(5_200);
+  expect(screen.getByText('Moved')).toBeInTheDocument();
+});
+
+it('clears what was read when the screen or the window changes', async () => {
+  const closed = vi.fn();
+  push({ content: 'The mail could not be sent', variant: 'error', onDismiss: closed });
+  // What a button did that also leads to another screen is new there.
+  act(() => useAppStore.setState({ view: 'runs' }));
+  expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
+  await pass(2_000);
+  act(() => useAppStore.setState({ view: 'inbox' }));
+  expect(screen.queryByText('The mail could not be sent')).toBeNull();
+  expect(closed).toHaveBeenCalledOnce();
+  push({ content: 'The folder is not there', variant: 'warn' });
+  await pass(2_000);
+  const view = render(<Modal label="Setup">Hello</Modal>);
+  expect(screen.queryByText('The folder is not there')).toBeNull();
+  push({ content: 'No answer', variant: 'error' });
+  await pass(2_000);
+  view.unmount();
+  expect(screen.queryByText('No answer')).toBeNull();
 });
 
 it('keeps a message while the pointer or the keyboard is on it', async () => {
@@ -116,7 +160,7 @@ it('gives time to press the button of an offer, and lets it be closed', async ()
   expect(screen.queryByRole('button', { name: 'Test it' })).toBeNull();
 });
 
-it('begins to count when a message below the others comes into sight', async () => {
+it('begins to count when a message comes into sight', async () => {
   const watched = new Map<Element, (ratio: number, height: number) => void>();
   vi.stubGlobal(
     'IntersectionObserver',
@@ -134,15 +178,11 @@ it('begins to count when a message below the others comes into sight', async () 
       disconnect(): void {}
     },
   );
-  render(<Notice variant="warn">The folder is not there</Notice>);
   push({ content: 'The mail could not be sent', variant: 'error' });
   const see = (text: string, ratio: number, height = 40): void =>
     watched.get(screen.getByText(text).closest('.notice')!)?.(ratio, height);
-  see('The folder is not there', 1);
   see('The mail could not be sent', 0.1, 4);
-  await pass(10_200);
-  expect(screen.queryByText('The folder is not there')).toBeNull();
-  // Nobody could read the other one yet.
+  // Nobody could read it yet.
   await pass(60_000);
   expect(screen.getByText('The mail could not be sent')).toBeInTheDocument();
   see('The mail could not be sent', 1);
@@ -158,7 +198,7 @@ it('begins to count when a message below the others comes into sight', async () 
   vi.unstubAllGlobals();
 });
 
-it('stacks warnings and errors, each with its own time and its own button', async () => {
+it('shows a problem again when the one over it was closed', async () => {
   const source = render(
     <>
       <Notice variant="warn">Needs setup</Notice>
@@ -166,27 +206,17 @@ it('stacks warnings and errors, each with its own time and its own button', asyn
     </>,
   );
   source.unmount();
-  await pass(9_500);
   const stack = screen.getByRole('region', { name: 'Messages' });
-  for (const text of ['Needs setup', 'Failed to save'])
-    expect(within(stack).getByText(text).closest('.notice')).not.toHaveClass(
-      'notice-exiting',
-    );
-  fireEvent.click(
-    within(screen.getByText('Needs setup').closest('.notice') as HTMLElement).getByRole(
-      'button',
-      { name: 'Dismiss message' },
-    ),
-  );
+  expect(stack).toHaveTextContent('Failed to save');
+  await pass(9_500);
+  fireEvent.click(within(stack).getByRole('button', { name: 'Dismiss message' }));
   await act(() => vi.advanceTimersByTime(200));
-  expect(screen.queryByText('Needs setup')).toBeNull();
-  // Closing one neither takes the other nor gives it more time.
-  await pass(5_100);
-  expect(screen.getByText('Failed to save').closest('.notice')).not.toHaveClass(
-    'notice-exiting',
-  );
-  await pass(500);
   expect(screen.queryByText('Failed to save')).toBeNull();
+  // Nobody read this one yet, so its time begins now.
+  await pass(9_500);
+  expect(stack).toHaveTextContent('Needs setup');
+  await pass(700);
+  expect(screen.queryByText('Needs setup')).toBeNull();
 });
 
 it('does not replay or restart a notification on unrelated rerenders', async () => {
@@ -268,36 +298,24 @@ it('restarts the lifetime of a repeated message pushed as plain text', async () 
   expect(screen.queryByText('Saved')).toBeNull();
 });
 
-it('keeps different messages stacked while replacing an identical one', () => {
-  const source = render(
+it('keeps one copy of a message that is said again, in front of the others', () => {
+  const both = (variant: 'warn' | 'error', eventId: number): React.JSX.Element => (
     <>
-      <Notice variant="warn" eventId={1}>
+      <Notice variant={variant} eventId={eventId}>
         No saved project knowledge yet.
       </Notice>
       <Notice variant="error">Failed to save</Notice>
-    </>,
+    </>
   );
-  source.rerender(
-    <>
-      <Notice variant="warn" eventId={2}>
-        No saved project knowledge yet.
-      </Notice>
-      <Notice variant="error">Failed to save</Notice>
-    </>,
-  );
+  const source = render(both('warn', 1));
   const stack = screen.getByRole('region', { name: 'Messages' });
-  expect(within(stack).getAllByText('No saved project knowledge yet.')).toHaveLength(1);
-  expect(within(stack).getByText('Failed to save')).toBeInTheDocument();
+  expect(stack).toHaveTextContent('Failed to save');
+  source.rerender(both('warn', 2));
+  expect(stack).toHaveTextContent('No saved project knowledge yet.');
+  expect(useAppStore.getState().uiNotices).toHaveLength(2);
   // The same text as a different severity is a different message.
-  source.rerender(
-    <>
-      <Notice variant="error" eventId={3}>
-        No saved project knowledge yet.
-      </Notice>
-      <Notice variant="error">Failed to save</Notice>
-    </>,
-  );
-  expect(within(stack).getAllByText('No saved project knowledge yet.')).toHaveLength(2);
+  source.rerender(both('error', 3));
+  expect(useAppStore.getState().uiNotices).toHaveLength(3);
 });
 
 it('removes an exiting notice when its slide finishes and dismisses only once', async () => {

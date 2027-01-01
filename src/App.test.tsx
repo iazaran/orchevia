@@ -377,10 +377,20 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
     'Memory',
     'Usage & costs',
   ]);
-  // The version is the first thing on General.
-  expect(
-    screen.getByRole('heading', { level: 2, name: /^Orchevia \d/ }),
-  ).toBeInTheDocument();
+  // What people look for most comes first on General, and the version near the end.
+  const cards = screen
+    .getAllByRole('heading', { level: 2 })
+    .map((heading) => heading.textContent);
+  expect(cards.slice(0, 4)).toEqual(['General', 'Language', 'Appearance', 'Your work']);
+  expect(cards.findIndex((name) => /^Orchevia \d/.test(name))).toBeGreaterThan(4);
+  // The arrow keys go through the pages, and round.
+  within(settings).getByRole('button', { name: 'General' }).focus();
+  await user.keyboard('{ArrowDown}');
+  expect(within(settings).getByRole('button', { name: 'AI agents' })).toHaveFocus();
+  await user.keyboard('{ArrowUp}{ArrowUp}');
+  expect(within(settings).getByRole('button', { name: 'Usage & costs' })).toHaveFocus();
+  await user.keyboard('{Home}');
+  expect(within(settings).getByRole('button', { name: 'General' })).toHaveFocus();
   await user.click(within(settings).getByRole('button', { name: 'AI agents' }));
   expect(
     await screen.findByRole('heading', { level: 2, name: 'What your AIs may do' }),
