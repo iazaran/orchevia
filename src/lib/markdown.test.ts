@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WELCOME_REPLY } from '../test/welcome-reply';
 import { isMarkdown, renderMarkdown } from './markdown';
 
 describe('markdown renderer', () => {
@@ -129,4 +130,71 @@ it('shows a line of dashes as text instead of thousands of lists', () => {
   const html = renderMarkdown('- '.repeat(3000) + 'end');
   expect(html.match(/<ul>/g)?.length).toBeLessThanOrEqual(20);
   expect(html).toContain('end');
+});
+
+describe('quotes', () => {
+  it('shows a quoted message with its paragraphs, lists and quotes, without signs', () => {
+    const html = renderMarkdown(WELCOME_REPLY);
+    expect(html).toContain(
+      "<blockquote>\n<p>Hi [Name],</p>\n<p>Welcome to the team! We're really happy to have you with us.</p>",
+    );
+    expect(html).toContain(
+      "<p>We're looking forward to building with you.</p>\n</blockquote>\n<h2>Result</h2>",
+    );
+    expect(html).not.toContain('&gt;');
+    const rich = renderMarkdown(
+      'He wrote:\n>**Hello**\n> again\n>\n> 1. one\n> 2. two\n>\n> > What she said\n>\n> ```\n> > code\n> ```\nAnd then?',
+    );
+    expect(rich).toBe(
+      [
+        '<p>He wrote:</p>',
+        '<blockquote>',
+        '<p><strong>Hello</strong><br />again</p>',
+        '<ol>\n<li>one</li>\n<li>two</li>\n</ol>',
+        '<blockquote>\n<p>What she said</p>\n</blockquote>',
+        '<pre><code>&gt; code</code></pre>',
+        '</blockquote>',
+        '<p>And then?</p>',
+      ].join('\n'),
+    );
+    // Also inside the point of a list, and with a table in it.
+    expect(renderMarkdown('- she said\n  > Yes')).toContain(
+      '<li><p>she said</p>\n<blockquote>\n<p>Yes</p>\n</blockquote></li>',
+    );
+    expect(renderMarkdown('> | a | b |\n> |---|---|\n> | 1 | 2 |')).toMatch(
+      /^<blockquote>\n<div class="md-table-scroll"><table>.*<td>2<\/td>/,
+    );
+  });
+
+  it('cannot add markup of its own', () => {
+    const html = renderMarkdown(
+      '> <img src=x onerror=alert(1)>\n> > </blockquote><script>alert(1)</script>\n> [x](javascript:alert)',
+    );
+    expect(html).not.toMatch(/<(?:img|script|a)\b/);
+    expect(html.match(/<blockquote>/g)).toHaveLength(2);
+    expect(html.match(/<\/blockquote>/g)).toHaveLength(2);
+    expect(html).toContain('&lt;/blockquote&gt;&lt;script&gt;');
+  });
+
+  it('keeps a very deep one as text, without waiting', () => {
+    for (const signs of [
+      '>'.repeat(50_000),
+      '> '.repeat(25_000),
+      '- > '.repeat(12_000),
+    ]) {
+      const from = performance.now();
+      const html = renderMarkdown(`${signs}end`);
+      expect(performance.now() - from).toBeLessThan(1000);
+      expect(html.match(/<blockquote>/g)?.length).toBeLessThanOrEqual(20);
+      expect(html).toContain('end');
+    }
+  });
+
+  it('leaves the log of a package manager and a comparison as they are', () => {
+    const log = '\n> app@1.0.0 test\n> vitest run\n\n Test Files  3 passed (3)';
+    expect(isMarkdown(log)).toBe(false);
+    expect(renderMarkdown('When a > b it is **done**.')).toBe(
+      '<p>When a &gt; b it is <strong>done</strong>.</p>',
+    );
+  });
 });

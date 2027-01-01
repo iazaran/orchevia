@@ -104,8 +104,8 @@ function listItem(line: string): RegExpExecArray | null {
   return /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
 }
 
-/** A list deeper than this stays text. Nobody reads one, and a line of dashes
- * must not fill the memory. */
+/** A list or a quote deeper than this stays text. Nobody reads one, and a line
+ * of dashes or signs must not fill the memory. */
 const MOST_LEVELS = 20;
 
 function renderList(
@@ -165,6 +165,23 @@ function renderList(
   return { html: `${opening}\n${items.join('\n')}\n</${tag}>`, next: i };
 }
 
+/** The lines of a quote, which all start with `>`, as the text that it holds. */
+function renderQuote(
+  lines: string[],
+  start: number,
+  level: number,
+): { html: string; next: number } {
+  const body: string[] = [];
+  let i = start;
+  for (; i < lines.length; i++) {
+    const line = (lines[i] ?? '').trimStart();
+    if (!line.startsWith('>')) break;
+    body.push(line.slice(line.startsWith('> ') ? 2 : 1));
+  }
+  const inner = render(body.join('\n'), level + 1);
+  return { html: `<blockquote>\n${inner}\n</blockquote>`, next: i };
+}
+
 /** Render to HTML with all user text escaped, including attributes. */
 export function renderMarkdown(text: string): string {
   return render(text, 0);
@@ -195,6 +212,13 @@ function render(text: string, level: number): string {
       }
       out.push(`<pre><code>${escapeHtml(body.join('\n'))}</code></pre>`);
       i++;
+      continue;
+    }
+    if (level < MOST_LEVELS && trimmed.startsWith('>')) {
+      flushParagraph();
+      const quote = renderQuote(lines, i, level);
+      out.push(quote.html);
+      i = quote.next;
       continue;
     }
     const alignments = tableAlignments(lines[i + 1] ?? '');
