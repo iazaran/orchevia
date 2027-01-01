@@ -3,7 +3,7 @@
 Orchevia integrates with developer systems through tools you already
 authenticated — never through Orchevia-owned credentials.
 
-Choose from 132 MCP setups under **Settings → Apps** or add a server of your own.
+Choose from 144 MCP setups under **Settings → Apps** or add a server of your own.
 Check which tools it offers before using one in a workflow.
 
 ## Priority order
@@ -406,6 +406,14 @@ In **Settings → Apps → + Add an app**, search for the service by name. The f
 
 The four browser sign-ins depend on the provider and your account. Check the tools it returns before running a workflow.
 
+Twelve more came in 1.5.0. Most of them are for everyday work and open a sign-in in your browser:
+
+- [Dropbox](https://help.dropbox.com/integrations/connect-dropbox-mcp-server) lets only programs that it knows sign in directly. For Orchevia, make your own app in its App Console once. The setup lists the permissions.
+- [Fastmail](https://www.fastmail.com/help/articles/15869557281295/), [Cal.com](https://cal.com/docs/mcp-server), [TickTick](https://help.ticktick.com/articles/7438129581631995904), [Readwise](https://readwise.io/mcp) and [Tally](https://developers.tally.so/api-reference/mcp) are for your mail, meetings, tasks, reading and forms.
+- [Mailchimp](https://mailchimp.com/developer/mcp/guides/connect), [Bitly](https://dev.bitly.com/bitly-mcp/) and [Semrush](https://developer.semrush.com/api/v4/semrush-mcp/server-setup/) are for newsletters, short links and search results.
+- [Qonto](https://docs.qonto.com/mcp/overview) and [Mollie](https://docs.mollie.com/docs/mollie-mcp-server) work with your money. Put an approval before a step that creates or changes something there.
+- [Azure DevOps](https://github.com/microsoft/azure-devops-mcp) runs on your computer with Microsoft's own program.
+
 [Stripe](https://docs.stripe.com/mcp) takes only an agent API key or a browser sign-in from 11 January 2027. Other keys stop working there, restricted ones too.
 
 Open **Settings → Apps → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
@@ -495,6 +503,12 @@ credentials, private code and personal data out of the query.
 |                  | Egnyte                 | `npx -y mcp-remote https://mcp-server.egnyte.com/mcp`                                                                    | Browser                                                                                                 |
 |                  | IFTTT                  | `npx -y mcp-remote https://ifttt.com/mcp`                                                                                | Browser                                                                                                 |
 |                  | Make                   | `npx -y mcp-remote https://mcp.make.com/v2`                                                                              | Browser                                                                                                 |
+|                  | Dropbox                | `npx -y mcp-remote https://mcp.dropbox.com/mcp 3334 --static-oauth-client-info …`                                        | `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET` of your own Dropbox app, then browser sign-in                |
+|                  | Fastmail               | `npx -y mcp-remote https://api.fastmail.com/mcp`                                                                         | Browser (choose read, write or send)                                                                    |
+|                  | Cal.com                | `npx -y mcp-remote https://mcp.cal.com/mcp?toolsets=…`                                                                   | Browser                                                                                                 |
+|                  | TickTick               | `npx -y mcp-remote https://mcp.ticktick.com`                                                                             | Browser                                                                                                 |
+|                  | Readwise               | `npx -y mcp-remote https://mcp2.readwise.io/mcp`                                                                         | Browser                                                                                                 |
+|                  | Tally                  | `npx -y mcp-remote https://api.tally.so/mcp`                                                                             | Browser                                                                                                 |
 | Business & sales | Attio                  | `npx -y mcp-remote https://mcp.attio.com/mcp`                                                                            | Browser                                                                                                 |
 |                  | HubSpot                | `npx -y mcp-remote https://mcp.hubspot.com 3334 --static-oauth-client-info …`                                            | `HUBSPOT_MCP_CLIENT_ID` and `HUBSPOT_MCP_CLIENT_SECRET` of your own MCP connector, then browser sign-in |
 |                  | Pipedrive              | `npx -y mcp-remote https://mcp.pipedrive.ai/mcp`                                                                         | Browser                                                                                                 |
@@ -509,6 +523,11 @@ credentials, private code and personal data out of the query.
 |                  | Lusha                  | `npx -y mcp-remote https://mcp.lusha.com/mcp`                                                                            | Browser                                                                                                 |
 |                  | Instantly              | `npx -y mcp-remote https://mcp.instantly.ai`                                                                             | Browser                                                                                                 |
 |                  | PayPal                 | `npx -y mcp-remote https://mcp.paypal.com/mcp`                                                                           | Browser                                                                                                 |
+|                  | Mailchimp              | `npx -y mcp-remote https://mcp.mailchimp.com/mcp`                                                                        | Browser (reads only until you allow Write or Send)                                                      |
+|                  | Bitly                  | `npx -y mcp-remote https://api-ssl.bitly.com/v4/mcp`                                                                     | Browser                                                                                                 |
+|                  | Qonto                  | `npx -y mcp-remote https://mcp.qonto.com/mcp`                                                                            | Browser (owner, admin or accountant; others when allowed)                                               |
+|                  | Mollie                 | `npx -y mcp-remote https://mcp.mollie.com/mcp`                                                                           | Browser                                                                                                 |
+|                  | Semrush                | `npx -y mcp-remote https://mcp.semrush.com/v2/mcp`                                                                       | Browser (plan with API units)                                                                           |
 | Travel & sports  | Kiwi.com flights       | `npx -y mcp-remote https://mcp.kiwi.com`                                                                                 | None                                                                                                    |
 |                  | Airbnb search          | `npx -y @openbnb/mcp-server-airbnb`                                                                                      | None                                                                                                    |
 |                  | Open-Meteo weather     | `npx -y -p open-meteo-mcp-server open-meteo-mcp-server`                                                                  | None                                                                                                    |
@@ -534,6 +553,7 @@ credentials, private code and personal data out of the query.
 |                  | Postman                | `npx -y @postman/postman-mcp-server`                                                                                     | `POSTMAN_API_KEY`                                                                                       |
 |                  | SonarQube              | `docker run -i --rm --init -e SONARQUBE_TOKEN -e SONARQUBE_ORG --env=SONARQUBE_READ_ONLY=true sonarsource/sonarqube-mcp` | `SONARQUBE_TOKEN`; optional `SONARQUBE_ORG`                                                             |
 |                  | Mintlify               | `npx -y mcp-remote https://mcp.mintlify.com`                                                                             | Browser                                                                                                 |
+|                  | Azure DevOps           | `npx -y @azure-devops/mcp YOUR_ORGANIZATION`                                                                             | Microsoft sign-in at the first tool call                                                                |
 | Web & research   | Fetch web pages        | `uvx mcp-server-fetch`                                                                                                   | None                                                                                                    |
 |                  | AWS Knowledge          | `uvx fastmcp run https://knowledge-mcp.global.api.aws`                                                                   | None                                                                                                    |
 |                  | Context7               | `npx -y @upstash/context7-mcp`                                                                                           | Optional `CONTEXT7_API_KEY`                                                                             |

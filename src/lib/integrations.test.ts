@@ -246,7 +246,7 @@ describe('MCP presets', () => {
   });
 
   it('offers a setup in every category, including media and design', () => {
-    expect(MCP_PRESETS).toHaveLength(132);
+    expect(MCP_PRESETS).toHaveLength(144);
     const nuxt = matchMcpPreset({
       command: 'npx',
       args: ['-y', 'mcp-remote', 'https://ui.nuxt.com/mcp'],
@@ -314,6 +314,41 @@ describe('MCP presets', () => {
       });
       expect(preset?.tools).toContainEqual({ name: tool, args: 'query' });
     }
+  });
+
+  it('recognizes each setup of 1.5.0 by its own address, and tells what it needs', () => {
+    for (const [id, server] of [
+      ['dropbox', 'https://mcp.dropbox.com/mcp'],
+      ['fastmail', 'https://api.fastmail.com/mcp'],
+      ['ticktick', 'https://mcp.ticktick.com'],
+      ['readwise', 'https://mcp2.readwise.io/mcp'],
+      ['tally', 'https://api.tally.so/mcp'],
+      ['mailchimp', 'https://mcp.mailchimp.com/mcp'],
+      ['bitly', 'https://api-ssl.bitly.com/v4/mcp'],
+      ['qonto', 'https://mcp.qonto.com/mcp'],
+      ['mollie', 'https://mcp.mollie.com/mcp'],
+      ['semrush', 'https://mcp.semrush.com/v2/mcp'],
+    ] as const)
+      expect(
+        matchMcpPreset({ command: 'npx', args: ['-y', 'mcp-remote', server] }),
+        id,
+      ).toMatchObject({ id, auth: 'oauth', readOnly: false });
+    // Dropbox lets only programs that it knows sign in without an own app.
+    expect(MCP_PRESETS.find((p) => p.id === 'dropbox')?.env).toEqual([
+      'DROPBOX_APP_KEY',
+      'DROPBOX_APP_SECRET',
+    ]);
+    // Cal.com has more tools than a draft reads, so its address asks for a part.
+    expect(MCP_PRESETS.find((p) => p.id === 'cal-com')?.args.at(-1)).toContain(
+      '?toolsets=',
+    );
+    // The name of the organization is the person's own; the program is not.
+    expect(
+      matchMcpPreset({
+        command: 'npx',
+        args: ['-y', '@azure-devops/mcp', 'contoso', '-d', 'core', 'work-items'],
+      })?.id,
+    ).toBe('azure-devops');
   });
 
   it('asks for the only kind of key that Stripe takes', () => {
