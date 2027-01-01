@@ -300,6 +300,7 @@ const TO_A_PROGRAM = {
   ],
   'crates/core/src/einvoice/write.rs': [/^xmlns/],
   'crates/core/src/notify.rs': [/^display notification/],
+  'crates/core/src/receiver.rs': ['parcel'],
   'crates/core/src/record_review.rs': ['COLUMNS', 'records_where'],
   'crates/core/src/web_export/showing.rs': ['NEXT'],
   'crates/core/src/web_export/store.rs': [/ WHERE | ORDER BY /],
