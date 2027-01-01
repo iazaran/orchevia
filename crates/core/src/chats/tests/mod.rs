@@ -159,7 +159,7 @@ fn bots_and_our_own_messages_start_nothing() {
 }
 
 #[test]
-fn a_person_who_answers_keeps_the_conversation_for_a_day() {
+fn a_person_who_answers_keeps_the_conversation_until_they_give_it_back() {
     let db = db();
     let chat = keep(&db, &letter("1", "I want my money back")).chat;
     assert!(db
@@ -180,32 +180,115 @@ fn a_person_who_answers_keeps_the_conversation_for_a_day() {
     assert_eq!((list[0].unread, list[0].state), (2, State::Person));
     assert_eq!(list[0].reason, "Wants a refund");
 
-    // Nobody answered, so a day changes nothing.
-    let later = |id: &str, hours: i64| {
-        let mut one = letter(id, "New question");
-        one.at = Utc::now() + Duration::hours(hours);
-        one
-    };
-    let back_by = |hours: i64| {
-        let at = stamp(Utc::now() - Duration::hours(hours));
-        db.connection()
-            .unwrap()
-            .execute("UPDATE chat_messages SET at = ?1", [at])
-            .unwrap();
-    };
-    back_by(30);
-    assert!(!keep(&db, &later("4", 0)).waits);
-    db.keep_answer(&chat, Direction::Out, ("5", "", "Here it is"), &[], None)
+    // It is theirs until they give it back, also long after their last word.
+    db.keep_answer(&chat, Direction::Out, ("4", "", "Here it is"), &[], None)
         .unwrap();
-    assert!(!keep(&db, &later("6", 0)).waits);
-    back_by(30);
-    // The last word was the one of the customer.
-    assert!(!keep(&db, &later("7", 0)).waits);
-    db.keep_answer(&chat, Direction::Out, ("8", "", "Done"), &[], None)
+    let old = stamp(Utc::now() - Duration::hours(70));
+    db.connection()
+        .unwrap()
+        .execute("UPDATE chat_messages SET at = ?1", [old])
         .unwrap();
-    back_by(25);
-    assert!(keep(&db, &later("9", 0)).waits);
-    assert_eq!(db.list_chats(10).unwrap()[0].state, State::Open);
+    assert!(!keep(&db, &letter("5", "New question")).waits);
+    assert_eq!(db.list_chats(10).unwrap()[0].state, State::Person);
+    db.set_chat_state(&chat, State::Open, "").unwrap();
+    assert!(keep(&db, &letter("6", "One more")).waits);
+}
+
+#[test]
+fn a_message_that_changes_or_goes_before_anything_began_counts_as_it_is_now() {
+    let db = db();
+    let file = |from: &str| ChatFile {
+        name: "order.pdf".into(),
+        from: from.into(),
+        ..ChatFile::default()
+    };
+    let mut first = letter("1", "Order");
+    first.files = vec![file("A")];
+    let chat = keep(&db, &first).chat;
+    let waiting = || db.waiting_chats("telegram", "Shop").unwrap();
+    let before = waiting()[0].messages[0].clone();
+    db.file_is_here(
+        before.id,
+        &[ChatFile {
+            path: "/x/order.pdf".into(),
+            ..file("A")
+        }],
+    )
+    .unwrap();
+    // The same one a second time keeps what was fetched.
+    keep(&db, &first);
+    assert_eq!(waiting()[0].messages[0].files[0].path, "/x/order.pdf");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    first.files = vec![file("B")];
+    first.mentioned = true;
+    keep(&db, &first);
+    let now = waiting()[0].messages[0].clone();
+    assert_eq!(
+        (now.files[0].from.as_str(), now.files[0].path.as_str()),
+        ("B", "")
+    );
+    assert!(now.mentioned && now.kept_at > before.kept_at);
+
+    // Taken back before anything began, and after it.
+    keep(&db, &letter("2", "Never mind"));
+    assert!(db.drop_letter("telegram", "Shop", "7", "2").unwrap());
+    assert_eq!(waiting()[0].messages.len(), 1);
+    db.take_messages(&[now.id], "", "start:x").unwrap();
+    assert!(!db.drop_letter("telegram", "Shop", "7", "1").unwrap());
+    assert_eq!(db.open_chat(&chat, 5).unwrap().unwrap().messages.len(), 1);
+}
+
+#[test]
+fn a_deleted_conversation_does_not_begin_again_with_an_old_message() {
+    let db = db();
+    let first = keep(&db, &letter("1", "Hello")).chat;
+    assert!(db.delete_chat(&first).unwrap());
+    assert_eq!(keep(&db, &letter("1", "Hello")), Kept::default());
+    assert!(db.list_chats(5).unwrap().is_empty());
+    let kept: String = (db.connection().unwrap())
+        .query_row("SELECT group_concat(mark) FROM chat_gone", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(!kept.contains("Shop") && !kept.contains("Hello"), "{kept}");
+    // Something new does, also in a channel where the same number means another.
+    assert!(keep(&db, &letter("2", "Hello again")).waits);
+    let mut other = letter("1", "Good morning");
+    other.channel = "8".into();
+    assert!(keep(&db, &other).waits);
+    db.delete_old_chats(Utc::now() + Duration::days(31))
+        .unwrap();
+    assert!(keep(&db, &letter("1", "Hello")).waits);
+}
+
+#[test]
+fn an_answer_in_several_messages_is_one_and_each_can_fail() {
+    let db = db();
+    let chat = keep(&db, &letter("1", "Tell me everything")).chat;
+    let ours = |id: &str| Letter {
+        from: From::Us,
+        ..letter(id, "a part")
+    };
+    // The service brought the first part before the answer was noted.
+    keep(&db, &ours("2"));
+    db.keep_answer(&chat, Direction::Out, ("4", "", "All"), &[], Some("r"))
+        .unwrap();
+    db.keep_parts(&chat, "4", &["2".into(), "3".into(), "4".into()])
+        .unwrap();
+    keep(&db, &ours("3"));
+    let opened = db.open_chat(&chat, 9).unwrap().unwrap();
+    assert_eq!(
+        texts(&opened),
+        [
+            (Direction::In, "Tell me everything"),
+            (Direction::Out, "All")
+        ]
+    );
+    for id in ["2", "3", "4"] {
+        let found = db.chat_of_answer("telegram", "Shop", id).unwrap();
+        assert_eq!(found, Some((chat.clone(), "4".into())));
+    }
+    assert_eq!(db.chat_of_answer("telegram", "Shop", "5").unwrap(), None);
 }
 
 #[test]
@@ -283,8 +366,27 @@ fn old_conversations_and_those_of_a_removed_connection_go() {
             .unwrap(),
         0
     );
+    // A customer of many years keeps the conversation, not every message.
+    let mut new = letter("2", "Hello again");
+    let days = |days: i64| stamp(Utc::now() + Duration::days(days));
+    new.at = Utc::now();
+    keep(&db, &new);
+    let later = "UPDATE chat_messages SET at = ?1 WHERE outside_id = '2'";
+    db.connection()
+        .unwrap()
+        .execute(later, [days(100)])
+        .unwrap();
+    let last = "UPDATE chats SET last_at = ?1";
+    db.connection().unwrap().execute(last, [days(100)]).unwrap();
     assert_eq!(
         db.delete_old_chats(Utc::now() + Duration::days(181))
+            .unwrap(),
+        0
+    );
+    let opened = db.open_chat(&chat, 5).unwrap().unwrap();
+    assert_eq!(texts(&opened), [(Direction::In, "Hello again")]);
+    assert_eq!(
+        db.delete_old_chats(Utc::now() + Duration::days(281))
             .unwrap(),
         1
     );

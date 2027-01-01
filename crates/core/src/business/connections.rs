@@ -449,10 +449,19 @@ pub(super) async fn keep_checked(
         .find(|one| one.app == app.id && same(&one.name, &connection.name))
         .and_then(|one| one.company);
     choose(&mut connection, &companies);
-    if app.has_messages() && before.is_some_and(|one| Some(one) != connection.company) {
+    let id = |one: &Company| one.id.clone();
+    let now = connection.company.as_ref();
+    if let Some(before) = before.filter(|one| app.has_messages() && Some(id(one)) != now.map(id)) {
+        let words = |error: crate::db::DbError| error.to_string();
+        if db.has_chats(&app.id, &connection.name).map_err(words)? {
+            // The same customer can write to both, and each has its own history.
+            return Err(format!(
+                "“{}” belongs to {} and has conversations from there. For another account, add a connection of its own.",
+                connection.name, before.name
+            ));
+        }
         // Another bot has other messages.
-        db.forget_line(&app.id, &connection.name)
-            .map_err(|error| error.to_string())?;
+        db.forget_line(&app.id, &connection.name).map_err(words)?;
     }
     connection.checked_at = Some(Utc::now());
     crate::keys::save(

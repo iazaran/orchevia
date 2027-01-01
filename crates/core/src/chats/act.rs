@@ -11,10 +11,14 @@ use crate::db::SqliteDb;
 use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 /// The conversation of examples and rehearsals. Nothing is ever sent to it.
 pub(crate) const EXAMPLE: &str = "example";
 const GOES: &str = "goes";
+/// The words about the AI that stood in front of an approved text.
+pub(crate) const SEEN_NOTICE: &str = "seenNotice";
 
 /// Where a message goes, found out before anybody says yes to it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -121,22 +125,34 @@ fn broken(error: impl std::fmt::Display) -> Trouble {
     Trouble::here(error.to_string())
 }
 
-/// Why nobody answered what came while the computer was off.
-pub(super) const TOO_OLD: &str =
-    "It came while Orchevia was off and is more than a day old, so no workflow answers it.";
+/// Why nobody answered what waited too long, for example while the computer was
+/// off.
+pub(super) const TOO_OLD: &str = "It is more than a day old, so no workflow answers it.";
+/// Why no workflow gets only the beginning of it.
+pub(super) const TOO_LONG: &str = "It is too long for a workflow, so no workflow answers it.";
+/// Before the text of an answer of which nobody knows whether it is there.
+const UNSURE: &str = "It is not known whether this answer arrived: ";
+
+/// What the services of the person get of a notice, such as a shared channel in
+/// Slack: nothing that a customer wrote, and not who it was.
+pub(crate) const OUTSIDE: (&str, &str) = (
+    "A conversation waits for you",
+    "Look under Conversations in Orchevia.",
+);
 
 /// Whether a line of a notification is of the app. The others are what a
 /// customer wrote or an AI said about it, and stay as they are.
 pub(crate) fn is_ours(line: &str) -> bool {
     line.starts_with("New message ")
         || line.starts_with("An answer did not arrive: ")
+        || line.starts_with(UNSURE)
         || line.ends_with(" waits for you")
         || line.ends_with(" wait for you")
         || line.ends_with(
             " automatic answers within an hour. Two programs may be writing to each other.",
         )
         || line.ends_with(" did not get the answer")
-        || ["Handed over to you", "A file", TOO_OLD].contains(&line)
+        || ["Handed over to you", "A file", TOO_OLD, TOO_LONG].contains(&line)
 }
 
 /// Find out where it goes. Returns what the place of an approval is made of.
@@ -161,9 +177,12 @@ pub(crate) async fn resolve(
                     Trouble::here("This conversation is not on this computer. Start the workflow with “A message arrives”, or choose one that you find under Conversations.")
                 })?;
                 if deed.id == "answer" {
-                    may_answer(db, &place, &door.run)?;
+                    if let Some(problem) = services::closed(&place) {
+                        return Err(Trouble::here(problem));
+                    }
+                    may_write(db, &place, &door.run)?;
                     let notice = text("notice");
-                    if !notice.trim().is_empty() && !db.answered_before(&id).map_err(broken)? {
+                    if !notice.trim().is_empty() && !db.was_told(&id).map_err(broken)? {
                         say_first(given, notice.trim());
                     }
                 }
@@ -173,7 +192,9 @@ pub(crate) async fn resolve(
         "send-message" | "send-template" => {
             let line = door.line().ok_or("This app has no messages.".to_string())?;
             let free = deed.id == "send-message";
-            goes_to(db, &line, &text("to"), free).await?
+            let goes = goes_to(db, &line, &text("to"), free).await?;
+            still_open(db, &goes, &door.run)?;
+            goes
         }
         _ => return Ok(Vec::new()),
     };
@@ -189,7 +210,7 @@ pub(crate) async fn resolve(
     Ok(vec![(String::new(), to)])
 }
 
-/// The first automatic answer begins with who writes.
+/// The first answer of an AI begins with who writes.
 fn say_first(given: &mut Given, notice: &str) {
     let text = text_of(given.scope.get("text"));
     if text.trim_start().starts_with(notice) {
@@ -223,11 +244,9 @@ fn fits(service: Service, name: &str, given: &Given) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// Whether a workflow may answer in a conversation now.
-fn may_answer(db: &SqliteDb, place: &Place, run: &str) -> Result<(), Trouble> {
-    if let Some(problem) = services::closed(place) {
-        return Err(Trouble::here(problem));
-    }
+/// Whether a workflow may write in a conversation now: nobody took it over, and
+/// it is not one of two programs that write to each other.
+fn may_write(db: &SqliteDb, place: &Place, run: &str) -> Result<(), Trouble> {
     let own = || db.handed_over_by(&place.chat, run).map_err(broken);
     if place.state == State::Person && !own()? {
         return Err(Trouble::here(format!(
@@ -245,30 +264,57 @@ fn may_answer(db: &SqliteDb, place: &Place, run: &str) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// What the person wrote under “To”: a conversation, a name, a channel, or a
-/// number of the service.
+/// The same for what a step found out before. Somebody can take a conversation
+/// over between that and the sending.
+fn still_open(db: &SqliteDb, goes: &Goes, run: &str) -> Result<(), Trouble> {
+    if goes.chat.is_empty() {
+        return Ok(());
+    }
+    let place = db.chat_place(&goes.chat).map_err(broken)?;
+    let gone = || Trouble::here("This conversation is not there any more, so nothing was sent.");
+    may_write(db, &place.ok_or_else(gone)?, run)
+}
+
+/// Whoever sends into a conversation has it alone until the message is out and
+/// noted, so that a person and a workflow never answer at the same time.
+pub(super) fn alone(chat: &str) -> Arc<tokio::sync::Mutex<()>> {
+    type Each = HashMap<String, Arc<tokio::sync::Mutex<()>>>;
+    static ALL: LazyLock<Mutex<Each>> = LazyLock::new(Mutex::default);
+    let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
+    all.retain(|_, one| Arc::strong_count(one) > 1);
+    Arc::clone(all.entry(chat.to_string()).or_default())
+}
+
+/// What the person wrote under “To”: a conversation, a number of the service, a
+/// name, or a channel. A number is never read as a name, and a name that fits
+/// several is for the person: everybody can call themselves what they like.
 async fn goes_to(db: &SqliteDb, line: &Line, to: &str, free: bool) -> Result<Goes, Trouble> {
     let (app, account, to) = (line.app.id.as_str(), line.account.as_str(), to.trim());
     let service = line.app.name.clone();
-    let place = match db.chat_place(to).map_err(broken)? {
-        Some(place) if place.app == app && place.account == account => Some(place),
-        _ => {
-            let found = db.chats_called(app, account, to).map_err(broken)?;
-            match found.as_slice() {
-                [] => None,
-                [only] => db.chat_place(only).map_err(broken)?,
-                _ => {
-                    return Err(line.trouble(format!(
-                        "Several people are called “{to}” in {service}. Write the number of the chat in place of the name."
-                    )))
-                }
+    let here = (db.chat_place(to).map_err(broken)?)
+        .filter(|place| place.app == app && place.account == account);
+    let number = services::number_in(line, to);
+    let (place, channel) = if here.is_some() || number.is_some() {
+        (here, number)
+    } else {
+        let room = services::room_of(line, to).await?;
+        let people = match to.starts_with('#') {
+            true => Vec::new(),
+            false => db.chats_called(app, account, to).map_err(broken)?,
+        };
+        match (people.as_slice(), &room) {
+            ([], _) => (None, room),
+            ([only], None) => (db.chat_place(only).map_err(broken)?, None),
+            _ => {
+                return Err(line.trouble(format!(
+                    "{service} has several chats called “{to}”. Write the number of the chat in place of the name."
+                )))
             }
         }
     };
     let place = match place {
         Some(place) => Some(place),
         None => {
-            let channel = services::number_of(line, to).await?;
             let known = match &channel {
                 Some((id, _)) => db.direct_chat(app, account, id).map_err(broken)?,
                 None => None,
@@ -357,23 +403,34 @@ pub(crate) async fn run(
                     crate::business::line(db, app, &goes.account)?
                 }
             };
-            line.cancel = std::sync::Arc::clone(&door.cancel);
+            line.cancel = Arc::clone(&door.cancel);
+            let alone = alone(&match goes.chat.as_str() {
+                "" => format!("{}\0{}\0{}", goes.app, goes.account, goes.target.channel),
+                chat => chat.to_string(),
+            });
+            let _alone = alone.lock().await;
+            still_open(db, &goes, &door.run)?;
             let attached = attached(given, file);
-            let (message, id) = if deed.id == "send-template" {
+            let (message, ids) = if deed.id == "send-template" {
                 let values: Vec<String> = (text("values").lines().map(str::trim))
                     .filter(|value| !value.is_empty())
                     .map(String::from)
                     .collect();
                 let named = (text("template"), text("language"));
                 let id = services::send_template(&line, &goes.target, (&named.0, &named.1), &values).await?;
-                (format!("[{}] {}", named.0, values.join(", ")).trim().to_string(), id)
+                (format!("[{}] {}", named.0, values.join(", ")).trim().to_string(), vec![id])
             } else {
                 let message = text("text");
-                let mark = crate::standing::digest(&json!([door.run, goes.target.channel, goes.chat, message]));
+                // Two steps can send the same words with two files.
+                let mark = match text("mark") {
+                    mark if mark.is_empty() => uuid::Uuid::new_v4().simple().to_string(),
+                    mark => crate::standing::digest(&json!([door.run, mark])),
+                };
                 let sent = services::send(&line, &goes.target, &message, attached.as_ref(), &mark);
-                let id = sent.await?;
-                (message, id)
+                let ids = sent.await?;
+                (message, ids)
             };
+            let id = ids.last().cloned().unwrap_or_default();
             let files: Vec<ChatFile> = (attached.iter())
                 .map(|file| ChatFile {
                     name: file.name.clone(),
@@ -390,7 +447,13 @@ pub(crate) async fn run(
             };
             let kept = (id.as_str(), "", message.as_str());
             let run = Some(door.run.as_str()).filter(|run| !run.is_empty());
-            if let Err(error) = db.keep_answer(&chat, Direction::Out, kept, &files, run) {
+            let notice = [text("notice"), text(SEEN_NOTICE)].concat();
+            let told = !notice.trim().is_empty() && message.trim_start().starts_with(notice.trim());
+            let noted = db
+                .keep_answer(&chat, Direction::Out, kept, &files, run)
+                .and_then(|()| keep_parts(db, &chat, &ids))
+                .and_then(|()| if told { db.note_told(&chat) } else { Ok(()) });
+            if let Err(error) = noted {
                 eprintln!("[messages] an answer could not be noted: {error}");
             }
             Ok(single(vec![
@@ -482,6 +545,14 @@ pub(crate) async fn run(
     }
 }
 
+/// The numbers of an answer that went out as several messages.
+fn keep_parts(db: &SqliteDb, chat: &str, ids: &[String]) -> crate::db::DbResult<()> {
+    match ids.last() {
+        Some(last) if ids.len() > 1 => db.keep_parts(chat, last, ids),
+        _ => Ok(()),
+    }
+}
+
 /// In the time of this computer, as lists show a moment.
 fn day(at: chrono::DateTime<Utc>) -> String {
     let local = at.with_timezone(&chrono::Local);
@@ -533,7 +604,25 @@ pub(super) fn hand_over(
 
 // -- By hand ----------------------------------------------------------------------------
 
-/// A person answers from the Inbox. From then on the conversation is theirs.
+/// Say of every answer by hand that was on its way when the app ended that
+/// nobody knows whether it arrived.
+pub(super) fn after_a_stop(db: &SqliteDb) {
+    for (mark, chat, text) in db.cut_off_sendings().unwrap_or_default() {
+        unsure(db, &mark, &chat, &text);
+    }
+}
+
+fn unsure(db: &SqliteDb, mark: &str, chat: &str, text: &str) {
+    let note = format!("{UNSURE}{text}");
+    let noted =
+        (db.note_once(chat, &format!("unsure-{mark}"), &note)).and_then(|_| db.end_sending(mark));
+    if let Err(error) = noted {
+        eprintln!("[messages] an unsure answer could not be noted: {error}");
+    }
+}
+
+/// A person answers under Conversations. From then on the conversation is
+/// theirs.
 pub(super) async fn by_hand(
     db: &SqliteDb,
     chat: &str,
@@ -558,14 +647,36 @@ pub(super) async fn by_hand(
     };
     let mark = uuid::Uuid::new_v4().simple().to_string();
     let target = Target::of(&place);
+    let words = |error: crate::db::DbError| error.to_string();
+    // It is theirs before anything goes out, so no workflow begins meanwhile.
+    let before = db.last_automatic(chat).map_err(words)?;
+    if place.state != State::Person {
+        db.set_chat_state(chat, State::Person, "").map_err(words)?;
+    }
+    let alone = alone(chat);
+    let _alone = alone.lock().await;
+    if db.last_automatic(chat).map_err(words)? != before {
+        return Err(
+            "A workflow answered in this moment. Look at its answer before you send yours.".into(),
+        );
+    }
+    db.begin_sending(&mark, chat, text).map_err(words)?;
     let sent = services::send(&line, &target, text, attached.as_ref(), &mark);
-    let id = sent.await.map_err(|trouble| match trouble.arrived {
-        crate::web_request::Arrived::Maybe => format!(
-            "{} It is not known whether the answer arrived. Look in {} before you send it again.",
-            trouble.message, app.name
-        ),
-        _ => trouble.message,
-    })?;
+    let ids = match sent.await {
+        Ok(ids) => ids,
+        Err(trouble) if trouble.arrived == crate::web_request::Arrived::Maybe => {
+            unsure(db, &mark, chat, text);
+            return Err(format!(
+                "{} It is not known whether the answer arrived. Look in {} before you send it again.",
+                trouble.message, app.name
+            ));
+        }
+        Err(trouble) => {
+            db.end_sending(&mark).map_err(words)?;
+            return Err(trouble.message);
+        }
+    };
+    let id = ids.last().cloned().unwrap_or_default();
     let files: Vec<ChatFile> = (attached.iter())
         .map(|one| ChatFile {
             name: one.name.clone(),
@@ -575,6 +686,8 @@ pub(super) async fn by_hand(
         })
         .collect();
     db.keep_answer(chat, Direction::Out, (&id, "", text), &files, None)
+        .and_then(|()| db.end_sending(&mark))
+        .and_then(|()| keep_parts(db, chat, &ids))
         .and_then(|()| db.set_chat_state(chat, State::Person, ""))
         .and_then(|_| db.chat_seen(chat))
         .map_err(|error| format!("The answer went out, but it could not be noted: {error}"))

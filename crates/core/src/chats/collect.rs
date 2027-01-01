@@ -40,6 +40,7 @@ struct Worker {
 pub async fn keep_collecting(db: Arc<SqliteDb>, bell: Bell) {
     let mut workers: HashMap<(String, String), Worker> = HashMap::new();
     let mut tidied: Option<Instant> = None;
+    act::after_a_stop(&db);
     loop {
         if tidied.is_none_or(|at| at.elapsed() > Duration::from_secs(24 * 3_600)) {
             tidied = Some(Instant::now());
@@ -202,7 +203,7 @@ fn keep(db: &SqliteDb, line: &Line, letter: &Letter, bell: &Bell) -> Result<(), 
 /// A service took an answer and could not bring it to the customer.
 fn did_not_arrive(db: &SqliteDb, line: &Line, id: &str, why: &str) -> Result<(), Trouble> {
     let broken = |error: crate::db::DbError| Trouble::here(error.to_string());
-    let Some(chat) = db
+    let Some((chat, answer)) = db
         .chat_of_answer(&line.app.id, &line.account, id)
         .map_err(broken)?
     else {
@@ -210,7 +211,7 @@ fn did_not_arrive(db: &SqliteDb, line: &Line, id: &str, why: &str) -> Result<(),
     };
     let note = format!("An answer did not arrive: {why}");
     if db
-        .note_once(&chat, &format!("failed-{id}"), &note)
+        .note_once(&chat, &format!("failed-{answer}"), &note)
         .map_err(broken)?
     {
         // No workflow would look at it again, so a person has to.

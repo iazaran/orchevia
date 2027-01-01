@@ -647,6 +647,7 @@ export const entryWords = (kind: string, text: string): string =>
 const isOurs = (line: string): boolean =>
   line.startsWith('New message ') ||
   line.startsWith('An answer did not arrive: ') ||
+  line.startsWith('It is not known whether this answer arrived: ') ||
   line.endsWith(' waits for you') ||
   line.endsWith(' wait for you') ||
   line.endsWith(
@@ -656,7 +657,8 @@ const isOurs = (line: string): boolean =>
   [
     'Handed over to you',
     'A file',
-    'It came while Orchevia was off and is more than a day old, so no workflow answers it.',
+    'It is more than a day old, so no workflow answers it.',
+    'It is too long for a workflow, so no workflow answers it.',
   ].includes(line);
 
 const READ = ['title', 'placeholder', 'alt', 'label', 'aria-label', 'aria-description'];

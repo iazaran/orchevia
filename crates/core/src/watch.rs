@@ -63,6 +63,16 @@ pub fn safe_event_value(name: &str, value: &str) -> bool {
 /// as a variable is taken out. Its words and lines stay as they are.
 /// Mirrors `outsideText` in `src/lib/watch.ts`.
 pub fn outside_text(text: &str) -> String {
+    cut_outside(text).0
+}
+
+/// Whether such a text is whole, or too long for a run.
+pub(crate) fn fits_outside(text: &str) -> bool {
+    !cut_outside(text).1
+}
+
+fn cut_outside(text: &str) -> (String, bool) {
+    let mut cut = false;
     let mut clean = String::new();
     let (mut before, mut count) = (' ', 0);
     for c in text.replace("\r\n", "\n").chars() {
@@ -70,6 +80,7 @@ pub fn outside_text(text: &str) -> String {
         let brace = matches!(c, '{' | '}') && c == before;
         count += 1 + usize::from(brace);
         if count > MAX_OUTSIDE_TEXT {
+            cut = true;
             break;
         }
         if brace {
@@ -78,7 +89,7 @@ pub fn outside_text(text: &str) -> String {
         clean.push(if c != '\n' && invisible(c) { ' ' } else { c });
         before = c;
     }
-    clean.trim().to_string()
+    (clean.trim().to_string(), cut)
 }
 
 /// What a watcher found, short enough for a message: the subject of a mail, the

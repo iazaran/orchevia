@@ -111,6 +111,8 @@ fn values(
         given.scope.set("today", today);
         act::hide(action, &mut given);
         // The approved text has it already, or the person took it out.
+        let notice = given.scope.get("notice").clone();
+        given.scope.set(act::SEEN_NOTICE, notice);
         given.scope.set("notice", Value::Null);
     }
     Ok(given)

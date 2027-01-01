@@ -35,7 +35,8 @@ fn list() -> Attached {
 }
 
 async fn sent(line: &Line, to: &Target, text: &str) -> Result<String, Trouble> {
-    services::send(line, to, text, None, "mark").await
+    let ids = services::send(line, to, text, None, "mark").await?;
+    Ok(ids.last().cloned().unwrap_or_default())
 }
 
 // -- Telegram ----------------------------------------------------------------------------

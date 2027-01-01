@@ -182,19 +182,19 @@ pub(crate) async fn fetch(line: &Line, file: &ChatFile) -> Result<Vec<u8>, Troub
     }
 }
 
-/// Send a text and a file, and give back the number of the last message. A long
-/// text goes out as several messages. `mark`: the same for every try of one
-/// answer.
+/// Send a text and a file, and give back the number of each message: a long text
+/// goes out as several. `mark`: the same for every try of one answer, and no
+/// other answer has it.
 pub(crate) async fn send(
     line: &Line,
     to: &Target,
     text: &str,
     file: Option<&Attached>,
     mark: &str,
-) -> Result<String, Trouble> {
+) -> Result<Vec<String>, Trouble> {
     let began = Utc::now();
     let pieces = pieces(&styled(line.service, text), line.service.longest());
-    let mut last = String::new();
+    let mut ids = Vec::new();
     let count = pieces.len() + usize::from(file.is_some());
     for number in 0..count {
         let mark = format!("{mark}{number}");
@@ -208,7 +208,7 @@ pub(crate) async fn send(
             (None, Some(file)) => one_file(line, to, file, &mark).await,
             (None, None) => break,
         };
-        last = sent.map_err(|trouble| {
+        ids.push(sent.map_err(|trouble| {
             if number == 0 || trouble.arrived == Arrived::Maybe {
                 return trouble;
             }
@@ -222,9 +222,9 @@ pub(crate) async fn send(
                 again: false,
                 ..trouble
             }
-        })?;
+        })?);
     }
-    Ok(last)
+    Ok(ids)
 }
 
 async fn one_text(
@@ -317,23 +317,25 @@ pub(crate) async fn rooms(line: &Line) -> Result<Vec<Room>, Trouble> {
     }
 }
 
-/// The number that a service has for what the person wrote, with a name for it.
-pub(crate) async fn number_of(line: &Line, to: &str) -> Result<Option<(String, String)>, Trouble> {
+/// The number of a service, when the person wrote one, with a name for it. It
+/// is looked at before any name: everybody gives themselves their own.
+pub(crate) fn number_in(line: &Line, to: &str) -> Option<(String, String)> {
     let digits: String = to.chars().filter(char::is_ascii_digit).collect();
     let is_number = digits.len() == to.len() && !digits.is_empty();
     let same = |id: &str| Some((id.to_string(), to.to_string()));
-    Ok(match line.service {
+    match line.service {
         Service::Slack => {
             let is_id = to.len() >= 9
                 && to.starts_with(['C', 'G', 'D', 'U', 'W'])
                 && (to.chars()).all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
             if is_id {
-                return Ok(same(to));
+                same(to)
+            } else {
+                None
             }
-            room_called(line, to).await?
         }
         Service::Discord if is_number && digits.len() >= 15 => same(to),
-        Service::Discord => room_called(line, to).await?,
+        Service::Discord | Service::Teams => None,
         Service::Telegram => {
             let bare = to.strip_prefix('-').unwrap_or(to);
             let is_id = !bare.is_empty() && bare.bytes().all(|byte| byte.is_ascii_digit());
@@ -352,8 +354,15 @@ pub(crate) async fn number_of(line: &Line, to: &str) -> Result<Option<(String, S
             };
             is_phone.then(|| (format!("{plus}{digits}"), format!("+{digits}")))
         }
-        Service::Teams => None,
-    })
+    }
+}
+
+/// The channel with this name, at a service that has some.
+pub(crate) async fn room_of(line: &Line, to: &str) -> Result<Option<(String, String)>, Trouble> {
+    match line.service {
+        Service::Slack | Service::Discord => room_called(line, to).await,
+        _ => Ok(None),
+    }
 }
 
 async fn room_called(line: &Line, name: &str) -> Result<Option<(String, String)>, Trouble> {

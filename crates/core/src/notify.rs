@@ -595,14 +595,25 @@ pub fn announce(
     };
     let (title, body) = (words(title), words(body));
     if let Some(forward) = FORWARDER.get().filter(|_| may_leave(db, run_id)) {
+        let (title, body) = leaving(kind, &title, &body);
         forward(Outgoing {
             kind: kind.to_string(),
-            title: title.clone(),
-            body: body.clone(),
+            title,
+            body,
             run_id: run_id.map(str::to_string),
         });
     }
     show_on_screen(db, &title, &body);
+}
+
+/// What of a notice goes to the services of the person. Others can read there,
+/// so what a customer wrote and who it was stay on this computer.
+pub(crate) fn leaving(kind: &str, title: &str, body: &str) -> (String, String) {
+    if kind == "chat" {
+        let (title, body) = crate::chats::act::OUTSIDE;
+        return (say(title), say(body));
+    }
+    (title.to_string(), body.to_string())
 }
 
 /// Check prefs, persist to the Notification Center and announce the event.

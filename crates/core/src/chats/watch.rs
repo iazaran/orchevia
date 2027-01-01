@@ -7,7 +7,7 @@ use super::services;
 use super::{act, ChatFile, State, Waiting, MOST_AN_HOUR, OLD_AFTER};
 use crate::schedule::{ChatFrom, ChatRule, Watcher, WatcherKind};
 use crate::scheduler::{RunStarter, Scheduler};
-use crate::watch::{mentions, outside_text};
+use crate::watch::{fits_outside, mentions, outside_text};
 use crate::watch_poll::{quiet, summary, Outcome};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -26,26 +26,22 @@ struct Since {
     since: DateTime<Utc>,
 }
 
-/// Whether a workflow follows this conversation already.
-struct Known {
-    known: bool,
-}
-
 impl ChatRule {
-    /// Whether the messages of a conversation are for this watcher.
-    fn takes(&self, words: Option<&str>, waiting: &Waiting, before: &Known) -> bool {
+    /// Whether the messages of a conversation are for this watcher. `known`: its
+    /// workflow was the last one that worked there.
+    fn takes(&self, words: Option<&str>, waiting: &Waiting, known: bool) -> bool {
         let named = waiting.messages.iter().any(|one| one.mentioned);
         let place = match &self.channel {
             Some(channel) if waiting.channel != *channel => return false,
-            Some(_) => self.from == ChatFrom::All || named || before.known,
+            Some(_) => self.from == ChatFrom::All || named || known,
             None => match self.from {
                 ChatFrom::Direct => waiting.direct,
-                ChatFrom::Mentions => waiting.direct || named || before.known,
+                ChatFrom::Mentions => waiting.direct || named || known,
                 ChatFrom::All => true,
             },
         };
         let text = || waiting.messages.iter().map(|one| one.text.as_str());
-        place && (before.known || text().any(|text| mentions(text, words)))
+        place && (known || text().any(|text| mentions(text, words)))
     }
 
     /// The more a watcher asks for, the earlier it gets the message.
@@ -71,7 +67,9 @@ impl Scheduler {
         now: DateTime<Utc>,
     ) -> Result<DateTime<Utc>, String> {
         if watcher.last_checked_at.is_some() {
-            if let Some(Since { since }) = self.watch_state(watcher)? {
+            // The clock of this computer was ahead when it was noted.
+            let kept = self.watch_state(watcher)?;
+            if let Some(Since { since }) = kept.filter(|one: &Since| one.since <= now) {
                 return Ok(since);
             }
         }
@@ -94,17 +92,16 @@ impl Scheduler {
         let others = self.rivals(rule)?;
         let active = self.db.list_active_runs().map_err(failed)?;
         let (mut runs, mut waits, mut old) = (Vec::new(), 0, 0);
+        let mut problem = None;
         for mut waiting in self
             .db
             .waiting_chats(&rule.app, &rule.account)
             .map_err(failed)?
         {
-            let known = Known {
-                known: self.db.chat_had_run(&waiting.chat).map_err(failed)?,
-            };
-            let first = others
-                .iter()
-                .find(|(other, rule)| rule.takes(other.words.as_deref(), &waiting, &known));
+            let known = self.db.chat_watcher(&waiting.chat).map_err(failed)?;
+            let first = others.iter().find(|(other, rule)| {
+                rule.takes(other.words.as_deref(), &waiting, known == other.id)
+            });
             match first {
                 // Nobody waits for this. It stays in the conversation.
                 None => {
@@ -125,33 +122,50 @@ impl Scheduler {
             else {
                 continue;
             };
-            if now - last.at > Duration::hours(OLD_AFTER) {
+            let busy = (active.iter()).any(|run| run.inputs.get("chatId") == Some(&waiting.chat));
+            if busy {
+                waits += 1;
+                continue;
+            }
+            // What is this old may be over, also when something new came after it.
+            if now - one.at > Duration::hours(OLD_AFTER) {
                 self.take(&waiting, "old")?;
                 act::leave_to_person(&self.db, &waiting.chat, act::TOO_OLD)?;
                 old += 1;
                 continue;
             }
-            let settled = now - last.kept_at >= settle()
-                || now - one.kept_at >= Duration::seconds(LONGEST_SETTLE);
-            let busy = (active.iter()).any(|run| run.inputs.get("chatId") == Some(&waiting.chat));
-            if !settled || busy || *budget == 0 {
+            // A time to come is from a clock that was ahead.
+            let since = |at: DateTime<Utc>, wait: Duration| now - at >= wait || at > now;
+            let settled = since(last.kept_at, settle())
+                || since(one.kept_at, Duration::seconds(LONGEST_SETTLE));
+            if !settled || *budget == 0 {
                 waits += 1;
+                continue;
+            }
+            let who = act::named(&waiting.name, service_name(rule));
+            if !fits_outside(&said(&waiting)) {
+                // The end can change what the beginning asks for.
+                act::hand_over(&self.db, &waiting.chat, &who, act::TOO_LONG, "")?;
+                self.take(&waiting, "person")?;
                 continue;
             }
             let answers = self
                 .db
                 .answers_since(&waiting.chat, now - Duration::hours(1));
             if answers.map_err(failed)? >= MOST_AN_HOUR {
-                let who = act::named(&waiting.name, service_name(rule));
                 let reason = format!("{MOST_AN_HOUR} automatic answers within an hour. Two programs may be writing to each other.");
                 act::hand_over(&self.db, &waiting.chat, &who, &reason, "")?;
                 self.take(&waiting, "person")?;
                 continue;
             }
-            let run = self
+            // What goes wrong with one customer does not hold up the others.
+            match self
                 .start_for_chat(starter, watcher, rule, &waiting, budget)
-                .await?;
-            runs.extend(run);
+                .await
+            {
+                Ok(run) => runs.extend(run),
+                Err(why) => problem = problem.or(Some(why)),
+            }
         }
         if old > 0 {
             let title = if old == 1 {
@@ -160,6 +174,9 @@ impl Scheduler {
                 format!("{old} conversations wait for you")
             };
             super::tell(&self.db, &title, act::TOO_OLD, None);
+        }
+        if let Some(problem) = problem.filter(|_| runs.is_empty()) {
+            return Err(problem);
         }
         // What is there is done. Only now say that nothing new can come.
         let lines = self.db.chat_lines().map_err(failed)?;
@@ -241,6 +258,7 @@ impl Scheduler {
         if !self.watcher_current(watcher)?
             || !self.refresh_budget(budget)?
             || place.is_none_or(|place| place.state == State::Person)
+            || !self.still_waits(rule, waiting)?
         {
             return Ok(None);
         }
@@ -258,6 +276,7 @@ impl Scheduler {
         if self.db.take_messages(&ids, "", &mark).map_err(failed)? == 0 {
             return Ok(None);
         }
+        let _ = self.db.note_watcher(&waiting.chat, &watcher.id);
         match self.start_watcher(starter, watcher, event, &number) {
             Ok(run) => {
                 let _ = self.db.message_run(&ids, &run);
@@ -269,6 +288,19 @@ impl Scheduler {
                 Err(error)
             }
         }
+    }
+
+    /// Whether the messages are still the ones that were looked at: the customer
+    /// can change one or take it back, while its files are fetched.
+    fn still_waits(&self, rule: &ChatRule, waiting: &Waiting) -> Result<bool, String> {
+        let now =
+            (self.db.waiting_chats(&rule.app, &rule.account)).map_err(|error| error.to_string())?;
+        let now = now.into_iter().find(|one| one.chat == waiting.chat);
+        let now = now.map(|one| one.messages).unwrap_or_default();
+        Ok((waiting.messages.iter()).all(|one| {
+            now.iter()
+                .any(|other| (other.id, other.kept_at) == (one.id, one.kept_at))
+        }))
     }
 
     /// Bring the files of the messages into the folder of the conversation,
@@ -345,8 +377,16 @@ pub(crate) fn is_chat_folder(folder: &str) -> bool {
     folder_of_all(folder).is_some()
 }
 
-/// Fetch one file and save it. It stays without a path when that fails.
+/// Fetch one file and save it. It stays without a path when that fails. Its
+/// name is from somebody else, so it is made safe like the one of a mail.
 pub(super) async fn bring(line: &super::line::Line, file: &mut ChatFile, folder: &Path) {
+    let name = match crate::mailbox::takes(&file.name, 0) {
+        Ok(name) => name,
+        Err(why) => {
+            eprintln!("[messages] not saved: {why}");
+            return;
+        }
+    };
     let bytes = match services::fetch(line, file).await {
         Ok(bytes) => bytes,
         Err(trouble) => {
@@ -361,7 +401,7 @@ pub(super) async fn bring(line: &super::line::Line, file: &mut ChatFile, folder:
         eprintln!("[messages] {problem}");
         return;
     }
-    let named = vec![(file.name.clone(), bytes)];
+    let named = vec![(name, bytes)];
     if let Ok(saved) = crate::mailbox::save_all(folder, named).await {
         if let Some(path) = saved.paths.first() {
             file.path = crate::paths::with_slashes(path);
@@ -376,6 +416,13 @@ struct Files {
     missing: Vec<String>,
 }
 
+/// What the messages say together.
+fn said(waiting: &Waiting) -> String {
+    let texts = waiting.messages.iter().map(|one| one.text.trim());
+    let texts: Vec<&str> = texts.filter(|text| !text.is_empty()).collect();
+    texts.join("\n")
+}
+
 /// What a run gets from a conversation. Nothing is empty, so that a workflow
 /// that asks for it can begin.
 fn event(
@@ -384,9 +431,7 @@ fn event(
     history: &str,
     files: &Files,
 ) -> Result<HashMap<String, String>, String> {
-    let texts = waiting.messages.iter().map(|one| one.text.trim());
-    let texts: Vec<&str> = texts.filter(|text| !text.is_empty()).collect();
-    let mut text = texts.join("\n");
+    let mut text = said(waiting);
     if !files.missing.is_empty() {
         let names = files.missing.join(", ");
         text.push_str(&format!("\n(Files that could not be fetched: {names})"));

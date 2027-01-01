@@ -44,6 +44,8 @@ pub(crate) const TABLES: &str = "CREATE TABLE IF NOT EXISTS chats (
    state TEXT NOT NULL DEFAULT 'open',
    reason TEXT NOT NULL DEFAULT '',
    seen INTEGER NOT NULL DEFAULT 0,
+   watcher TEXT NOT NULL DEFAULT '',
+   told INTEGER NOT NULL DEFAULT 0,
    created_at TEXT NOT NULL,
    last_at TEXT NOT NULL,
    UNIQUE (app, account, channel, root)
@@ -61,6 +63,7 @@ pub(crate) const TABLES: &str = "CREATE TABLE IF NOT EXISTS chats (
    kept_at TEXT NOT NULL,
    taken TEXT NOT NULL DEFAULT '',
    run_id TEXT,
+   parts TEXT NOT NULL DEFAULT '[]',
    UNIQUE (chat_id, outside_id)
  );
  CREATE INDEX IF NOT EXISTS chat_messages_waiting ON chat_messages(chat_id) WHERE taken = '';
@@ -72,13 +75,24 @@ pub(crate) const TABLES: &str = "CREATE TABLE IF NOT EXISTS chats (
    problem TEXT NOT NULL DEFAULT '',
    looked_at TEXT,
    PRIMARY KEY (app, account)
+ );
+ CREATE TABLE IF NOT EXISTS chat_gone (
+   mark TEXT PRIMARY KEY,
+   at TEXT NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS chat_sending (
+   mark TEXT PRIMARY KEY,
+   chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+   text TEXT NOT NULL
  );";
 
 /// Longer messages are cut. No service here allows more than 40,000 letters.
 const MAX_TEXT: usize = 20_000;
 const MAX_FILES: usize = 20;
-/// How long a conversation stays after its last message.
+/// How long a message stays, and a conversation after its last one.
 const KEEP_DAYS: i64 = 180;
+/// How long a service can bring the message of a deleted conversation again.
+const GONE_DAYS: i64 = 30;
 /// An older message is for a person: an automatic answer would come out of
 /// nowhere.
 pub(crate) const OLD_AFTER: i64 = 24;
@@ -378,9 +392,14 @@ pub async fn file(
     let found = opened.messages.into_iter().find(|one| one.id == message);
     let mut files = found.map(|one| one.files).unwrap_or_default();
     let file = files.get_mut(place).ok_or(gone)?;
+    let app = crate::business::app(&opened.chat.app).ok_or("Orchevia does not know this app.")?;
+    if let Err(why) = crate::mailbox::takes(&file.name, 0) {
+        return Err(format!(
+            "Orchevia does not save {why}. Look at it in {}.",
+            app.name
+        ));
+    }
     if file.path.is_empty() || !std::path::Path::new(&file.path).is_file() {
-        let app =
-            crate::business::app(&opened.chat.app).ok_or("Orchevia does not know this app.")?;
         let line = crate::business::line(db, app, &opened.chat.account)?;
         let folder = crate::workspace::root(db)
             .map(|root| chat_folder(&root, chat))
@@ -426,6 +445,19 @@ fn stamp(at: DateTime<Utc>) -> String {
 
 fn time(text: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(text).map_or_else(|_| Utc::now(), |at| at.with_timezone(&Utc))
+}
+
+/// What is left of a message of a deleted conversation: enough to know it
+/// again, and nothing that says who wrote what.
+fn gone_mark(app: &str, account: &str, channel: &str, id: &str) -> String {
+    crate::standing::digest(&serde_json::json!([app, account, channel, id]))
+}
+
+/// The same files as the service gave them, wherever they are here.
+fn same_files(one: &[ChatFile], other: &[&ChatFile]) -> bool {
+    let named = |file: &ChatFile| (file.name.clone(), file.from.clone(), file.size);
+    one.len() == other.len()
+        && (one.iter().zip(other)).all(|(one, other)| named(one) == named(other))
 }
 
 fn files_of(text: &str) -> Vec<ChatFile> {
@@ -510,6 +542,14 @@ impl SqliteDb {
     pub(crate) fn keep_letter(&self, app: &str, account: &str, letter: &Letter) -> DbResult<Kept> {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
+        let deleted: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM chat_gone WHERE mark = ?1)",
+            [gone_mark(app, account, &letter.channel, &letter.id)],
+            |row| row.get(0),
+        )?;
+        if deleted {
+            return Ok(Kept::default());
+        }
         let root = home_of(&tx, (app, account), letter)?;
         let known: Option<(String, String, String)> = tx
             .query_row(
@@ -550,30 +590,24 @@ impl SqliteDb {
             }
         };
         let customer = letter.from == From::Person && (letter.direct || letter.person == person);
-        // A day after the person had the last word, a new message is for the
-        // workflow again. Whoever still waits for the person stays there.
-        let back = state == State::Person && customer && {
-            let since = stamp(at - Duration::hours(24));
-            let last: Option<(String, bool, String)> = tx
-                .query_row(
-                    "SELECT way, run_id IS NULL, at FROM chat_messages
-                     WHERE chat_id = ?1 AND way <> 'note' ORDER BY at DESC, id DESC LIMIT 1",
-                    [&chat],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .optional()?;
-            last.is_some_and(|(way, by_hand, at)| way == "out" && by_hand && at < since)
-        };
-        if back {
-            tx.execute(
-                "UPDATE chats SET state = 'open', reason = '' WHERE id = ?1",
-                [&chat],
+        // A part of an answer that is here as a whole.
+        let part = letter.from == From::Us
+            && tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM chat_messages m, json_each(m.parts) p
+                                WHERE m.chat_id = ?1 AND p.value = ?2)",
+                [&chat, &letter.id],
+                |row| row.get(0),
             )?;
+        if part {
+            return Ok(Kept {
+                chat,
+                ..Kept::default()
+            });
         }
         let taken = match letter.from {
             From::Us => "own",
             From::OtherBot => "bot",
-            From::Person if state == State::Person && !back => "person",
+            From::Person if state == State::Person => "person",
             From::Person if customer || letter.mentioned => "",
             // Somebody else in the same thread talks to the customer.
             From::Person => "other",
@@ -603,11 +637,35 @@ impl SqliteDb {
             ],
         )? > 0;
         if !new && taken.is_empty() {
-            // The customer changed it before anything began with it.
-            tx.execute(
-                "UPDATE chat_messages SET text = ?3 WHERE chat_id = ?1 AND outside_id = ?2 AND taken = ''",
-                params![chat, letter.id, text],
-            )?;
+            let before: Option<(String, String, bool)> = tx
+                .query_row(
+                    "SELECT text, files, mentioned FROM chat_messages
+                     WHERE chat_id = ?1 AND outside_id = ?2 AND taken = ''",
+                    [&chat, &letter.id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?;
+            let changed = before.is_some_and(|(before, had, mentioned)| {
+                before != text
+                    || mentioned != letter.mentioned
+                    || !same_files(&files_of(&had), &files)
+            });
+            if changed {
+                // The customer changed it before anything began with it, and can
+                // do so again in the next seconds.
+                tx.execute(
+                    "UPDATE chat_messages SET text = ?3, files = ?4, mentioned = ?5, kept_at = ?6
+                     WHERE chat_id = ?1 AND outside_id = ?2",
+                    params![
+                        chat,
+                        letter.id,
+                        text,
+                        serde_json::to_string(&files)?,
+                        letter.mentioned,
+                        stamp(now)
+                    ],
+                )?;
+            }
         }
         if new {
             tx.execute(
@@ -643,6 +701,66 @@ impl SqliteDb {
             waits: new && taken.is_empty(),
             tell: new && taken == "person" && unseen == 1,
         })
+    }
+
+    /// The customer took a message back. Nothing begins with it any more. What a
+    /// workflow or a person has seen already stays.
+    pub(crate) fn drop_letter(
+        &self,
+        app: &str,
+        account: &str,
+        channel: &str,
+        id: &str,
+    ) -> DbResult<bool> {
+        Ok(self.connection()?.execute(
+            "DELETE FROM chat_messages WHERE outside_id = ?4 AND taken = '' AND chat_id IN
+               (SELECT id FROM chats WHERE app = ?1 AND account = ?2 AND channel = ?3)",
+            [app, account, channel, id],
+        )? > 0)
+    }
+
+    /// An answer went out as several messages. Each can come back from the
+    /// service, and each can fail to arrive.
+    pub(crate) fn keep_parts(&self, chat: &str, answer: &str, parts: &[String]) -> DbResult<()> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE chat_messages SET parts = ?3 WHERE chat_id = ?1 AND outside_id = ?2",
+            params![chat, answer, serde_json::to_string(parts)?],
+        )?;
+        for part in parts.iter().filter(|part| *part != answer) {
+            tx.execute(
+                "DELETE FROM chat_messages WHERE chat_id = ?1 AND outside_id = ?2 AND way = 'out'",
+                [chat, part],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// An answer by hand is about to go out.
+    pub(crate) fn begin_sending(&self, mark: &str, chat: &str, text: &str) -> DbResult<()> {
+        self.connection()?.execute(
+            "INSERT INTO chat_sending (mark, chat_id, text) VALUES (?1, ?2, ?3)",
+            params![mark, chat, clean(text, MAX_TEXT)],
+        )?;
+        Ok(())
+    }
+
+    /// It is known what became of it.
+    pub(crate) fn end_sending(&self, mark: &str) -> DbResult<()> {
+        self.connection()?
+            .execute("DELETE FROM chat_sending WHERE mark = ?1", [mark])?;
+        Ok(())
+    }
+
+    /// The answers that were on their way when the app ended: the mark, the
+    /// conversation and the text.
+    pub(crate) fn cut_off_sendings(&self) -> DbResult<Vec<(String, String, String)>> {
+        let conn = self.connection()?;
+        let mut statement = conn.prepare("SELECT mark, chat_id, text FROM chat_sending")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Note an answer that went out, or a line that only the person sees.
@@ -798,20 +916,22 @@ impl SqliteDb {
         )?)
     }
 
-    /// The conversation that has a message of ours with this number.
+    /// The conversation that has a message of ours with this number, and the
+    /// number of the whole answer that it is a part of.
     pub(crate) fn chat_of_answer(
         &self,
         app: &str,
         account: &str,
         id: &str,
-    ) -> DbResult<Option<String>> {
+    ) -> DbResult<Option<(String, String)>> {
         Ok(self
             .connection()?
             .query_row(
-                "SELECT m.chat_id FROM chat_messages m JOIN chats c ON c.id = m.chat_id
-                 WHERE m.outside_id = ?3 AND m.way = 'out' AND c.app = ?1 AND c.account = ?2",
+                "SELECT m.chat_id, m.outside_id FROM chat_messages m JOIN chats c ON c.id = m.chat_id
+                 WHERE m.way = 'out' AND c.app = ?1 AND c.account = ?2
+                   AND (m.outside_id = ?3 OR EXISTS (SELECT 1 FROM json_each(m.parts) p WHERE p.value = ?3))",
                 [app, account, id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?)
     }
@@ -899,11 +1019,43 @@ impl SqliteDb {
         Ok(changed)
     }
 
+    /// Delete a conversation. A service can bring one of its messages again, and
+    /// that must not begin it anew.
     pub fn delete_chat(&self, id: &str) -> DbResult<bool> {
-        Ok(self
-            .connection()?
-            .execute("DELETE FROM chats WHERE id = ?1", [id])?
-            > 0)
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let now = Utc::now();
+        let since = stamp(now - Duration::days(GONE_DAYS));
+        let marks: Vec<String> = {
+            let mut statement = tx.prepare(
+                "SELECT c.app, c.account, c.channel, m.outside_id
+                 FROM chat_messages m JOIN chats c ON c.id = m.chat_id
+                 WHERE c.id = ?1 AND m.way = 'in' AND m.kept_at >= ?2",
+            )?;
+            let rows = statement.query_map([id, &since], |row| {
+                let text = |place: usize| row.get::<_, String>(place);
+                Ok(gone_mark(&text(0)?, &text(1)?, &text(2)?, &text(3)?))
+            })?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for mark in marks {
+            tx.execute(
+                "INSERT OR REPLACE INTO chat_gone (mark, at) VALUES (?1, ?2)",
+                [mark, stamp(now)],
+            )?;
+        }
+        let gone = tx.execute("DELETE FROM chats WHERE id = ?1", [id])? > 0;
+        tx.commit()?;
+        Ok(gone)
+    }
+
+    /// Whether this connection has conversations.
+    pub(crate) fn has_chats(&self, app: &str, account: &str) -> DbResult<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS (SELECT 1 FROM chats WHERE app = ?1 AND account = ?2)",
+            [app, account],
+            |row| row.get(0),
+        )?)
     }
 
     /// The connection is gone, and its conversations go with it.
@@ -921,10 +1073,14 @@ impl SqliteDb {
     }
 
     pub(crate) fn delete_old_chats(&self, now: DateTime<Utc>) -> DbResult<usize> {
-        Ok(self.connection()?.execute(
-            "DELETE FROM chats WHERE last_at < ?1",
-            [stamp(now - Duration::days(KEEP_DAYS))],
-        )?)
+        let conn = self.connection()?;
+        let before = stamp(now - Duration::days(KEEP_DAYS));
+        conn.execute("DELETE FROM chat_messages WHERE at < ?1", [&before])?;
+        conn.execute(
+            "DELETE FROM chat_gone WHERE at < ?1",
+            [stamp(now - Duration::days(GONE_DAYS))],
+        )?;
+        Ok(conn.execute("DELETE FROM chats WHERE last_at < ?1", [&before])?)
     }
 
     // -- For the watchers ------------------------------------------------------------
@@ -975,13 +1131,24 @@ impl SqliteDb {
         )?)
     }
 
-    /// Whether a workflow has worked in this conversation before.
-    pub(crate) fn chat_had_run(&self, chat: &str) -> DbResult<bool> {
-        Ok(self.connection()?.query_row(
-            "SELECT EXISTS (SELECT 1 FROM chat_messages WHERE chat_id = ?1 AND run_id IS NOT NULL)",
-            [chat],
-            |row| row.get(0),
-        )?)
+    /// The watcher whose workflow worked in this conversation last. What
+    /// follows is for it, without the words that began it.
+    pub(crate) fn chat_watcher(&self, chat: &str) -> DbResult<String> {
+        let found: Option<String> = self
+            .connection()?
+            .query_row("SELECT watcher FROM chats WHERE id = ?1", [chat], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(found.unwrap_or_default())
+    }
+
+    pub(crate) fn note_watcher(&self, chat: &str, watcher: &str) -> DbResult<()> {
+        self.connection()?.execute(
+            "UPDATE chats SET watcher = ?2 WHERE id = ?1",
+            [chat, watcher],
+        )?;
+        Ok(())
     }
 
     /// A line for the person that stands there once, however often it is told.
@@ -1057,10 +1224,25 @@ impl SqliteDb {
         Ok(at.and_then(|at| DateTime::parse_from_rfc3339(&at).ok().map(|at| at.to_utc())))
     }
 
-    /// Whether a workflow has answered in this conversation before.
-    pub(crate) fn answered_before(&self, chat: &str) -> DbResult<bool> {
+    /// Whether the customer was told that an AI answers.
+    pub(crate) fn was_told(&self, chat: &str) -> DbResult<bool> {
         Ok(self.connection()?.query_row(
-            "SELECT EXISTS (SELECT 1 FROM chat_messages WHERE chat_id = ?1 AND way = 'out' AND run_id IS NOT NULL)",
+            "SELECT EXISTS (SELECT 1 FROM chats WHERE id = ?1 AND told = 1)",
+            [chat],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(crate) fn note_told(&self, chat: &str) -> DbResult<()> {
+        self.connection()?
+            .execute("UPDATE chats SET told = 1 WHERE id = ?1", [chat])?;
+        Ok(())
+    }
+
+    /// The last answer of a workflow here.
+    pub(crate) fn last_automatic(&self, chat: &str) -> DbResult<Option<i64>> {
+        Ok(self.connection()?.query_row(
+            "SELECT max(id) FROM chat_messages WHERE chat_id = ?1 AND way = 'out' AND run_id IS NOT NULL",
             [chat],
             |row| row.get(0),
         )?)

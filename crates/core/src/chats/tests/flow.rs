@@ -167,6 +167,104 @@ async fn two_watchers_on_one_connection_never_answer_the_same_message() {
 }
 
 #[tokio::test]
+async fn what_follows_is_for_the_automation_that_answered() {
+    let bench = watching(ChatFrom::All);
+    let mut second = bench.watcher();
+    second.id = "refunds".into();
+    second.words = Some("refund".into());
+    bench.db.upsert_watcher(&second).unwrap();
+    bench.check().await;
+    let last = |id: &str| {
+        let one = bench.db.get_watcher(id).unwrap().unwrap();
+        one.last_result.unwrap_or_default()
+    };
+    let run = |number: usize| format!("run-{number}");
+    let own = bench.watcher().id;
+    for (number, text, whose) in [
+        (1, "When are you open?", own.as_str()),
+        (2, "Thanks", own.as_str()),
+        (3, "I want a refund", "refunds"),
+        (4, "Number 42", "refunds"),
+    ] {
+        comes(&bench, &letter(&number.to_string(), text));
+        settled(&bench).await;
+        assert_eq!(bench.started().len(), number, "{text}");
+        assert!(
+            last(whose).contains(&run(number)),
+            "{text}: {}",
+            last(whose)
+        );
+        bench.finish(&run(number));
+    }
+}
+
+#[tokio::test]
+async fn what_no_workflow_can_read_whole_is_for_a_person() {
+    let bench = watching(ChatFrom::All);
+    bench.check().await;
+    for number in 0..6 {
+        comes(&bench, &letter(&number.to_string(), &"a ".repeat(2_000)));
+    }
+    settled(&bench).await;
+    assert!(bench.started().is_empty());
+    let chat = bench.db.list_chats(5).unwrap().remove(0);
+    assert!(chat.needs_you && chat.reason.contains("too long for a workflow"));
+    assert!(!bench.db.messages_wait("telegram", "Shop").unwrap());
+
+    // An order of yesterday with something new after it is for a person too.
+    let key = crate::scheduler::watcher_setting_key(&bench.watcher(), "state");
+    let since = json!({ "since": Utc::now() - Duration::days(5) });
+    bench.db.set_setting(&key, &since.to_string()).unwrap();
+    let mut old = letter("20", "Send 12 breads to my shop");
+    (old.channel, old.at) = ("8".into(), Utc::now() - Duration::hours(30));
+    comes(&bench, &old);
+    let mut new = letter("21", "Hello?");
+    new.channel = "8".into();
+    comes(&bench, &new);
+    settled(&bench).await;
+    assert!(bench.started().is_empty());
+    let list = bench.db.list_chats(5).unwrap();
+    assert!(list.iter().all(|chat| chat.needs_you), "{list:?}");
+}
+
+#[tokio::test]
+async fn one_customer_who_cannot_be_answered_holds_nobody_up() {
+    let bench = watching(ChatFrom::All);
+    bench.check().await;
+    let mut first = letter("1", "Here it is");
+    // A file, and no connection that could fetch it.
+    first.files = vec![ChatFile {
+        name: "Sam's receipt.pdf".into(),
+        from: "F".into(),
+        ..ChatFile::default()
+    }];
+    first.at = Utc::now() - Duration::seconds(5);
+    comes(&bench, &first);
+    let mut second = letter("2", "Are you open?");
+    (second.channel, second.name) = ("8".into(), "Bert".into());
+    comes(&bench, &second);
+    settled(&bench).await;
+    assert_eq!(bench.values("chatFrom"), ["Bert"]);
+    assert!(bench.db.messages_wait("telegram", "Shop").unwrap());
+}
+
+#[tokio::test]
+async fn a_clock_that_was_ahead_loses_no_message() {
+    let bench = watching(ChatFrom::All);
+    bench.check().await;
+    let key = crate::scheduler::watcher_setting_key(&bench.watcher(), "state");
+    let ahead = json!({ "since": Utc::now() + Duration::hours(1) });
+    bench.db.set_setting(&key, &ahead.to_string()).unwrap();
+    comes(&bench, &letter("1", "Hello"));
+    let later = "UPDATE chat_messages SET kept_at = ?1";
+    let later =
+        (bench.db.connection().unwrap()).execute(later, [stamp(Utc::now() + Duration::hours(1))]);
+    assert_eq!(later.unwrap(), 1);
+    settled(&bench).await;
+    assert_eq!(bench.values("chatText"), ["Hello"]);
+}
+
+#[tokio::test]
 async fn what_came_before_or_too_long_ago_gets_no_answer() {
     let bench = watching(ChatFrom::All);
     let at = |id: &str, hours: i64| {
@@ -286,7 +384,7 @@ fn telegram(updates: &[(i64, &str)]) -> (Stand, Arc<std::sync::Mutex<Vec<Value>>
         .map(|(id, text)| json!({ "update_id": id, "message": {
             "message_id": id, "date": Utc::now().timestamp(), "text": text,
             "from": { "id": 7, "first_name": "Anna" }, "chat": { "id": 7, "type": "private" },
-            "document": if *id == 2 { json!({ "file_id": "F", "file_name": "order.txt" }) } else { Value::Null },
+            "document": if *id == 2 { json!({ "file_id": "F", "file_name": "../../Sam's $order.txt" }) } else { Value::Null },
         }}))
         .collect();
     let wrote = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -338,8 +436,8 @@ async fn the_collector_brings_messages_and_rings_the_bell() {
     let files: Vec<String> = serde_json::from_str(&runs[0]["chatFiles"]).unwrap();
     assert_eq!(std::fs::read(&files[0]).unwrap(), b"12 breads");
     assert!(
-        files[0].contains(&format!("/Conversations/{}/", runs[0]["chatId"])),
-        "{files:?}"
+        files[0].contains(&format!("/Conversations/{}/Sam", runs[0]["chatId"])),
+        "only its name, without what a command would read: {files:?}"
     );
     let info = bench.db.chat_lines().unwrap();
     assert!(info[0].problem.is_empty() && info[0].looked_at.is_some());
@@ -387,6 +485,19 @@ fn shop() -> Shop {
         wrote,
         chat,
     }
+}
+
+#[test]
+fn a_notice_for_others_says_nothing_about_the_customer() {
+    let (title, body) = crate::notify::leaving(
+        "chat",
+        "New message from Anna on Telegram",
+        "My card is lost",
+    );
+    assert_eq!(title, "A conversation waits for you");
+    assert_eq!(body, "Look under Conversations in Orchevia.");
+    let other = crate::notify::leaving("runFailed", "It failed", "Why");
+    assert_eq!(other, ("It failed".into(), "Why".into()));
 }
 
 /// The workflow asks for the conversation, as every one with these steps does.
@@ -505,6 +616,31 @@ async fn only_the_first_automatic_answer_says_that_it_is_an_ai() {
 }
 
 #[tokio::test]
+async fn a_word_without_the_notice_does_not_count_as_telling() {
+    let shop = shop();
+    let closed = act("closed", "answer", json!({ "text": "We are closed now." }));
+    shop.run(&flow("closed", vec![closed]), "one").await;
+    shop.run(&flow("auto", vec![answer("Yes.")]), "two").await;
+    assert_eq!(shop.texts()[1], format!("{NOTICE}\n\nYes."));
+    // Approved with the words, so they are told now.
+    let other = Shop {
+        chat: {
+            let mut one = letter("2", "Hi");
+            one.channel = "8".into();
+            let db = &shop.bench.db;
+            db.keep_letter("telegram", "Shop", &one).unwrap().chat
+        },
+        ..shop
+    };
+    let wf = flow("ask", vec![gate(), answer("Yes.")]);
+    other.run(&wf, "three").await;
+    approve(&other.bench, &with_chat(&wf), "three", vec![]).await;
+    other.run(&flow("auto", vec![answer("No.")]), "four").await;
+    let texts = other.texts();
+    assert_eq!(texts[2..], [format!("{NOTICE}\n\nYes."), "No.".into()]);
+}
+
+#[tokio::test]
 async fn a_lost_receipt_is_for_the_person_and_nothing_goes_out_twice() {
     let shop = shop();
     let mut reply = answer("Yes.");
@@ -570,6 +706,171 @@ async fn a_workflow_is_silent_when_a_person_answers() {
         shop.run(&flow("auto", vec![answer("Yes.")]), "three").await,
         RunStatus::Failed
     );
+}
+
+#[tokio::test]
+async fn no_other_way_of_sending_gets_around_a_person() {
+    let shop = shop();
+    let send = json!({ "app": "telegram", "action": "send-message", "account": "Shop",
+        "fields": { "to": "Anna Peeters", "text": "Ready!" } });
+    let wf = flow(
+        "new",
+        vec![step("new", "http", json!({ "appAction": send }))],
+    );
+    let db = &shop.bench.db;
+    db.set_chat_state(&shop.chat, State::Person, "").unwrap();
+    assert_eq!(shop.run(&wf, "one").await, RunStatus::Failed);
+    assert!(shop
+        .problem("one", "new")
+        .contains("You answer Anna Peeters yourself now"));
+    db.set_chat_state(&shop.chat, State::Open, "").unwrap();
+    for number in 0..MOST_AN_HOUR {
+        let id = format!("out{number}");
+        db.keep_answer(&shop.chat, Direction::Out, (&id, "", "Hi"), &[], Some("r"))
+            .unwrap();
+    }
+    assert_eq!(shop.run(&wf, "two").await, RunStatus::Failed);
+    assert!(shop
+        .problem("two", "new")
+        .contains("automatic answers within an hour"));
+    assert!(shop.texts().is_empty());
+}
+
+#[tokio::test]
+async fn a_person_who_answers_learns_that_a_workflow_was_quicker() {
+    let shop = shop();
+    let db = &shop.bench.db;
+    let alone = act::alone(&shop.chat);
+    let automatic = alone.lock().await;
+    let by_hand = super::super::answer(db, &shop.chat, "I will call you.", None);
+    let meanwhile = async {
+        // It takes the conversation over, and waits for the answer that is on
+        // its way.
+        while db.list_chats(5).unwrap()[0].state == State::Open {
+            tokio::time::sleep(Wait::from_millis(5)).await;
+        }
+        db.keep_answer(
+            &shop.chat,
+            Direction::Out,
+            ("9", "", "Yes."),
+            &[],
+            Some("r"),
+        )
+        .unwrap();
+        drop(automatic);
+    };
+    let (said, ()) = tokio::join!(by_hand, meanwhile);
+    assert!(said
+        .unwrap_err()
+        .contains("A workflow answered in this moment"));
+    assert!(shop.texts().is_empty());
+}
+
+#[tokio::test]
+async fn two_files_with_the_same_words_are_two_messages() {
+    let shop = shop();
+    let stand = Stand::start(|asked| match asked.path.rsplit('/').next().unwrap() {
+        "messages" => says(
+            200,
+            json!({ "id": "700", "channel_id": "123456789012345678" }),
+        ),
+        "@me" => says(200, json!({ "id": "9", "username": "shop" })),
+        _ => says(404, json!({})),
+    });
+    open(&shop.bench.db, "discord", &stand, &[], "key");
+    let send = |id: &str| {
+        step(
+            id,
+            "http",
+            json!({ "appAction": { "app": "discord", "action": "send-message", "account": "Shop",
+                "fields": { "to": "123456789012345678", "text": "Here it is" } } }),
+        )
+    };
+    let wf = flow("both", vec![send("one"), send("two")]);
+    assert_eq!(
+        shop.run(&wf, "one").await,
+        RunStatus::Succeeded,
+        "{}",
+        shop.problem("one", "one")
+    );
+    let asked = stand.asked();
+    let marks: Vec<Value> = (asked.iter())
+        .filter(|one| one.method == "POST")
+        .map(|one| one.json()["nonce"].clone())
+        .collect();
+    assert_eq!(marks.len(), 2);
+    assert_ne!(marks[0], marks[1]);
+}
+
+#[tokio::test]
+async fn another_bot_never_gets_the_conversations_of_the_first() {
+    let db = db();
+    let other_key = TELEGRAM_KEY.replace("123456789", "987654321");
+    let other = other_key.clone();
+    let stand = Stand::start(move |asked| {
+        let id = if asked.path.contains(&other) { 10 } else { 9 };
+        let ok = |result: Value| says(200, json!({ "ok": true, "result": result }));
+        match asked.path.rsplit('/').next().unwrap() {
+            "getMe" => ok(json!({ "id": id, "username": format!("bot{id}") })),
+            _ => ok(json!({ "url": "" })),
+        }
+    });
+    open(&db, "telegram", &stand, &[], TELEGRAM_KEY);
+    let save = |key: &str| {
+        crate::business::save(
+            &db,
+            crate::business::NewConnection {
+                app: "telegram".into(),
+                name: "Shop".into(),
+                settings: std::collections::BTreeMap::new(),
+                key: Some(key.into()),
+                second: None,
+            },
+        )
+    };
+    save(TELEGRAM_KEY).await.unwrap();
+    // Nobody wrote yet, so nothing can be mixed.
+    db.note_line("telegram", "Shop", Ok(&json!({ "offset": 5 })))
+        .unwrap();
+    save(&other_key).await.unwrap();
+    assert_eq!(db.line_state("telegram", "Shop").unwrap(), json!({}));
+    save(TELEGRAM_KEY).await.unwrap();
+    keep(&db, &letter("1", "Hello"));
+    let problem = save(&other_key).await.unwrap_err();
+    assert!(problem.contains("“Shop” belongs to @bot9"), "{problem}");
+    save(TELEGRAM_KEY).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_by_hand_is_noted_before_it_goes_out() {
+    let shop = shop();
+    let db = &shop.bench.db;
+    let say = || super::super::answer(db, &shop.chat, "I will call you.", None);
+    // Nobody knows whether it arrived, and no workflow answers meanwhile.
+    shop.stand.trick("sendMessage", Trick::DoAndHangUp);
+    assert!(say().await.unwrap_err().contains("It is not known"));
+    let opened = db.open_chat(&shop.chat, 9).unwrap().unwrap();
+    let last = opened.messages.last().unwrap();
+    assert_eq!(last.way, Direction::Note);
+    assert_eq!(
+        last.text,
+        "It is not known whether this answer arrived: I will call you."
+    );
+    assert!(opened.chat.needs_you && opened.chat.state == State::Person);
+    assert!(!db.messages_wait("telegram", "Shop").unwrap());
+    // The app ended in the middle of another one.
+    db.begin_sending("m", &shop.chat, "Until tomorrow").unwrap();
+    act::after_a_stop(db);
+    act::after_a_stop(db);
+    let opened = db.open_chat(&shop.chat, 9).unwrap().unwrap();
+    let unsure = texts(&opened)
+        .iter()
+        .filter(|(_, text)| text.contains("Until tomorrow"))
+        .count();
+    assert_eq!(unsure, 1);
+    say().await.unwrap();
+    assert!(db.cut_off_sendings().unwrap().is_empty());
+    assert!(!db.list_chats(5).unwrap()[0].needs_you);
 }
 
 #[tokio::test]
@@ -654,8 +955,16 @@ async fn a_message_goes_to_somebody_by_name_and_to_nobody_by_chance() {
     shop.run(&to("Anna Peeters"), "three").await;
     assert!(shop
         .problem("three", "new")
-        .contains("Several people are called"));
+        .contains("several chats called “Anna Peeters”"));
+    // Somebody calls themselves like the number of another one.
+    let mut trick = letter("6", "Hi");
+    (trick.channel, trick.name) = ("13".into(), "-100123".into());
+    shop.bench
+        .db
+        .keep_letter("telegram", "Shop", &trick)
+        .unwrap();
     shop.run(&to("-100123"), "four").await;
+    assert_eq!(shop.wrote.lock().unwrap()[1]["chat_id"], "-100123");
     assert_eq!(shop.texts().len(), 2);
     // Somebody answers what the workflow wrote into the group.
     let list = shop.bench.db.list_chats(10).unwrap();
