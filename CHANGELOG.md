@@ -21,8 +21,9 @@ All notable changes are recorded here, following
 - Runs shows the whole answer to a task from Home, also a long one. Such a task no longer ends with a short summary of its own. For saved workflows and earlier runs, the Report shows the whole reply when the text above its Result heading has up to 1,500 characters. With more text it shows the short result, and **Open full report** has the rest.
 - **What is certain** in Runs is now called **Checks in this run**. When no check ran it is one closed line, and the button to share the checks is inside it.
 - **Draft a workflow** on Home and **Generate** in Workflows are now the same button, **Build with AI**.
+- While you describe your work, Orchevia suggests only templates and workflows that do the same work. Words such as "ask" or "page" alone bring up nothing any more.
 - Cursor's command-line tool is now Grok Build. The text beside it says so. A saved AI that uses it keeps working.
-- The Stripe setup says which keys it takes. From 11 January 2027 Stripe refuses every key that is not an agent API key. If you connected Stripe with another key, make a new one before that day.
+- The Stripe setup for AI steps says which keys it takes. From 11 January 2027 the MCP server of Stripe refuses every key that is not an agent API key. If you connected it with another key, make an agent key or sign in through the browser before that day. Ready actions with Stripe keep their own key.
 - **Look for changes** is now **Compare with the files now**. It is not there when nothing can be compared. **Prepare a copy to share** is now **Share these checks…**.
 - **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
 

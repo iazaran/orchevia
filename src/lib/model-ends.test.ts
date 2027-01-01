@@ -25,6 +25,17 @@ const service = (id: string, model: string): AgentProfile => ({
 const TODAY = on('2027-01-01');
 
 describe('which model ends', () => {
+  it('knows the other names and a snapshot that ended before the rest', () => {
+    expect(modelEnd(service('mistral', 'codestral-latest'), TODAY)).toMatchObject({
+      ends: '2026-12-31',
+      daysLeft: -1,
+    });
+    expect(modelEnd(service('openai', 'gpt-4o-2024-05-13'), TODAY)?.ends).toBe(
+      '2026-10-23',
+    );
+    expect(modelEnd(service('openai', 'gpt-4o'), TODAY)?.ends).toBe('2027-01-14');
+  });
+
   it('knows a model with and without its date, and the size behind it', () => {
     for (const model of [
       'claude-opus-4-5',

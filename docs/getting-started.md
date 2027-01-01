@@ -466,6 +466,8 @@ You do not need a template, and you do not need to write code. Choose **Build wi
 **Home**, **Workflows** or **Templates**, and describe your work like you would explain it to a
 colleague. Your AI builds the steps, and you check them before anything runs.
 
+![The window Build with AI with a description, the start that was read from it, ideas and sentences](./images/build-with-ai.webp)
+
 **Help me describe it** opens by itself while the text is empty:
 
 - **Ideas for your work** are whole descriptions. They fit the kind of work that you chose in the

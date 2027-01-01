@@ -29,14 +29,19 @@ function keep(key: string, value: unknown): void {
  */
 export function useTypedDraft<T>(
   key: string,
-): [T | undefined, (next: T | undefined | ((before: T | undefined) => T)) => void] {
+): [
+  T | undefined,
+  (next: T | undefined | ((before: T | undefined) => T | undefined)) => void,
+] {
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) as T | undefined);
   const change = useCallback(
-    (next: T | undefined | ((before: T | undefined) => T)): void =>
+    (next: T | undefined | ((before: T | undefined) => T | undefined)): void =>
       keep(
         key,
         typeof next === 'function'
-          ? (next as (before: T | undefined) => T)(drafts.get(key) as T | undefined)
+          ? (next as (before: T | undefined) => T | undefined)(
+              drafts.get(key) as T | undefined,
+            )
           : next,
       ),
     [key],

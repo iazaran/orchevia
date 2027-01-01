@@ -30,6 +30,12 @@
         "next": "gpt-6-luna"
       },
       {
+        "name": "GPT-4o of May 2024",
+        "ids": ["gpt-4o-2024-05-13"],
+        "ends": "2026-10-23",
+        "next": "gpt-5.6-sol"
+      },
+      {
         "name": "GPT-4o mini",
         "ids": ["gpt-4o-mini", "gpt-4o-mini-2024-07-18"],
         "ends": "2027-01-14",
@@ -181,7 +187,7 @@
     "models": [
       {
         "name": "Codestral 25.08",
-        "ids": ["codestral-2508"],
+        "ids": ["codestral-2508", "codestral-latest"],
         "ends": "2026-12-31"
       }
     ]

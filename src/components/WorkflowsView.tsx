@@ -490,7 +490,7 @@ export function WorkflowsView(): React.JSX.Element {
     intent?.kind === 'generate' && intent.goal !== '' ? intent.goal : (kept?.goal ?? ''),
   );
   // The words say when it starts until the person chooses.
-  const [startPick, setStartPick] = useState<BuildStart | null>(null);
+  const [startPick, setStartPick] = useState<BuildStart | null>(kept?.start ?? null);
   const start = useMemo(() => startPick ?? startInText(goal), [startPick, goal]);
   // A new goal always starts without local project data. Only editing the
   // same request retains its folder, branch and input values.
@@ -645,8 +645,14 @@ export function WorkflowsView(): React.JSX.Element {
     setDetectingGenBranch(false);
     setGenRepoMsg(null);
   };
-  const resetRequest = (nextGoal = '', dir = '', branch = ''): void => {
+  const resetRequest = (
+    nextGoal = '',
+    dir = '',
+    branch = '',
+    start: BuildStart | null = null,
+  ): void => {
     cancelBranchLookup();
+    setStartPick(start);
     progress.reset();
     setGenRepoDir(dir);
     setGenBranch(branch);
@@ -662,7 +668,13 @@ export function WorkflowsView(): React.JSX.Element {
   useEffect(() => {
     typedRequest.current = {
       key: requestKey(assistanceBase?.id, repairedRun),
-      request: { goal, dir: genRepoDir, branch: genBranch, inputs: goalInputs },
+      request: {
+        goal,
+        dir: genRepoDir,
+        branch: genBranch,
+        inputs: goalInputs,
+        start: startPick,
+      },
     };
   });
   const keepRequest = useCallback((request?: TypedRequest): void => {
@@ -676,7 +688,7 @@ export function WorkflowsView(): React.JSX.Element {
   /** Back to what is typed for a new workflow, after a change of another one. */
   const openNewRequest = (): void => {
     const typed = useAppStore.getState().typedRequests[requestKey()] ?? NO_REQUEST;
-    resetRequest(typed.goal, typed.dir, typed.branch);
+    resetRequest(typed.goal, typed.dir, typed.branch, typed.start);
     setGoalInputs(typed.inputs);
     setShowGoalInputs(typed.inputs !== '');
   };

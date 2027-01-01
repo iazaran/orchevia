@@ -56,6 +56,9 @@ function placeOf(profile: AgentProfile): { where: string; before: string; id: st
   return { where: profile.adapter, before: '', id: id.replace(/\[1m\]$/i, '') };
 }
 
+/** The model of this AI as its company writes it. */
+export const modelName = (profile: AgentProfile): string => placeOf(profile).id;
+
 /** Whole days on the calendar here, whatever the hour and the time zone. */
 function daysUntil(day: string, now: number): number {
   const [year = 0, month = 1, date = 1] = day.split('-').map(Number);

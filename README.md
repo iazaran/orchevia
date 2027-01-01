@@ -250,7 +250,7 @@ The screenshots show the browser build with fictional projects and run data.
 
 ## Build with AI
 
-<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A draft of a workflow with one AI that writes an email in French, another one that checks dates and promises, and an approval." />
+<img align="right" width="380" src="./docs/images/build-with-ai.webp" alt="The window Build with AI: a description in everyday words, the start “Every Monday at 9:00” that was read from it, and ideas and sentences that help." />
 
 This is the heart of Orchevia, and it is made for everybody. When no template fits, describe
 your work like you would explain it to a colleague. The AI that you already use builds the steps.
@@ -274,6 +274,8 @@ Orchevia looks for matching actions in your connected apps, MCP tools
 and local commands. For example, GitHub can list changed files and report
 build results, leaving the code review to your AI. The preview shows which
 steps use AI each time you run the workflow.
+
+<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A draft of a workflow with one AI that writes an email in French, another one that checks dates and promises, and an approval." />
 
 1. Choose **Who drafts it**. If you select a project folder, Orchevia asks the AI
    to inspect it without making changes. The AI still runs with its profile's permissions.

@@ -398,7 +398,9 @@ export function generationRequest(
       d.default !== undefined ? `${d.name} (default: ${d.default})` : d.name,
     );
     request +=
-      '\n\nAvailable workflow inputs — reference ONLY these as {{input.NAME}} ' +
+      '\n\nAvailable workflow inputs — reference ONLY these' +
+      (start === '' ? '' : ', and those that the start fills in as it says below,') +
+      ' as {{input.NAME}} ' +
       'and declare each one you use in top-level "inputs": ' +
       lines.join(', ');
   }

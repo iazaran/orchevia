@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import * as access from '../lib/backend';
 import { __setMockBackendForTests } from '../lib/backend';
-import { doTask, doTaskAgain, isOnce } from '../lib/do-once';
+import { doTask, isOnce, taskAgain } from '../lib/do-once';
 import { taskOf } from '../lib/repeated-work';
 import { __forgetTypedForTests } from '../lib/typed-drafts';
 import type { RunFiles } from '../lib/outputs';
@@ -177,6 +177,50 @@ it('says what another device let the AI do meanwhile, before it starts', async (
   await waitFor(async () => expect(await backend.listRuns()).toHaveLength(2));
 });
 
+it('looks at the AI last, when the files of the answer are found', async () => {
+  show();
+  await userEvent.type(field(), 'Shorter');
+  const files = await backend.listRunFiles(run.id);
+  let found = (_: typeof files): void => {};
+  vi.spyOn(backend, 'listRunFiles').mockReturnValue(
+    new Promise((resolve) => {
+      found = resolve;
+    }),
+  );
+  await userEvent.click(button());
+  const [profile] = (await backend.listAgentProfiles()).filter(({ id }) => id === codex);
+  if (!profile) throw new Error('fixture');
+  await backend.saveAgentProfile({ ...profile, permissionLevel: 'fullAccess' });
+  found(files);
+  expect(
+    await screen.findByText(/^My Codex just changed: what it may do\./),
+  ).toBeVisible();
+  expect(await backend.listRuns()).toHaveLength(1);
+});
+
+it('keeps newer words that were typed while the first ones were on their way', async () => {
+  const { unmount } = show();
+  await userEvent.type(field(), 'Shorter');
+  const start = backend.doOnce.bind(backend);
+  let go = (): void => {};
+  vi.spyOn(backend, 'doOnce').mockImplementation(async (wanted) => {
+    await new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    return start(wanted);
+  });
+  await userEvent.click(button());
+  await waitFor(() => expect(backend.doOnce).toHaveBeenCalled());
+  unmount();
+  show();
+  await userEvent.clear(field());
+  await userEvent.type(field(), 'In French');
+  go();
+  await waitFor(async () => expect(await backend.listRuns()).toHaveLength(2));
+  await waitFor(() => expect(useAppStore.getState().activeRunId).not.toBe(run.id));
+  expect(field()).toHaveValue('In French');
+});
+
 it('does not start with an AI that is gone or that cannot open the files', async () => {
   const note = vi.spyOn(useAppStore.getState(), 'pushUiNotice');
   const { unmount } = show();
@@ -229,7 +273,7 @@ it('is not there below the task of an assistant, which has steps and values of i
   const { container } = show();
   expect(container).toBeEmptyDOMElement();
   const before = (await backend.listRuns()).length;
-  await expect(doTaskAgain(run, workflow, ANSWER, 'Shorter')).rejects.toThrow(
+  await expect(taskAgain(run, workflow, ANSWER, 'Shorter')).rejects.toThrow(
     'no task that can be done again',
   );
   expect(await backend.listRuns()).toHaveLength(before);

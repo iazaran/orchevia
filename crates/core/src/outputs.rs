@@ -487,14 +487,11 @@ fn names_before(
     if !it {
         return named;
     }
+    // “It” is one file: the last one of this kind. Every other one is still wanted.
     let alike = |path: &&String| extension(Path::new(path)) == extension(Path::new(name));
-    if earlier.iter().any(|path| alike(&path)) {
-        earlier.iter().filter(alike).cloned().collect()
-    } else if renames || !wanted.is_empty() {
-        earlier.to_vec()
-    } else {
-        Vec::new()
-    }
+    let it = (earlier.iter().rev().find(alike))
+        .or_else(|| earlier.last().filter(|_| renames || !wanted.is_empty()));
+    it.cloned().into_iter().collect()
 }
 
 /// A name alone never identifies a deliverable. Legacy authoring steps name

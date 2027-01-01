@@ -1411,7 +1411,7 @@ impl Engine {
     }
 
     /// A task that is done again works in the folder that its earlier run left, under a
-    /// workflow of its own (`doTaskAgain` in `do-once.ts`). Only one run at a time may be
+    /// workflow of its own (`taskAgain` in `do-once.ts`). Only one run at a time may be
     /// open there, whichever window or device started the other. Folders that people
     /// chose for their saved workflows are not meant: there runs may meet.
     fn ensure_task_folder_free(

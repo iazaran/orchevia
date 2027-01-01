@@ -249,6 +249,8 @@ describe('plain web addresses', () => {
       '**x** javascript:alert(1) and <javascript:alert(1)>',
       '**x** ftp://example.com and example.com and https://',
       '[x](javascript:alert)',
+      '[Report](https://reader@example.org/report)',
+      '[Report](https://me:secret@example.org/report)',
     ])
       expect(renderMarkdown(text), text).not.toContain('<a');
     expect(renderMarkdown('**x** https://example.com/"onclick="x')).not.toMatch(

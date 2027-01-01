@@ -7,7 +7,7 @@ import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { useAppStore } from '../store';
 import { expectNoAxeViolations } from '../test/axe';
 import { AgentsView } from './AgentsView';
-import { ModelEndsOnHome } from './ModelEnds';
+import { ModelEndHelp, ModelEndsOnHome } from './ModelEnds';
 
 const at = (day: string): number => new Date(`${day}T12:00:00`).getTime();
 const TODAY = at('2027-01-01');
@@ -122,6 +122,29 @@ it('switches only the model of the AI that was opened from Home', async () => {
   expect(useAppStore.getState().uiNotices.at(-1)?.text).toBe(
     '“Writer” now uses claude-opus-5-6 instead of claude-opus-4-5-20251101. Everything else stays as it was.',
   );
+});
+
+it('leaves an AI alone that goes to another company by now, with the same name of a model', async () => {
+  const mail: AgentProfile = {
+    ...createDefaultProfile('direct'),
+    name: 'Mail',
+    model: 'gpt-4o',
+    connection: { service: 'openai', key: 'mine' },
+  };
+  await have(mail);
+  const now = { ...mail, connection: { service: 'openrouter', key: 'mine' } };
+  await backend.saveAgentProfile(now);
+  const done = vi.fn();
+  render(<ModelEndHelp profile={mail} onDone={done} />);
+  await userEvent.click(screen.getByRole('button', { name: /^Switch to/ }));
+  await waitFor(() =>
+    expect(done).toHaveBeenCalledWith(
+      'This AI was changed meanwhile. Look at it again.',
+      'error',
+    ),
+  );
+  const saved = await backend.listAgentProfiles();
+  expect(saved.find(({ id }) => id === mail.id)?.model).toBe('gpt-4o');
 });
 
 it('replaces no model that somebody chose meanwhile, and offers none it does not know', async () => {

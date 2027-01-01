@@ -20,15 +20,18 @@ const EVENING = 18;
 
 /** Words of English, French, Dutch, German and Spanish. */
 const DAY_WORDS: Readonly<Record<WeekdayDto, string>> = {
-  mon: 'mondays?|lundis?|maandag|montag|lunes',
-  tue: 'tuesdays?|mardis?|dinsdag|dienstag|martes',
-  wed: 'wednesdays?|mercredis?|woensdag|mittwoch|mi[eé]rcoles',
-  thu: 'thursdays?|jeudis?|donderdag|donnerstag|jueves',
-  fri: 'fridays?|vendredis?|vrijdag|freitag|viernes',
-  sat: 'saturdays?|samedis?|zaterdag|samstag|sonnabend|s[aá]bados?',
-  sun: 'sundays?|dimanches?|zondag|sonntag|domingos?',
+  mon: 'mondays?|lundis?|maandag(?:en)?|montags?|lunes',
+  tue: 'tuesdays?|mardis?|dinsdag(?:en)?|dienstags?|martes',
+  wed: 'wednesdays?|mercredis?|woensdag(?:en)?|mittwochs?|mi[eé]rcoles',
+  thu: 'thursdays?|jeudis?|donderdag(?:en)?|donnerstags?|jueves',
+  fri: 'fridays?|vendredis?|vrijdag(?:en)?|freitags?|viernes',
+  sat: 'saturdays?|samedis?|zaterdag(?:en)?|samstags?|sonnabends?|s[aá]bados?',
+  sun: 'sundays?|dimanches?|zondag(?:en)?|sonntags?|domingos?',
 };
 const DAY = Object.values(DAY_WORDS).join('|');
+/** Names that mean each week without "every": "on Mondays", "montags", "los lunes". */
+const EACH_DAY =
+  'on (?:mon|tues|wednes|thurs|fri|satur|sun)days|(?:mon|diens|donners|frei|sams|sonn)tags|mittwochs|sonnabends|op (?:maan|dins|woens|donder|vrij|zater|zon)dagen|les (?:lundis|mardis|mercredis|jeudis|vendredis|samedis|dimanches)|los (?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados|domingos)';
 const EVERY =
   'every|each|chaque|tous les|toutes les|elke|iedere|elk|ieder|jeden|jede|jedes|cada|todos los|todas las';
 const WORKDAY =
@@ -44,8 +47,18 @@ const WEEK = 'weeks?|semaines?|week|woche|semanas?';
 const FOR = '(?:for|per|of|in|pour|par|de|voor|van|für|pro|para|por) $';
 
 const EDGE = '(?=$|[^\\p{L}])';
+/** "Monday, Wednesday and every Friday", after the first name. */
+const MORE_DAYS = `(?: ?(?:,|and|et|en|und|y|&) ?(?:(?:and|et|en|und|y) )?(?:(?:${EVERY}|les|los|on|op) )?(?:${DAY})${EDGE})*`;
+/** "Monday to Friday". */
+const TO_DAY = ' ?(?:to|till|until|through|bis|au|tot en met|t/m|tot|a|-|–) ?';
 const when = new RegExp(
-  `(^|[^\\p{L}])(?:(?:${EVERY}) (?:(${WORKDAY})|(${DAY_MORNING})|(${DAY_AFTERNOON})|(${DAY_EVENING})|(${ANY_DAY})|(${WEEK})|((?:${DAY})(?: ?(?:,|and|et|en|und|y|&) ?(?:(?:${EVERY}|les|los) )?(?:${DAY}))*(?: ?, ?(?:and|et|en|und|y) (?:${DAY}))?)(?: (?:(${DAY_MORNING})|(${DAY_AFTERNOON})|(${DAY_EVENING})))?)|on ((?:mon|tues|wednes|thurs|fri|satur|sun)days)|((?:mon|diens|donners|frei|sams|sonn)tags|mittwochs)|los (lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados|domingos))${EDGE}`,
+  `(^|[^\\p{L}])(?:(?:${EVERY}) (?:(${WORKDAY})|(${DAY_MORNING})|(${DAY_AFTERNOON})|(${DAY_EVENING})|(${ANY_DAY})|(${WEEK})|((?:${DAY})(?:${TO_DAY}(?:${DAY})|${MORE_DAYS}))(?: (?:(${DAY_MORNING})|(${DAY_AFTERNOON})|(${DAY_EVENING})))?)|((?:${EACH_DAY})${MORE_DAYS}))${EDGE}`,
+  'iu',
+);
+
+/** "every week on Friday": the days of a week, right after it. */
+const daysOfWeek = new RegExp(
+  `^(?: ?,)? (?:(?:on|le|les|am|op|el|los|always|toujours|altijd|immer|siempre) )?((?:${DAY})(?:${TO_DAY}(?:${DAY})|${MORE_DAYS}))${EDGE}`,
   'iu',
 );
 
@@ -64,6 +77,13 @@ const clearTime = new RegExp(
   'iu',
 );
 
+const AT = '(?:at|around|à|vers|om|rond|um|gegen|a las|a la|sobre las)';
+const CLOCK =
+  '(\\d\\d?)(?:(?:[:.]| ?h ?| ?uhr )(\\d\\d))? ?(a\\.?m\\.?|p\\.?m\\.?|uhr|uur|heures?|h)?(?![\\p{L}\\d%€$])';
+/** Right beside the day a number is the time: "every Monday at 9 send me the report". */
+const timeAfter = new RegExp(`^ ?,? ?${AT} ${CLOCK}`, 'iu');
+const timeBefore = new RegExp(`(?:^|[^\\p{L}])${AT} ${CLOCK} ?,? ?$`, 'iu');
+
 const WHEN =
   'when|whenever|as soon as|each time|every time|quand|lorsque|dès que|chaque fois|wanneer|zodra|telkens als|als|wenn|sobald|cuando|cada vez que|en cuanto';
 const EACH_NEW =
@@ -75,28 +95,56 @@ const ARRIVES =
   'arriv[\\p{L}]*|comes?|lands?|gets?|receiv[\\p{L}]*|appears?|reçoi[\\p{L}]*|tombe|binnenkom[\\p{L}]*|binnen|aankom[\\p{L}]*|krijg[\\p{L}]*|ontvang[\\p{L}]*|komt|kommt|ankomm[\\p{L}]*|eintr[\\p{L}]*|eingeht|landet|bekomm[\\p{L}]*|erhalt[\\p{L}]*|llega[\\p{L}]*|llegue[\\p{L}]*|recib[\\p{L}]*|entr[ea][\\p{L}]*|aparece';
 const word = (words: string): RegExp =>
   new RegExp(`(?:^|[^\\p{L}])(?:${words})${EDGE}`, 'iu');
-const isMail = word(MAIL);
-const isFile = word(FILE);
+const mailWord = word(MAIL);
+const fileWord = word(FILE);
 const arrives = word(ARRIVES);
+/** "an invoice comes by mail", but not "a file arrives, send it by mail". */
+const byMail = new RegExp(
+  `(?:^|[^\\p{L}])(?:${ARRIVES}|${FILE})(?: in| an| ein| binnen)? (?:by|per|via|par|with|in|im|met|mit|con|por|en|dans) (?:\\p{L}+ )?(?:${MAIL}|mail ?box|inbox|postfach|posteingang|bo[iî]te mail|buz[oó]n)${EDGE}`,
+  'iu',
+);
 const event = new RegExp(
   `(?:^|[^\\p{L}])(?:(${WHEN})${EDGE}|lorsqu'|dès qu'|(${EACH_NEW}) )`,
   'giu',
 );
 
-const daysOf = (names: string): WeekdayDto[] =>
-  WEEKDAYS.filter((day) =>
-    new RegExp(`(?:^|[^\\p{L}])(?:${DAY_WORDS[day]})s?${EDGE}`, 'iu').test(names),
-  );
+function daysOf(names: string): WeekdayDto[] {
+  const named = (text: string): WeekdayDto[] =>
+    WEEKDAYS.filter((day) =>
+      new RegExp(`(?:^|[^\\p{L}])(?:${DAY_WORDS[day]})${EDGE}`, 'iu').test(text),
+    );
+  const last = new RegExp(`${TO_DAY}(${DAY})$`, 'iu').exec(names);
+  const [from] = named(names.slice(0, last?.index));
+  const [to] = named(last?.[1] ?? '');
+  if (last === null || from === undefined || to === undefined) return named(names);
+  // "Friday to Monday" goes over the end of the week.
+  const week = [...WEEKDAYS, ...WEEKDAYS].slice(WEEKDAYS.indexOf(from));
+  const run = week.slice(0, week.indexOf(to) + 1);
+  return WEEKDAYS.filter((day) => run.includes(day));
+}
 
-function timeIn(text: string): { hour: number; minute: number } | null {
-  const clear = clearTime.exec(text);
-  const found = clear ?? time.exec(text);
+/** What stands before and after the day, and which part of the day it names. */
+function timeNear(
+  before: string,
+  after: string,
+  part: 'afternoon' | 'evening' | undefined,
+): { hour: number; minute: number } | null {
+  const clear = clearTime.exec(after);
+  const plain = time.exec(after);
+  const found =
+    timeAfter.exec(after) ??
+    timeBefore.exec(before) ??
+    (clear !== null && (plain === null || clear.index <= plain.index) ? clear : plain);
   if (found === null) return null;
-  const half = (clear ? (found[3] ?? found[4]) : found[3])?.toLowerCase().charAt(0);
+  const half = (found[3] ?? found[4])?.toLowerCase().charAt(0);
   const spoken = Number(found[1]);
   const minute = Number(found[2] ?? 0);
+  // "every evening at 6" is 18:00, and "every night at 2" stays 2:00.
+  const late =
+    half === undefined &&
+    ((part === 'evening' && spoken > 4) || (part === 'afternoon' && spoken < 7));
   const hour =
-    half === 'p' && spoken < 12
+    (half === 'p' || late) && spoken < 12
       ? spoken + 12
       : half === 'a' && spoken === 12
         ? 0
@@ -110,7 +158,9 @@ function timesIn(text: string): { at: number; rhythm: Rhythm } | null {
   const at = found.index + (found[1]?.length ?? 0);
   if (new RegExp(`(?:^|[^\\p{L}])${FOR}`, 'iu').test(text.slice(0, at))) return null;
   const [, , workday, morning, afternoon, evening, day, week, names] = found;
-  const named = names ?? found[12] ?? found[13] ?? found[14];
+  const end = found.index + found[0].length;
+  const inWeek = week === undefined ? null : daysOfWeek.exec(text.slice(end));
+  const named = names ?? found[12] ?? inWeek?.[1];
   const days =
     named !== undefined
       ? daysOf(named)
@@ -123,14 +173,18 @@ function timesIn(text: string): { at: number; rhythm: Rhythm } | null {
             : [];
   if (days.length === 0) return null;
   // The time stands near the day, in the same line.
-  const [line = ''] = text.slice(at, at + 90).split('\n');
-  const usual =
+  const from = end + (inWeek?.[0].length ?? 0);
+  const [after = ''] = text.slice(from, from + 90).split('\n');
+  const before = text.slice(0, at).split('\n').at(-1) ?? '';
+  const part =
     (evening ?? found[11]) !== undefined
-      ? EVENING
+      ? 'evening'
       : (afternoon ?? found[10]) !== undefined
-        ? AFTERNOON
-        : MORNING;
-  return { at, rhythm: { days, ...(timeIn(line) ?? { hour: usual, minute: 0 }) } };
+        ? 'afternoon'
+        : undefined;
+  const usual = part === 'evening' ? EVENING : part === 'afternoon' ? AFTERNOON : MORNING;
+  const clock = timeNear(before, after, part) ?? { hour: usual, minute: 0 };
+  return { at, rhythm: { days, ...clock } };
 }
 
 function eventIn(text: string): { at: number; kind: 'mail' | 'files' } | null {
@@ -142,8 +196,11 @@ function eventIn(text: string): { at: number; kind: 'mail' | 'files' } | null {
     // "for every new mail" needs no "arrives".
     if (found[2] === undefined && !arrives.test(clause)) continue;
     const near = found[2] === undefined ? clause : clause.split(' ', 3).join(' ');
-    if (isMail.test(near)) return { at, kind: 'mail' };
-    if (isFile.test(near)) return { at, kind: 'files' };
+    // What arrives comes first: "when a file arrives send me an email".
+    const mail = mailWord.exec(near)?.index ?? Infinity;
+    const file = fileWord.exec(near)?.index ?? Infinity;
+    if (mail < file || byMail.test(near)) return { at, kind: 'mail' };
+    if (file < Infinity) return { at, kind: 'files' };
   }
   return null;
 }

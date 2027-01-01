@@ -1,7 +1,7 @@
 import { agentSignIn, type AgentProfile } from './agents';
 import { brokenIn } from './checks';
 import { mayAct } from './ai-services';
-import { endDay, modelEnd } from './model-ends';
+import { endDay, modelEnd, modelName } from './model-ends';
 import { noAnswerOf, standsInOf, type Why } from './no-answer';
 import { permissionDeniedFrom } from './permissions';
 import { waitText } from './plain-steps';
@@ -302,11 +302,18 @@ function causeOf(
       } Then go on from this step.`,
       outside: true,
     };
-  const end = why === 'noModel' && profile !== undefined ? modelEnd(profile) : null;
-  if (end !== null && end.daysLeft <= 0)
+  // Only when the failure names the model that this AI has now, and came after its end.
+  const gone =
+    why === 'noModel' &&
+    profile?.model !== undefined &&
+    row !== undefined &&
+    failureText(row).toLowerCase().includes(modelName(profile).toLowerCase())
+      ? modelEnd(profile, Date.parse(row.finishedAt ?? row.startedAt))
+      : null;
+  if (gone !== null && gone.daysLeft <= 0)
     return {
-      title: `The AI model ${end.name} is not there any more.`,
-      advice: `The company behind it stopped it on ${endDay(end)}. Open AI agents and take another model there. Then go on.`,
+      title: `The AI model ${gone.name} is not there any more.`,
+      advice: `The company behind it stopped it on ${endDay(gone)}. Open AI agents and take another model there. Then go on.`,
       open: { label: 'Open AI agents', view: 'agents' },
       outside: true,
     };

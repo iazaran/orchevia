@@ -101,6 +101,8 @@ export interface TypedRequest {
   dir: string;
   branch: string;
   inputs: string;
+  /** How it starts, once the person chose that. Else the words say it. */
+  start?: BuildStart | null;
 }
 
 export type AutomationIntent =

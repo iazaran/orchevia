@@ -841,15 +841,15 @@ export function HomeView(): React.JSX.Element {
 
   const draft = (text: string, files: readonly string[] = []): void => {
     const trimmed = text.trim();
-    if (trimmed === '') return;
     // Only the names: the workflow asks for the files when it starts.
     const names = files.slice(0, 5).map((path) => path.split(/[\\/]/).at(-1) ?? '');
+    if (trimmed === '' && names.length === 0) return;
     setPendingIntent({
       kind: 'generate',
       goal:
         names.length === 0
           ? trimmed
-          : `${trimmed}\n\n${t('It works with files such as {0}, which it asks for at the start.', [names.join(', ')])}`,
+          : `${trimmed}\n\n${t('It works with files such as {0}, which it asks for at the start.', [names.join(', ')])}`.trimStart(),
     });
     setView('workflows');
   };
@@ -901,7 +901,7 @@ export function HomeView(): React.JSX.Element {
       openBuilder();
       return;
     }
-    if (goal.trim() === '' || checkExampleFiles()) return;
+    if (checkExampleFiles()) return;
     draft(goal, useAppStore.getState().homeFiles);
     setGoal('', null);
     useAppStore.setState({ homeFiles: [] });

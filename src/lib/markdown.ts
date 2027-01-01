@@ -35,6 +35,7 @@ const LINK =
 
 const isSafe = (url: string): boolean =>
   /^(https?:\/\/|mailto:|#)/i.test(url) &&
+  (!/^http/i.test(url) || isPlain(url)) &&
   !Array.from(url).some((ch) => ch.charCodeAt(0) <= 32 || ch.charCodeAt(0) === 127);
 
 /** An address that nobody made a link of. */

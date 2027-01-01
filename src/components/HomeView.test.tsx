@@ -1016,6 +1016,21 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
   });
 });
 
+it('takes files along to the builder also without a description', () => {
+  seed();
+  useAppStore.setState({ homeTask: '', homeFiles: ['/home/me/invoices.pdf'] });
+  render(<HomeView />);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    homeFiles: [],
+    pendingIntent: {
+      kind: 'generate',
+      goal: 'It works with files such as invoices.pdf, which it asks for at the start.',
+    },
+  });
+});
+
 it('offers editable goals for any work and opens a saved workflow without running it', () => {
   seed();
   render(<HomeView />);

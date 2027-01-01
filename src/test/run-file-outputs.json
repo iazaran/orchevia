@@ -173,6 +173,11 @@
     "optional": ["setup.md"]
   },
   {
+    "prompt": "Write notes.md. Write report.md. Rename it to final.md.",
+    "paths": ["notes.md"],
+    "optional": ["final.md", "report.md"]
+  },
+  {
     "prompt": "Write setup.md. Please call it \"my guide.md\".",
     "paths": [],
     "optional": ["my guide.md", "setup.md"]

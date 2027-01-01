@@ -123,7 +123,13 @@ export function ModelEndHelp({
       const backend = getBackend();
       // Another device can have changed this AI. Only the model is replaced.
       const now = (await backend.listAgentProfiles()).find(({ id }) => id === profile.id);
-      if (now === undefined || now.model !== profile.model) {
+      // The same name can be a model of another company by now.
+      if (
+        now === undefined ||
+        now.model !== profile.model ||
+        modelEnd(now)?.source !== end.source ||
+        modelEnd(now)?.next !== model
+      ) {
         await refreshProfiles();
         onDone('This AI was changed meanwhile. Look at it again.', 'error');
         return;

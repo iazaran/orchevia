@@ -146,15 +146,15 @@ export async function doTask(
 }
 
 /**
- * Lets the same AI do a task again, from its answer and with what the person
- * wants to be different. Gives the run.
+ * Prepares that the same AI does a task again, from its answer and with what the
+ * person wants to be different. What it gives starts it, and gives the run.
  */
-export async function doTaskAgain(
+export async function taskAgain(
   run: Pick<StoredRun, 'id'>,
   workflow: Workflow,
   answer: string,
   change: string,
-): Promise<string> {
+): Promise<() => Promise<string>> {
   const task = taskOf(workflow);
   const profileId = task?.step.config.agentProfileId;
   if (task === null || profileId === undefined)
@@ -168,17 +168,15 @@ export async function doTaskAgain(
     task.step.config.workingDir ??
     [...files, ...(await backend.listChangedFiles(run.id)).files][0]?.folder;
   const folder = taskFolder === undefined ? await byFiles() : (taskFolder ?? undefined);
-  const { runId } = await backend.doOnce(
-    taskWorkflow({
-      name: workflow.name,
-      prompt: changedTask(task.prompt, answer, change),
-      inputs: [],
-      profileId,
-      folder,
-      files: task.files,
-    }),
-  );
-  return runId;
+  const next = taskWorkflow({
+    name: workflow.name,
+    prompt: changedTask(task.prompt, answer, change),
+    inputs: [],
+    profileId,
+    folder,
+    files: task.files,
+  });
+  return async () => (await backend.doOnce(next)).runId;
 }
 
 /** The quarter of an hour and the day on which something was done. */

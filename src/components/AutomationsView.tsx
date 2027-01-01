@@ -250,6 +250,9 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     return lookAgain(() => void refreshAutomations(), 5000);
   }, [refreshAutomations]);
 
+  /** Workflows offers to set up a start until there is one. */
+  const startIsSetUp = (workflowId: string): void =>
+    useAppStore.getState().setStartWish(workflowId, null);
   // A problem is shown in the form, where it can be corrected.
   const saveSchedule = async (schedule: Schedule): Promise<void> => {
     const checked = await replacement(schedule, editingSchedule, () =>
@@ -257,6 +260,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     );
     if (!checked) throw new Error(KEPT_NEWER);
     await getBackend().saveSchedule(schedule, checked.expected);
+    startIsSetUp(schedule.workflowId);
     setEditingSchedule(null);
     setMessage(
       schedule.enabled
@@ -277,6 +281,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
         { ...watcher, enabled: false },
         checked.expected,
       );
+      startIsSetUp(watcher.workflowId);
       setEditingWatcher(null);
       reload();
       resumeWatcher(saved);
@@ -290,6 +295,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
       compared === undefined ? watcher : { ...watcher, enabled: false },
       checked.expected,
     );
+    startIsSetUp(watcher.workflowId);
     setEditingWatcher(null);
     if (compared !== undefined) {
       await handOver

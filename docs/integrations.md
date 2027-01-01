@@ -414,7 +414,7 @@ Twelve more came in 1.5.0. Most of them are for everyday work and open a sign-in
 - [Qonto](https://docs.qonto.com/mcp/overview) and [Mollie](https://docs.mollie.com/docs/mollie-mcp-server) work with your money. Put an approval before a step that creates or changes something there.
 - [Azure DevOps](https://github.com/microsoft/azure-devops-mcp) runs on your computer with Microsoft's own program.
 
-[Stripe](https://docs.stripe.com/mcp) takes only an agent API key or a browser sign-in from 11 January 2027. Other keys stop working there, restricted ones too.
+The MCP server of [Stripe](https://docs.stripe.com/mcp) takes only an agent API key or a browser sign-in from 11 January 2027. Other keys stop working there, restricted ones too. This is not about the ready actions of the business app Stripe, which keep their own key.
 
 Open **Settings → Apps → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the
@@ -461,7 +461,7 @@ app was started from. Remote services run through
 [`mcp-remote`](https://github.com/punkpeye/mcp-remote), which signs in through your
 browser and keeps its tokens in `~/.mcp-auth`; a header such as
 `Authorization:Bearer ${STRIPE_AGENT_API_KEY}` holds only the variable name, and
-`mcp-remote` expands it. Setups with a placeholder (a folder, a repository or a
+`mcp-remote` expands it. To try such a command in a terminal, put the header in single quotes. Setups with a placeholder (a folder, a repository or a
 project reference) cannot be saved until you replace it.
 
 For public documentation, [Microsoft Learn](https://github.com/MicrosoftDocs/mcp)

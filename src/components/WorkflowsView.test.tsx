@@ -1665,6 +1665,41 @@ it('tells the AI how the work starts, and offers that start once the draft is a 
   });
 });
 
+it('keeps the chosen start with the request, and not for another one', async () => {
+  localStorage.clear();
+  __setMockBackendForTests();
+  useAppStore.setState({
+    workflows: [],
+    activeWorkflowId: null,
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    typedRequests: {},
+  });
+  const user = userEvent.setup();
+  const start = (): HTMLElement => screen.getByLabelText('When does it start?');
+  const { unmount } = render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  await user.type(
+    screen.getByLabelText('Describe your work in your own words'),
+    'Every Monday, sort my mails',
+  );
+  await user.selectOptions(start(), 'hand');
+  unmount();
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: /Build with AI/ }));
+  expect(screen.getByLabelText('Describe your work in your own words')).toHaveValue(
+    'Every Monday, sort my mails',
+  );
+  expect(start()).toHaveValue('hand');
+  act(() =>
+    useAppStore
+      .getState()
+      .setPendingIntent({ kind: 'generate', goal: 'Every day, water the plants' }),
+  );
+  expect(start()).toHaveDisplayValue(/Every day/);
+});
+
 async function reviewPersonalDraft(): Promise<{
   backend: ReturnType<typeof __setMockBackendForTests>;
   user: ReturnType<typeof userEvent.setup>;

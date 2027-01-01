@@ -185,9 +185,10 @@ function replacedPaths(prompt: string, asked: readonly string[]): Set<string> {
             (renames &&
               ['as', 'it', 'to'].includes(words[names.indexOf(name) - 1] ?? '')));
         if (it) {
+          // “It” is one file: the last one of this kind. Every other one is still wanted.
           const alike = earlier.filter((path) => extensionOf(path) === extensionOf(name));
-          if (alike.length > 0) before = alike;
-          else if (renames || wanted.length > 0) before = earlier;
+          if (alike.length > 0) before = alike.slice(-1);
+          else if (renames || wanted.length > 0) before = earlier.slice(-1);
         }
       }
       if (before.length === 0) {

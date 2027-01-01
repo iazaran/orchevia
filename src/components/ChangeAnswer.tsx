@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { hasFullAccess, withAppDefault } from '../lib/agents';
 import { mayEdit } from '../lib/backend';
-import { doTaskAgain, isOnce, opensFiles, toldAbout, whatChanged } from '../lib/do-once';
+import { isOnce, opensFiles, taskAgain, toldAbout, whatChanged } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { MAX_FEEDBACK_CHARS } from '../lib/feedback';
 import { showStarted } from '../lib/go-on';
@@ -49,6 +49,8 @@ export function ChangeAnswer({
     return null;
   /** Gives the new run, or null when the person has to know something first. */
   const begin = async (): Promise<string | null> => {
+    // The slow part comes first, so that nothing is between the check and the start.
+    const again = await taskAgain(run, workflow, answer, text);
     const { profiles: all, ...may } = await useAppStore.getState().agentsNow();
     const fresh = all.find((one) => one.id === agent.id);
     if (fresh === undefined) {
@@ -70,7 +72,7 @@ export function ChangeAnswer({
       );
       return null;
     }
-    return doTaskAgain(run, workflow, answer, text);
+    return again();
   };
   const start = (): void => {
     if (busy || text.trim() === '') return;
@@ -79,7 +81,8 @@ export function ChangeAnswer({
     begin()
       .then((runId) => {
         if (runId === null) return undefined;
-        setText(undefined);
+        // Meanwhile the person can have left and typed something else here.
+        setText((now) => (now === text ? undefined : now));
         return showStarted(runId);
       })
       .catch((err: unknown) => setError(errorMessage(err)))

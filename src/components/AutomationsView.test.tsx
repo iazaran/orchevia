@@ -551,6 +551,27 @@ it('takes the time along, and asks once for what is more than reading', async ()
   });
 });
 
+it('forgets the start that an AI draft should have once it is set up', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  await storedReadOnlyWorkflow();
+  const schedule = await backend.saveSchedule(readOnlySchedule(false));
+  useAppStore.setState({
+    schedules: [schedule],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+    startWishes: { wf: { kind: 'mail' }, other: { kind: 'files' } },
+  });
+  const user = userEvent.setup();
+  render(<AutomationsView />);
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  await waitFor(() =>
+    expect(useAppStore.getState().startWishes).toEqual({ other: { kind: 'files' } }),
+  );
+});
+
 it('says that a workflow from another page stays without its start', async () => {
   localStorage.clear();
   __setMockBackendForTests();
