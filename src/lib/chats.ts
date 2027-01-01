@@ -83,10 +83,23 @@ export interface ReceiverDoor {
   word: string;
 }
 
+/** The connection that a start reads from. */
+export interface MessageSource {
+  app: string;
+  account: string;
+}
+
 export interface ReceiverInfo {
   address: string;
   doors: ReceiverDoor[];
 }
+
+/** The ready workflows that start when a message arrives. */
+export const MESSAGE_TEMPLATES = [
+  'answer-messages',
+  'requests-from-messages',
+  'reply-when-closed',
+] as const;
 
 /** The name of a service for people. */
 export const serviceName = (app: string): string => businessApp(app)?.name ?? app;

@@ -46,6 +46,8 @@ import { isWindowOpen } from './lib/windows';
 import type { DemoId } from './lib/catch-demos';
 import type { TemplateDomain } from './lib/template-domains';
 import type { AlongsideTarget, Glance } from './lib/alongside';
+import { offersMessages } from './lib/business-apps';
+import type { Chat, MessageSource } from './lib/chats';
 import type { LookoutTarget } from './lib/lookout';
 import { LEFT_OUT, leftOut } from './lib/older-computer';
 import { NO_DRAFTS, type TaskDrafts } from './lib/role-examples';
@@ -245,6 +247,15 @@ interface AppState {
    */
   /** A schedule or watcher that another page began, for its form. */
   pendingAutomation: AutomationIntent | null;
+  /** The connection that the next start with messages reads from. */
+  messageSource: MessageSource | null;
+  setMessageSource: (source: MessageSource | null) => void;
+  /** The conversations, those that wait for the person first. */
+  chats: Chat[];
+  refreshChats: () => Promise<void>;
+  /** The conversation that the Inbox opens, or an empty text for the list. */
+  openChat: string | null;
+  setOpenChat: (id: string | null) => void;
   setPendingAutomation: (intent: AutomationIntent | null) => void;
   /** How new workflows should start, until that is set up. */
   startWishes: StartWishes;
@@ -568,6 +579,23 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ pendingSettingsSection });
   },
   pendingAutomation: null,
+  messageSource: null,
+  setMessageSource: (messageSource) => {
+    set({ messageSource });
+  },
+  chats: [],
+  refreshChats: async () => {
+    // An older computer has none.
+    if (!offersMessages()) return;
+    const chats = await getBackend()
+      .listChats()
+      .catch(() => null);
+    if (chats !== null) set({ chats: sameOrNew(get().chats, chats) });
+  },
+  openChat: null,
+  setOpenChat: (openChat) => {
+    set({ openChat });
+  },
   setPendingAutomation: (pendingAutomation) => {
     if (pendingAutomation !== null && !mayEdit()) {
       get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });

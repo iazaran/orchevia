@@ -11,7 +11,7 @@ import {
   mailServiceAt,
   mailServiceOf,
 } from '../lib/mail-services';
-import { draftMismatch } from '../lib/outlook';
+import { draftMismatch, needsOutlook } from '../lib/outlook';
 import {
   automationTriggerInputs,
   followsRuns,
@@ -55,6 +55,7 @@ import {
   withApproval,
   withOverrides,
 } from './AutomationForm';
+import { ChatFields } from './ChatFields';
 import { DirPicker } from './DirPicker';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { Icon } from './Icon';
@@ -691,15 +692,20 @@ function WatcherHint({
     pageChanged:
       'One run with the text that is new on the page. Text that only disappears starts nothing.',
     newMail: 'One run for each new mail, one after the other.',
+    newMessage:
+      'One run for each conversation that has something new. Messages that come right after each other go together. While you answer somebody yourself, nothing starts for that conversation.',
     workflowFailed: 'One run for each failure, one after the other.',
     workflowFinished: 'One run for each result, one after the other.',
   };
   return (
     <p className="field-hint">
       {what[form.kind]}{' '}
-      {form.startWithNewest === true && (isWebKind(form.kind) || form.kind === 'newMail')
-        ? 'The first check comes right after saving.'
-        : 'The first check comes right after saving and only records what is already there.'}
+      {form.kind === 'newMessage'
+        ? 'Only what comes after saving counts.'
+        : form.startWithNewest === true &&
+            (isWebKind(form.kind) || form.kind === 'newMail')
+          ? 'The first check comes right after saving.'
+          : 'The first check comes right after saving and only records what is already there.'}
     </p>
   );
 }
@@ -764,8 +770,13 @@ export function WatcherEditor({
   const [begun, setBegun] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [mailWay, setMailWay] = useState<MailWay>(
-    isOutlookMailbox(initial.mailbox) ? 'outlook' : 'imap',
+  // Until the person chooses, the mailbox is of the kind that the workflow needs.
+  const [chosenWay, setMailWay] = useState<MailWay | null>(
+    isOutlookMailbox(initial.mailbox)
+      ? 'outlook'
+      : isNew && !(initial.mailbox?.user ?? '')
+        ? null
+        : 'imap',
   );
   const set: Change = (patch) => {
     setSaveError(null);
@@ -809,6 +820,16 @@ export function WatcherEditor({
     set(patch);
   };
   const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
+  const mailWay: MailWay =
+    chosenWay ?? (workflow !== undefined && needsOutlook(workflow) ? 'outlook' : 'imap');
+  /** Those that work with what arrives come first. */
+  const fitting = workflows.filter(({ definition }) => {
+    const reads = usesArrival(definition, form.kind);
+    return form.kind === 'newMail' && form.mailbox?.account === undefined
+      ? reads && (chosenWay !== 'imap' || !needsOutlook(definition))
+      : reads;
+  });
+  const others = workflows.filter((one) => !fitting.includes(one));
   // As it is saved: completing an address must not count as another change,
   // which would check again and switch the button off under the pointer.
   const ready = useMemo(
@@ -931,6 +952,7 @@ export function WatcherEditor({
   const { title: kindTitle, icon } = KINDS[form.kind];
   const web = isWebKind(form.kind);
   const mail = form.kind === 'newMail';
+  const message = form.kind === 'newMessage';
   // Only the first check can start with the newest one.
   const firstCheck =
     isNew || prepareWatcherSave(ready, initial).lastCheckedAt === undefined;
@@ -963,6 +985,18 @@ export function WatcherEditor({
             way={mailWay}
             onWay={setMailWay}
           />
+        ) : message ? (
+          <>
+            <ChatFields rule={form.chat} onChange={(chat) => set({ chat })} />
+            <TextField
+              id="watch-words"
+              label="Only with one of these words (optional)"
+              value={form.words}
+              placeholder="e.g. order, price, booking"
+              onChange={(words) => set({ words })}
+              hint="For the first message. Once a workflow has answered, the next messages of that conversation count too."
+            />
+          </>
         ) : followsRuns(form.kind) ? (
           <RunFields form={form} set={set} />
         ) : (
@@ -990,30 +1024,56 @@ export function WatcherEditor({
                 })
               }
             >
-              {workflows.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
+              {workflow === undefined && (
+                <option value={form.workflowId}>
+                  {form.workflowId === '' ? 'Choose a workflow…' : 'Deleted workflow'}
                 </option>
-              ))}
+              )}
+              {fitting.length === 0 || others.length === 0 ? (
+                workflows.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))
+              ) : (
+                <>
+                  <optgroup label="Work with what arrives">
+                    {fitting.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Other workflows">
+                    {others.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              )}
             </select>
           </div>
-          <div className="field">
-            <label className="field-label" htmlFor="watch-interval">
-              Look every
-            </label>
-            <select
-              id="watch-interval"
-              className="input"
-              value={form.checkIntervalSecs}
-              onChange={(e) => set({ checkIntervalSecs: Number(e.target.value) })}
-            >
-              {intervalChoices(form.kind, form.checkIntervalSecs).map((seconds) => (
-                <option key={seconds} value={seconds}>
-                  {everyText(seconds)}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!message && (
+            <div className="field">
+              <label className="field-label" htmlFor="watch-interval">
+                Look every
+              </label>
+              <select
+                id="watch-interval"
+                className="input"
+                value={form.checkIntervalSecs}
+                onChange={(e) => set({ checkIntervalSecs: Number(e.target.value) })}
+              >
+                {intervalChoices(form.kind, form.checkIntervalSecs).map((seconds) => (
+                  <option key={seconds} value={seconds}>
+                    {everyText(seconds)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
         {workflow !== undefined && <ArrivalNotice form={form} workflow={workflow} />}
         <TextField

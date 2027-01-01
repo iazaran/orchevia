@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { BUSINESS_APPS, isMicrosoftApp } from '../lib/business-apps';
 import { errorMessage } from '../lib/errors';
+import { shown as inWords } from '../lib/language';
 import {
   outlookAccessPage,
   type OutlookAccount,
@@ -315,7 +316,6 @@ export function MailboxSection(): React.JSX.Element {
   const [left, setLeft] = useState<OutlookAccount | null>(null);
   const [message, setMessage, variant, event] = useNoticeMessage();
   const local = !pairedBrowser();
-  const [firstWorkflow] = workflows;
 
   const usedBy = ({ id, address }: OutlookAccount): string[] => [
     ...workflows
@@ -375,15 +375,15 @@ export function MailboxSection(): React.JSX.Element {
       return;
     }
     // Such a mailbox belongs to the automation that reads it.
-    if (firstWorkflow === undefined) {
-      setMessage(
-        'Make a workflow first. You then enter this mailbox where you say what starts it.',
-      );
+    if (workflows.length === 0) {
+      // A ready helper asks for its mailbox right after it was made.
+      useAppStore.getState().setTemplateQuery(inWords('mail'));
+      setView('templates');
       return;
     }
     setPendingAutomation({
       kind: 'watcher',
-      workflowId: firstWorkflow.id,
+      workflowId: '',
       preset: { kind: 'newMail', mailbox: { host: '', user: '', key: '' } },
       nothingSaved: true,
     });
@@ -500,8 +500,8 @@ export function MailboxSection(): React.JSX.Element {
           <h3 className="mail-ways-title">Connect a mailbox</h3>
           <MailWays onPick={pick} />
           <p className="field-hint">
-            Another mailbox is connected in Automations, together with the workflow that
-            its mails start.
+            Gmail and other mailboxes belong to what they start. Choosing one opens that
+            form: you enter the mailbox and say which workflow its mails start.
           </p>
         </>
       ) : (

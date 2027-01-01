@@ -276,6 +276,7 @@ function KeyConnect({
     existing?.settings ?? {},
   );
   const [key, setKey] = useState('');
+  const [second, setSecond] = useState('');
   const [step, setStep] = useState<'form' | 'checking' | 'waiting'>('form');
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -312,7 +313,11 @@ function KeyConnect({
       const wrong = appFieldProblem(field, settings[field.name] ?? '');
       if (wrong !== null) return wrong;
     }
-    return existing === undefined && key.trim() === '' ? `Paste the ${keyLabel}.` : null;
+    if (existing !== undefined) return null;
+    if (key.trim() === '') return `Paste the ${keyLabel}.`;
+    return app.signIn.second !== undefined && second.trim() === ''
+      ? `Paste the ${app.signIn.second.label}.`
+      : null;
   };
 
   const connect = async (): Promise<void> => {
@@ -326,6 +331,8 @@ function KeyConnect({
       name: name.trim(),
       settings,
       key: key.trim() === '' ? null : key.trim(),
+      ...(app.signIn.second !== undefined &&
+        second.trim() !== '' && { second: second.trim() }),
     };
     setStep('checking');
     try {
@@ -346,6 +353,7 @@ function KeyConnect({
       } else done = await getBackend().saveAppConnection(made);
       if (!current()) return;
       setKey('');
+      setSecond('');
       if (done === null) setStep('form');
       else if (done.companies.length > 0) setSaved(done);
       else onConnected(done.connection);
@@ -433,6 +441,27 @@ function KeyConnect({
                   workflows, results or backups.
                 </span>
               </div>
+              {app.signIn.second !== undefined && (
+                <div className="field">
+                  <label className="field-label" htmlFor={`${id}-second`}>
+                    {existing === undefined
+                      ? app.signIn.second.label
+                      : `${app.signIn.second.label} (leave empty to keep the saved one)`}
+                  </label>
+                  <input
+                    id={`${id}-second`}
+                    className="input input-mono"
+                    type="password"
+                    value={second}
+                    autoComplete="new-password"
+                    aria-describedby={`${id}-second-help`}
+                    onChange={(e) => setSecond(e.target.value)}
+                  />
+                  <span className="field-hint" id={`${id}-second-help`}>
+                    {app.signIn.second.help}
+                  </span>
+                </div>
+              )}
               <div className="field">
                 <label className="field-label" htmlFor={`${id}-name`}>
                   Name of this connection

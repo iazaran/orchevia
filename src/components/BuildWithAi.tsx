@@ -131,6 +131,12 @@ export function BuildHelp({
   );
 }
 
+const STARTS = {
+  mail: 'newMail',
+  message: 'newMessage',
+  files: 'folderChanged',
+} as const;
+
 /** When the new workflow starts. It follows the words until the person chooses. */
 export function StartField({
   start,
@@ -205,7 +211,7 @@ export function StartOffer({
         : {
             kind: 'watcher',
             workflowId: workflow.id,
-            preset: { kind: wish.kind === 'mail' ? 'newMail' : 'folderChanged' },
+            preset: { kind: STARTS[wish.kind] },
           },
     );
     setView('automations');
@@ -221,9 +227,11 @@ export function StartOffer({
           <span>
             {wish.kind === 'mail'
               ? 'It should start when a mail arrives.'
-              : wish.kind === 'files'
-                ? 'It should start when a file arrives.'
-                : `It should start ${startText(wish)}.`}{' '}
+              : wish.kind === 'message'
+                ? 'It should start when a message arrives.'
+                : wish.kind === 'files'
+                  ? 'It should start when a file arrives.'
+                  : `It should start ${startText(wish)}.`}{' '}
             Try it once with Run. Then let it start by itself.
           </span>
           <button type="button" className="btn btn-build" onClick={setUp}>

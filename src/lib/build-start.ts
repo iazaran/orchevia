@@ -11,6 +11,7 @@ export type BuildStart =
   | { kind: 'hand' }
   | { kind: 'times'; rhythm: Rhythm }
   | { kind: 'mail' }
+  | { kind: 'message' }
   | { kind: 'files' };
 
 const WORKDAYS: WeekdayDto[] = ['mon', 'tue', 'wed', 'thu', 'fri'];
@@ -104,6 +105,12 @@ const FILE =
   'files?|documents?|pdfs?|invoices?|receipts?|scans?|photos?|pictures?|fichiers?|factures?|reçus?|bestand(?:en)?|documenten|facturen|factuur|bonnen|datei(?:en)?|dokumente?|rechnung(?:en)?|belege?|fotos?|archivos?|documentos?|facturas?|recibos?';
 const ARRIVES =
   'arriv[\\p{L}]*|comes?|lands?|gets?|receiv[\\p{L}]*|appears?|reçoi[\\p{L}]*|tombe|binnenkom[\\p{L}]*|binnen|aankom[\\p{L}]*|krijg[\\p{L}]*|ontvang[\\p{L}]*|komt|kommt|ankomm[\\p{L}]*|eintr[\\p{L}]*|eingeht|landet|bekomm[\\p{L}]*|erhalt[\\p{L}]*|llega[\\p{L}]*|llegue[\\p{L}]*|recib[\\p{L}]*|entr[ea][\\p{L}]*|aparece';
+const MESSAGE =
+  'messages?|dms?|chats?|slack|telegram|whatsapp|discord|teams|bericht(?:en|je|jes)?|(?:chat|direkt)?nachricht(?:en)?|mensajes?';
+/** Somebody writes. Only forms that are no order to the workflow, as far as the
+ * language tells them apart. */
+const WRITES =
+  'writes?|sends|asks|texts|messages|écri[\\p{L}]*|envoie(?:nt)?|demande(?:nt)?|schrijf[\\p{L}]*|stuurt|sturen|vraagt|schreib[\\p{L}]*|schickt|sendet|fragt|escrib[\\p{L}]*|manda|env[ií]a|pregunta';
 const word = (words: string): RegExp =>
   new RegExp(`(?:^|[^\\p{L}])(?:${words})${EDGE}`, 'iu');
 const mailWord = word(MAIL);
@@ -114,6 +121,12 @@ const byMail = new RegExp(
   `(?:^|[^\\p{L}])(?:${ARRIVES}|${FILE})(?: in| an| ein| binnen)? (?:by|per|via|par|with|in|im|met|mit|con|por|en|dans) (?:\\p{L}+ )?(?:${MAIL}|mail ?box|inbox|postfach|posteingang|bo[iî]te mail|buz[oó]n)${EDGE}`,
   'iu',
 );
+/** "a message arrives", "a customer writes to us on WhatsApp", "I get a message". */
+const byMessage = new RegExp(
+  `(?<=^|[^\\p{L}])(?:(?:${MESSAGE})(?![\\p{L}])[^,.]{0,45}?(?<![\\p{L}])(?:${ARRIVES}|${WRITES})|(?:${WRITES}|${ARRIVES})(?![\\p{L}])[^,.]{0,30}?(?<![\\p{L}])(?:${MESSAGE}))${EDGE}`,
+  'iu',
+);
+const messageWord = word(MESSAGE);
 const event = new RegExp(
   `(?:^|[^\\p{L}])(?:(${WHEN})${EDGE}|lorsqu'|dès qu'|(${EACH_NEW}) )`,
   'giu',
@@ -206,7 +219,9 @@ function timesIn(text: string): { at: number; rhythm: Rhythm } | null {
   return { at, rhythm: { days, ...clock } };
 }
 
-function eventIn(text: string): { at: number; kind: 'mail' | 'files' } | null {
+type Happens = 'mail' | 'message' | 'files';
+
+function eventIn(text: string): { at: number; kind: Happens } | null {
   for (const found of text.matchAll(event)) {
     const at = found.index;
     const [clause = ''] = text
@@ -218,6 +233,15 @@ function eventIn(text: string): { at: number; kind: 'mail' | 'files' } | null {
     // What arrives comes first: "when a file arrives send me an email".
     const mail = mailWord.exec(near)?.index ?? Infinity;
     const file = fileWord.exec(near)?.index ?? Infinity;
+    // Not "when a file arrives, send me a message", with or without the comma.
+    const message =
+      found[2] === undefined
+        ? byMessage.exec(near)?.index
+        : messageWord.exec(near)?.index;
+    const before = near.slice(0, message ?? 0);
+    const other = Math.min(mail, file) < (message ?? 0) && arrives.test(before);
+    if (message !== undefined && !other && !byMail.test(near) && mail > message)
+      return { at, kind: 'message' };
     if (mail < file || byMail.test(near)) return { at, kind: 'mail' };
     if (file < Infinity) return { at, kind: 'files' };
   }
@@ -245,6 +269,7 @@ export const USUAL_STARTS: Readonly<Record<string, BuildStart>> = {
   workdays: { kind: 'times', rhythm: { days: WORKDAYS, hour: MORNING, minute: 0 } },
   weekly: { kind: 'times', rhythm: { days: ['mon'], hour: MORNING, minute: 0 } },
   mail: { kind: 'mail' },
+  message: { kind: 'message' },
   files: { kind: 'files' },
 };
 
@@ -261,6 +286,8 @@ export function startText(start: BuildStart): string {
       return 'when you press Run';
     case 'mail':
       return 'when a mail arrives';
+    case 'message':
+      return 'when a message arrives';
     case 'files':
       return 'when a file arrives';
     case 'times':
@@ -289,6 +316,8 @@ export function startForDraft(start: BuildStart): string {
     }
     case 'mail':
       return `How it starts: by itself, when a new mail arrives. Declare the required text inputs mailFrom, mailSubject and mailText and work with that one mail: they are filled in at the start. ${alone}`;
+    case 'message':
+      return `How it starts: by itself, when somebody writes on Slack, WhatsApp, Telegram, Discord or Teams. Declare the required text inputs chatId, chatFrom, chatText and chatHistory and work with that one conversation: they are filled in at the start. ${alone}`;
     case 'files':
       return `How it starts: by itself, when a new file arrives in a folder. Declare the required input filePath, the full path of that one file, and work with that file: it is filled in at the start. ${alone}`;
   }

@@ -17,7 +17,7 @@ const upTo = (value: unknown, most: number): value is number =>
 function parsed(value: unknown): BuildStart | null {
   if (typeof value !== 'object' || value === null) return null;
   const { kind, rhythm } = value as { kind?: unknown; rhythm?: unknown };
-  if (kind === 'mail' || kind === 'files') return { kind };
+  if (kind === 'mail' || kind === 'message' || kind === 'files') return { kind };
   if (kind !== 'times' || typeof rhythm !== 'object' || rhythm === null) return null;
   const { days, hour, minute } = rhythm as Record<string, unknown>;
   const known = Array.isArray(days) ? WEEKDAYS.filter((day) => days.includes(day)) : [];
