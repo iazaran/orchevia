@@ -33,6 +33,7 @@ All notable changes are recorded here, following
 - Bold names of files and commands in a report no longer show their stars.
 - A plain web address in a formatted report can be clicked. An address with a user name or a password stays text, also when the password is hidden.
 - When a prompt gives a file another name, such as "rename a.md to b.md", the old name is no longer listed as a missing file.
+- An **Edit Fields** node of n8n that keeps only some fields becomes a step of its own when the workflow ends with it. Before, the fields that it removed came back. A list step after it, such as Limit, now works on the fields that it kept. When Orchevia cannot do what the last node does, the report of the import says so.
 
 ## [1.4.3] - 2026-12-30
 

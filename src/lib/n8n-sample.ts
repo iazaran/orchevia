@@ -253,7 +253,18 @@ function sample(
     throw new Error(
       `Nothing in this file can be compared. ${steps[0]?.why ?? 'None of these steps ran.'}`,
     );
-  const end = steps.find(({ name }) => name === about.last)?.gave;
+  const ended = report.lines.find(
+    ({ part, name }) => part === 'node' && name === about.last,
+  );
+  if (ended?.steps.length === 0 && ended.result !== 'same')
+    notes.push(
+      `n8n ended with “${about.last}”, which is not a step here. What it gave is not compared.`,
+    );
+  // The way that an If chose is not what a run ends with.
+  const end =
+    ended?.gives?.as === 'way'
+      ? undefined
+      : steps.find(({ name }) => name === about.last)?.gave;
   const last = [...steps].reverse().find(({ gave }) => gave !== undefined)?.gave;
   return {
     name: about.name.slice(0, 200),

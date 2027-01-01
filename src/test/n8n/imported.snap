@@ -2056,5 +2056,395 @@
    "enabled": true,
    "note": "n8n sent 2 messages at “Tell the team”. Their texts are compared as one message."
   }
- }
+ },
+ "fields": [
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "last",
+    "name": "Keep two response fields",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "get_response",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "http": {
+        "url": "https://example.invalid/get",
+        "keep": "raw"
+       }
+      },
+      "label": "Get response"
+     },
+     {
+      "id": "edit_fields",
+      "type": "data",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "data": {
+        "source": "{{node.get_response.output}}",
+        "changes": [
+         {
+          "op": "fields",
+          "fields": [
+           {
+            "from": "origin",
+            "to": ""
+           },
+           {
+            "from": "headers.User-Agent",
+            "to": "User-Agent"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      "label": "Edit Fields"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "get_response"
+     },
+     {
+      "id": "e1",
+      "source": "get_response",
+      "target": "edit_fields"
+     },
+     {
+      "id": "e2",
+      "source": "edit_fields",
+      "target": "end"
+     }
+    ]
+   },
+   "example": {
+    "id": "",
+    "workflowId": "last",
+    "name": "n8n run 101 of 2026-12-20",
+    "inputs": {},
+    "at": "2026-12-20T10:00:00.000Z",
+    "expected": {
+     "text": "{\n  \"origin\": \"demo-origin\",\n  \"User-Agent\": \"demo-client\"\n}",
+     "actions": []
+    },
+    "fromN8n": {
+     "steps": [
+      {
+       "nodeId": "get_response",
+       "name": "Get response",
+       "ran": true,
+       "gave": "{\n  \"args\": {\n    \"other\": \"drop-this\"\n  },\n  \"headers\": {\n    \"User-Agent\": \"demo-client\",\n    \"Host\": \"example.invalid\"\n  },\n  \"origin\": \"demo-origin\",\n  \"url\": \"https://example.invalid/get\"\n}"
+      },
+      {
+       "nodeId": "edit_fields",
+       "name": "Edit Fields",
+       "ran": true,
+       "gave": "{\n  \"origin\": \"demo-origin\",\n  \"User-Agent\": \"demo-client\"\n}"
+      }
+     ],
+     "end": "{\n  \"origin\": \"demo-origin\",\n  \"User-Agent\": \"demo-client\"\n}"
+    },
+    "enabled": true
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "last",
+    "name": "Keep two response fields",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "get_response",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "http": {
+        "url": "https://example.invalid/get",
+        "keep": "raw"
+       }
+      },
+      "label": "Get response"
+     },
+     {
+      "id": "edit_fields",
+      "type": "data",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "data": {
+        "source": "{{node.get_response.output}}",
+        "changes": [
+         {
+          "op": "fields",
+          "fields": [
+           {
+            "from": "origin",
+            "to": ""
+           },
+           {
+            "from": "headers.User-Agent",
+            "to": "User-Agent"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      "label": "Edit Fields"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "get_response"
+     },
+     {
+      "id": "e1",
+      "source": "get_response",
+      "target": "edit_fields"
+     },
+     {
+      "id": "e2",
+      "source": "edit_fields",
+      "target": "end"
+     }
+    ]
+   },
+   "example": {
+    "id": "",
+    "workflowId": "last",
+    "name": "n8n run 103 of 2026-12-20",
+    "inputs": {},
+    "at": "2026-12-20T10:00:00.000Z",
+    "expected": {
+     "text": "{\n  \"origin\": \"demo-origin\",\n  \"User-Agent\": \"intentionally-different\"\n}",
+     "actions": []
+    },
+    "fromN8n": {
+     "steps": [
+      {
+       "nodeId": "get_response",
+       "name": "Get response",
+       "ran": true,
+       "gave": "{\n  \"args\": {\n    \"other\": \"drop-this\"\n  },\n  \"headers\": {\n    \"User-Agent\": \"demo-client\",\n    \"Host\": \"example.invalid\"\n  },\n  \"origin\": \"demo-origin\",\n  \"url\": \"https://example.invalid/get\"\n}"
+      },
+      {
+       "nodeId": "edit_fields",
+       "name": "Edit Fields",
+       "ran": true,
+       "gave": "{\n  \"origin\": \"demo-origin\",\n  \"User-Agent\": \"intentionally-different\"\n}"
+      }
+     ],
+     "end": "{\n  \"origin\": \"demo-origin\",\n  \"User-Agent\": \"intentionally-different\"\n}"
+    },
+    "enabled": true
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "limited",
+    "name": "Keep two response fields and the first item",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "get_response",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "http": {
+        "url": "https://example.invalid/get",
+        "keep": "raw"
+       }
+      },
+      "label": "Get response"
+     },
+     {
+      "id": "edit_fields",
+      "type": "data",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "data": {
+        "source": "{{node.get_response.output}}",
+        "changes": [
+         {
+          "op": "fields",
+          "fields": [
+           {
+            "from": "origin",
+            "to": ""
+           },
+           {
+            "from": "headers.User-Agent",
+            "to": "User-Agent"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      "label": "Edit Fields"
+     },
+     {
+      "id": "keep_one",
+      "type": "data",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {
+       "data": {
+        "source": "{{node.edit_fields.output}}",
+        "changes": [
+         {
+          "op": "first",
+          "count": 1
+         }
+        ]
+       }
+      },
+      "label": "Keep one"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 800
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "get_response"
+     },
+     {
+      "id": "e1",
+      "source": "get_response",
+      "target": "edit_fields"
+     },
+     {
+      "id": "e2",
+      "source": "edit_fields",
+      "target": "keep_one"
+     },
+     {
+      "id": "e3",
+      "source": "keep_one",
+      "target": "end"
+     }
+    ]
+   },
+   "example": {
+    "id": "",
+    "workflowId": "limited",
+    "name": "n8n run 102 of 2026-12-20",
+    "inputs": {},
+    "at": "2026-12-20T10:00:00.000Z",
+    "expected": {
+     "text": "[\n  {\n    \"origin\": \"demo-origin\",\n    \"User-Agent\": \"demo-client\"\n  }\n]",
+     "actions": []
+    },
+    "fromN8n": {
+     "steps": [
+      {
+       "nodeId": "get_response",
+       "name": "Get response",
+       "ran": true,
+       "gave": "[\n  {\n    \"args\": {\n      \"other\": \"drop-this\"\n    },\n    \"headers\": {\n      \"User-Agent\": \"demo-client\",\n      \"Host\": \"example.invalid\"\n    },\n    \"origin\": \"demo-origin\",\n    \"url\": \"https://example.invalid/get\"\n  },\n  {\n    \"args\": {\n      \"other\": \"also-drop\"\n    },\n    \"headers\": {\n      \"User-Agent\": \"second-client\",\n      \"Host\": \"example.invalid\"\n    },\n    \"origin\": \"second-origin\",\n    \"url\": \"https://example.invalid/get\"\n  }\n]"
+      },
+      {
+       "nodeId": "edit_fields",
+       "name": "Edit Fields",
+       "ran": true,
+       "gave": "[\n  {\n    \"origin\": \"demo-origin\",\n    \"User-Agent\": \"demo-client\"\n  },\n  {\n    \"origin\": \"second-origin\",\n    \"User-Agent\": \"second-client\"\n  }\n]"
+      },
+      {
+       "nodeId": "keep_one",
+       "name": "Keep one",
+       "ran": true,
+       "gave": "[\n  {\n    \"origin\": \"demo-origin\",\n    \"User-Agent\": \"demo-client\"\n  }\n]"
+      }
+     ],
+     "end": "[\n  {\n    \"origin\": \"demo-origin\",\n    \"User-Agent\": \"demo-client\"\n  }\n]"
+    },
+    "enabled": true
+   }
+  }
+ ]
 }
