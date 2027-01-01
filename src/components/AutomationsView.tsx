@@ -1143,7 +1143,7 @@ function NotificationPrefsEditor({
       </p>
       {(
         [
-          ['onApproval', 'A run waits for your answer'],
+          ['onApproval', 'A run or a conversation waits for you'],
           ['onFailure', 'Something failed or could not start'],
           ['onActionableFindings', 'A check found a serious problem'],
           ['onFeedbackNeedsAction', 'Someone answered on GitHub, and it needs you'],
