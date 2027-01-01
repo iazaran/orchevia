@@ -67,7 +67,37 @@ fn number(line: &Line) -> String {
     digits.filter(u8::is_ascii_digit).map(char::from).collect()
 }
 
+/// Without the app secret nobody can tell who wrote a message.
+pub(super) fn needs_secret(line: &Line) -> Result<(), Trouble> {
+    if line.second.is_empty() {
+        return Err(line.trouble(format!(
+            "The app secret of the connection “{}” is missing. Without it Orchevia cannot tell whether a message really comes from Meta, so it takes none. Copy it from the Meta app under App settings and Basic, and save it in Settings under Apps.",
+            line.account
+        )));
+    }
+    Ok(())
+}
+
+/// Meta says no to a proof that was made with the secret of another app. Every
+/// other answer says nothing about the secret.
+async fn secret_fits(line: &Line) -> Result<(), Trouble> {
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, line.second.as_bytes());
+    let proof = aws_lc_rs::hmac::sign(&key, line.key.as_bytes());
+    let proof: String = (proof.as_ref().iter())
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let question = Ask::get(format!("/{}", number(line)))
+        .with("fields", "id")
+        .with("appsecret_proof", proof);
+    let said = line.ask(signed(line, question)).await?;
+    if !said.good() && said.text("/error/message").contains("appsecret_proof") {
+        return Err(line.trouble("This app secret and this access token are not of the same Meta app. Copy the app secret of the app that the token was made for. It stands under App settings and Basic."));
+    }
+    Ok(())
+}
+
 pub(super) async fn who(line: &Line) -> Result<Company, Trouble> {
+    needs_secret(line)?;
     let question =
         Ask::get(format!("/{}", number(line))).with("fields", "display_phone_number,verified_name");
     let me = ask(line, question).await?;
@@ -78,6 +108,7 @@ pub(super) async fn who(line: &Line) -> Result<Company, Trouble> {
     if phone.is_empty() {
         return Err(line.trouble("This is no phone number ID. It stands in the Meta app under WhatsApp and API Setup, below the number."));
     }
+    secret_fits(line).await?;
     // Meta brings the messages of an account only to apps that asked for them.
     // Asking once more changes nothing.
     let business: String = (line.setting("business").chars())
@@ -97,10 +128,10 @@ pub(super) async fn who(line: &Line) -> Result<Company, Trouble> {
     })
 }
 
-/// Whether Meta signed these bytes, when the person saved the app secret.
+/// Whether Meta signed these bytes.
 pub(super) fn is_signed(line: &Line, body: &str, signature: &str) -> bool {
     if line.second.is_empty() {
-        return true;
+        return false;
     }
     let Some(given) = signature.strip_prefix("sha256=").and_then(from_hex) else {
         return false;

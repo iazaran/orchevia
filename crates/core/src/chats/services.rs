@@ -19,6 +19,8 @@ use crate::web_request::Arrived;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Service {
@@ -116,10 +118,24 @@ pub(crate) struct Attached {
     pub bytes: Vec<u8>,
 }
 
+/// What happened to a message after it was written.
+#[derive(Debug, Clone)]
+pub(crate) enum Later {
+    /// The whole message as it is now, with the same `id`: its text, its files
+    /// and whether it names the bot. `at` is still the moment of the first one.
+    Changed(Box<Letter>),
+    /// Somebody took it back. Both as in its [`Letter`].
+    // `collect.rs` reads them as soon as it cancels what waits.
+    #[allow(dead_code)]
+    Deleted { channel: String, id: String },
+}
+
 /// What a look at a service brought.
 #[derive(Debug, Default)]
 pub(crate) struct Collected {
     pub letters: Vec<Letter>,
+    /// In the order in which it happened, and always after `letters`.
+    pub later: Vec<Later>,
     /// Messages of ours that did not arrive in the end, and why.
     pub failed: Vec<(String, String)>,
     /// There is more, so look again at once.
@@ -158,13 +174,16 @@ pub(crate) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
     }
 }
 
-/// How long to wait before the next look.
-pub(crate) fn gap(service: Service) -> std::time::Duration {
+/// How long to wait before the next look. `sharing`: how many connections ask
+/// the same receiver. Together they ask it at most every two seconds, which is
+/// 43,200 times a day. Cloudflare gives 100,000 requests for free, and the rest
+/// is for what arrives.
+pub(crate) fn gap(service: Service, sharing: usize) -> std::time::Duration {
     std::time::Duration::from_secs(match service {
         // It waits at Telegram itself.
         Service::Telegram => 0,
         Service::Slack => 5,
-        Service::WhatsApp | Service::Teams => 6,
+        Service::WhatsApp | Service::Teams => (2 * sharing as u64).max(6),
         Service::Twilio => 12,
         Service::Discord => 300,
     })
@@ -227,6 +246,37 @@ pub(crate) async fn send(
     Ok(ids)
 }
 
+/// The messages that are known to be there, so that none of them passes for the
+/// receipt of another one with the same words.
+static ARRIVED: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+const MOST_ARRIVED: usize = 500;
+
+fn arrived(all: &mut VecDeque<String>, name: String) {
+    if all.len() >= MOST_ARRIVED {
+        all.pop_front();
+    }
+    all.push_back(name);
+}
+
+fn place_of(line: &Line, to: &Target, id: &str) -> String {
+    [&line.base, &line.account, &to.channel, id].join("\0")
+}
+
+/// The one message that can be the lost one. `Err`: several can, so nobody
+/// knows.
+fn the_lost_one(line: &Line, to: &Target, mut found: Vec<String>) -> Result<Option<String>, ()> {
+    let mut all = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
+    found.retain(|id| !all.contains(&place_of(line, to, id)));
+    if found.len() > 1 {
+        return Err(());
+    }
+    let found = found.pop();
+    if let Some(id) = &found {
+        arrived(&mut all, place_of(line, to, id));
+    }
+    Ok(found)
+}
+
 async fn one_text(
     line: &Line,
     to: &Target,
@@ -243,7 +293,11 @@ async fn one_text(
         Service::Teams => teams::send(line, to, text).await,
     };
     let trouble = match sent {
-        Ok(id) => return Ok(id),
+        Ok(id) => {
+            let mut all = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
+            arrived(&mut all, place_of(line, to, &id));
+            return Ok(id);
+        }
         Err(trouble) => trouble,
     };
     if trouble.arrived != Arrived::Maybe || trouble.cancelled {
@@ -261,8 +315,13 @@ async fn one_text(
             Service::Telegram | Service::WhatsApp | Service::Teams => return Err(trouble),
         };
         // A service can take a moment to show a new message, so look again.
-        if let Ok(Some(id)) = found {
-            return Ok(id);
+        let Ok(found) = found else {
+            continue;
+        };
+        match the_lost_one(line, to, found) {
+            Ok(Some(id)) => return Ok(id),
+            Ok(None) => {}
+            Err(()) => return Err(trouble),
         }
     }
     Err(trouble)

@@ -60,9 +60,11 @@ pub(super) async fn who(line: &Line) -> Result<Company, Trouble> {
         .with("To", phone(line.setting("number")))
         .with("PageSize", "1");
     ask(line, question).await?;
+    let number = phone(line.setting("number")).replace("whatsapp:", "");
     Ok(Company {
-        id: line.setting("sid").to_string(),
-        name: phone(line.setting("number")).replace("whatsapp:", ""),
+        // One account can have several numbers, and each is another sender.
+        id: format!("{}/{number}", line.setting("sid")),
+        name: number,
     })
 }
 
@@ -219,12 +221,13 @@ pub(crate) async fn send_template(
     message(line, to, form).await
 }
 
+/// The messages with this text that are there since then.
 pub(super) async fn find(
     line: &Line,
     to: &Target,
     text: &str,
     since: DateTime<Utc>,
-) -> Result<Option<String>, Trouble> {
+) -> Result<Vec<String>, Trouble> {
     let question = Ask::get(path(line, "Messages.json"))
         .with("From", phone(line.setting("number")))
         .with("To", phone(&to.channel))
@@ -232,6 +235,6 @@ pub(super) async fn find(
     let page = ask(line, question).await?;
     let fits =
         |one: &&Value| words(one, "/body") == text && time(one) >= since - Duration::seconds(5);
-    let found = page["messages"].as_array().into_iter().flatten().find(fits);
-    Ok(found.map(|one| words(one, "/sid")))
+    let found = (page["messages"].as_array().into_iter().flatten()).filter(fits);
+    Ok(found.map(|one| words(one, "/sid")).collect())
 }

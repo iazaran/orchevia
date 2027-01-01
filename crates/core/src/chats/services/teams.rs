@@ -147,11 +147,14 @@ pub(super) async fn is_from_microsoft(
         && words(&said, "/aud").to_lowercase() == bot(line)
         && time("exp").is_some_and(|at| at + TOLERANCE >= came)
         && time("nbf").is_none_or(|at| at - TOLERANCE <= came);
-    let same = |a: String, b: String| {
-        let bare = |text: String| text.trim_end_matches('/').to_lowercase();
-        bare(a) == bare(b)
-    };
-    if !fits || !same(words(&said, "/serviceurl"), words(body, "/serviceUrl")) {
+    // A key of Microsoft also signs for other channels than Teams.
+    let service = |text: String| text.trim_end_matches('/').to_lowercase();
+    let signed_for = service(words(&said, "/serviceurl"));
+    let is_teams = body["channelId"] == "msteams"
+        && !signed_for.is_empty()
+        && signed_for == service(words(body, "/serviceUrl"))
+        && !tenant(body).is_empty();
+    if !fits || !is_teams {
         return Ok(false);
     }
     let Some(signature) = part(signature) else {
@@ -182,19 +185,25 @@ pub(super) async fn is_from_microsoft(
     Ok(meant && key.verify(rule, signed.as_bytes(), &signature).is_ok())
 }
 
+/// The organisation that a message comes from.
+fn tenant(body: &Value) -> String {
+    let tenant = words(body, "/channelData/tenant/id");
+    tenant.trim().to_lowercase()
+}
+
 pub(super) fn read(state: &mut Value, line: &Line, body: &Value) -> Option<Letter> {
     if body["type"] != "message" {
         return None;
     }
     // Only the own organisation: the one that the person named, or the first.
-    let tenant = words(body, "/channelData/tenant/id");
+    let tenant = tenant(body);
     let ours = match line.setting("tenant") {
         "" => words(state, "/tenant"),
         named => named.to_lowercase(),
     };
     if ours.is_empty() {
-        state["tenant"] = tenant.to_lowercase().into();
-    } else if ours != tenant.to_lowercase() {
+        state["tenant"] = tenant.into();
+    } else if ours != tenant {
         return None;
     }
     let person = words(body, "/from/id");

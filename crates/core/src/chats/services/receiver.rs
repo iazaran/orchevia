@@ -47,6 +47,9 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
         ))
     })?;
     let key = crate::chats::setup::key(&receiver)?;
+    if line.service == Service::WhatsApp {
+        whatsapp::needs_secret(line)?;
+    }
     let after = state["after"].as_i64().unwrap_or(0);
     let source = source(&line.app.id, &line.account);
     let taken = crate::receiver::take(&receiver.address, &key, &source, after);
@@ -58,17 +61,23 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
         more: taken.more,
         ..Collected::default()
     };
+    let mut doubtful = false;
     for letter in &taken.letters {
-        // The receiver forgets it with the next question.
-        state["after"] = letter.id.into();
         let body: Value = serde_json::from_str(&letter.body).unwrap_or_default();
         let header = |name: &str| letter.headers.get(name).map_or("", String::as_str);
         match line.service {
             Service::WhatsApp => {
-                if whatsapp::is_signed(line, &letter.body, header("x-hub-signature-256")) {
+                let signature = header("x-hub-signature-256");
+                if whatsapp::is_signed(line, &letter.body, signature) {
                     whatsapp::read(line, &body, &mut found);
-                } else {
+                    doubtful = false;
+                } else if signature.is_empty() {
                     eprintln!("[messages] a delivery without the signature of Meta was left out");
+                } else {
+                    // Somebody else sent it, or the app secret is wrong. A later
+                    // one that fits shows that the secret is right. Until then
+                    // it stays at the receiver, for seven days at most.
+                    doubtful = true;
                 }
             }
             Service::Teams => {
@@ -80,18 +89,22 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
                         eprintln!("[messages] a delivery that is not from Microsoft was left out");
                     }
                     // Without its keys nobody can tell. It stays at the receiver.
-                    Err(trouble) => {
-                        state["after"] = (letter.id - 1).into();
-                        return if found.letters.is_empty() {
-                            Err(trouble)
-                        } else {
-                            Ok(found)
-                        };
-                    }
+                    Err(trouble) if found.letters.is_empty() => return Err(trouble),
+                    Err(_) => return Ok(found),
                 }
             }
             _ => {}
         }
+        if !doubtful {
+            // The receiver forgets it with the next question.
+            state["after"] = letter.id.into();
+        }
+    }
+    if doubtful && state["after"].as_i64().unwrap_or(0) == after {
+        return Err(line.trouble(format!(
+            "Messages arrive at your receiver, but the app secret of the connection “{}” does not fit them, so nobody can tell whether they come from Meta. Copy the app secret of your Meta app again, from App settings and Basic, and save it in Settings under Apps. The messages wait at the receiver for 7 days.",
+            line.account
+        )));
     }
     Ok(found)
 }

@@ -3,7 +3,7 @@
 use super::*;
 use crate::business::tests::stand_in::{file, Asked, Says, Trick};
 use crate::chats::line::Line;
-use crate::chats::services::{self, Attached, Target};
+use crate::chats::services::{self, Attached, Collected, Later, Service, Target};
 use crate::web_request::Arrived;
 use std::sync::Mutex;
 
@@ -146,6 +146,58 @@ async fn telegram_brings_private_messages_pictures_and_what_names_the_bot_in_a_g
 }
 
 #[tokio::test]
+async fn telegram_brings_a_changed_message_with_its_files_and_who_it_names() {
+    let group = json!({ "id": -100, "type": "supergroup", "title": "Regulars" });
+    let mut changed = update(
+        2,
+        json!({ "message_id": 10, "chat": group, "caption": "@orchevia_shop_bot the right one",
+                "document": { "file_id": "new", "file_name": "order.pdf" } }),
+    );
+    let message = changed["message"].take();
+    changed = json!({ "update_id": 2, "edited_message": message });
+    let updates = seen(json!([
+        update(1, json!({ "chat": group, "text": "My order" })),
+        changed,
+    ]));
+    let (db, stand) = (db(), telegram(&updates));
+    let line = open(&db, "telegram", &stand, &[], TELEGRAM_KEY);
+    let found = collect(&db, &line, &mut json!({})).await.unwrap();
+    assert_eq!(found.letters.len(), 1);
+    let [Later::Changed(new)] = found.later.as_slice() else {
+        panic!("{:?}", found.later);
+    };
+    assert_eq!(
+        (&new.id, &new.channel),
+        (&found.letters[0].id, &found.letters[0].channel)
+    );
+    assert_eq!((new.text.as_str(), new.mentioned), ("the right one", true));
+    assert_eq!(new.files[0].from, "new");
+}
+
+#[tokio::test]
+async fn telegram_can_go_on_with_lower_numbers_after_a_quiet_week() {
+    let updates = seen(json!([update(900, json!({ "text": "Before" }))]));
+    let (db, stand) = (db(), telegram(&updates));
+    let line = open(&db, "telegram", &stand, &[], TELEGRAM_KEY);
+    let mut state = json!({});
+    let brings = async |state: &mut Value| {
+        let found = collect(&db, &line, state).await.unwrap().letters;
+        found.into_iter().map(|one| one.text).collect::<Vec<_>>()
+    };
+    assert_eq!(brings(&mut state).await, ["Before"]);
+    assert_eq!(state["offset"], 901);
+    // The empty answer says that Telegram forgot it, so the place counts no more.
+    assert!(brings(&mut state).await.is_empty());
+    *updates.lock().unwrap() = json!([update(5, json!({ "text": "After a quiet week" }))]);
+    assert_eq!(brings(&mut state).await, ["After a quiet week"]);
+
+    // The computer went off before it heard the empty answer.
+    *updates.lock().unwrap() = json!([update(3, json!({ "text": "Much later" }))]);
+    state["noted"] = (Utc::now() - Duration::days(8)).timestamp().into();
+    assert_eq!(brings(&mut state).await, ["Much later"]);
+}
+
+#[tokio::test]
 async fn telegram_answers_under_the_question_and_waits_when_it_has_to() {
     let (db, stand) = (db(), telegram(&seen(json!([]))));
     let line = open(&db, "telegram", &stand, &[], TELEGRAM_KEY);
@@ -275,7 +327,22 @@ fn slack(world: &Seen) -> Stand {
             "/users.conversations" => yes(json!({ "channels": [
                 { "id": "D1", "is_im": true, "user": "U1" }, { "id": "C1", "name": "orders" }] })),
             "/conversations.history" => {
-                yes(json!({ "messages": after(&world[asked.q("channel")]) }))
+                // The newest first, two at a time.
+                let mut all = after(&world[asked.q("channel")]);
+                all.sort_by(|a, b| b["ts"].as_str().cmp(&a["ts"].as_str()));
+                let from = match asked.q("cursor") {
+                    "" => 0,
+                    cursor => match all.iter().position(|one| one["ts"] == cursor) {
+                        Some(at) if world["forgot"].is_null() => at,
+                        _ => {
+                            world["forgot"] = Value::Null;
+                            return no("invalid_cursor");
+                        }
+                    },
+                };
+                let next = all.get(from + 2).map(|one| one["ts"].clone());
+                let page: Vec<Value> = all.into_iter().skip(from).take(2).collect();
+                yes(json!({ "messages": page, "response_metadata": { "next_cursor": next } }))
             }
             "/conversations.replies" => yes(json!({ "messages": after(&world[asked.q("ts")]) })),
             "/users.info" => {
@@ -319,7 +386,8 @@ async fn slack_reads_new_messages_and_the_threads_that_it_follows() {
     }));
     let (db, stand) = (db(), slack(&world));
     let line = open(&db, "slack", &stand, &[], "xoxb-good");
-    assert_eq!(super::super::who(&line).await.unwrap().name, "Bakery");
+    let who = super::super::who(&line).await.unwrap();
+    assert_eq!((who.id.as_str(), who.name.as_str()), ("T1/B1", "Bakery"));
     let mut state = json!({});
     let mut found = collect(&db, &line, &mut state).await.unwrap().letters;
     found.sort_by(|a, b| a.id.cmp(&b.id));
@@ -371,6 +439,93 @@ async fn slack_reads_new_messages_and_the_threads_that_it_follows() {
         (last.text.as_str(), last.root.as_str()),
         ("Thanks", root.as_str())
     );
+}
+
+#[tokio::test]
+async fn slack_reads_a_long_backlog_to_its_end() {
+    let now = Utc::now().timestamp();
+    let message = |at: i64| slack_says(now, &format!("{at:06}"), "U1", &format!("Number {at}"));
+    let world = seen(json!({ "D1": [], "C1": [] }));
+    let (db, stand) = (db(), slack(&world));
+    let line = open(&db, "slack", &stand, &[], "xoxb-good");
+    let mut state = json!({});
+    assert!(!collect(&db, &line, &mut state).await.unwrap().more);
+    world.lock().unwrap()["C1"] = (1..=11).map(message).collect();
+
+    let first = collect(&db, &line, &mut state).await.unwrap();
+    let ids = |found: &Collected| {
+        let all = found.letters.iter();
+        all.map(|one| one.text.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(&first),
+        ["Number 8", "Number 9", "Number 10", "Number 11"]
+    );
+    assert!(first.more, "the older ones are still there");
+    let done = state["rooms"]["C1"]["at"].clone();
+    assert!(!done.as_str().unwrap().ends_with(".000011"));
+    // A new one comes meanwhile, and Slack forgets where the last look ended.
+    {
+        let mut world = world.lock().unwrap();
+        world["C1"].as_array_mut().unwrap().push(message(12));
+        world["forgot"] = true.into();
+    }
+    let mut all = ids(&first);
+    for _ in 0..10 {
+        let found = collect(&db, &line, &mut state).await.unwrap();
+        all.extend(ids(&found));
+        if !found.more {
+            break;
+        }
+        assert_eq!(state["rooms"]["C1"]["at"], done);
+    }
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), 12, "{all:?}");
+    assert_eq!(state["rooms"]["C1"]["at"], format!("{now}.000012"));
+    assert!(state["rooms"]["C1"]["rest"].is_null());
+    assert!(collect(&db, &line, &mut state)
+        .await
+        .unwrap()
+        .letters
+        .is_empty());
+}
+
+#[tokio::test]
+async fn slack_takes_no_message_of_others_for_the_lost_answer() {
+    let now = Utc::now().timestamp();
+    let by = |bot: &str, part: &str, at: i64| json!({ "ts": format!("{at}.{part}"), "bot_id": bot, "text": "Thank you" });
+    let world = seen(json!({ "D1": [by("B2", "000100", now + 1)] }));
+    let (db, stand) = (db(), slack(&world));
+    let line = open(&db, "slack", &stand, &[], "xoxb-good");
+    stand.trick("chat.postMessage", Trick::HangUp);
+    let trouble = sent(&line, &to("D1"), "Thank you").await.unwrap_err();
+    assert_eq!(trouble.arrived, Arrived::Maybe, "another bot wrote this");
+
+    // Our own answer from a moment ago is no receipt either.
+    sent(&line, &to("D1"), "Thank you").await.unwrap();
+    stand.trick("chat.postMessage", Trick::HangUp);
+    let trouble = sent(&line, &to("D1"), "Thank you").await.unwrap_err();
+    assert_eq!(trouble.arrived, Arrived::Maybe);
+
+    // Two that fit, and nobody knows which one it was.
+    let two = json!([by("B1", "000200", now + 1), by("B1", "000300", now + 1)]);
+    world.lock().unwrap()["D1"] = two;
+    stand.trick("chat.postMessage", Trick::HangUp);
+    let trouble = sent(&line, &to("D1"), "Thank you").await.unwrap_err();
+    assert_eq!(trouble.arrived, Arrived::Maybe);
+
+    // The top of a thread is there however old it is.
+    let root = format!("{}.000400", now - 900);
+    world.lock().unwrap()[&root] = json!([by("B1", "000400", now - 900)]);
+    let thread = Target {
+        channel: "C1".into(),
+        root,
+        ..Target::default()
+    };
+    stand.trick("chat.postMessage", Trick::HangUp);
+    let trouble = sent(&line, &thread, "Thank you").await.unwrap_err();
+    assert_eq!(trouble.arrived, Arrived::Maybe);
 }
 
 #[tokio::test]
@@ -443,6 +598,8 @@ fn discord(world: &Seen) -> Stand {
                 let all = all
                     .into_iter()
                     .filter(|one| one["id"].as_str().unwrap().parse::<u64>().unwrap() > after);
+                // The oldest after that number, and the newest of them first.
+                let all = all.take(asked.number("limit", 50));
                 let all: Vec<Value> = all.collect::<Vec<_>>().into_iter().rev().collect();
                 says(200, json!(all))
             }
@@ -530,6 +687,140 @@ async fn discord_reads_what_came_while_this_computer_was_off() {
 }
 
 #[tokio::test]
+async fn discord_misses_nothing_of_a_long_pause() {
+    let text = |found: &Collected| {
+        let all = found.letters.iter();
+        all.map(|one| one.text.clone()).collect::<Vec<_>>()
+    };
+    let world = seen(json!({
+        "channels": [{ "id": "20", "type": 0, "name": "support", "last_message_id": null },
+                     { "id": "21", "type": 0, "name": "orders", "last_message_id": "100" }],
+        "20": [], "21": [discord_says("100", "21", "Before the bot came")],
+    }));
+    let (db, stand) = (db(), discord(&world));
+    let line = open(&db, "discord", &stand, &[], "good");
+    let mut state = json!({});
+    assert!(text(&collect(&db, &line, &mut state).await.unwrap()).is_empty());
+
+    // While the computer is off: the first message of the empty channel, many in
+    // the other one, and a channel that the bot did not see before.
+    let number =
+        |at: chrono::DateTime<Utc>| ((at.timestamp_millis() - 1_420_070_400_000) << 22).to_string();
+    let (past, new) = (
+        number(Utc::now() - Duration::days(3)),
+        number(Utc::now() + Duration::minutes(1)),
+    );
+    {
+        let mut world = world.lock().unwrap();
+        world["channels"][0]["last_message_id"] = "101".into();
+        world["channels"][1]["last_message_id"] = "109".into();
+        let seen_now =
+            json!({ "id": "22", "type": 0, "name": "vip", "last_message_id": new.as_str() });
+        world["channels"].as_array_mut().unwrap().push(seen_now);
+        world["20"] = json!([discord_says("101", "20", "The first one")]);
+        world["21"] = (102..=109)
+            .map(|id| discord_says(&id.to_string(), "21", &format!("Number {id}")))
+            .collect();
+        world["22"] = json!([
+            discord_says(&past, "22", "Of last week"),
+            discord_says(&new, "22", "Of today")
+        ]);
+    }
+    let first = collect(&db, &line, &mut state).await.unwrap();
+    assert!(first.more, "it reads on before it waits for new ones");
+    let mut all = text(&first);
+    while let Ok(found) = collect(&db, &line, &mut state).await {
+        all.extend(text(&found));
+        if !found.more {
+            break;
+        }
+    }
+    let numbers = (102..=109).map(|id| format!("Number {id}"));
+    let mut wanted = vec!["The first one".to_string()];
+    wanted.extend(numbers);
+    wanted.push("Of today".into());
+    assert_eq!(all, wanted);
+}
+
+#[tokio::test]
+async fn discord_says_when_a_message_was_changed_or_taken_back() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    let gate = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let world = seen(json!({
+        "gateway": format!("ws://{}", gate.local_addr().unwrap()),
+        "channels": [{ "id": "20", "type": 0, "name": "support", "last_message_id": "100" }],
+        "20": [discord_says("100", "20", "Before the bot came")],
+    }));
+    let (db, stand) = (db(), discord(&world));
+    let line = open(&db, "discord", &stand, &[], "good");
+    let mut state = json!({});
+    collect(&db, &line, &mut state).await.unwrap();
+    // It comes after the look, and before the connection is open.
+    {
+        let mut world = world.lock().unwrap();
+        world["channels"][0]["last_message_id"] = "101".into();
+        let all = world["20"].as_array_mut().unwrap();
+        all.push(discord_says("101", "20", "Ten breads"));
+    }
+    let server = tokio::spawn(async move {
+        let (stream, _) = gate.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let mut preview = discord_says("101", "20", "Ten breads");
+        preview["edited_timestamp"] = Value::Null;
+        let mut changed = discord_says("101", "20", "<@9> twelve breads");
+        changed["edited_timestamp"] = "2027-01-01T10:01:00.000000+00:00".into();
+        changed["mentions"] = json!([{ "id": "9", "username": "Shop bot" }]);
+        changed["attachments"] =
+            json!([{ "filename": "list.pdf", "url": "https://cdn.example/list.pdf" }]);
+        let events = [
+            ("READY", json!({ "session_id": "S" })),
+            ("MESSAGE_UPDATE", preview),
+            ("MESSAGE_UPDATE", changed),
+            ("MESSAGE_DELETE", json!({ "id": "101", "channel_id": "20" })),
+            (
+                "MESSAGE_DELETE_BULK",
+                json!({ "ids": ["98", "99"], "channel_id": "20" }),
+            ),
+        ];
+        let hello = json!({ "op": 10, "d": { "heartbeat_interval": 45_000 } });
+        let all = events
+            .iter()
+            .enumerate()
+            .map(|(at, (kind, event))| json!({ "op": 0, "s": at + 1, "t": kind, "d": event }));
+        let bye = json!({ "op": 7, "d": null });
+        for one in std::iter::once(hello).chain(all).chain([bye]) {
+            socket.send(Message::text(one.to_string())).await.unwrap();
+        }
+        while socket.next().await.is_some_and(|one| one.is_ok()) {}
+    });
+    let (mut letters, mut later) = (Vec::new(), Vec::new());
+    let mut on = |_: &mut Value, came: Collected| {
+        letters.extend(came.letters);
+        later.extend(came.later);
+        Ok(())
+    };
+    services::live(&line, &mut state, &mut on).await.unwrap();
+    server.await.unwrap();
+    assert_eq!(letters.len(), 1, "{letters:?}");
+    assert_eq!(letters[0].text, "Ten breads");
+    let Later::Changed(new) = &later[0] else {
+        panic!("{later:?}");
+    };
+    assert_eq!((new.id.as_str(), new.channel.as_str()), ("101", "20"));
+    assert_eq!((new.text.as_str(), new.mentioned), ("twelve breads", true));
+    assert_eq!(new.files[0].name, "list.pdf");
+    let gone: Vec<_> = later[1..]
+        .iter()
+        .map(|one| match one {
+            Later::Deleted { channel, id } => (channel.as_str(), id.as_str()),
+            Later::Changed(_) => panic!("{one:?}"),
+        })
+        .collect();
+    assert_eq!(gone, [("20", "101"), ("20", "98"), ("20", "99")]);
+}
+
+#[tokio::test]
 async fn discord_keeps_a_connection_open_and_asks_for_less_when_it_must() {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame, Message};
@@ -581,8 +872,8 @@ async fn discord_keeps_a_connection_open_and_asks_for_less_when_it_must() {
     let line = open(&db, "discord", &stand, &[], "good");
     let (mut state, mut letters) = (json!({}), Vec::new());
     for _ in 0..3 {
-        let mut on = |_: &mut Value, letter: Letter| {
-            letters.push(letter);
+        let mut on = |_: &mut Value, came: Collected| {
+            letters.extend(came.letters);
             Ok(())
         };
         services::live(&line, &mut state, &mut on).await.unwrap();
@@ -624,12 +915,12 @@ fn receiver(db: &SqliteDb, letters: &Seen) -> Stand {
     let host = "127.0.0.1".to_string();
     crate::keys::save(
         db,
-        "message-receiver",
+        "receiver-in-tests",
         Some("a-key-of-the-receiver-with-32-signs"),
         &[host],
     )
     .unwrap();
-    let saved = json!({ "address": stand.url(), "key": "message-receiver" });
+    let saved = json!({ "address": stand.url(), "key": "receiver-in-tests" });
     db.set_setting("chats.receiver", &saved.to_string())
         .unwrap();
     stand
@@ -669,8 +960,15 @@ fn whatsapp_line(db: &SqliteDb, stand: &Stand) -> Line {
     )
 }
 
+/// The token `good`, signed with `app-secret`.
+const PROOF: &str = "dac51f695188c7634a56cd7c37b99ce65be50061e86c18543f80460838bf2e10";
+
 fn meta() -> Stand {
     Stand::start(|asked| match asked.path.as_str() {
+        "/555" if !["", PROOF].contains(&asked.q("appsecret_proof")) => says(
+            400,
+            json!({ "error": { "code": 100, "message": "Invalid appsecret_proof provided in the API argument" } }),
+        ),
         "/555" => says(
             200,
             json!({ "id": "555", "verified_name": "Bakery", "display_phone_number": "+32 2 555" }),
@@ -749,6 +1047,86 @@ async fn whatsapp_takes_only_what_meta_signed() {
 }
 
 #[tokio::test]
+async fn whatsapp_takes_nothing_without_the_right_app_secret() {
+    let says_it = |id: &str| {
+        meta_says(
+            json!({ "messages": [{ "id": id, "from": "32470", "timestamp": "1", "type": "text", "text": { "body": id } }] }),
+        )
+    };
+    let (one, two, three) = (says_it("w1"), says_it("w2"), says_it("w3"));
+    let letters = seen(json!([
+        delivery(1, meta_sign("app-secret", &one), &one),
+        delivery(2, meta_sign("app-secret", &two), &two),
+    ]));
+    let (db, stand) = (db(), meta());
+    let receiver = receiver(&db, &letters);
+    let with = |secret: &str| open(&db, "whatsapp", &stand, &[("number", "555")], secret);
+    let both = |second: &str| json!({ "key": "good", "second": second }).to_string();
+
+    // Only the token was saved, such as after a restored backup.
+    let line = with("good");
+    let trouble = super::super::who(&line).await.unwrap_err();
+    assert!(trouble.message.contains("app secret"), "{trouble:?}");
+    let mut state = json!({});
+    let trouble = collect(&db, &line, &mut state).await.err().unwrap();
+    assert!(trouble.message.contains("is missing") && !trouble.again);
+    assert!(receiver.asked().is_empty(), "everything waits");
+
+    let line = with(&both("of-another-app"));
+    let trouble = super::super::who(&line).await.unwrap_err();
+    assert!(trouble.message.contains("not of the same Meta app"));
+    let trouble = collect(&db, &line, &mut state).await.err().unwrap();
+    assert!(trouble.message.contains("does not fit") && !trouble.again);
+    assert!(!trouble.message.contains("of-another-app"));
+    assert!(state["after"].is_null());
+    assert_eq!(letters.lock().unwrap().as_array().unwrap().len(), 2);
+
+    // With the right one they all come. One that somebody made up is left out as
+    // soon as a later one fits, and it waits until then.
+    let line = with(&both("app-secret"));
+    super::super::who(&line).await.unwrap();
+    {
+        let mut all = letters.lock().unwrap();
+        let all = all.as_array_mut().unwrap();
+        all.push(delivery(3, meta_sign("made up", &three), &three));
+    }
+    let found = collect(&db, &line, &mut state).await.unwrap();
+    let ids: Vec<_> = found.letters.iter().map(|one| one.id.as_str()).collect();
+    assert_eq!(ids, ["w1", "w2"]);
+    assert_eq!(state["after"], 2);
+    assert!(collect(&db, &line, &mut state).await.is_err());
+    let last = delivery(4, meta_sign("app-secret", &three), &three);
+    letters.lock().unwrap().as_array_mut().unwrap().push(last);
+    let found = collect(&db, &line, &mut state).await.unwrap();
+    assert_eq!((found.letters.len(), &state["after"]), (1, &json!(4)));
+}
+
+#[tokio::test]
+async fn the_key_of_the_receiver_goes_only_to_its_own_address() {
+    let (db, stand) = (db(), meta());
+    let receiver = receiver(&db, &seen(json!([])));
+    let line = whatsapp_line(&db, &stand);
+    let saved = |address: &str, key: &str| {
+        let text = json!({ "address": address, "key": key }).to_string();
+        db.set_setting("chats.receiver", &text).unwrap();
+    };
+    // A backup of another computer brought its address, or its key has no value.
+    for (key, says) in [
+        ("receiver-in-tests", "belongs to another receiver"),
+        ("receiver-gone", "is not on this computer"),
+    ] {
+        saved(&receiver.url().replace("127.0.0.1", "localhost"), key);
+        let trouble = collect(&db, &line, &mut json!({})).await.err().unwrap();
+        assert!(trouble.message.contains(says), "{}", trouble.message);
+        assert!(setup::info(&db)
+            .unwrap_err()
+            .contains("Set the receiver up again"));
+        assert!(setup::check(&db).await.unwrap_err().contains(says));
+    }
+    assert!(receiver.asked().is_empty(), "the key went nowhere");
+}
+
+#[tokio::test]
 async fn whatsapp_sends_texts_files_and_templates() {
     let (db, stand) = (db(), meta());
     let line = whatsapp_line(&db, &stand);
@@ -822,7 +1200,8 @@ async fn whatsapp_by_way_of_twilio_reads_the_list_of_messages() {
     let db = db();
     let settings = [("sid", "AC1"), ("number", "+32 2 555"), ("keySid", "SK1")];
     let line = open(&db, "whatsapp-twilio", &stand, &settings, "good");
-    super::super::who(&line).await.unwrap();
+    let who = super::super::who(&line).await.unwrap();
+    assert_eq!(who.id, "AC1/+322555", "each number is another sender");
     let mut state = json!({});
     assert_eq!(
         collect(&db, &line, &mut state).await.unwrap().letters.len(),
@@ -907,7 +1286,7 @@ async fn teams_takes_only_what_microsoft_signed_for_this_bot_and_organisation() 
     let claims = |bot: &str| json!({ "iss": "https://api.botframework.com", "aud": bot, "exp": now + 600, "nbf": now - 60, "serviceurl": stand.url() });
     let says_it = |id: &str, tenant: &str| {
         json!({
-            "type": "message", "id": id, "serviceUrl": stand.url(), "timestamp": "2027-01-01T10:00:00Z",
+            "type": "message", "id": id, "channelId": "msteams", "serviceUrl": stand.url(), "timestamp": "2027-01-01T10:00:00Z",
             "text": "<at>Shop</at> is it ready?", "from": { "id": "29:1", "name": "Anna" }, "recipient": { "id": "28:bot-1" },
             "conversation": { "id": "19:x@thread.tacv2;messageid=17", "conversationType": "channel" },
             "channelData": { "tenant": { "id": tenant }, "channel": { "name": "Orders" } },
@@ -916,6 +1295,16 @@ async fn teams_takes_only_what_microsoft_signed_for_this_bot_and_organisation() 
     };
     let (ours, strange) = (says_it("1", "T-1"), says_it("2", "T-2"));
     let old = json!({ "iss": "https://api.botframework.com", "aud": "bot-1", "exp": now - 4_000, "serviceurl": stand.url() });
+    // Signed by Microsoft, and still not a message of Teams.
+    let without = |place: &str| {
+        let mut one = says_it("7", "T-1");
+        *one.pointer_mut(place).unwrap() = Value::Null;
+        one
+    };
+    let mut webchat = says_it("7", "T-1");
+    webchat["channelId"] = "webchat".into();
+    let mut nowhere = claims("bot-1");
+    nowhere["serviceurl"] = "".into();
     let letters = seen(json!([
         delivery(1, microsoft.token(&claims("bot-1")), &ours),
         delivery(2, microsoft.token(&claims("bot-1")), &strange),
@@ -923,6 +1312,14 @@ async fn teams_takes_only_what_microsoft_signed_for_this_bot_and_organisation() 
         delivery(4, microsoft.token(&old), &ours),
         delivery(5, json!({ "authorization": "Bearer a.b.c" }), &ours),
         delivery(6, json!({}), &ours),
+        delivery(7, microsoft.token(&claims("bot-1")), &webchat),
+        delivery(8, microsoft.token(&claims("bot-1")), &without("/channelId")),
+        delivery(9, microsoft.token(&nowhere), &without("/serviceUrl")),
+        delivery(
+            10,
+            microsoft.token(&claims("bot-1")),
+            &without("/channelData/tenant")
+        ),
     ]));
     let db = db();
     let _receiver = receiver(&db, &letters);
@@ -946,7 +1343,7 @@ async fn teams_takes_only_what_microsoft_signed_for_this_bot_and_organisation() 
         (one.channel.as_str(), one.root.as_str()),
         ("19:x@thread.tacv2", "17")
     );
-    assert_eq!(state["after"], 6);
+    assert_eq!(state["after"], 10);
     let target = Target {
         channel: one.channel.clone(),
         root: one.root.clone(),
@@ -974,4 +1371,18 @@ async fn a_service_that_needs_a_public_address_says_so() {
         .message
         .contains("Set up your receiver in Settings under Apps"));
     assert_eq!(setup::info(&db).unwrap(), None);
+}
+
+#[test]
+fn all_connections_together_leave_the_receiver_room_for_messages() {
+    let a_day = |sharing: usize| {
+        let gap = services::gap(Service::WhatsApp, sharing).as_secs();
+        sharing as u64 * 86_400 / gap
+    };
+    assert_eq!(a_day(1), 14_400);
+    assert!((1..=40).all(|sharing| a_day(sharing) <= 43_200));
+    assert_eq!(
+        services::gap(Service::Slack, 40),
+        services::gap(Service::Slack, 0)
+    );
 }
