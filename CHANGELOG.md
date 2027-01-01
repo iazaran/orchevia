@@ -8,6 +8,11 @@ All notable changes are recorded here, following
 
 ### Added
 
+- **Build with AI** is the new name for drafting a whole workflow, and it has its own amber and pink button on Home, in Workflows and in Templates. Describe your work in your own words. Your AI builds the steps, and you check them before anything runs. It is there in Simple and in Advanced.
+- No idea what to write? **Help me describe it** shows ideas for your kind of work and sentences to add, such as "Ask me before you send anything".
+- **When does it start?** follows your words: "every Monday at 9" or "when an invoice arrives in a folder" is recognized, in all five languages. After the draft, **Set up the start** opens the schedule or the watcher already filled in. Nothing starts by itself before you save it there.
+- When the company behind a model stops it, Home and the AI itself say so, with the day and the source. Examples are Claude Opus 4.5 on 22 January 2027, and GPT-4o and GPT-4.1 in the OpenAI API on 14 January 2027. Where the company names one replacement, one click switches the AI to it. A step that fails because its model is gone says that too.
+- Twelve more app setups for AI steps: Dropbox, Fastmail, Cal.com, TickTick, Readwise, Tally, Mailchimp, Bitly, Qonto, Mollie, Semrush and Azure DevOps. That makes 144. They follow the documentation of each company and were not tried with a real account.
 - Is the answer to a task from Home almost right? Write below it what should be different, such as "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task, its files, this answer and your words, and gives a whole new answer in a run of its own. The first answer stays, and you can change the new one again. Only one change at a time works in the folder of a task. This was tested with stand-ins for the AI.
 - When something works differently for people who already use Orchevia, a bar at the top says so until you close it.
 
@@ -15,6 +20,9 @@ All notable changes are recorded here, following
 
 - Runs shows the whole answer to a task from Home, also a long one. Such a task no longer ends with a short summary of its own. For saved workflows and earlier runs, the Report shows the whole reply when the text above its Result heading has up to 1,500 characters. With more text it shows the short result, and **Open full report** has the rest.
 - **What is certain** in Runs is now called **Checks in this run**. When no check ran it is one closed line, and the button to share the checks is inside it.
+- **Draft a workflow** on Home and **Generate** in Workflows are now the same button, **Build with AI**.
+- Cursor's command-line tool is now Grok Build. The text beside it says so. A saved AI that uses it keeps working.
+- The Stripe setup says which keys it takes. From 11 January 2027 Stripe refuses every key that is not an agent API key. If you connected Stripe with another key, make a new one before that day.
 - **Look for changes** is now **Compare with the files now**. It is not there when nothing can be compared. **Prepare a copy to share** is now **Share these checks…**.
 - **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
 

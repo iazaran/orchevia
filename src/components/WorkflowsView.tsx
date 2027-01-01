@@ -2913,14 +2913,17 @@ export function WorkflowsView(): React.JSX.Element {
                       ? 'What do you know about it? (optional)'
                       : 'What should change? (optional)'}
                 </label>
-                <span
-                  className="field-hint"
-                  aria-live="polite"
-                  title="What the workflow asks counts too."
-                >
-                  {requestLength > MAX_GOAL_CHARS && 'Too long · '}
-                  {String(requestLength)} / {String(MAX_GOAL_CHARS)}
-                </span>
+                {/* Only near the end: few people ever write so much. */}
+                {requestLength > MAX_GOAL_CHARS * 0.8 && (
+                  <span
+                    className="field-hint"
+                    aria-live="polite"
+                    title="The start and what the workflow asks count too."
+                  >
+                    {requestLength > MAX_GOAL_CHARS && 'Too long · '}
+                    {String(requestLength)} / {String(MAX_GOAL_CHARS)}
+                  </span>
+                )}
               </div>
               <textarea
                 id="gen-goal"
@@ -2940,6 +2943,11 @@ export function WorkflowsView(): React.JSX.Element {
               />
               {assistanceBase === null && (
                 <>
+                  <StartField
+                    start={start}
+                    disabled={generating || acceptingPreview}
+                    onStart={setStartPick}
+                  />
                   <BuildHelp
                     goal={goal}
                     disabled={generating || acceptingPreview}
@@ -2947,11 +2955,6 @@ export function WorkflowsView(): React.JSX.Element {
                       setGoal(next);
                       requestInput.current?.focus();
                     }}
-                  />
-                  <StartField
-                    start={start}
-                    disabled={generating || acceptingPreview}
-                    onStart={setStartPick}
                   />
                 </>
               )}

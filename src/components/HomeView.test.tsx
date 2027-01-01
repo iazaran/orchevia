@@ -1008,7 +1008,8 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
     goal: 'Build a 5-day Rome itinerary',
   });
   expect(useAppStore.getState()).toMatchObject({ view: 'workflows', ...box });
-  fireEvent.click(screen.getByRole('button', { name: 'Build with AI' }));
+  // “New in this version” further down has the same button, without the task.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
   expect(useAppStore.getState()).toMatchObject({ homeTask: '', homeFiles: [] });
   expect(useAppStore.getState().pendingIntent).toMatchObject({
     goal: expect.stringContaining('invoices.pdf') as string,
