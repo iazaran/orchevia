@@ -7,6 +7,8 @@ import merge from '../test/n8n/merge-batches.json';
 import sub from '../test/n8n/sub-workflow.json';
 import odds from '../test/n8n/disabled-unknown.json';
 import pinned from '../test/n8n/pinned.json';
+import fieldsLast from '../test/n8n/edit-fields-last.json';
+import fieldsLimit from '../test/n8n/edit-fields-limit.json';
 import {
   readReport,
   reportMarkdown,
@@ -74,7 +76,18 @@ const TELL = (text: string): Spec => [
   { text, channelId: { value: 'C1', cachedResultName: 'team' } },
 ];
 
-const all = { webhook, schedule, mail, code, merge, sub, odds, pinned };
+const all = {
+  webhook,
+  schedule,
+  mail,
+  code,
+  merge,
+  sub,
+  odds,
+  pinned,
+  fieldsLast,
+  fieldsLimit,
+};
 
 describe('every import', () => {
   it.each(Object.entries(all))(
@@ -681,6 +694,341 @@ describe('what an expression reads', () => {
     expect(step(made, 'good for Good?').config.data?.changes).toEqual([
       { op: 'take', path: 'good' },
     ]);
+  });
+});
+
+describe('an Edit Fields node that keeps only some fields', () => {
+  const PICKS = [{ from: 'origin' }, { from: 'headers.User-Agent', to: 'User-Agent' }];
+
+  it('is a step of its own at the end, and the report names it', () => {
+    const made = read(fieldsLast);
+    expect(step(made, 'Edit Fields')).toMatchObject({
+      key: 'edit_fields',
+      type: 'data',
+      config: {
+        data: {
+          source: '{{node.get_response.output}}',
+          changes: [{ op: 'fields', fields: PICKS }],
+        },
+      },
+    });
+    expect(ways(made)).toEqual([
+      'start>get_response',
+      'get_response>edit_fields',
+      'edit_fields>end',
+    ]);
+    expect(line(made, 'Edit Fields')).toMatchObject({
+      name: 'Edit Fields',
+      steps: ['edit_fields'],
+      gives: { as: 'items' },
+    });
+  });
+
+  it('gives its own output to the list step after it', () => {
+    const made = read(fieldsLimit);
+    expect(step(made, 'Edit Fields').config.data?.source).toBe(
+      '{{node.get_response.output}}',
+    );
+    expect(step(made, 'Keep one').config.data).toEqual({
+      source: '{{node.edit_fields.output}}',
+      changes: [{ op: 'first', count: 1 }],
+    });
+  });
+
+  const GET: Spec = ['Get', 'httpRequest', { url: 'https://a.example' }];
+  const edit = (
+    fields: Record<string, string>,
+    parameters: Record<string, unknown> = {},
+    more: Record<string, unknown> = {},
+    name = 'Edit',
+  ): Spec => [
+    name,
+    'set',
+    {
+      assignments: {
+        assignments: Object.entries(fields).map(([to, value]) => ({ name: to, value })),
+      },
+      ...parameters,
+    },
+    { typeVersion: 3.4, ...more },
+  ];
+  const EDIT = edit({ origin: '={{ $json.origin }}', who: '={{ $json.user.name }}' });
+  const HARD = edit({ origin: '={{ $json.origin.trim() }}', who: '={{ $json.who }}' });
+  const LIMIT: Spec = ['Limit', 'limit'];
+  const asks = (leftValue: string): Record<string, unknown> => ({
+    conditions: {
+      conditions: [
+        {
+          leftValue,
+          rightValue: 'Ada',
+          operator: { type: 'string', operation: 'equals' },
+        },
+      ],
+    },
+  });
+  /** The nodes with these ways, each with its outputs in order. */
+  const net = (specs: Spec[], to: Record<string, string[][]>): N8nImport =>
+    read({
+      name: 'Net',
+      nodes: [['Go', 'manualTrigger'] as Spec, ...specs].map(
+        ([name, type, parameters = {}, more = {}]) => ({
+          name,
+          type: type.includes('.') ? type : `n8n-nodes-base.${type}`,
+          parameters,
+          ...more,
+        }),
+      ),
+      connections: Object.fromEntries(
+        Object.entries(to).map(([from, outputs]) => [
+          from,
+          { main: outputs.map((names) => names.map((node) => ({ node }))) },
+        ]),
+      ),
+    });
+  const sourceOf = (made: N8nImport, label: string): string =>
+    step(made, label).config.data?.source ?? '';
+  const OWN = '{{node.edit.output}}';
+
+  it.each<[string, Spec, unknown]>([
+    [
+      'sort',
+      ['Next', 'sort', { sortFieldsUi: { sortField: [{ fieldName: 'who' }] } }],
+      { op: 'sort', field: 'who' },
+    ],
+    [
+      'filter',
+      ['Next', 'filter', asks('={{ $json.who }}')],
+      { op: 'keep', field: 'who', test: 'is', value: 'Ada' },
+    ],
+    [
+      'remove duplicates',
+      ['Next', 'removeDuplicates', { compare: 'selectedFields', fieldsToCompare: 'who' }],
+      { op: 'unique', field: 'who' },
+    ],
+    [
+      'split out',
+      ['Next', 'splitOut', { fieldToSplitOut: 'who' }],
+      { op: 'take', path: 'who' },
+    ],
+  ])('gives its own output to %s', (_name, next, change) => {
+    const made = row(GET, EDIT, next);
+    expect(step(made, 'Next').config).toEqual({
+      data: { source: OWN, changes: [change] },
+    });
+    // A field that is gone cannot come back.
+    const gone = JSON.parse(JSON.stringify(next).replace(/who/g, 'url')) as Spec;
+    expect(step(row(GET, EDIT, gone), 'Next').config.unfinished).toMatch(/url/);
+  });
+
+  it('gives its own output to whatever reads single fields behind it', () => {
+    const made = net(
+      [
+        GET,
+        EDIT,
+        LIMIT,
+        ['Ada?', 'if', asks('={{ $json.who }}')],
+        TELL('={{ $json.who }}: {{ $json.origin }}'),
+        ['Judge', '@n8n/n8n-nodes-langchain.agent', { text: '={{ $json.who }}' }],
+        ['All', 'aggregate', { aggregate: 'aggregateAllItemData' }],
+        ['Sum up', '@n8n/n8n-nodes-langchain.agent', { text: '={{ $json.data }}' }],
+      ],
+      {
+        Go: [['Get']],
+        Get: [['Edit']],
+        Edit: [['Limit', 'Ada?', 'Judge', 'All']],
+        'Ada?': [['Tell'], []],
+        All: [['Sum up']],
+      },
+    );
+    expect(sourceOf(made, 'Limit')).toBe(OWN);
+    expect(sourceOf(made, 'who for Ada?')).toBe(OWN);
+    expect(sourceOf(made, 'Text for Tell')).toBe(OWN);
+    expect(step(made, 'Text for Tell').config.data?.changes).toEqual([
+      { op: 'text', template: '{{item.who}}: {{item.origin}}' },
+    ]);
+    expect(sourceOf(made, 'who for Judge')).toBe(OWN);
+    expect(step(made, 'Sum up').config.prompt).toBe(OWN);
+    // By its name too, and never a field that it left out.
+    const named = (path: string): N8nImport =>
+      row(GET, EDIT, LIMIT, TELL(`={{ $('Edit').item.json.${path} }}`));
+    expect(sourceOf(named('who'), 'who for Tell')).toBe(OWN);
+    expect(step(named('url'), 'Tell').config.unfinished).toContain('json.url');
+  });
+
+  it('is no step when only single fields of it are read', () => {
+    const made = row(GET, EDIT, TELL('={{ $json.who }}'));
+    expect(line(made, 'Edit')).toMatchObject({ steps: [], result: 'different' });
+    expect(sourceOf(made, 'Text for Tell')).toBe('{{node.get.output}}');
+    expect(said(made, 'Edit')).not.toMatch(/When the run ends here/);
+  });
+
+  it.each<[string, Spec[]]>([
+    ['a node that does nothing', [['Rest', 'noOp']]],
+    ['a node that is off', [['Rest', 'limit', {}, { disabled: true }]]],
+    ['a wait', [['Rest', 'wait', { amount: 5 }, { typeVersion: 1.1 }]]],
+    ['an approval', [['Rest', 'slack', { operation: 'sendAndWait' }]]],
+    ['an If', [['Rest', 'if', asks('={{ $json.who }}')]]],
+    [
+      'one way of an If',
+      [['Rest', 'if', asks('={{ $json.who }}')], TELL('={{ $json.who }}')],
+    ],
+  ])('is a step when the run can end behind %s', (_name, rest) => {
+    const made = row(GET, EDIT, ...rest);
+    expect(line(made, 'Edit').steps).toEqual(['edit']);
+    expect(sourceOf(made, 'Edit')).toBe('{{node.get.output}}');
+  });
+
+  it('follows two of them, a new name and a feed', () => {
+    const second = edit({ person: '={{ $json.who }}' }, {}, {}, 'Again');
+    const two = row(GET, EDIT, second);
+    expect(ways(two)).toEqual(['start>get', 'get>edit', 'edit>again', 'again>end']);
+    expect(step(two, 'Again').config.data).toEqual({
+      source: OWN,
+      changes: [{ op: 'fields', fields: [{ from: 'who', to: 'person' }] }],
+    });
+    const feed = row(
+      LIST,
+      edit({ title: '={{ $json.title }}', day: '={{ $json.isoDate }}' }),
+      LIMIT,
+    );
+    expect(step(feed, 'Edit').config.data?.changes).toEqual([
+      { op: 'fields', fields: [{ from: 'title' }, { from: 'date', to: 'day' }] },
+    ]);
+    // Its own names are those of n8n, so nothing is renamed any more.
+    expect(line(feed, 'Edit').gives).toEqual({ as: 'items', list: true });
+    expect(line(feed, 'Limit').gives).toEqual({ as: 'items', list: true });
+    // One item of a list is still a list.
+    const first = row(LIST, LIMIT, edit({ title: '={{ $json.title }}' }), [
+      'Ada?',
+      'if',
+      asks('={{ $json.title }}'),
+    ]);
+    expect(line(first, 'Edit').gives).toEqual({ as: 'items', list: true });
+    expect(step(first, 'title for Ada?').config.data).toEqual({
+      source: OWN,
+      changes: [{ op: 'take', path: '[0].title' }],
+    });
+  });
+
+  it('is a step on its own branch only, and inside a way back', () => {
+    const branch = net([GET, EDIT, TELL('={{ $json.url }}')], {
+      Go: [['Get']],
+      Get: [['Edit', 'Tell']],
+    });
+    expect(ways(branch)).toEqual(
+      expect.arrayContaining(['get>edit', 'edit>end', 'get>tell_text', 'tell>end']),
+    );
+    expect(sourceOf(branch, 'Text for Tell')).toBe('{{node.get.output}}');
+    const back = net([GET, EDIT, ['Ada?', 'if', asks('={{ $json.who }}')], LIMIT], {
+      Go: [['Get']],
+      Get: [['Edit']],
+      Edit: [['Ada?']],
+      'Ada?': [['Get'], ['Limit']],
+    });
+    expect(ways(back)).toEqual(
+      expect.arrayContaining(['ada>get:true', 'ada>limit:false']),
+    );
+    expect(sourceOf(back, 'Limit')).toBe(OWN);
+    // Orchevia has no loop over items, so the run stops at it as before.
+    const items = net([GET, ['Each', 'splitInBatches'], EDIT, TELL('Done')], {
+      Go: [['Get']],
+      Get: [['Each']],
+      Each: [['Tell'], ['Edit']],
+      Edit: [['Each']],
+    });
+    expect(step(items, 'Each').config.unfinished).toMatch(/no loop over items/);
+    expect(line(items, 'Edit').steps).toEqual([]);
+  });
+
+  it('goes past one that is off', () => {
+    const off = edit({ a: '={{ $json.a }}' }, {}, { disabled: true });
+    expect(ways(row(GET, off))).toEqual(['start>get', 'get>end']);
+    expect(line(row(GET, off), 'Edit')).toMatchObject({ steps: [], result: 'same' });
+    expect(sourceOf(row(GET, off, LIMIT), 'Limit')).toBe('{{node.get.output}}');
+  });
+
+  const ENDS = /When the run ends here, the result is that of the step before/;
+  const COMES_BACK = /Fields that n8n leaves out here are still in that result/;
+  it.each<[string, Spec]>([
+    ['an expression that does more than read', HARD],
+    ['a fixed value', edit({ origin: '={{ $json.origin }}', kind: 'web' })],
+    ['a whole object', edit({}, { mode: 'raw', jsonOutput: '={ "a": {{ $json.a }} }' })],
+    ['a name with a path', edit({ 'user.name': '={{ $json.who }}' })],
+    ['only the first item', edit({ a: '={{ $json.a }}' }, {}, { executeOnce: true })],
+    ['nothing at all', edit({})],
+  ])('says plainly what is lost at the end with %s', (_name, last) => {
+    const made = row(GET, last);
+    expect(ways(made)).toEqual(['start>get', 'get>end']);
+    expect(line(made, 'Edit')).toMatchObject({ steps: [], result: 'unsupported' });
+    expect(said(made, 'Edit')).toMatch(ENDS);
+    expect(said(made, 'Edit')).toMatch(COMES_BACK);
+    expect(made.notes.join(' ')).toMatch(COMES_BACK);
+    // A list step after it does not take the step before instead.
+    expect(step(row(GET, last, LIMIT), 'Limit').config).toMatchObject({
+      data: { source: '' },
+      unfinished: 'Choose the list that this step works on.',
+    });
+  });
+
+  it('keeps what the first of two selects when nobody can follow the second', () => {
+    const made = row(
+      GET,
+      EDIT,
+      edit({ who: '={{ $json.who.trim() }}' }, {}, {}, 'Again'),
+    );
+    expect(ways(made)).toEqual(['start>get', 'get>edit', 'edit>end']);
+    expect(line(made, 'Edit').steps).toEqual(['edit']);
+    expect(line(made, 'Again').result).toBe('unsupported');
+  });
+
+  it('does not take away fields that n8n keeps', () => {
+    const others = { includeOtherFields: true };
+    const read = { who: '={{ $json.user.name }}' };
+    for (const kept of [
+      edit(read, others),
+      // The versions before 3.3 keep them unless the file says something else.
+      edit(read, {}, { typeVersion: 3.2 }),
+      edit(read, { include: 'all' }, { typeVersion: 3 }),
+    ]) {
+      const made = row(GET, kept);
+      expect(line(made, 'Edit')).toMatchObject({ steps: [], result: 'unsupported' });
+      expect(said(made, 'Edit')).toMatch(ENDS);
+      expect(said(made, 'Edit')).not.toMatch(COMES_BACK);
+    }
+    const none = row(GET, edit(read, { include: 'none' }, { typeVersion: 3.2 }));
+    expect(line(none, 'Edit').steps).toEqual(['edit']);
+    // It changes nothing, so nothing is lost.
+    const same = row(GET, edit({}, others));
+    expect(line(same, 'Edit').result).toBe('different');
+    expect(said(same, 'Edit')).not.toMatch(ENDS);
+  });
+
+  it('says it also where no fields can come back', () => {
+    for (const made of [
+      row(edit({ kind: 'web' })),
+      row(TELL('Hi'), edit({ ok: '={{ $json.ok }}' })),
+    ]) {
+      expect(said(made, 'Edit')).toMatch(ENDS);
+      expect(said(made, 'Edit')).not.toMatch(COMES_BACK);
+    }
+    // Values of a start that an If reads are no result.
+    const values = row(
+      edit({ who: 'Ada' }),
+      ['Ada?', 'if', asks('={{ $json.who }}')],
+      TELL('Hi'),
+    );
+    expect(line(values, 'Edit').result).toBe('different');
+    expect(said(values, 'Edit')).not.toMatch(ENDS);
+  });
+
+  it('stops at a page that is no JSON instead of making empty records', () => {
+    const made = row(GET, edit({ page: '={{ $json.data }}' }));
+    expect(step(made, 'Edit').config.data).toEqual({
+      source: '{{node.get.output}}',
+      read: 'json',
+      changes: [{ op: 'fields', fields: [{ from: 'data', to: 'page' }] }],
+    });
+    expect(said(made, 'Edit')).toMatch(/When the answer is not JSON, the run stops here/);
   });
 });
 

@@ -486,6 +486,45 @@ async fn an_execution_of_n8n_is_compared_without_asking_anybody() {
     assert_eq!(lines(&bench).len(), 0);
 }
 
+/// Edit Fields at the end and before a list step: the fields that it leaves out
+/// do not come back, and a wrong value at the end is found.
+#[tokio::test]
+async fn the_fields_that_n8n_leaves_out_stay_out() {
+    let made = made_by_the_import();
+    let picked = json!({"origin": "demo-origin", "User-Agent": "demo-client"});
+    use Compared::{Different, Same, Untested};
+    let wanted = [
+        (vec![Untested, Same], Verdict::Untested, picked.clone()),
+        (
+            vec![Untested, Different],
+            Verdict::Different,
+            picked.clone(),
+        ),
+        (
+            vec![Untested, Same, Same],
+            Verdict::Untested,
+            json!([picked]),
+        ),
+    ];
+    let trials = made["fields"].as_array().unwrap();
+    assert_eq!(trials.len(), wanted.len());
+    for (one, (results, verdict, text)) in trials.iter().zip(wanted) {
+        let workflow: Workflow = serde_json::from_value(one["workflow"].clone()).unwrap();
+        let example: Example = serde_json::from_value(one["example"].clone()).unwrap();
+        let bench = Bench::new();
+        let case = compared(&bench, &workflow, example).await;
+        let seen = case.n8n.clone().unwrap();
+        let found: Vec<Compared> = seen.steps.iter().map(|line| line.result).collect();
+        assert_eq!(found, results, "{case:#?}");
+        assert_eq!(seen.end.result, *results.last().unwrap());
+        assert_eq!(case.verdict, Some(verdict));
+        let now: Value = serde_json::from_str(&case.now.unwrap().text).unwrap();
+        assert_eq!(now, text);
+        assert_eq!(case.asked.len(), 0);
+        assert_eq!(lines(&bench).len(), 0);
+    }
+}
+
 /// Two ways end well at the same time. The run report takes the last one, and so
 /// does the comparison, whichever of them is like the one of n8n.
 #[tokio::test]

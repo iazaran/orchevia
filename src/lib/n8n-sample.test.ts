@@ -1,4 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import last from '../test/n8n/edit-fields-last.json';
+import lastOther from '../test/n8n/edit-fields-last-other-run.json';
+import lastRun from '../test/n8n/edit-fields-last-run.json';
+import limited from '../test/n8n/edit-fields-limit.json';
+import limitedRun from '../test/n8n/edit-fields-limit-run.json';
 import execution from '../test/n8n/execution.json';
 import merge from '../test/n8n/merge-batches.json';
 import pinned from '../test/n8n/pinned.json';
@@ -43,11 +48,15 @@ const task = (...ways: unknown[][]): Task => ({
   executionStatus: 'success',
   data: { main: ways.map((items) => items.map((json) => ({ json }))) },
 });
-const saved = (runData: Record<string, Task[]>, more: object = {}): unknown => ({
+const saved = (
+  runData: Record<string, Task[]>,
+  more: object = {},
+  lastNodeExecuted?: string,
+): unknown => ({
   id: 7,
   status: 'success',
   startedAt: '2026-12-20T10:00:00.000Z',
-  data: { resultData: { runData } },
+  data: { resultData: { runData, lastNodeExecuted } },
   ...more,
 });
 const order = { body: { id: 5, customer: 'Ada', total: 1200 } };
@@ -348,5 +357,173 @@ describe('Compare with n8n', () => {
     const { n8n, verdict } = await compare(from, sample);
     expect(n8n?.steps.map(({ result }) => result)).toEqual(['same', 'same']);
     expect(verdict).toBe('same');
+  });
+
+  const PICKED = { origin: 'demo-origin', 'User-Agent': 'demo-client' };
+  it.each([
+    {
+      what: 'the fields at the end',
+      file: last,
+      run: lastRun,
+      steps: ['untested', 'same'],
+      end: 'same',
+      verdict: 'untested',
+      now: PICKED,
+    },
+    {
+      what: 'another value at the end',
+      file: last,
+      run: lastOther,
+      steps: ['untested', 'different'],
+      end: 'different',
+      verdict: 'different',
+      now: PICKED,
+    },
+    {
+      what: 'the first item with only these fields',
+      file: limited,
+      run: limitedRun,
+      steps: ['untested', 'same', 'same'],
+      end: 'same',
+      verdict: 'untested',
+      now: [PICKED],
+    },
+  ])('ends with $what of Edit Fields', async ({ file, run, ...wanted }) => {
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    const from = imported(file);
+    const sample = one(run, from);
+    // What n8n ended with is what its last node gave.
+    const { lastNodeExecuted } = run.data.resultData;
+    expect(sample.fromN8n.end).toBe(
+      (gave(sample, lastNodeExecuted) as { gave: string }).gave,
+    );
+    expect(sample.text).toBe(sample.fromN8n.end);
+
+    const { n8n, verdict, now, asked } = await compare(from, sample);
+    expect(n8n?.steps.map(({ result }) => result)).toEqual(wanted.steps);
+    expect(n8n?.steps[0]?.why).toMatch(/answer of n8n was used/);
+    expect(n8n?.end).toMatchObject({ name: lastNodeExecuted, result: wanted.end });
+    expect(verdict).toBe(wanted.verdict);
+    expect(JSON.parse(now?.text ?? '')).toEqual(wanted.now);
+
+    // Nothing went out.
+    expect(fetched).not.toHaveBeenCalled();
+    expect(asked).toEqual([]);
+    expect(now?.actions).toEqual([]);
+    expect(await backend.listOutsideActions({ unsettled: false } as never)).toEqual([]);
+    expect(await backend.listNotifications()).toEqual([]);
+    fetched.mockRestore();
+  });
+
+  const people = [
+    { who: 'Ada', age: 36, mail: 'a@a.example' },
+    { who: 'Ben', age: 40, mail: 'b@b.example' },
+  ];
+  type Nodes = [name: string, type: string, parameters?: object][];
+  const row = (...rest: Nodes): unknown => {
+    const nodes = [['Go', 'manualTrigger'], ['Get', 'httpRequest'], ...rest] as Nodes;
+    return {
+      name: 'People',
+      nodes: nodes.map(([name, type, parameters = {}]) => ({
+        name,
+        type: `n8n-nodes-base.${type}`,
+        typeVersion: type === 'set' ? 3.4 : 2,
+        parameters: type === 'httpRequest' ? { url: 'https://a.invalid' } : parameters,
+      })),
+      connections: Object.fromEntries<unknown>(
+        nodes
+          .slice(1)
+          .map(([name], at) => [nodes[at]?.[0] ?? '', { main: [[{ node: name }]] }]),
+      ),
+    };
+  };
+  const edit = (fields: Record<string, string>): object => ({
+    assignments: {
+      assignments: Object.entries(fields).map(([name, value]) => ({ name, value })),
+    },
+  });
+  const isAda = (leftValue: string): object => ({
+    conditions: {
+      conditions: [
+        {
+          leftValue,
+          rightValue: 'Ada',
+          operator: { type: 'string', operation: 'equals' },
+        },
+      ],
+    },
+  });
+  const EDIT = edit({ who: '={{ $json.who }}', years: '={{ $json.age }}' });
+  const EDITED = people.map(({ who, age }) => ({ who, years: age }));
+
+  it('follows the fields through the steps after Edit Fields', async () => {
+    const from = imported(
+      row(
+        ['Edit', 'set', EDIT],
+        ['Only Ada', 'filter', isAda('={{ $json.who }}')],
+        ['Again', 'set', edit({ person: '={{ $json.who }}' })],
+      ),
+    );
+    const sample = one(
+      saved(
+        {
+          Get: [task(people)],
+          Edit: [task(EDITED)],
+          'Only Ada': [task(EDITED.slice(0, 1))],
+          Again: [task([{ person: 'Ada' }])],
+        },
+        {},
+        'Again',
+      ),
+      from,
+    );
+    const { n8n, now } = await compare(from, sample);
+    expect(n8n?.steps.map(({ name, result }) => [name, result])).toEqual([
+      ['Get', 'untested'],
+      ['Edit', 'same'],
+      ['Only Ada', 'same'],
+      ['Again', 'same'],
+    ]);
+    expect(n8n?.end.result).toBe('same');
+    expect(JSON.parse(now?.text ?? '')).toEqual([{ person: 'Ada' }]);
+  });
+
+  it('does not take the way of an If for what the run ends with', async () => {
+    const [ada] = EDITED;
+    const ends = async (leftValue: string): Promise<TrialCase> => {
+      const from = imported(row(['Edit', 'set', EDIT], ['Ada?', 'if', isAda(leftValue)]));
+      const runData = {
+        Go: [task([{ who: 'Ada' }])],
+        Get: [task(people.slice(0, 1))],
+        Edit: [task([ada])],
+        'Ada?': [task([ada], [])],
+      };
+      return compare(from, one(saved(runData, {}, 'Ada?'), from));
+    };
+    const start = await ends("={{ $('Go').item.json.who }}");
+    expect(start.n8n?.end).toMatchObject({ name: 'Edit', result: 'same' });
+    expect(JSON.parse(start.now?.text ?? '')).toEqual(ada);
+    // The value that the If asks for comes from a step that n8n does not have.
+    const own = await ends('={{ $json.who }}');
+    expect(own.n8n?.steps.map(({ result }) => result)).toEqual([
+      'untested',
+      'same',
+      'same',
+    ]);
+    expect(own.n8n?.end.result).toBe('untested');
+  });
+
+  it('says when n8n ended with a node that is no step here', () => {
+    const from = imported(
+      row(['Edit', 'set', edit({ who: '={{ $json.who.toUpperCase() }}' })]),
+    );
+    const sample = one(
+      saved({ Get: [task(people)], Edit: [task([{ who: 'ADA' }])] }, {}, 'Edit'),
+      from,
+    );
+    expect(sample.fromN8n.end).toBeUndefined();
+    expect(sample.notes).toEqual([
+      'n8n ended with “Edit”, which is not a step here. What it gave is not compared.',
+    ]);
   });
 });

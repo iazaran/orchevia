@@ -749,7 +749,7 @@ What the nodes become:
 | HTTP Request, RSS Read                                                                          | **Web page or service**, without the key                                                                                          |
 | Limit, Sort, Remove Duplicates, Split Out, Filter                                               | **Work on a list**. A Filter for one record becomes a Condition                                                                   |
 | If                                                                                              | **Condition**                                                                                                                     |
-| Edit Fields (Set)                                                                               | No step. The steps after it use its values. A fixed value becomes a question at the start with that answer                        |
+| Edit Fields (Set)                                                                               | **Work on a list** when it only picks fields that a list step or the end needs. Otherwise no step. [More](#edit-fields-from-n8n)  |
 | Slack, Discord, Telegram, Mattermost, Teams                                                     | **Send a message**. You choose who gets it                                                                                        |
 | Wait, up to 12 hours                                                                            | **Wait**                                                                                                                          |
 | Send and wait, Wait for a call, waits of more than 12 hours                                     | **Approval**. When it shows a text that a later step sends, you [approve the exact words](./execution.md#approve-the-exact-words) |
@@ -767,6 +767,37 @@ expression, and the step that needs it is not finished. `first()` and `last()` a
 it is certain that one item comes. The answer of a web address can have several, so there you finish the
 step yourself. An AI gets no more fields of the items than its task names in n8n. When a node reads several fields that Orchevia
 cannot know, each one becomes a question of its own, with the name of the field.
+
+#### Edit Fields from n8n
+
+It becomes the step **Work on a list** with **Keep only some fields** when both of these are true:
+
+- It only picks fields of the step before it, also with a new name, and leaves out all others.
+- Something needs these fields together. The run can end with them, or a Limit, Sort, Filter, Remove
+  Duplicates, Split Out or Aggregate comes after it.
+
+The steps after it then read its result, so a field that it left out does not come back. For example, a web
+address answers with this:
+
+```json
+{
+  "args": { "other": "drop-this" },
+  "headers": { "User-Agent": "demo-client", "Host": "example.invalid" },
+  "origin": "demo-origin",
+  "url": "https://example.invalid/get"
+}
+```
+
+Edit Fields is the last node. It picks `{{ $json.origin }}` as `origin` and
+`{{ $json.headers["User-Agent"] }}` as `User-Agent`. The run ends with this:
+
+```json
+{ "origin": "demo-origin", "User-Agent": "demo-client" }
+```
+
+With a fixed value, an expression that does more than read one field, or **Include Other Input Fields**, it is
+not a step. The steps after it use its values, and a fixed value that they need becomes a question at the start
+with that answer. When the run ends there, its result is that of the step before, and the report says so.
 
 Files of more than 5 MB, files that are not complete and files with several nodes of the same name are
 refused with the reason. Remove pinned data in n8n when a file is too large.
