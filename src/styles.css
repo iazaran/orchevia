@@ -4404,6 +4404,18 @@ body:has(.phone-nav) > .notice-stack {
   bottom: calc(76px + env(safe-area-inset-bottom));
   max-height: calc(100vh - 92px);
 }
+/* The buttons of a question stay at the foot of its run, and a message about that
+   question must not lie on them. */
+body:has(.run-details .approval-buttons) > .notice-stack {
+  bottom: 84px;
+  max-height: calc(100vh - 100px);
+}
+@media (max-width: 640px) {
+  body:has(.run-details .approval-buttons) > .notice-stack {
+    bottom: calc(244px + env(safe-area-inset-bottom));
+    max-height: calc(100vh - 260px);
+  }
+}
 
 .notice-stack .floating-notice {
   flex-shrink: 0;
