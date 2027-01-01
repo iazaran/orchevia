@@ -24,7 +24,7 @@ pub type Bell = Arc<dyn Fn() + Send + Sync>;
 const ROUND: Duration = Duration::from_secs(3);
 /// A conversation is taken up when nothing new came for this long, so that
 /// three short messages get one answer.
-pub(super) const SETTLE: Duration = Duration::from_secs(8);
+pub(super) const SETTLE: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 8_000 });
 /// A short break of the internet is no news.
 const QUIET_FAILURES: u32 = 3;
 
@@ -80,7 +80,9 @@ type Needed = HashMap<(String, String), Option<DateTime<Utc>>>;
 /// it was saved.
 fn needed(db: &SqliteDb) -> Option<Needed> {
     let watchers = db.list_watchers().ok()?;
-    let wanted = watchers.iter().filter(|one| one.enabled && one.kind == WatcherKind::NewMessage);
+    let wanted = watchers
+        .iter()
+        .filter(|one| one.enabled && one.kind == WatcherKind::NewMessage);
     let wanted: Vec<_> = wanted.filter_map(|one| one.chat.as_ref()).collect();
     if wanted.is_empty() {
         return Some(Needed::new());
@@ -88,7 +90,11 @@ fn needed(db: &SqliteDb) -> Option<Needed> {
     let connections = crate::business::list(db).ok()?.into_iter();
     Some(
         connections
-            .filter(|one| wanted.iter().any(|chat| chat.app == one.app && chat.account == one.name))
+            .filter(|one| {
+                wanted
+                    .iter()
+                    .any(|chat| chat.app == one.app && chat.account == one.name)
+            })
             .map(|one| ((one.app, one.name), one.checked_at))
             .collect(),
     )
@@ -196,11 +202,17 @@ fn keep(db: &SqliteDb, line: &Line, letter: &Letter, bell: &Bell) -> Result<(), 
 /// A service took an answer and could not bring it to the customer.
 fn did_not_arrive(db: &SqliteDb, line: &Line, id: &str, why: &str) -> Result<(), Trouble> {
     let broken = |error: crate::db::DbError| Trouble::here(error.to_string());
-    let Some(chat) = db.chat_of_answer(&line.app.id, &line.account, id).map_err(broken)? else {
+    let Some(chat) = db
+        .chat_of_answer(&line.app.id, &line.account, id)
+        .map_err(broken)?
+    else {
         return Ok(());
     };
     let note = format!("An answer did not arrive: {why}");
-    if db.note_once(&chat, &format!("failed-{id}"), &note).map_err(broken)? {
+    if db
+        .note_once(&chat, &format!("failed-{id}"), &note)
+        .map_err(broken)?
+    {
         let place = db.chat_place(&chat).map_err(broken)?;
         let name = place.map_or_else(String::new, |place| place.name);
         super::tell(db, &act::named(&name, &line.app.name), &note, None);

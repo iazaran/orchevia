@@ -13,7 +13,11 @@ pub(crate) fn source(line_app: &str, account: &str) -> String {
     use sha2::{Digest, Sha256};
     let name = account.trim().to_lowercase();
     let digest = Sha256::digest(format!("{line_app}\0{name}").as_bytes());
-    let short: String = digest.iter().take(5).map(|byte| format!("{byte:02x}")).collect();
+    let short: String = digest
+        .iter()
+        .take(5)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     format!("{line_app}-{short}")
 }
 
@@ -68,7 +72,8 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
                 }
             }
             Service::Teams => {
-                let said = teams::is_from_microsoft(line, &body, header("authorization"), letter.at);
+                let said =
+                    teams::is_from_microsoft(line, &body, header("authorization"), letter.at);
                 match said.await {
                     Ok(true) => found.letters.extend(teams::read(state, line, &body)),
                     Ok(false) => {
@@ -77,7 +82,11 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
                     // Without its keys nobody can tell. It stays at the receiver.
                     Err(trouble) => {
                         state["after"] = (letter.id - 1).into();
-                        return if found.letters.is_empty() { Err(trouble) } else { Ok(found) };
+                        return if found.letters.is_empty() {
+                            Err(trouble)
+                        } else {
+                            Ok(found)
+                        };
                     }
                 }
             }

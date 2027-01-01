@@ -59,7 +59,9 @@ async fn token(line: &Line) -> Result<String, Trouble> {
         ];
         let place = crate::web_request::percent(place);
         let address = at(line, &format!("{SIGN_IN}/{place}/oauth2/v2.0/token"));
-        let said = line.ask(Ask::post(address, Content::Form(form)).harmless()).await?;
+        let said = line
+            .ask(Ask::post(address, Content::Form(form)).harmless())
+            .await?;
         let token = said.text("/access_token");
         if said.good() && !token.is_empty() {
             let lasts = said.value["expires_in"].as_u64().unwrap_or(3_600);
@@ -100,7 +102,8 @@ fn part(text: &str) -> Option<Vec<u8>> {
 async fn public_keys(line: &Line, new: bool) -> Result<Value, Trouble> {
     {
         let known = PUBLIC_KEYS.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((keys, _)) = (known.as_ref()).filter(|(_, at)| !new && at.elapsed() < KEYS_FOR) {
+        if let Some((keys, _)) = (known.as_ref()).filter(|(_, at)| !new && at.elapsed() < KEYS_FOR)
+        {
             return Ok(keys.clone());
         }
     }
@@ -167,7 +170,9 @@ pub(super) async fn is_from_microsoft(
     let Some(key) = key else {
         return Ok(false);
     };
-    let meant = key["endorsements"].as_array().is_some_and(|all| all.iter().any(|one| one == "msteams"));
+    let meant = key["endorsements"]
+        .as_array()
+        .is_some_and(|all| all.iter().any(|one| one == "msteams"));
     let (Some(n), Some(e)) = (part(&words(&key, "/n")), part(&words(&key, "/e"))) else {
         return Ok(false);
     };
@@ -225,9 +230,17 @@ pub(super) fn read(state: &mut Value, line: &Line, body: &Value) -> Option<Lette
         title: words(body, "/channelData/channel/name"),
         direct: kind == "personal",
         // A group chat has no threads, so it is one conversation.
-        root: if kind == "groupChat" { "group".into() } else { root },
+        root: if kind == "groupChat" {
+            "group".into()
+        } else {
+            root
+        },
         channel,
-        from: if person.starts_with("28:") { From::OtherBot } else { From::Person },
+        from: if person.starts_with("28:") {
+            From::OtherBot
+        } else {
+            From::Person
+        },
         person,
         name: words(body, "/from/name"),
         mentioned,
@@ -253,7 +266,9 @@ fn no(line: &Line, said: &Said) -> Trouble {
         .unwrap_or_default();
     let meaning = match code.as_str() {
         "ConversationBlockedByUser" => "This person blocked the bot in Teams.",
-        "BotNotInConversationRoster" | "ForbiddenOperationException" => "The bot is not in this Teams conversation any more. Add it there again.",
+        "BotNotInConversationRoster" | "ForbiddenOperationException" => {
+            "The bot is not in this Teams conversation any more. Add it there again."
+        }
         "BotDisabledByAdmin" => "An admin of your organisation turned this bot off.",
         "ConversationNotFound" => "This Teams conversation is not there any more.",
         "MessageSizeTooBig" => "This message is too long for Teams.",
@@ -269,7 +284,9 @@ fn no(line: &Line, said: &Said) -> Trouble {
 pub(super) async fn send(line: &Line, to: &Target, text: &str) -> Result<String, Trouble> {
     let service = words(&to.meta, "/service");
     if service.is_empty() {
-        return Err(line.trouble("In Teams a bot can only answer where somebody wrote to it first."));
+        return Err(
+            line.trouble("In Teams a bot can only answer where somebody wrote to it first.")
+        );
     }
     let conversation = match words(&to.meta, "/conversation") {
         conversation if conversation.is_empty() => to.channel.clone(),
@@ -282,8 +299,8 @@ pub(super) async fn send(line: &Line, to: &Target, text: &str) -> Result<String,
     );
     let body = json!({ "type": "message", "textFormat": "markdown", "text": text });
     let token = token(line).await?;
-    let question = Ask::post(address, Content::Json(body))
-        .header("authorization", format!("Bearer {token}"));
+    let question =
+        Ask::post(address, Content::Json(body)).header("authorization", format!("Bearer {token}"));
     let said = line.ask(question).await?;
     if !said.good() {
         return Err(no(line, &said));

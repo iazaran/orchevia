@@ -18,7 +18,9 @@ fn path(line: &Line, method: &str) -> Result<String, Trouble> {
         !id.is_empty()
             && id.bytes().all(|b| b.is_ascii_digit())
             && rest.len() >= 20
-            && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
     });
     if !fits {
         return Err(Trouble {
@@ -49,7 +51,9 @@ fn no(line: &Line, said: &Said) -> Trouble {
         return plain("Another program reads the messages of this bot at the same time, and Telegram gives them to only one. Close it, or make a bot of its own for Orchevia with @BotFather.");
     }
     if low.contains("bot was blocked") || low.contains("user is deactivated") {
-        return plain("This person blocked the bot or left Telegram, so nothing can be sent to them.");
+        return plain(
+            "This person blocked the bot or left Telegram, so nothing can be sent to them.",
+        );
     }
     if low.contains("bot was kicked") || low.contains("not a member") {
         return plain("The bot is not in this group any more. Add it again in Telegram.");
@@ -112,8 +116,12 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
             // Telegram forgets everything before this with the next question.
             state["offset"] = (id + 1).into();
         }
-        let message = update.get("message").or_else(|| update.get("edited_message"));
-        found.letters.extend(message.and_then(|one| letter(one, (&us.0, &us.1))));
+        let message = update
+            .get("message")
+            .or_else(|| update.get("edited_message"));
+        found
+            .letters
+            .extend(message.and_then(|one| letter(one, (&us.0, &us.1))));
     }
     if state["offset"].is_null() {
         state["offset"] = 0.into();
@@ -134,11 +142,18 @@ fn letter(message: &Value, (us, our_name): (&str, &str)) -> Option<Letter> {
     let files = files(message);
     let mut text = text.to_string();
     if let Some(place) = message.get("location") {
-        text = format!("{text}\n[Location: {}, {}]", place["latitude"], place["longitude"]);
+        text = format!(
+            "{text}\n[Location: {}, {}]",
+            place["latitude"], place["longitude"]
+        );
     }
     if let Some(card) = message.get("contact") {
         let name = [words(card, "/first_name"), words(card, "/last_name")].join(" ");
-        text = format!("{text}\n[Contact: {}, {}]", name.trim(), words(card, "/phone_number"));
+        text = format!(
+            "{text}\n[Contact: {}, {}]",
+            name.trim(),
+            words(card, "/phone_number")
+        );
     }
     if text.trim().is_empty() && files.is_empty() {
         // Somebody came or left, or a sticker.
@@ -184,7 +199,11 @@ fn letter(message: &Value, (us, our_name): (&str, &str)) -> Option<Letter> {
 fn without(text: &str, name: &str) -> String {
     let words = text.split(' ');
     let rest: Vec<&str> = words
-        .filter(|word| !word.trim_end_matches([',', ':', '!', '?', '.']).eq_ignore_ascii_case(name))
+        .filter(|word| {
+            !word
+                .trim_end_matches([',', ':', '!', '?', '.'])
+                .eq_ignore_ascii_case(name)
+        })
         .collect();
     rest.join(" ").trim().to_string()
 }
@@ -221,7 +240,11 @@ fn files(message: &Value) -> Vec<ChatFile> {
 }
 
 pub(super) async fn fetch(line: &Line, file: &ChatFile) -> Result<Vec<u8>, Trouble> {
-    let found = ask(line, Ask::get(path(line, "getFile")?).with("file_id", &file.from)).await?;
+    let found = ask(
+        line,
+        Ask::get(path(line, "getFile")?).with("file_id", &file.from),
+    )
+    .await?;
     let place = words(&found, "/file_path");
     if place.is_empty() || place.contains("..") {
         return Err(line.trouble("Telegram does not give out this file any more."));
@@ -256,19 +279,34 @@ pub(super) async fn send(line: &Line, to: &Target, text: &str) -> Result<String,
     if !to.meta["topic"].is_null() {
         body["message_thread_id"] = to.meta["topic"].clone();
     }
-    let sent = ask(line, Ask::post(path(line, "sendMessage")?, Content::Json(body))).await?;
+    let sent = ask(
+        line,
+        Ask::post(path(line, "sendMessage")?, Content::Json(body)),
+    )
+    .await?;
     Ok(words(&sent, "/message_id"))
 }
 
-pub(super) async fn send_file(line: &Line, to: &Target, file: &Attached) -> Result<String, Trouble> {
+pub(super) async fn send_file(
+    line: &Line,
+    to: &Target,
+    file: &Attached,
+) -> Result<String, Trouble> {
     let mut parts = vec![Part::text("chat_id", &to.channel)];
     if let Some(answers) = answers(to) {
         parts.push(Part::text("reply_parameters", answers.to_string()));
     }
     if !to.meta["topic"].is_null() {
-        parts.push(Part::text("message_thread_id", to.meta["topic"].to_string()));
+        parts.push(Part::text(
+            "message_thread_id",
+            to.meta["topic"].to_string(),
+        ));
     }
     parts.push(Part::file("document", file));
-    let sent = ask(line, Ask::post(path(line, "sendDocument")?, Content::Parts(parts))).await?;
+    let sent = ask(
+        line,
+        Ask::post(path(line, "sendDocument")?, Content::Parts(parts)),
+    )
+    .await?;
     Ok(words(&sent, "/message_id"))
 }

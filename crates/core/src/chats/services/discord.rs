@@ -21,10 +21,15 @@ const WANTS_LESS: u64 = WANTS & !(1 << 15);
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 fn signed(line: &Line, ask: Ask) -> Ask {
-    ask.header("authorization", format!("Bot {}", line.key)).header(
-        "user-agent",
-        concat!("DiscordBot (https://orchevia.dev, ", env!("CARGO_PKG_VERSION"), ")"),
-    )
+    ask.header("authorization", format!("Bot {}", line.key))
+        .header(
+            "user-agent",
+            concat!(
+                "DiscordBot (https://orchevia.dev, ",
+                env!("CARGO_PKG_VERSION"),
+                ")"
+            ),
+        )
 }
 
 async fn ask(line: &Line, ask: Ask) -> Result<Value, Trouble> {
@@ -87,7 +92,10 @@ pub(super) async fn catch_up(line: &Line, looking: Looking<'_>) -> Result<Collec
         let threads = ask(line, Ask::get(format!("/guilds/{id}/threads/active"))).await;
         let threads = threads.unwrap_or_default();
         let threads = threads["threads"].as_array().cloned().unwrap_or_default();
-        let all = channels.as_array_mut().map(std::mem::take).unwrap_or_default();
+        let all = channels
+            .as_array_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
         for channel in all.iter().chain(&threads) {
             if matches!(channel["type"].as_u64(), Some(0 | 5 | 10 | 11 | 12)) {
                 places.push((words(channel, "/id"), words(channel, "/last_message_id")));
@@ -216,10 +224,18 @@ async fn letter(line: &Line, state: &mut Value, message: &Value) -> Option<Lette
     let at = DateTime::parse_from_rfc3339(&words(message, "/timestamp"));
     Some(Letter {
         id: words(message, "/id"),
-        title: if direct || name.is_empty() { String::new() } else { format!("#{name}") },
+        title: if direct || name.is_empty() {
+            String::new()
+        } else {
+            format!("#{name}")
+        },
         direct,
         // A thread of Discord is a channel of its own.
-        root: if matches!(kind, 10..=12) { channel.clone() } else { String::new() },
+        root: if matches!(kind, 10..=12) {
+            channel.clone()
+        } else {
+            String::new()
+        },
         answers: words(message, "/message_reference/message_id"),
         channel,
         person,
@@ -257,7 +273,11 @@ pub(super) async fn fetch(line: &Line, file: &ChatFile) -> Result<Vec<u8>, Troub
 fn nonce(mark: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(mark.as_bytes());
-    digest.iter().take(12).map(|byte| format!("{byte:02x}")).collect()
+    digest
+        .iter()
+        .take(12)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn body(to: &Target, text: &str, mark: &str) -> Value {
@@ -277,7 +297,12 @@ fn body(to: &Target, text: &str, mark: &str) -> Value {
     body
 }
 
-pub(super) async fn send(line: &Line, to: &Target, text: &str, mark: &str) -> Result<String, Trouble> {
+pub(super) async fn send(
+    line: &Line,
+    to: &Target,
+    text: &str,
+    mark: &str,
+) -> Result<String, Trouble> {
     let question = || {
         Ask::post(
             format!("/channels/{}/messages", to.channel),
@@ -287,7 +312,8 @@ pub(super) async fn send(line: &Line, to: &Target, text: &str, mark: &str) -> Re
     let sent = match ask(line, question()).await {
         // The same nonce once more gives the message that is there already.
         Err(trouble) if trouble.arrived == Arrived::Maybe && !trouble.cancelled => {
-            line.rest(Duration::from_millis(if cfg!(test) { 1 } else { 1_500 })).await?;
+            line.rest(Duration::from_millis(if cfg!(test) { 1 } else { 1_500 }))
+                .await?;
             ask(line, question()).await?
         }
         sent => sent?,
@@ -347,7 +373,9 @@ pub(crate) async fn live(
 ) -> Result<(), Trouble> {
     learn_us(line, state).await?;
     let gate = ask(line, Ask::get("/gateway/bot")).await?;
-    let left = gate["session_start_limit"]["remaining"].as_i64().unwrap_or(1_000);
+    let left = gate["session_start_limit"]["remaining"]
+        .as_i64()
+        .unwrap_or(1_000);
     if left < 20 {
         // Too many beginnings in a day, and Discord takes the key away.
         line.rest(Duration::from_secs(600)).await?;
@@ -380,13 +408,18 @@ async fn session(
         again: true,
         ..line.trouble("The connection to Discord broke off.")
     };
-    let url = reqwest::Url::parse(address).map_err(|_| line.trouble("Discord named no address."))?;
+    let url =
+        reqwest::Url::parse(address).map_err(|_| line.trouble("Discord named no address."))?;
     let host = url.host_str().unwrap_or_default().to_string();
     let safe = url.scheme() == "wss" && crate::keys::may_go_to(&line.app.hosts, &host);
     if !safe && !cfg!(test) {
         return Err(line.trouble("Discord named an address that is not its own."));
     }
-    let stream = crate::mailbox::open_stream(&host, url.port_or_known_default().unwrap_or(443), url.scheme() == "ws");
+    let stream = crate::mailbox::open_stream(
+        &host,
+        url.port_or_known_default().unwrap_or(443),
+        url.scheme() == "ws",
+    );
     let stream = stream.await.map_err(|problem| Trouble {
         again: true,
         ..line.trouble(problem)
@@ -444,7 +477,10 @@ async fn session(
                         "token": line.key, "session_id": state["live"]["session"], "seq": state["live"]["seq"],
                     }})
                 };
-                socket.send(Frame::text(hello.to_string())).await.map_err(|_| lost(()))?;
+                socket
+                    .send(Frame::text(hello.to_string()))
+                    .await
+                    .map_err(|_| lost(()))?;
             }
             Some(1) => {
                 let text = json!({ "op": 1, "d": state["live"]["seq"] }).to_string();
@@ -452,8 +488,13 @@ async fn session(
             }
             Some(7) => return Ok(Ended::Resume),
             Some(9) => {
-                line.rest(Duration::from_secs(if cfg!(test) { 0 } else { 3 })).await?;
-                return Ok(if event["d"] == true { Ended::Resume } else { Ended::Anew });
+                line.rest(Duration::from_secs(if cfg!(test) { 0 } else { 3 }))
+                    .await?;
+                return Ok(if event["d"] == true {
+                    Ended::Resume
+                } else {
+                    Ended::Anew
+                });
             }
             Some(11) => heard = true,
             Some(0) => {
@@ -482,7 +523,11 @@ async fn session(
 }
 
 fn identify(line: &Line, state: &Value) -> Value {
-    let wants = if state["less"] == true { WANTS_LESS } else { WANTS };
+    let wants = if state["less"] == true {
+        WANTS_LESS
+    } else {
+        WANTS
+    };
     json!({ "op": 2, "d": {
         "token": line.key, "intents": wants,
         "properties": { "os": std::env::consts::OS, "browser": "orchevia", "device": "orchevia" },

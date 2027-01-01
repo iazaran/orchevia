@@ -37,7 +37,11 @@ fn no(line: &Line, said: &Said) -> Trouble {
     let plain = |text: String| Trouble {
         status: said.status,
         // The answer is a clear no, also with the status 200.
-        arrived: if code.is_empty() { said.arrived } else { Arrived::No },
+        arrived: if code.is_empty() {
+            said.arrived
+        } else {
+            Arrived::No
+        },
         ..line.trouble(text)
     };
     match code.as_str() {
@@ -68,7 +72,9 @@ pub(super) async fn who(line: &Line) -> Result<Company, Trouble> {
     if words(&me, "/bot_id").is_empty() {
         return Err(Trouble {
             status: 401,
-            ..line.trouble("This is the key of a person. Copy the Bot User OAuth Token. It starts with xoxb-.")
+            ..line.trouble(
+                "This is the key of a person. Copy the Bot User OAuth Token. It starts with xoxb-.",
+            )
         });
     }
     Ok(Company {
@@ -86,7 +92,10 @@ fn stamp(at: DateTime<Utc>) -> String {
 fn later<'a>(a: &'a str, b: &'a str) -> &'a str {
     let value = |text: &str| {
         let (whole, part) = text.split_once('.').unwrap_or((text, "0"));
-        (whole.parse::<i64>().unwrap_or(0), part.parse::<i64>().unwrap_or(0))
+        (
+            whole.parse::<i64>().unwrap_or(0),
+            part.parse::<i64>().unwrap_or(0),
+        )
     };
     if value(a) >= value(b) {
         a
@@ -120,9 +129,10 @@ async fn learn_rooms(line: &Line, state: &mut Value, first: bool) -> Result<(), 
         let page = ask(line, question).await?;
         for room in page["channels"].as_array().into_iter().flatten() {
             let id = words(room, "/id");
-            let mut one = known.get(&id).cloned().unwrap_or_else(|| {
-                json!({ "at": stamp(begin), "direct": room["is_im"] == true })
-            });
+            let mut one = known
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| json!({ "at": stamp(begin), "direct": room["is_im"] == true }));
             one["name"] = words(room, "/name").into();
             rooms.insert(id, one);
         }
@@ -227,7 +237,14 @@ async fn read(
         };
         let question = question
             .with("channel", channel)
-            .with("oldest", if after.is_empty() { root.unwrap_or("0") } else { &after })
+            .with(
+                "oldest",
+                if after.is_empty() {
+                    root.unwrap_or("0")
+                } else {
+                    &after
+                },
+            )
             .with("limit", "100")
             .with("cursor", cursor.clone());
         let page = ask(line, question).await?;
@@ -262,7 +279,10 @@ async fn letter(
     message: &Value,
 ) -> Result<Option<Letter>, Trouble> {
     let kind = words(message, "/subtype");
-    if !matches!(kind.as_str(), "" | "file_share" | "thread_broadcast" | "bot_message") {
+    if !matches!(
+        kind.as_str(),
+        "" | "file_share" | "thread_broadcast" | "bot_message"
+    ) {
         return Ok(None);
     }
     let (us, bot) = (words(state, "/us/user"), words(state, "/us/bot"));
@@ -307,7 +327,11 @@ async fn letter(
             name => format!("#{name}"),
         },
         direct,
-        root: if in_thread && !direct { thread.clone() } else { String::new() },
+        root: if in_thread && !direct {
+            thread.clone()
+        } else {
+            String::new()
+        },
         answers: String::new(),
         person,
         name,
@@ -330,13 +354,20 @@ async fn name_of(line: &Line, state: &mut Value, person: &str) -> String {
     let Ok(found) = found else {
         return String::new();
     };
-    let places = ["/user/profile/display_name", "/user/real_name", "/user/name"];
+    let places = [
+        "/user/profile/display_name",
+        "/user/real_name",
+        "/user/name",
+    ];
     let name = places
         .iter()
         .map(|place| words(&found, place))
         .find(|name| !name.trim().is_empty())
         .unwrap_or_default();
-    if state["names"].as_object().is_some_and(|all| all.len() > 500) {
+    if state["names"]
+        .as_object()
+        .is_some_and(|all| all.len() > 500)
+    {
         state["names"] = json!({});
     }
     state["names"][person] = name.clone().into();
@@ -359,7 +390,10 @@ async fn read_text(line: &Line, state: &mut Value, text: &str) -> String {
                 "" => name_of(line, state, person).await,
                 label => label.to_string(),
             };
-            out.push_str(&format!("@{}", if name.is_empty() { "somebody" } else { &name }));
+            out.push_str(&format!(
+                "@{}",
+                if name.is_empty() { "somebody" } else { &name }
+            ));
         } else if place.starts_with('#') {
             out.push_str(&format!("#{label}"));
         } else if let Some(word) = place.strip_prefix('!') {
@@ -471,7 +505,11 @@ pub(super) async fn find(
     Ok(found.map(|one| words(one, "/ts")))
 }
 
-pub(super) async fn send_file(line: &Line, to: &Target, file: &Attached) -> Result<String, Trouble> {
+pub(super) async fn send_file(
+    line: &Line,
+    to: &Target,
+    file: &Attached,
+) -> Result<String, Trouble> {
     let form = vec![
         ("filename".to_string(), file.name.clone()),
         ("length".to_string(), file.bytes.len().to_string()),
@@ -502,7 +540,11 @@ pub(super) async fn send_file(line: &Line, to: &Target, file: &Attached) -> Resu
     if !thread.is_empty() {
         body["thread_ts"] = thread.into();
     }
-    ask(line, Ask::post("/files.completeUploadExternal", Content::Json(body))).await?;
+    ask(
+        line,
+        Ask::post("/files.completeUploadExternal", Content::Json(body)),
+    )
+    .await?;
     // Slack gives no number of the message, only the one of the file.
     Ok(id)
 }

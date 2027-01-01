@@ -24,7 +24,14 @@
     "airtable": "airtable, airtable.com",
     "clickup": "clickup, clickup.com",
     "brevo": "brevo, sendinblue",
-    "clockify": "clockify, clockify.me"
+    "clockify": "clockify, clockify.me",
+    "conversations": "",
+    "slack": "slack, slack.com",
+    "whatsapp": "whatsapp, whats app, whatsapp business, wa business",
+    "whatsapp-twilio": "twilio, whatsapp with twilio, whatsapp twilio, twilio.com",
+    "telegram": "telegram, telegram bot, telegram.org",
+    "discord": "discord, discord.com",
+    "teams": "microsoft teams, ms teams, teams chat, teams channel, teams kanal, canal teams, teams kanaal"
   },
   "searchOnly": {
     "billit": "bill it",

@@ -115,8 +115,8 @@ fn together(app: &App, key: String, second: String) -> String {
 }
 
 fn apart(app: &App, secret: &str) -> (String, String) {
-    let both: Option<Both> = (app.sign_in.second.as_ref())
-        .and_then(|_| serde_json::from_str(secret).ok());
+    let both: Option<Both> =
+        (app.sign_in.second.as_ref()).and_then(|_| serde_json::from_str(secret).ok());
     both.map_or_else(
         || (secret.to_string(), String::new()),
         |both| (both.key, both.second),
@@ -251,7 +251,8 @@ pub(crate) fn key_of(db: &SqliteDb, app: &App, name: &str) -> Option<String> {
 pub fn missing(db: &SqliteDb, app: &App, name: &str, scopes: bool) -> Option<String> {
     if app.is_own() {
         return lines(db).is_empty().then(|| {
-            "Connect Slack, WhatsApp, Telegram, Discord or Teams in Settings under Apps first.".into()
+            "Connect Slack, WhatsApp, Telegram, Discord or Teams in Settings under Apps first."
+                .into()
         });
     }
     let found = match find(db, app, name) {
@@ -394,7 +395,9 @@ pub(super) fn prepare(
         (Some(key), old) => {
             // The second one of before stays when the person left it empty.
             let before = old.filter(|_| app.sign_in.second.is_some());
-            let before = before.and_then(|old| saved(old).ok()).map(|(_, second)| second);
+            let before = before
+                .and_then(|old| saved(old).ok())
+                .map(|(_, second)| second);
             let second = second.or(before).unwrap_or_default();
             together(app, key.to_string(), second)
         }

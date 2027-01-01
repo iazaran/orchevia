@@ -343,8 +343,14 @@ pub(crate) async fn number_of(line: &Line, to: &str) -> Result<Option<(String, S
         }
         Service::WhatsApp | Service::Twilio => {
             let is_phone = (7..=15).contains(&digits.len())
-                && to.chars().all(|c| c.is_ascii_digit() || " +-().".contains(c));
-            let plus = if line.service == Service::Twilio { "+" } else { "" };
+                && to
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || " +-().".contains(c));
+            let plus = if line.service == Service::Twilio {
+                "+"
+            } else {
+                ""
+            };
             is_phone.then(|| (format!("{plus}{digits}"), format!("+{digits}")))
         }
         Service::Teams => None,
@@ -419,7 +425,8 @@ fn styled(service: Service, text: &str) -> String {
             continue;
         }
         let bare = line.trim_start_matches('#');
-        let heading = bare.len() < line.len() && line.len() - bare.len() <= 6 && bare.starts_with(' ');
+        let heading =
+            bare.len() < line.len() && line.len() - bare.len() <= 6 && bare.starts_with(' ');
         let line = if heading { bare.trim() } else { line };
         lines.push(links(&bold(line, service)));
     }
@@ -433,7 +440,11 @@ fn bold(line: &str, service: Service) -> String {
     if parts.len() < 3 || parts.len() % 2 == 0 {
         return line.to_string();
     }
-    let mark = if service == Service::Telegram { "" } else { "*" };
+    let mark = if service == Service::Telegram {
+        ""
+    } else {
+        "*"
+    };
     parts.join(mark)
 }
 
@@ -448,8 +459,11 @@ fn links(line: &str) -> String {
             let end = address.find(')')?;
             let address = &address[..end];
             let is_link = address.starts_with("https://") || address.starts_with("http://");
-            (is_link && !words.contains('[') && !address.contains(' '))
-                .then_some((words, address, start + middle + 2 + end + 1))
+            (is_link && !words.contains('[') && !address.contains(' ')).then_some((
+                words,
+                address,
+                start + middle + 2 + end + 1,
+            ))
         });
         let Some((words, address, after)) = found else {
             out.push_str(&rest[..=start]);

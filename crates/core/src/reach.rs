@@ -486,7 +486,11 @@ impl Collector {
                     use crate::business::Talk;
                     match action.talk() {
                         Some(Talk::Sends) if own => {
-                            return add(Group::Sends, "Answers people on", "the service they wrote on");
+                            return add(
+                                Group::Sends,
+                                "Answers people on",
+                                "the service they wrote on",
+                            );
                         }
                         Some(Talk::Sends) => return add(Group::Sends, "Sends messages to", app),
                         Some(Talk::HandsOver) => {

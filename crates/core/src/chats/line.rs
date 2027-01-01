@@ -386,11 +386,20 @@ impl Line {
         };
         let message = match said.status {
             401 => return self.key_refused(&quote),
-            403 => format!("The connection “{}” is not allowed to do this in {name}.{quote}", self.account),
+            403 => format!(
+                "The connection “{}” is not allowed to do this in {name}.{quote}",
+                self.account
+            ),
             404 | 410 => format!("{name} did not find this.{quote}"),
             429 => format!("{name} gets too many messages right now. Try again in a few minutes."),
-            408 | 500..=599 => format!("{name} has a problem right now (error {}). Try again later.{quote}", said.status),
-            _ if words.is_empty() => format!("{name} refused this without a reason (error {}).", said.status),
+            408 | 500..=599 => format!(
+                "{name} has a problem right now (error {}). Try again later.{quote}",
+                said.status
+            ),
+            _ if words.is_empty() => format!(
+                "{name} refused this without a reason (error {}).",
+                said.status
+            ),
             _ => format!("{name} refused this: {words}"),
         };
         Trouble {

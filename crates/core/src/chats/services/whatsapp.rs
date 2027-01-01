@@ -42,7 +42,9 @@ pub(super) fn meaning(code: &str) -> Option<&'static str> {
 fn no(line: &Line, said: &Said) -> Trouble {
     let code = said.text("/error/code");
     if code == "190" {
-        return line.key_refused(" The key that Meta shows at first ends after a few hours. One of a system user stays.");
+        return line.key_refused(
+            " The key that Meta shows at first ends after a few hours. One of a system user stays.",
+        );
     }
     if let Some(meaning) = meaning(&code) {
         return Trouble {
@@ -52,7 +54,11 @@ fn no(line: &Line, said: &Said) -> Trouble {
         };
     }
     let details = said.text("/error/error_data/details");
-    let words = if details.is_empty() { said.text("/error/message") } else { details };
+    let words = if details.is_empty() {
+        said.text("/error/message")
+    } else {
+        details
+    };
     line.no(said, &words)
 }
 
@@ -62,10 +68,13 @@ fn number(line: &Line) -> String {
 }
 
 pub(super) async fn who(line: &Line) -> Result<Company, Trouble> {
-    let question = Ask::get(format!("/{}", number(line)))
-        .with("fields", "display_phone_number,verified_name");
+    let question =
+        Ask::get(format!("/{}", number(line))).with("fields", "display_phone_number,verified_name");
     let me = ask(line, question).await?;
-    let (name, phone) = (words(&me, "/verified_name"), words(&me, "/display_phone_number"));
+    let (name, phone) = (
+        words(&me, "/verified_name"),
+        words(&me, "/display_phone_number"),
+    );
     if phone.is_empty() {
         return Err(line.trouble("This is no phone number ID. It stands in the Meta app under WhatsApp and API Setup, below the number."));
     }
@@ -80,7 +89,11 @@ pub(super) async fn who(line: &Line) -> Result<Company, Trouble> {
     }
     Ok(Company {
         id: number(line),
-        name: if name.is_empty() { phone } else { format!("{name}, {phone}") },
+        name: if name.is_empty() {
+            phone
+        } else {
+            format!("{name}, {phone}")
+        },
     })
 }
 
@@ -100,7 +113,9 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
     let pairs = text.as_bytes().chunks(2);
     pairs
         .map(|pair| {
-            let pair = std::str::from_utf8(pair).ok().filter(|pair| pair.len() == 2)?;
+            let pair = std::str::from_utf8(pair)
+                .ok()
+                .filter(|pair| pair.len() == 2)?;
             u8::from_str_radix(pair, 16).ok()
         })
         .collect()
@@ -117,7 +132,9 @@ pub(super) fn read(line: &Line, body: &Value, found: &mut Collected) {
         }
         let contacts = value["contacts"].as_array().cloned().unwrap_or_default();
         for message in value["messages"].as_array().into_iter().flatten() {
-            found.letters.extend(letter(message, &contacts, From::Person));
+            found
+                .letters
+                .extend(letter(message, &contacts, From::Person));
         }
         // What the business wrote in the WhatsApp app on its phone.
         for message in value["message_echoes"].as_array().into_iter().flatten() {
@@ -130,7 +147,12 @@ pub(super) fn read(line: &Line, body: &Value, found: &mut Collected) {
             let error = &status["errors"][0];
             let code = words(error, "/code");
             let why = meaning(&code).map_or_else(
-                || [words(error, "/error_data/details"), words(error, "/title")].into_iter().find(|one| !one.is_empty()).unwrap_or_default(),
+                || {
+                    [words(error, "/error_data/details"), words(error, "/title")]
+                        .into_iter()
+                        .find(|one| !one.is_empty())
+                        .unwrap_or_default()
+                },
                 String::from,
             );
             found.failed.push((words(status, "/id"), why));
@@ -141,18 +163,24 @@ pub(super) fn read(line: &Line, body: &Value, found: &mut Collected) {
 fn letter(message: &Value, contacts: &[Value], from: From) -> Option<Letter> {
     let kind = words(message, "/type");
     // Somebody wrote from it, or the business wrote to it.
-    let person = [words(message, if from == From::Us { "/to" } else { "/from" }), words(message, "/from_user_id")];
+    let person = [
+        words(message, if from == From::Us { "/to" } else { "/from" }),
+        words(message, "/from_user_id"),
+    ];
     let person = person.into_iter().find(|one| !one.is_empty())?;
     let body = &message[kind.as_str()];
     let mut files = Vec::new();
     let text = match kind.as_str() {
         "text" => words(message, "/text/body"),
         "button" => words(message, "/button/text"),
-        "interactive" => ["/interactive/button_reply/title", "/interactive/list_reply/title"]
-            .iter()
-            .map(|place| words(message, place))
-            .find(|text| !text.is_empty())
-            .unwrap_or_default(),
+        "interactive" => [
+            "/interactive/button_reply/title",
+            "/interactive/list_reply/title",
+        ]
+        .iter()
+        .map(|place| words(message, place))
+        .find(|text| !text.is_empty())
+        .unwrap_or_default(),
         "image" | "document" | "audio" | "video" | "sticker" => {
             let kind_of_file = words(body, "/mime_type");
             let end = match kind_of_file.split(';').next().unwrap_or_default() {
@@ -166,7 +194,11 @@ fn letter(message: &Value, contacts: &[Value], from: From) -> Option<Letter> {
             };
             let name = words(body, "/filename");
             files.push(ChatFile {
-                name: if name.is_empty() { format!("{kind}.{end}") } else { name },
+                name: if name.is_empty() {
+                    format!("{kind}.{end}")
+                } else {
+                    name
+                },
                 kind: kind_of_file,
                 size: 0,
                 from: words(body, "/id"),
@@ -202,7 +234,11 @@ fn letter(message: &Value, contacts: &[Value], from: From) -> Option<Letter> {
         channel: person.clone(),
         direct: true,
         answers: words(message, "/context/id"),
-        name: if name.is_empty() && from == From::Person { format!("+{person}") } else { name },
+        name: if name.is_empty() && from == From::Person {
+            format!("+{person}")
+        } else {
+            name
+        },
         person,
         text,
         files,
@@ -237,7 +273,13 @@ async fn message(line: &Line, to: &Target, kind: &str, part: Value) -> Result<St
 }
 
 pub(super) async fn send(line: &Line, to: &Target, text: &str) -> Result<String, Trouble> {
-    message(line, to, "text", json!({ "body": text, "preview_url": false })).await
+    message(
+        line,
+        to,
+        "text",
+        json!({ "body": text, "preview_url": false }),
+    )
+    .await
 }
 
 /// A message that Meta approved before. It can go out at any time, and costs.
@@ -257,7 +299,11 @@ pub(crate) async fn send_template(
     message(line, to, "template", template).await
 }
 
-pub(super) async fn send_file(line: &Line, to: &Target, file: &Attached) -> Result<String, Trouble> {
+pub(super) async fn send_file(
+    line: &Line,
+    to: &Target,
+    file: &Attached,
+) -> Result<String, Trouble> {
     let kind = kind_of(&file.name);
     let parts = vec![
         Part::text("messaging_product", "whatsapp"),
@@ -270,5 +316,11 @@ pub(super) async fn send_file(line: &Line, to: &Target, file: &Attached) -> Resu
     if matches!(kind, "image/jpeg" | "image/png") && file.bytes.len() < 5_000_000 {
         return message(line, to, "image", json!({ "id": id })).await;
     }
-    message(line, to, "document", json!({ "id": id, "filename": file.name })).await
+    message(
+        line,
+        to,
+        "document",
+        json!({ "id": id, "filename": file.name }),
+    )
+    .await
 }

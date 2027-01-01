@@ -236,7 +236,11 @@ pub fn needs(workflow: &Workflow) -> Vec<Need> {
             NodeKind::Http => {
                 if let Some((app, _)) = config.app_action.as_ref().and_then(|one| one.known()) {
                     let any = "a service with messages, such as Telegram or Slack";
-                    add(NeedKind::App, if app.is_own() { any } else { &app.name }, node);
+                    add(
+                        NeedKind::App,
+                        if app.is_own() { any } else { &app.name },
+                        node,
+                    );
                 }
                 if let Some(website) = &config.website {
                     add(NeedKind::Website, website.name.trim(), node);

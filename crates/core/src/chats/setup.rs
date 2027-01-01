@@ -60,12 +60,17 @@ pub fn info(db: &SqliteDb) -> Result<Option<ReceiverInfo>, String> {
         else {
             continue;
         };
-        let (address, word) = services::receiver_address(db, &app.id, &account)?.unwrap_or_default();
+        let (address, word) =
+            services::receiver_address(db, &app.id, &account)?.unwrap_or_default();
         doors.push(DoorInfo {
             app: app.id.clone(),
             account,
             address,
-            word: if service == services::Service::WhatsApp { word } else { String::new() },
+            word: if service == services::Service::WhatsApp {
+                word
+            } else {
+                String::new()
+            },
         });
     }
     Ok(Some(ReceiverInfo {

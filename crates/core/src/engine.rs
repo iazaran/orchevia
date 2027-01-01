@@ -1410,9 +1410,7 @@ impl Engine {
             .db
             .list_active_runs()?
             .iter()
-            .any(|r| {
-                r.workflow_id == workflow.id && !r.execution.options.practice() && !apart(r)
-            })
+            .any(|r| r.workflow_id == workflow.id && !r.execution.options.practice() && !apart(r))
         {
             return Err(EngineError::Validation(format!(
                 "'{}' {WORKSPACE_BUSY}. Let it finish, or cancel it, before starting another, or give the workflow a project folder.",
@@ -6774,7 +6772,9 @@ fn run_workspace(
     }
     let root = crate::workspace::root(db)?;
     let folder = crate::workspace::workflow_folder(&root, &workflow.name, &workflow.id);
-    let chat = inputs.get("chatId").filter(|id| crate::chats::is_chat_id(id));
+    let chat = inputs
+        .get("chatId")
+        .filter(|id| crate::chats::is_chat_id(id));
     let folder = chat.map_or(folder.clone(), |id| crate::chats::chat_folder(&folder, id));
     Some(folder.to_string_lossy().into_owned())
 }

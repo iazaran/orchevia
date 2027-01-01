@@ -220,12 +220,7 @@ fn may_answer(db: &SqliteDb, place: &Place, run: &str) -> Result<(), Trouble> {
 
 /// What the person wrote under “To”: a conversation, a name, a channel, or a
 /// number of the service.
-async fn goes_to(
-    db: &SqliteDb,
-    line: &Line,
-    to: &str,
-    free: bool,
-) -> Result<Goes, Trouble> {
+async fn goes_to(db: &SqliteDb, line: &Line, to: &str, free: bool) -> Result<Goes, Trouble> {
     let (app, account, to) = (line.app.id.as_str(), line.account.as_str(), to.trim());
     let service = line.app.name.clone();
     let place = match db.chat_place(to).map_err(broken)? {
@@ -295,7 +290,9 @@ fn attached(given: &Given, file: Option<&[u8]>) -> Option<Attached> {
 
 fn one(record: Vec<(&str, Value)>) -> Record {
     let filled = record.into_iter().filter(|(_, value)| *value != "");
-    filled.map(|(name, value)| (name.to_string(), value)).collect()
+    filled
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
 }
 
 pub(crate) async fn run(
@@ -307,7 +304,10 @@ pub(crate) async fn run(
     let db = door.db();
     let text = |name: &str| text_of(given.scope.get(name));
     let goes = Goes::in_scope(given);
-    let goes = || goes.clone().ok_or_else(|| Trouble::here("It is not known where this goes."));
+    let goes = || {
+        goes.clone()
+            .ok_or_else(|| Trouble::here("It is not known where this goes."))
+    };
     let single = |record| Done {
         records: vec![one(record)],
         ..Done::default()
@@ -472,7 +472,15 @@ pub(super) fn hand_over(
     if !changed {
         return Ok(());
     }
-    let note = ("", "", if reason.trim().is_empty() { "Handed over to you" } else { reason });
+    let note = (
+        "",
+        "",
+        if reason.trim().is_empty() {
+            "Handed over to you"
+        } else {
+            reason
+        },
+    );
     let run = Some(run).filter(|run| !run.is_empty());
     db.keep_answer(chat, Direction::Note, note, &[], run)
         .map_err(|error| error.to_string())?;
@@ -544,7 +552,9 @@ fn read(path: &std::path::Path, service: Service, name: &str) -> Result<Attached
         return Err("This is no file, or it is empty.".into());
     }
     Ok(Attached {
-        name: path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+        name: path
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
         bytes: std::fs::read(path).map_err(cannot)?,
     })
 }

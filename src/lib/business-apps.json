@@ -5860,7 +5860,7 @@
         "smba.trafficmanager.net",
         "login.microsoftonline.com",
         "login.botframework.com",
-        "teams.microsoft.com"
+        "*.teams.microsoft.com"
       ],
       "wire": "chat",
       "says": ["error/message"],

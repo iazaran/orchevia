@@ -65,9 +65,15 @@ impl Scheduler {
 
     /// From when on this watcher counts. The first check after it was turned on
     /// says so.
-    fn messages_since(&self, watcher: &Watcher, now: DateTime<Utc>) -> Result<DateTime<Utc>, String> {
-        if let Some(Since { since }) = self.watch_state(watcher)? {
-            return Ok(since);
+    fn messages_since(
+        &self,
+        watcher: &Watcher,
+        now: DateTime<Utc>,
+    ) -> Result<DateTime<Utc>, String> {
+        if watcher.last_checked_at.is_some() {
+            if let Some(Since { since }) = self.watch_state(watcher)? {
+                return Ok(since);
+            }
         }
         self.save_watch_state(watcher, &Since { since: now })?;
         Ok(now)
@@ -88,7 +94,11 @@ impl Scheduler {
         let others = self.rivals(rule)?;
         let active = self.db.list_active_runs().map_err(failed)?;
         let (mut runs, mut waits, mut old) = (Vec::new(), 0, 0);
-        for mut waiting in self.db.waiting_chats(&rule.app, &rule.account).map_err(failed)? {
+        for mut waiting in self
+            .db
+            .waiting_chats(&rule.app, &rule.account)
+            .map_err(failed)?
+        {
             let known = Known {
                 known: self.db.chat_had_run(&waiting.chat).map_err(failed)?,
             };
@@ -111,7 +121,8 @@ impl Scheduler {
             waiting.messages = before;
             self.take(&waiting, "before")?;
             waiting.messages = news;
-            let (Some(one), Some(last)) = (waiting.messages.first(), waiting.messages.last()) else {
+            let (Some(one), Some(last)) = (waiting.messages.first(), waiting.messages.last())
+            else {
                 continue;
             };
             if now - last.at > Duration::hours(OLD_AFTER) {
@@ -121,13 +132,14 @@ impl Scheduler {
             }
             let settled = now - last.kept_at >= settle()
                 || now - one.kept_at >= Duration::seconds(LONGEST_SETTLE);
-            let busy = (active.iter())
-                .any(|run| run.inputs.get("chatId") == Some(&waiting.chat));
+            let busy = (active.iter()).any(|run| run.inputs.get("chatId") == Some(&waiting.chat));
             if !settled || busy || *budget == 0 {
                 waits += 1;
                 continue;
             }
-            let answers = self.db.answers_since(&waiting.chat, now - Duration::hours(1));
+            let answers = self
+                .db
+                .answers_since(&waiting.chat, now - Duration::hours(1));
             if answers.map_err(failed)? >= MOST_AN_HOUR {
                 let who = act::named(&waiting.name, service_name(rule));
                 let reason = format!("{MOST_AN_HOUR} automatic answers within an hour. Two programs may be writing to each other.");
@@ -135,7 +147,9 @@ impl Scheduler {
                 self.take(&waiting, "person")?;
                 continue;
             }
-            let run = self.start_for_chat(starter, watcher, rule, &waiting, budget).await?;
+            let run = self
+                .start_for_chat(starter, watcher, rule, &waiting, budget)
+                .await?;
             runs.extend(run);
         }
         if old > 0 {
@@ -148,7 +162,9 @@ impl Scheduler {
         }
         // What is there is done. Only now say that nothing new can come.
         let lines = self.db.chat_lines().map_err(failed)?;
-        let own = lines.into_iter().find(|one| one.app == rule.app && one.account == rule.account);
+        let own = lines
+            .into_iter()
+            .find(|one| one.app == rule.app && one.account == rule.account);
         if let Some(line) = own.filter(|line| !line.problem.is_empty() && runs.is_empty()) {
             return Err(line.problem);
         }
@@ -163,7 +179,10 @@ impl Scheduler {
         if ids.is_empty() {
             return Ok(false);
         }
-        let taken = self.db.take_messages(&ids, "", what).map_err(|error| error.to_string())?;
+        let taken = self
+            .db
+            .take_messages(&ids, "", what)
+            .map_err(|error| error.to_string())?;
         Ok(taken > 0)
     }
 
@@ -179,7 +198,9 @@ impl Scheduler {
             })
             .collect();
         all.sort_by(|(one, a), (other, b)| {
-            let heavy = b.weight(other.words.as_deref()).cmp(&a.weight(one.words.as_deref()));
+            let heavy = b
+                .weight(other.words.as_deref())
+                .cmp(&a.weight(one.words.as_deref()));
             heavy.then_with(|| one.id.cmp(&other.id))
         });
         Ok(all)
@@ -188,7 +209,11 @@ impl Scheduler {
     /// The app ended while it started a run: find out whether the run began.
     fn recover_messages(&self, rule: &ChatRule) -> Result<(), String> {
         let failed = |error: crate::db::DbError| error.to_string();
-        for (id, taken) in self.db.begun_messages(&rule.app, &rule.account).map_err(failed)? {
+        for (id, taken) in self
+            .db
+            .begun_messages(&rule.app, &rule.account)
+            .map_err(failed)?
+        {
             let event = taken.trim_start_matches("start:");
             match self.db.event_run(event).map_err(failed)? {
                 Some(run) => self.db.message_run(&[id], &run).map_err(failed)?,
@@ -318,7 +343,10 @@ pub(super) async fn bring(line: &super::line::Line, file: &mut ChatFile, folder:
     let bytes = match services::fetch(line, file).await {
         Ok(bytes) => bytes,
         Err(trouble) => {
-            eprintln!("[messages] a file could not be fetched: {}", trouble.message);
+            eprintln!(
+                "[messages] a file could not be fetched: {}",
+                trouble.message
+            );
             return;
         }
     };
@@ -363,13 +391,29 @@ fn event(
             text
         }
     };
-    let name = if waiting.name.is_empty() { &waiting.title } else { &waiting.name };
+    let name = if waiting.name.is_empty() {
+        &waiting.title
+    } else {
+        &waiting.name
+    };
     Ok(HashMap::from([
         ("chatId".to_string(), waiting.chat.clone()),
         ("chatApp".to_string(), service_name(rule).to_string()),
-        ("chatFrom".to_string(), or(outside_text(name), "(unknown sender)")),
-        ("chatText".to_string(), or(outside_text(&text), "(only files)")),
-        ("chatHistory".to_string(), or(outside_text(history), "(this is the first message)")),
-        ("chatFiles".to_string(), serde_json::to_string(&files.paths).map_err(|e| e.to_string())?),
+        (
+            "chatFrom".to_string(),
+            or(outside_text(name), "(unknown sender)"),
+        ),
+        (
+            "chatText".to_string(),
+            or(outside_text(&text), "(only files)"),
+        ),
+        (
+            "chatHistory".to_string(),
+            or(outside_text(history), "(this is the first message)"),
+        ),
+        (
+            "chatFiles".to_string(),
+            serde_json::to_string(&files.paths).map_err(|e| e.to_string())?,
+        ),
     ]))
 }

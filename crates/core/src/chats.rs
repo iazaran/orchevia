@@ -367,8 +367,12 @@ pub async fn answer(
 pub async fn rooms(db: &SqliteDb, app: &str, account: &str) -> Result<Vec<Room>, String> {
     let app = crate::business::app(app).ok_or("Orchevia does not know this app.")?;
     let line = crate::business::line(db, app, account)?;
-    let mut found = services::rooms(&line).await.map_err(|trouble| trouble.message)?;
-    let known = db.known_rooms(&app.id, account).map_err(|e| e.to_string())?;
+    let mut found = services::rooms(&line)
+        .await
+        .map_err(|trouble| trouble.message)?;
+    let known = db
+        .known_rooms(&app.id, account)
+        .map_err(|e| e.to_string())?;
     for room in known {
         if !found.iter().any(|one| one.id == room.id) {
             found.push(room);
@@ -408,9 +412,7 @@ fn new_id() -> String {
 
 /// Whether this is the number of a conversation, and so a safe name of a folder.
 pub(crate) fn is_chat_id(id: &str) -> bool {
-    id.len() == 21
-        && id.starts_with('c')
-        && id.bytes().skip(1).all(|byte| byte.is_ascii_hexdigit())
+    id.len() == 21 && id.starts_with('c') && id.bytes().skip(1).all(|byte| byte.is_ascii_hexdigit())
 }
 
 const CHAT: &str = "SELECT c.id, c.app, c.account, c.name, c.title, c.direct, c.state, c.reason, c.last_at,
@@ -466,12 +468,7 @@ fn home_of(conn: &Connection, line: (&str, &str), letter: &Letter) -> rusqlite::
 
 impl SqliteDb {
     /// Keep a message that came. The same one a second time changes nothing.
-    pub(crate) fn keep_letter(
-        &self,
-        app: &str,
-        account: &str,
-        letter: &Letter,
-    ) -> DbResult<Kept> {
+    pub(crate) fn keep_letter(&self, app: &str, account: &str, letter: &Letter) -> DbResult<Kept> {
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         let root = home_of(&tx, (app, account), letter)?;
@@ -715,7 +712,12 @@ impl SqliteDb {
     }
 
     /// The private conversation with somebody, by the number of the service.
-    pub(crate) fn direct_chat(&self, app: &str, account: &str, channel: &str) -> DbResult<Option<Place>> {
+    pub(crate) fn direct_chat(
+        &self,
+        app: &str,
+        account: &str,
+        channel: &str,
+    ) -> DbResult<Option<Place>> {
         let id: Option<String> = self
             .connection()?
             .query_row(
@@ -728,7 +730,12 @@ impl SqliteDb {
     }
 
     /// The private conversations with somebody of this name.
-    pub(crate) fn chats_called(&self, app: &str, account: &str, name: &str) -> DbResult<Vec<String>> {
+    pub(crate) fn chats_called(
+        &self,
+        app: &str,
+        account: &str,
+        name: &str,
+    ) -> DbResult<Vec<String>> {
         let conn = self.connection()?;
         let mut statement = conn.prepare(
             "SELECT id, name FROM chats WHERE app = ?1 AND account = ?2 AND direct = 1 AND name <> '' ORDER BY last_at DESC",
@@ -753,7 +760,12 @@ impl SqliteDb {
     }
 
     /// The conversation that has a message of ours with this number.
-    pub(crate) fn chat_of_answer(&self, app: &str, account: &str, id: &str) -> DbResult<Option<String>> {
+    pub(crate) fn chat_of_answer(
+        &self,
+        app: &str,
+        account: &str,
+        id: &str,
+    ) -> DbResult<Option<String>> {
         Ok(self
             .connection()?
             .query_row(
@@ -816,7 +828,9 @@ impl SqliteDb {
             chat,
             messages,
             more,
-            closed: place.and_then(|place| services::closed(&place)).unwrap_or_default(),
+            closed: place
+                .and_then(|place| services::closed(&place))
+                .unwrap_or_default(),
         }))
     }
 
@@ -1018,7 +1032,11 @@ impl SqliteDb {
                 Direction::In => "Customer",
                 _ => "We",
             };
-            let mut line = format!("{} {who}: {}", message.at.format("%Y-%m-%d %H:%M"), message.text);
+            let mut line = format!(
+                "{} {who}: {}",
+                message.at.format("%Y-%m-%d %H:%M"),
+                message.text
+            );
             if !message.files.is_empty() {
                 let names: Vec<&str> = message.files.iter().map(|one| one.name.as_str()).collect();
                 line.push_str(&format!(" [{}]", names.join(", ")));
@@ -1036,7 +1054,12 @@ impl SqliteDb {
     // -- For the part that collects ----------------------------------------------------
 
     /// What began the conversations of channels that somebody wrote in lately.
-    pub(crate) fn active_roots(&self, app: &str, account: &str, since: DateTime<Utc>) -> DbResult<Vec<(String, String)>> {
+    pub(crate) fn active_roots(
+        &self,
+        app: &str,
+        account: &str,
+        since: DateTime<Utc>,
+    ) -> DbResult<Vec<(String, String)>> {
         let conn = self.connection()?;
         let mut statement = conn.prepare(
             "SELECT channel, root FROM chats WHERE app = ?1 AND account = ?2 AND direct = 0 AND root <> '' AND last_at >= ?3
@@ -1049,7 +1072,12 @@ impl SqliteDb {
     }
 
     /// The private conversations since then, each with its last message.
-    pub(crate) fn direct_channels(&self, app: &str, account: &str, since: DateTime<Utc>) -> DbResult<Vec<(String, String)>> {
+    pub(crate) fn direct_channels(
+        &self,
+        app: &str,
+        account: &str,
+        since: DateTime<Utc>,
+    ) -> DbResult<Vec<(String, String)>> {
         let conn = self.connection()?;
         let mut statement = conn.prepare(
             "SELECT c.channel, m.outside_id FROM chats c JOIN chat_messages m ON m.id =
@@ -1068,7 +1096,10 @@ impl SqliteDb {
             "SELECT channel, max(title) FROM chats WHERE app = ?1 AND account = ?2 AND direct = 0 AND title <> '' GROUP BY channel",
         )?;
         let rows = statement.query_map([app, account], |row| {
-            Ok(Room { id: row.get(0)?, name: row.get(1)? })
+            Ok(Room {
+                id: row.get(0)?,
+                name: row.get(1)?,
+            })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -1131,8 +1162,9 @@ impl SqliteDb {
 
     pub fn chat_lines(&self) -> DbResult<Vec<LineInfo>> {
         let conn = self.connection()?;
-        let mut statement =
-            conn.prepare("SELECT app, account, problem, looked_at FROM chat_lines ORDER BY app, account")?;
+        let mut statement = conn.prepare(
+            "SELECT app, account, problem, looked_at FROM chat_lines ORDER BY app, account",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok(LineInfo {
                 app: row.get(0)?,

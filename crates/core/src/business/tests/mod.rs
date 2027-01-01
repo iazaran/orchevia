@@ -122,6 +122,10 @@ fn the_list_of_apps_can_be_read_and_every_name_in_it_exists() {
         assert!(app.docs.starts_with("https://"), "{}", app.id);
         assert!(app.base.starts_with("https://"), "{}", app.id);
         assert!(!app.says.is_empty());
+        if app.is_own() {
+            assert!(app.hosts.is_empty() && app.sign_in.kind == SignInKind::None);
+            continue;
+        }
         let own_host = app.settings.iter().any(|one| one.name == "address");
         assert_eq!(app.hosts.is_empty(), own_host, "{}", app.id);
         if app.sign_in.kind == SignInKind::Microsoft {
@@ -161,6 +165,8 @@ fn the_list_of_apps_can_be_read_and_every_name_in_it_exists() {
                 check_request(&place, &first.request, &known);
                 known.push(format!("first.{}", first.name));
             }
+            // Messages go their own way (`chats/services.rs`).
+            assert_eq!(app.has_messages(), deed.request.path.is_null(), "{place}");
             check_request(&place, &deed.request, &known);
             if let Some(also) = &deed.also {
                 let with = app.action(&also.with).unwrap();
@@ -190,6 +196,9 @@ fn the_list_of_apps_can_be_read_and_every_name_in_it_exists() {
                     "{place}"
                 );
             }
+        }
+        if app.has_messages() {
+            check_messages(app);
         }
         let shown = app.actions.iter().filter(|one| !one.hidden).count();
         assert!((2..=8).contains(&shown), "{} has {shown}", app.id);
@@ -223,6 +232,22 @@ fn a_try_with_a_real_account_is_data_of_an_app_or_an_action() {
         list.apps[1].actions[0].tested.as_ref().unwrap().account,
         "a free trial"
     );
+}
+
+/// Every service for messages has the same two actions, and one for templates
+/// where the service wants them.
+fn check_messages(app: &App) {
+    let service = crate::chats::Service::of(&app.id).unwrap();
+    assert!(app.action("send-message").is_some() && app.action("list-conversations").is_some());
+    let templates = app.id.starts_with("whatsapp");
+    assert_eq!(
+        app.action("send-template").is_some(),
+        templates,
+        "{}",
+        app.id
+    );
+    let takes_files = app.action("send-message").unwrap().field("file").is_some();
+    assert_eq!(takes_files, service.largest_file() > 0, "{}", app.id);
 }
 
 fn check_fields(place: &str, app: &App, fields: &[catalog::Field]) {
@@ -947,6 +972,7 @@ pub(crate) async fn sign_in_to_sage(
         name: name.into(),
         settings: BTreeMap::from([("client".into(), "client-1".into())]),
         key: None,
+        second: None,
     };
     let (connection, secret) = connections::prepare(db, app("sage").unwrap(), &new).unwrap();
     // A free port, so that tests do not wait for each other.
@@ -1644,6 +1670,7 @@ async fn a_connection_is_checked_before_it_is_kept_and_its_key_stays_out_of_the_
         name: bench.name(),
         settings: BTreeMap::new(),
         key: Some(key.into()),
+        second: None,
     };
     let problem = save(&bench.db, again("wrong-key-0123456789"))
         .await
@@ -1829,6 +1856,7 @@ async fn what_a_person_types_for_a_connection_is_checked() {
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect(),
         key: Some("key".into()),
+        second: None,
     };
     let no = async |new: NewConnection| save(&db, new).await.unwrap_err();
     assert!(no(new("odoo", "", &[]))

@@ -77,7 +77,9 @@ fn time(message: &Value) -> DateTime<Utc> {
 pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collected, Trouble> {
     let Looking { state, first, .. } = looking;
     let now = Utc::now();
-    let last = state["at"].as_i64().and_then(|at| DateTime::from_timestamp(at, 0));
+    let last = state["at"]
+        .as_i64()
+        .and_then(|at| DateTime::from_timestamp(at, 0));
     // Twilio sorts by whole days, and a message can arrive a little late.
     let since = (last.unwrap_or(now) - Duration::minutes(30)).max(now - Duration::days(7));
     let mut known: Vec<String> = (state["known"].as_array().into_iter().flatten())
@@ -125,7 +127,11 @@ async fn letter(line: &Line, message: &Value) -> Result<Letter, Trouble> {
     let number = from.trim_start_matches("whatsapp:").to_string();
     let mut files = Vec::new();
     if words(message, "/num_media").parse::<u32>().unwrap_or(0) > 0 {
-        let list = ask(line, Ask::get(path(line, &format!("Messages/{id}/Media.json")))).await?;
+        let list = ask(
+            line,
+            Ask::get(path(line, &format!("Messages/{id}/Media.json"))),
+        )
+        .await?;
         for one in list["media_list"].as_array().into_iter().flatten() {
             let kind = words(one, "/content_type");
             let end = kind.rsplit('/').next().unwrap_or("bin").to_string();
@@ -177,10 +183,18 @@ pub(super) async fn fetch(line: &Line, file: &ChatFile) -> Result<Vec<u8>, Troub
     Ok(said.bytes)
 }
 
-async fn message(line: &Line, to: &Target, mut form: Vec<(String, String)>) -> Result<String, Trouble> {
+async fn message(
+    line: &Line,
+    to: &Target,
+    mut form: Vec<(String, String)>,
+) -> Result<String, Trouble> {
     form.push(("From".into(), phone(line.setting("number"))));
     form.push(("To".into(), phone(&to.channel)));
-    let sent = ask(line, Ask::post(path(line, "Messages.json"), Content::Form(form))).await?;
+    let sent = ask(
+        line,
+        Ask::post(path(line, "Messages.json"), Content::Form(form)),
+    )
+    .await?;
     Ok(words(&sent, "/sid"))
 }
 
@@ -216,10 +230,8 @@ pub(super) async fn find(
         .with("To", phone(&to.channel))
         .with("PageSize", "20");
     let page = ask(line, question).await?;
-    let fits = |one: &&Value| {
-        words(one, "/body") == text && time(one) >= since - Duration::seconds(5)
-    };
+    let fits =
+        |one: &&Value| words(one, "/body") == text && time(one) >= since - Duration::seconds(5);
     let found = page["messages"].as_array().into_iter().flatten().find(fits);
     Ok(found.map(|one| words(one, "/sid")))
 }
-
