@@ -7216,7 +7216,7 @@ body:has(.phone-nav) > .notice-stack {
   }
   .home-simple .home-goal-actions > .btn {
     flex: 1 1 auto;
-    min-height: 42px;
+    min-height: 44px;
   }
   .home-simple .home-examples {
     align-items: stretch;
@@ -7224,7 +7224,7 @@ body:has(.phone-nav) > .notice-stack {
   }
   .home-simple .home-examples .filter-chip {
     justify-content: flex-start;
-    min-height: 42px;
+    min-height: 44px;
   }
   .wizard-example > svg {
     display: none;
@@ -10626,7 +10626,15 @@ textarea.textarea,
   ) {
     min-height: 44px;
   }
-  :is(.card-dismiss, .notice-dismiss, .modal-dismiss) {
+  :is(
+    .card-dismiss,
+    .notice-dismiss,
+    .modal-dismiss,
+    .btn.btn-icon,
+    .agent-profile-row .agent-icon-button,
+    .segmented-option,
+    .switch
+  ) {
     min-width: 44px;
   }
   :is(.input, .select):not(textarea, [type='checkbox'], [type='radio'], [type='color']) {
@@ -10642,7 +10650,7 @@ textarea.textarea,
   .btn.btn-inline::after {
     content: '';
     position: absolute;
-    inset: -6px 0;
+    inset: -7px 0;
   }
   .card-dismiss {
     top: 4px;
@@ -10663,13 +10671,33 @@ textarea.textarea,
   :where(label:has(> input[type='checkbox'], > input[type='radio'])) {
     padding-block: 12px;
   }
-  .home-link {
+  .home-link,
+  .help-mark {
     position: relative;
   }
   .home-link::after {
     content: '';
     position: absolute;
     inset: -13px 0;
+  }
+  .help-mark::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+  /* The whole row of a run opens it. */
+  .home-list > li {
+    position: relative;
+  }
+  .home-list-name.home-link {
+    position: static;
+  }
+  .home-list-name.home-link::after {
+    inset: 0;
+  }
+  /* Above the larger place of the link beside it. */
+  .home-workflow-run {
+    position: relative;
   }
   summary {
     min-height: 44px;

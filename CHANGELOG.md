@@ -32,6 +32,7 @@ All notable changes are recorded here, following
 - Before a run starts, Orchevia says how many answers are missing, and takes you to them, instead of **Ready**. In Simple, **Dry run** is under **More ways to run**.
 - The search (Ctrl/⌘ + K) understands everyday words. "Dark", "mailbox" or "stop automation" lead to the right place, also inside Settings.
 - Messages no longer pile up in the corner. The newest one is there, a problem that it covers comes back after it, and what you have read goes away when you open another page or window. The note after a switch between Simple and Advanced is shorter and closes by itself.
+- On a phone, small signs such as the help mark, the plus between two steps and a row of a recent run answer to a finger beside them too.
 - **Usage & costs** begins with this month, the same days as on Home, and shows one amount. Without your plans, that is the API value under its own name. The other numbers are under **How this is counted**, which is open in Advanced.
 - In a wide window, the pages of Settings stand in a list at the side. General begins with the language and how Orchevia looks. The version, the updates and **Run setup again** are further down.
 - The number beside the Inbox also counts each run that waits for you. **Sent and changed** is in the Inbox on a phone too, as on the computer.
