@@ -126,6 +126,15 @@ function overdueNote(schedule: Schedule): string | null {
     : 'It starts with the next look, within a minute, unless a limit holds it.';
 }
 
+/** What the last look brought, or why there is none yet. */
+function lastResult({ enabled, kind, lastResult }: Watcher): string {
+  if (lastResult !== undefined) return lastResult;
+  if (!enabled) return kind === 'newMessage' ? 'Nothing yet' : 'never checked';
+  return kind === 'newMessage'
+    ? 'Waiting for the first message'
+    : 'Waiting for first check';
+}
+
 /** A form that another page began opens this page anew, also when it is open. */
 export function AutomationsView(): React.JSX.Element {
   const pending = useAppStore((s) => s.pendingAutomation);
@@ -311,9 +320,11 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     setMessage(
       !watcher.enabled
         ? `Saved watcher '${watcher.name}'. It is off.`
-        : recordsFirst(watcher.kind) && watcher.startWithNewest !== true
-          ? `Saved watcher '${watcher.name}'. It first records what is already there.`
-          : `Saved watcher '${watcher.name}'. The first check comes now.`,
+        : watcher.kind === 'newMessage'
+          ? `Saved watcher '${watcher.name}'. The next message starts a run.`
+          : recordsFirst(watcher.kind) && watcher.startWithNewest !== true
+            ? `Saved watcher '${watcher.name}'. It first records what is already there.`
+            : `Saved watcher '${watcher.name}'. The first check comes now.`,
     );
     reload();
   };
@@ -569,8 +580,10 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
           </div>
         )}
 
-        {schedules.length > 0 && (
-          <h2 className="section-title">Schedules ({schedules.length})</h2>
+        {schedules.length + watchers.length > 0 && (
+          <h2 className="section-title">
+            Your automations ({schedules.length + watchers.length})
+          </h2>
         )}
         <div className="tool-grid">
           {schedules.map((s) => (
@@ -601,12 +614,6 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               }}
             />
           ))}
-        </div>
-
-        {watchers.length > 0 && (
-          <h2 className="section-title">Watchers ({watchers.length})</h2>
-        )}
-        <div className="tool-grid">
           {watchers.map((w) => (
             <div
               key={w.id}
@@ -663,10 +670,12 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                   <dt>Starts when</dt>
                   <dd>{KINDS[w.kind].title}</dd>
                 </div>
-                <div>
-                  <dt>Check every</dt>
-                  <dd>{everyText(w.checkIntervalSecs)}</dd>
-                </div>
+                {w.kind !== 'newMessage' && (
+                  <div>
+                    <dt>Check every</dt>
+                    <dd>{everyText(w.checkIntervalSecs)}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>{place(w).label}</dt>
                   <dd title={place(w).text}>{place(w).text}</dd>
@@ -695,39 +704,35 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
                     <dd title={w.pattern}>{w.pattern}</dd>
                   </div>
                 )}
-                <div>
-                  <dt>Next check</dt>
-                  <dd title={current ? watcherNextCheck(w) : undefined}>
-                    {!current
-                      ? 'Not known'
-                      : !w.enabled
-                        ? 'Paused'
-                        : watcherNextCheck(w) !== undefined
-                          ? formatTime(watcherNextCheck(w) ?? '')
-                          : 'It checks soon'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Last check</dt>
-                  <dd title={w.lastCheckedAt}>
-                    {w.lastCheckedAt !== undefined
-                      ? formatTime(w.lastCheckedAt)
-                      : 'never'}
-                  </dd>
-                </div>
+                {/* A message starts its run when it comes. */}
+                {w.kind !== 'newMessage' && (
+                  <>
+                    <div>
+                      <dt>Next check</dt>
+                      <dd title={current ? watcherNextCheck(w) : undefined}>
+                        {!current
+                          ? 'Not known'
+                          : !w.enabled
+                            ? 'Paused'
+                            : watcherNextCheck(w) !== undefined
+                              ? formatTime(watcherNextCheck(w) ?? '')
+                              : 'It checks soon'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Last check</dt>
+                      <dd title={w.lastCheckedAt}>
+                        {w.lastCheckedAt !== undefined
+                          ? formatTime(w.lastCheckedAt)
+                          : 'never'}
+                      </dd>
+                    </div>
+                  </>
+                )}
               </dl>
-              <div
-                className="watcher-result"
-                title={
-                  w.lastResult ??
-                  (w.enabled ? 'Waiting for first check' : 'never checked')
-                }
-              >
+              <div className="watcher-result" title={lastResult(w)}>
                 <span className="field-label">Last result</span>
-                <span>
-                  {w.lastResult ??
-                    (w.enabled ? 'Waiting for first check' : 'never checked')}
-                </span>
+                <span>{lastResult(w)}</span>
               </div>
               {!w.enabled && w.lastCheckedAt !== undefined && asksAboutPause(w) && (
                 <p className="field-hint">

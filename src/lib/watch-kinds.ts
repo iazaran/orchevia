@@ -195,7 +195,8 @@ export function watchedPlace(
       const channel = chat?.channelName ?? chat?.channel;
       return {
         label: 'Messages',
-        text: [app, chat?.account, channel].filter(Boolean).join(' · '),
+        // A connection often has the name of its service.
+        text: [...new Set([app, chat?.account, channel])].filter(Boolean).join(' · '),
       };
     }
     case 'folderChanged':
