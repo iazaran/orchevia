@@ -7,6 +7,7 @@ use super::calls::{Door, Trouble, Way};
 use super::catalog::{app, App, SignInKind, Wire, MICROSOFT};
 use super::fields;
 use super::fill::Scope;
+use crate::chats::line::Line;
 use crate::db::SqliteDb;
 use crate::outlook;
 use chrono::{DateTime, Utc};
@@ -91,6 +92,35 @@ pub struct NewConnection {
     pub settings: BTreeMap<String, String>,
     /// Absent: the key that is saved stays.
     pub key: Option<String>,
+    /// The second secret of an app that can have one. Absent: it stays.
+    pub second: Option<String>,
+}
+
+/// A key with its second secret, as the credential store keeps them.
+#[derive(Serialize, Deserialize)]
+struct Both {
+    key: String,
+    second: String,
+}
+
+fn together(app: &App, key: String, second: String) -> String {
+    if app.sign_in.second.is_none() || second.is_empty() {
+        return key;
+    }
+    serde_json::to_string(&Both {
+        key: key.clone(),
+        second,
+    })
+    .unwrap_or(key)
+}
+
+fn apart(app: &App, secret: &str) -> (String, String) {
+    let both: Option<Both> = (app.sign_in.second.as_ref())
+        .and_then(|_| serde_json::from_str(secret).ok());
+    both.map_or_else(
+        || (secret.to_string(), String::new()),
+        |both| (both.key, both.second),
+    )
 }
 
 impl From<Connection> for ConnectionInfo {
@@ -155,6 +185,9 @@ fn same(a: &str, b: &str) -> bool {
 
 /// The connection that a step names.
 pub fn find(db: &SqliteDb, app: &App, name: &str) -> Result<ConnectionInfo, String> {
+    if app.is_own() {
+        return Ok(own(app));
+    }
     let family = app.family();
     list(db)?
         .into_iter()
@@ -166,6 +199,22 @@ pub fn find(db: &SqliteDb, app: &App, name: &str) -> Result<ConnectionInfo, Stri
                 app.name
             )
         })
+}
+
+/// A part of Orchevia is always there.
+fn own(app: &App) -> ConnectionInfo {
+    ConnectionInfo {
+        app: app.id.clone(),
+        name: String::new(),
+        settings: BTreeMap::new(),
+        company: None,
+        checked_at: None,
+        problem: String::new(),
+        key_name: String::new(),
+        mailbox: String::new(),
+        personal: false,
+        allowed: Vec::new(),
+    }
 }
 
 /// Which connections there are, for an approval that goes on by itself: with
@@ -184,8 +233,11 @@ pub fn connected_apps(db: &SqliteDb) -> Vec<String> {
     let allows = |app: &App, one: &ConnectionInfo| {
         one.app == app.family() && app.sign_in.scopes.iter().all(|s| one.allowed.contains(s))
     };
+    let has_messages = |one: &ConnectionInfo| app(&one.app).is_some_and(App::has_messages);
     (super::catalog().apps.iter())
-        .filter(|app| all.iter().any(|one| allows(app, one)))
+        .filter(|app| {
+            (app.is_own() && all.iter().any(has_messages)) || all.iter().any(|one| allows(app, one))
+        })
         .map(|app| app.id.clone())
         .collect()
 }
@@ -197,6 +249,11 @@ pub(crate) fn key_of(db: &SqliteDb, app: &App, name: &str) -> Option<String> {
 
 /// Why a step with this connection cannot start, if it cannot.
 pub fn missing(db: &SqliteDb, app: &App, name: &str, scopes: bool) -> Option<String> {
+    if app.is_own() {
+        return lines(db).is_empty().then(|| {
+            "Connect Slack, WhatsApp, Telegram, Discord or Teams in Settings under Apps first.".into()
+        });
+    }
     let found = match find(db, app, name) {
         Ok(found) => found,
         Err(problem) => return Some(problem),
@@ -297,8 +354,12 @@ pub(crate) fn host_of(db: &SqliteDb, app: &App, name: &str) -> Option<String> {
 /// same name is changed.
 pub async fn save(db: &SqliteDb, new: NewConnection) -> Result<Saved, String> {
     let app = app(&new.app).ok_or("Orchevia does not know this app.")?;
-    if matches!(app.sign_in.kind, SignInKind::Microsoft | SignInKind::Sage) {
-        return Err(format!("{} is connected by signing in.", app.name));
+    match app.sign_in.kind {
+        SignInKind::Microsoft | SignInKind::Sage => {
+            return Err(format!("{} is connected by signing in.", app.name));
+        }
+        SignInKind::None => return Err(format!("{} needs no connection.", app.name)),
+        _ => {}
     }
     let (connection, secret) = prepare(db, app, &new)?;
     keep_checked(db, app, connection, &secret).await
@@ -327,8 +388,16 @@ pub(super) fn prepare(
         .as_deref()
         .map(str::trim)
         .filter(|key| !key.is_empty());
+    let second = new.second.as_deref().map(|text| text.trim().to_string());
+    let saved = |old: &Connection| crate::keys::read(&old.key).map(|key| apart(app, &key.value));
     let secret = match (typed, old) {
-        (Some(key), _) => key.to_string(),
+        (Some(key), old) => {
+            // The second one of before stays when the person left it empty.
+            let before = old.filter(|_| app.sign_in.second.is_some());
+            let before = before.and_then(|old| saved(old).ok()).map(|(_, second)| second);
+            let second = second.or(before).unwrap_or_default();
+            together(app, key.to_string(), second)
+        }
         (None, Some(old)) => {
             // A key that is saved goes on only to where it went before.
             if hosts(app, &old.settings) != hosts(app, &settings) {
@@ -337,7 +406,8 @@ pub(super) fn prepare(
                     app.sign_in.key_label
                 ));
             }
-            crate::keys::read(&old.key)?.value
+            let (key, before) = saved(old)?;
+            together(app, key, second.unwrap_or(before))
         }
         (None, None) => return Err(format!("Paste the {}.", app.sign_in.key_label)),
     };
@@ -374,7 +444,15 @@ pub(super) async fn keep_checked(
     let mut door = Door::with(db, app, &connection, secret)?;
     door.typed = true;
     let companies = door.check().await.map_err(|trouble| trouble.message)?;
+    let before = (all(db)?.into_iter())
+        .find(|one| one.app == app.id && same(&one.name, &connection.name))
+        .and_then(|one| one.company);
     choose(&mut connection, &companies);
+    if app.has_messages() && before.is_some_and(|one| Some(one) != connection.company) {
+        // Another bot has other messages.
+        db.forget_line(&app.id, &connection.name)
+            .map_err(|error| error.to_string())?;
+    }
     connection.checked_at = Some(Utc::now());
     crate::keys::save(
         db,
@@ -509,6 +587,10 @@ pub async fn remove(db: &SqliteDb, app_id: &str, name: &str) -> Result<(), Strin
     }
     crate::keys::remove(db, &connection.key)?;
     forget_companies();
+    if app.has_messages() {
+        db.delete_chats_of(&app.id, &connection.name)
+            .map_err(|error| error.to_string())?;
+    }
     change(db, |all| {
         all.retain(|one| !(one.app == connection.app && one.name == connection.name));
     })
@@ -516,9 +598,27 @@ pub async fn remove(db: &SqliteDb, app_id: &str, name: &str) -> Result<(), Strin
 
 // -- Opening the door -------------------------------------------------------------
 
+/// The way to a service with messages, for the part that collects them.
+pub(crate) fn line(db: &SqliteDb, app: &'static App, name: &str) -> Result<Line, String> {
+    let door = Door::of(db, app, &kept(db, app, name)?)?;
+    door.line()
+        .ok_or_else(|| format!("{} has no messages.", app.name))
+}
+
+/// The connections to services with messages: the id of the app and the name.
+pub(crate) fn lines(db: &SqliteDb) -> Vec<(&'static App, String)> {
+    let all = all(db).unwrap_or_default().into_iter();
+    all.filter_map(|one| Some((app(&one.app).filter(|app| app.has_messages())?, one.name)))
+        .collect()
+}
+
 impl<'a> Door<'a> {
     /// The way into an app with the connection that a step names.
     pub fn open(db: &'a SqliteDb, app: &'static App, name: &str) -> Result<Self, String> {
+        if app.is_own() {
+            let (scope, base) = (Scope::default(), String::new());
+            return Ok(Self::new(db, app, String::new(), scope, base, Way::Own));
+        }
         if app.sign_in.kind == SignInKind::Microsoft {
             let account = find(db, app, name)?;
             if let Some(problem) = missing(db, app, name, true) {
@@ -585,7 +685,24 @@ impl<'a> Door<'a> {
         } else {
             connection.base.clone()
         };
-        let way = Way::of(app, connection, &scope, secret)?;
+        let way = match crate::chats::Service::of(&app.id).filter(|_| app.has_messages()) {
+            Some(service) => {
+                let (key, second) = apart(app, secret);
+                Way::Chat(Box::new(Line {
+                    service,
+                    app,
+                    account: connection.name.clone(),
+                    settings: connection.settings.clone(),
+                    key,
+                    second,
+                    us: None,
+                    base: base.clone(),
+                    typed: false,
+                    cancel: Arc::default(),
+                }))
+            }
+            None => Way::of(app, connection, &scope, secret)?,
+        };
         let mut door = Self::new(db, app, connection.name.clone(), scope, base, way);
         door.company.clone_from(&connection.company);
         Ok(door)
@@ -594,6 +711,7 @@ impl<'a> Door<'a> {
     /// Before something is changed: the key still opens the company that the
     /// person connected.
     pub async fn same_company(&self) -> Result<(), Trouble> {
+        // A bot has no company that could be another one: its key is the bot.
         let Some(company) = self.company.as_ref().filter(|_| self.app.who.is_some()) else {
             return Ok(());
         };

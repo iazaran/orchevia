@@ -1844,6 +1844,13 @@ impl<'a> Look<'a> {
         }
         let account = action.account.trim();
         let finding = self.finding(here, "app-connection-missing", Kind::App, Place::Step);
+        if app.is_own() {
+            match crate::business::missing(self.db, app, "", false) {
+                Some(problem) => self.say(finding, Self::fails(here), problem, "Open Settings under Apps."),
+                None => self.fine(finding, String::from("Your conversations are on this computer.")),
+            }
+            return;
+        }
         self.fine(
             finding.clone(),
             format!(

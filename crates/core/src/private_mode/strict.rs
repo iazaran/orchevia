@@ -165,6 +165,16 @@ pub(crate) fn conflict(
         )),
         NodeKind::Http if config.app_action.is_some() => {
             let action = config.app_action.as_ref()?;
+            use crate::business::Talk;
+            if let Some(talk) = action.talk() {
+                return (talk == Talk::Sends).then(|| {
+                    Conflict::new(
+                        "local-step-outside",
+                        "This step sends a message to somebody outside this computer.",
+                        TAKE_OUT,
+                    )
+                });
+            }
             let name = action.known().map_or(action.app.as_str(), |(app, _)| &app.name);
             Some(Conflict::new(
                 "local-step-outside",

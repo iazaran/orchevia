@@ -49,6 +49,11 @@ pub(crate) const OUTSIDE_INPUTS: &[(&str, Outside)] = &[
     // `mailAccount` is left out: it is an id of Orchevia itself.
     ("mailId", Outside::Text),
     ("mailThread", Outside::Text),
+    // `chatId` and `chatApp` are left out: they are of Orchevia itself.
+    ("chatFrom", Outside::Text),
+    ("chatText", Outside::Text),
+    ("chatHistory", Outside::Text),
+    ("chatFiles", Outside::File),
     ("endedResult", Outside::Text),
 ];
 
@@ -86,6 +91,7 @@ fn supplied(kind: &str) -> BTreeMap<String, Outside> {
         "NewEntry" => "entr",
         "PageChanged" => "page",
         "NewMail" => "mail",
+        "NewMessage" => "chat",
         "WorkflowFailed" | "WorkflowFinished" => "ended",
         _ => return BTreeMap::new(),
     };

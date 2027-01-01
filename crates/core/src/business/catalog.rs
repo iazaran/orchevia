@@ -83,6 +83,10 @@ pub struct Tested {
 pub enum Wire {
     /// Since version 19 one address for each method, before that JSON-RPC.
     Odoo,
+    /// A service with messages. Its requests are in `chats/services`.
+    Chat,
+    /// The conversations that Orchevia keeps itself, from all those services.
+    Chats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -95,6 +99,17 @@ pub enum SignInKind {
     /// The Microsoft account that is connected for mail too.
     Microsoft,
     Sage,
+    /// Nothing to connect: it is a part of Orchevia.
+    None,
+}
+
+/// A second secret that a connection can have.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Second {
+    pub label: String,
+    /// What it is good for. The connection works without it.
+    pub help: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,6 +124,8 @@ pub struct SignIn {
     pub key_label: String,
     /// Where the person finds the key.
     pub steps: Vec<String>,
+    #[serde(default)]
+    pub second: Option<Second>,
     #[serde(default)]
     pub link: String,
     #[serde(default)]
@@ -468,6 +485,8 @@ pub struct Deed {
     pub one_of: Vec<String>,
     #[serde(default)]
     pub first: Vec<First>,
+    /// Empty for messages: their requests are in `chats/services`.
+    #[serde(default)]
     pub request: Request,
     #[serde(default)]
     pub pages: Option<Pages>,
@@ -517,6 +536,16 @@ pub const MICROSOFT: &str = "microsoft";
 impl App {
     pub fn action(&self, id: &str) -> Option<&Deed> {
         self.actions.iter().find(|action| action.id == id.trim())
+    }
+
+    /// It is a part of Orchevia, so there is nothing to connect.
+    pub fn is_own(&self) -> bool {
+        self.wire == Some(Wire::Chats)
+    }
+
+    /// It brings and takes messages.
+    pub fn has_messages(&self) -> bool {
+        self.wire == Some(Wire::Chat)
     }
 
     /// Apps with the same sign-in share their connections.

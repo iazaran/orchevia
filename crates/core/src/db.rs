@@ -650,6 +650,7 @@ impl SqliteDb {
         conn.execute_batch(crate::pilot::TABLE)?;
         conn.execute_batch(crate::advisor::TABLE)?;
         conn.execute_batch(crate::assistants::TABLES)?;
+        conn.execute_batch(crate::chats::TABLES)?;
         conn.execute_batch(crate::other_ais::TABLES)?;
         // Earlier workflow versions (v1.1.0). An older app ignores both.
         conn.execute_batch(workflow_history::TABLE)?;
@@ -2571,6 +2572,22 @@ impl SqliteDb {
             |row| row.get(0),
         )?;
         Ok(found)
+    }
+
+    /// The run that an event of a watcher began. Its name is empty when that run
+    /// was deleted since.
+    pub(crate) fn event_run(&self, event: &str) -> DbResult<Option<String>> {
+        let run: Option<String> = (self.connection()?)
+            .query_row(
+                "SELECT id FROM runs WHERE json_extract(execution_json, '$.event.id') = ?1",
+                [event],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match run {
+            None if self.has_event_run(event)? => Ok(Some(String::new())),
+            run => Ok(run),
+        }
     }
 
     /// Before runs go: remember those events of theirs that a watcher still has

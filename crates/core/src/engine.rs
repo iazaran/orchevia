@@ -1263,7 +1263,7 @@ impl Engine {
                 .execution
                 .workspace
                 .clone()
-                .or_else(|| run_workspace(&self.db, workflow))
+                .or_else(|| run_workspace(&self.db, workflow, &source.inputs))
         };
         let (nested, resolved_limits) = match from {
             Some((origin, limits)) => (Some(origin), limits),
@@ -1346,7 +1346,7 @@ impl Engine {
             && !execution.options.practice()
             && !self.db.recovery_request_exists(request_id)?
         {
-            self.ensure_workspace_free(workflow)?;
+            self.ensure_workspace_free(workflow, execution.workspace.as_deref())?;
         }
         if !execution.options.practice() && !self.db.recovery_request_exists(request_id)? {
             self.ensure_task_folder_free(
@@ -1394,13 +1394,25 @@ impl Engine {
     /// Steps without a folder share the workflow's workspace folder: two open
     /// runs there would overwrite each other's files (a second run replacing
     /// prompts the first is waiting to have approved). Dry runs and rehearsals
-    /// change nothing there and do not count.
-    fn ensure_workspace_free(&self, workflow: &Workflow) -> Result<(), EngineError> {
+    /// change nothing there and do not count. Runs for two conversations have
+    /// two folders.
+    fn ensure_workspace_free(
+        &self,
+        workflow: &Workflow,
+        workspace: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let own = workspace.filter(|folder| crate::chats::is_chat_folder(folder));
+        let apart = |run: &crate::db::StoredRun| {
+            let other = run.execution.workspace.as_deref();
+            own.is_some() && other.is_some_and(|folder| Some(folder) != own)
+        };
         if self
             .db
             .list_active_runs()?
             .iter()
-            .any(|r| r.workflow_id == workflow.id && !r.execution.options.practice())
+            .any(|r| {
+                r.workflow_id == workflow.id && !r.execution.options.practice() && !apart(r)
+            })
         {
             return Err(EngineError::Validation(format!(
                 "'{}' {WORKSPACE_BUSY}. Let it finish, or cancel it, before starting another, or give the workflow a project folder.",
@@ -2232,7 +2244,7 @@ impl Engine {
         let workspace = if options.dry_run {
             None
         } else {
-            run_workspace(&self.db, workflow)
+            run_workspace(&self.db, workflow, &merged)
         };
         let worktree = if options.practice() || motif {
             None
@@ -2245,7 +2257,7 @@ impl Engine {
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
         let _turn = self.turn_to_start()?;
         if (workspace.is_some() && !options.rehearsal) || (motif && !options.dry_run) {
-            self.ensure_workspace_free(workflow)?;
+            self.ensure_workspace_free(workflow, workspace.as_deref())?;
         }
         let file = self
             .db
@@ -6750,17 +6762,21 @@ fn task_folders(workflow: &Workflow, workspace: Option<&str>) -> Vec<std::path::
 
 /// The workspace folder of a new run: set when a Command or Agent step has
 /// no folder of its own and the workflow has no project folder.
-fn run_workspace(db: &SqliteDb, workflow: &Workflow) -> Option<String> {
+/// A run that answers a customer works in the folder of that conversation.
+fn run_workspace(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    inputs: &HashMap<String, String>,
+) -> Option<String> {
     let profiles = db.list_agent_profiles().unwrap_or_default();
     if !crate::workspace::workflow_uses_workspace(workflow, &profiles) {
         return None;
     }
     let root = crate::workspace::root(db)?;
-    Some(
-        crate::workspace::workflow_folder(&root, &workflow.name, &workflow.id)
-            .to_string_lossy()
-            .into_owned(),
-    )
+    let folder = crate::workspace::workflow_folder(&root, &workflow.name, &workflow.id);
+    let chat = inputs.get("chatId").filter(|id| crate::chats::is_chat_id(id));
+    let folder = chat.map_or(folder.clone(), |id| crate::chats::chat_folder(&folder, id));
+    Some(folder.to_string_lossy().into_owned())
 }
 
 /// The workspace folder for a step that has no folder of its own, created
@@ -6787,7 +6803,7 @@ fn task_workspace(
     }
     let folder = match execution.workspace.clone() {
         Some(folder) => folder,
-        None => run_workspace(db, workflow)?,
+        None => run_workspace(db, workflow, &HashMap::new())?,
     };
     if runs {
         if let Err(error) = crate::workspace::prepare(std::path::Path::new(&folder)) {

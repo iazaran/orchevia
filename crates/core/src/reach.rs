@@ -482,6 +482,21 @@ impl Collector {
                 if let Some(action) = &config.app_action {
                     let known = action.known();
                     let app = known.map_or("an app that you choose", |(app, _)| &app.name);
+                    let own = known.is_some_and(|(app, _)| app.is_own());
+                    use crate::business::Talk;
+                    match action.talk() {
+                        Some(Talk::Sends) if own => {
+                            return add(Group::Sends, "Answers people on", "the service they wrote on");
+                        }
+                        Some(Talk::Sends) => return add(Group::Sends, "Sends messages to", app),
+                        Some(Talk::HandsOver) => {
+                            return add(Group::Changes, "Hands conversations over to", "you");
+                        }
+                        Some(Talk::Reads) => {
+                            return add(Group::Reads, "Reads conversations on", "this computer");
+                        }
+                        None => {}
+                    }
                     if action.saves() {
                         let into = action.fields.get("folder").map_or("", |text| text.trim());
                         let into = readable(workflow, &or(into, folder));

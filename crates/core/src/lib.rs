@@ -22,6 +22,7 @@ pub mod browser_activity;
 pub mod browser_inputs;
 pub mod budget;
 pub mod business;
+pub mod chats;
 pub mod by_hand;
 pub mod checks;
 mod chosen_files;

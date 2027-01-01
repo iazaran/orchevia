@@ -77,8 +77,19 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
             | NodeKind::Data
             | NodeKind::Wait => {}
             NodeKind::Http => {
+                use crate::business::Talk;
+                let action = node.config.app_action.as_ref();
+                match action.and_then(crate::business::AppAction::talk) {
+                    // An answer to a customer is a message like any other.
+                    Some(Talk::Sends) => {
+                        risks.insert(RiskCategory::SendMessages);
+                        continue;
+                    }
+                    Some(Talk::HandsOver | Talk::Reads) => continue,
+                    None => {}
+                }
                 risks.insert(RiskCategory::WebAccess);
-                if let Some(action) = &node.config.app_action {
+                if let Some(action) = action {
                     if action.changes() {
                         risks.insert(RiskCategory::RemoteWrite);
                     }

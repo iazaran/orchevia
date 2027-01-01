@@ -857,7 +857,7 @@ impl Scheduler {
         watchers.sort_by_key(|watcher| watcher.last_checked_at);
         let began = std::time::Instant::now();
         for mut watcher in watchers {
-            if !watcher.poll_due(now) {
+            if !watcher.poll_due(now) && !self.messages_wait(&watcher) {
                 continue;
             }
             // A schedule may be due by now. The others stay due.
@@ -1050,6 +1050,9 @@ impl Scheduler {
             }
             WatcherKind::NewMail => {
                 return self.poll_mail(starter, watcher, now, budget).await;
+            }
+            WatcherKind::NewMessage => {
+                return self.poll_messages(starter, watcher, now, budget).await;
             }
             WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
                 return self.poll_runs(starter, watcher, budget);
@@ -1273,7 +1276,13 @@ impl Scheduler {
     /// work one after another, and none may wait for a place its parent has.
     fn free_places(&self) -> Result<usize, String> {
         let runs = self.db.list_active_runs().map_err(|e| e.to_string())?;
-        let active = runs.iter().filter(|run| run.execution.nested.is_none());
+        // An answer to a customer that waits for a yes holds up nobody else.
+        let waits = |run: &&crate::db::StoredRun| {
+            run.status == crate::db::RunStatus::Paused && run.inputs.contains_key("chatId")
+        };
+        let active = (runs.iter())
+            .filter(|run| run.execution.nested.is_none())
+            .filter(|run| !waits(run));
         Ok(self.max_concurrent_runs.saturating_sub(active.count()))
     }
 
@@ -1623,6 +1632,10 @@ pub fn validate_watcher_definition(
 }
 
 pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
+    if let Some(chat) = &watcher.chat {
+        let scope = (&watcher.workflow_id, &watcher.words, chat);
+        return format!("watcher.{}.scope.{scope:?}.{suffix}", watcher.id);
+    }
     // Include the actual scope so an old in-flight check cannot consume a
     // revision in a newly edited watcher scope with the same id.
     if !watcher.kind.gives_place() {
@@ -1710,6 +1723,14 @@ pub(crate) fn brought_by_event(workflow: &Workflow, watcher: &Watcher) -> &'stat
             "mailThread",
         ],
         WatcherKind::NewMail => &["mailFrom", "mailSubject", "mailText", "mailFiles"],
+        WatcherKind::NewMessage => &[
+            "chatId",
+            "chatApp",
+            "chatFrom",
+            "chatText",
+            "chatHistory",
+            "chatFiles",
+        ],
         WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
             &["endedWorkflow", "endedRunId", "endedResult"]
         }

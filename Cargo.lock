@@ -2945,10 +2945,12 @@ dependencies = [
 name = "orchevia-core"
 version = "1.5.0"
 dependencies = [
+ "aws-lc-rs",
  "chrono",
  "chrono-tz",
  "encoding_rs",
  "flate2",
+ "futures-util",
  "iana-time-zone",
  "icu_normalizer",
  "libc",
@@ -2968,6 +2970,7 @@ dependencies = [
  "thiserror 2.0.30",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite",
  "uuid",
  "windows",
  "windows-sys 0.61.2",

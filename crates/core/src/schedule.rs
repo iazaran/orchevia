@@ -851,12 +851,16 @@ pub struct Watcher {
     /// NewEntry, PageChanged: the site, feed or page to look at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// NewEntry, PageChanged, NewMail: only what has one of these words.
+    /// NewEntry, PageChanged, NewMail, NewMessage: only what has one of these
+    /// words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     /// NewMail. Its files go to `repo_dir`, when that is a folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mailbox: Option<crate::mailbox::Mailbox>,
+    /// NewMessage: whose messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<ChatRule>,
     /// WorkflowFailed, WorkflowFinished: the workflow to follow; None = all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_workflow: Option<String>,
@@ -910,9 +914,58 @@ pub enum WatcherKind {
     PageChanged,
     /// A new mail in a mailbox (v1.2.0).
     NewMail,
+    /// A message of a customer on Slack, WhatsApp, Telegram, Discord or Teams
+    /// (v1.5.0).
+    NewMessage,
     /// Another workflow failed, or was done (v1.2.0).
     WorkflowFailed,
     WorkflowFinished,
+}
+
+/// Whose messages start a workflow.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatRule {
+    /// The id of the app, such as `telegram`, and the name of the connection.
+    pub app: String,
+    pub account: String,
+    pub from: ChatFrom,
+    /// Only this channel: its number in the service, and the name for people.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatFrom {
+    /// Only private messages.
+    Direct,
+    /// Private messages, and those in a channel that name the bot.
+    #[default]
+    Mentions,
+    /// Every message that the bot can see.
+    All,
+}
+
+impl ChatRule {
+    fn normalize(&mut self) {
+        self.app = self.app.trim().into();
+        self.account = self.account.trim().into();
+        self.channel = filled(self.channel.as_deref()).map(String::from);
+        self.channel_name = filled(self.channel_name.as_deref())
+            .filter(|_| self.channel.is_some())
+            .map(String::from);
+        if self.channel.is_some() && self.from == ChatFrom::Direct {
+            self.from = ChatFrom::Mentions;
+        }
+    }
+
+    fn problem(&self) -> Option<&'static str> {
+        let known = crate::business::app(&self.app).is_some_and(crate::business::App::has_messages);
+        (!known || self.account.trim().is_empty()).then_some("Choose where the messages come from.")
+    }
 }
 
 /// How soon to look again when more was found than could start.
@@ -922,7 +975,10 @@ impl WatcherKind {
     /// GitHub limits how often it answers; a local folder does not.
     pub fn min_interval_secs(self) -> u64 {
         match self {
-            Self::FolderChanged | Self::WorkflowFailed | Self::WorkflowFinished => 30,
+            Self::FolderChanged
+            | Self::NewMessage
+            | Self::WorkflowFailed
+            | Self::WorkflowFinished => 30,
             Self::NewMail => 60,
             _ => 300,
         }
@@ -984,14 +1040,21 @@ impl Watcher {
         let web = matches!(self.kind, WatcherKind::NewEntry | WatcherKind::PageChanged);
         let mail = self.kind == WatcherKind::NewMail;
         self.address = keep(&self.address, web);
-        self.words = keep(&self.words, web || mail);
+        let chat = self.kind == WatcherKind::NewMessage;
+        self.words = keep(&self.words, web || mail || chat);
         self.after_workflow = keep(&self.after_workflow, self.follows_runs());
         self.mailbox = self.mailbox.take().filter(|_| mail);
         if let Some(mailbox) = &mut self.mailbox {
             mailbox.normalize();
         }
+        self.chat = self.chat.take().filter(|_| chat);
+        if let Some(rule) = &mut self.chat {
+            rule.normalize();
+            // Messages come by themselves (`chats/collect.rs`).
+            self.check_interval_secs = self.kind.min_interval_secs();
+        }
         self.start_with_newest &= web || mail;
-        if web || self.follows_runs() {
+        if web || chat || self.follows_runs() {
             self.repo_dir.clear();
         }
         if self.kind.records_first() {
@@ -1107,6 +1170,10 @@ impl Watcher {
         if mail {
             errors.extend(self.mailbox.clone().unwrap_or_default().problems());
         }
+        if self.kind == WatcherKind::NewMessage {
+            let rule = self.chat.clone().unwrap_or_default();
+            errors.extend(rule.problem().map(String::from));
+        }
         if let Some(words) = filled(self.words.as_deref()) {
             errors.extend(crate::watch::words_problem(words).map(String::from));
         }
@@ -1141,12 +1208,13 @@ impl Watcher {
             && self.address == other.address
             && self.words == other.words
             && same_mailbox
+            && self.chat == other.chat
             && self.after_workflow == other.after_workflow
     }
 
     /// The same as one value: what is watched, and what the person set for it.
     pub(crate) fn scope(&self) -> serde_json::Value {
-        serde_json::json!([
+        let mut scope = serde_json::json!([
             self.kind,
             self.repo_dir,
             self.pr_number,
@@ -1160,7 +1228,12 @@ impl Watcher {
             self.inputs
                 .iter()
                 .collect::<std::collections::BTreeMap<_, _>>(),
-        ])
+        ]);
+        // Only for the new kind, so that the events of the others stay the same.
+        if let (Some(chat), Some(scope)) = (&self.chat, scope.as_array_mut()) {
+            scope.push(serde_json::json!(chat));
+        }
+        scope
     }
 
     pub fn prepare_save(&mut self, previous: Option<&Self>) {
