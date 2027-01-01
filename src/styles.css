@@ -8863,6 +8863,46 @@ body:has(.phone-nav) > .notice-stack {
     padding-inline: 8px;
   }
 }
+/* A wide window has the pages of Settings in a list at the side. The rows
+   before the header are for the bars that can stand above every page. */
+@media (min-width: 1100px) {
+  .main:has(> .settings-tabs) {
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    grid-template-rows: repeat(10, auto) minmax(0, 1fr);
+  }
+  .main:has(> .settings-tabs) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .main > .settings-topbar {
+    grid-row: 9;
+  }
+  .main > .settings-tabs {
+    grid-column: 1;
+    grid-row: 10 / 12;
+    flex-flow: column nowrap;
+    padding: 14px 10px;
+    border-bottom: 0;
+    border-inline-end: 1px solid var(--border-soft);
+    overflow-y: auto;
+  }
+  .main > .settings-tabs > .settings-tab {
+    flex-shrink: 0;
+    gap: 10px;
+    min-height: 38px;
+    text-align: start;
+    white-space: normal;
+  }
+  .main > .settings-tabs ~ .settings-section-head {
+    grid-column: 2;
+    grid-row: 10;
+  }
+  .main > .settings-tabs ~ .view {
+    grid-column: 2;
+    grid-row: 11;
+  }
+}
 .apps-view > .settings-card {
   margin-bottom: 16px;
 }
@@ -8910,6 +8950,12 @@ body:has(.phone-nav) > .notice-stack {
 .settings-facts dd {
   margin: 0;
   color: var(--text-0);
+}
+/* Two short cards beside each other, while there is room for both. */
+.settings-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
 }
 .settings-theme {
   display: grid;
@@ -10234,6 +10280,7 @@ textarea.textarea,
     flex-wrap: nowrap;
     overflow-x: auto;
     flex-shrink: 0;
+    padding-inline: 12px;
     scroll-padding: 10px;
   }
   .settings-tab {
