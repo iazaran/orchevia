@@ -10,7 +10,8 @@ use crate::business::tests::stand_in::{says, Stand};
 use serde_json::json;
 use std::sync::Arc;
 
-pub(super) const TELEGRAM_KEY: &str = "123456789:AAEhBOweik6ad9r_QXMENQjcrGbqCr4K-bc";
+// Made up, and not in the form of a real one: GitHub reports those.
+pub(super) const TELEGRAM_KEY: &str = "123456789:AAE-not-a-real-key-only-for-tests";
 
 pub(super) fn db() -> Arc<SqliteDb> {
     Arc::new(SqliteDb::open_in_memory().unwrap())
