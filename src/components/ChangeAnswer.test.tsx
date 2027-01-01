@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import * as access from '../lib/backend';
 import { __setMockBackendForTests } from '../lib/backend';
-import { doTask, isOnce } from '../lib/do-once';
+import { doTask, doTaskAgain, isOnce } from '../lib/do-once';
 import { taskOf } from '../lib/repeated-work';
 import { __forgetTypedForTests } from '../lib/typed-drafts';
 import type { RunFile } from '../lib/outputs';
@@ -117,6 +117,26 @@ it('keeps the words when it cannot start, or when another run is shown', async (
 it('says when the AI gets only the beginning of a long answer', () => {
   show('word '.repeat(5000));
   expect(screen.getByText(/the beginning of this long answer/)).toBeVisible();
+});
+
+it('is not there below the task of an assistant, which has steps and values of its own', async () => {
+  await backend.setUpAssistant({
+    id: 'front-desk',
+    jobs: ['guest-replies'],
+    business: { about: 'We are Harbor House.', facts: {}, folder: '' },
+    extra: '',
+    profile: codex,
+  });
+  const given = await backend.giveAssistantTask('front-desk', 'Write a welcome.', FILES);
+  [run, workflow] = await started(given.runId);
+  expect(isOnce(run)).toBe(true);
+  const { container } = show();
+  expect(container).toBeEmptyDOMElement();
+  const before = (await backend.listRuns()).length;
+  await expect(doTaskAgain(run, workflow, ANSWER, 'Shorter')).rejects.toThrow(
+    'no task that can be done again',
+  );
+  expect(await backend.listRuns()).toHaveLength(before);
 });
 
 it('is only there where a task can be done again', async () => {

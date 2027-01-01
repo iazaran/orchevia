@@ -421,19 +421,24 @@ function withoutAnswer(prompt: string): string {
   return `${prompt.slice(0, change)}\n\n${words}`;
 }
 
-/** A task that was done once, as `taskWorkflow` got it. */
+/** A task that was done once, as `taskWorkflow` got it. Null for a workflow that
+ * it did not make: the task of an assistant has other steps and values. */
 export function taskOf(
   workflow: Workflow,
 ): { prompt: string; files: readonly string[]; step: WorkflowNode } | null {
-  const step = workflow.nodes.find((node) => node.type === 'agent');
-  if (step === undefined) return null;
-  const input = workflow.inputs?.find(({ name }) => name === TASK_FILES);
+  const [start, step, end, ...more] = workflow.nodes;
+  if (start?.type !== 'start' || step?.type !== 'agent' || end?.type !== 'end')
+    return null;
+  const [input, ...others] = workflow.inputs ?? [];
+  if (more.length > 0 || others.length > 0) return null;
   const prompt = step.config.prompt ?? '';
+  if (input === undefined) return { prompt: withoutAnswer(prompt), files: [], step };
   const note = filesNote(TASK_FILES);
-  const whole = input?.kind === 'files' && prompt.endsWith(note);
+  if (input.name !== TASK_FILES || input.kind !== 'files' || !prompt.endsWith(note))
+    return null;
   return {
-    prompt: withoutAnswer(whole ? prompt.slice(0, -note.length) : prompt),
-    files: whole ? inputFiles(input.default ?? '') : [],
+    prompt: withoutAnswer(prompt.slice(0, -note.length)),
+    files: inputFiles(input.default ?? ''),
     step,
   };
 }

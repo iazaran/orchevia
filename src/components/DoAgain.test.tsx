@@ -63,6 +63,22 @@ it('keeps a task that was done once, under the same id, and lets it repeat', asy
   expect(screen.queryByRole('button', { name: 'Let it repeat' })).toBeNull();
 });
 
+it('does not keep the task of an assistant as one step that misses its values', async () => {
+  await backend.setUpAssistant({
+    id: 'front-desk',
+    jobs: ['guest-replies'],
+    business: { about: 'We are Harbor House.', facts: {}, folder: '' },
+    extra: '',
+    profile: codex,
+  });
+  const { runId } = await backend.giveAssistantTask('front-desk', 'Write a post.', []);
+  const [given, its] = [await backend.getRun(runId), await backend.getRunWorkflow(runId)];
+  if (!given || !its) throw new Error('fixture');
+  expect(isOnce(given)).toBe(true);
+  const { container } = render(<DoAgain run={given} workflow={its} />);
+  expect(container).toBeEmptyDOMElement();
+});
+
 it('waits for new files in the folder of a task that read files', async () => {
   const files = ['/home/me/Invoices/a.pdf', '/home/me/Invoices/b.PDF'];
   workflow = taskWorkflow({

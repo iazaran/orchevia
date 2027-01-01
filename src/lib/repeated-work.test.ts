@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderPromptLenient } from './agents';
+import { TASK_WORKFLOW } from './assistants';
 import {
   changedTask,
   MAX_EARLIER_ANSWER,
@@ -323,6 +324,26 @@ describe('a task that is done again with a change', () => {
     expect(asked(third)).toMatch(/Read them first:\n\/home\/me\/team\.txt$/);
     // What a workflow that repeats it does.
     expect(taskOf(third)?.prompt).toBe('Write a welcome.\n\nShorter\n\nIn French');
+  });
+
+  it('finds a task only in a workflow that was made for one', () => {
+    const first = once('Write a welcome.', ['/home/me/team.txt']);
+    const [start, step, end] = first.nodes;
+    if (!start || !step || !end) throw new Error('fixture');
+    expect(taskOf(first)?.step).toBe(step);
+    const name = { name: 'name', label: 'Name' };
+    const other: Workflow[] = [
+      // It has a check of the facts, and its task is a value.
+      TASK_WORKFLOW,
+      createEmptyWorkflow('Empty'),
+      { ...first, nodes: [start, step, { ...step, id: 'second' }, end] },
+      { ...first, nodes: [start, { ...step, type: 'command' }, end] },
+      // A new start would not have these values.
+      { ...first, inputs: [...(first.inputs ?? []), name] },
+      { ...once('Write to {{input.name}}.'), inputs: [name] },
+      { ...once('Read {{input.files}} first.'), inputs: first.inputs ?? [] },
+    ];
+    for (const workflow of other) expect(taskOf(workflow)).toBeNull();
   });
 
   it('keeps words that look like a value or like the prompt itself', () => {
