@@ -71,6 +71,13 @@ three minor versions.
 - The website takes over the file with its `scripts/sync-desktop-ui.mjs`. Never write an
   entry there.
 
+## Models that stop
+
+`src/lib/model-ends.json` lists the AI models that their maker stops. Before a release, open each
+`source`, add what is new and set `read` to that day. Take only a day that the maker gives for
+exactly that `where`, write every name of the model into `ids`, and leave out models whose
+requests go on with another model. `next` is the model that the maker names, if it names one.
+
 ## Shared fixtures between the core and the UI
 
 Several JSON files under `src/test/` are read by both `cargo test` and vitest, so

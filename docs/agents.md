@@ -110,6 +110,28 @@ no agent of its own.
 
 ![The AIs of each program, with a check of the setup and a link to plan and usage](./images/agents.webp)
 
+## Models that stop soon (v1.5.0)
+
+The companies behind AI models stop older ones. An AI that still names such a model then fails
+one day. Orchevia tells you from 60 days before:
+
+- **Home** names the model, the day and how many of your AIs use it. Close the note when you
+  have read it. It comes back once, when that day is over.
+- **Settings → AI agents** shows the day beside the model. **Switch to …** takes the model that
+  the company names in its place. Only the model of this AI changes. Where the company names
+  none, choose **Edit** and take another one.
+
+A step has no model of its own: it uses the one of its AI, so a switch counts for every workflow
+with this AI. Run **Check setup** after it, and look at the first results. A new model can answer
+differently and have another price.
+
+The list is part of Orchevia, and nothing is asked on the internet for it. It holds models of
+Anthropic, OpenAI, Google, Mistral, Groq and DeepSeek with the day that the company gives itself.
+Names such as `opus` follow the newest model and never stop. Orchevia says nothing about models
+through OpenRouter and other resellers, or about Codex models that only stop for some sign-ins:
+they have days of their own. This is also so when you use Claude Code through Amazon Bedrock or
+Google Cloud. Then close the note and go by the days that are given there.
+
 ## Supported CLIs
 
 | CLI                    | Executable      | Setup                                                                                                                                              |
