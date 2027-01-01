@@ -29,6 +29,7 @@ All notable changes are recorded here, following
 - A run that waits for you shows its question first, and the buttons for your answer stay in view while you read. What is known about the run stands below.
 - On a finished run, **Keep as an example** and **Add to memory** are in the menu with the three dots. On a phone, the buttons above Runs and the Inbox are in such a menu too, so that the list begins higher.
 - Runs without any run says where to begin.
+- The number beside the Inbox also counts each run that waits for you. **Sent and changed** is in the Inbox on a phone too, as on the computer.
 - Quiet buttons have a visible border in the light theme, and numbers and symbols that were too pale there are easier to read.
 - **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
 
