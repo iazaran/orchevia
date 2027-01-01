@@ -718,6 +718,7 @@ export function ExamplesPanel({
   warning,
   onSettled,
   onUse,
+  onShare,
   onClose,
 }: {
   workflow: StoredWorkflow;
@@ -728,6 +729,8 @@ export function ExamplesPanel({
   onSettled: () => void;
   /** Put a changed workflow into the editor. Says whether it is saved. */
   onUse: (workflow: Workflow) => Promise<boolean>;
+  /** Make a file of the workflow and its examples for somebody else. */
+  onShare?: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const { id, definition } = workflow;
@@ -831,6 +834,18 @@ export function ExamplesPanel({
               onKept={load}
               onError={fail}
             />
+          )}
+          {mayEdit() && onShare !== undefined && (
+            <div className="examples-section">
+              <h3>For somebody else</h3>
+              <p className="field-hint">
+                One file with made-up examples shows what the workflow does and that it
+                works.
+              </p>
+              <button type="button" className="btn" onClick={onShare}>
+                Share with examples
+              </button>
+            </div>
           )}
         </>
       )}

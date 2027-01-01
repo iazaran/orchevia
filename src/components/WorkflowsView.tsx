@@ -2679,15 +2679,8 @@ export function WorkflowsView(): React.JSX.Element {
                 onSelect: () => setOtherAisOpen(true),
               },
               {
-                id: 'share-routine',
-                label: 'Share with examples',
-                icon: 'users',
-                title: 'One file that shows somebody else what it does and that it works',
-                disabled: active === null,
-                onSelect: openShare,
-              },
-              {
                 id: 'samples',
+                rare: true,
                 label: 'Samples…',
                 icon: 'flask',
                 title: 'Ready-made sample workflows to explore and adapt',
@@ -3081,7 +3074,7 @@ export function WorkflowsView(): React.JSX.Element {
                     {drafterOptions(drafters).some(
                       (o) => o.kind === 'new' && mayDraft(o),
                     ) && (
-                      <optgroup label="Add an AI that is on this computer">
+                      <optgroup label="Connect an AI that is on this computer">
                         {drafterOptions(drafters)
                           .filter(mayDraft)
                           .map((o) =>
@@ -3371,7 +3364,6 @@ export function WorkflowsView(): React.JSX.Element {
                   )}
                   <DraftAiShare draft={preview.workflow} />
                 </div>
-                <GenerationTimings history={progress.history} />
                 <DraftChecks
                   preview={preview}
                   repoDir={
@@ -3567,8 +3559,9 @@ export function WorkflowsView(): React.JSX.Element {
                     </pre>
                   </details>
                 )}
+                <GenerationTimings history={progress.history} />
               </section>
-              <div className="modal-footer generation-review-actions">
+              <div className="modal-footer">
                 <button
                   className="btn btn-ghost"
                   disabled={acceptingPreview}
@@ -3884,6 +3877,7 @@ export function WorkflowsView(): React.JSX.Element {
             onUse={async (changed) =>
               (await saveActiveWorkflow(changed, undefined, 'examples')) !== undefined
             }
+            onShare={openShare}
             onClose={() => setExamplesOpen(false)}
           />
         ) : historyOpen && active !== null ? (

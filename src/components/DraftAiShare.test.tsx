@@ -56,7 +56,7 @@ it.each<[string, Workflow, string[]]>([
       '2 of 4 steps ask an AI each time it runs. The others follow fixed rules.',
       '“Check” can ask again in each round.',
       'For “Write”, another AI also checks the answer.',
-      'Without an AI, “Read the page” sends or fetches something outside this computer.',
+      '“Read the page” uses no AI. It sends or fetches something outside this computer.',
     ],
   ],
   [
@@ -69,7 +69,7 @@ it.each<[string, Workflow, string[]]>([
     draft(['Read the page', 'http', page], ['Tell all', 'message', { message: 'Done' }]),
     [
       'No AI is needed to run it. Its steps follow fixed rules.',
-      'Without an AI, “Read the page” and “Tell all” send or fetch something outside this computer.',
+      '“Read the page” and “Tell all” use no AI. They send or fetch something outside this computer.',
     ],
   ],
   [
@@ -79,7 +79,7 @@ it.each<[string, Workflow, string[]]>([
       ['Save', 'command', { executable: 'node', args: ['save.mjs'] }],
     ),
     [
-      'Without an AI, “Read the page” sends or fetches something outside this computer.',
+      '“Read the page” uses no AI. It sends or fetches something outside this computer.',
       'Orchevia cannot see whether something leaves this computer in “Save”.',
     ],
   ],

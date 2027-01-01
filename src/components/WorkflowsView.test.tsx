@@ -460,10 +460,42 @@ it('keeps a typed request while another page is open, until it became a workflow
   expect(screen.getByLabelText(goal)).toHaveValue('Draft a plan');
   const dialog = screen.getByRole('dialog', { name: 'Build with AI' });
   await user.click(within(dialog).getByRole('button', { name: '✦ Build it' }));
-  await user.click(await within(dialog).findByRole('button', { name: 'Use this draft' }));
+  const use = await within(dialog).findByRole('button', { name: 'Use this draft' });
+  // How long it took is for the curious: below the steps and everything to check.
+  const timing = within(dialog).getByText('How long the AI took');
+  expect(
+    within(dialog)
+      .getByText(/^Steps \(/)
+      .compareDocumentPosition(timing),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await user.click(use);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await openNew();
   expect(screen.getByLabelText(goal)).toHaveValue('');
+});
+
+it('has one entry for the examples of a workflow, which also shares them', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  setUiMode('simple');
+  const user = userEvent.setup();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Answers'));
+  useAppStore.setState({ workflows: [stored], activeWorkflowId: stored.id });
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
+  const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
+  expect(names.filter((name) => /example|sample/i.test(name))).toEqual([
+    'Examples and tests',
+  ]);
+  expect(screen.getByRole('menuitem', { name: 'Show all' })).toBeVisible();
+  await user.click(screen.getByRole('menuitem', { name: 'Examples and tests' }));
+  const panel = await screen.findByRole('complementary', { name: 'Examples and tests' });
+  await user.click(
+    await within(panel).findByRole('button', { name: 'Share with examples' }),
+  );
+  expect(
+    await screen.findByRole('dialog', { name: 'Share with examples' }),
+  ).toBeVisible();
 });
 
 it('reviews each workflow inputs and never carries another workflow values into a run', async () => {
