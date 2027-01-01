@@ -154,7 +154,12 @@ impl Cloud {
         for request in got {
             // Every question tells the day, and the name of the first month has a
             // name of these mails in it.
-            let request = request.replace(" January ", " ");
+            // The port and the length are any number, so they can have one of them in it.
+            let request: Vec<&str> = request
+                .lines()
+                .filter(|line| !line.starts_with("host: ") && !line.starts_with("content-length: "))
+                .collect();
+            let request = request.join("\n").replace(" January ", " ");
             for value in PRIVATE {
                 assert!(!request.contains(value), "{value} is in\n{request}");
             }
