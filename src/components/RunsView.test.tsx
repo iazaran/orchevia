@@ -24,6 +24,7 @@ import type {
 } from '../lib/workflow';
 import { createEmptyWorkflow, NODE_KIND_META } from '../lib/workflow';
 import { runMatches } from '../lib/run-search';
+import { WELCOME_REPLY } from '../test/welcome-reply';
 import { ConfirmHost } from './ConfirmDialog';
 import { RunsView } from './RunsView';
 import { emptyUsageSummary } from '../lib/usage';
@@ -1177,7 +1178,11 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
   ).toBeInTheDocument();
 });
 
-it('shows only the short result a final AI step ended with, the rest under Open full report', async () => {
+/** A finished run of one AI step with this reply, open on the page. */
+async function reportOf(
+  stdout: string,
+  execution?: StoredRun['execution'],
+): Promise<HTMLElement> {
   const backend = __setMockBackendForTests();
   const run: StoredRun = {
     id: 'result-run',
@@ -1185,61 +1190,29 @@ it('shows only the short result a final AI step ended with, the rest under Open 
     status: 'succeeded',
     startedAt: '2026-12-01T09:00:00.000Z',
     finishedAt: '2026-12-01T09:05:00.000Z',
+    ...(execution !== undefined && { execution }),
   };
-  const stdout =
-    'Long research notes about every hotel.\n\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |';
-  const results: StoredNodeResult[] = [
-    {
-      id: 1,
-      runId: run.id,
-      nodeId: 'start',
-      status: 'succeeded',
-      stdout: '',
-      stderr: '',
-      startedAt: run.startedAt,
-    },
-    {
-      id: 2,
-      runId: run.id,
-      nodeId: 'plan',
-      status: 'succeeded',
-      stdout,
-      stderr: '',
-      startedAt: run.startedAt,
-    },
-    {
-      id: 3,
-      runId: run.id,
-      nodeId: 'end',
-      status: 'succeeded',
-      stdout: '',
-      stderr: '',
-      startedAt: run.startedAt,
-    },
-  ];
+  const results = ['start', 'plan', 'end'].map((nodeId, index): StoredNodeResult => ({
+    id: index + 1,
+    runId: run.id,
+    nodeId,
+    status: 'succeeded',
+    stdout: nodeId === 'plan' ? stdout : '',
+    stderr: '',
+    startedAt: run.startedAt,
+  }));
   vi.spyOn(backend, 'listRuns').mockResolvedValue([run]);
   vi.spyOn(backend, 'getRunResults').mockResolvedValue(results);
   vi.spyOn(backend, 'getRunFindings').mockResolvedValue([]);
+  const place = { position: { x: 0, y: 0 }, config: {} };
   vi.spyOn(backend, 'getRunWorkflow').mockResolvedValue({
     schemaVersion: 6,
     id: 'trip-wf',
     name: 'Trip',
     nodes: [
-      {
-        id: 'start',
-        type: 'start',
-        label: 'Start',
-        position: { x: 0, y: 0 },
-        config: {},
-      },
-      {
-        id: 'plan',
-        type: 'agent',
-        label: 'Plan the trip',
-        position: { x: 0, y: 0 },
-        config: {},
-      },
-      { id: 'end', type: 'end', label: 'End', position: { x: 0, y: 0 }, config: {} },
+      { id: 'start', type: 'start', label: 'Start', ...place },
+      { id: 'plan', type: 'agent', label: 'Plan the trip', ...place },
+      { id: 'end', type: 'end', label: 'End', ...place },
     ],
     edges: [
       { id: 'a', source: 'start', target: 'plan' },
@@ -1253,14 +1226,47 @@ it('shows only the short result a final AI step ended with, the rest under Open 
     workflows: [],
     profiles: [],
   });
-  const user = userEvent.setup();
   render(<RunsView />);
-  const report = await screen.findByRole('region', { name: 'Run report' });
+  return screen.findByRole('region', { name: 'Run report' });
+}
+
+const LONG_NOTES = `Long research notes about every hotel.\n\n${'The next hotel has a garden, and breakfast is not in the price.\n'.repeat(40)}`;
+
+it('shows only the short result a final AI step ended with, the rest under Open full report', async () => {
+  const user = userEvent.setup();
+  const report = await reportOf(
+    `${LONG_NOTES}\n## Result\n**Booked 3 of 4 hotels.**\n\n| Night | Hotel |\n| --- | --- |\n| 1 | Ritz |`,
+  );
   await waitFor(() => expect(report).toHaveTextContent('Booked 3 of 4 hotels.'));
   expect(within(report).getByRole('table')).toHaveTextContent('Ritz');
   expect(report).not.toHaveTextContent('Long research notes');
   await user.click(within(report).getByRole('button', { name: 'Open full report' }));
   expect(await screen.findByRole('dialog')).toHaveTextContent('Long research notes');
+});
+
+it.each([
+  { kind: 'a saved workflow', execution: undefined },
+  {
+    kind: 'a task that was done once',
+    execution: { options: {}, file: { name: 'Welcome', path: '' } },
+  },
+])(
+  'shows the message that somebody asked for without a click: $kind',
+  async ({ execution }) => {
+    const report = await reportOf(WELCOME_REPLY, execution);
+    await waitFor(() => expect(report).toHaveTextContent('Welcome to the team!'));
+    expect(report).toHaveTextContent('The welcome message is written but not sent.');
+    expect(within(report).getByRole('table')).toHaveTextContent('Full text above');
+  },
+);
+
+it('never cuts the answer of a task that was done once, also when it is long', async () => {
+  const report = await reportOf(
+    `${LONG_NOTES}\n## Result\nThe garden hotel is the best one.`,
+    { options: {}, file: { name: 'Hotels', path: '' } },
+  );
+  await waitFor(() => expect(report).toHaveTextContent('Long research notes'));
+  expect(report).toHaveTextContent('The garden hotel is the best one.');
 });
 
 it.each([

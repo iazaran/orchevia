@@ -268,6 +268,7 @@ pub fn preview(
     let refused = crate::private_mode::strict::conflict(&privacy, node, Some(&profile), None);
     let to = Addressee::apart(db, privacy, &profile);
     let places = places_in(workflow);
+    let once = crate::once::is_known(db, &workflow.id).map_err(|e| e.to_string())?;
     let question = question(
         Parts {
             node,
@@ -277,7 +278,7 @@ pub fn preview(
             places: &places,
             correction: None,
             memory: memory.as_ref(),
-            final_step: crate::workflow::result_step_ids(workflow).contains(node_id),
+            final_step: !once && crate::workflow::result_step_ids(workflow).contains(node_id),
             rehearsal: false,
             language: Spoken::of(workflow.defaults.as_ref(), node, Language::of(db)),
             rules: crate::ai_rules::of(workflow.defaults.as_ref(), node),

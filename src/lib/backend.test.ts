@@ -1467,6 +1467,34 @@ describe('mock backend (browser dev)', () => {
     expect(resultSection(brief?.stdout ?? '')).toContain('| Brief |');
   });
 
+  it('asks a task that is done once for no short result, until it is kept', async () => {
+    const backend = __setMockBackendForTests();
+    const profile = createDefaultProfile('claude');
+    await backend.saveAgentProfile(profile);
+    const task = taskWorkflow({
+      name: 'Welcome',
+      prompt: 'Write a short welcome.',
+      inputs: [],
+      profileId: profile.id,
+    });
+    const reply = async (runId: string): Promise<string> => {
+      await vi.waitFor(
+        async () => expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+        { timeout: 3_000 },
+      );
+      const rows = await backend.getRunResults(runId);
+      return rows.find((row) => row.nodeId.endsWith('-task'))?.stdout ?? '';
+    };
+    const once = await reply((await backend.doOnce(task)).runId);
+    expect(once).toContain('Write a short welcome.');
+    expect(once).not.toContain(FINAL_RESULT_SECTION.trim());
+    expect(resultSection(once)).toBeNull();
+    await backend.saveWorkflow(task);
+    const kept = await reply((await backend.runWorkflow(task.id)).runId);
+    expect(kept).toContain(FINAL_RESULT_SECTION.trim());
+    expect(resultSection(kept)).not.toBeNull();
+  });
+
   it('pauses at approval nodes and resumes on approve', async () => {
     const backend = __setMockBackendForTests();
     const wf = createEmptyWorkflow('Approval flow');

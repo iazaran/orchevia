@@ -41,6 +41,11 @@ pub fn register(db: &SqliteDb, workflow: &Workflow) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether this is a task that is done once and that nobody kept yet.
+pub(crate) fn is_known(db: &SqliteDb, id: &str) -> DbResult<bool> {
+    Ok(db.workflow_file_path(id)?.as_deref() == Some(NO_FILE))
+}
+
 /// The task could not start, so nothing of it stays.
 pub fn forget(db: &SqliteDb, id: &str) -> DbResult<()> {
     db.connection()?.execute(
@@ -123,6 +128,45 @@ mod tests {
         assert!(register(&db, &workflow).is_err());
         forget(&db, "w").unwrap();
         assert!(db.get_workflow("w").unwrap().is_some());
+    }
+
+    /// Its reply is the answer. Kept, it is a workflow like the others, and ends
+    /// with a short result.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn only_a_kept_task_is_asked_for_a_short_result() {
+        use crate::plain_steps_tests::{flow, step, Bench};
+        let bench = Bench::new();
+        let ai = crate::answer_language_engine_tests::Ai::new(
+            &bench,
+            "writer",
+            &["Welcome!", "Welcome again!"],
+            json!({}),
+        );
+        let task = json!({"agentProfileId": "writer", "prompt": "Write a short welcome."});
+        let workflow = flow("w", vec![step("do", "agent", task)]);
+        let summary = crate::prompt::FINAL_RESULT_SECTION;
+        let preview = || {
+            let none = HashMap::new();
+            let shown = crate::engine::preview(&bench.db, &workflow, "do", &none, false);
+            shown.expect("preview").0.text
+        };
+        register(&bench.db, &workflow).unwrap();
+        assert!(!preview().contains(summary), "{}", preview());
+        let engine = bench.engine();
+        engine
+            .start_run(&workflow, "once", &HashMap::new())
+            .unwrap();
+        engine.execute(workflow.clone(), "once".into()).await;
+        assert_eq!(bench.row("once", "do").stdout.trim(), "Welcome!");
+
+        let kept = bench.run(&workflow, "kept", "", json!({})).await;
+        assert_eq!(kept, RunStatus::Succeeded);
+        assert!(preview().contains(summary), "{}", preview());
+        let asked = ai.asked();
+        assert!(asked[0].starts_with("Write a short welcome."));
+        assert!(!asked[0].contains("## Result"), "{}", asked[0]);
+        assert!(asked[1].contains(summary), "{}", asked[1]);
     }
 
     #[test]

@@ -65,11 +65,11 @@ import {
   rawReport,
   reportMarkdown,
   reportPreview,
-  resultSection,
   resultStepIds,
   runProgress,
   runReport,
   sharedReportText,
+  shortResult,
   stepCounts,
   looksAgain,
   rowLabel,
@@ -2083,10 +2083,12 @@ export function RunsView(): React.JSX.Element {
                   const outcomes = full.outcomes;
                   // Only a step that was asked for a short result (v0.6.0)
                   // shows one; any other reply may use the heading itself.
-                  // One run of another workflow gives back such a reply.
-                  const shortResult =
+                  // One run of another workflow gives back such a reply. A
+                  // task that is done once is not asked: its reply is the answer.
+                  const brief =
                     report !== undefined &&
                     runWorkflow !== null &&
+                    !isOnce(activeRun) &&
                     (resultStepIds(runWorkflow).has(report.nodeId) ||
                       runWorkflow.nodes.some(
                         (n) =>
@@ -2094,7 +2096,7 @@ export function RunsView(): React.JSX.Element {
                           n.type === 'workflow' &&
                           n.config.forEach === undefined,
                       ))
-                      ? resultSection(readableOutput(report))
+                      ? shortResult(readableOutput(report))
                       : null;
                   const reportName =
                     outcomes || report === undefined
@@ -2178,11 +2180,11 @@ export function RunsView(): React.JSX.Element {
                         )}
                         {printed !== undefined &&
                           full.place !== 'only' &&
-                          (shortResult !== null ? (
+                          (brief !== null ? (
                             // The short result the step ended with (v0.6.0);
                             // the full reply opens below.
                             <div className="report-preview report-result">
-                              <MarkdownText text={reportPreview(shortResult)} />
+                              <MarkdownText text={reportPreview(brief)} />
                             </div>
                           ) : (
                             <div className="report-preview">

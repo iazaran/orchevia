@@ -1366,13 +1366,18 @@ argument mentions `node.<id>` in any form, and no context or input reference
 names it. Steps whose
 output something reads keep their prompt exactly as written, so a condition that
 parses a verdict or JSON is never disturbed. The instruction also says that an
-exact output format the prompt asks for wins.
+exact output format the prompt asks for wins. A task that is done once is not
+asked: its reply is the answer. It is asked like every other workflow once you
+keep it.
 
-The Report at the top of a finished run shows, for a step that was asked for
-one, the text under the reply's last `## Result` (or `# Result`, `### Result`)
-heading outside code blocks when there is one, with
-**Open full report** for the whole reply; otherwise it shows the reply as
-before. The engine (`result_step_ids`, `FINAL_RESULT_SECTION`) and the browser
+The Report at the top of a finished run shows the whole reply when it is short:
+up to 1,500 characters above its last `## Result` (or `# Result`, `### Result`)
+heading outside code blocks. So a message or an answer that you asked for is
+there without a click. With a longer text above the heading, the Report shows
+only the short result under it, and **Open full report** has the whole reply. A
+reply without the heading, and the reply of a task that was done once, are always
+shown as they are. Text that an AI puts in a quote, such as a mail to copy, has a
+line at its side. The engine (`result_step_ids`, `FINAL_RESULT_SECTION`) and the browser
 demo share one fixture, `src/test/final-result.json`.
 
 ## Reading run output and findings

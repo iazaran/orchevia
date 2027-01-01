@@ -2661,6 +2661,11 @@ impl Engine {
         let graph = Graph::build(workflow)?;
         let session_locks: SessionLocks = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
         let mut final_steps = crate::workflow::result_step_ids(workflow);
+        // The reply of a task that is done once is the answer that was asked for.
+        // A summary after it would stand in its place.
+        if (run.execution.file.as_ref()).is_some_and(run_controls::RunFile::is_once) {
+            final_steps.clear();
+        }
         // A strict condition above reads the reply: no summary may follow it.
         if let Some(origin) = &run.execution.nested {
             if crate::nested::decides(&self.db, origin)? {

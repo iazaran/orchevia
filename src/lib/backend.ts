@@ -5229,8 +5229,10 @@ class MockBackend implements Backend {
             prompt += memoryAgentSection(runMemory);
           // The workflow's last word gets a short, formatted result.
           // A strict condition above reads the reply: no summary may follow it.
+          // The reply of a task that is done once is the answer itself.
           const origin = run?.execution?.nested;
           const resultStep =
+            run?.execution?.file?.path !== '' &&
             resultStepIds(workflow).has(nodeId) &&
             (origin === undefined || !this.decides(origin));
           prompt += checksSection(checksOn(node));
