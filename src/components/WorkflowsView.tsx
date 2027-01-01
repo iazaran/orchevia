@@ -89,7 +89,8 @@ import {
   type ProjectMemoryContext,
 } from '../lib/generation';
 import { stepName } from '../lib/run-report';
-import { CHANGED_MEANWHILE, tellLeftOut } from '../lib/save-step';
+import { tellLeftOut } from '../lib/save-step';
+import { startAsSeen } from '../lib/start-run';
 import {
   issueLine,
   createAgentDemoWorkflow,
@@ -112,7 +113,6 @@ import {
 } from '../lib/workflow';
 import { startsAloneText } from '../lib/templates';
 import {
-  changedElsewhere,
   selectActiveWorkflow,
   useAppStore,
   type WorkflowIntent,
@@ -1284,16 +1284,6 @@ export function WorkflowsView(): React.JSX.Element {
     if (active === null) return;
     setStarting(true);
     try {
-      const saveStatus = useAppStore.getState().workflowSaveStates[active.id]?.status;
-      const saved =
-        saveStatus === 'saving' || saveStatus === 'error'
-          ? await saveActiveWorkflow()
-          : undefined;
-      // An undo while the start is being prepared must not change what runs.
-      const version =
-        saved ?? useAppStore.getState().workflows.find((w) => w.id === active.id);
-      // Only what the person saw starts, and not what came in while it was checked.
-      if (changedElsewhere(active, version)) throw new Error(CHANGED_MEANWHILE);
       if (!active.definition.inputs?.length && startMode === null) {
         const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
           (issue) => issue.severity === 'error',
@@ -1312,13 +1302,7 @@ export function WorkflowsView(): React.JSX.Element {
           );
         }
       }
-      const { runId } = await getBackend().runWorkflow(
-        active.id,
-        inputs,
-        options,
-        version?.updatedAt,
-      );
-      await showStarted(runId);
+      await showStarted(await startAsSeen(active, inputs, options));
       setView('runs');
     } catch (err) {
       setRunMessage(errorMessage(err), 'error');

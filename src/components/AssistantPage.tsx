@@ -19,6 +19,7 @@ import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { showStarted } from '../lib/go-on';
 import { statusWords } from '../lib/run-status';
+import { startAsSeen } from '../lib/start-run';
 import { startIntent } from '../lib/template-start';
 import { formatRelative, formatTime } from '../lib/time';
 import { useAppStore } from '../store';
@@ -26,9 +27,11 @@ import { HelpMark } from './HelpMark';
 import { KnowledgeWindow } from './AssistantKnowledge';
 import { AssistantTableWindow } from './AssistantTable';
 import { AssistantTaskWindow } from './AssistantTask';
+import { ExamplesPanel } from './Examples';
 import { MenuButton, type MenuItem } from './Menu';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+import { StartRunDialog } from './RunControls';
 
 const PILL: Record<JobState, string> = {
   needsYou: 'status-paused',
@@ -51,10 +54,13 @@ function JobCard({
   job,
   view,
   onTable,
+  onOpen,
 }: {
   job: AssistantJob;
   view: JobView;
   onTable: (table: JobTable) => void;
+  /** Open a window of its workflow over this page. */
+  onOpen: (window: 'run' | 'examples') => void;
 }): React.JSX.Element {
   const template = useAppStore((s) =>
     s.builtinTemplates.find((one) => one.id === job.template),
@@ -67,21 +73,43 @@ function JobCard({
   );
   const app = useAppStore.getState();
   const id = `job-${job.id}`;
-  const open = (kind?: 'run' | 'examples'): void => {
-    app.selectWorkflow(view.workflowId);
-    app.setView('workflows');
-    if (kind !== undefined) app.setPendingIntent({ kind });
-  };
   const start = template?.start;
   const source = template === undefined ? 'person' : jobSource(template);
   const { state, automation, next, tables } = view;
   const examples: MenuItem = {
     id: 'examples',
     label: 'Try it with made-up examples',
-    onSelect: () => open('examples'),
+    disabled: stored === undefined,
+    onSelect: () => onOpen('examples'),
   };
+  const repeat: MenuItem[] =
+    mayEdit() && automation === undefined && start !== undefined
+      ? [
+          {
+            id: 'repeat',
+            label: 'Let it repeat',
+            disabled: stored === undefined,
+            onSelect: () => {
+              if (stored === undefined) return;
+              app.setPendingAutomation(startIntent(start, stored.definition, ''));
+              app.setView('automations');
+            },
+          },
+        ]
+      : [];
+  // What a job still needs is its next step, and looks like it. The form that
+  // lets it repeat asks for the mailbox or the folder.
+  const waitsFor =
+    state === 'notStarted' && (source === 'mail' || source === 'folder')
+      ? repeat[0]
+      : undefined;
+  const ready =
+    state === 'notStarted' &&
+    start?.by === 'time' &&
+    tables.every(({ path }) => path !== '');
   // The two that come next for a job in this state stand in front.
   const actions: MenuItem[] = [
+    ...(ready ? repeat : []),
     ...(mayEdit() && state === 'notStarted' ? [examples] : []),
     ...(state === 'besideYou' && observation !== undefined
       ? [
@@ -93,7 +121,16 @@ function JobCard({
           },
         ]
       : []),
-    ...(mayRun() ? [{ id: 'run', label: 'Do it now', onSelect: () => open('run') }] : []),
+    ...(mayRun()
+      ? [
+          {
+            id: 'run',
+            label: 'Do it now',
+            disabled: stored === undefined,
+            onSelect: () => onOpen('run'),
+          },
+        ]
+      : []),
     ...(automation !== undefined
       ? [
           {
@@ -118,23 +155,17 @@ function JobCard({
           },
         ]
       : []),
-    ...(mayEdit() && automation === undefined && start !== undefined
-      ? [
-          {
-            id: 'repeat',
-            label: 'Let it repeat',
-            disabled: stored === undefined,
-            onSelect: () => {
-              if (stored === undefined) return;
-              app.setPendingAutomation(startIntent(start, stored.definition, ''));
-              app.setView('automations');
-            },
-          },
-        ]
-      : []),
-    { id: 'workflow', label: 'Open the workflow', onSelect: () => open() },
+    ...(ready || waitsFor !== undefined ? [] : repeat),
+    {
+      id: 'workflow',
+      label: 'Open the workflow',
+      onSelect: () => {
+        app.selectWorkflow(view.workflowId);
+        app.setView('workflows');
+      },
+    },
   ];
-  const shownActions = actions.length > 3 ? 2 : actions.length;
+  const shownActions = actions.length > 3 ? (ready ? 3 : 2) : actions.length;
   return (
     <li className="assistant-job">
       <div className="assistant-card-head">
@@ -162,6 +193,24 @@ function JobCard({
           This workflow was changed and no longer reads what the assistant knows.
         </p>
       )}
+      {waitsFor !== undefined && (
+        <div className="assistant-table">
+          <span>
+            {source === 'mail'
+              ? 'Your mailbox: not connected yet'
+              : 'The folder: not chosen yet'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            aria-label={`${source === 'mail' ? 'Connect mailbox' : 'Choose the folder'}: ${view.name}`}
+            disabled={waitsFor.disabled}
+            onClick={waitsFor.onSelect}
+          >
+            {source === 'mail' ? 'Connect mailbox' : 'Choose the folder'}
+          </button>
+        </div>
+      )}
       {tables.map((table) => (
         <div key={table.input} className="assistant-table">
           <span>
@@ -185,7 +234,7 @@ function JobCard({
           <button
             key={action.id}
             type="button"
-            className="btn"
+            className={`btn ${action.id === 'repeat' ? 'btn-primary' : ''}`.trim()}
             disabled={action.disabled}
             onClick={action.onSelect}
           >
@@ -304,6 +353,7 @@ function RemoveWindow({
 
 type Open =
   | { window: 'task' | 'knowledge' | 'remove' }
+  | { window: 'run' | 'examples'; workflowId: string }
   | { window: 'table'; job: JobView; table: JobTable };
 
 export function AssistantPage({
@@ -332,6 +382,21 @@ export function AssistantPage({
   const app = useAppStore.getState();
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
   const close = (): void => setOpen(null);
+  const workflow = useAppStore((s) =>
+    open?.window === 'run' || open?.window === 'examples'
+      ? s.workflows.find(({ id }) => id === open.workflowId)
+      : undefined,
+  );
+  const openJob = (window: 'run' | 'examples', workflowId: string): void => {
+    // Its window saves and starts the workflow that is open.
+    app.selectWorkflow(workflowId);
+    setOpen({ window, workflowId });
+  };
+  const showRun = async (runId: string): Promise<void> => {
+    close();
+    await showStarted(runId);
+    app.setView('runs');
+  };
   const known = knowledgeText(business, view.extra);
   const starts = view.jobs.some(
     ({ automation, state }) => automation !== undefined || state === 'besideYou',
@@ -374,9 +439,7 @@ export function AssistantPage({
       onAddJobs();
       return;
     }
-    app.selectWorkflow(there.workflowId);
-    app.setView('workflows');
-    app.setPendingIntent({ kind: 'run' });
+    openJob('run', there.workflowId);
   };
   const feedOf = (job: JobView): string | undefined => {
     const from = kind.jobs.find((one) => one.id === job.job)?.feeds?.job;
@@ -470,6 +533,7 @@ export function AssistantPage({
                   job={job}
                   view={one}
                   onTable={(table) => setOpen({ window: 'table', job: one, table })}
+                  onOpen={(window) => openJob(window, one.workflowId)}
                 />
               );
             })}
@@ -560,10 +624,34 @@ export function AssistantPage({
           view={view}
           business={business}
           onJob={showJob}
-          onStarted={(runId) => {
-            close();
-            void showStarted(runId).then(() => app.setView('runs'));
+          onStarted={(runId) => void showRun(runId)}
+          onClose={close}
+        />
+      )}
+      {open?.window === 'run' && workflow !== undefined && (
+        <StartRunDialog
+          key={workflow.id}
+          workflow={workflow.definition}
+          onStart={async (inputs, options) =>
+            showRun(await startAsSeen(workflow, inputs, options))
+          }
+          onClose={close}
+          onShowNode={(nodeId) => {
+            app.selectNode(nodeId);
+            app.setView('workflows');
           }}
+        />
+      )}
+      {open?.window === 'examples' && workflow !== undefined && (
+        <ExamplesPanel
+          key={workflow.id}
+          asWindow
+          workflow={workflow}
+          warning={null}
+          onSettled={() => undefined}
+          onUse={async (changed) =>
+            (await app.saveActiveWorkflow(changed, undefined, 'examples')) !== undefined
+          }
           onClose={close}
         />
       )}

@@ -31,6 +31,7 @@ import { CloseButton } from './CloseButton';
 import { CompareAis } from './CompareAis';
 import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
+import { Modal } from './Modal';
 import { Notice } from './Notice';
 import { Switch } from './Switch';
 import { useTouchLabel } from './TouchLabel';
@@ -709,15 +710,18 @@ function PastRuns({
   );
 }
 
-/** The examples of the open workflow, in place of the step settings. */
+/** The examples of the open workflow, in place of the step settings or in a
+ * window over another page. */
 export function ExamplesPanel({
   workflow,
+  asWindow = false,
   warning,
   onSettled,
   onUse,
   onClose,
 }: {
   workflow: StoredWorkflow;
+  asWindow?: boolean;
   /** The quiet test that found something after the last change. */
   warning: Trial | null;
   /** The person looked at the warning. */
@@ -758,12 +762,8 @@ export function ExamplesPanel({
     setStarting(false);
   };
   const stale = shown !== null && !sameWork(shown.workflow, definition);
-  return (
-    <aside className="inspector examples-panel" aria-label="Examples and tests">
-      <div className="history-head">
-        <h2>Examples and tests</h2>
-        <CloseButton variant="ghost" label="Close examples and tests" onClose={onClose} />
-      </div>
+  const content = (
+    <>
       <p className="field-hint">
         Keep past work as examples. After each change, Orchevia tries the workflow on them
         and shows what comes out differently. Nothing is sent or changed.
@@ -842,6 +842,30 @@ export function ExamplesPanel({
           onClose={() => setComparing(false)}
         />
       )}
+    </>
+  );
+  if (asWindow)
+    return (
+      <Modal
+        label={`Examples and tests · ${definition.name}`}
+        maxWidth={720}
+        className="examples-window"
+        onClose={onClose}
+        onBackdrop={onClose}
+      >
+        <h2 className="modal-title">
+          Examples and tests · <bdi>{definition.name}</bdi>
+        </h2>
+        <div className="modal-body examples-panel">{content}</div>
+      </Modal>
+    );
+  return (
+    <aside className="inspector examples-panel" aria-label="Examples and tests">
+      <div className="history-head">
+        <h2>Examples and tests</h2>
+        <CloseButton variant="ghost" label="Close examples and tests" onClose={onClose} />
+      </div>
+      {content}
     </aside>
   );
 }
