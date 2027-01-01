@@ -4,8 +4,8 @@
  */
 import { fieldOf, replaceVariables } from './agents';
 import {
-  comparedValue,
   clauseOp,
+  namedValue,
   withClauseOp,
   type ClauseOp,
   type ConditionClause,
@@ -233,7 +233,7 @@ export function clauseText(workflow: Workflow, clause: ConditionClause): string 
   const words = shown(PLAIN_OPS.find((one) => one.value === op)?.label ?? op);
   const left = clause.left === '' ? '…' : shown(valueName(workflow, clause.left));
   if (op === 'isEmpty' || op === 'isNotEmpty') return `${left} ${words}`;
-  const named = comparedValue(clause.right);
+  const named = namedValue(clause);
   if (named !== null) return `${left} ${words} ${shown(valueName(workflow, named))}`;
   // Marks around it are part of what is looked for, but nobody needs two pairs.
   const right = /^"([^"]+)"$/.exec(clause.right)?.[1] ?? clause.right;

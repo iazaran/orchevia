@@ -1851,7 +1851,8 @@ pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, inpu
             }
             if node.kind == NodeKind::Condition {
                 return config.condition.as_ref().is_some_and(|condition| {
-                    condition.clauses.iter().any(|clause| clause.left == wanted)
+                    (condition.clauses.iter())
+                        .any(|clause| clause.left == wanted || clause.named() == Some(&wanted))
                 });
             }
             crate::workflow::templates_of(node)
@@ -3692,6 +3693,7 @@ fi
                 left: "workflow.name".into(),
                 op: ConditionOp::Equals,
                 right: "input.prNumber".into(),
+                variable: false,
             }],
         });
         assert!(!workflow_consumes_pr_number(&wf));
@@ -3706,6 +3708,9 @@ fi
             !workflow_consumes_pr_number(&wf),
             "right operands remain literal even with template syntax"
         );
+        let condition = wf.nodes[1].config.condition.as_mut().expect("condition");
+        condition.clauses[0].variable = true;
+        assert!(workflow_consumes_pr_number(&wf));
     }
 
     #[test]

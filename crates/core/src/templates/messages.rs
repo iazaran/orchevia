@@ -57,6 +57,15 @@ fn clause(left: &str, op: ConditionOp, right: &str) -> ConditionClause {
         left: left.into(),
         op,
         right: right.into(),
+        variable: false,
+    }
+}
+
+/// The same with an answer or a value of the run on the right.
+fn compared(left: &str, op: ConditionOp, name: &str) -> ConditionClause {
+    ConditionClause {
+        variable: true,
+        ..clause(left, op, &format!("{{{{{name}}}}}"))
     }
 }
 
@@ -158,26 +167,28 @@ fn answer_messages() -> Template {
             ConditionOp::Contains,
             PERSON,
         ),
+        // First of all a person knows about it. When the answer after this does
+        // not arrive, nobody waits for somebody who never heard of it.
+        talk(
+            "hand",
+            (RIGHT, row(3)),
+            "Hand it over to me",
+            "hand-over",
+            &[("reason", "{{node.draft.output}}")],
+        ),
         decide(
             "polite",
-            (RIGHT, row(3)),
+            (RIGHT, row(4)),
             "May it write by itself?",
             ConditionLogic::And,
             vec![clause("input.mode", ConditionOp::Equals, ALONE)],
         ),
         talk(
             "wait",
-            (RIGHT, row(4)),
+            (RIGHT, row(5)),
             "Say that a colleague answers",
             "answer",
             &[("text", "{{input.wait}}")],
-        ),
-        talk(
-            "hand",
-            (RIGHT, row(5)),
-            "Hand it over to me",
-            "hand-over",
-            &[("reason", "{{node.draft.output}}")],
         ),
         list(
             "check",
@@ -238,12 +249,12 @@ fn answer_messages() -> Template {
             edges(&[
                 ("start", "draft", None),
                 ("draft", "person", None),
-                ("person", "polite", Some("true")),
+                ("person", "hand", Some("true")),
                 ("person", "check", Some("false")),
+                ("hand", "polite", None),
                 ("polite", "wait", Some("true")),
-                ("polite", "hand", Some("false")),
-                ("wait", "hand", None),
-                ("hand", "end", None),
+                ("polite", "end", Some("false")),
+                ("wait", "end", None),
                 ("check", "alone", None),
                 ("alone", "send", Some("true")),
                 ("alone", "ask", Some("false")),
@@ -366,12 +377,17 @@ fn reply_when_closed() -> Template {
             "Orchevia fills this in when a message arrives.",
         ),
         described("opens", "Open from", Some("09:00"), "A time such as 09:00."),
-        described("closes", "Open until", Some("18:00"), "A time such as 18:00."),
+        described(
+            "closes",
+            "Open until",
+            Some("18:00"),
+            "A time such as 18:00. After midnight works too, such as 02:00.",
+        ),
         choice(
             "closed",
             "Closed on",
             &["Saturday, Sunday", "Sunday", "Sunday, Monday", "No day"],
-            "On these days the answer goes out all day.",
+            "On these days the answer goes out all day, from midnight to midnight.",
         ),
         choice(
             "away",
@@ -386,23 +402,49 @@ fn reply_when_closed() -> Template {
             "Say when you are back. It goes out exactly like this.",
         ),
     ]);
+    let before = || compared("run.time", ConditionOp::Less, "input.opens");
+    let after = || compared("run.time", ConditionOp::GreaterOrEqual, "input.closes");
     let nodes = vec![
         start(),
         decide(
-            "closed",
+            "off",
             (MAIN, row(1)),
-            "Are you closed now?",
+            "Are you away, or is it a free day?",
             ConditionLogic::Or,
             vec![
                 clause("input.away", ConditionOp::Equals, "Yes"),
-                clause("run.time", ConditionOp::Less, "{{input.opens}}"),
-                clause("run.time", ConditionOp::GreaterOrEqual, "{{input.closes}}"),
-                clause("input.closed", ConditionOp::Contains, "{{run.weekday}}"),
+                compared("input.closed", ConditionOp::Contains, "run.weekday"),
             ],
+        ),
+        // From 22:00 to 06:00, closed is what lies between the two times.
+        decide(
+            "late",
+            (RIGHT, row(2)),
+            "Do you close after midnight?",
+            ConditionLogic::And,
+            vec![compared(
+                "input.closes",
+                ConditionOp::LessOrEqual,
+                "input.opens",
+            )],
+        ),
+        decide(
+            "night",
+            (RIGHT + 280.0, row(3)),
+            "Is it between closing and opening?",
+            ConditionLogic::And,
+            vec![after(), before()],
+        ),
+        decide(
+            "closed",
+            (RIGHT, row(3)),
+            "Is it before opening or after closing?",
+            ConditionLogic::Or,
+            vec![before(), after()],
         ),
         decide(
             "again",
-            (MAIN, row(2)),
+            (MAIN, row(4)),
             "Is the last answer some time ago?",
             ConditionLogic::And,
             vec![clause(
@@ -413,19 +455,19 @@ fn reply_when_closed() -> Template {
         ),
         talk(
             "send",
-            (MAIN, row(3)),
+            (MAIN, row(5)),
             "Say when you are back",
             "answer",
             &[("text", "{{input.answer}}")],
         ),
         tell(
             "tell",
-            (MAIN, row(4)),
+            (MAIN, row(6)),
             "Tell me",
             "New message from {{input.chatFrom}}",
             "{{input.chatText}}",
         ),
-        end(row(5)),
+        end(row(7)),
     ];
     starts_with(
         template(
@@ -436,7 +478,13 @@ fn reply_when_closed() -> Template {
             inputs,
             nodes,
             edges(&[
-                ("start", "closed", None),
+                ("start", "off", None),
+                ("off", "again", Some("true")),
+                ("off", "late", Some("false")),
+                ("late", "night", Some("true")),
+                ("late", "closed", Some("false")),
+                ("night", "again", Some("true")),
+                ("night", "tell", Some("false")),
                 ("closed", "again", Some("true")),
                 ("closed", "tell", Some("false")),
                 ("again", "send", Some("true")),
@@ -447,4 +495,117 @@ fn reply_when_closed() -> Template {
         ),
         event(WatcherKind::NewMessage),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    /// The steps that a run goes through when everything works.
+    fn way(template: &Template, given: &[(&str, &str)]) -> Vec<String> {
+        let flow = &template.workflow;
+        let defaults = (flow.inputs.iter())
+            .filter_map(|input| Some((input.name.clone(), input.default.clone()?)));
+        let mut vars: HashMap<String, String> = defaults
+            .map(|(name, value)| (format!("input.{name}"), value))
+            .collect();
+        vars.extend(given.iter().map(|(n, v)| ((*n).into(), (*v).into())));
+        let mut at = "start".to_string();
+        let mut seen = Vec::new();
+        while at != "end" {
+            let node = flow.nodes.iter().find(|node| node.id == at).unwrap();
+            let label = node.config.condition.as_ref().map(|condition| {
+                crate::conditions::eval_condition(condition, &vars)
+                    .unwrap()
+                    .to_string()
+            });
+            let next = flow
+                .edges
+                .iter()
+                .find(|edge| edge.source == at && (label.is_none() || edge.label == label));
+            at.clone_from(&next.unwrap().target);
+            seen.push(at.clone());
+        }
+        seen
+    }
+
+    #[test]
+    fn a_person_knows_about_it_before_anything_is_sent() {
+        let template = answer_messages();
+        let way = |draft: &str, mode: &str| {
+            way(
+                &template,
+                &[
+                    ("node.draft.output", draft),
+                    ("node.check.output", "PASS"),
+                    ("input.mode", mode),
+                ],
+            )
+        };
+        let asks = "HANDOVER: wants the money back";
+        assert_eq!(
+            way(asks, ALONE),
+            ["draft", "person", "hand", "polite", "wait", "end"]
+        );
+        assert_eq!(way(asks, ASK), ["draft", "person", "hand", "polite", "end"]);
+        assert_eq!(
+            way("Yes, it is ready.", ALONE),
+            ["draft", "person", "check", "alone", "send", "end"]
+        );
+        assert_eq!(
+            way("Yes, it is ready.", ASK),
+            ["draft", "person", "check", "alone", "ask", "send", "end"]
+        );
+    }
+
+    #[test]
+    fn it_answers_exactly_while_it_is_closed() {
+        let template = reply_when_closed();
+        let sends = |opens: &str, closes: &str, time: &str, more: &[(&str, &str)]| {
+            let mut given = vec![
+                ("input.opens", opens),
+                ("input.closes", closes),
+                ("run.time", time),
+                ("run.weekday", "Wednesday"),
+            ];
+            given.extend(more);
+            let way = way(&template, &given);
+            assert_eq!(way[way.len() - 2..], ["tell", "end"]);
+            way.contains(&"send".to_string())
+        };
+        for (opens, closes, closed, open) in [
+            (
+                "09:00",
+                "18:00",
+                &["00:00", "08:59", "18:00", "23:59"][..],
+                &["09:00", "12:00", "17:59"][..],
+            ),
+            // After midnight.
+            (
+                "22:00",
+                "06:00",
+                &["06:00", "12:00", "21:59"],
+                &["22:00", "23:59", "00:00", "05:59"],
+            ),
+            // Until midnight, and all day and night.
+            ("17:00", "00:00", &["00:00", "16:59"], &["17:00", "23:59"]),
+            ("00:00", "00:00", &[], &["00:00", "12:00", "23:59"]),
+        ] {
+            for time in closed {
+                assert!(sends(opens, closes, time, &[]), "{opens} {closes} {time}");
+            }
+            for time in open {
+                assert!(!sends(opens, closes, time, &[]), "{opens} {closes} {time}");
+                // A free day and holidays count at any time.
+                let free = [("run.weekday", "Sunday")];
+                assert!(sends(opens, closes, time, &free), "{opens} {closes} {time}");
+                let away = [("input.away", "Yes")];
+                assert!(sends(opens, closes, time, &away), "{opens} {closes} {time}");
+            }
+            let twice = [("input.away", "Yes"), ("input.chatLastAnswer", "3")];
+            assert!(!sends(opens, closes, "12:00", &twice));
+        }
+    }
 }

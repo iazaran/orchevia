@@ -5,8 +5,9 @@ import {
   parseCondition,
   renderCondition,
   withClauseOp,
-  type ConditionOp,
+  type ConditionClause,
 } from './conditions';
+import shared from '../test/conditions.json';
 
 describe('condition expressions', () => {
   it('parses and evaluates contains', () => {
@@ -106,22 +107,37 @@ it('switches a clause to and from a verdict without a leftover', () => {
   });
 });
 
-it('compares a time with the hours that a person gave', () => {
-  const vars = {
-    'run.time': '08:30',
-    'input.opens': '9:00',
-    'run.weekday': 'Sunday',
-    'input.closed': 'Saturday, Sunday',
-    'node.a.output': '{{input.opens}}',
+describe('the cases that Rust decides as well', () => {
+  interface Case extends ConditionClause {
+    is: boolean | null;
+  }
+  const decide = (clause: ConditionClause): boolean | null => {
+    try {
+      return evalCondition({ logic: 'and', clauses: [clause] }, shared.vars);
+    } catch {
+      return null;
+    }
   };
-  const says = (left: string, op: ConditionOp, right: string): boolean =>
-    evalCondition({ logic: 'and', clauses: [{ left, op, right }] }, vars);
-  expect(says('run.time', 'less', '{{input.opens}}')).toBe(true);
-  expect(says('run.time', 'less', '24:00')).toBe(true);
-  expect(says('input.closed', 'contains', '{{run.weekday}}')).toBe(true);
-  for (const wrong of ['25:00', '24:01', '9:5', '9', 'soon'])
-    expect(() => says('run.time', 'less', wrong), wrong).toThrow();
-  // The result of a step is a text, and so is a name of one.
-  expect(says('node.a.output', 'equals', '{{node.a.output}}')).toBe(false);
-  expect(() => says('run.time', 'less', '{{input.closes}}')).toThrow('input.closes');
+  it('gives the same answers', () => {
+    for (const { is, ...clause } of shared.cases as Case[])
+      expect(decide(clause), JSON.stringify(clause)).toBe(is);
+  });
+  it('takes a text in quotes for a text, not for a value', () => {
+    for (const { text, ...wanted } of shared.texts) {
+      const config = parseCondition(text);
+      expect(config.clauses[0], text).toMatchObject(wanted);
+      expect(config.clauses[0]?.variable, text).toBe(wanted.variable);
+      expect(renderCondition(config)).toBe(text);
+    }
+  });
+  it('keeps the value when only the comparison changes', () => {
+    const clause = {
+      left: 'run.time',
+      op: 'less' as const,
+      right: '{{input.opens}}',
+      variable: true,
+    };
+    expect(withClauseOp(clause, 'greater')).toEqual({ ...clause, op: 'greater' });
+    expect(withClauseOp(clause, 'verdictIs')).not.toHaveProperty('variable');
+  });
 });

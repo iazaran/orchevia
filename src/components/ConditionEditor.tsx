@@ -1,12 +1,14 @@
 // The form of a condition, as a sentence that a person reads (v1.2.0).
 import { useId, useState } from 'react';
 import {
+  comparedValue,
   parseCondition,
   renderCondition,
   type ConditionClause,
   type ConditionConfig,
 } from '../lib/conditions';
 import { errorMessage } from '../lib/errors';
+import { shown, t } from '../lib/language';
 import {
   comesLater,
   PLAIN_OPS,
@@ -28,6 +30,14 @@ const textOf = (condition: ConditionConfig): string => {
   } catch {
     return '';
   }
+};
+
+/** The same check with another text on the right. Who writes `{{input.closes}}`
+ * there means the answer, and can still say that the text itself is meant. */
+const withRight = (clause: ConditionClause, right: string): ConditionClause => {
+  const next: ConditionClause = { ...clause, right, variable: true };
+  if (comparedValue(right) === null) delete next.variable;
+  return next;
 };
 
 export function ConditionEditor({
@@ -93,6 +103,7 @@ export function ConditionEditor({
               : plainOp(clause);
           const which = condition.clauses.length > 1 ? ` ${String(index + 1)}` : '';
           const answers = usualAnswers(clause.left);
+          const named = comparedValue(clause.right);
           const known = groups.some((group) =>
             group.values.some(({ value }) => value === clause.left),
           );
@@ -206,10 +217,26 @@ export function ConditionEditor({
                         answers.length > 0 ? `${id}-usual-${String(index)}` : undefined
                       }
                       value={clause.right}
-                      onChange={(e) =>
-                        change(index, { ...clause, right: e.target.value })
-                      }
+                      onChange={(e) => change(index, withRight(clause, e.target.value))}
                     />
+                    {(named !== null || clause.variable === true) && (
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          checked={clause.variable === true}
+                          onChange={(e) => {
+                            const next: ConditionClause = { ...clause, variable: true };
+                            if (!e.target.checked) delete next.variable;
+                            change(index, next);
+                          }}
+                        />
+                        <span>
+                          {t('Take the value of {0} here, not these words', [
+                            shown(valueName(workflow, named ?? clause.right)),
+                          ])}
+                        </span>
+                      </label>
+                    )}
                     {answers.length > 0 && (
                       <datalist id={`${id}-usual-${String(index)}`}>
                         {answers.map((answer) => (

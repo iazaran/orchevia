@@ -4,6 +4,7 @@
  * names of its steps, is therefore written in the language of the person.
  * `your_words.rs` does the same for the workflows that the core makes.
  */
+import { namedValue } from './conditions';
 import type { DataOp } from './data-change';
 import { shown, shownWhole } from './language';
 import type { Workflow, WorkflowInput, WorkflowNode } from './workflow';
@@ -94,7 +95,7 @@ const ofTheRun = (workflow: Workflow): Set<string> =>
   new Set(
     workflow.nodes.flatMap((node) =>
       (node.config.condition?.clauses ?? [])
-        .filter(({ right }) => right.includes('{{run.'))
+        .filter((clause) => namedValue(clause)?.startsWith('run.') === true)
         .map(({ left }) => left),
     ),
   );

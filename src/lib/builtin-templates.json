@@ -15966,11 +15966,33 @@
           "label": "Is a person needed?"
         },
         {
+          "id": "hand",
+          "type": "http",
+          "position": {
+            "x": 360.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "appAction": {
+              "app": "conversations",
+              "action": "hand-over",
+              "account": "",
+              "fields": {
+                "conversation": "{{input.chatId}}",
+                "reason": "{{node.draft.output}}"
+              }
+            }
+          },
+          "label": "Hand it over to me"
+        },
+        {
           "id": "polite",
           "type": "condition",
           "position": {
             "x": 360.0,
-            "y": 360.0
+            "y": 480.0
           },
           "config": {
             "args": [],
@@ -15993,7 +16015,7 @@
           "type": "http",
           "position": {
             "x": 360.0,
-            "y": 480.0
+            "y": 600.0
           },
           "config": {
             "args": [],
@@ -16009,28 +16031,6 @@
             }
           },
           "label": "Say that a colleague answers"
-        },
-        {
-          "id": "hand",
-          "type": "http",
-          "position": {
-            "x": 360.0,
-            "y": 600.0
-          },
-          "config": {
-            "args": [],
-            "extendOnOutput": false,
-            "appAction": {
-              "app": "conversations",
-              "action": "hand-over",
-              "account": "",
-              "fields": {
-                "conversation": "{{input.chatId}}",
-                "reason": "{{node.draft.output}}"
-              }
-            }
-          },
-          "label": "Hand it over to me"
         },
         {
           "id": "check",
@@ -16173,7 +16173,7 @@
         {
           "id": "e2",
           "source": "person",
-          "target": "polite",
+          "target": "hand",
           "label": "true"
         },
         {
@@ -16184,24 +16184,24 @@
         },
         {
           "id": "e4",
+          "source": "hand",
+          "target": "polite"
+        },
+        {
+          "id": "e5",
           "source": "polite",
           "target": "wait",
           "label": "true"
         },
         {
-          "id": "e5",
+          "id": "e6",
           "source": "polite",
-          "target": "hand",
+          "target": "end",
           "label": "false"
         },
         {
-          "id": "e6",
-          "source": "wait",
-          "target": "hand"
-        },
-        {
           "id": "e7",
-          "source": "hand",
+          "source": "wait",
           "target": "end"
         },
         {
@@ -16617,7 +16617,7 @@
           "label": "Start"
         },
         {
-          "id": "closed",
+          "id": "off",
           "type": "condition",
           "position": {
             "x": 80.0,
@@ -16635,31 +16635,106 @@
                   "right": "Yes"
                 },
                 {
-                  "left": "run.time",
-                  "op": "less",
-                  "right": "{{input.opens}}"
-                },
-                {
-                  "left": "run.time",
-                  "op": "greaterOrEqual",
-                  "right": "{{input.closes}}"
-                },
-                {
                   "left": "input.closed",
                   "op": "contains",
-                  "right": "{{run.weekday}}"
+                  "right": "{{run.weekday}}",
+                  "variable": true
                 }
               ]
             }
           },
-          "label": "Are you closed now?"
+          "label": "Are you away, or is it a free day?"
+        },
+        {
+          "id": "late",
+          "type": "condition",
+          "position": {
+            "x": 360.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "input.closes",
+                  "op": "lessOrEqual",
+                  "right": "{{input.opens}}",
+                  "variable": true
+                }
+              ]
+            }
+          },
+          "label": "Do you close after midnight?"
+        },
+        {
+          "id": "night",
+          "type": "condition",
+          "position": {
+            "x": 640.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "run.time",
+                  "op": "greaterOrEqual",
+                  "right": "{{input.closes}}",
+                  "variable": true
+                },
+                {
+                  "left": "run.time",
+                  "op": "less",
+                  "right": "{{input.opens}}",
+                  "variable": true
+                }
+              ]
+            }
+          },
+          "label": "Is it between closing and opening?"
+        },
+        {
+          "id": "closed",
+          "type": "condition",
+          "position": {
+            "x": 360.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "or",
+              "clauses": [
+                {
+                  "left": "run.time",
+                  "op": "less",
+                  "right": "{{input.opens}}",
+                  "variable": true
+                },
+                {
+                  "left": "run.time",
+                  "op": "greaterOrEqual",
+                  "right": "{{input.closes}}",
+                  "variable": true
+                }
+              ]
+            }
+          },
+          "label": "Is it before opening or after closing?"
         },
         {
           "id": "again",
           "type": "condition",
           "position": {
             "x": 80.0,
-            "y": 240.0
+            "y": 480.0
           },
           "config": {
             "args": [],
@@ -16682,7 +16757,7 @@
           "type": "http",
           "position": {
             "x": 80.0,
-            "y": 360.0
+            "y": 600.0
           },
           "config": {
             "args": [],
@@ -16704,7 +16779,7 @@
           "type": "message",
           "position": {
             "x": 80.0,
-            "y": 480.0
+            "y": 720.0
           },
           "config": {
             "args": [],
@@ -16720,7 +16795,7 @@
           "type": "end",
           "position": {
             "x": 80.0,
-            "y": 600.0
+            "y": 840.0
           },
           "config": {
             "args": [],
@@ -16733,39 +16808,75 @@
         {
           "id": "e0",
           "source": "start",
-          "target": "closed"
+          "target": "off"
         },
         {
           "id": "e1",
-          "source": "closed",
+          "source": "off",
           "target": "again",
           "label": "true"
         },
         {
           "id": "e2",
+          "source": "off",
+          "target": "late",
+          "label": "false"
+        },
+        {
+          "id": "e3",
+          "source": "late",
+          "target": "night",
+          "label": "true"
+        },
+        {
+          "id": "e4",
+          "source": "late",
+          "target": "closed",
+          "label": "false"
+        },
+        {
+          "id": "e5",
+          "source": "night",
+          "target": "again",
+          "label": "true"
+        },
+        {
+          "id": "e6",
+          "source": "night",
+          "target": "tell",
+          "label": "false"
+        },
+        {
+          "id": "e7",
+          "source": "closed",
+          "target": "again",
+          "label": "true"
+        },
+        {
+          "id": "e8",
           "source": "closed",
           "target": "tell",
           "label": "false"
         },
         {
-          "id": "e3",
+          "id": "e9",
           "source": "again",
           "target": "send",
           "label": "true"
         },
         {
-          "id": "e4",
+          "id": "e10",
           "source": "again",
           "target": "tell",
           "label": "false"
         },
         {
-          "id": "e5",
+          "id": "e11",
           "source": "send",
           "target": "tell"
         },
         {
-          "id": "e6",
+          "id": "e12",
           "source": "tell",
           "target": "end"
         }
@@ -16808,14 +16919,14 @@
           "label": "Open until",
           "default": "18:00",
           "required": false,
-          "description": "A time such as 18:00."
+          "description": "A time such as 18:00. After midnight works too, such as 02:00."
         },
         {
           "name": "closed",
           "label": "Closed on",
           "default": "Saturday, Sunday",
           "required": false,
-          "description": "On these days the answer goes out all day.",
+          "description": "On these days the answer goes out all day, from midnight to midnight.",
           "options": ["Saturday, Sunday", "Sunday", "Sunday, Monday", "No day"]
         },
         {

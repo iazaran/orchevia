@@ -861,13 +861,25 @@ impl ConditionOp {
     }
 }
 
-/// One `<variable> <operator> <literal>` comparison.
+/// One `<variable> <operator> <value>` comparison.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(from = "SavedClause", into = "SavedClause")]
 pub struct ConditionClause {
     pub left: String,
     pub op: ConditionOp,
     pub right: String,
+    /// `right` names an answer of the start form or a value of the run, such as
+    /// `{{input.closes}}` (v1.5.0). Without this, as in all older workflows,
+    /// it is a text that is compared as it stands there.
+    pub variable: bool,
+}
+
+impl ConditionClause {
+    /// What `right` names, when the clause compares with a value.
+    pub(crate) fn named(&self) -> Option<&str> {
+        let name = || crate::conditions::compared_value(&self.right);
+        self.variable.then(name).flatten()
+    }
 }
 
 /// How a clause is written: `verdictIs` becomes `equals` with `strict`, which
@@ -880,6 +892,8 @@ struct SavedClause {
     right: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     strict: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    variable: bool,
 }
 
 impl From<SavedClause> for ConditionClause {
@@ -892,6 +906,7 @@ impl From<SavedClause> for ConditionClause {
             left: saved.left,
             op,
             right: saved.right,
+            variable: saved.variable,
         }
     }
 }
@@ -908,6 +923,7 @@ impl From<ConditionClause> for SavedClause {
             },
             right: clause.right,
             strict,
+            variable: clause.variable,
         }
     }
 }
@@ -2251,8 +2267,16 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                             );
                         }
                         for clause in &condition.clauses {
-                            let other = crate::conditions::compared_value(&clause.right);
-                            for name in std::iter::once(clause.left.as_str()).chain(other) {
+                            if clause.variable && clause.named().is_none() {
+                                push_error(
+                                    &mut issues,
+                                    "condition-unknown-ref",
+                                    crate::conditions::no_value(&clause.right),
+                                    Some(node.id.clone()),
+                                );
+                            }
+                            let names = [Some(clause.left.as_str()), clause.named()];
+                            for name in names.into_iter().flatten() {
                                 let Err(message) = check_variable_ref(wf, name, &node_ids) else {
                                     continue;
                                 };
@@ -3842,6 +3866,7 @@ mod tests {
                                 left: "input.mode".into(),
                                 op: ConditionOp::Equals,
                                 right: "fast".into(),
+                                variable: false,
                             }],
                         }),
                         ..NodeConfig::default()
@@ -3942,6 +3967,7 @@ mod tests {
                 left: "node.ghost.output".into(),
                 op: ConditionOp::Equals,
                 right: "x".into(),
+                variable: false,
             }],
         });
         let issues = validate_workflow(&wf);
@@ -3990,6 +4016,7 @@ mod tests {
                         left: "workflow.name".into(),
                         op: ConditionOp::NotEquals,
                         right: "done".into(),
+                        variable: false,
                     }],
                 }),
                 ..NodeConfig::default()

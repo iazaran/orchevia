@@ -1456,6 +1456,120 @@
       ]
     },
     {
+      "name": "a clause says whether its right side is a value or a text",
+      "workflow": {
+        "inputs": [{ "name": "a" }, { "name": "b" }],
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "text",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  { "left": "input.a", "op": "equals", "right": "{{input.gone}}" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "value",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  {
+                    "left": "input.a",
+                    "op": "equals",
+                    "right": "{{input.b}}",
+                    "variable": true
+                  },
+                  {
+                    "left": "input.a",
+                    "op": "equals",
+                    "right": "{{run.time}}",
+                    "variable": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "gone",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  {
+                    "left": "input.a",
+                    "op": "equals",
+                    "right": "{{input.gone}}",
+                    "variable": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "words",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  {
+                    "left": "input.a",
+                    "op": "equals",
+                    "right": "17:00",
+                    "variable": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "step",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "and",
+                "clauses": [
+                  {
+                    "left": "input.a",
+                    "op": "equals",
+                    "right": "{{node.text.output}}",
+                    "variable": true
+                  }
+                ]
+              }
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "s", "source": "start", "target": "text" },
+          { "id": "text-t", "source": "text", "target": "value", "label": "true" },
+          { "id": "text-f", "source": "text", "target": "end", "label": "false" },
+          { "id": "value-t", "source": "value", "target": "gone", "label": "true" },
+          { "id": "value-f", "source": "value", "target": "end", "label": "false" },
+          { "id": "gone-t", "source": "gone", "target": "words", "label": "true" },
+          { "id": "gone-f", "source": "gone", "target": "end", "label": "false" },
+          { "id": "words-t", "source": "words", "target": "step", "label": "true" },
+          { "id": "words-f", "source": "words", "target": "end", "label": "false" },
+          { "id": "step-t", "source": "step", "target": "end", "label": "true" },
+          { "id": "step-f", "source": "step", "target": "end", "label": "false" }
+        ]
+      },
+      "issues": [
+        { "code": "condition-unknown-ref", "severity": "error", "nodeId": "gone" },
+        { "code": "condition-unknown-ref", "severity": "error", "nodeId": "words" },
+        { "code": "condition-unknown-ref", "severity": "error", "nodeId": "step" }
+      ]
+    },
+    {
       "name": "edge labels",
       "workflow": {
         "nodes": [

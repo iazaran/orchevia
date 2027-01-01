@@ -18,7 +18,7 @@ import { replyDraftText } from './outlook';
 import type { Pair } from './web-request';
 import type { AdapterKind, AgentProfile } from './agents';
 import { wholeTask } from './ai-rules';
-import { clauseOp } from './conditions';
+import { clauseOp, namedValue } from './conditions';
 import { shellQuote } from './n8n-shell';
 import { ONE_WORD } from './n8n-words';
 import { missingIn, waitingCommand } from './unfinished';
@@ -558,7 +558,10 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
                     clauseOp(clause) === 'verdictIs'
                       ? `${VERDICT_START}${pathOf(clause.left) ?? '""'}${VERDICT_END}`
                       : p.done(p.raw(`{{${clause.left}}}`)),
-                  rightValue: clause.right,
+                  rightValue:
+                    namedValue(clause) === null
+                      ? clause.right
+                      : ((q) => q.done(q.raw(clause.right)))(param()),
                   operator: OP_TO_N8N[clause.op],
                 };
               }),

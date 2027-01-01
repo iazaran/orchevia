@@ -244,6 +244,7 @@ impl Graph {
                 };
                 let input = clause.left.strip_prefix("input.")?;
                 (clause.op == ConditionOp::Equals
+                    && !clause.variable
                     && inputs
                         .iter()
                         .any(|i| i.name == input && i.options.contains(&clause.right)))
@@ -451,6 +452,7 @@ impl Graph {
                         left: format!("input.{}", r.input),
                         op: ConditionOp::Equals,
                         right: r.equals.clone(),
+                        variable: false,
                     }],
                 });
                 Node {

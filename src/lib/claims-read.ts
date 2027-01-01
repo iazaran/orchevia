@@ -126,6 +126,8 @@ export const words = {
   weekdays: numbered(list.weekdays, 0),
   numbers: numbered(list.numbers, 1),
   ignored: wordSet(list.ignored),
+  kinds: wordSet(list.kinds),
+  small: wordSet(list.small),
   joins: wordSet(list.joins),
   steps: wordSet(list.steps),
 };

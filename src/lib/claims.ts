@@ -260,6 +260,23 @@ const WEEKDAYS = [
 const sameWords = (ours: Fact, theirs: Fact): boolean =>
   theirs.words.some((word) => ours.words.includes(word));
 
+/** Whether the words of the text leave no doubt that it means `found`, which has
+ * its price, and not `other`, which has another one. "A basic haircut is 65 EUR"
+ * shares a word with "Deluxe haircut: 65 EUR", and more with "Basic haircut:
+ * 30 EUR". "A haircut is 65 EUR" can be either of them. */
+function clearly(ours: Fact, found: Fact, other: Fact): boolean {
+  const more = (words: string[], ...than: Fact[]): boolean =>
+    words.some((word) => than.every((fact) => !fact.words.includes(word)));
+  const own = ours.words.filter((word) => found.words.includes(word));
+  const same = ours.words.filter((word) => other.words.includes(word));
+  if (more(same, found)) return false;
+  // "Repair: 35 EUR", and "Repair of a wheel: 12 EUR" is another thing.
+  return (
+    more(own, other) ||
+    (!more(found.words, ours, other) && more(other.words, ours, found))
+  );
+}
+
 function compareDates(ours: Fact, theirs: Fact): Match {
   const [a, b] = [ours.value, theirs.value];
   if (a.unsure === 'relative' || b.unsure === 'relative') {
@@ -918,6 +935,19 @@ class Judge {
           }
         } else if (same && level === 'partial') {
           doubts.push({ index, why: 'partly' });
+        } else if (
+          matched === 'differs' &&
+          level === 'partial' &&
+          fact.base === 'price' &&
+          other.base === 'price' &&
+          other.about.length === 0 &&
+          other.stance === 'yes' &&
+          (whose === 'theirs' || whose === 'everyone') &&
+          !seen.quoted &&
+          this.limited(fact, other) !== 'skip'
+        ) {
+          // "Repair: 35 EUR" counts for the repair of a bike too.
+          listed.push({ index, named: whose === 'theirs' });
         }
         continue;
       }
@@ -961,21 +991,31 @@ class Judge {
     // A price list: with the price of the thing itself at hand, the one of
     // another thing says nothing about it.
     const words = (index: number): Fact => this.entry(index).fact;
-    const priced = fact.base === 'price' && fact.about.length === 0;
-    if (priced && supporters.some(({ index }) => sameWords(fact, words(index))))
+    const isPriced = fact.base === 'price' && fact.about.join() !== 'total';
+    if (isPriced && supporters.length > 0) {
+      const found = supporters.map(({ index }) => words(index));
+      const isNamed = found.some((one) => sameWords(fact, one));
+      const isClear = (other: Fact): boolean =>
+        found.some((one) => clearly(fact, one, other));
       rivals = rivals.filter(({ index }) => {
         const other = words(index);
         return (
-          other.words.length === 0 || other.about.length > 0 || sameWords(fact, other)
+          fact.about.length > 0 ||
+          other.words.length === 0 ||
+          other.about.length > 0 ||
+          (sameWords(fact, other) ? !isClear(other) : !isNamed)
         );
       });
-    // "A haircut is 65 EUR", and the list has 65 EUR for something else.
-    else if (priced && supporters.length > 0)
+      // "A haircut is 65 EUR", and the list has 65 EUR for something else.
       rivals.push(
-        ...listed.filter(
-          ({ index }) => !this.theirs(this.entry(index)) && sameWords(fact, words(index)),
-        ),
+        ...listed.filter(({ index }) => {
+          const other = words(index);
+          return (
+            !this.theirs(this.entry(index)) && sameWords(fact, other) && !isClear(other)
+          );
+        }),
       );
+    }
     // What stands under the name of the person counts more than what is true
     // for everybody.
     const named = [...supporters, ...rivals].some((found) => found.named);

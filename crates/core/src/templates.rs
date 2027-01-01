@@ -570,6 +570,7 @@ fn severity_gate(id: &str, y: f64, reviewers: &[&str]) -> Node {
                             left: format!("node.{reviewer}.severity"),
                             op: ConditionOp::Contains,
                             right: level.into(),
+                            variable: false,
                         })
                     })
                     .collect(),
@@ -748,6 +749,7 @@ fn motif(ai: bool) -> Template {
                         left: "node.activity.output".into(),
                         op: ConditionOp::Contains,
                         right: crate::motif::READY.into(),
+                        variable: false,
                     }],
                 }),
                 ..Default::default()

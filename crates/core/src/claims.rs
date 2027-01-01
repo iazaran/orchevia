@@ -365,6 +365,22 @@ fn same_words(ours: &Fact, theirs: &Fact) -> bool {
     theirs.words.iter().any(|word| ours.words.contains(word))
 }
 
+/// Whether the words of the text leave no doubt that it means `found`, which has
+/// its price, and not `other`, which has another one. "A basic haircut is 65 EUR"
+/// shares a word with "Deluxe haircut: 65 EUR", and more with "Basic haircut:
+/// 30 EUR". "A haircut is 65 EUR" can be either of them.
+fn clearly(ours: &Fact, found: &Fact, other: &Fact) -> bool {
+    let shares = |fact: &Fact, word| fact.words.contains(word);
+    let mut own = ours.words.iter();
+    if (own.clone()).any(|word| shares(other, word) && !shares(found, word)) {
+        return false;
+    }
+    own.any(|word| shares(found, word) && !shares(other, word))
+        // "Repair: 35 EUR", and "Repair of a wheel: 12 EUR" is another thing.
+        || found.words.iter().all(|word| shares(ours, word) || shares(other, word))
+            && (other.words.iter()).any(|word| !shares(ours, word) && !shares(found, word))
+}
+
 /// "until 5 May" and "until 5 May 2027" are the same limit.
 fn same_limit(a: &str, b: &str) -> bool {
     let short = |limit: &str| {
@@ -1292,6 +1308,17 @@ impl<'a> Judge<'a> {
                     }
                 } else if equal && level == Level::Partial && seen.whose != Whose::Other {
                     doubts.push((index, "partly"));
+                } else if matched == Match::Differs
+                    && level == Level::Partial
+                    && (fact.base, other.base) == (Base::Price, Base::Price)
+                    && other.about.is_empty()
+                    && other.stance == "yes"
+                    && matches!(seen.whose, Whose::Theirs | Whose::Everyone)
+                    && !seen.quoted
+                    && self.limited(fact, other) != Match::Skip
+                {
+                    // "Repair: 35 EUR" counts for the repair of a bike too.
+                    listed.push((index, seen.whose == Whose::Theirs));
                 }
                 continue;
             }
@@ -1357,16 +1384,27 @@ impl<'a> Judge<'a> {
         // A price list: with the price of the thing itself at hand, the one of
         // another thing says nothing about it.
         let words = |index: &usize| self.seen[*index].fact;
-        let priced = fact.base == Base::Price && fact.about.is_empty();
-        if priced && (supporters.iter()).any(|(one, _)| same_words(fact, words(one))) {
+        if fact.base == Base::Price && fact.about != ["total"] && !supporters.is_empty() {
+            let named = (supporters.iter()).any(|(one, _)| same_words(fact, words(one)));
+            let clear =
+                |other: &Fact| (supporters.iter()).any(|(one, _)| clearly(fact, words(one), other));
             rivals.retain(|(one, _)| {
                 let other = words(one);
-                other.words.is_empty() || !other.about.is_empty() || same_words(fact, other)
+                !fact.about.is_empty()
+                    || other.words.is_empty()
+                    || !other.about.is_empty()
+                    || if same_words(fact, other) {
+                        !clear(other)
+                    } else {
+                        !named
+                    }
             });
-        } else if priced && !supporters.is_empty() {
             // "A haircut is 65 EUR", and the list has 65 EUR for something else.
             listed.retain(|(one, _)| {
-                !self.sources[self.seen[*one].source].theirs && same_words(fact, words(one))
+                let other = words(one);
+                !self.sources[self.seen[*one].source].theirs
+                    && same_words(fact, other)
+                    && !clear(other)
             });
             rivals.append(&mut listed);
         }

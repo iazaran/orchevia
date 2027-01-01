@@ -301,14 +301,24 @@ The file is checked with the Peppol rules first. `{{invoice.…}}` has `xml`, `b
 
 ### Times and answers in a condition (v1.5.0)
 
-`>`, `>=`, `<` and `<=` also compare two times of a day, such as `08:30` or `18:00`. `right` can be one
-answer of the start form or one value of the run, written as `{{input.closes}}` or `{{run.weekday}}`.
-Nothing else may stand beside it, and the result of a step is not allowed there
-(`condition-unknown-ref`). Older versions compare with the text itself.
+`>`, `>=`, `<` and `<=` also compare two times of a day, such as `08:30` or `18:00`.
+
+`right` is a text, also when it looks like `{{input.closes}}`. With `"variable": true` it is the value of
+one answer of the start form or of the run, such as `{{run.weekday}}`. Nothing else may stand beside it, and the
+result of a step is not allowed there (`condition-unknown-ref`).
 
 ```json
-{ "left": "run.time", "op": "greaterOrEqual", "right": "{{input.closes}}" }
+{
+  "left": "run.time",
+  "op": "greaterOrEqual",
+  "right": "{{input.closes}}",
+  "variable": true
+}
 ```
+
+In the text form, `run.time >= {{input.closes}}` takes the value and `run.time >= "{{input.closes}}"` the
+text. Versions before 1.5.0 ignore `variable` and compare with the text. A number that is blank, or written
+in another way than `12`, `-0.5` or `1e3`, fails the step.
 
 ### Strict PASS or FAIL conditions (v1.1.0)
 

@@ -613,7 +613,8 @@ describe('changing the plan', () => {
     'Answer Customer Messages: polite': ['wait'],
     'Answer Customer Messages: alone': ['ask'],
     'Requests from Messages into a Table: found': ['add line tell'],
-    'Reply When We Are Closed: closed': ['again send'],
+    'Reply When We Are Closed: off': ['late night closed again send'],
+    'Reply When We Are Closed: late': ['night closed'],
     'Reply When We Are Closed: again': ['send'],
   };
 

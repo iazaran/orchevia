@@ -4,6 +4,7 @@ import {
   appActionTalk,
   MESSAGE_APPS,
 } from './business-apps';
+import { namedValue } from './conditions';
 import { writesFile } from './file-step';
 import { projectScope } from './memory';
 import { hasFullAccess, usesBrowser } from './agents';
@@ -945,7 +946,9 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
       return true;
     if (node.type === 'condition')
       return (
-        config.condition?.clauses.some((clause) => clause.left === variable) === true
+        config.condition?.clauses.some(
+          (clause) => clause.left === variable || namedValue(clause) === variable,
+        ) === true
       );
     return variablesIn(templatesOf(withItsRules(workflow.defaults, node))).includes(
       variable,

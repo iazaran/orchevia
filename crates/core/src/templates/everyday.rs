@@ -169,6 +169,7 @@ pub(super) fn question(
                     left: left.into(),
                     op,
                     right: right.into(),
+                    variable: false,
                 }],
             }),
             ..NodeConfig::default()

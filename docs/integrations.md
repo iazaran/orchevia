@@ -795,6 +795,9 @@ Edit Fields is the last node. It picks `{{ $json.origin }}` as `origin` and
 { "origin": "demo-origin", "User-Agent": "demo-client" }
 ```
 
+Each value stays as it is. When n8n also turns one into a number, a yes or no, a list or an object, the report
+names the field.
+
 With a fixed value, an expression that does more than read one field, or **Include Other Input Fields**, it is
 not a step. The steps after it use its values, and a fixed value that they need becomes a question at the start
 with that answer. When the run ends there, its result is that of the step before, and the report says so.

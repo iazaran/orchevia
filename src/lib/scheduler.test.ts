@@ -134,6 +134,8 @@ it('does not treat a literal condition right operand as a PR input', () => {
   expect(workflowConsumesPrNumber(workflow)).toBe(false);
   workflow.nodes.at(-1)!.config.condition!.clauses[0]!.right = '{{input.prNumber}}';
   expect(workflowConsumesPrNumber(workflow)).toBe(false);
+  workflow.nodes.at(-1)!.config.condition!.clauses[0]!.variable = true;
+  expect(workflowConsumesPrNumber(workflow)).toBe(true);
 });
 
 it('rejects a watcher targeting a different repository from its native PR nodes', async () => {
