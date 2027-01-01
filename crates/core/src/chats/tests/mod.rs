@@ -209,6 +209,44 @@ fn a_person_who_answers_keeps_the_conversation_for_a_day() {
 }
 
 #[test]
+fn who_needs_a_person_stands_first_until_an_answer_by_hand() {
+    let db = db();
+    // A time to come is never kept, so the first message is the earlier one.
+    let mut first = letter("1", "I want my money back");
+    first.at = Utc::now() - Duration::minutes(10);
+    let anna = keep(&db, &first).chat;
+    let mut other = letter("2", "Are you open?");
+    other.channel = "ben".into();
+    let ben = keep(&db, &other).chat;
+    let needs = || {
+        let list = db.list_chats(10).unwrap();
+        list.into_iter()
+            .map(|one| (one.id, one.needs_you))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(needs(), [(ben.clone(), false), (anna.clone(), false)]);
+    db.set_chat_state(&anna, State::Person, "Wants a refund")
+        .unwrap();
+    assert_eq!(needs(), [(anna.clone(), true), (ben.clone(), false)]);
+    // To look at it is no answer, and a word of a workflow is none either.
+    db.chat_seen(&anna).unwrap();
+    db.keep_answer(
+        &anna,
+        Direction::Out,
+        ("3", "", "A colleague answers you."),
+        &[],
+        Some("run-1"),
+    )
+    .unwrap();
+    assert!(needs()[0].1);
+    db.keep_answer(&anna, Direction::Out, ("4", "", "Here it is."), &[], None)
+        .unwrap();
+    assert!(needs().iter().all(|(_, needs)| !needs));
+    keep(&db, &letter("5", "Thank you, one more question"));
+    assert!(needs().contains(&(anna, true)));
+}
+
+#[test]
 fn the_history_says_who_wrote_what_and_ends_before_the_question() {
     let db = db();
     let chat = keep(&db, &letter("1", "Are you open on Sunday?")).chat;

@@ -73,6 +73,16 @@ it('translates choices with their usual one, unless a step compares them', () =>
   expect(size).toMatchObject({ options: ['Long'], default: 'Long' });
 });
 
+it('keeps the days that a decision compares with today, which every run knows in English', () => {
+  const closed = (templates as unknown as { id: string; workflow: Workflow }[]).find(
+    ({ id }) => id === 'reply-when-closed',
+  )!.workflow;
+  const days = ({ inputs }: Workflow): unknown =>
+    inputs?.find(({ name }) => name === 'closed')?.options;
+  expect(days(closed)).toContain('Saturday, Sunday');
+  expect(days(inYourWords(closed))).toEqual(days(closed));
+});
+
 it('leaves the example itself as it is', () => {
   const before = example();
   const copy = structuredClone(before);

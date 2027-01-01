@@ -205,6 +205,10 @@ async fn what_came_before_or_too_long_ago_gets_no_answer() {
         .iter()
         .find(|one| one.title == "A message waits for you");
     assert!(note.unwrap().body.contains("more than a day old"));
+    let waiting = bench.db.list_chats(10).unwrap();
+    let waiting: Vec<_> = waiting.iter().filter(|one| one.needs_you).collect();
+    assert_eq!(waiting.len(), 1, "only the one that is too old");
+    assert!(waiting[0].reason.contains("more than a day old"));
 }
 
 #[tokio::test]

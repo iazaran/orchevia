@@ -1889,7 +1889,7 @@ async fn keep_watcher(
             return Err(problem);
         }
         if known && stored(&watcher.id)?.is_none() {
-            return Err("This watcher was deleted in the meantime.".into());
+            return Err("This automation was deleted in the meantime.".into());
         }
     }
     // Read after that: it can have checked for something new meanwhile.

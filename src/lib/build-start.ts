@@ -130,6 +130,10 @@ const byMessage = new RegExp(
   'iu',
 );
 const messageWord = word(MESSAGE);
+/** "a file arrives send me a message": what the person wants, not what arrives. */
+const TO_ME =
+  'me|us|moi|nous|mir|uns|mij|ons|m[áa]ndame|env[ií]ame|av[ií]same|escr[ií]beme|m[áa]ndanos|env[ií]anos';
+const toMe = word(TO_ME);
 const event = new RegExp(
   `(?:^|[^\\p{L}])(?:(${WHEN})${EDGE}|lorsqu'|dès qu'|(${EACH_NEW}) )`,
   'giu',
@@ -231,16 +235,16 @@ function eventIn(text: string): { at: number; kind: Happens } | null {
       .slice(at + found[0].length, at + found[0].length + 90)
       .split(/[,.;:!?\n]/u);
     // "for every new mail" needs no "arrives".
-    if (found[2] === undefined && !arrives.test(clause)) continue;
+    // "when a customer writes on WhatsApp" has a word of its own for it.
+    const comes = arrives.test(clause) || byMessage.test(clause);
+    if (found[2] === undefined && !comes) continue;
     const near = found[2] === undefined ? clause : clause.split(' ', 3).join(' ');
     // What arrives comes first: "when a file arrives send me an email".
     const mail = mailWord.exec(near)?.index ?? Infinity;
     const file = fileWord.exec(near)?.index ?? Infinity;
     // Not "when a file arrives, send me a message", with or without the comma.
-    const message =
-      found[2] === undefined
-        ? byMessage.exec(near)?.index
-        : messageWord.exec(near)?.index;
+    const said = (found[2] === undefined ? byMessage : messageWord).exec(near);
+    const message = said === null || toMe.test(said[0]) ? undefined : said.index;
     const before = near.slice(0, message ?? 0);
     const other = Math.min(mail, file) < (message ?? 0) && arrives.test(before);
     if (message !== undefined && !other && !byMail.test(near) && mail > message)

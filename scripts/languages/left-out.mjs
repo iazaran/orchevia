@@ -10,6 +10,10 @@ const TO_AN_AI = {
   'crates/core/src/answer_language.rs': ['section', 'english', 'to_person'],
   'crates/core/src/business/draft.rs': [
     'HOW',
+    'MESSAGES',
+    'messages',
+    'messages_of',
+    'every_line',
     'field',
     'line',
     'short_line',
@@ -143,6 +147,11 @@ const TO_A_PROGRAM = {
   'crates/core/src/alongside/look.rs': [/^alongside /],
   'crates/core/src/business/calls.rs': [/^(?:Basic|Bearer) /],
   'crates/core/src/business/fill.rs': ['IN_CENTS'],
+  'crates/core/src/chats.rs': ['CHAT', / WHERE c\.state = /],
+  'crates/core/src/chats/line.rs': [
+    /Content-Disposition/,
+    /^(?:application|multipart)\//,
+  ],
   'crates/core/src/claims/read.rs': true,
   'crates/core/src/claims.rs': ['spoken_time', 'summary'],
   'crates/core/src/cli_canary.rs': true,
@@ -366,6 +375,7 @@ const TO_A_PROGRAM = {
     'EACH_DAY',
     'MORE_DAYS',
     'TO_DAY',
+    'TO_ME',
     'AT',
     'CLOCK',
     'WHEN',
@@ -405,6 +415,7 @@ const FROM_ELSEWHERE = {
   'crates/core/src/templates.rs': true,
   'crates/core/src/templates/business.rs': true,
   'crates/core/src/templates/everyday.rs': true,
+  'crates/core/src/templates/messages.rs': true,
 };
 
 /** The program for the terminal speaks English, like other tools there. */

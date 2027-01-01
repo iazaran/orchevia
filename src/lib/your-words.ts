@@ -88,10 +88,26 @@ export const stepInYourWords = <T extends { label?: string | undefined; config: 
   config: configInYourWords(step.config),
 });
 
-function inputInYourWords(input: WorkflowInput, compared: string): WorkflowInput {
+/** Inputs that a decision compares with the time of the run. `{{run.weekday}}` is
+ * `Saturday` in every language, so their values stay as they are. */
+const ofTheRun = (workflow: Workflow): Set<string> =>
+  new Set(
+    workflow.nodes.flatMap((node) =>
+      (node.config.condition?.clauses ?? [])
+        .filter(({ right }) => right.includes('{{run.'))
+        .map(({ left }) => left),
+    ),
+  );
+
+function inputInYourWords(
+  input: WorkflowInput,
+  compared: string,
+  kept: ReadonlySet<string>,
+): WorkflowInput {
   const { label, description, options, default: usual } = input;
   // A decision that looks for an answer needs the answer as it was written.
-  const isFree = (text: string): boolean => !compared.includes(JSON.stringify(text));
+  const isFree = (text: string): boolean =>
+    !kept.has(`input.${input.name}`) && !compared.includes(JSON.stringify(text));
   const free = options?.every(isFree);
   // Words that are filled in already, not `main` or `1d`.
   const words =
@@ -126,12 +142,13 @@ export const madeFrom = <T extends { name: string }>(
 /** A workflow made from a built-in example. */
 export function inYourWords(workflow: Workflow): Workflow {
   const compared = JSON.stringify(workflow.nodes.map((node) => node.config));
+  const kept = ofTheRun(workflow);
   return {
     ...workflow,
     name: shown(workflow.name),
     nodes: workflow.nodes.map(stepInYourWords),
     ...(workflow.inputs !== undefined && {
-      inputs: workflow.inputs.map((input) => inputInYourWords(input, compared)),
+      inputs: workflow.inputs.map((input) => inputInYourWords(input, compared, kept)),
     }),
   };
 }
