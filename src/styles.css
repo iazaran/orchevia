@@ -3753,6 +3753,7 @@ fieldset > .check-row + .field {
 .generator-panel .generator-input {
   width: 100%;
   min-height: 104px;
+  font-family: inherit;
   font-size: 14px;
   line-height: 1.5;
 }
