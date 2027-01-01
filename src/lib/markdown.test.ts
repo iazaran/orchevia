@@ -171,6 +171,20 @@ describe('bold and italic text around code and links', () => {
     expect(renderMarkdown('`width` * `height` * 2')).toBe(
       '<p><code>width</code> * <code>height</code> * 2</p>',
     );
+    expect(renderMarkdown('Size is `rows`*`cols`*`depth` cells.')).toBe(
+      '<p>Size is <code>rows</code>*<code>cols</code>*<code>depth</code> cells.</p>',
+    );
+    for (const formula of [
+      '`a`*2*3',
+      '`a`*`b`*(`c`+1)',
+      '`a`*`b` and `c`*`d`',
+      '`a`*b*c',
+    ])
+      expect(renderMarkdown(formula)).not.toContain('<em>');
+    // Two words in italics next to code are no multiplication.
+    expect(renderMarkdown('*new*`a` and `b`*(old)*, `c`*`d`*')).toBe(
+      '<p><em>new</em><code>a</code> and <code>b</code><em>(old)</em>, <code>c</code><em><code>d</code></em></p>',
+    );
     expect(renderMarkdown('`**a**` and `*b*` and `https://example.com`')).toBe(
       '<p><code>**a**</code> and <code>*b*</code> and <code>https://example.com</code></p>',
     );

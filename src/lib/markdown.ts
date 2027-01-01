@@ -12,14 +12,20 @@ function escapeHtml(s: string): string {
  * out of every text first, so no reply can write one. */
 const READY = '\u0000';
 
+/** A star with a space on its inner side multiplies. */
+const ITALIC = String.raw`\*([^\s*](?:[^*\n]*[^\s*])?)\*`;
+/** Right behind code or a link (`\p{Cc}` has the sign) italic text can begin as at the
+ * start of a line. When its end touches the next word, code or bracket, both stars
+ * multiply: `a`*`b`*`c`. */
+const EMPHASIS = new RegExp(
+  String.raw`(^|[\s(])${ITALIC}|(\p{Cc})${ITALIC}(?![\p{L}\p{N}\p{Cc}(])`,
+  'gu',
+);
+
 function emphasis(s: string): string {
-  return (
-    escapeHtml(s)
-      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-      // A star with a space on its inner side multiplies. Right behind code or a
-      // link (`\p{Cc}` has the sign) it can begin as at the start of a line.
-      .replace(/(^|[\s(\p{Cc}])\*([^\s*](?:[^*\n]*[^\s*])?)\*/gu, '$1<em>$2</em>')
-  );
+  return escapeHtml(s)
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(EMPHASIS, '$1$3<em>$2$4</em>');
 }
 
 /** A text and an address, which can have one level of `(…)` in it, and a title
