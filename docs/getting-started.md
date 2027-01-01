@@ -149,10 +149,16 @@ You do not need a workflow to begin:
    read who does it and where it works; **Change** chooses another one. Files go into a new folder of
    this task, or into the folder of the AI when you gave it one. When you press one of the ideas and
    the box already has a text, Orchevia asks before it replaces it.
-2. Was it good, and do you need it more often? Choose **Let it repeat** below the report.
-3. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the
+2. Is the answer almost right? Write below the report **What should be different?**, such as
+   "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task,
+   its files, this answer and your words, and gives a whole new answer in a run of its own. You can do that
+   as often as you like: each change starts from the newest answer. When the first answer left files in
+   its folder, the AI works on with them there.
+3. Was it good, and do you need it more often? Choose **Let it repeat** below the report. Your
+   changes are already in the task.
+4. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the
    words and press **Ask me for the words I select**. Orchevia then asks for it at every start.
-4. Choose when it starts: every day, every week, when something happens (a new mail, file or page), or
+5. Choose when it starts: every day, every week, when something happens (a new mail, file or page), or
    only when you start it. The next page has the details filled in. When the task had files, the first
    choice is **When a file in the folder is new or changed**: it then reads only those files, not the
    ones from before.
