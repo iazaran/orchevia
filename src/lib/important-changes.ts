@@ -18,7 +18,14 @@ export interface ImportantChange {
 }
 
 /** The newest one comes first. */
-export const IMPORTANT_CHANGES: readonly ImportantChange[] = [];
+export const IMPORTANT_CHANGES: readonly ImportantChange[] = [
+  {
+    id: 'runs-answer-and-checks',
+    version: '1.5.0',
+    text: 'Runs now shows the whole answer to a task from Home. “What is certain” is now called “Checks in this run”. It is one closed line when no check ran.',
+    link: 'https://github.com/iazaran/orchevia/blob/main/docs/execution.md#what-is-certain-v120',
+  },
+];
 
 /** What a computer or a browser remembers about them. */
 export interface SeenChanges {

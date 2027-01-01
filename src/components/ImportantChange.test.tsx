@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
 import {
+  IMPORTANT_CHANGES,
   IMPORTANT_CHANGES_LOCAL,
   IMPORTANT_CHANGES_SETTING,
   readSeenChanges,
@@ -39,13 +40,12 @@ const saved = async (): Promise<ReturnType<typeof readSeenChanges>> =>
 /** The bar after a start of the app, once it knows what to show. */
 async function started(changes?: readonly ImportantChange[]): Promise<() => void> {
   const look = vi.spyOn(backend, 'getSetting');
-  const { unmount, container } = render(
+  const { unmount } = render(
     <ImportantChangeBar {...(changes !== undefined && { changes })} />,
   );
   await waitFor(() => expect(look).toHaveBeenCalledWith(IMPORTANT_CHANGES_SETTING));
   await new Promise((resolve) => setTimeout(resolve, 20));
   look.mockRestore();
-  if (changes === undefined) expect(container).toBeEmptyDOMElement();
   return unmount;
 }
 const close = (): HTMLElement =>
@@ -53,8 +53,18 @@ const close = (): HTMLElement =>
 
 it('shows nothing while the list is empty', async () => {
   await completeOnboarding();
-  await started();
   await started([]);
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('goes through the list of the app, whatever it holds', async () => {
+  await completeOnboarding();
+  const user = userEvent.setup();
+  await started();
+  for (const { text } of IMPORTANT_CHANGES) {
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    await user.click(close());
+  }
   expect(screen.queryByRole('status')).toBeNull();
 });
 

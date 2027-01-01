@@ -842,7 +842,13 @@
  "{0} gets your task, the beginning of this long answer and your words. This answer stays here.": [
   0
  ],
+ "{0} gets your task, the beginning of this long answer and your words. This answer stays here. The AI works with full access to this computer.": [
+  0
+ ],
  "{0} gets your task, this answer and your words. This answer stays here.": [
+  0
+ ],
+ "{0} gets your task, this answer and your words. This answer stays here. The AI works with full access to this computer.": [
   0
  ],
  "{0} had already changed files.": [
@@ -979,6 +985,9 @@
   1
  ],
  "{0} is too busy or has a problem of its own.": [
+  0
+ ],
+ "{0} just changed: {1}. If that is right, choose Do it again with this change once more.": [
   0
  ],
  "{0} just changed: {1}. If that is right, choose Do it now once more.": [
