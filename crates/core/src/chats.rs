@@ -362,6 +362,40 @@ pub async fn answer(
     act::by_hand(db, chat, text, file).await
 }
 
+/// The file at this place of a message, fetched when it is not here yet.
+pub async fn file(
+    db: &SqliteDb,
+    chat: &str,
+    message: i64,
+    place: usize,
+) -> Result<std::path::PathBuf, String> {
+    let gone = "This file is not there any more.";
+    let words = |error: crate::db::DbError| error.to_string();
+    let opened = db.open_chat(chat, 1_000).map_err(words)?.ok_or(gone)?;
+    let found = opened.messages.into_iter().find(|one| one.id == message);
+    let mut files = found.map(|one| one.files).unwrap_or_default();
+    let file = files.get_mut(place).ok_or(gone)?;
+    if file.path.is_empty() || !std::path::Path::new(&file.path).is_file() {
+        let app =
+            crate::business::app(&opened.chat.app).ok_or("Orchevia does not know this app.")?;
+        let line = crate::business::line(db, app, &opened.chat.account)?;
+        let folder = crate::workspace::root(db)
+            .map(|root| chat_folder(&root, chat))
+            .ok_or("There is no folder for the files of messages. Choose a workspace folder in Settings.")?;
+        file.path.clear();
+        watch::bring(&line, file, &folder).await;
+        if file.path.is_empty() {
+            return Err(format!(
+                "{} did not give this file. Look for it there.",
+                app.name
+            ));
+        }
+    }
+    let path = std::path::PathBuf::from(&file.path);
+    db.file_is_here(message, &files).map_err(words)?;
+    Ok(path)
+}
+
 /// The channels of a connection, for the choice in a watcher: those of the
 /// service, and those of which a message came.
 pub async fn rooms(db: &SqliteDb, app: &str, account: &str) -> Result<Vec<Room>, String> {

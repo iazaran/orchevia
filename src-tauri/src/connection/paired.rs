@@ -639,6 +639,7 @@ async fn standing(
                     "level": level,
                     "taskSections": true,
                     "expandedCatalog": true,
+                    "messages": true,
                     "code": roster.code(&access.browser, &access.device),
                 }}));
             }
@@ -657,6 +658,7 @@ fn routine(cmd: &str, args: &Value) -> bool {
                 | "mark_all_notifications_read"
                 | "record_update_notice"
                 | "observe_edits"
+                | "chat_seen"
                 | "cancel_mcp_check"
         )
         || (cmd == "set_setting" && args["key"].as_str().is_some_and(|k| k.starts_with("ui.")))

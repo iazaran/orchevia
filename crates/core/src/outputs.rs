@@ -1604,6 +1604,21 @@ pub fn open_run_file(db: &SqliteDb, run_id: &str, path: &str, reveal: bool) -> R
     crate::desktop::open_path(file)
 }
 
+/// Open a file that came with a message, or show it in its folder. It comes from
+/// somebody outside, so nothing that could run is ever opened.
+pub fn open_received(file: &Path, reveal: bool) -> Result<(), String> {
+    if reveal {
+        return crate::desktop::reveal_path(file);
+    }
+    if !safe_to_open(file) {
+        return Err(
+            "Orchevia opens documents, images, audio and video only. Use Show in folder for other files."
+                .into(),
+        );
+    }
+    crate::desktop::open_path(file)
+}
+
 /// Standard base64 with padding (RFC 4648), for data URLs.
 pub fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
