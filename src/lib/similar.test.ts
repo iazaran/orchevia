@@ -60,6 +60,19 @@ describe('similarStarts', () => {
     ]);
   });
 
+  it('brings up nothing for words that stand in nearly every goal', () => {
+    const others = [
+      template('v', 'Use a Skill That Asks You First', 'It asks before it works.'),
+      template('w', 'Summarize a Web Page', 'Read one page, write a summary.'),
+    ];
+    const goal =
+      'Every Monday, read the new reviews of our house, write one page, and ask me before you send it.';
+    expect(similarStarts(goal, [], others)).toEqual([]);
+    expect(similarStarts('Summarize a web page for me', [], others)).toEqual([
+      { kind: 'template', id: 'w', name: 'Summarize a Web Page' },
+    ]);
+  });
+
   it('says nothing about a goal of one word or none', () => {
     expect(similarStarts('report', workflows, templates)).toEqual([]);
     expect(similarStarts('', workflows, templates)).toEqual([]);

@@ -29,6 +29,16 @@ export function goalWords(text: string): Set<string> {
   return found;
 }
 
+/** Words of nearly every goal: how to work and when. They only bring up what does
+ * something else, such as “Ask before …” for “ask me before you send it”. */
+const VAGUE = new Set(
+  (
+    'about after again ask before between check day evening first friday get give monday ' +
+    'month morning page put read saturday send show start sunday tell then thursday ' +
+    'time today tomorrow tuesday two wednesday week work write yesterday'
+  ).split(' '),
+);
+
 export interface SimilarStart {
   kind: 'workflow' | 'template';
   id: string;
@@ -48,7 +58,7 @@ export function similarStarts(
   workflows: readonly StoredWorkflow[],
   templates: readonly WorkflowTemplate[],
 ): SimilarStart[] {
-  const wanted = goalWords(goal);
+  const wanted = new Set([...goalWords(goal)].filter((word) => !VAGUE.has(word)));
   if (wanted.size < 2) return [];
   const found: (SimilarStart & { score: number })[] = [];
   const consider = (

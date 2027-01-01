@@ -114,7 +114,8 @@
   border-color: var(--build-to);
   color: var(--text-0);
 }
-.build-start {
+.build-start,
+.generator-panel .similar-starts {
   margin: 12px 0 0;
 }
 .start-offer {
