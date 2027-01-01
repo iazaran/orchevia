@@ -95,6 +95,8 @@ theirs before it. WhatsApp has **Send an approved template**.
 
 ## Your conversations
 
+![The page Conversations with three guests. One asks about a payment and waits for a person](./images/conversations.webp)
+
 The page **Conversations** has everybody who wrote to you. It is in the menu as soon as a service is connected
 and read, and Home shows who waits for you. Open one to read its history, see which run
 answered, and write yourself. When you answer, the conversation is yours: workflows stay quiet

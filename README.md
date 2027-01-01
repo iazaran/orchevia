@@ -19,8 +19,9 @@
 Orchevia is a free, open-source **AI workflow builder** for your computer.
 Say in your own words what you do again and again, and **Build with AI** turns it into
 steps that you can check, change and run. You do not need to write code. Turn meeting notes
-into follow-up emails, sort your mails each morning or review pull requests. Connect the AI agents and apps you already use, and choose
-where the workflow should stop for your approval.
+into follow-up emails, answer customers on WhatsApp or Telegram, sort your mails each morning or
+review pull requests. Connect the AI agents and apps you already use, and choose where the workflow
+should stop for your approval.
 
 **Start without an Orchevia account.** Orchevia runs workflows locally and
 collects no telemetry. Your AI provider and connected apps may charge for their services.
@@ -96,12 +97,16 @@ model locally. Orchevia supports English, French, Dutch, German and Spanish.
 
 ## What's new
 
-**Version 1.5** makes it easy to build your own workflow. Describe your work in your own words,
-and [Build with AI](#build-with-ai) makes the steps, helps with the words and prepares the start.
+**Version 1.5** answers your customers and makes it easy to build your own workflow.
 
+- [Messages from customers](./docs/messages.md) on WhatsApp, Telegram, Slack, Discord and Microsoft Teams
+  start a workflow. Your AI prepares the answer from your own facts, and it goes back into the same
+  conversation after your yes. The page **Conversations** shows who waits for you. This part is new and
+  was tested with stand-ins, not with real accounts.
+- [Build with AI](#build-with-ai) makes the steps from your own words, helps with the words and
+  prepares the start.
 - [Is an answer almost right?](./docs/getting-started.md#do-a-task-once-then-let-it-repeat) Write
   below it what should be different, such as "shorter" or "in French". The first answer stays.
-
 - [Read the whole answer](./docs/execution.md#short-results-v060) to a task from Home in **Runs**, without another click.
 - A mail to copy looks like a quote, bold file names show no stars, and web addresses can be clicked.
 - [Checks in this run](./docs/execution.md#what-is-certain-v120) is the new name of **What is certain**. It is one closed line when no check ran.
@@ -203,7 +208,7 @@ costs stays apart from the API value that an AI reports.
 **An AI for each kind of work.** Let one AI write and another one check, each with its own
 model and permissions. **AIs you can install** shows the others.
 
-<img src="./docs/images/agents.webp" alt="AI agents under Claude Code, Codex, Gemini CLI and AI services, with filters, a check of the setup and a link to plan and usage." />
+<img src="./docs/images/agents.webp" alt="Your AIs under Claude Code, Codex, Gemini CLI and AI services, with filters, a check of the setup and a link to plan and usage." />
 
 </td>
 </tr>
@@ -293,6 +298,18 @@ messages and changes.
 [See an AI workflow example](https://orchevia.dev/guides/ai-workflow-automation)
 
 <br clear="all" />
+
+## Answer your customers
+
+<img src="./docs/images/conversations.webp" alt="The page Conversations: three guests wrote on Telegram and WhatsApp. One asks about a payment and waits for a person." width="100%" />
+
+Customers write on **WhatsApp, Telegram, Slack, Discord or Microsoft Teams**, and their message
+starts a workflow on your computer. Your AI prepares the answer from your own facts. It goes out
+after your yes, or clear ones go alone. Complaints, refunds and what your facts do not say are
+handed over to you.
+
+Telegram, Slack and Discord cost nothing extra. WhatsApp and Teams need a few more steps, and Meta
+or Twilio can charge for messages. [See what each service needs](./docs/messages.md).
 
 ## What you can build
 
