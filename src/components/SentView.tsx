@@ -46,7 +46,7 @@ export function SentView(): React.JSX.Element {
             {wrong}
           </Notice>
         )}
-        <div className="sent-filter">
+        <div className="sent-filter" data-help="sent-filter">
           <Segmented
             label="Which ones"
             value={uncertain ? 'uncertain' : 'all'}

@@ -132,6 +132,7 @@ const TO_A_PROGRAM = {
   'src/components/AppTools.tsx': [/^(?:all|some)$/],
   'src/lib/shell-text.ts': true,
   'src/lib/use-media.ts': ['TOUCH'],
+  'src/components/WorkflowsView.tsx': [/^workflow-menu /],
   'crates/core/src/abilities.rs': ['browser_host_dirs'],
   'crates/core/src/actions.rs': ['COLUMNS', 'COLUMNS_SINCE', /^a\.run_id = /],
   'crates/core/src/agent_output.rs': [

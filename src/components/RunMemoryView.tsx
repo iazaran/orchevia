@@ -419,6 +419,7 @@ export function RunMemoryView(): React.JSX.Element {
           <>
             <button
               className="btn btn-primary"
+              data-help="memory-new"
               onClick={() => {
                 void confirmLeave().then((ok) => {
                   if (ok) setCreating(true);

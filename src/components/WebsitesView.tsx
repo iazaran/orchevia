@@ -86,7 +86,11 @@ export function WebsitesView(): React.JSX.Element {
         current="websites"
         actions={
           local ? (
-            <button className="btn btn-primary" onClick={() => setOpen({ what: 'new' })}>
+            <button
+              className="btn btn-primary"
+              data-help="websites-show"
+              onClick={() => setOpen({ what: 'new' })}
+            >
               Show a list
             </button>
           ) : (

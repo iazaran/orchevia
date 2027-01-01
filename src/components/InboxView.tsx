@@ -192,36 +192,35 @@ export function InboxView(): React.JSX.Element {
             </>
           )}
           {phone && (
-            <span data-help="inbox-records">
-              <MenuButton
-                label="More for the Inbox"
-                items={[
-                  {
-                    id: 'records',
-                    label: 'Entries for your tables',
-                    icon: 'file',
-                    onSelect: () => openRecords(null),
-                  },
-                  {
-                    id: 'read',
-                    label: readLabel,
-                    icon: 'eye',
-                    onSelect: () => setShowRead(!showRead),
-                  },
-                  ...(mayRun()
-                    ? [
-                        {
-                          id: 'all-read',
-                          label: 'Mark all read',
-                          icon: 'check' as const,
-                          disabled: markingAll || unread === 0,
-                          onSelect: markAllRead,
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            </span>
+            <MenuButton
+              help="inbox-records"
+              label="More for the Inbox"
+              items={[
+                {
+                  id: 'records',
+                  label: 'Entries for your tables',
+                  icon: 'file',
+                  onSelect: () => openRecords(null),
+                },
+                {
+                  id: 'read',
+                  label: readLabel,
+                  icon: 'eye',
+                  onSelect: () => setShowRead(!showRead),
+                },
+                ...(mayRun()
+                  ? [
+                      {
+                        id: 'all-read',
+                        label: 'Mark all read',
+                        icon: 'check' as const,
+                        disabled: markingAll || unread === 0,
+                        onSelect: markAllRead,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           )}
         </div>
       </div>

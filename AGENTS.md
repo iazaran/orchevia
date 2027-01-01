@@ -106,6 +106,9 @@ intact. Run the version check before packaging the desktop app.
 ## Docs to update with behavior changes
 
 `CHANGELOG.md` (Keep a Changelog), `implementation-plan/` notes, `docs/*.md`
-for the area you touched. Keep the public `ROADMAP.md` short and high level.
+for the area you touched. When a page, a button or its name changes, update the
+help of that page in `src/lib/page-help.ts` too. `PageHelp.places.test.tsx` opens
+every page and looks for the parts that its help points at.
+Keep the public `ROADMAP.md` short and high level.
 Document released features in the guides and changelog. Keep internal planning,
 future implementation details and competitive research out of the public repo.

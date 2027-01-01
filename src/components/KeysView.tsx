@@ -68,7 +68,11 @@ export function KeysView(): React.JSX.Element {
         current="keys"
         actions={
           local ? (
-            <button className="btn btn-primary" onClick={() => setEditing('new')}>
+            <button
+              className="btn btn-primary"
+              data-help="keys-add"
+              onClick={() => setEditing('new')}
+            >
               Add a key
             </button>
           ) : (

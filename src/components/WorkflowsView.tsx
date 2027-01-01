@@ -2582,6 +2582,11 @@ export function WorkflowsView(): React.JSX.Element {
           )}
           <MenuButton
             label="More workflow actions"
+            help={
+              compact
+                ? 'workflow-menu workflow-refine workflow-rehearse'
+                : 'workflow-menu'
+            }
             className="btn btn-ghost btn-icon"
             allowed={allowedAction}
             items={[

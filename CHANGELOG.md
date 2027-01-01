@@ -50,6 +50,7 @@ All notable changes are recorded here, following
 - **Usage & costs** begins with this month, the same days as on Home, and shows one amount. Without your plans, that is the API value under its own name. The other numbers are under **How this is counted**, which is open in Advanced.
 - In a wide window, the pages of Settings stand in a list at the side. General begins with the language and how Orchevia looks. The version, the updates and **Run setup again** are further down.
 - The number beside the Inbox also counts each run that waits for you. **Sent and changed** moved from the Inbox to Runs, because it is what your runs did. The Inbox is for what still needs you.
+- **Help** on each page points at more of its parts, also in Settings, on the map of a workflow and inside the menus of a phone. Its texts use the present names.
 - Quiet buttons have a visible border in the light theme, and numbers and symbols that were too pale there are easier to read.
 - **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
 - Home is shorter. Each thing stands there once: **Your shortcuts** is now part of **Your workflows**, and what is empty is left out while you begin. What waits for your answer stands above everything else, and "1 waiting for you" opens it.

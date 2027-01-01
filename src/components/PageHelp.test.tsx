@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -9,7 +9,7 @@ import { setLanguage, setWordsForTests } from '../lib/language';
 import { PAGE_HELP } from '../lib/page-help';
 import { useAppStore } from '../store';
 import { HelpMark } from './HelpMark';
-import { PageHelp } from './PageHelp';
+import { PageHelp, pointAt } from './PageHelp';
 
 beforeEach(() => {
   __setMockBackendForTests();
@@ -17,17 +17,32 @@ beforeEach(() => {
   useAppStore.setState({ view: 'automations', helpOpen: true, lookout: null });
 });
 
-it('names guides and places that exist', () => {
-  const pages = readdirSync('src/components')
-    .filter((name) => name.endsWith('.tsx') && !name.includes('.test.'))
-    .map((name) => readFileSync(join('src/components', name), 'utf8'))
-    .join('\n');
-  for (const [view, help] of Object.entries(PAGE_HELP)) {
-    expect(existsSync(join('docs', help.guide)), help.guide).toBe(true);
-    for (const { point } of help.ways)
-      if (point !== undefined)
-        expect(pages, `${view}: ${point}`).toContain(`data-help="${point}"`);
-  }
+it('names guides that exist', () => {
+  // The parts of the pages are in `PageHelp.places.test.tsx`.
+  for (const { guide } of Object.values(PAGE_HELP))
+    expect(existsSync(join('docs', guide)), guide).toBe(true);
+});
+
+it('takes the part that is drawn, and opens the one that is folded', () => {
+  render(
+    <>
+      <div style={{ display: 'none' }}>
+        <button type="button" data-help="automation-new">
+          In the menu of a phone
+        </button>
+      </div>
+      <details>
+        <summary>More</summary>
+        <button type="button" data-help="automation-new">
+          In the page
+        </button>
+      </details>
+    </>,
+  );
+  pointAt('automation-new');
+  expect(screen.getByText('In the page')).toHaveClass('help-pointed');
+  expect(screen.getByText('In the page').closest('details')).toHaveAttribute('open');
+  expect(screen.getByText('In the menu of a phone')).not.toHaveClass('help-pointed');
 });
 
 it('promises to show nothing that is not on the page', () => {

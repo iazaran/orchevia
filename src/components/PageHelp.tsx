@@ -20,15 +20,27 @@ function follow(action: HelpAction): void {
   else store().setWizardOpen(true, WORK_STEP);
 }
 
-const placeOf = (point: string): HTMLElement | null => {
-  const found = document.querySelector<HTMLElement>(`[data-help="${point}"]`);
-  return found?.closest('[hidden]') === null ? found : null;
-};
+/** A page can have a part twice, once for a phone, of which one is not drawn. */
+function isDrawn(place: HTMLElement): boolean {
+  for (let at: HTMLElement | null = place; at !== null; at = at.parentElement)
+    if (at.hidden || getComputedStyle(at).display === 'none') return false;
+  return true;
+}
+
+const placeOf = (point: string): HTMLElement | null =>
+  [
+    ...document.querySelectorAll<HTMLElement>(`[data-help~="${point}"], [id="${point}"]`),
+  ].find(isDrawn) ?? null;
 
 /** Brings a part of the page into view and marks it for a moment. */
 export function pointAt(point: string): void {
   const place = placeOf(point);
   if (place === null) return;
+  // A part that is folded shows nothing until it opens.
+  for (let at = place.closest('details'); at !== null;) {
+    at.open = true;
+    at = at.parentElement?.closest('details') ?? null;
+  }
   place.scrollIntoView({ block: 'center', inline: 'nearest' });
   place.classList.add('help-pointed');
   const target = place.matches('button, input, textarea, [tabindex]')

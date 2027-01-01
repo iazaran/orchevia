@@ -623,7 +623,7 @@ function ConversationList(): React.JSX.Element {
         </Notice>
       )}
       <div className={`chats${isOpen ? ' is-open' : ''}`}>
-        <div className="chat-list">
+        <div className="chat-list" data-help="conversations-list">
           {(mine > 0 || chats.length > 6) && (
             <div className="chat-filter">
               {mine > 0 && (

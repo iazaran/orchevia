@@ -746,17 +746,19 @@ export function UsageView(): React.JSX.Element {
         }
       />
       <div className="view usage-view">
-        <Segmented<UsagePart>
-          label="What to look at"
-          className="segmented-fill usage-parts"
-          value={part}
-          onChange={setPart}
-          options={[
-            { value: 'costs', label: 'Costs' },
-            { value: 'results', label: 'Results' },
-            { value: 'plans', label: 'Plans' },
-          ]}
-        />
+        <div data-help="usage-parts">
+          <Segmented<UsagePart>
+            label="What to look at"
+            className="segmented-fill usage-parts"
+            value={part}
+            onChange={setPart}
+            options={[
+              { value: 'costs', label: 'Costs' },
+              { value: 'results', label: 'Results' },
+              { value: 'plans', label: 'Plans' },
+            ]}
+          />
+        </div>
         {part !== 'plans' && (
           <section aria-label="Filters" className="usage-filters-section">
             <div className="usage-filter-actions">

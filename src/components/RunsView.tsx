@@ -1560,6 +1560,7 @@ export function RunsView(): React.JSX.Element {
         <div className="topbar-actions">
           {phone ? (
             <MenuButton
+              help="runs-sent"
               label="More for all runs"
               items={[
                 {
