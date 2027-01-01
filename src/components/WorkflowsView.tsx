@@ -191,6 +191,12 @@ const NO_REQUEST: TypedRequest = { goal: '', dir: '', branch: '', inputs: '' };
 const requestKey = (workflowId = '', runId: string | null = null): string =>
   `${workflowId} ${runId ?? ''}`;
 
+/** What was typed for a new workflow, unless `goal` asks for something else. */
+const keptRequest = (goal: string): TypedRequest | undefined => {
+  const kept = useAppStore.getState().typedRequests[requestKey()];
+  return goal === '' || goal === kept?.goal.trim() ? kept : undefined;
+};
+
 /// Max generator-goal length in characters — mirrors `MAX_GOAL_CHARS` in the
 /// desktop backend (which also counts the inputs/repair context appended here).
 const MAX_GOAL_CHARS = 12_000;
@@ -478,14 +484,11 @@ export function WorkflowsView(): React.JSX.Element {
       : undefined,
   );
   /** The request that was typed before another page was opened. */
-  const [kept] = useState(() => {
-    const { typedRequests } = useAppStore.getState();
-    if (intent?.kind === 'repair')
-      return typedRequests[requestKey(intent.workflowId, intent.runId)];
-    return intent?.kind === 'generate' && intent.goal !== ''
-      ? undefined
-      : typedRequests[requestKey()];
-  });
+  const [kept] = useState(() =>
+    intent?.kind === 'repair'
+      ? useAppStore.getState().typedRequests[requestKey(intent.workflowId, intent.runId)]
+      : keptRequest(intent?.kind === 'generate' ? intent.goal : ''),
+  );
   const [goal, setGoal] = useState(
     intent?.kind === 'generate' && intent.goal !== '' ? intent.goal : (kept?.goal ?? ''),
   );
@@ -666,6 +669,8 @@ export function WorkflowsView(): React.JSX.Element {
     setRepairHint('');
     setRepairRound(0);
   };
+  /** Where a new workflow was asked for, when that was on another page. */
+  const askedFrom = useRef(intent?.kind === 'generate' ? intent : null);
   const typedRequest = useRef({ key: '', request: NO_REQUEST });
   useEffect(() => {
     typedRequest.current = {
@@ -694,9 +699,29 @@ export function WorkflowsView(): React.JSX.Element {
     setGoalInputs(typed.inputs);
     setShowGoalInputs(typed.inputs !== '');
   };
+  /** Nothing was built: back to the page before, with what the person typed. */
+  const goBack = (): void => {
+    const asked = askedFrom.current;
+    askedFrom.current = null;
+    if (asked?.from === undefined) return;
+    const app = useAppStore.getState();
+    const { homeNote } = asked;
+    if (homeNote !== undefined) {
+      const text = goal.endsWith(homeNote)
+        ? goal.slice(0, goal.length - homeNote.length)
+        : goal;
+      if (text.trim() !== app.homeTask.trim()) app.setHomeTask(text);
+    }
+    setView(asked.from.view);
+    if (asked.from.view === 'templates') app.setTemplateQuery(asked.from.templateQuery);
+    // The window gives the focus back to a button that is gone by now.
+    if (homeNote !== undefined)
+      requestAnimationFrame(() => document.getElementById('home-goal')?.focus());
+  };
   const closeGenerator = (): void => {
     if (generating || acceptingPreview) return;
     keepRequest();
+    goBack();
     if (assistanceBase) openNewRequest();
     else cancelBranchLookup();
     setShowGenerator(false);
@@ -1147,6 +1172,7 @@ export function WorkflowsView(): React.JSX.Element {
   /** Ask an AI to change this workflow, or to repair it after a failed run. */
   const improve = (workflow: Workflow, failedRun: string | null): void => {
     keepRequest();
+    askedFrom.current = null;
     setAssistanceBase(structuredClone(workflow));
     setAssistanceMode(failedRun === null ? 'optimize' : 'repair');
     setRepairedRun(failedRun);
@@ -1226,7 +1252,11 @@ export function WorkflowsView(): React.JSX.Element {
       setAssistanceBase(null);
       setRepairedRun(null);
       setPreview(null);
-      resetRequest(next.goal);
+      askedFrom.current = next;
+      const same = keptRequest(next.goal);
+      resetRequest(same?.goal ?? next.goal, same?.dir, same?.branch, same?.start);
+      setGoalInputs(same?.inputs ?? '');
+      setShowGoalInputs(same !== undefined && same.inputs !== '');
       setDrafterPick(
         next.profileId ? drafterValue({ kind: 'profile', id: next.profileId }) : null,
       );
@@ -1779,6 +1809,11 @@ export function WorkflowsView(): React.JSX.Element {
         if (bound.length > 0) notes.push('connected the selected apps');
         setPreview(null);
         keepRequest(NO_REQUEST);
+        if (askedFrom.current?.homeNote !== undefined) {
+          currentState.setHomeTask('', null);
+          useAppStore.setState({ homeFiles: [] });
+        }
+        askedFrom.current = null;
         openNewRequest();
         // Back to the canvas: the new workflow is selected and ready to edit.
         setShowGenerator(false);
@@ -2182,6 +2217,7 @@ export function WorkflowsView(): React.JSX.Element {
     </div>
   );
   const generate = (): void => {
+    askedFrom.current = null;
     setAssistanceBase(null);
     setPreview(null);
     setDrafterPick(null);
@@ -3023,6 +3059,7 @@ export function WorkflowsView(): React.JSX.Element {
                 <SimilarStarts
                   goal={goal}
                   onOpenWorkflow={(id) => {
+                    askedFrom.current = null;
                     closeGenerator();
                     selectWorkflow(id);
                   }}

@@ -60,9 +60,9 @@ import {
 } from '../lib/personal';
 import { setupQuestionsLeft } from '../lib/onboarding';
 import { exampleTasks, firstTasks } from '../lib/role-examples';
-import { openBuilder } from './BuildWithAi';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useSimple } from '../lib/ui-mode';
+import { openBuilder } from './BuildWithAi';
 import { CloseButton } from './CloseButton';
 import { confirmDialog } from './ConfirmDialog';
 import { HomeShortcuts, ShortcutButton, useChosenShortcuts } from './HomeShortcuts';
@@ -840,20 +840,6 @@ export function HomeView(): React.JSX.Element {
   const setupLeft = steps.filter((s) => !s.done).length;
   const setupDone = steps.length - setupLeft;
 
-  const draft = (text: string, files: readonly string[] = []): void => {
-    const trimmed = text.trim();
-    // Only the names: the workflow asks for the files when it starts.
-    const names = files.slice(0, 5).map((path) => path.split(/[\\/]/).at(-1) ?? '');
-    if (trimmed === '' && names.length === 0) return;
-    setPendingIntent({
-      kind: 'generate',
-      goal:
-        names.length === 0
-          ? trimmed
-          : `${trimmed}\n\n${t('It works with files such as {0}, which it asks for at the start.', [names.join(', ')])}`.trimStart(),
-    });
-    setView('workflows');
-  };
   const ready = simple ? firstTasks(personal ?? null).slice(0, 3) : [];
   const examples = [
     ...ready,
@@ -895,17 +881,27 @@ export function HomeView(): React.JSX.Element {
         if (yes) show();
       });
   };
-  /** The task in the box with its files. A suggestion leaves both alone. */
+  /** An AI builds the steps for the task in the box. The text and the files stay
+   * here until the workflow exists. */
   const draftTask = (): void => {
-    // Without a text, the window helps to find the words.
-    if (goal.trim() === '' && useAppStore.getState().homeFiles.length === 0) {
-      openBuilder();
-      return;
-    }
     if (checkExampleFiles()) return;
-    draft(goal, useAppStore.getState().homeFiles);
-    setGoal('', null);
-    useAppStore.setState({ homeFiles: [] });
+    // Only the names: the workflow asks for the files when it starts.
+    const names = useAppStore
+      .getState()
+      .homeFiles.slice(0, 5)
+      .map((path) => path.split(/[\\/]/).at(-1) ?? '')
+      .join(', ');
+    const homeNote =
+      names === ''
+        ? ''
+        : `\n\n${t('It works with files such as {0}, which it asks for at the start.', [names])}`;
+    // Without a text, the window helps to find the words.
+    setPendingIntent({
+      kind: 'generate',
+      goal: `${goal.trim()}${homeNote}`.trimStart(),
+      homeNote,
+    });
+    setView('workflows');
   };
   /** One AI does it now. A task that comes back is kept on the page of its run. */
   const doNow = (chosen?: {
@@ -1632,7 +1628,7 @@ export function HomeView(): React.JSX.Element {
             {/* Read after the first screen closes, which marks it as seen. */}
             {!firstResultOpen && <WhatsNew />}
             {setupLeft > 0 && runs.length < 10 && <LookoutCards />}
-            <ForYou profile={personal} onDraft={draft} />
+            <ForYou profile={personal} onDraft={openBuilder} />
             <AssistantsOffer work={personal?.roles ?? []} />
           </>
         )}

@@ -132,7 +132,7 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   fireEvent.click(screen.getByRole('button', { name: /Turn meeting notes/ }));
   expect(goal).toHaveValue('Turn meeting notes into action items and a follow-up email');
   fireEvent.click(draft);
-  expect(useAppStore.getState().pendingIntent).toEqual({
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
     kind: 'generate',
     goal: 'Turn meeting notes into action items and a follow-up email',
   });
@@ -915,7 +915,7 @@ it('finds views, workflows, templates and drafts from a long query', () => {
   fireEvent.change(box, { target: { value: 'summarize my inbox every morning' } });
   const draft = screen.getByRole('option', { name: /Build with AI/ });
   fireEvent.click(draft);
-  expect(useAppStore.getState().pendingIntent).toEqual({
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
     kind: 'generate',
     goal: 'summarize my inbox every morning',
   });
@@ -1007,11 +1007,13 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
   expect(useAppStore.getState().pendingIntent).toEqual({
     kind: 'generate',
     goal: 'Build a 5-day Rome itinerary',
+    from: { view: 'home', templateQuery: '' },
   });
   expect(useAppStore.getState()).toMatchObject({ view: 'workflows', ...box });
   // “New in this version” further down has the same button, without the task.
   fireEvent.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
-  expect(useAppStore.getState()).toMatchObject({ homeTask: '', homeFiles: [] });
+  // The box keeps both until the workflow exists.
+  expect(useAppStore.getState()).toMatchObject(box);
   expect(useAppStore.getState().pendingIntent).toMatchObject({
     goal: expect.stringContaining('invoices.pdf') as string,
   });
@@ -1024,7 +1026,6 @@ it('takes files along to the builder also without a description', () => {
   fireEvent.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
   expect(useAppStore.getState()).toMatchObject({
     view: 'workflows',
-    homeFiles: [],
     pendingIntent: {
       kind: 'generate',
       goal: 'It works with files such as invoices.pdf, which it asks for at the start.',

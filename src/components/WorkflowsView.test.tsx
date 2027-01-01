@@ -2,6 +2,8 @@ import { codexTool } from '../test/cli-models';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { openBuilder } from './BuildWithAi';
+import { HomeView } from './HomeView';
 import { WorkflowsView } from './WorkflowsView';
 import { ConfirmHost } from './ConfirmDialog';
 import { __setMockBackendForTests } from '../lib/backend';
@@ -1363,6 +1365,77 @@ it('opens the generator with a goal from Home, without the last repository', asy
   expect(screen.queryByText(/1 declared/)).toBeNull();
   // The request is done once.
   expect(useAppStore.getState().pendingIntent).toBeNull();
+});
+
+it('goes back to Home with the text and the files when nothing was built', async () => {
+  const { backend, user } = await draftFixture();
+  useAppStore.setState({
+    toolsChecked: true,
+    typedRequests: {},
+    view: 'home',
+    homeTask: 'Sort my invoices',
+    homeFiles: ['/home/me/may.pdf'],
+  });
+  const Page = (): React.JSX.Element =>
+    useAppStore((s) => s.view) === 'home' ? <HomeView /> : <WorkflowsView />;
+  render(
+    <>
+      <ConfirmHost />
+      <Page />
+    </>,
+  );
+  const box = (): HTMLElement => screen.getByLabelText('Describe what you want done');
+  const build = (): Promise<void> =>
+    user.click(screen.getAllByRole('button', { name: 'Build with AI' })[0]!);
+  const goal = (): HTMLElement =>
+    screen.getByLabelText('Describe your work in your own words');
+  await build();
+  expect((goal() as HTMLTextAreaElement).value).toMatch(
+    /^Sort my invoices\n\n.*may\.pdf/,
+  );
+  // The change goes along, and the sentence about the files is not for the box.
+  await user.type(goal(), ' by date', { initialSelectionStart: 16 });
+  await user.selectOptions(screen.getByLabelText('When does it start?'), 'hand');
+  await user.keyboard('{Escape}');
+  expect(useAppStore.getState().view).toBe('home');
+  expect(box()).toHaveValue('Sort my invoices by date');
+  await waitFor(() => expect(box()).toHaveFocus());
+  expect(useAppStore.getState().homeFiles).toEqual(['/home/me/may.pdf']);
+
+  // The same text again still has what was chosen in the window.
+  await build();
+  expect(screen.getByLabelText('When does it start?')).toHaveValue('hand');
+  vi.spyOn(backend, 'generateWorkflow').mockResolvedValue(
+    emptyPreview(createEmptyWorkflow('Invoices by date')),
+  );
+  await user.click(screen.getByRole('button', { name: '✦ Build it' }));
+  await user.click(await screen.findByRole('button', { name: 'Use this draft' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    homeTask: '',
+    homeFiles: [],
+  });
+});
+
+it('goes back to the search in Templates that led to the builder', async () => {
+  const { user } = await draftFixture();
+  useAppStore.setState({ typedRequests: {}, templateQuery: 'aquarium' });
+  useAppStore.getState().setView('templates');
+  openBuilder('aquarium');
+  const { unmount } = render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: 'Close generator' }));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'templates',
+    templateQuery: 'aquarium',
+  });
+  unmount();
+  // Asked for on the page itself, the window leaves it alone.
+  useAppStore.setState({ view: 'workflows' });
+  render(<WorkflowsView />);
+  await user.click(screen.getByRole('button', { name: '✦ Build with AI' }));
+  await user.keyboard('{Escape}');
+  expect(useAppStore.getState().view).toBe('workflows');
 });
 
 it('starts the selected workflow when Home asks to run it', async () => {

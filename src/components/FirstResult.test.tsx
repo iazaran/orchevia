@@ -224,7 +224,10 @@ it('reports what changed in a Git project without AI', async () => {
 
   // The other next step opens the box for the person's own words.
   await user.click(screen.getByRole('button', { name: 'Describe your own work' }));
-  expect(useAppStore.getState().pendingIntent).toEqual({ kind: 'generate', goal: '' });
+  expect(useAppStore.getState().pendingIntent).toMatchObject({
+    kind: 'generate',
+    goal: '',
+  });
   expect(useAppStore.getState().firstResultOpen).toBe(false);
 }, 12_000);
 

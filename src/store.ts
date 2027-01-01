@@ -82,7 +82,15 @@ export interface UiNotice {
 }
 
 export type WorkflowIntent =
-  | { kind: 'generate'; goal: string; profileId?: string }
+  | {
+      kind: 'generate';
+      goal: string;
+      profileId?: string;
+      /** What Home adds to the text of its box, when the goal is from there. */
+      homeNote?: string;
+      /** Filled in here: the page to go back to when nothing is built. */
+      from?: { view: View; templateQuery: string };
+    }
   /** Ask an AI what to change so that a failed run works. */
   | { kind: 'repair'; workflowId: string; runId: string }
   | { kind: 'run' }
@@ -607,7 +615,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
       get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
       return;
     }
-    set({ pendingIntent });
+    const { view, templateQuery } = get();
+    set({
+      pendingIntent:
+        pendingIntent?.kind === 'generate' && view !== 'workflows'
+          ? { ...pendingIntent, from: { view, templateQuery } }
+          : pendingIntent,
+    });
   },
   firstResultOpen: false,
   setFirstResultOpen: (firstResultOpen) => {
