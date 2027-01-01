@@ -607,9 +607,12 @@ async fn standing(
     patience: Duration,
 ) -> Result<Value> {
     if !access.multi {
-        return Ok(
-            json!({"value":{"level":access.level, "taskSections":true, "expandedCatalog":true}}),
-        );
+        return Ok(json!({"value":{
+            "level": access.level,
+            "taskSections": true,
+            "expandedCatalog": true,
+            "messages": true,
+        }}));
     }
     let until = Instant::now() + patience;
     let _ = db.note_browser_seen(&access.browser, Utc::now().timestamp_millis());

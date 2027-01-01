@@ -41,6 +41,10 @@
     "clickup": "click up"
   },
   "kinds": {
+    "messages": {
+      "under": "Work & docs",
+      "apps": "whatsapp, telegram, slack, teams, discord, whatsapp-twilio"
+    },
     "accounting": {
       "under": "Business & sales",
       "apps": "odoo, pennylane, billit, lexware, sevdesk, moneybird, sage, holded, stripe"
@@ -75,6 +79,26 @@
     }
   },
   "others": [
+    {
+      "name": "Facebook Messenger",
+      "words": "messenger, facebook messenger, fb messenger",
+      "kinds": "messages"
+    },
+    {
+      "name": "Instagram messages",
+      "words": "instagram messages, instagram message, instagram dm, instagram dms, instagram direct, messages instagram, instagram berichten, instagram nachrichten, mensajes de instagram",
+      "kinds": "messages"
+    },
+    {
+      "name": "Signal",
+      "words": "signal app, signal messenger, signal messages",
+      "kinds": "messages"
+    },
+    {
+      "name": "Google Chat",
+      "words": "google chat, gchat",
+      "kinds": "messages"
+    },
     {
       "name": "Google Sheets",
       "words": "google sheets, google sheet, google spreadsheet, google spreadsheets, gsheets, gsheet, sheets, google tabellen, hojas de google, hoja de google, feuille google",
@@ -342,6 +366,14 @@
     "es": "no, sin, excepto, salvo, nunca"
   },
   "words": [
+    {
+      "for": "message",
+      "en": "chat, chats, messages, dm, dms, direct message, direct messages, chat message, chat messages",
+      "fr": "message, messages, messagerie, discussion, discussions, tchat",
+      "nl": "bericht, berichten, berichtje, berichtjes, chatbericht, chatberichten",
+      "de": "nachricht, nachrichten, direktnachricht, direktnachrichten, chatnachricht, chatnachrichten",
+      "es": "mensaje, mensajes, chat, chats"
+    },
     {
       "for": "list|find|read",
       "beside": true,

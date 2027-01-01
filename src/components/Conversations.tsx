@@ -385,7 +385,7 @@ function OpenedConversation({
     const ok = await confirmDialog({
       title: 'Delete this conversation?',
       message:
-        'It is removed from this computer with all its messages. It stays in the service and with the other person. Files that came with it stay in the folder Conversations of your workspace.',
+        'It is removed from this computer with all its messages. It stays in the service and with the other person. Files that came with it stay in the folders called Conversations: in your workspace, and where your workflows work.',
       confirmLabel: 'Delete',
       danger: true,
     });
