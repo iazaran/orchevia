@@ -14,6 +14,7 @@ export type IconName =
   | 'environment'
   | 'usage'
   | 'inbox'
+  | 'chat'
   | 'plus'
   | 'sparkle'
   | 'play'
@@ -74,6 +75,12 @@ const PATHS: Record<IconName, React.JSX.Element> = {
       <path d="M6.5 9v3.5a2 2 0 0 0 2 2H14" />
       <path d="M17.5 15v-3" />
       <circle cx="17.5" cy="8" r="2.2" />
+    </>
+  ),
+  chat: (
+    <>
+      <path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5c-1.2 0-2.3-.3-3.3-.8L4.5 19.5l1.3-4.4A7.5 7.5 0 1 1 20.5 11.5z" />
+      <path d="M9.5 10h7M9.5 13.2h4.5" />
     </>
   ),
   agents: (

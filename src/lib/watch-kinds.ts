@@ -1,6 +1,7 @@
 /** How the interface names what can start a workflow (v1.2.0). */
 import type { IconName } from '../components/Icon';
 import { minWatcherInterval, type Watcher, type WatcherKind } from './scheduler';
+import { businessApp } from './business-apps';
 import { isOutlookMailbox } from './watch';
 
 interface KindInfo {
@@ -40,6 +41,14 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
     icon: 'inbox',
     name: 'New mails',
     every: 300,
+  },
+  newMessage: {
+    title: 'A message arrives',
+    start: 'When a message arrives',
+    help: 'From a customer on WhatsApp, Telegram, Slack, Discord or Teams',
+    icon: 'chat',
+    name: 'New messages',
+    every: 30,
   },
   folderChanged: {
     title: 'A file arrives',
@@ -108,7 +117,8 @@ export const KINDS: Readonly<Record<WatcherKind, KindInfo>> = {
 };
 
 export const KIND_GROUPS: readonly { title: string; kinds: readonly WatcherKind[] }[] = [
-  { title: 'Internet and mail', kinds: ['newEntry', 'pageChanged', 'newMail'] },
+  { title: 'Mail and messages', kinds: ['newMail', 'newMessage'] },
+  { title: 'Internet', kinds: ['newEntry', 'pageChanged'] },
   {
     title: 'On this computer',
     kinds: ['folderChanged', 'workflowFinished', 'workflowFailed'],
@@ -177,6 +187,15 @@ export function watchedPlace(
       return {
         label: 'Mailbox',
         text: `${box ?? ''}${folder === undefined ? '' : ` · ${folder}`}`,
+      };
+    }
+    case 'newMessage': {
+      const { chat } = watcher;
+      const app = businessApp(chat?.app ?? '')?.name ?? '';
+      const channel = chat?.channelName ?? chat?.channel;
+      return {
+        label: 'Messages',
+        text: [app, chat?.account, channel].filter(Boolean).join(' · '),
       };
     }
     case 'folderChanged':

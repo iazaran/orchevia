@@ -200,6 +200,14 @@ const byEvent = (
   notes: string[],
 ): Started => ({ result, notes: [...notes, OFF], starts: [{ start }] });
 
+/** Triggers of services that Orchevia gets messages from. */
+const MESSAGES: Readonly<Record<string, string>> = {
+  telegramTrigger: 'Telegram',
+  slackTrigger: 'Slack',
+  whatsAppTrigger: 'WhatsApp',
+  microsoftTeamsTrigger: 'Teams',
+};
+
 const FROM_OUTSIDE = new Set([
   'webhook',
   'formTrigger',
@@ -232,6 +240,13 @@ export function startOf(
       'Choose the mailbox again. Orchevia only reads it.',
       'Orchevia starts once for each new mail. n8n can handle several in one run.',
       'The filters of n8n are not taken over. Set them in the form that opens.',
+    ]);
+  const service = MESSAGES[type];
+  if (service !== undefined)
+    return byEvent({ by: 'event', kind: 'newMessage' }, 'connect', [
+      `Connect ${service} in Settings under Apps, then choose it in the form that opens.`,
+      'Orchevia puts messages that come shortly after each other into one run, and keeps the conversation.',
+      'For an answer, use the step “Answer in a conversation”.',
     ]);
   if (type === 'rssFeedReadTrigger') {
     const url = address(textOf(p.feedUrl));

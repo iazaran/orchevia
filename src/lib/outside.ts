@@ -50,6 +50,11 @@ export const OUTSIDE_INPUTS: Readonly<Record<string, Outside>> = {
   mailId: 'text',
   mailThread: 'text',
   endedResult: 'text',
+  // `chatId` and `chatApp` are left out: they are of Orchevia itself.
+  chatFrom: 'text',
+  chatText: 'text',
+  chatHistory: 'text',
+  chatFiles: 'file',
 };
 
 /** What a watcher of this kind puts into a run and somebody else wrote.
@@ -60,6 +65,7 @@ export function outsideInputsOf(kind: WatcherKind): string[] {
     newEntry: 'entr',
     pageChanged: 'page',
     newMail: 'mail',
+    newMessage: 'chat',
     workflowFailed: 'ended',
     workflowFinished: 'ended',
   };

@@ -19,7 +19,7 @@ import {
   isElsewhere,
   staysHere,
 } from './ai-services';
-import { businessApp } from './business-apps';
+import { appActionTalk, businessApp } from './business-apps';
 import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
 import { kindOne, PRIVATE_KINDS, type PrivateKind } from './private-text';
@@ -357,6 +357,11 @@ export function conflictOf(
         : null;
     case 'http': {
       if (config.website !== undefined) return outside('This step reads a website.');
+      const talk = config.appAction ? appActionTalk(config.appAction) : null;
+      if (talk !== null)
+        return talk === 'sends'
+          ? outside('This step sends a message to somebody outside this computer.')
+          : null;
       if (config.appAction !== undefined)
         return outside(
           `This step works with ${businessApp(config.appAction.app)?.name ?? config.appAction.app}, which is outside this computer.`,

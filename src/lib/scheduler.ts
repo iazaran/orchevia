@@ -1,4 +1,9 @@
-import { appActionChanges, appActionSaves } from './business-apps';
+import {
+  appActionChanges,
+  appActionSaves,
+  appActionTalk,
+  MESSAGE_APPS,
+} from './business-apps';
 import { writesFile } from './file-step';
 import { projectScope } from './memory';
 import { hasFullAccess, usesBrowser } from './agents';
@@ -94,6 +99,7 @@ export type WatcherKind =
   | 'newEntry'
   | 'pageChanged'
   | 'newMail'
+  | 'newMessage'
   | 'workflowFailed'
   | 'workflowFinished';
 
@@ -121,8 +127,20 @@ export function followsRuns(kind: WatcherKind): boolean {
 /** Mirrors `WatcherKind::min_interval_secs`: GitHub limits how often it
  * answers, a local folder does not. */
 export function minWatcherInterval(kind: WatcherKind): number {
-  if (kind === 'folderChanged' || followsRuns(kind)) return 30;
+  if (kind === 'folderChanged' || kind === 'newMessage' || followsRuns(kind)) return 30;
   return kind === 'newMail' ? 60 : 300;
+}
+
+/** Whose messages start a workflow. Mirrors `ChatRule`. */
+export interface ChatRule {
+  /** The id of the app, such as `telegram`, and the name of the connection. */
+  app: string;
+  account: string;
+  /** Private messages, also those that name the bot in a channel, or all. */
+  from: 'direct' | 'mentions' | 'all';
+  /** Only this channel: its number in the service, and the name for people. */
+  channel?: string;
+  channelName?: string;
 }
 
 export interface Watcher {
@@ -144,10 +162,13 @@ export interface Watcher {
   pattern?: string | undefined;
   /** `newEntry`, `pageChanged`: the site, feed or page to look at. */
   address?: string | undefined;
-  /** `newEntry`, `pageChanged`, `newMail`: only what has one of these words. */
+  /** `newEntry`, `pageChanged`, `newMail`, `newMessage`: only what has one of
+   * these words. */
   words?: string | undefined;
   /** `newMail`. */
   mailbox?: Mailbox | undefined;
+  /** `newMessage`: whose messages. */
+  chat?: ChatRule | undefined;
   /** `workflowFailed`, `workflowFinished`: the one to follow; absent = all. */
   afterWorkflow?: string | undefined;
   /** The first check also takes the newest that is there already. */
@@ -221,6 +242,9 @@ export function automationTriggerInputs(
         pending('mailId', 'mailThread');
         trigger.mailAccount = automation.mailbox.account;
       }
+      break;
+    case 'newMessage':
+      pending('chatId', 'chatApp', 'chatFrom', 'chatText', 'chatHistory', 'chatFiles');
       break;
     case 'workflowFailed':
     case 'workflowFinished':
@@ -389,7 +413,13 @@ export function workflowRisks(
       case 'ticket':
         risks.add('externalTool');
         break;
-      case 'http':
+      case 'http': {
+        const talk = config.appAction ? appActionTalk(config.appAction) : null;
+        if (talk !== null) {
+          // An answer to a customer is a message like any other.
+          if (talk === 'sends') risks.add('sendMessages');
+          break;
+        }
         risks.add('webAccess');
         // Whether feedback is asked before it changes nothing here.
         if ((config.http?.method ?? 'get') !== 'get') risks.add('remoteWrite');
@@ -398,6 +428,7 @@ export function workflowRisks(
           if (appActionSaves(config.appAction)) risks.add('localWrite');
         }
         break;
+      }
       case 'message':
         // A draft stays in the person's own mailbox at Microsoft.
         risks.add(config.draft === undefined ? 'sendMessages' : 'remoteWrite');
@@ -716,6 +747,8 @@ export function validateWatcher(watcher: Watcher): string[] {
   }
   if (mail)
     errors.push(...mailboxProblems(watcher.mailbox ?? { host: '', user: '', key: '' }));
+  if (watcher.kind === 'newMessage' && chatRuleProblem(watcher.chat) !== null)
+    errors.push('Choose where the messages come from.');
   detail(watcher.words, wordsProblem);
   if (
     followsRuns(watcher.kind) &&
@@ -737,6 +770,7 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
     address,
     words,
     mailbox,
+    chat,
     afterWorkflow,
     startWithNewest,
     ...rest
@@ -744,7 +778,10 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
   const { kind } = watcher;
   const web = isWebKind(kind);
   const mail = kind === 'newMail';
-  if (web || followsRuns(kind)) rest.repoDir = '';
+  const message = kind === 'newMessage';
+  if (web || message || followsRuns(kind)) rest.repoDir = '';
+  // Messages come by themselves (`chats/collect.rs`).
+  if (message && chat !== undefined) rest.checkIntervalSecs = minWatcherInterval(kind);
   // Its files go into commands, where `\` is more than part of a name.
   if ((kind === 'folderChanged' || mail) && /^(?:[A-Za-z]:|\\)\\/.test(rest.repoDir))
     rest.repoDir = rest.repoDir.replaceAll('\\', '/');
@@ -755,7 +792,7 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
     label: keep(label, kind === 'newIssue'),
     pattern: keep(pattern, kind === 'folderChanged'),
     address: keep(address, web),
-    words: keep(words, web || mail),
+    words: keep(words, web || mail || message),
     afterWorkflow: keep(afterWorkflow, followsRuns(kind)),
     prNumber: recordsFirst(kind) ? undefined : prNumber,
   };
@@ -769,6 +806,7 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
     ...(kept.words !== undefined ? { words: kept.words } : {}),
     ...(kept.afterWorkflow !== undefined ? { afterWorkflow: kept.afterWorkflow } : {}),
     ...(mail && mailbox !== undefined ? { mailbox: normalizeMailbox(mailbox) } : {}),
+    ...(message && chat !== undefined ? { chat: normalizeChatRule(chat) } : {}),
     ...(startWithNewest === true && (web || mail) ? { startWithNewest } : {}),
   };
 }
@@ -820,8 +858,40 @@ export function samePlace(a: Watcher, b: Watcher): boolean {
     same(a.address, b.address) &&
     same(a.words, b.words) &&
     same(a.afterWorkflow, b.afterWorkflow) &&
-    sameMailbox(a.mailbox, b.mailbox)
+    sameMailbox(a.mailbox, b.mailbox) &&
+    sameChatRule(a.chat, b.chat)
   );
+}
+
+function sameChatRule(a: ChatRule | undefined, b: ChatRule | undefined): boolean {
+  return (
+    a?.app === b?.app &&
+    a?.account === b?.account &&
+    a?.from === b?.from &&
+    (a?.channel ?? '') === (b?.channel ?? '') &&
+    (a?.channelName ?? '') === (b?.channelName ?? '')
+  );
+}
+
+/** Mirrors `ChatRule::normalize`. */
+function normalizeChatRule(rule: ChatRule): ChatRule {
+  const channel = rule.channel?.trim() ?? '';
+  const name = rule.channelName?.trim() ?? '';
+  return {
+    app: rule.app.trim(),
+    account: rule.account.trim(),
+    from: channel !== '' && rule.from === 'direct' ? 'mentions' : rule.from,
+    ...(channel !== '' && { channel }),
+    ...(channel !== '' && name !== '' && { channelName: name }),
+  };
+}
+
+/** Mirrors `ChatRule::problem`. */
+function chatRuleProblem(rule: ChatRule | undefined): string | null {
+  const known = MESSAGE_APPS.some((app) => app.id === rule?.app);
+  return !known || (rule?.account ?? '').trim() === ''
+    ? 'Choose where the messages come from.'
+    : null;
 }
 
 function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {

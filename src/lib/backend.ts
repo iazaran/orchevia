@@ -431,6 +431,15 @@ import { mockFindServices, mockOpenService, mockServiceAction } from './mock-ser
 import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
 import { appAbout, MockBusiness, sampleAppValues } from './mock-business';
+import { MockChats, type Arriving } from './mock-chats';
+import type {
+  Chat,
+  ChatLine,
+  ChatRoom,
+  ChatState,
+  OpenedChat,
+  ReceiverInfo,
+} from './chats';
 import {
   appResult,
   appVars,
@@ -1331,6 +1340,36 @@ export interface Backend {
   cancelAppSignIn(): Promise<void>;
   /** Do a reading action once, to see what comes back. */
   tryAppAction(action: AppAction, vars: Record<string, string>): Promise<TriedAppAction>;
+  /** Conversations with customers, those that wait for the person first
+   * (v1.5.0). */
+  listChats(): Promise<Chat[]>;
+  /** One of them with its newest messages. Null: it is gone. */
+  openChat(id: string, most: number): Promise<OpenedChat | null>;
+  /** The person looked at it. */
+  chatSeen(id: string): Promise<void>;
+  /** Answer by hand. The conversation then belongs to the person. */
+  answerChat(id: string, text: string, file: string | null): Promise<void>;
+  /** Take it over, or give it back to the workflows. Whether it changed. */
+  setChatState(id: string, answers: ChatState): Promise<boolean>;
+  deleteChat(id: string): Promise<boolean>;
+  /** Fetch a file that came with a message, and open it or show its folder. */
+  openChatFile(
+    id: string,
+    message: number,
+    place: number,
+    reveal: boolean,
+  ): Promise<void>;
+  /** How the collecting goes for each connection. */
+  chatLines(): Promise<ChatLine[]>;
+  /** The channels of a connection, for the choice in an automation. */
+  chatRooms(app: string, account: string): Promise<ChatRoom[]>;
+  /** Where Meta and Microsoft send messages to. Null: not set up. */
+  messageReceiver(): Promise<ReceiverInfo | null>;
+  /** The token is used once and kept nowhere. */
+  setUpMessageReceiver(token: string): Promise<ReceiverInfo>;
+  /** How many messages wait there. */
+  checkMessageReceiver(): Promise<number>;
+  removeMessageReceiver(): Promise<void>;
   /** Lists on websites that the person showed once (v1.2.0). */
   listWebsiteExports(): Promise<WebsiteExportInfo[]>;
   renameWebsiteExport(id: string, name: string): Promise<void>;
@@ -2528,6 +2567,50 @@ class TauriBackend implements Backend {
   }
   tryAppAction(action: AppAction, vars: Record<string, string>): Promise<TriedAppAction> {
     return this.invoke('try_app_action', { action, vars });
+  }
+  listChats(): Promise<Chat[]> {
+    return this.invoke('list_chats');
+  }
+  openChat(id: string, most: number): Promise<OpenedChat | null> {
+    return this.invoke('open_chat', { id, most });
+  }
+  chatSeen(id: string): Promise<void> {
+    return this.invoke('chat_seen', { id });
+  }
+  answerChat(id: string, text: string, file: string | null): Promise<void> {
+    return this.invoke('answer_chat', { id, text, file });
+  }
+  setChatState(id: string, answers: ChatState): Promise<boolean> {
+    return this.invoke('set_chat_state', { id, answers });
+  }
+  deleteChat(id: string): Promise<boolean> {
+    return this.invoke('delete_chat', { id });
+  }
+  openChatFile(
+    id: string,
+    message: number,
+    place: number,
+    reveal: boolean,
+  ): Promise<void> {
+    return this.invoke('open_chat_file', { id, message, place, reveal });
+  }
+  chatLines(): Promise<ChatLine[]> {
+    return this.invoke('chat_lines');
+  }
+  chatRooms(app: string, account: string): Promise<ChatRoom[]> {
+    return this.invoke('chat_rooms', { app, account });
+  }
+  messageReceiver(): Promise<ReceiverInfo | null> {
+    return this.invoke('message_receiver');
+  }
+  setUpMessageReceiver(token: string): Promise<ReceiverInfo> {
+    return this.invoke('set_up_message_receiver', { token });
+  }
+  checkMessageReceiver(): Promise<number> {
+    return this.invoke('check_message_receiver');
+  }
+  removeMessageReceiver(): Promise<void> {
+    return this.invoke('remove_message_receiver');
   }
   listWebsiteExports(): Promise<WebsiteExportInfo[]> {
     return this.invoke('list_website_exports');
@@ -9379,6 +9462,7 @@ class MockBackend implements Backend {
     const saved = prepareWatcherSave(watcher, previous);
     this.watchers.set(watcher.id, saved);
     this.persist();
+    if (saved.enabled && previous?.enabled !== true) this.writeSoon(saved);
     return { ...saved };
   }
 
@@ -10536,6 +10620,29 @@ class MockBackend implements Backend {
     return this.trials.accept(trialId, exampleId);
   }
 
+  /** Public so that tests can say who writes. */
+  readonly chats: MockChats = new MockChats({
+    get: (key) => this.settings.get(key),
+    set: (key, value) => {
+      this.settings.set(key, value);
+      this.persist();
+    },
+    connections: () => this.apps.list(),
+    runOf: (chat) => {
+      const run = this.runs.find(
+        (one) =>
+          one.inputs?.chatId === chat &&
+          ['pending', 'running', 'paused'].includes(one.status),
+      );
+      return run === undefined
+        ? undefined
+        : { id: run.id, waits: run.status === 'paused' };
+    },
+    tell: (title, body, runId) => {
+      this.tellInbox('chat', title, body, runId);
+    },
+  });
+
   private readonly apps = new MockBusiness(
     {
       get: (key) => this.settings.get(key),
@@ -10547,6 +10654,8 @@ class MockBackend implements Backend {
       removeKey: (name) => this.dropKey(name),
     },
     () => this.outlook.accounts(),
+    undefined,
+    this.chats,
   );
 
   async listAppConnections(): Promise<AppConnection[]> {
@@ -10590,6 +10699,105 @@ class MockBackend implements Backend {
     vars: Record<string, string>,
   ): Promise<TriedAppAction> {
     return this.apps.try(action, vars);
+  }
+
+  /** Somebody writes to the business in the preview, and what waits for it
+   * starts, as the scheduler does it. */
+  messageArrives(letter: Arriving): string {
+    const chat = this.chats.arrive(letter);
+    this.lookAtMessages();
+    return chat;
+  }
+
+  /** How long a made-up customer takes to write. Null: nobody writes. */
+  writesAfter: number | null = 2_500;
+
+  /** In the preview somebody writes soon after a start with messages is on, so
+   * that a person sees what happens. */
+  private writeSoon({ kind, chat }: Watcher): void {
+    if (kind !== 'newMessage' || chat === undefined || this.writesAfter === null) return;
+    setTimeout(() => {
+      this.messageArrives({
+        app: chat.app,
+        account: chat.account,
+        name: 'Cleo Sample',
+        text: 'Hello! Do you deliver on Saturday, and what does it cost?',
+        ...(chat.channelName !== undefined && { title: chat.channelName }),
+        mentioned: true,
+      });
+    }, this.writesAfter);
+  }
+
+  private lookAtMessages(): void {
+    for (const watcher of this.watchers.values()) {
+      if (!watcher.enabled || watcher.kind !== 'newMessage' || !watcher.chat) continue;
+      const workflow = this.workflows.get(watcher.workflowId);
+      if (workflow === undefined) continue;
+      for (const { inputs, took } of this.chats.waiting(watcher.chat, watcher.words)) {
+        took(
+          this.startRun(
+            workflow,
+            resolveAutomationInputs(workflow.definition, watcher, inputs),
+            {},
+          ),
+        );
+        watcher.lastResult = '1 new message';
+      }
+      watcher.lastCheckedAt = new Date().toISOString();
+    }
+    this.persist();
+  }
+
+  async listChats(): Promise<Chat[]> {
+    return this.chats.list();
+  }
+
+  async openChat(id: string, most: number): Promise<OpenedChat | null> {
+    return this.chats.open(id, most);
+  }
+
+  async chatSeen(id: string): Promise<void> {
+    this.chats.seen(id);
+  }
+
+  async answerChat(id: string, text: string, file: string | null): Promise<void> {
+    this.chats.answer(id, text, file);
+  }
+
+  async setChatState(id: string, answers: ChatState): Promise<boolean> {
+    return this.chats.setState(id, answers);
+  }
+
+  async deleteChat(id: string): Promise<boolean> {
+    return this.chats.delete(id);
+  }
+
+  async openChatFile(): Promise<void> {
+    throw new Error('The preview cannot open files.');
+  }
+
+  async chatLines(): Promise<ChatLine[]> {
+    return this.chats.lines();
+  }
+
+  async chatRooms(app: string, account: string): Promise<ChatRoom[]> {
+    return this.chats.rooms(app, account);
+  }
+
+  async messageReceiver(): Promise<ReceiverInfo | null> {
+    return this.chats.receiver();
+  }
+
+  async setUpMessageReceiver(token: string): Promise<ReceiverInfo> {
+    return this.chats.setUp(token);
+  }
+
+  async checkMessageReceiver(): Promise<number> {
+    return this.chats.checkReceiver();
+  }
+
+  async removeMessageReceiver(): Promise<void> {
+    this.chats.removeReceiver();
   }
 
   private readonly outlook = new MockOutlook({
@@ -11251,7 +11459,7 @@ class MockBackend implements Backend {
         });
       } else if (node.type === 'http' && node.config.appAction !== undefined) {
         const approved = this.approvedWords(run.id, node.id)?.fields;
-        const work = this.apps.run(node.config.appAction, vars, approved);
+        const work = this.apps.run(node.config.appAction, vars, approved, run.id);
         if (work.line !== null) this.wentOut(run, node, 'web', work.line);
         this.pushResult(run.id, node.id, 'succeeded', work.output).structuredJson =
           JSON.stringify(work.about);

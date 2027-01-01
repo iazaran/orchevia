@@ -102,8 +102,11 @@ export interface BusinessApp {
   /** The only places its key goes to. Absent: to the address in the settings. */
   hosts?: string[];
   signIn: {
-    kind: 'bearer' | 'header' | 'basic' | 'microsoft' | 'sage';
+    /** `none`: it is a part of Orchevia, so there is nothing to connect. */
+    kind: 'bearer' | 'header' | 'basic' | 'microsoft' | 'sage' | 'none';
     keyLabel: string;
+    /** A second secret that the connection can have. */
+    second?: { label: string; help: string };
     /** Where the person finds the key. */
     steps: string[];
     link?: string;
@@ -115,6 +118,9 @@ export interface BusinessApp {
   };
   /** What a connection needs besides its key. */
   settings?: AppField[];
+  /** `chat`: a service with messages. `chats`: the conversations that Orchevia
+   * keeps from all of them. */
+  wire?: string;
   /** Present: the key opens a company, or several with `list`. */
   who?: { list?: string };
   /** Present: all its actions were tried with a real account. */
@@ -168,6 +174,8 @@ export interface NewAppConnection {
   settings: Record<string, string>;
   /** Null: the key that is saved stays. */
   key: string | null;
+  /** The second secret of an app that can have one. Absent: it stays. */
+  second?: string;
 }
 
 /** With several companies the person still has to choose one. */
@@ -223,10 +231,18 @@ export const appFamily = (app: BusinessApp): string =>
 export const isMicrosoftApp = (app: BusinessApp): boolean =>
   app.signIn.kind === 'microsoft';
 
+/** A part of Orchevia, so there is nothing to connect. Mirrors `is_own`. */
+export const isOwnApp = (app: BusinessApp): boolean => app.wire === 'chats';
+/** It brings and takes messages. Mirrors `has_messages`. */
+export const hasMessages = (app: BusinessApp): boolean => app.wire === 'chat';
+/** The services that a message can come from. */
+export const MESSAGE_APPS: readonly BusinessApp[] = BUSINESS_APPS.filter(hasMessages);
+
 // A paired browser can update before its computer. Only that computer can
 // execute a ready action, so offer section reads once it confirms support.
 let taskSections = true;
 let expanded = true;
+let messages = true;
 const addedApps = new Set([
   'github',
   'gitlab',
@@ -243,8 +259,20 @@ export function setExpandedAppsAvailable(available: boolean): void {
   expanded = available;
 }
 
-export const availableApps = (): readonly BusinessApp[] =>
-  expanded ? BUSINESS_APPS : earlierApps;
+/** A computer with 1.4 has no conversations. */
+export function setMessagesAvailable(available: boolean): void {
+  messages = available;
+}
+export const offersMessages = (): boolean => messages;
+const aboutMessages = (app: BusinessApp): boolean => isOwnApp(app) || hasMessages(app);
+const messageActions = new Set(
+  BUSINESS_APPS.filter(aboutMessages).flatMap((app) => app.actions),
+);
+
+export const availableApps = (): readonly BusinessApp[] => {
+  const apps = expanded ? BUSINESS_APPS : earlierApps;
+  return messages ? apps : apps.filter((app) => !aboutMessages(app));
+};
 
 export function setTaskSectionsAvailable(available: boolean): void {
   taskSections = available;
@@ -253,6 +281,7 @@ export function setTaskSectionsAvailable(available: boolean): void {
 export const offersDeed = (deed: AppDeed): boolean =>
   deed.hidden !== true &&
   (expanded || !addedActions.has(deed)) &&
+  (messages || !messageActions.has(deed)) &&
   (taskSections || (deed.id !== 'list-sections' && deed.id !== 'list-section-tasks'));
 
 /** What a person can choose in an app. */
@@ -283,6 +312,14 @@ export function knownAction(
 export const appActionChanges = (action: AppAction): boolean =>
   knownAction(action)?.deed.reads !== true;
 
+/** What an action does with messages, or null. Mirrors `talk`. */
+export function appActionTalk(action: AppAction): 'sends' | 'handsOver' | 'reads' | null {
+  const known = knownAction(action);
+  if (known === null || !aboutMessages(known.app)) return null;
+  if (known.deed.reads === true) return 'reads';
+  return known.deed.id === 'hand-over' ? 'handsOver' : 'sends';
+}
+
 /** It puts a file on this computer. */
 export const appActionSaves = (action: AppAction): boolean =>
   knownAction(action)?.deed.file !== undefined;
@@ -290,8 +327,9 @@ export const appActionSaves = (action: AppAction): boolean =>
 /** “Create a draft invoice in Odoo” */
 export function appActionTitle(action: AppAction): string {
   const known = knownAction(action);
-  return known === null
-    ? 'An action in an app'
+  if (known === null) return 'An action in an app';
+  return isOwnApp(known.app)
+    ? known.deed.name
     : `${known.deed.name} in ${known.app.name}`;
 }
 
@@ -389,7 +427,9 @@ export function appActionProblems(action: AppAction): [boolean, string][] {
       ],
     ];
   const out: [boolean, string][] = [];
-  if (action.account.trim() === '')
+  if (isOwnApp(app)) {
+    // It has no connection: the conversation says which one it is.
+  } else if (action.account.trim() === '')
     out.push([true, `Choose the connection to ${app.name} before you run this.`]);
   else if (action.account.includes('{{'))
     out.push([
@@ -470,6 +510,10 @@ export function appSetupProblem(
   const known = knownAction(action);
   // An unknown action is a problem of the workflow, and its check says so.
   if (known === null) return null;
+  if (isOwnApp(known.app))
+    return connections.some((one) => MESSAGE_APPS.some((app) => app.id === one.app))
+      ? null
+      : 'Connect Slack, WhatsApp, Telegram, Discord or Teams in Settings under Apps first.';
   return action.account.trim() === ''
     ? `Choose the connection to ${known.app.name} in the step.`
     : connectionProblem(known.app, action.account, connections);
