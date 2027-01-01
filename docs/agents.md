@@ -64,7 +64,7 @@ no agent of its own.
   see its AIs. Search by name, program, model or kind of work. Use **Installed**,
   **Added** or **Not found** to narrow the list. Open **Details** for speed,
   permissions and other settings.
-- **Find an AI to install** opens a separate, searchable catalog. **Back to my AIs**
+- **AIs you can install** opens a separate, searchable catalog. **Back to my AIs**
   restores the previous search and selection. Open **How to install it** if
   a saved profile uses a missing CLI, or edit the profile to fix its path. Sign in
   through the CLI, then choose **Look again**. Orchevia uses the login
@@ -100,7 +100,7 @@ no agent of its own.
   leaves existing commands unchanged. The CLI can still reject a saved choice.
   See [Claude Code effort](https://code.claude.com/docs/en/model-config#adjust-effort-level)
   and [Codex model catalogs](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server).
-- **+ Add an AI** offers the detected CLIs and **Custom CLI** for another
+- **+ Connect an AI** offers the detected CLIs and **Custom CLI** for another
   executable. Switching a profile to another CLI clears the program, arguments,
   skills, effort and any model the new CLI does not list.
 - When several profiles take the same role, templates and generated workflows use
@@ -144,7 +144,7 @@ Google Cloud. Then close the note and go by the days that are given there.
 | OpenCode               | `opencode`      | [Install](https://opencode.ai/docs/) and use `/connect` to configure a model provider.                                                             |
 | Custom CLI             | Your executable | Set its full path and list any arguments before the prompt.                                                                                        |
 
-Open **Settings → AI agents → Find an AI to install** for installation instructions.
+Open **Settings → AI agents → AIs you can install** for installation instructions.
 After **Look again**, select the CLI and choose **Use this AI**, or **Add another**
 if it already has one. Install commands checked in November 2026:
 `curl -fsSL https://claude.ai/install.sh | bash`, `npm install -g @openai/codex`,

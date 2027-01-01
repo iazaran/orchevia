@@ -1327,8 +1327,8 @@ export function HomeView(): React.JSX.Element {
                 onToggle={toggle}
               />
               <span className="field-hint">
-                {often.get(workflow.id) ??
-                  `${stepsText(workflow.definition.nodes)}${last === undefined ? ' · never run' : ''}`}
+                {often.get(workflow.id) ?? stepsText(workflow.definition.nodes)}
+                {last === undefined && !often.has(workflow.id) ? ' · never run' : ''}
               </span>
               {last !== undefined && (
                 <button

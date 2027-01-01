@@ -201,7 +201,7 @@ costs stays apart from the API value that an AI reports.
 <td width="50%" valign="top">
 
 **An AI for each kind of work.** Let one AI write and another one check, each with its own
-model and permissions. **Find an AI to install** shows the others.
+model and permissions. **AIs you can install** shows the others.
 
 <img src="./docs/images/agents.webp" alt="AI agents under Claude Code, Codex, Gemini CLI and AI services, with filters, a check of the setup and a link to plan and usage." />
 

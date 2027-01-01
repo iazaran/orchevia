@@ -10975,7 +10975,17 @@ textarea.textarea,
   margin-bottom: 8px;
 }
 .home-simple .home-workflow {
+  grid-template-areas:
+    'name keep'
+    'meta run'
+    'last run';
   padding-block: 12px;
+}
+/* Without the picture there is no corner for it: it has a place of its own. */
+.home-simple .home-workflow > .home-keep {
+  position: static;
+  grid-area: keep;
+  justify-self: end;
 }
 .first-work-more {
   margin-block: 6px 0;

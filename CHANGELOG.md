@@ -15,6 +15,10 @@ All notable changes are recorded here, following
 - Twelve more app setups for AI steps: Dropbox, Fastmail, Cal.com, TickTick, Readwise, Tally, Mailchimp, Bitly, Qonto, Mollie, Semrush and Azure DevOps. That makes 144. They follow the documentation of each company and were not tried with a real account.
 - Is the answer to a task from Home almost right? Write below it what should be different, such as "shorter" or "in French", and choose **Do it again with this change**. The same AI gets your task, its files, this answer and your words, and gives a whole new answer in a run of its own. The first answer stays, and you can change the new one again. Only one change at a time works in the folder of a task. This was tested with stand-ins for the AI.
 - When something works differently for people who already use Orchevia, a bar at the top says so until you close it.
+- **Connect an AI** now opens one small window over the page where you are, and closes again when it is done. Nothing you wrote or chose is lost. Every place that used to say "Set up an AI", "Add an AI" or "Find an AI" uses these words now.
+- On the page of an assistant, **Connect mailbox**, **Choose the folder** and **Choose** show at once what a job still needs. Before, the mailbox was hidden under More.
+- Home names the assistants that already do what you write, beside your own workflows and templates.
+- The search in Templates also knows everyday words, in all five languages: "scan", "papers" or "invoices folder" finds **A Table from New Documents**.
 
 ### Changed
 
@@ -26,9 +30,18 @@ All notable changes are recorded here, following
 - The Stripe setup for AI steps says which keys it takes. From 11 January 2027 the MCP server of Stripe refuses every key that is not an agent API key. If you connected it with another key, make an agent key or sign in through the browser before that day. Ready actions with Stripe keep their own key.
 - **Look for changes** is now **Compare with the files now**. It is not there when nothing can be compared. **Prepare a copy to share** is now **Share these checks…**.
 - **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
+- Home is shorter. Each thing stands there once: **Your shortcuts** is now part of **Your workflows**, and what is empty is left out while you begin. What waits for your answer stands above everything else, and "1 waiting for you" opens it.
+- The welcome screen asks one thing: what your work is. Simple or Advanced is a choice in the sidebar, as before.
+- **Try an example** in **Get set up** opens the example with made-up invoices at once. The amounts are written as in your language.
+- **Do it now** and **Try it with made-up examples** stay on the page of the assistant. Closing them brings you back to it.
+- The menu of a workflow has one entry for examples, **Examples and tests**. **Share with examples** is inside it. In Simple, **Samples…** is under **Show all**.
+- In a draft, the steps come before how long the AI took. A step that sends something without an AI is now described as "uses no AI. It sends or fetches something outside this computer".
 
 ### Fixed
 
+- Closing **Build with AI** brings you back to the page where you opened it. On Home, your text is in the box again.
+- The setup of a template no longer has a dimmed button without a reason. It says what is missing and goes there.
+- The search box in Templates stays in its place while you type.
 - A quoted message in a report looks like a quote, without a `>` sign before every line. A quote of one paragraph in a reply without other formatting keeps its signs, because logs have such lines too.
 - Bold names of files and commands in a report no longer show their stars.
 - A plain web address in a formatted report can be clicked. An address with a user name or a password stays text, also when the password is hidden.
