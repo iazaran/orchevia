@@ -1,6 +1,7 @@
 import { agentSignIn, type AgentProfile } from './agents';
 import { brokenIn } from './checks';
 import { mayAct } from './ai-services';
+import { endDay, modelEnd } from './model-ends';
 import { noAnswerOf, standsInOf, type Why } from './no-answer';
 import { permissionDeniedFrom } from './permissions';
 import { waitText } from './plain-steps';
@@ -299,6 +300,14 @@ function causeOf(
           ? 'Sign in to it again in a terminal.'
           : agentSignIn(profile.adapter, system)
       } Then go on from this step.`,
+      outside: true,
+    };
+  const end = why === 'noModel' && profile !== undefined ? modelEnd(profile) : null;
+  if (end !== null && end.daysLeft <= 0)
+    return {
+      title: `The AI model ${end.name} is not there any more.`,
+      advice: `The company behind it stopped it on ${endDay(end)}. Open AI agents and take another model there. Then go on.`,
+      open: { label: 'Open AI agents', view: 'agents' },
       outside: true,
     };
   if (why === 'noModel')

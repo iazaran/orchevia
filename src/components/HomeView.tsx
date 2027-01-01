@@ -69,6 +69,7 @@ import { TIME_BACK_DAYS } from '../lib/time-back';
 import { AdvisorCard, useAdvisorCard } from './AdvisorCard';
 import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
+import { ModelEndsOnHome } from './ModelEnds';
 import { checkExampleFiles, TaskFiles } from './TaskFiles';
 import { WorkflowReliability } from './WorkflowReliability';
 import { TimeBack } from './TimeBack';
@@ -1443,6 +1444,7 @@ export function HomeView(): React.JSX.Element {
 
         {!firstResultOpen && <TryExampleOffer />}
         {attention.total > 0 && needsYou}
+        <ModelEndsOnHome now={now} />
 
         <HomeShortcuts
           stamps={counted}
