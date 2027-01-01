@@ -229,6 +229,24 @@ fn a_message_that_changes_or_goes_before_anything_began_counts_as_it_is_now() {
     );
     assert!(now.mentioned && now.kept_at > before.kept_at);
 
+    // A change can come by itself. Something that is not here stays away.
+    first.text = "Order of today".into();
+    assert!(db.change_letter("telegram", "Shop", &first).unwrap());
+    assert!(!db.change_letter("telegram", "Shop", &first).unwrap());
+    assert_eq!(waiting()[0].messages[0].text, "Order of today");
+    let unknown = letter("77", "From last year");
+    assert!(!db.change_letter("telegram", "Shop", &unknown).unwrap());
+    assert_eq!(waiting()[0].messages.len(), 1);
+    // A person who answers sees it as it is now, and nothing starts.
+    let mut other = letter("50", "My number is 12");
+    other.channel = "8".into();
+    let theirs = keep(&db, &other).chat;
+    db.set_chat_state(&theirs, State::Person, "").unwrap();
+    other.text = "My number is 21".into();
+    assert!(!db.change_letter("telegram", "Shop", &other).unwrap());
+    let opened = db.open_chat(&theirs, 5).unwrap().unwrap();
+    assert_eq!(texts(&opened), [(Direction::In, "My number is 21")]);
+
     // Taken back before anything began, and after it.
     keep(&db, &letter("2", "Never mind"));
     assert!(db.drop_letter("telegram", "Shop", "7", "2").unwrap());

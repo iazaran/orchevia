@@ -125,8 +125,6 @@ pub(crate) enum Later {
     /// and whether it names the bot. `at` is still the moment of the first one.
     Changed(Box<Letter>),
     /// Somebody took it back. Both as in its [`Letter`].
-    // `collect.rs` reads them as soon as it cancels what waits.
-    #[allow(dead_code)]
     Deleted { channel: String, id: String },
 }
 

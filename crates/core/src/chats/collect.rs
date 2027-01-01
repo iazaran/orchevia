@@ -185,10 +185,18 @@ fn take_in(db: &SqliteDb, line: &Line, found: &Collected, bell: &Bell) -> Result
     for letter in &found.letters {
         keep(db, line, letter, bell)?;
     }
+    let broken = |error: crate::db::DbError| Trouble::here(error.to_string());
     for later in &found.later {
+        let (app, account) = (&line.app.id, &line.account);
         match later {
-            Later::Changed(letter) => keep(db, line, letter, bell)?,
-            Later::Deleted { .. } => {}
+            Later::Changed(letter) => {
+                if db.change_letter(app, account, letter).map_err(broken)? {
+                    ring_soon(bell);
+                }
+            }
+            Later::Deleted { channel, id } => {
+                db.drop_letter(app, account, channel, id).map_err(broken)?;
+            }
         }
     }
     for (id, why) in &found.failed {
@@ -207,13 +215,18 @@ fn keep(db: &SqliteDb, line: &Line, letter: &Letter, bell: &Bell) -> Result<(), 
         super::tell(db, &who, &act::first_words(&letter.text), None);
     }
     if kept.waits {
-        let bell = Arc::clone(bell);
-        tokio::spawn(async move {
-            tokio::time::sleep(SETTLE + Duration::from_millis(300)).await;
-            bell();
-        });
+        ring_soon(bell);
     }
     Ok(())
+}
+
+/// Wake the scheduler when the person has stopped writing for a moment.
+fn ring_soon(bell: &Bell) {
+    let bell = Arc::clone(bell);
+    tokio::spawn(async move {
+        tokio::time::sleep(SETTLE + Duration::from_millis(300)).await;
+        bell();
+    });
 }
 
 /// A service took an answer and could not bring it to the customer.

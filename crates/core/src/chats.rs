@@ -546,6 +546,40 @@ fn home_of(conn: &Connection, line: (&str, &str), letter: &Letter) -> rusqlite::
     Ok(letter.id.clone())
 }
 
+/// The customer changed a message. That counts as long as no workflow began
+/// with it, and they can change it again in the next seconds.
+fn change(conn: &Connection, chat: &str, letter: &Letter, now: DateTime<Utc>) -> DbResult<bool> {
+    let before: Option<(String, String, bool, String)> = conn
+        .query_row(
+            "SELECT text, files, mentioned, taken FROM chat_messages
+             WHERE chat_id = ?1 AND outside_id = ?2 AND way = 'in' AND taken IN ('', 'person')",
+            [chat, &letter.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let Some((had, had_files, mentioned, taken)) = before else {
+        return Ok(false);
+    };
+    let text = clean(&letter.text, MAX_TEXT);
+    let files: Vec<&ChatFile> = letter.files.iter().take(MAX_FILES).collect();
+    if had == text && mentioned == letter.mentioned && same_files(&files_of(&had_files), &files) {
+        return Ok(false);
+    }
+    conn.execute(
+        "UPDATE chat_messages SET text = ?3, files = ?4, mentioned = ?5, kept_at = ?6
+         WHERE chat_id = ?1 AND outside_id = ?2",
+        params![
+            chat,
+            letter.id,
+            text,
+            serde_json::to_string(&files)?,
+            letter.mentioned,
+            stamp(now)
+        ],
+    )?;
+    Ok(taken.is_empty())
+}
+
 impl SqliteDb {
     /// Keep a message that came. The same one a second time changes nothing.
     pub(crate) fn keep_letter(&self, app: &str, account: &str, letter: &Letter) -> DbResult<Kept> {
@@ -645,36 +679,8 @@ impl SqliteDb {
                 taken
             ],
         )? > 0;
-        if !new && taken.is_empty() {
-            let before: Option<(String, String, bool)> = tx
-                .query_row(
-                    "SELECT text, files, mentioned FROM chat_messages
-                     WHERE chat_id = ?1 AND outside_id = ?2 AND taken = ''",
-                    [&chat, &letter.id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .optional()?;
-            let changed = before.is_some_and(|(before, had, mentioned)| {
-                before != text
-                    || mentioned != letter.mentioned
-                    || !same_files(&files_of(&had), &files)
-            });
-            if changed {
-                // The customer changed it before anything began with it, and can
-                // do so again in the next seconds.
-                tx.execute(
-                    "UPDATE chat_messages SET text = ?3, files = ?4, mentioned = ?5, kept_at = ?6
-                     WHERE chat_id = ?1 AND outside_id = ?2",
-                    params![
-                        chat,
-                        letter.id,
-                        text,
-                        serde_json::to_string(&files)?,
-                        letter.mentioned,
-                        stamp(now)
-                    ],
-                )?;
-            }
+        if !new {
+            change(&tx, &chat, letter, now)?;
         }
         if new {
             tx.execute(
@@ -710,6 +716,27 @@ impl SqliteDb {
             waits: new && taken.is_empty(),
             tell: new && taken == "person" && unseen == 1,
         })
+    }
+
+    /// The customer changed a message. One that is not here stays away: it is
+    /// from before, or its conversation was deleted. Returns whether it waits for
+    /// a workflow.
+    pub(crate) fn change_letter(
+        &self,
+        app: &str,
+        account: &str,
+        letter: &Letter,
+    ) -> DbResult<bool> {
+        let conn = self.connection()?;
+        let chat: Option<String> = conn
+            .query_row(
+                "SELECT c.id FROM chat_messages m JOIN chats c ON c.id = m.chat_id
+                 WHERE m.outside_id = ?4 AND c.app = ?1 AND c.account = ?2 AND c.channel = ?3",
+                [app, account, &letter.channel, &letter.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        chat.map_or(Ok(false), |chat| change(&conn, &chat, letter, Utc::now()))
     }
 
     /// The customer took a message back. Nothing begins with it any more. What a
