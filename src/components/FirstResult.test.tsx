@@ -66,13 +66,16 @@ const plan = (): HTMLElement => screen.getByRole('region', { name: 'What will ru
 const names = async (backend: Mock): Promise<string[]> =>
   (await backend.listWorkflows()).map((w) => w.name);
 
-it('keeps the chosen view for every role and offers a no-AI result first', async () => {
+it('asks for the work alone, keeps the chosen view and offers a no-AI result', async () => {
   const backend = setup();
   setUiMode('simple');
   const user = userEvent.setup();
   render(<FirstResult />);
-  const simple = await screen.findByRole('radio', { name: 'Simple' });
-  expect(simple).toBeChecked();
+  // The view is no question here. It is chosen in the sidebar.
+  expect(
+    await screen.findByRole('button', { name: 'Hotel or guest house' }),
+  ).toBeVisible();
+  expect(screen.queryByRole('radio', { name: 'Simple' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'CTO or tech lead' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Developer' }));
   await user.click(screen.getByRole('button', { name: 'Try an example' }));
@@ -344,8 +347,12 @@ it('asks for the work first and does a real task from it', async () => {
   render(<FirstResult />);
   const user = userEvent.setup();
   const next = await screen.findByRole('button', { name: 'Show me what it can do' });
-  expect(next).toBeDisabled();
+  // Without an answer it says what is missing, and goes there.
+  await user.click(next);
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose at least one kind of work');
+  expect(screen.getByRole('button', { name: 'Office or administration' })).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Salon, shop or restaurant' }));
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(await backend.getSetting(PERSONAL_SETTING)).toBeNull();
   await user.click(next);
   expect(

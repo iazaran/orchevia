@@ -85,7 +85,7 @@ export function ModeSwitch({
   );
 }
 
-/** Keep the same choice on the first screen and when reopening setup. */
+/** The same choice as in the sidebar, explained where setup begins. */
 export function ChooseView(): React.JSX.Element {
   return (
     <div className="wizard-view">

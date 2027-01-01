@@ -27,6 +27,27 @@ const shownDay = (day: string, year?: 'numeric'): string =>
     timeZone: 'UTC',
   });
 
+/** `1250.50 EUR` is `1.250,50 EUR` in German. What is no amount stays as it is. */
+const shownAmount = (amount: string): string => {
+  const [number = '', currency = ''] = amount.split(' ');
+  const value = Number(number);
+  if (number === '' || !Number.isFinite(value) || !/^[A-Z]{3}$/.test(currency))
+    return amount;
+  const written = value.toLocaleString(locale(), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${written} ${currency}`;
+};
+
+/** A reminder repeats the amount as the list has it. */
+const shownDrafts = ({ drafts, given }: ReminderExample): string =>
+  given.reduce(
+    (text, { amount }) =>
+      amount === '' ? text : text.replaceAll(amount, shownAmount(amount)),
+    drafts,
+  );
+
 function Given({
   invoices,
   day,
@@ -53,7 +74,7 @@ function Given({
                 </div>
                 <div>
                   <dt>Amount</dt>
-                  <dd>{one.amount}</dd>
+                  <dd>{shownAmount(one.amount)}</dd>
                 </div>
               </dl>
             </li>
@@ -81,7 +102,7 @@ function Given({
                 <td>{one.invoice}</td>
                 <td>{one.customer}</td>
                 <td>{due(one)}</td>
-                <td>{one.amount}</td>
+                <td>{shownAmount(one.amount)}</td>
               </tr>
             ))}
           </tbody>
@@ -178,7 +199,7 @@ export function ExampleWindow({
                 tabIndex={0}
                 aria-labelledby="example-drafts"
               >
-                {tried.found.drafts}
+                {shownDrafts(tried.found)}
               </pre>
               <span className="field-hint">
                 An invoice that is paid, or late for less than a week, gets no reminder.

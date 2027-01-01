@@ -10977,6 +10977,12 @@ textarea.textarea,
 .home-simple .home-workflow {
   padding-block: 12px;
 }
+.first-work-more {
+  margin-block: 6px 0;
+}
+.first-work ~ .wizard-example {
+  margin-block: 16px 12px;
+}
 @media (pointer: coarse) {
   .home-pulse-item > button,
   .home-kinds-fold > summary {
