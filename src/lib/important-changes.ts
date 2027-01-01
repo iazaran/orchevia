@@ -25,6 +25,11 @@ export const IMPORTANT_CHANGES: readonly ImportantChange[] = [
     text: 'Runs now shows the whole answer to a task. “What is certain” is now “Checks in this run”. “Draft a workflow” and “Generate” are now one button: “Build with AI”.',
     link: 'https://github.com/iazaran/orchevia/blob/main/docs/execution.md#what-is-certain-v120',
   },
+  {
+    id: 'new-places-and-names',
+    version: '1.5.0',
+    text: 'Some things have a new place or name. “Sent and changed” is now in Runs. Watchers are now called automations, in one list with your schedules. “AI agents” in Settings is now “Your AIs”.',
+  },
 ];
 
 /** What a computer or a browser remembers about them. */

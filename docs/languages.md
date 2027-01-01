@@ -246,8 +246,13 @@ Use the same word everywhere. When you add one, add it here.
 | to start by itself            | démarrer tout seul      | vanzelf starten          | von selbst starten       | iniciarse solo        |
 | template                      | modèle                  | sjabloon                 | Vorlage                  | plantilla             |
 | automation                    | automatisation          | automatisering           | Automation               | automatización        |
+| Conversations                 | Conversations           | Gesprekken               | Gespräche                | Conversaciones        |
+| message (of a customer)       | message                 | bericht                  | Nachricht                | mensaje               |
+| to hand over (to a person)    | confier                 | overdragen               | übergeben                | pasar                 |
+| receiver (for messages)       | récepteur               | ontvanger                | Empfänger                | receptor              |
+| Build with AI                 | Créer avec l’IA         | Bouwen met AI            | Mit KI erstellen         | Crear con IA          |
+| Your AIs                      | Vos IA                  | Je AI’s                  | Ihre KIs                 | Tus IA                |
 | schedule                      | horaire                 | schema                   | Zeitplan                 | horario               |
-| watcher                       | surveillance            | bewaker                  | Beobachter               | vigilante             |
 | approval                      | validation              | goedkeuring              | Freigabe                 | aprobación            |
 | to approve                    | valider                 | goedkeuren               | freigeben                | aprobar               |
 | to reject                     | refuser                 | afwijzen                 | ablehnen                 | rechazar              |
@@ -261,7 +266,6 @@ Use the same word everywhere. When you add one, add it here.
 | Save                          | Enregistrer             | Opslaan                  | Speichern                | Guardar               |
 | Settings                      | Paramètres              | Instellingen             | Einstellungen            | Ajustes               |
 | AI                            | IA                      | AI                       | KI                       | IA                    |
-| AI agent                      | agent d’IA              | AI-agent                 | KI-Agent                 | agente de IA          |
 | AI helper                     | assistant d’IA          | AI-helper                | KI-Helfer                | ayudante de IA        |
 | AI step                       | étape d’IA              | AI-stap                  | KI-Schritt               | paso de IA            |
 | prompt (what the AI is asked) | consigne                | prompt                   | Prompt                   | instrucción           |

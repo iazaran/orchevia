@@ -250,6 +250,7 @@ const MCP_LINE_ICONS: Record<string, IconName> = {
   memory: 'memory',
   time: 'clock',
   fetch: 'compass',
+  conversations: 'chat',
 };
 
 /** Built-in CLI adapters, More-CLIs presets and local tools → their brand glyph. */

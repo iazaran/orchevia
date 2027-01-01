@@ -1,5 +1,5 @@
 {
- "'{0}' starts {1} on this computer, not {2}. Write '{3}' or '{4}' as the executable of this profile in Settings → AI agents, for the one you want.": [
+ "'{0}' starts {1} on this computer, not {2}. Write '{3}' or '{4}' as the executable of this profile in Settings → Your AIs, for the one you want.": [
   1
  ],
  "1 commit of {0} pushed to {1}: {2}.": [
@@ -425,7 +425,7 @@
  "Review {0}": [
   0
  ],
- "Rules of Claude Code, one per line. When the AI agent may not use one of them, Orchevia asks you before the run. {0} may not use: {1}.": [
+ "Rules of Claude Code, one per line. When the AI may not use one of them, Orchevia asks you before the run. {0} may not use: {1}.": [
   0
  ],
  "Run inputs ({0}) become fields on a \"{1}\" node after the trigger.": [
@@ -772,10 +772,10 @@
  "{0} already exists.": [
   0
  ],
- "{0} always works in its own folder, {1}. You can change that under Settings, AI agents.": [
+ "{0} always works in its own folder, {1}. You can change that under Settings, Your AIs.": [
   0
  ],
- "{0} always works in the folder that Orchevia started in. You can change that under Settings, AI agents.": [
+ "{0} always works in the folder that Orchevia started in. You can change that under Settings, Your AIs.": [
   0
  ],
  "{0} are connected.": [
@@ -1137,7 +1137,7 @@
   0,
   1
  ],
- "{0} sets permissions in its extra argument '{1}'. Edit the profile in Settings → AI agents: move those rules into Allowed tools and remove the argument, then add these rules.": [
+ "{0} sets permissions in its extra argument '{1}'. Edit the profile in Settings → Your AIs: move those rules into Allowed tools and remove the argument, then add these rules.": [
   0
  ],
  "{0} stands {1} times in {2} of the file, and nothing says which one counts.": [
@@ -1202,10 +1202,10 @@
  "{0}: {1} (its saved list {2} applies too)": [
   0
  ],
- "{0}: {1} (its saved list {2} applies too) (keeps what Settings → AI agents allows for steps: {3})": [
+ "{0}: {1} (its saved list {2} applies too) (keeps what Settings → Your AIs allows for steps: {3})": [
   0
  ],
- "{0}: {1} (keeps what Settings → AI agents allows for steps: {2})": [
+ "{0}: {1} (keeps what Settings → Your AIs allows for steps: {2})": [
   0
  ],
  "{0}: {1} has no {2} with exactly the name “{3}”.": [

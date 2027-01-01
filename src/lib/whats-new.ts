@@ -27,6 +27,13 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
   version: '1.5',
   items: [
     {
+      id: 'customer-messages',
+      icon: 'chat',
+      title: 'Answer customers where they write to you',
+      text: 'Connect WhatsApp, Telegram, Slack, Discord or Teams. A message starts a workflow, and your AI prepares the answer from your own facts. It goes out after your yes, and every conversation has a page of its own.',
+      action: { label: 'Connect a service', view: 'apps' },
+    },
+    {
       id: 'build-with-ai',
       icon: 'wand',
       title: 'Describe your work, and AI builds the workflow',
@@ -39,13 +46,6 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
       title: 'Almost right? Say what should be different',
       text: 'Give an AI a task on Home. Below its answer in Runs, write “shorter” or “in French”, and it does the task again. The first answer stays.',
       action: { label: 'Go to the field', here: 'task' },
-    },
-    {
-      id: 'easier-answers',
-      icon: 'file',
-      title: 'Answers that are easier to read',
-      text: 'A mail to copy looks like a quote, bold file names show no stars, and web addresses can be clicked.',
-      action: { label: 'Open Runs', view: 'runs' },
     },
   ],
 };
