@@ -3,7 +3,7 @@
 //! is needed. After a pause it reads what came meanwhile.
 //! https://docs.discord.com/developers
 
-use super::{Attached, Collected, Looking, Target};
+use super::{Attached, Collected, Later, Looking, Target};
 use crate::business::{Company, Trouble};
 use crate::chats::line::{words, Ask, Content, Line, Part, Said};
 use crate::chats::{ChatFile, From, Letter};
@@ -19,6 +19,10 @@ const WANTS: u64 = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
 /// The text only where somebody names the bot, and in private.
 const WANTS_LESS: u64 = WANTS & !(1 << 15);
 const MAX_FRAME: usize = 8 * 1024 * 1024;
+/// How many messages Discord gives at once.
+const PAGE: usize = if cfg!(test) { 2 } else { 100 };
+/// How many full pages one look reads. The rest comes with the next one.
+const PAGES: usize = if cfg!(test) { 2 } else { 10 };
 
 fn signed(line: &Line, ask: Ask) -> Ask {
     ask.header("authorization", format!("Bot {}", line.key))
@@ -79,11 +83,41 @@ fn is_later(a: &str, b: &str) -> bool {
     (a.len(), a) > (b.len(), b)
 }
 
+/// The number that Discord would give to something of this moment.
+fn number_at(at: DateTime<Utc>) -> String {
+    let since_2015 = at.timestamp_millis() - 1_420_070_400_000;
+    (since_2015.max(0) << 22).to_string()
+}
+
 /// What came while there was no connection: in each channel that has a newer
 /// message than the last one that was read, and in the private ones.
 pub(super) async fn catch_up(line: &Line, looking: Looking<'_>) -> Result<Collected, Trouble> {
-    let Looking { db, state, first } = looking;
+    let Looking { db, state, .. } = looking;
+    let since = Utc::now() - Span::days(60);
+    let private = db
+        .direct_channels(&line.app.id, &line.account, since)
+        .map_err(|error| Trouble::here(error.to_string()))?;
+    let mut ids = Vec::new();
+    for (channel, last) in private {
+        if state["at"][&channel].is_null() {
+            state["at"][&channel] = last.into();
+        }
+        ids.push(channel);
+    }
+    state["private"] = json!(ids);
+    read_missed(line, state).await
+}
+
+/// Read what is newer than `at` says, channel by channel. Discord gives the
+/// oldest of it first, so `at` can move with every page. `looked`: until then
+/// nothing was missed.
+async fn read_missed(line: &Line, state: &mut Value) -> Result<Collected, Trouble> {
     learn_us(line, state).await?;
+    let now = Utc::now();
+    let looked = (state["looked"].as_i64())
+        .and_then(DateTime::from_timestamp_millis)
+        // The clock of this computer can be a little wrong.
+        .map(|at| number_at(at - Span::minutes(2)));
     let mut places: Vec<(String, String)> = Vec::new();
     let guilds = ask(line, Ask::get("/users/@me/guilds").with("limit", "200")).await?;
     for guild in guilds.as_array().into_iter().flatten().take(20) {
@@ -103,48 +137,61 @@ pub(super) async fn catch_up(line: &Line, looking: Looking<'_>) -> Result<Collec
             }
         }
     }
-    let since = Utc::now() - Span::days(60);
-    let private = db
-        .direct_channels(&line.app.id, &line.account, since)
-        .map_err(|error| Trouble::here(error.to_string()))?;
-    for (channel, last) in private {
-        if state["at"][&channel].is_null() {
-            state["at"][&channel] = last.into();
-        }
+    for channel in state["private"].as_array().into_iter().flatten() {
         // Nobody says whether there is something newer, so it is read.
-        places.push((channel, String::from("~")));
+        places.push((words(channel, ""), String::from("~")));
     }
     let mut found = Collected::default();
+    let mut full = 0;
     for (channel, newest) in places {
-        if newest.is_empty() {
-            continue;
+        if state["at"][&channel].is_null() {
+            // All of an empty channel is new one day. What another one has is
+            // the past at the first look, and later on up to the last look.
+            let at = match &looked {
+                _ if newest.is_empty() => "0",
+                Some(looked) => looked,
+                None => &newest,
+            };
+            state["at"][&channel] = at.into();
         }
-        let read = words(state, &format!("/at/{channel}"));
-        if newest != "~" && (first || read.is_empty()) {
-            state["at"][&channel] = newest.into();
-            continue;
-        }
-        if newest != "~" && !is_later(&newest, &read) {
-            continue;
-        }
-        let question = Ask::get(format!("/channels/{channel}/messages"))
-            .with("after", read)
-            .with("limit", "100");
-        let messages = match ask(line, question).await {
-            Ok(messages) => messages,
-            // A channel that the bot may see and not read.
-            Err(trouble) if matches!(trouble.status, 403 | 404) => continue,
-            Err(trouble) => return Err(trouble),
-        };
-        let mut messages = messages.as_array().cloned().unwrap_or_default();
-        messages.reverse();
-        for message in &messages {
-            found.letters.extend(letter(line, state, message).await);
-        }
-        if let Some(last) = messages.last() {
-            state["at"][&channel] = last["id"].clone();
+        loop {
+            let read = words(state, &format!("/at/{channel}"));
+            if newest != "~" && !is_later(&newest, &read) {
+                break;
+            }
+            let question = Ask::get(format!("/channels/{channel}/messages"))
+                .with("after", read.clone())
+                .with("limit", PAGE.to_string());
+            let messages = match ask(line, question).await {
+                Ok(messages) => messages,
+                // A channel that the bot may see and not read.
+                Err(trouble) if matches!(trouble.status, 403 | 404) => break,
+                Err(trouble) => return Err(trouble),
+            };
+            let mut messages = messages.as_array().cloned().unwrap_or_default();
+            messages.sort_by_cached_key(|one| {
+                let id = words(one, "/id");
+                (id.len(), id)
+            });
+            for message in &messages {
+                found.letters.extend(letter(line, state, message).await);
+            }
+            let last = messages.last().map(|one| words(one, "/id"));
+            let Some(last) = last.filter(|last| is_later(last, &read)) else {
+                break;
+            };
+            state["at"][&channel] = last.into();
+            if messages.len() < PAGE {
+                break;
+            }
+            full += 1;
+            if full >= PAGES {
+                found.more = true;
+                return Ok(found);
+            }
         }
     }
+    state["looked"] = now.timestamp_millis().into();
     Ok(found)
 }
 
@@ -336,12 +383,13 @@ pub(super) async fn send_file(
     Ok(words(&sent, "/id"))
 }
 
+/// The messages with this text that we wrote since then.
 pub(super) async fn find(
     line: &Line,
     to: &Target,
     text: &str,
     since: DateTime<Utc>,
-) -> Result<Option<String>, Trouble> {
+) -> Result<Vec<String>, Trouble> {
     let us = who(line).await?.id;
     let question = Ask::get(format!("/channels/{}/messages", to.channel)).with("limit", "50");
     let messages = ask(line, question).await?;
@@ -351,8 +399,8 @@ pub(super) async fn find(
             && words(one, "/content") == text
             && at.is_ok_and(|at| at >= since - Span::seconds(5))
     };
-    let found = messages.as_array().into_iter().flatten().find(fits);
-    Ok(found.map(|one| words(one, "/id")))
+    let found = messages.as_array().into_iter().flatten().filter(fits);
+    Ok(found.map(|one| words(one, "/id")).collect())
 }
 
 // -- The connection that stays open ----------------------------------------------------
@@ -365,12 +413,11 @@ enum Ended {
     Anew,
 }
 
+/// Keeps what came, and how far it read.
+type On<'a> = dyn FnMut(&mut Value, Collected) -> Result<(), Trouble> + Send + 'a;
+
 /// Wait for messages until the connection ends. `on` keeps each one.
-pub(crate) async fn live(
-    line: &Line,
-    state: &mut Value,
-    on: &mut (dyn FnMut(&mut Value, Letter) -> Result<(), Trouble> + Send),
-) -> Result<(), Trouble> {
+pub(crate) async fn live(line: &Line, state: &mut Value, on: &mut On<'_>) -> Result<(), Trouble> {
     learn_us(line, state).await?;
     let gate = ask(line, Ask::get("/gateway/bot")).await?;
     let left = gate["session_start_limit"]["remaining"]
@@ -402,7 +449,7 @@ async fn session(
     line: &Line,
     state: &mut Value,
     address: &str,
-    on: &mut (dyn FnMut(&mut Value, Letter) -> Result<(), Trouble> + Send),
+    on: &mut On<'_>,
 ) -> Result<Ended, Trouble> {
     let lost = |_| Trouble {
         again: true,
@@ -435,7 +482,6 @@ async fn session(
     let mut beat = tokio::time::interval(Duration::from_secs(3_600));
     beat.tick().await;
     let mut heard = true;
-    let mut began = false;
     loop {
         let frame = tokio::select! {
             frame = socket.next() => frame,
@@ -500,26 +546,61 @@ async fn session(
             Some(0) => {
                 match event["t"].as_str() {
                     Some("READY") => {
-                        began = true;
                         state["live"]["session"] = event["d"]["session_id"].clone();
                         state["live"]["address"] = event["d"]["resume_gateway_url"].clone();
-                    }
-                    Some("MESSAGE_CREATE") => {
-                        let message = &event["d"];
-                        let letter = letter(line, state, message).await;
-                        let channel = words(message, "/channel_id");
-                        state["at"][&channel] = message["id"].clone();
-                        if let Some(letter) = letter {
-                            on(state, letter)?;
+                        // What came since the last look and before this moment.
+                        loop {
+                            let missed = read_missed(line, state).await?;
+                            let more = missed.more;
+                            on(state, missed)?;
+                            if !more {
+                                break;
+                            }
                         }
                     }
-                    _ => {}
+                    Some(kind) => {
+                        if let Some(came) = happened(line, state, kind, &event["d"]).await {
+                            on(state, came)?;
+                        }
+                    }
+                    None => {}
                 }
-                let _ = began;
             }
             _ => {}
         }
     }
+}
+
+/// What an event says about messages.
+async fn happened(line: &Line, state: &mut Value, kind: &str, event: &Value) -> Option<Collected> {
+    let mut came = Collected::default();
+    let channel = words(event, "/channel_id");
+    match kind {
+        "MESSAGE_CREATE" => {
+            let letter = letter(line, state, event).await;
+            let id = words(event, "/id");
+            if is_later(&id, &words(state, &format!("/at/{channel}"))) {
+                state["at"][&channel] = id.into();
+            }
+            state["looked"] = Utc::now().timestamp_millis().into();
+            came.letters.push(letter?);
+        }
+        // Discord also says this when it adds the preview of a link.
+        "MESSAGE_UPDATE" if event["edited_timestamp"].is_string() => {
+            let letter = letter(line, state, event).await?;
+            came.later.push(Later::Changed(Box::new(letter)));
+        }
+        "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK" => {
+            let many = event["ids"].as_array().cloned().unwrap_or_default();
+            let ids = many.iter().chain(event.get("id"));
+            came.later.extend(ids.map(|id| Later::Deleted {
+                channel: channel.clone(),
+                id: words(id, ""),
+            }));
+        }
+        _ => return None,
+    }
+    Some(came)
 }
 
 fn identify(line: &Line, state: &Value) -> Value {

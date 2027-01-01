@@ -5,7 +5,7 @@
 
 use super::act;
 use super::line::Line;
-use super::services::{self, Looking, Service};
+use super::services::{self, Collected, Later, Looking, Service};
 use super::Letter;
 use crate::business::{App, Trouble};
 use crate::db::SqliteDb;
@@ -157,27 +157,43 @@ pub(super) async fn look(
         first,
     };
     let found = services::collect(&line, looking).await?;
-    for letter in &found.letters {
-        keep(db, &line, letter, bell)?;
-    }
-    for (id, why) in &found.failed {
-        did_not_arrive(db, &line, id, why)?;
-    }
+    take_in(db, &line, &found, bell)?;
     db.note_line(&app.id, account, Ok(&state)).map_err(broken)?;
     if found.more {
         return Ok(Duration::ZERO);
     }
     if line.service != Service::Discord {
-        return Ok(services::gap(line.service));
+        let sharing = needed(db).map_or(1, |all| {
+            let services = all.keys().filter_map(|(app, _)| Service::of(app));
+            services.filter(|one| one.needs_receiver()).count()
+        });
+        return Ok(services::gap(line.service, sharing));
     }
-    let mut on = |state: &mut Value, letter: Letter| {
-        keep(db, &line, &letter, bell)?;
+    let mut on = |state: &mut Value, came: Collected| {
+        take_in(db, &line, &came, bell)?;
         db.note_line(&app.id, account, Ok(state)).map_err(broken)?;
         Ok(())
     };
     services::live(&line, &mut state, &mut on).await?;
     db.note_line(&app.id, account, Ok(&state)).map_err(broken)?;
     Ok(Duration::from_secs(1))
+}
+
+/// Keep everything that a look or an event brought.
+fn take_in(db: &SqliteDb, line: &Line, found: &Collected, bell: &Bell) -> Result<(), Trouble> {
+    for letter in &found.letters {
+        keep(db, line, letter, bell)?;
+    }
+    for later in &found.later {
+        match later {
+            Later::Changed(letter) => keep(db, line, letter, bell)?,
+            Later::Deleted { .. } => {}
+        }
+    }
+    for (id, why) in &found.failed {
+        did_not_arrive(db, line, id, why)?;
+    }
+    Ok(())
 }
 
 /// Keep one message, and tell whoever has to know.

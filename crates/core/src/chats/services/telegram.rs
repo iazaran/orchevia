@@ -2,10 +2,11 @@
 //! news and Telegram answers as soon as there is something, so no public
 //! address is needed. https://core.telegram.org/bots/api
 
-use super::{at_seconds, Attached, Collected, Looking, Target};
+use super::{at_seconds, Attached, Collected, Later, Looking, Target};
 use crate::business::{Company, Trouble};
 use crate::chats::line::{words, Ask, Content, Line, Part, Said};
 use crate::chats::{ChatFile, From, Letter};
+use chrono::Utc;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -91,7 +92,14 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
         let us = who(line).await?;
         state["us"] = json!({ "id": us.id, "name": us.name });
     }
-    let offset = state["offset"].as_i64().unwrap_or(0);
+    // Telegram keeps what waits for a day, and after a quiet week it can go on
+    // with lower numbers. An old place would then skip what is new.
+    let now = Utc::now().timestamp();
+    let noted = state["noted"].as_i64().unwrap_or(0);
+    let offset = state["offset"]
+        .as_i64()
+        .filter(|_| now - noted < 24 * 3_600)
+        .unwrap_or(0);
     let hold = if looking.first { 0 } else { HOLD };
     let question = Ask {
         waits: Duration::from_secs(hold),
@@ -116,16 +124,17 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
             // Telegram forgets everything before this with the next question.
             state["offset"] = (id + 1).into();
         }
-        let message = update
-            .get("message")
-            .or_else(|| update.get("edited_message"));
+        let read = |kind: &str| letter(update.get(kind)?, (&us.0, &us.1));
+        found.letters.extend(read("message"));
         found
-            .letters
-            .extend(message.and_then(|one| letter(one, (&us.0, &us.1))));
+            .later
+            .extend(read("edited_message").map(Box::new).map(Later::Changed));
     }
-    if state["offset"].is_null() {
+    if updates.is_empty() {
+        // Nothing waits, so the next question needs no place.
         state["offset"] = 0.into();
     }
+    state["noted"] = now.into();
     Ok(found)
 }
 

@@ -16,6 +16,8 @@ use serde_json::{json, Map, Value};
 const AT_ONCE: usize = if cfg!(test) { 50 } else { 3 };
 /// How often it asks which conversations there are.
 const LIST_EVERY: i64 = if cfg!(test) { 0 } else { 45 };
+/// How many messages of one place one look takes. The rest comes with the next.
+const AT_MOST: usize = if cfg!(test) { 4 } else { 1_000 };
 /// Whoever answers in a thread after this long begins a new conversation.
 const THREAD_DAYS: i64 = 3;
 
@@ -78,7 +80,8 @@ pub(super) async fn who(line: &Line) -> Result<Company, Trouble> {
         });
     }
     Ok(Company {
-        id: words(&me, "/team_id"),
+        // One workspace can have several bots, and each is another sender.
+        id: format!("{}/{}", words(&me, "/team_id"), words(&me, "/bot_id")),
         name: words(&me, "/team"),
     })
 }
@@ -173,8 +176,8 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
         if due > now {
             break;
         }
-        let letters = match read(line, state, &channel, root.as_deref()).await {
-            Ok(letters) => letters,
+        let (letters, more) = match read(line, state, &channel, root.as_deref()).await {
+            Ok(found) => found,
             // It was removed from there, or the thread is gone. The others stay.
             Err(trouble) if trouble.arrived == Arrived::No && trouble.status == 200 => {
                 note_read(state, &channel, root.as_deref(), None);
@@ -183,12 +186,16 @@ pub(super) async fn collect(line: &Line, looking: Looking<'_>) -> Result<Collect
             Err(trouble) => return Err(trouble),
         };
         found.letters.extend(letters);
+        found.more |= more;
     }
     Ok(found)
 }
 
 /// When a place is read next: soon after something happened, less often later.
 fn due(room: &Value) -> i64 {
+    if !room["rest"].is_null() {
+        return 0;
+    }
     let read = room["read"].as_i64().unwrap_or(0);
     let heard = room["heard"].as_i64().unwrap_or(0);
     let gap = match read - heard {
@@ -211,25 +218,31 @@ fn note_read(state: &mut Value, channel: &str, root: Option<&str>, newest: Optio
         None => &mut state["rooms"][channel],
     };
     place["read"] = now.into();
+    place["rest"] = Value::Null;
     if let Some(newest) = newest {
         place["at"] = newest.into();
         place["heard"] = now.into();
     }
 }
 
+/// What is new in one place, and whether there is more. Slack gives the newest
+/// first. So `at`, up to where everything was read, moves only after the last
+/// page. Until then `rest` says where to go on.
 async fn read(
     line: &Line,
     state: &mut Value,
     channel: &str,
     root: Option<&str>,
-) -> Result<Vec<Letter>, Trouble> {
+) -> Result<(Vec<Letter>, bool), Trouble> {
     let place = match root {
         Some(root) => state["threads"][format!("{channel}/{root}")].clone(),
         None => state["rooms"][channel].clone(),
     };
     let after = words(&place, "/at");
     let mut messages: Vec<Value> = Vec::new();
-    let mut cursor = String::new();
+    let mut cursor = words(&place, "/rest/cursor");
+    let mut newest = Some(words(&place, "/rest/newest")).filter(|ts| !ts.is_empty());
+    let mut anew = false;
     loop {
         let question = match root {
             Some(root) => Ask::get("/conversations.replies").with("ts", root),
@@ -247,15 +260,30 @@ async fn read(
             )
             .with("limit", "100")
             .with("cursor", cursor.clone());
-        let page = ask(line, question).await?;
+        let page = match ask(line, question).await {
+            Ok(page) => page,
+            // Slack forgot the page where the last look ended. Each message is
+            // kept only once, so it can begin anew.
+            Err(trouble)
+                if !cursor.is_empty()
+                    && !anew
+                    && trouble.arrived == Arrived::No
+                    && trouble.status == 200 =>
+            {
+                anew = true;
+                cursor.clear();
+                messages.clear();
+                continue;
+            }
+            Err(trouble) => return Err(trouble),
+        };
         messages.extend(page["messages"].as_array().cloned().unwrap_or_default());
         cursor = words(&page, "/response_metadata/next_cursor");
-        if cursor.is_empty() || messages.len() >= 1_000 {
+        if cursor.is_empty() || messages.len() >= AT_MOST {
             break;
         }
     }
     messages.sort_by_key(|a| words(a, "/ts"));
-    let mut newest: Option<String> = None;
     let mut letters = Vec::new();
     for message in &messages {
         let ts = words(message, "/ts");
@@ -268,8 +296,16 @@ async fn read(
             letters.push(letter);
         }
     }
-    note_read(state, channel, root, newest.as_deref());
-    Ok(letters)
+    if cursor.is_empty() {
+        note_read(state, channel, root, newest.as_deref());
+        return Ok((letters, false));
+    }
+    let rest = json!({ "cursor": cursor, "newest": newest });
+    match root {
+        Some(root) => state["threads"][format!("{channel}/{root}")]["rest"] = rest,
+        None => state["rooms"][channel]["rest"] = rest,
+    }
+    Ok((letters, true))
 }
 
 async fn letter(
@@ -481,28 +517,38 @@ pub(super) async fn send(line: &Line, to: &Target, text: &str) -> Result<String,
     Ok(words(&sent, "/ts"))
 }
 
-/// Whether this text of ours is there since then.
+/// The messages with this text that our bot wrote there since then.
 pub(super) async fn find(
     line: &Line,
     to: &Target,
     text: &str,
     since: DateTime<Utc>,
-) -> Result<Option<String>, Trouble> {
-    let thread = thread(to);
+) -> Result<Vec<String>, Trouble> {
+    let me = ask(line, Ask::post("/auth.test", Content::None).harmless()).await?;
+    let bot = words(&me, "/bot_id");
+    let (thread, since) = (thread(to), since - Duration::seconds(5));
     let question = if thread.is_empty() {
         Ask::get("/conversations.history")
     } else {
-        Ask::get("/conversations.replies").with("ts", thread)
+        Ask::get("/conversations.replies").with("ts", &thread)
     };
     let question = question
         .with("channel", &to.channel)
-        .with("oldest", stamp(since - Duration::seconds(5)))
+        .with("oldest", stamp(since))
         .with("limit", "100");
     let page = ask(line, question).await?;
     let wanted = escaped(text);
-    let ours = |one: &&Value| one.get("bot_id").is_some() && words(one, "/text") == wanted;
-    let found = page["messages"].as_array().into_iter().flatten().find(ours);
-    Ok(found.map(|one| words(one, "/ts")))
+    let ours = |one: &&Value| {
+        let (ts, by) = (words(one, "/ts"), words(one, "/bot_id"));
+        // The message at the top of a thread comes too, however old it is.
+        !bot.is_empty()
+            && by == bot
+            && ts != thread
+            && at_seconds(&ts).timestamp() >= since.timestamp()
+            && words(one, "/text") == wanted
+    };
+    let found = (page["messages"].as_array().into_iter().flatten()).filter(ours);
+    Ok(found.map(|one| words(one, "/ts")).collect())
 }
 
 pub(super) async fn send_file(

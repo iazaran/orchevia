@@ -5,11 +5,12 @@
 use super::services;
 use crate::business;
 use crate::db::SqliteDb;
+use crate::keys::Key;
 use crate::receiver;
 use serde::{Deserialize, Serialize};
 
 const SETTING: &str = "chats.receiver";
-/// The name of its key among the saved ones.
+/// How the name of its key begins among the saved ones.
 const KEY: &str = "message-receiver";
 
 /// Where it is. Its key stays in the credential store of the computer.
@@ -46,8 +47,52 @@ pub(crate) fn saved(db: &SqliteDb) -> Result<Option<Saved>, String> {
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
+/// Whether this key was made for the receiver at this address. A restored backup
+/// can bring the address of another computer, and no key goes there.
+fn fits(saved: &Saved, key: &Key) -> bool {
+    let Ok(url) = reqwest::Url::parse(&saved.address) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or_default();
+    (url.scheme() == "https" || cfg!(test)) && crate::keys::may_go_to(&key.hosts, host)
+}
+
 pub(crate) fn key(saved: &Saved) -> Result<String, String> {
-    Ok(crate::keys::read(&saved.key)?.value)
+    let key = crate::keys::read(&saved.key).map_err(|problem| {
+        // It names the key when the store has none. The person does not know it.
+        if problem.contains(&saved.key) {
+            "The key of your receiver is not on this computer, for example after you restored a backup. Set the receiver up again in Settings under Apps.".into()
+        } else {
+            problem
+        }
+    })?;
+    if !fits(saved, &key) {
+        return Err("The key on this computer belongs to another receiver than the saved address, for example after you restored a backup. Set the receiver up again in Settings under Apps.".into());
+    }
+    Ok(key.value)
+}
+
+/// Keep a receiver that works. The same key keeps its name. A new one gets a name
+/// that no key has, also on another computer, so it replaces none.
+fn keep(db: &SqliteDb, made: &receiver::Made) -> Result<(), String> {
+    let host = reqwest::Url::parse(&made.address).ok();
+    let host = host.and_then(|url| url.host_str().map(String::from));
+    let host = host.ok_or("Cloudflare named no address.")?;
+    let same = saved(db)?.filter(|old| key(old).is_ok_and(|key| key == made.key));
+    let name = same.map_or_else(
+        || {
+            let number = uuid::Uuid::new_v4().simple().to_string();
+            format!("{KEY}-{}", number.get(..12).unwrap_or(&number))
+        },
+        |old| old.key,
+    );
+    crate::keys::save(db, &name, Some(&made.key), &[host])?;
+    let new = Saved {
+        address: made.address.clone(),
+        key: name,
+    };
+    let text = serde_json::to_string(&new).map_err(|e| e.to_string())?;
+    db.set_setting(SETTING, &text).map_err(|e| e.to_string())
 }
 
 pub fn info(db: &SqliteDb) -> Result<Option<ReceiverInfo>, String> {
@@ -90,16 +135,7 @@ pub async fn set_up(db: &SqliteDb, token: &str) -> Result<ReceiverInfo, String> 
     let known = before.as_ref().and_then(|saved| key(saved).ok());
     let made = receiver::set_up(token, known.as_deref()).await?;
     receiver::check(&made.address, &made.key).await?;
-    let host = reqwest::Url::parse(&made.address).ok();
-    let host = host.and_then(|url| url.host_str().map(String::from));
-    let host = host.ok_or("Cloudflare named no address.")?;
-    crate::keys::save(db, KEY, Some(&made.key), &[host])?;
-    let new = Saved {
-        address: made.address,
-        key: KEY.into(),
-    };
-    let text = serde_json::to_string(&new).map_err(|e| e.to_string())?;
-    db.set_setting(SETTING, &text).map_err(|e| e.to_string())?;
+    keep(db, &made)?;
     info(db)?.ok_or_else(|| "The receiver could not be saved.".into())
 }
 
@@ -113,7 +149,49 @@ pub async fn check(db: &SqliteDb) -> Result<u32, String> {
 /// deletes it there.
 pub fn remove(db: &SqliteDb) -> Result<(), String> {
     if let Some(saved) = saved(db)? {
-        crate::keys::remove(db, &saved.key)?;
+        // A key that belongs to something else stays.
+        let other = crate::keys::read(&saved.key).is_ok_and(|key| !fits(&saved, &key));
+        if !other {
+            crate::keys::remove(db, &saved.key)?;
+        }
     }
     db.delete_settings(SETTING).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn made(key: &str) -> receiver::Made {
+        receiver::Made {
+            address: "https://orchevia-receiver.bakery.workers.dev".into(),
+            key: key.into(),
+        }
+    }
+
+    #[test]
+    fn a_new_receiver_never_takes_the_name_of_another_key() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mine = crate::keys::save(&db, KEY, Some("something else"), &[]).unwrap();
+        keep(&db, &made("first")).unwrap();
+        let first = saved(&db).unwrap().unwrap();
+        assert!(first.key.starts_with("message-receiver-") && first.key != mine.name);
+        assert_eq!(key(&first).unwrap(), "first");
+        // The same receiver brought up to date keeps its key and the name of it.
+        keep(&db, &made("first")).unwrap();
+        assert_eq!(saved(&db).unwrap().unwrap(), first);
+        keep(&db, &made("second")).unwrap();
+        assert_ne!(saved(&db).unwrap().unwrap().key, first.key);
+
+        // To forget it takes only its own key away.
+        let other = Saved {
+            address: first.address,
+            key: KEY.into(),
+        };
+        let text = serde_json::to_string(&other).unwrap();
+        db.set_setting(SETTING, &text).unwrap();
+        remove(&db).unwrap();
+        assert_eq!(saved(&db).unwrap(), None);
+        assert_eq!(crate::keys::read(KEY).unwrap().value, "something else");
+    }
 }

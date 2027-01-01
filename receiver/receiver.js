@@ -28,9 +28,10 @@
 //
 // A look at the time of the alarm is not in these numbers. Each line is also one
 // request to the Worker and one to the Durable Object. Free for an account each day:
-// 100,000 requests, 5 million rows read and 100,000 rows written. A look every 5
-// seconds is 17,280 requests and 69,120 rows read a day for each source. With two
-// sources, 20,000 messages a day still fit.
+// 100,000 requests, 5 million rows read and 100,000 rows written. The computer looks
+// every 6 seconds for each source, and less often when there are more than three: all
+// together ask at most every 2 seconds. That is 43,200 requests and 172,800 rows read
+// a day, so 20,000 messages a day still fit.
 
 const LARGEST = 256 * 1024; // bytes of one message
 const MOST = 10_000; // messages that wait
