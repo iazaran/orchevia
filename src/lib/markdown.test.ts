@@ -115,6 +115,9 @@ it('reads long logs without waiting', () => {
     'empty lines': '\n'.repeat(60_000),
     'open brackets': '['.repeat(200_000),
     'half links': '[x]('.repeat(50_000),
+    'signs in one line': '>'.repeat(200_000),
+    'a sign and spaces': `>${' '.repeat(200_000)}`,
+    'empty lines of a quote': `> a\n${'>\n'.repeat(100_000)}`,
   };
   for (const [name, log] of Object.entries(logs)) {
     const from = performance.now();
@@ -315,9 +318,30 @@ describe('quotes', () => {
     }
   });
 
+  it('is formatting by itself when it has more than one paragraph', () => {
+    const [message = ''] = WELCOME_REPLY.split('\n## Result');
+    for (const text of [
+      message,
+      'Here is the message:\n\n> Hi [Name],\n>\n> Welcome to the team!',
+      'Here it is:\r\n\r\n>Hi,\r\n>\r\n>\r\n>welcome!\r\n',
+    ]) {
+      expect(isMarkdown(text)).toBe(true);
+      expect(renderMarkdown(text)).toMatch(/<blockquote>\n<p>Hi.*<\/p>\n<p>[Ww]elcome/);
+      expect(renderMarkdown(text)).not.toContain('&gt;');
+    }
+  });
+
   it('leaves the log of a package manager and a comparison as they are', () => {
-    const log = '\n> app@1.0.0 test\n> vitest run\n\n Test Files  3 passed (3)';
-    expect(isMarkdown(log)).toBe(false);
+    for (const log of [
+      '\n> app@1.0.0 test\n> vitest run\n\n Test Files  3 passed (3)',
+      // npm shows each line of a script, and `diff` each new line, with a sign
+      // and a space, also an empty one.
+      '\n> app@1.0.0 build\n> tsc\n> \n> vite build\n\nbuilt in 2s',
+      '3a4,6\n> one\n> \n> two',
+      '> Task :compileJava\n> Task :test\n\nBUILD SUCCESSFUL',
+      '>\n> one\n>\n\n> two',
+    ])
+      expect(isMarkdown(log), log).toBe(false);
     expect(renderMarkdown('When a > b it is **done**.')).toBe(
       '<p>When a &gt; b it is <strong>done</strong>.</p>',
     );

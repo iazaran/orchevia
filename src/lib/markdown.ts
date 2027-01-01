@@ -137,12 +137,18 @@ function tableAlignments(line: string): ('left' | 'right' | 'center' | null)[] |
   );
 }
 
+/** A quote with more than one paragraph: a line with the sign alone between two
+ * with text. npm and `diff` start lines with it too, but always put a space
+ * behind it, so their logs stay logs. */
+const QUOTE = /^[ \t]*>[ \t]*\S.*\r?\n(?:[ \t]*>\r?\n)+[ \t]*>[ \t]*\S/m;
+
 export function isMarkdown(text: string): boolean {
   return (
     /^(#{1,6}\s|```|~~~|([ \t]*[-*+] )|\d+[.)] )/m.test(text) ||
     /\*\*[^*\n]+\*\*/.test(text) ||
     /`[^`\n]+`/.test(text) ||
     LINK.test(text) ||
+    QUOTE.test(text) ||
     text.split(/\r?\n/).some((line) => tableAlignments(line) !== null)
   );
 }

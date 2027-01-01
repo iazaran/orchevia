@@ -1261,6 +1261,17 @@ it.each([
   },
 );
 
+it('shows a message in a quote without its signs when the reply has nothing else', async () => {
+  const [message = ''] = WELCOME_REPLY.split('\n## Result');
+  const report = await reportOf(message, {
+    options: {},
+    file: { name: 'Welcome', path: '' },
+  });
+  await waitFor(() => expect(report).toHaveTextContent('Welcome to the team!'));
+  expect(report.querySelector('blockquote')).toHaveTextContent(/^Hi \[Name\],/);
+  expect(report).not.toHaveTextContent('>');
+});
+
 it('never cuts the answer of a task that was done once, also when it is long', async () => {
   const report = await reportOf(
     `${LONG_NOTES}\n## Result\nThe garden hotel is the best one.`,
