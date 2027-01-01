@@ -310,10 +310,101 @@ fn bare(token: &str) -> &str {
         .trim_matches(['"', '\'', '`'])
 }
 
+/// The next word of a text. A name in quotes is one word, also with spaces in it.
+fn next_token<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut token = words.next()?.to_string();
+    if let Some(quote @ ('"' | '\'' | '`')) = token.chars().next() {
+        while !token[1..].contains(quote) && token.len() < 1024 {
+            let Some(next) = words.next() else { break };
+            token.push(' ');
+            token.push_str(next);
+        }
+    }
+    Some(token)
+}
+
+/// A file, and not a product, a version or "e.g.".
+fn names_file(name: &str) -> bool {
+    file_token(name)
+        && !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "next.js" | "node.js" | "e.g" | "i.e"
+        )
+        && !extension(Path::new(name))
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+}
+
+const NEGATIONS: [&str; 6] = ["don't", "never", "avoid", "not", "without", "no"];
+
+/// All words of a sentence that only gives a file another name, or also says how long
+/// it should be. Next to any other word "it" can be something else, such as a chart or
+/// a summary.
+#[rustfmt::skip]
+const RENAMING: &[&str] = &[
+    "a", "and", "answer", "as", "be", "but", "call", "called", "can", "change", "could",
+    "create", "document", "export", "file", "from", "give", "i", "i'd", "in", "instead",
+    "into", "it", "its", "just", "like", "longer", "make", "must", "name", "named", "new",
+    "now", "of", "ok", "please", "put", "rename", "save", "shorter", "should", "simpler",
+    "so", "store", "that", "the", "this", "to", "under", "want", "would", "write", "you",
+];
+/// What can stand between "rename" or "instead of" and the name of a file.
+const BEFORE_A_NAME: &[&str] = &[
+    "a", "and", "as", "file", "files", "from", "in", "into", "it", "or", "the", "to",
+];
+
+/// One sentence, word by word, for [`renamed_paths`].
+struct Sentence {
+    names: Vec<String>,
+    words: Vec<String>,
+}
+
+impl Sentence {
+    fn new(sentence: &[&str]) -> Self {
+        let mut rest = sentence.iter().copied();
+        let names: Vec<String> = std::iter::from_fn(|| next_token(&mut rest))
+            .map(|token| bare(token.trim_end_matches(['!', '?'])).to_string())
+            .collect();
+        let words = names.iter().map(|name| name.to_ascii_lowercase()).collect();
+        Self { names, words }
+    }
+
+    fn word(&self, at: usize) -> &str {
+        self.words.get(at).map_or("", String::as_str)
+    }
+
+    fn word_before(&self, at: usize) -> &str {
+        at.checked_sub(1).map_or("", |before| self.word(before))
+    }
+
+    fn has(&self, any: &[&str]) -> bool {
+        self.words.iter().any(|word| any.contains(&word.as_str()))
+    }
+
+    /// Whether "rename", "call it" or "instead of" leads to the name at a place.
+    fn led_by(&self, at: usize) -> Option<&'static str> {
+        for to in (0..at).rev() {
+            let (before, word) = (self.word_before(to), self.word(to));
+            if word == "rename" || (word == "it" && matches!(before, "call" | "name")) {
+                return Some("rename");
+            }
+            if word == "of" && before == "instead" {
+                return Some("instead");
+            }
+            if !names_file(&self.names[to]) && !BEFORE_A_NAME.contains(&word) {
+                return None;
+            }
+        }
+        None
+    }
+}
+
 /// "Save it as guide.md instead." and "Rename it to guide.md." give a file another
-/// name. Gives the names before, and new names that no other word asks for. It reads
-/// sentence by sentence and as narrow as the rest: a condition or a "not" changes
-/// nothing. Mirrors `replacedPaths` in `src/lib/outputs.ts`.
+/// name. Gives the names before, and new names that no other word asks for. It is as
+/// narrow as the rest, because a file that is taken for an old name is not missed any
+/// more. Either the sentence says which name goes ("rename a.md to b.md", "instead of
+/// a.md"), or it does nothing but give another name. Mirrors `replacedPaths` in
+/// `src/lib/outputs.ts`.
 fn renamed_paths(prompt: &str, asked: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
     let (mut replaced, mut others) = (BTreeSet::new(), BTreeSet::new());
     let lower = prompt.to_ascii_lowercase();
@@ -326,65 +417,84 @@ fn renamed_paths(prompt: &str, asked: &[String]) -> (BTreeSet<String>, BTreeSet<
     let mut earlier: Vec<String> = Vec::new();
     for line in prompt.lines() {
         let tokens: Vec<&str> = line.split_whitespace().collect();
-        for sentence in tokens.split_inclusive(|word| word.ends_with(['.', ';', '!', '?'])) {
-            let words: Vec<String> = sentence
-                .iter()
-                .map(|word| bare(word).to_ascii_lowercase())
+        for part in tokens.split_inclusive(|word| word.ends_with(['.', ';', '!', '?'])) {
+            let wanted = destinations(&part.join(" "));
+            let sentence = Sentence::new(part);
+            let files: Vec<(usize, &String)> = (sentence.names.iter().enumerate())
+                .filter(|(_, name)| names_file(name))
                 .collect();
-            let has = |any: &[&str]| words.iter().any(|word| any.contains(&word.as_str()));
-            let after = |first: &[&str], next: &str| {
-                let mut pairs = words.windows(2);
-                pairs.any(|two| first.contains(&two[0].as_str()) && two[1] == next)
-            };
-            let wanted = destinations(&sentence.join(" "));
-            let mut names = wanted.clone();
-            names.extend(
-                (sentence.iter().map(|word| bare(word)))
-                    .filter(|name| file_token(name) && !wanted.iter().any(|known| known == name))
-                    .map(str::to_string),
-            );
-            let (old, new): (Vec<String>, Vec<String>) = names.into_iter().partition(|name| {
-                earlier.contains(name) || (replaced.contains(name) && !wanted.contains(name))
+            let (old, fresh): (Vec<_>, Vec<_>) = files.iter().copied().partition(|(_, name)| {
+                earlier.contains(name) || (replaced.contains(*name) && !wanted.contains(name))
             });
-            let refused = wanted.is_empty()
-                && has(&[
-                    "if", "unless", "don't", "never", "avoid", "not", "without", "no",
-                ]);
-            let renames = has(&["rename"]) || after(&["call", "name"], "it");
-            let Some(name) = new
-                .last()
-                .filter(|_| (renames || has(&["instead"])) && !refused)
-            else {
+            let before = match fresh.last() {
+                Some(&new) if !sentence.has(&["if", "unless", "when", "whenever", "otherwise"]) => {
+                    names_before(&sentence, &old, &fresh, new, &wanted, &earlier)
+                }
+                _ => Vec::new(),
+            };
+            let fresh: Vec<String> = fresh.into_iter().map(|(_, name)| name.clone()).collect();
+            if before.is_empty() {
                 replaced.retain(|path| !wanted.contains(path));
                 earlier.extend(
-                    new.into_iter()
+                    fresh
+                        .into_iter()
                         .filter(|name| asked.contains(name) && !replaced.contains(name)),
                 );
                 continue;
-            };
-            let alike = |path: &&String| extension(Path::new(path)) == extension(Path::new(name));
-            // "Write it as a table instead of a list" says itself what it replaces.
-            let other = (has(&["rename"]) || after(&["instead"], "of"))
-                && !has(&["it", "this", "that", "file"]);
-            let before: Vec<String> = if !old.is_empty() {
-                old
-            } else if other {
-                Vec::new()
-            } else if earlier.iter().any(|path| alike(&path)) {
-                earlier.iter().filter(alike).cloned().collect()
-            } else if renames || !wanted.is_empty() {
-                earlier.clone()
-            } else {
-                Vec::new()
-            };
+            }
             earlier.retain(|path| !before.contains(path));
             replaced.extend(before);
-            replaced.retain(|path| !new.contains(path));
-            others.extend(new.iter().filter(|name| !asked.contains(name)).cloned());
-            earlier.extend(new);
+            replaced.retain(|path| !fresh.contains(path));
+            others.extend(fresh.iter().filter(|name| !asked.contains(name)).cloned());
+            earlier.extend(fresh);
         }
     }
     (replaced, others)
+}
+
+/// The names that a sentence with the new name `new` takes away.
+fn names_before(
+    sentence: &Sentence,
+    old: &[(usize, &String)],
+    fresh: &[(usize, &String)],
+    new: (usize, &String),
+    wanted: &[String],
+    earlier: &[String],
+) -> Vec<String> {
+    let (place, name) = new;
+    let only = (sentence.names.iter().zip(&sentence.words))
+        .all(|(name, word)| names_file(name) || RENAMING.contains(&word.as_str()));
+    let renames = sentence.led_by(place) == Some("rename");
+    let goes = |at: usize| {
+        if (sentence.words[..at].iter()).any(|word| NEGATIONS.contains(&word.as_str())) {
+            return false;
+        }
+        let led = sentence.led_by(at);
+        if led == Some("instead") {
+            return only || renames || fresh.iter().all(|(_, path)| wanted.contains(path));
+        }
+        matches!(sentence.word(at + 1), "as" | "to")
+            && (led == Some("rename") || (only && sentence.has(&["instead"])))
+    };
+    let named: Vec<String> = (old.iter().filter(|(at, _)| goes(*at)))
+        .map(|(_, path)| (*path).clone())
+        .collect();
+    let it = only
+        && old.len() + fresh.len() == 1
+        && !(sentence.words.windows(2)).any(|two| two[0] == "instead" && two[1] == "of")
+        && (sentence.has(&["instead"])
+            || (renames && matches!(sentence.word_before(place), "as" | "it" | "to")));
+    if !it {
+        return named;
+    }
+    let alike = |path: &&String| extension(Path::new(path)) == extension(Path::new(name));
+    if earlier.iter().any(|path| alike(&path)) {
+        earlier.iter().filter(alike).cloned().collect()
+    } else if renames || !wanted.is_empty() {
+        earlier.to_vec()
+    } else {
+        Vec::new()
+    }
 }
 
 /// A name alone never identifies a deliverable. Legacy authoring steps name
@@ -399,15 +509,7 @@ fn destinations(prompt: &str) -> Vec<String> {
     let mut conditional = false;
     let mut checking = false;
     let mut words = prompt.split_whitespace();
-    while let Some(word) = words.next() {
-        let mut token = word.to_string();
-        if let Some(quote @ ('"' | '\'' | '`')) = word.chars().next() {
-            while !token[1..].contains(quote) && token.len() < 1024 {
-                let Some(next) = words.next() else { break };
-                token.push(' ');
-                token.push_str(next);
-            }
-        }
+    while let Some(token) = next_token(&mut words) {
         let name = bare(&token);
         let lower = name.to_ascii_lowercase();
         let sentence_end = token.ends_with(['.', ';', '!', '?']);
@@ -418,7 +520,7 @@ fn destinations(prompt: &str) -> Vec<String> {
                 conditional |= !checking;
                 writing = false;
             }
-            "never" | "avoid" | "don't" | "not" | "without" | "no" => {
+            word if NEGATIONS.contains(&word) => {
                 negated = true;
                 writing = false;
             }
@@ -441,14 +543,7 @@ fn destinations(prompt: &str) -> Vec<String> {
             "as" | "named" | "to" | "into" | "called" => destination = writing,
             "and" | "then" | "only" | "file" | "files" | "a" | "the" => {}
             _ => {
-                if writing
-                    && destination
-                    && file_token(name)
-                    && !matches!(lower.as_str(), "next.js" | "node.js" | "e.g" | "i.e")
-                    && !extension(Path::new(name))
-                        .bytes()
-                        .all(|b| b.is_ascii_digit())
-                {
+                if writing && destination && names_file(name) {
                     let suffix = words
                         .clone()
                         .take(3)

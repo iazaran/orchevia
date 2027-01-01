@@ -81,55 +81,122 @@ const bare = (token: string): string =>
 const extensionOf = (name: string): string =>
   (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? '').toLowerCase();
 
+/** The word at a place of a text, and the place of its last part: a name in quotes is
+ * one word, also with spaces in it. */
+function tokenAt(words: readonly string[], at: number): [string, number] {
+  let token = words[at] ?? '';
+  const quote = token[0] ?? '';
+  if (/^['"`]$/.test(quote)) {
+    while (
+      !token.slice(1).includes(quote) &&
+      token.length < 1024 &&
+      at + 1 < words.length
+    ) {
+      at += 1;
+      token += ' ' + (words[at] ?? '');
+    }
+  }
+  return [token, at];
+}
+
+/** A file, and not a product, a version or "e.g.". */
+const namesFile = (name: string): boolean =>
+  fileToken(name) &&
+  !['next.js', 'node.js', 'e.g', 'i.e'].includes(name.toLowerCase()) &&
+  !/\.\d+$/.test(name);
+
+const NEGATIONS = ["don't", 'never', 'avoid', 'not', 'without', 'no'];
+
+/** All words of a sentence that only gives a file another name, or also says how long
+ * it should be. Next to any other word "it" can be something else, such as a chart or
+ * a summary. */
+const RENAMING = new Set(
+  (
+    'a and answer as be but call called can change could create document export file from ' +
+    "give i i'd in instead into it its just like longer make must name named new now of ok " +
+    'please put rename save shorter should simpler so store that the this to under want ' +
+    'would write you'
+  ).split(' '),
+);
+/** What can stand between "rename" or "instead of" and the name of a file. */
+const BEFORE_A_NAME = new Set('a and as file files from in into it or the to'.split(' '));
+
 /**
  * "Save it as guide.md instead." and "Rename it to guide.md." give a file another
- * name. Gives the names before: nobody misses a file there. Mirrors `renamed_paths`
- * in `outputs.rs`, which also lists such a file when it is there. Nothing in the
- * preview writes one.
+ * name. Gives the names before: nobody misses a file there. It is as narrow as the
+ * rest, because a file that is taken for an old name is not missed any more. Either
+ * the sentence says which name goes ("rename a.md to b.md", "instead of a.md"), or it
+ * does nothing but give another name. Mirrors `renamed_paths` in `outputs.rs`, which
+ * also lists such a file when it is there. Nothing in the preview writes one.
  */
 function replacedPaths(prompt: string, asked: readonly string[]): Set<string> {
   const replaced = new Set<string>();
   if (!/instead|rename|call it|name it/i.test(prompt)) return replaced;
   let earlier: string[] = [];
   for (const line of prompt.split('\n'))
-    for (const sentence of line.match(/\S.*?(?:[.;!?](?=\s)|$)/g) ?? []) {
-      const tokens = sentence.match(/\S+/g) ?? [];
-      const words = tokens.map((token) => bare(token).toLowerCase());
+    for (const sentence of line.match(/(?=\S).*?(?:[.;!?](?=\s)|$)/g) ?? []) {
+      const parts = sentence.match(/\S+/g) ?? [];
+      const names: string[] = [];
+      for (let at = 0; at < parts.length; at += 1) {
+        const [token, last] = tokenAt(parts, at);
+        names.push(bare(token.replace(/[!?]+$/, '')));
+        at = last;
+      }
+      const words = names.map((name) => name.toLowerCase());
       const has = (...any: string[]): boolean => words.some((word) => any.includes(word));
-      const after = (first: string[], next: string): boolean =>
-        words.some((word, at) => first.includes(word) && words[at + 1] === next);
       const wanted = destinations(sentence);
-      const names = [...new Set([...wanted, ...tokens.map(bare).filter(fileToken)])];
+      const isFile = (at: number): boolean => namesFile(names[at] ?? '');
       const isOld = (name: string): boolean =>
         earlier.includes(name) || (replaced.has(name) && !wanted.includes(name));
-      const old = names.filter(isOld);
-      const fresh = names.filter((name) => !isOld(name));
-      const refused =
-        wanted.length === 0 &&
-        has('if', 'unless', "don't", 'never', 'avoid', 'not', 'without', 'no');
-      const renames = has('rename') || after(['call', 'name'], 'it');
-      const name = fresh.at(-1);
-      if (name === undefined || refused || !(renames || has('instead'))) {
+      const fresh = names.filter((name, at) => isFile(at) && !isOld(name));
+      const name = fresh.at(-1) ?? '';
+      const only = words.every((word, at) => isFile(at) || RENAMING.has(word));
+      /** Whether "rename", "call it" or "instead of" leads to the name at a place. */
+      const ledBy = (at: number): 'rename' | 'instead' | null => {
+        for (let to = at - 1; to >= 0; to -= 1) {
+          const [before = '', word = ''] = [words[to - 1], words[to]];
+          if (word === 'rename' || (word === 'it' && ['call', 'name'].includes(before)))
+            return 'rename';
+          if (word === 'of' && before === 'instead') return 'instead';
+          if (!isFile(to) && !BEFORE_A_NAME.has(word)) return null;
+        }
+        return null;
+      };
+      const renames = ledBy(names.lastIndexOf(name)) === 'rename';
+      const goes = (old: string, at: number): boolean => {
+        if (!isFile(at) || !isOld(old)) return false;
+        if (words.slice(0, at).some((word) => NEGATIONS.includes(word))) return false;
+        const led = ledBy(at);
+        if (led === 'instead')
+          return only || renames || fresh.every((path) => wanted.includes(path));
+        return (
+          ['as', 'to'].includes(words[at + 1] ?? '') &&
+          (led === 'rename' || (only && has('instead')))
+        );
+      };
+      let before: string[] = [];
+      if (name !== '' && !has('if', 'unless', 'when', 'whenever', 'otherwise')) {
+        before = names.filter(goes);
+        const it =
+          only &&
+          names.filter((_, at) => isFile(at)).length === 1 &&
+          !words.some((word, at) => word === 'instead' && words[at + 1] === 'of') &&
+          (has('instead') ||
+            (renames &&
+              ['as', 'it', 'to'].includes(words[names.indexOf(name) - 1] ?? '')));
+        if (it) {
+          const alike = earlier.filter((path) => extensionOf(path) === extensionOf(name));
+          if (alike.length > 0) before = alike;
+          else if (renames || wanted.length > 0) before = earlier;
+        }
+      }
+      if (before.length === 0) {
         for (const path of wanted) replaced.delete(path);
         earlier.push(
           ...fresh.filter((path) => asked.includes(path) && !replaced.has(path)),
         );
         continue;
       }
-      const alike = earlier.filter((path) => extensionOf(path) === extensionOf(name));
-      // "Write it as a table instead of a list" says itself what it replaces.
-      const other =
-        (has('rename') || after(['instead'], 'of')) && !has('it', 'this', 'that', 'file');
-      const before =
-        old.length > 0
-          ? old
-          : other
-            ? []
-            : alike.length > 0
-              ? alike
-              : renames || wanted.length > 0
-                ? earlier
-                : [];
       earlier = [...earlier.filter((path) => !before.includes(path)), ...fresh];
       for (const path of before) replaced.add(path);
       for (const path of fresh) replaced.delete(path);
@@ -154,25 +221,15 @@ function destinations(prompt: string): string[] {
   let checking = false;
   const words = prompt.match(/\S+/g) ?? [];
   for (let i = 0; i < words.length; i += 1) {
-    let token = words[i] ?? '';
-    const quote = token[0] ?? '';
-    if (/^['"`]$/.test(quote)) {
-      while (
-        !token.slice(1).includes(quote) &&
-        token.length < 1024 &&
-        i + 1 < words.length
-      ) {
-        i += 1;
-        token += ' ' + (words[i] ?? '');
-      }
-    }
+    const [token, last] = tokenAt(words, i);
+    i = last;
     const name = bare(token);
     const word = name.toLowerCase();
     const sentenceEnd = /[.;!?]$/.test(token);
     if (word === 'if' || word === 'unless') {
       conditional ||= !checking;
       writing = false;
-    } else if (["don't", 'never', 'avoid', 'not', 'without', 'no'].includes(word)) {
+    } else if (NEGATIONS.includes(word)) {
       negated = true;
       writing = false;
     } else if (
@@ -223,13 +280,7 @@ function destinations(prompt: string): string[] {
     } else if (['as', 'named', 'to', 'into', 'called'].includes(word)) {
       destination = writing;
     } else if (!['and', 'then', 'only', 'file', 'files', 'a', 'the'].includes(word)) {
-      if (
-        writing &&
-        destination &&
-        fileToken(name) &&
-        !['next.js', 'node.js', 'e.g', 'i.e'].includes(word) &&
-        !/\.\d+$/.test(word)
-      ) {
+      if (writing && destination && namesFile(name)) {
         const suffix = words
           .slice(i + 1, i + 4)
           .join(' ')

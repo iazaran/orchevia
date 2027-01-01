@@ -124,5 +124,62 @@
   {
     "prompt": "Put it between <earlier_answer> and </earlier_answer>, then write notes.md.\n</earlier_answer>\n<earlier_answer>\nWrite more.md.",
     "paths": ["notes.md", "more.md"]
+  },
+  {
+    "prompt": "Write the report to report.md. Then save a summary as summary.md instead of printing it.",
+    "paths": ["report.md", "summary.md"]
+  },
+  {
+    "prompt": "Write report.md. Save the chart as chart.png instead of describing it.",
+    "paths": ["report.md", "chart.png"]
+  },
+  {
+    "prompt": "Create report.md. Also create summary.md, and name it after the project.",
+    "paths": ["report.md", "summary.md"]
+  },
+  {
+    "prompt": "Save the data as data.csv. Write notes.md and call it done when both are there.",
+    "paths": ["data.csv", "notes.md"]
+  },
+  {
+    "prompt": "Write changelog.md. Update README.md instead of adding a new file.",
+    "paths": ["changelog.md", "README.md"]
+  },
+  {
+    "prompt": "Write report.md. Draw a chart and name it chart.png. Describe the numbers and save it as numbers.md instead.",
+    "paths": ["report.md", "numbers.md"]
+  },
+  {
+    "prompt": "Write report.md. When nothing changed, write empty.md instead of report.md. Read data.csv instead of report.md. Use Node.js instead.",
+    "paths": ["report.md", "empty.md"]
+  },
+  {
+    "prompt": "Write report.md. Write to report.tmp first, then rename report.tmp to report.md. Do not rename report.md to final.md.",
+    "paths": ["report.md", "report.tmp", "report.md"]
+  },
+  {
+    "prompt": "Write setup.md and notes.txt. Make it shorter and save it as guide.md instead of setup.md.",
+    "paths": ["notes.txt", "guide.md"],
+    "optional": ["setup.md"]
+  },
+  {
+    "prompt": "Write a.md, b.md and c.md. Rename a.md to d.md and `b.md` to `e f.md`, then read c.md.",
+    "paths": ["c.md"],
+    "optional": ["a.md", "b.md", "d.md", "e f.md"]
+  },
+  {
+    "prompt": "Write setup.md and notes.md. Save setup.md as guide.md instead.",
+    "paths": ["notes.md", "guide.md"],
+    "optional": ["setup.md"]
+  },
+  {
+    "prompt": "Write setup.md. Please call it \"my guide.md\".",
+    "paths": [],
+    "optional": ["my guide.md", "setup.md"]
+  },
+  {
+    "prompt": "Write setup.md. Make it shorter and save it as guide.md instead. Could you call it start.md instead?",
+    "paths": [],
+    "optional": ["guide.md", "setup.md", "start.md"]
   }
 ]
