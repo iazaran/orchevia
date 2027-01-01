@@ -260,6 +260,20 @@ pub fn listed(rel: &Path) -> bool {
         || SCRATCH_EXTENSIONS.contains(&extension(Path::new(name.as_ref())).as_str()))
 }
 
+/// A task that is done again has its earlier answer between these (`changedTask`
+/// in `repeated-work.ts`). Nobody asked for the files that the answer names.
+const EARLIER_ANSWER: [&str; 2] = ["\n<earlier_answer>\n", "\n</earlier_answer>\n"];
+
+fn without_earlier_answer(prompt: &str) -> std::borrow::Cow<'_, str> {
+    let [from, to] = EARLIER_ANSWER;
+    match (prompt.find(from), prompt.rfind(to)) {
+        (Some(from), Some(to)) if from <= to => {
+            format!("{}{}", &prompt[..from], &prompt[to..]).into()
+        }
+        _ => prompt.into(),
+    }
+}
+
 /// A name alone never identifies a deliverable. Legacy authoring steps name
 /// files after write verbs. Keep the grammar narrow: a read, a negation or a
 /// new sentence ends a list, and a source in "write ... in source as target"
@@ -271,6 +285,7 @@ fn requested_paths(prompt: &str) -> Vec<String> {
     let mut negated = false;
     let mut conditional = false;
     let mut checking = false;
+    let prompt = without_earlier_answer(prompt);
     let mut words = prompt.split_whitespace();
     while let Some(word) = words.next() {
         let mut token = word.to_string();

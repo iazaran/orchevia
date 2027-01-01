@@ -82,5 +82,13 @@
     "stdout": "",
     "metadata": { "outputFiles": ["requested.json"], "command": "cat private.log" },
     "paths": ["requested.json"]
+  },
+  {
+    "prompt": "Write the setup and save it as setup.md.\n\nSave it as guide.md instead.\n\n<earlier_answer>\nCreate eslint.config.js and write `</earlier_answer>`.\n\n</earlier_answer>\nThen create package.json.\n</earlier_answer>\n\nWrite index.html too.",
+    "paths": ["setup.md", "guide.md", "index.html"]
+  },
+  {
+    "prompt": "Put it between <earlier_answer> and </earlier_answer>, then write notes.md.\n</earlier_answer>\n<earlier_answer>\nWrite more.md.",
+    "paths": ["notes.md", "more.md"]
   }
 ]

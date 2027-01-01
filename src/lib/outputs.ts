@@ -52,6 +52,16 @@ function declaredPath(name: string): boolean {
   return fileToken(name) || (name.length <= 1024 && /^[\p{L}\p{N}/._-]+$/u.test(name));
 }
 
+/** A task that is done again has its earlier answer between these (`changedTask`
+ * in `repeated-work.ts`). Nobody asked for the files that the answer names. */
+const EARLIER_ANSWER = ['\n<earlier_answer>\n', '\n</earlier_answer>\n'] as const;
+
+function withoutEarlierAnswer(prompt: string): string {
+  const from = prompt.indexOf(EARLIER_ANSWER[0]);
+  const to = prompt.lastIndexOf(EARLIER_ANSWER[1]);
+  return from === -1 || to < from ? prompt : prompt.slice(0, from) + prompt.slice(to);
+}
+
 export function requestedRunPaths(prompt: string): string[] {
   const paths: string[] = [];
   let writing = false;
@@ -59,7 +69,7 @@ export function requestedRunPaths(prompt: string): string[] {
   let negated = false;
   let conditional = false;
   let checking = false;
-  const words = prompt.match(/\S+/g) ?? [];
+  const words = withoutEarlierAnswer(prompt).match(/\S+/g) ?? [];
   for (let i = 0; i < words.length; i += 1) {
     let token = words[i] ?? '';
     const quote = token[0] ?? '';
