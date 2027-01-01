@@ -51,7 +51,7 @@ Good to know before you choose:
 
 ## What starts a workflow
 
-In **Automations**, choose **When something happens** and then **A message arrives**. Or open the
+In **Automations**, choose **+ New automation** and then **A message arrives**. Or open the
 start of a workflow. Choose:
 
 - **the connection**, such as your Telegram bot,
