@@ -381,6 +381,46 @@ export function folderOfFiles(
   };
 }
 
+/** The person's own words in a prompt, where `{{` would name a value. */
+export const asWritten = (words: string): string => words.trim().replace(/\{\{/g, '\\{{');
+
+/** What stands behind a task that is done again: the change, then the answer so
+ * far. The tags are also in `EARLIER_ANSWER` of `outputs.ts` and `outputs.rs`. */
+const CHANGE_NOTE =
+  '\n\nYou did this task before. The person read your answer and wants this to be different:\n\n';
+const ANSWER_NOTE = '\n\nYour answer so far:\n\n<earlier_answer>\n';
+const ANSWER_END =
+  '\n</earlier_answer>\n\nDo the task again with that change. Give the whole new answer, not only the part that is different. Keep what the person did not ask to change, also the language. When a part of your answer is in a file, change that file.';
+const CUT_NOTE = '\n[The rest of this answer is not shown here.]';
+
+/** As much of an earlier answer as the AI gets (Rust `MAX_CONTEXT_CHARS`): some
+ * programs take the whole prompt as one argument. */
+export const MAX_EARLIER_ANSWER = 12_000;
+export const isLongAnswer = (answer: string): boolean =>
+  answer.trim().length > MAX_EARLIER_ANSWER;
+
+/** The prompt that does a task once more, with its answer so far and the change. */
+export function changedTask(prompt: string, answer: string, change: string): string {
+  const all = answer.trim();
+  const shown = isLongAnswer(all)
+    ? // Not in the middle of a sign that takes two units.
+      all.slice(0, MAX_EARLIER_ANSWER).replace(/[\uD800-\uDBFF]$/, '') + CUT_NOTE
+    : all;
+  return (
+    prompt + CHANGE_NOTE + asWritten(change) + ANSWER_NOTE + asWritten(shown) + ANSWER_END
+  );
+}
+
+/** The first task with the words of the change below it, without the answer:
+ * the next change and a workflow that repeats it start from here. */
+function withoutAnswer(prompt: string): string {
+  const change = prompt.indexOf(CHANGE_NOTE);
+  const answer = prompt.indexOf(ANSWER_NOTE, change);
+  if (change === -1 || answer === -1) return prompt;
+  const words = prompt.slice(change + CHANGE_NOTE.length, answer);
+  return `${prompt.slice(0, change)}\n\n${words}`;
+}
+
 /** A task that was done once, as `taskWorkflow` got it. */
 export function taskOf(
   workflow: Workflow,
@@ -392,7 +432,7 @@ export function taskOf(
   const note = filesNote(TASK_FILES);
   const whole = input?.kind === 'files' && prompt.endsWith(note);
   return {
-    prompt: whole ? prompt.slice(0, -note.length) : prompt,
+    prompt: withoutAnswer(whole ? prompt.slice(0, -note.length) : prompt),
     files: whole ? inputFiles(input.default ?? '') : [],
     step,
   };

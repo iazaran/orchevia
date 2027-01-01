@@ -8,9 +8,16 @@ import {
 import type { AppAbilities } from './abilities';
 import { isElsewhere } from './ai-services';
 import { getBackend } from './backend';
-import { nameOf, taskWorkflow, type Rhythm } from './repeated-work';
+import {
+  asWritten,
+  changedTask,
+  nameOf,
+  taskOf,
+  taskWorkflow,
+  type Rhythm,
+} from './repeated-work';
 import { WEEKDAYS, type WeekdayDto } from './schedule-times';
-import { comparisonJson, type StoredRun } from './workflow';
+import { comparisonJson, type StoredRun, type Workflow } from './workflow';
 
 /**
  * A task that is done once: its workflow is not in the list until the person
@@ -129,10 +136,46 @@ export async function doTask(
     taskWorkflow({
       name: nameOf(task),
       // The person's own words, not the name of a value.
-      prompt: task.trim().replace(/\{\{/g, '\\{{'),
+      prompt: asWritten(task),
       inputs: [],
       profileId,
       files,
+    }),
+  );
+  return runId;
+}
+
+/**
+ * Lets the same AI do a task again, from its answer and with what the person
+ * wants to be different. Gives the run.
+ */
+export async function doTaskAgain(
+  run: Pick<StoredRun, 'id'>,
+  workflow: Workflow,
+  answer: string,
+  change: string,
+): Promise<string> {
+  const task = taskOf(workflow);
+  const profileId = task?.step.config.agentProfileId;
+  if (task === null || profileId === undefined)
+    throw new Error('This run has no task that can be done again.');
+  const backend = getBackend();
+  // Its files are where it left them. Without any, the folder is gone by now.
+  const left = async (): Promise<string | undefined> => {
+    const all = await Promise.all([
+      backend.listRunFiles(run.id),
+      backend.listChangedFiles(run.id),
+    ]);
+    return all.flatMap(({ files }) => files)[0]?.folder;
+  };
+  const { runId } = await backend.doOnce(
+    taskWorkflow({
+      name: workflow.name,
+      prompt: changedTask(task.prompt, answer, change),
+      inputs: [],
+      profileId,
+      folder: task.step.config.workingDir ?? (await left()),
+      files: task.files,
     }),
   );
   return runId;

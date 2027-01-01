@@ -109,7 +109,13 @@ const TO_AN_AI = {
   'src/lib/run-report.ts': ['FINAL_RESULT_SECTION'],
   'src/lib/taught.ts': ['taughtTask'],
   'src/lib/rehearsal.ts': ['known'],
-  'src/lib/repeated-work.ts': ['FILES_NOTE'],
+  'src/lib/repeated-work.ts': [
+    'FILES_NOTE',
+    'CHANGE_NOTE',
+    'ANSWER_NOTE',
+    'ANSWER_END',
+    'CUT_NOTE',
+  ],
   'src/lib/workflow.ts': [
     /^(?:Create a concise|Implement the approved|Review the current) /,
   ],

@@ -11,6 +11,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, getBackend, type Backend } from '../lib/backend';
 import { createDefaultProfile } from '../lib/agents';
+import { doTask } from '../lib/do-once';
 import { setLanguage, setWordsForTests } from '../lib/language';
 import { setUiMode } from '../lib/ui-mode';
 import { useAppStore } from '../store';
@@ -1267,6 +1268,50 @@ it('never cuts the answer of a task that was done once, also when it is long', a
   );
   await waitFor(() => expect(report).toHaveTextContent('Long research notes'));
   expect(report).toHaveTextContent('The garden hotel is the best one.');
+});
+
+it('does a task from Home again below its answer, and opens the new answer', async () => {
+  const backend = __setMockBackendForTests();
+  const ai = { ...createDefaultProfile('claude'), name: 'My Claude' };
+  await backend.saveAgentProfile(ai);
+  const first = await doTask('Write a short welcome.', ai.id);
+  const ends = (id: string): Promise<void> =>
+    vi.waitFor(async () => expect((await backend.getRun(id))?.status).toBe('succeeded'), {
+      timeout: 3_000,
+    });
+  await ends(first);
+  useAppStore.setState({
+    runs: await backend.listRuns(),
+    activeRunId: first,
+    runResults: { [first]: await backend.getRunResults(first) },
+    workflows: [],
+    profiles: await backend.listAgentProfiles(),
+  });
+  const user = userEvent.setup();
+  render(<RunsView />);
+  const field = await screen.findByLabelText('What should be different?');
+  const report = screen.getByRole('region', { name: 'Run report' });
+  const repeat = screen.getByRole('region', { name: 'Do you need this more often?' });
+  const before = Node.DOCUMENT_POSITION_PRECEDING;
+  expect(field.compareDocumentPosition(report) & before).toBeTruthy();
+  expect(repeat.compareDocumentPosition(field) & before).toBeTruthy();
+  await user.type(field, 'In French');
+  await user.click(screen.getByRole('button', { name: 'Do it again with this change' }));
+  await waitFor(() => expect(useAppStore.getState().activeRunId).not.toBe(first));
+  const second = useAppStore.getState().activeRunId ?? '';
+  await ends(second);
+  const asked = (await backend.getRunWorkflow(second))?.nodes[1]?.config.prompt;
+  const [answer] = (await backend.getRunResults(first)).filter(
+    (row) => row.stdout !== '',
+  );
+  expect(asked).toContain(answer?.stdout.trim().slice(0, 40));
+  expect(asked).toContain('\n\nIn French\n\n');
+  expect((await backend.listRuns()).map((run) => run.id)).toEqual([second, first]);
+});
+
+it('offers no change below the answer of a saved workflow', async () => {
+  await reportOf(WELCOME_REPLY);
+  expect(screen.queryByLabelText('What should be different?')).toBeNull();
 });
 
 it.each([

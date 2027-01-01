@@ -184,7 +184,7 @@ export const PAGE_HELP: Record<View, PageHelp> = {
       },
       {
         want: 'Correct an answer',
-        how: 'Change the text of the step and go on with your words. You can also turn the correction into a check for next time.',
+        how: 'Below the answer to a task from Home, say what should be different. In a workflow, change the text of the step and go on with your words. You can also turn the correction into a check for next time.',
       },
       {
         want: 'Know what really ran',

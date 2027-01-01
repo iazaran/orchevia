@@ -13,6 +13,7 @@ import { UndoFiles } from './UndoFiles';
 import { runFoldersLeaving } from '../lib/leaving-folders';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
+import { ChangeAnswer } from './ChangeAnswer';
 import { DoAgain } from './DoAgain';
 import { FactsChecked } from './FactsChecked';
 import { FailedRun } from './FailedRun';
@@ -65,6 +66,7 @@ import {
   rawReport,
   reportMarkdown,
   reportPreview,
+  reportResult,
   resultStepIds,
   runProgress,
   runReport,
@@ -2269,11 +2271,19 @@ export function RunsView(): React.JSX.Element {
                   );
                 })()}
                 {activeRun.status === 'succeeded' && !updatingFinalSteps && (
-                  <DoAgain
-                    key={`again-${activeRun.id}`}
-                    run={activeRun}
-                    workflow={runWorkflow}
-                  />
+                  <>
+                    <ChangeAnswer
+                      key={`change-${activeRun.id}`}
+                      run={activeRun}
+                      workflow={runWorkflow}
+                      answer={reportResult(runWorkflow, results)?.stdout ?? ''}
+                    />
+                    <DoAgain
+                      key={`again-${activeRun.id}`}
+                      run={activeRun}
+                      workflow={runWorkflow}
+                    />
+                  </>
                 )}
                 <RunProof
                   key={`proof-${activeRun.id}`}

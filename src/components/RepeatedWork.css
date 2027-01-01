@@ -103,8 +103,34 @@
   margin: 0 0 2px;
   font-size: 14px;
 }
-.do-again p {
+.do-again p,
+.change-answer p {
   margin: 0;
+}
+.change-answer {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.change-answer label {
+  font-size: 14px;
+  font-weight: 650;
+}
+.change-answer .textarea {
+  font-family: var(--font-sans);
+}
+.change-answer-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.change-answer-start p {
+  flex: 1 1 16rem;
 }
 .time-back p {
   margin: 0 0 12px;
