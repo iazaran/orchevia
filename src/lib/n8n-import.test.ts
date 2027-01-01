@@ -820,6 +820,52 @@ describe('an Edit Fields node that keeps only some fields', () => {
     expect(step(row(GET, EDIT, gone), 'Next').config.unfinished).toMatch(/url/);
   });
 
+  it('says which values n8n would also turn into another type', () => {
+    const typed = (type: string, more: Record<string, unknown> = {}): N8nImport =>
+      row(GET, [
+        'Edit',
+        'set',
+        {
+          assignments: {
+            assignments: [
+              { name: 'price', value: '={{ $json.price }}', type },
+              { name: 'who', value: '={{ $json.who }}', type: 'string' },
+            ],
+          },
+          ...more,
+        },
+        { typeVersion: 3.4 },
+      ]);
+    for (const type of ['number', 'boolean', 'array', 'object']) {
+      const made = typed(type);
+      expect(line(made, 'Edit').result, type).toBe('different');
+      expect(said(made, 'Edit')).toContain('n8n changes the type of price, such as');
+      expect(step(made, 'Edit').config.data?.changes).toEqual([
+        { op: 'fields', fields: [{ from: 'price' }, { from: 'who' }] },
+      ]);
+    }
+    expect(said(typed('string'), 'Edit')).not.toContain('changes the type');
+
+    // Older nodes say it another way, and the first one left a value as it was.
+    const older = (typeVersion: number, parameters: Record<string, unknown>): N8nImport =>
+      row(GET, ['Edit', 'set', parameters, { typeVersion }]);
+    const two = {
+      keepOnlySet: true,
+      values: { number: [{ name: 'price', value: '={{ $json.price }}' }] },
+    };
+    expect(said(older(2, two), 'Edit')).toContain('changes the type of price');
+    expect(said(older(1, two), 'Edit')).not.toContain('changes the type');
+    const three = {
+      include: 'none',
+      fields: {
+        values: [
+          { name: 'price', type: 'numberValue', numberValue: '={{ $json.price }}' },
+        ],
+      },
+    };
+    expect(said(older(3, three), 'Edit')).toContain('changes the type of price');
+  });
+
   it('gives its own output to whatever reads single fields behind it', () => {
     const made = net(
       [

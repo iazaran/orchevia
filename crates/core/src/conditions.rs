@@ -6,12 +6,15 @@
 //! node.review1.severity contains "P0" or node.review2.severity contains "P0"
 //! command.exitCode == 0
 //! input.branch != "main"
+//! run.time < {{input.opens}}
 //! ```
 //!
 //! There is intentionally no scripting: no arithmetic, no function calls, no
 //! property access beyond dotted variable names, no shell. The left side of
-//! each clause is always a variable reference resolved from run variables;
-//! the right side is always a literal (optionally double-quoted).
+//! each clause is always a variable reference resolved from run variables. The
+//! right side is a literal (optionally double-quoted), or one answer of the
+//! start form or one value of the run in double braces. In quotes, that is a
+//! literal too.
 
 use crate::language::{forms_of_reason, Language};
 use crate::workflow::{ConditionClause, ConditionConfig, ConditionLogic, ConditionOp};
@@ -27,7 +30,7 @@ pub fn parse_condition(text: &str) -> Result<ConditionConfig, String> {
     // Split on top-level and/or connectors.
     let mut clauses = Vec::new();
     let mut logic: Option<ConditionLogic> = None;
-    let mut current: Vec<String> = Vec::new();
+    let mut current: Vec<(String, bool)> = Vec::new();
     let mut tokens = tokens.into_iter().peekable();
     while let Some((token, quoted)) = tokens.next() {
         let lower = token.to_ascii_lowercase();
@@ -39,7 +42,7 @@ pub fn parse_condition(text: &str) -> Result<ConditionConfig, String> {
                 .is_some_and(|(next, q)| !q && next.eq_ignore_ascii_case("contains"))
         {
             tokens.next();
-            current.push("not contains".to_string());
+            current.push(("not contains".to_string(), false));
             continue;
         }
         if !quoted && (lower == "and" || lower == "or") {
@@ -64,7 +67,7 @@ pub fn parse_condition(text: &str) -> Result<ConditionConfig, String> {
             }
             continue;
         }
-        current.push(token);
+        current.push((token, quoted));
     }
     if current.is_empty() {
         return Err("Condition ends with a dangling 'and'/'or'.".to_string());
@@ -85,7 +88,13 @@ pub fn render_condition(config: &ConditionConfig) -> String {
     config
         .clauses
         .iter()
-        .map(|c| format!("{} {} {}", quoted(&c.left), c.op.symbol(), quoted(&c.right)))
+        .map(|c| {
+            let right = match c.named() {
+                Some(name) => format!("{{{{{name}}}}}"),
+                None => quoted(&c.right),
+            };
+            format!("{} {} {right}", quoted(&c.left), c.op.symbol())
+        })
         .collect::<Vec<_>>()
         .join(joiner)
 }
@@ -120,13 +129,19 @@ pub fn eval_condition_in(
     })
 }
 
-/// The value that a clause compares with, when it names one: an input or the
-/// start of the run, such as `{{input.closes}}`. Everything else, results of
-/// steps included, is a text that stands there as it is.
+/// The one input or value of the run that a text names, such as
+/// `{{input.closes}}`. Nothing else can be compared with, not even the result
+/// of a step. Whether a clause means the name or the text is in the clause
+/// ([`ConditionClause::named`]).
 pub(crate) fn compared_value(right: &str) -> Option<&str> {
     let name = right.trim().strip_prefix("{{")?.strip_suffix("}}")?.trim();
     let named = name.starts_with("input.") || name.starts_with("run.");
     (named && crate::prompt::is_valid_name(name)).then_some(name)
+}
+
+/// Why a clause cannot compare with the value that it asks for.
+pub(crate) fn no_value(right: &str) -> String {
+    format!("“{right}” is not one answer from the start or one value of the run, so nothing can be compared with it.")
 }
 
 fn eval_clause(
@@ -140,8 +155,9 @@ fn eval_clause(
         })
     };
     let left = known(&clause.left)?;
-    let right = match compared_value(&clause.right) {
+    let right = match clause.named() {
         Some(name) => known(name)?,
+        None if clause.variable => return Err(no_value(&clause.right)),
         None => &clause.right,
     };
     let is_any = |same: &dyn Fn(&String) -> bool| forms_of_reason(right, language).iter().any(same);
@@ -197,35 +213,39 @@ fn clock(text: &str) -> Option<f64> {
     (minutes <= 24 * 60).then_some(f64::from(minutes))
 }
 
-fn parse_clause(tokens: &[String]) -> Result<ConditionClause, String> {
-    if tokens.len() < 3 {
-        return Err(format!(
-            "Clause '{}' needs the form `<variable> <operator> <value>`.",
-            tokens.join(" ")
-        ));
-    }
-    if tokens.len() > 3 {
-        return Err(format!(
-            "Clause '{}' has extra text. Quote values containing spaces.",
-            tokens.join(" ")
-        ));
-    }
-    let left = tokens[0].clone();
-    if !is_reference(&left) {
+fn parse_clause(tokens: &[(String, bool)]) -> Result<ConditionClause, String> {
+    let whole = || {
+        let texts: Vec<&str> = tokens.iter().map(|(text, _)| text.as_str()).collect();
+        texts.join(" ")
+    };
+    let [(left, _), (op_text, _), (right, quoted)] = tokens else {
+        return Err(if tokens.len() < 3 {
+            format!(
+                "Clause '{}' needs the form `<variable> <operator> <value>`.",
+                whole()
+            )
+        } else {
+            format!(
+                "Clause '{}' has extra text. Quote values containing spaces.",
+                whole()
+            )
+        });
+    };
+    if !is_reference(left) {
         return Err(format!(
             "Left side '{left}' must be a variable like node.review1.severity, input.branch, or workflow.name."
         ));
     }
-    let op = ConditionOp::parse(&tokens[1]).ok_or_else(|| {
+    let op = ConditionOp::parse(op_text).ok_or_else(|| {
         format!(
-            "Unknown operator '{}'. Use one of ==, !=, contains, not contains, verdict, >, <, >=, <=.",
-            tokens[1]
+            "Unknown operator '{op_text}'. Use one of ==, !=, contains, not contains, verdict, >, <, >=, <=."
         )
     })?;
     Ok(ConditionClause {
-        left,
+        left: left.clone(),
         op,
-        right: tokens[2].clone(),
+        right: right.clone(),
+        variable: !quoted && compared_value(right).is_some(),
     })
 }
 
@@ -241,10 +261,11 @@ fn quoted(s: &str) -> String {
     }
 }
 
-/// Quote what the parser would otherwise split or unescape, and a value that
-/// reads as a connector.
+/// Quote what the parser would otherwise split or unescape, and a text that
+/// reads as a connector or as the name of a value.
 fn needs_quotes(s: &str) -> bool {
     s.is_empty()
+        || compared_value(s).is_some()
         || s.chars()
             .any(|c| c.is_whitespace() || c == '"' || c == '\\')
         || s.eq_ignore_ascii_case("and")
@@ -313,50 +334,69 @@ mod tests {
             .collect()
     }
 
+    #[derive(serde::Deserialize)]
+    struct Shared {
+        vars: HashMap<String, String>,
+        cases: Vec<Decided>,
+        texts: Vec<Written>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Decided {
+        #[serde(flatten)]
+        clause: ConditionClause,
+        is: Option<bool>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Written {
+        text: String,
+        right: String,
+        #[serde(default)]
+        variable: bool,
+    }
+
+    fn shared() -> Shared {
+        serde_json::from_str(include_str!("../../../src/test/conditions.json")).unwrap()
+    }
+
     #[test]
-    fn a_time_is_compared_with_the_hours_that_a_person_gave() {
-        let vars = HashMap::from([
-            ("run.time".to_string(), "08:30".to_string()),
-            ("input.opens".to_string(), "9:00".to_string()),
-            ("run.weekday".to_string(), "Sunday".to_string()),
-            ("input.closed".to_string(), "Saturday, Sunday".to_string()),
-            ("node.a.output".to_string(), "{{input.opens}}".to_string()),
-        ]);
-        let says = |left: &str, op, right: &str| {
-            let clause = ConditionClause {
-                left: left.into(),
-                op,
-                right: right.into(),
-            };
+    fn both_sides_decide_alike() {
+        let Shared { vars, cases, .. } = shared();
+        for Decided { clause, is } in cases {
             let config = ConditionConfig {
                 logic: ConditionLogic::And,
                 clauses: vec![clause],
             };
-            eval_condition(&config, &vars)
-        };
-        assert_eq!(
-            says("run.time", ConditionOp::Less, "{{input.opens}}"),
-            Ok(true)
-        );
-        assert_eq!(says("run.time", ConditionOp::Less, "24:00"), Ok(true));
-        assert_eq!(
-            says("input.closed", ConditionOp::Contains, "{{run.weekday}}"),
-            Ok(true)
-        );
-        // No time of a day, and a text that only looks like a time.
-        for wrong in ["25:00", "24:01", "9:5", "9", "soon"] {
-            assert!(
-                says("run.time", ConditionOp::Less, wrong).is_err(),
-                "{wrong}"
-            );
+            let answer = eval_condition(&config, &vars);
+            assert_eq!(answer.as_ref().ok(), is.as_ref(), "{config:?}: {answer:?}");
         }
-        // The result of a step is a text, and so is a name of one.
-        assert_eq!(
-            says("node.a.output", ConditionOp::Equals, "{{node.a.output}}"),
-            Ok(false)
-        );
-        let unknown = says("run.time", ConditionOp::Less, "{{input.closes}}");
-        assert!(unknown.unwrap_err().contains("input.closes"));
+    }
+
+    #[test]
+    fn a_text_in_quotes_is_no_value() {
+        for one in shared().texts {
+            let config = parse_condition(&one.text).expect("parse");
+            let [clause] = config.clauses.as_slice() else {
+                panic!("{}", one.text)
+            };
+            assert_eq!(clause.right, one.right);
+            assert_eq!(clause.variable, one.variable, "{}", one.text);
+            assert_eq!(render_condition(&config), one.text);
+        }
+    }
+
+    #[test]
+    fn a_saved_text_stays_one_and_a_value_says_so() {
+        let text = serde_json::json!({"left":"a","op":"equals","right":"{{input.name}}"});
+        let clause: ConditionClause = serde_json::from_value(text.clone()).unwrap();
+        assert_eq!(clause.named(), None);
+        assert_eq!(serde_json::to_value(&clause).unwrap(), text);
+        let value =
+            serde_json::json!({"left":"a","op":"equals","right":"{{input.name}}","variable":true});
+        let clause: ConditionClause = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(clause.named(), Some("input.name"));
+        assert_eq!(serde_json::to_value(&clause).unwrap(), value);
     }
 
     #[test]
@@ -368,6 +408,7 @@ mod tests {
                     left: "input.x".into(),
                     op: ConditionOp::Equals,
                     right: right.into(),
+                    variable: false,
                 }],
             };
             let text = render_condition(&config);

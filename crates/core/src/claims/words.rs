@@ -35,6 +35,10 @@ struct Listed {
     #[serde(default)]
     ignored: String,
     #[serde(default)]
+    kinds: String,
+    #[serde(default)]
+    small: String,
+    #[serde(default)]
     folds: BTreeMap<String, String>,
     #[serde(default)]
     joins: String,
@@ -183,6 +187,8 @@ pub(super) struct Words {
     numbers: HashMap<String, usize>,
     languages: Vec<(String, HashSet<String>)>,
     ignored: HashSet<String>,
+    kinds: HashSet<String>,
+    small: HashSet<String>,
     folds: HashMap<char, String>,
     joins: HashSet<String>,
     steps: HashSet<String>,
@@ -244,6 +250,8 @@ impl Words {
                     .map(|(name, list)| (name, list.split(", ").map(str::to_string).collect()))
                     .collect(),
                 ignored: listed.ignored.split(", ").map(str::to_string).collect(),
+                kinds: listed.kinds.split(", ").map(str::to_string).collect(),
+                small: listed.small.split(", ").map(str::to_string).collect(),
                 folds,
                 joins: listed.joins.split(", ").map(str::to_string).collect(),
                 steps: listed.steps.split(", ").map(str::to_string).collect(),
@@ -267,6 +275,14 @@ impl Words {
 
     pub fn ignores(&self, word: &str) -> bool {
         self.ignored.contains(word)
+    }
+
+    /// Whether a word can tell the price of one thing from that of another:
+    /// "double", "men" and "XL", but not "the" or "please".
+    pub fn tells_apart(&self, word: &str) -> bool {
+        word.chars().count() > 1
+            && !self.small.contains(word)
+            && (!self.ignores(word) || self.kinds.contains(word))
     }
 
     /// A line that ends with this word goes on in the next one.

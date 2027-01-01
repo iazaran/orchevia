@@ -10,7 +10,7 @@ import type { RunExecution } from './run-controls';
  */
 
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
-import { clauseOp, comparedValue, isVerdict } from './conditions';
+import { clauseOp, isVerdict, namedValue, noValue } from './conditions';
 import { errorMessage } from './errors';
 import { shown } from './language';
 import { isFullPath, joinPath } from './paths';
@@ -93,6 +93,8 @@ export interface ConditionClause {
   right: string;
   /** With `equals`: exactly PASS or FAIL, any other text fails the step. */
   strict?: boolean;
+  /** `right` names an answer or a value of the run (`conditions.ts`). */
+  variable?: boolean;
 }
 
 export interface ConditionConfig {
@@ -2587,7 +2589,9 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if (condition.clauses.length === 0)
           error('condition-required', 'Say what this condition looks at.', at);
         for (const clause of condition.clauses) {
-          for (const name of [clause.left, comparedValue(clause.right)]) {
+          const wrong = noValue(clause);
+          if (wrong !== null) error('condition-unknown-ref', wrong, at);
+          for (const name of [clause.left, namedValue(clause)]) {
             const problem = name === null ? null : variableRefProblem(wf, name, nodeIds);
             if (problem !== null)
               error(

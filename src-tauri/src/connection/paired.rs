@@ -464,6 +464,20 @@ fn follows(
     }
     Ok(false)
 }
+/// Only values that the workflow asks for. The kind of event comes along when a run
+/// is repeated, and only adds care: its texts count as ones of somebody else.
+fn only_known(
+    workflow: &orchevia_core::workflow::Workflow,
+    inputs: &HashMap<String, String>,
+) -> Result<()> {
+    let known =
+        |name: &String| name == "watcherKind" || workflow.inputs.iter().any(|i| &i.name == name);
+    if inputs.keys().all(known) {
+        Ok(())
+    } else {
+        Err("Unknown workflow input.".into())
+    }
+}
 /// Examples are listed for one workflow. A change names only the example, so the
 /// list to compare with is the one of its workflow. An example never moves to
 /// another one, so a change that says so was made for something else.
@@ -932,12 +946,7 @@ async fn perform(
             serde_json::from_value::<Option<HashMap<String, String>>>(args["inputs"].clone())
                 .map_err(|_| INVALID)?
                 .unwrap_or_default();
-        if inputs
-            .keys()
-            .any(|key| !w.inputs.iter().any(|i| &i.name == key))
-        {
-            return Err("Unknown workflow input.".into());
-        }
+        only_known(&w, &inputs)?;
         let options = serde_json::from_value::<Option<orchevia_core::run_controls::RunOptions>>(
             args["options"].clone(),
         )
@@ -1926,6 +1935,21 @@ mod tests {
         }
         let mut gone = json!({"runId": "gone", "approved": true, "note": "ls"});
         assert_eq!(check_decision(&db, &mut gone), Ok(()));
+    }
+
+    #[test]
+    fn a_repeated_run_may_say_which_event_it_was() {
+        let workflow = json!({"schemaVersion": 6, "id": "a", "name": "A", "nodes": [], "edges": [],
+            "inputs": [{"name": "mailText", "type": "text"}]});
+        let workflow = serde_json::from_value(workflow).unwrap();
+        let check = |names: &[&str]| {
+            let given = names.iter().map(|name| (name.to_string(), "x".to_string()));
+            only_known(&workflow, &given.collect())
+        };
+        assert_eq!(check(&["mailText", "watcherKind"]), Ok(()));
+        for other in ["automationKind", "automationId", "mailFrom"] {
+            assert!(check(&["mailText", other]).is_err(), "{other}");
+        }
     }
 
     #[test]

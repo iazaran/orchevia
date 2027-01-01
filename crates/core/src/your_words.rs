@@ -104,7 +104,7 @@ fn of_the_run(workflow: &Workflow) -> Vec<String> {
     (workflow.nodes.iter())
         .filter_map(|node| node.config.condition.as_ref())
         .flat_map(|condition| &condition.clauses)
-        .filter(|clause| clause.right.contains("{{run."))
+        .filter(|clause| (clause.named()).is_some_and(|name| name.starts_with("run.")))
         .map(|clause| clause.left.clone())
         .collect()
 }

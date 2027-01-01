@@ -77,6 +77,8 @@ function placeIn({ names }: Output, path: string): string | undefined {
 
 /** The fields that a step picks from the result of another one. */
 interface Picks {
+  /** What n8n also turns into another type. */
+  converted: string[];
   source: Output;
   fields: FieldPick[];
 }
@@ -442,6 +444,8 @@ function listChange(node: N8nFileNode): { op: DataOp; notes: string[] } | null {
 /** The values that a Set node gives, by field. `rest`: other fields go on too. */
 interface Values {
   fields: Map<string, string>;
+  /** The fields that n8n turns into a number, a yes or no, a list or an object. */
+  converted: Set<string>;
   rest: boolean;
   /** Its fields come from an expression that builds a whole object. */
   unread: boolean;
@@ -450,6 +454,7 @@ interface Values {
 function setValues(node: N8nFileNode): Values {
   const p = node.parameters;
   const fields = new Map<string, string>();
+  const converted = new Set<string>();
   const rest =
     node.version < 3
       ? p.keepOnlySet !== true
@@ -467,26 +472,40 @@ function setValues(node: N8nFileNode): Values {
             name,
             typeof value === 'object' ? JSON.stringify(value) : textOf(value),
           );
-      return { fields, rest, unread: !isRecord(data) };
+      return { fields, converted, rest, unread: !isRecord(data) };
     } catch {
-      return { fields, rest, unread: true };
+      return { fields, converted, rest, unread: true };
     }
   }
   const older = field(p, 'values');
   const lists = [
-    inside(p, 'assignments', 'assignments'),
-    inside(p, 'fields', 'values'),
-    ...['string', 'number', 'boolean'].map((kind) => field(older, kind)),
+    { type: '', list: inside(p, 'assignments', 'assignments') },
+    { type: '', list: inside(p, 'fields', 'values') },
+    ...['string', 'number', 'boolean'].map((type) => ({
+      type,
+      list: field(older, type),
+    })),
   ];
-  for (const one of lists.flatMap(listOf).filter(isRecord)) {
-    const value =
-      one.value ?? one.stringValue ?? one.numberValue ?? one.booleanValue ?? '';
-    fields.set(
-      textOf(one.name),
-      typeof value === 'object' ? JSON.stringify(value) : textOf(value),
-    );
-  }
-  return { fields, rest, unread: false };
+  for (const { type, list } of lists)
+    for (const one of listOf(list).filter(isRecord)) {
+      const value =
+        one.value ??
+        one.stringValue ??
+        one.numberValue ??
+        one.booleanValue ??
+        one.arrayValue ??
+        one.objectValue ??
+        '';
+      const name = textOf(one.name);
+      fields.set(name, typeof value === 'object' ? JSON.stringify(value) : textOf(value));
+      // A later field of the same name takes the place of this one. Version 1 gives
+      // each value as it is.
+      const kind = type === '' ? textOf(one.type) : type;
+      if (node.version >= 2 && /^(?:number|boolean|array|object)(?:Value)?$/.test(kind))
+        converted.add(name);
+      else converted.delete(name);
+    }
+  return { fields, converted, rest, unread: false };
 }
 
 /** The modes of Merge that only wait for both ways. */
@@ -1141,7 +1160,7 @@ class Import {
         return null;
       fields.push(from === to ? { from } : { from, to });
     }
-    return { source, fields };
+    return { source, fields, converted: [...values.converted] };
   }
 
   /** A node that is no step: its neighbours are joined. */
@@ -1590,11 +1609,15 @@ class Import {
     });
   }
 
-  private pickStep(draft: Draft, { source, fields }: Picks): Made {
+  private pickStep(draft: Draft, { source, fields, converted }: Picks): Made {
     const { node, key } = draft;
     this.sets.delete(node.name);
     draft.seen = new Set(expressionsIn(node.parameters));
     draft.notes.push('A field that is missing is empty here. n8n leaves it out.');
+    if (converted.length > 0)
+      draft.notes.push(
+        `n8n changes the type of ${converted.join(', ')}, such as from the text "12" to the number 12. Here each value stays as it is.`,
+      );
     // Lines of plain text would become empty records.
     const isPage = source.page === true && fields.some(({ from }) => from === 'data');
     if (isPage)

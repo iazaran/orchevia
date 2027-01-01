@@ -172,22 +172,6 @@
           "exitCode": 0
         },
         {
-          "step": "wait",
-          "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
-          "exitCode": 0,
-          "more": {
-            "app": {
-              "action": "answer",
-              "app": "conversations",
-              "values": {
-                "conversation": "example",
-                "name": "an example",
-                "text": "Name: an example\nConversation: example"
-              }
-            }
-          }
-        },
-        {
           "step": "hand",
           "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
           "exitCode": 0,
@@ -202,22 +186,38 @@
               }
             }
           }
+        },
+        {
+          "step": "wait",
+          "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+          "exitCode": 0,
+          "more": {
+            "app": {
+              "action": "answer",
+              "app": "conversations",
+              "values": {
+                "conversation": "example",
+                "name": "an example",
+                "text": "Name: an example\nConversation: example"
+              }
+            }
+          }
         }
       ],
       "expected": {
         "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
         "actions": [
           {
-            "nodeId": "wait",
-            "step": "Say that a colleague answers",
-            "what": "Answer in a conversation",
-            "text": "Conversation: example\nMessage: Thank you for your message. A colleague answers you here as soon as possible."
-          },
-          {
             "nodeId": "hand",
             "step": "Hand it over to me",
             "what": "Hand a conversation over to a person",
             "text": "Conversation: example\nWhy: HANDOVER: The brake is broken again after a repair. Wants the money back."
+          },
+          {
+            "nodeId": "wait",
+            "step": "Say that a colleague answers",
+            "what": "Answer in a conversation",
+            "text": "Conversation: example\nMessage: Thank you for your message. A colleague answers you here as soon as possible."
           }
         ]
       }

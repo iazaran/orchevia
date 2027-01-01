@@ -53,6 +53,13 @@ export interface Person {
   firm: boolean;
 }
 
+/** Whether a word can tell the price of one thing from that of another: "double",
+ * "men" and "XL", but not "the" or "please". */
+const tellsApart = (word: string): boolean =>
+  lengthOf(word) > 1 &&
+  !lists.small.has(word) &&
+  (!lists.ignored.has(word) || lists.kinds.has(word));
+
 export interface Fact {
   base: Base;
   value: Value;
@@ -1038,7 +1045,9 @@ export class Reading {
       } else if (condition || within('condition')) fact.stance = 'condition';
       else if (around('hedge') || above('hedge')) fact.stance = 'hedge';
       fact.promised = promised;
-      if (fact.base !== 'date' && fact.base !== 'time') {
+      if (fact.base === 'price') {
+        fact.words = this.priced(sentence, facts, fact.clause);
+      } else if (fact.base !== 'date' && fact.base !== 'time') {
         fact.words = [...(words[fact.clause] ?? [])];
       }
       if (fact.base === 'available') {
@@ -1101,10 +1110,44 @@ export class Reading {
 
   /** Words that say what a promise is about when no list knows them. */
   private content(clause: Clause): string[] {
+    return this.wordsOf(
+      clause.from,
+      clause.to,
+      (word) => lengthOf(word) >= 4 && !lists.ignored.has(word),
+    );
+  }
+
+  /** What a price is for: the words beside it, and those before it up to the
+   * price of another thing, as in "Basic haircut — 30 EUR". */
+  private priced(sentence: Sentence, facts: Fact[], at: number): string[] {
+    const { clauses } = sentence;
+    const of = ({ from, to }: { from: number; to: number }): string[] =>
+      this.wordsOf(from, to, tellsApart);
+    const own = clauses[at];
+    if (own === undefined) return [];
+    const hasPrice = (index: number): boolean =>
+      facts.some((fact) => fact.clause === index && fact.base === 'price');
+    const found = of(own);
+    if (own.header !== null)
+      found.push(...of({ from: own.header[0], to: own.header[1] }));
+    for (let index = at - 1; index >= 0; index -= 1) {
+      const clause = clauses[index];
+      if (clause !== undefined && !hasPrice(index)) found.push(...of(clause));
+      else if (sentence.table === null) break;
+    }
+    const next = clauses[at + 1];
+    if (found.length === 0 && next !== undefined && !hasPrice(at + 1))
+      found.push(...of(next));
+    const heading = this.sentences[sentence.heading ?? -1];
+    if (heading !== undefined) found.push(...of(heading));
+    return [...new Set(found)];
+  }
+
+  private wordsOf(from: number, to: number, counts: (word: string) => boolean): string[] {
     const { text } = this;
     const found: string[] = [];
-    let covered = clause.from;
-    for (let at = clause.from; at < clause.to; at += 1) {
+    let covered = from;
+    for (let at = from; at < to; at += 1) {
       for (const marks of [
         text.topics,
         text.things,
@@ -1118,8 +1161,7 @@ export class Reading {
       const word = at < covered ? null : text.word(at);
       if (word === null) continue;
       const small =
-        lengthOf(word) < 4 ||
-        lists.ignored.has(word) ||
+        !counts(word) ||
         lists.months.has(word) ||
         lists.weekdays.has(word) ||
         lists.numbers.has(word);

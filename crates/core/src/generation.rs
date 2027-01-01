@@ -756,6 +756,7 @@ fn compile_proposal_inner(
         edges,
     };
     use_strict_verdicts(&mut workflow, saved, &mut all_repairs);
+    compare_with_values(&mut workflow, saved);
     // Nodes on a cycle need an explicit visit bound; the model often forgets
     // them, so default instead of rejecting the whole proposal.
     default_cycle_bounds(&mut workflow, &mut all_repairs);
@@ -973,6 +974,18 @@ fn parse_node_kind(kind: &str) -> Result<NodeKind, String> {
         other => Err(format!(
             "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, workflow, http, data, wait, message, file, end."
         )),
+    }
+}
+
+/// A new step that compares with `{{input.closes}}` means the answer, also when
+/// the draft does not say so. In a saved step it can be a text.
+fn compare_with_values(workflow: &mut Workflow, saved: &std::collections::HashSet<String>) {
+    let new = (workflow.nodes.iter_mut()).filter(|node| !saved.contains(&node.id));
+    for clause in new
+        .filter_map(|node| node.config.condition.as_mut())
+        .flat_map(|condition| &mut condition.clauses)
+    {
+        clause.variable |= crate::conditions::compared_value(&clause.right).is_some();
     }
 }
 
@@ -2091,7 +2104,7 @@ Rules (violations are rejected, be precise):
 - For cross-agent handoffs use config.contextRefs ["<completed-node-key>"] (max 16) and contextMaxChars (256-64000, default 12000 combined excerpt characters). These append marked head/tail excerpts and retain full run logs. Include only relevant predecessors; do not also inline the same outputs in the prompt. This is truncation, not semantic summarization; choose a sufficient budget when exact detail matters. Longer sessions may cost more; no guaranteed savings. Preserve existing cost settings when assisting unless the user requests a change. Custom CLI profiles cannot use session groups.
 - Prompts are task instructions, never CLI invocations: no bare `-p`/`--model`/binary names/permission flags inside prompts. Those belong to Agent Profiles, not to the text the agent reads.
 - Labels are short canvas titles: imperative, at most ~60 characters, no file paths, no $VARIABLES, no ticket keys. Details go in the prompt/config, not the label.
-- Condition nodes: config needs "condition" like {{"logic":"or","clauses":[{{"left":"node.<key>.severity","op":"contains","right":"P0"}}]}} plus true/false labeled edges. "op" must be EXACTLY one of (camelCase, no underscores): equals, notEquals, contains, notContains, greater, less, greaterOrEqual, lessOrEqual, verdictIs. {{{{run.date}}}}, {{{{run.time}}}} (such as 08:30) and {{{{run.weekday}}}} (in English, such as Monday) say when the run started. greater, less, greaterOrEqual and lessOrEqual compare numbers, or two times of a day such as {{"left":"run.time","op":"greaterOrEqual","right":"18:00"}}. "right" is a plain text, or exactly one {{{{input.<name>}}}} or {{{{run.<name>}}}}, never a result of a step.
+- Condition nodes: config needs "condition" like {{"logic":"or","clauses":[{{"left":"node.<key>.severity","op":"contains","right":"P0"}}]}} plus true/false labeled edges. "op" must be EXACTLY one of (camelCase, no underscores): equals, notEquals, contains, notContains, greater, less, greaterOrEqual, lessOrEqual, verdictIs. {{{{run.date}}}}, {{{{run.time}}}} (such as 08:30) and {{{{run.weekday}}}} (in English, such as Monday) say when the run started. greater, less, greaterOrEqual and lessOrEqual compare numbers, or two times of a day such as {{"left":"run.time","op":"greaterOrEqual","right":"18:00"}}. "right" is a plain text. To compare with an answer or a value of the run, write exactly one {{{{input.<name>}}}} or {{{{run.<name>}}}} there and add "variable":true. The result of a step cannot stand there.
 - For a yes/no AI review, tell the reviewer to reply with exactly PASS or FAIL and nothing else, and test its output with "op":"verdictIs" and "right":"PASS" or "FAIL". Any other reply fails the Condition instead of picking a branch. Never search for PASS or FAIL inside a longer reply.
 - Keep numbers bounded: timeoutSecs 1-43200 (most AI steps want 3600-14400), maxAttempts 1-10, maxVisits 1-100.
 - Reviewers and counts are exact requirements. If asked for Claude Fable once or twice based on findings, run the first Fable review, conditionally run the second Fable review only when its findings justify it, and map both to the Claude Fable profile. If asked for Codex once, include exactly one Codex review after the requested fixes. Never reuse a Codex-mapped role for a Claude review. If no matching role exists, say so in explanation and add a clearly labeled Human Approval setup gate. Do not add reviewers that nobody asked for.
@@ -3268,6 +3281,44 @@ Good luck!"#;
             clauses.iter().map(|c| c.op).collect::<Vec<_>>(),
             vec![NotContains, GreaterOrEqual, NotEquals, LessOrEqual]
         );
+    }
+
+    #[test]
+    fn a_new_step_compares_with_an_answer_and_a_saved_one_keeps_its_text() {
+        let text = r#"{"version":1,"name":"Hours","explanation":"x","inputs":[{"name":"closes","type":"text"}],"nodes":[
+{"key":"start","type":"start"},
+{"key":"late","type":"condition","label":"Late?","config":{"condition":{"logic":"and","clauses":[
+{"left":"run.time","op":"less","right":"{{input.closes}}"},
+{"left":"run.weekday","op":"equals","right":"Monday"}]}}},
+{"key":"end","type":"end"}],
+"edges":[{"from":"start","to":"late"},{"from":"late","to":"end","label":"true"},{"from":"late","to":"end","label":"false"}]}"#;
+        let proposal = parse_proposal(text).expect("parse");
+        let preview = compile_proposal(&proposal, &role_map(), "wf-1", None).expect("compile");
+        assert!(preview.blocking_errors().is_empty());
+        let marks = |workflow: &Workflow| -> Vec<bool> {
+            let conditions = workflow
+                .nodes
+                .iter()
+                .filter_map(|n| n.config.condition.as_ref());
+            let clauses = conditions.flat_map(|c| &c.clauses);
+            clauses.map(|clause| clause.variable).collect()
+        };
+        assert_eq!(marks(&preview.workflow), [true, false]);
+
+        let mut saved = preview.workflow.clone();
+        for node in &mut saved.nodes {
+            for clause in node
+                .config
+                .condition
+                .iter_mut()
+                .flat_map(|c| &mut c.clauses)
+            {
+                clause.variable = false;
+            }
+        }
+        let ids = saved.nodes.iter().map(|node| node.id.clone()).collect();
+        compare_with_values(&mut saved, &ids);
+        assert_eq!(marks(&saved), [false, false]);
     }
 
     #[test]

@@ -121,6 +121,7 @@ export function StartRunDialog({
   initialMode = 'live',
   limited = false,
   initialInputs,
+  note,
   onInputsChange,
   onStart,
   onClose,
@@ -130,6 +131,8 @@ export function StartRunDialog({
   initialMode?: StartMode;
   limited?: boolean;
   initialInputs?: Record<string, string>;
+  /** What is different this time. */
+  note?: string | undefined;
   onInputsChange?: (values: Record<string, string>) => void;
   onStart: (inputs: Record<string, string>, options: RunOptions) => Promise<void>;
   onClose: () => void;
@@ -373,6 +376,7 @@ export function StartRunDialog({
           {offered.map(modeCard)}
         </div>
       )}
+      {note !== undefined && <p className="field-hint">{note}</p>}
       {rehearsing && <RehearsalPlan steps={plan} />}
       {!limited && !dryRun && (
         <>

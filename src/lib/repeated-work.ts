@@ -211,6 +211,8 @@ const byHand = (run: StoredRun): boolean =>
   !isNestedRun(run) &&
   !run.id.startsWith('run-sched') &&
   run.inputs?.['automationKind'] === undefined &&
+  // Once more with what an event brought.
+  run.inputs?.['watcherKind'] === undefined &&
   run.execution?.startedBy === undefined &&
   run.execution?.recoveredFrom === undefined;
 

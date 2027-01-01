@@ -110,11 +110,12 @@ customer, needs your computer.
 - **Answer Customer Messages** writes an answer from your facts, in the language of the customer. It
   compares every price, date and promise with what you wrote. Each answer waits for you, or
   clear ones go out alone, as you choose. Complaints, refunds and everything that your facts do not
-  say are handed over to you.
+  say are handed over to you first. Then the customer reads that a colleague answers, if the workflow may
+  write by itself.
 - **Requests from Messages into a Table** puts who asked for what into a table and tells you. It answers
   nothing.
 - **Reply When We Are Closed** writes your own words outside your opening hours, at most once in 12
-  hours. It uses no AI.
+  hours. You can close after midnight too. It uses no AI.
 
 Or describe your own in **Build with AI**: “When a customer writes on Telegram, answer from our price
 list. Ask me before anything goes out.”

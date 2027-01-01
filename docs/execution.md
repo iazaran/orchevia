@@ -628,6 +628,9 @@ their outputs while displayed.
 A run that waits for a person shows its question first and keeps the buttons for
 the answer in view. A finished run offers Run again, which opens the start form
 with the same answers, and Change how it works, which opens its workflow.
+What an event brought, such as the text of a mail, still counts as written by
+somebody else when the run starts again. A run that a chat message started works
+with the example conversation then, so nobody gets the answer a second time.
 Use Edit saved workflow to return to the editable definition. Historical runs
 created before snapshots use the saved definition as their existing fallback.
 
