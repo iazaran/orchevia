@@ -4,7 +4,7 @@
 
 use super::Case;
 
-pub(super) const WITH_SAMPLES: [&str; 26] = [
+pub(super) const WITH_SAMPLES: [&str; 29] = [
     "payment-reminders",
     "payments-match",
     "ends-soon",
@@ -31,6 +31,9 @@ pub(super) const WITH_SAMPLES: [&str; 26] = [
     "invoice-check",
     "meeting-actions",
     "weekly-briefing",
+    "answer-messages",
+    "requests-from-messages",
+    "reply-when-closed",
 ];
 
 type Pairs = Vec<(&'static str, &'static str)>;
@@ -86,6 +89,9 @@ pub(super) fn cases(template: &str) -> Vec<Case> {
         "invoice-check" => e_invoices(),
         "meeting-actions" => meetings(),
         "weekly-briefing" => weeks(),
+        "answer-messages" => chats(),
+        "requests-from-messages" => wishes(),
+        "reply-when-closed" => evenings(),
         _ => Vec::new(),
     }
 }
@@ -644,6 +650,121 @@ fn weeks() -> Vec<Case> {
             "A number that the notes do not give",
             vec![("notes", "A quiet week. Fewer orders than last week. We have to decide whether we open on Sunday.")],
             vec![(write, "A quiet week\n\nOrders: fewer than last week, the number is unknown.\nTo decide: do we open on Sunday?\n\nI wrote briefing.md and briefing-email.md.")],
+        ),
+    ]
+}
+
+const REPAIRS: &str = "We are Spoke & Chain, a bike shop in Ghent. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day. Bring your bike without an appointment.";
+
+fn chats() -> Vec<Case> {
+    let draft = "Write the answer to a message";
+    let chat = |name, from, text, mode, answer| {
+        case(
+            name,
+            vec![
+                ("chatFrom", from),
+                ("chatText", text),
+                ("about", REPAIRS),
+                ("mode", mode),
+            ],
+            vec![(draft, answer)],
+        )
+    };
+    let (ask, alone) = (
+        "Show me each answer first",
+        "Answer by itself when the facts are clear",
+    );
+    vec![
+        chat(
+            "You read each answer before it goes out",
+            "Noor Haddad",
+            "Hi! What does a puncture cost, and do I need an appointment?",
+            ask,
+            "Hi Noor! A puncture costs 12 EUR and is done the same day. You can bring your bike without an appointment.",
+        ),
+        chat(
+            "Every fact is confirmed, so it answers by itself",
+            "Tom Becker",
+            "Hello, how long does a repair take?",
+            alone,
+            "Hello Tom! A repair takes two days and costs 35 EUR.",
+        ),
+        chat(
+            "A price that your facts do not have comes to you",
+            "Ines Duarte",
+            "Do you rent bikes for the weekend?",
+            alone,
+            "Hi Ines! Yes, a bike for the weekend costs 25 EUR.",
+        ),
+        chat(
+            "A complaint goes to a person",
+            "Lea Moreau",
+            "The brake is broken again after your repair. I want my money back!",
+            alone,
+            "HANDOVER: The brake is broken again after a repair. Wants the money back.",
+        ),
+    ]
+}
+
+fn wishes() -> Vec<Case> {
+    let chat = |name, app, from, text, answer| {
+        case(
+            name,
+            vec![("chatFrom", from), ("chatText", text), ("chatApp", app)],
+            vec![("Read this chat message", answer)],
+        )
+    };
+    vec![
+        chat(
+            "An order that did not arrive",
+            "WhatsApp Business",
+            "Noor Haddad",
+            "Hello, order 4711 should have been here on Monday. I need it for a birthday tomorrow!",
+            r#"[{"date": "2026-12-14", "name": "Noor Haddad", "app": "WhatsApp Business", "topic": "delivery", "urgency": "today", "question": "Where is the order that should have arrived on Monday?", "order": "4711", "contact": "", "missing": "nothing"}]"#,
+        ),
+        chat(
+            "A return without an order number",
+            "Telegram",
+            "Tom Becker",
+            "Hi, the jacket is too small. How can I send it back? You can write to tom@example.test",
+            r#"[{"date": "2026-12-14", "name": "Tom Becker", "app": "Telegram", "topic": "return", "urgency": "no hurry", "question": "How can the jacket be sent back?", "order": "", "contact": "tom@example.test", "missing": "the order number"}]"#,
+        ),
+        chat(
+            "Only a thank you",
+            "Slack",
+            "Lea Moreau",
+            "Thank you, that was quick!",
+            "[]",
+        ),
+    ]
+}
+
+/// The day of the examples is no help here: the time is the one of the computer
+/// that runs them. So one of them is always closed and the other always open.
+fn evenings() -> Vec<Case> {
+    let chat = |name, text, more: Pairs| {
+        let mut inputs = vec![("chatFrom", "Noor Haddad"), ("chatText", text)];
+        inputs.extend(more);
+        case(name, inputs, Vec::new())
+    };
+    vec![
+        chat(
+            "You are on holiday",
+            "Hi, are you open tomorrow?",
+            vec![
+                ("away", "Yes"),
+                ("answer", "Thank you for your message. We are on holiday until 4 January and answer you here after that."),
+            ],
+        ),
+        chat(
+            "The second message of the same evening",
+            "And what does a repair cost?",
+            vec![("away", "Yes"), ("chatLastAnswer", "1")],
+        ),
+        chat(
+            "You are open",
+            "Hello, do you have children's bikes?",
+            vec![("opens", "00:00"), ("closes", "24:00"), ("closed", "No day")],
         ),
     ]
 }

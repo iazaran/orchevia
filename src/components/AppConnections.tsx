@@ -45,6 +45,14 @@ const uses = (workflow: Workflow, one: AppConnection): boolean =>
 const needsCompany = (app: BusinessApp, { company }: AppConnection): boolean =>
   app.who?.list !== undefined && company === undefined;
 
+/** What to know about a service before choosing it. */
+export const startingNote = (app: BusinessApp): string | null =>
+  needsReceiver(app)
+    ? 'Needs a free receiver'
+    : app.id === 'telegram'
+      ? 'Easiest to start with'
+      : null;
+
 /** How the collecting goes for each connection, as long as the page is open. */
 function useChatLines(wanted: boolean): ChatLine[] {
   const [lines, setLines] = useState<ChatLine[]>([]);
@@ -186,7 +194,7 @@ export function AppConnections({
     <AppTiles
       apps={ownApps}
       connections={connections ?? []}
-      more={(app) => (needsReceiver(app) ? 'Needs a free receiver' : null)}
+      more={messages ? startingNote : () => null}
       onOpen={again}
     />
   );

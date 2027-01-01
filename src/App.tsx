@@ -81,9 +81,10 @@ export function App(): React.JSX.Element {
   const notifications = useAppStore((s) => s.notifications);
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
+  const chats = useAppStore((s) => s.chats);
   const inbox = useMemo(
-    () => inboxCount(notifications, mergeActiveRuns(runs, activeRuns)),
-    [notifications, runs, activeRuns],
+    () => inboxCount(notifications, mergeActiveRuns(runs, activeRuns), chats),
+    [notifications, runs, activeRuns, chats],
   );
   const running = useMemo(
     () =>
@@ -368,6 +369,7 @@ export function App(): React.JSX.Element {
       refreshed = Date.now();
       const state = useAppStore.getState();
       void state.refreshNotifications();
+      void state.refreshChats();
       // Scheduled and watcher runs start on their own: keep the sidebar's
       // running count true on every page while the window is in view.
       if (document.visibilityState === 'visible') {

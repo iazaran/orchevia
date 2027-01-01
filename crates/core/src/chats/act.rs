@@ -100,6 +100,15 @@ pub(super) fn named(name: &str, service: &str) -> String {
     }
 }
 
+/// “New message from Anna Peeters on Telegram”
+pub(super) fn arrived(name: &str, service: &str) -> String {
+    if name.is_empty() {
+        format!("New message on {service}")
+    } else {
+        format!("New message from {name} on {service}")
+    }
+}
+
 /// The beginning of a message, for a notification.
 pub(super) fn first_words(text: &str) -> String {
     match crate::watch::plain_line(text, 160) {
@@ -110,6 +119,16 @@ pub(super) fn first_words(text: &str) -> String {
 
 fn broken(error: impl std::fmt::Display) -> Trouble {
     Trouble::here(error.to_string())
+}
+
+/// Whether a line of a notification is of the app. The others are what a
+/// customer wrote or an AI said about it, and stay as they are.
+pub(crate) fn is_ours(line: &str) -> bool {
+    line.starts_with("New message ")
+        || line.starts_with("An answer did not arrive: ")
+        || line.ends_with(" waits for you")
+        || line.ends_with(" did not get the answer")
+        || ["Handed over to you", "A file"].contains(&line)
 }
 
 /// Find out where it goes. Returns what the place of an approval is made of.
@@ -316,9 +335,12 @@ pub(crate) async fn run(
         "answer" | "send-message" | "send-template" => {
             let goes = goes()?;
             if goes.chat == EXAMPLE {
-                return Err(Trouble::here(
-                    "This is the conversation of an example, so nothing was sent.",
-                ));
+                let mut done = single(vec![
+                    ("name", goes.name.into()),
+                    ("conversation", goes.chat.into()),
+                ]);
+                done.note = "This is the conversation of an example, so nothing was sent.".into();
+                return Ok(done);
             }
             let mut line = match door.line() {
                 Some(line) => line,

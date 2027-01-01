@@ -116,6 +116,14 @@ const SAMPLES: readonly {
   },
 ];
 
+/** The hours since somebody answered here, 9999 when nobody did. */
+function hoursSince(chat: StoredChat): number {
+  const last = chat.messages.filter(({ way }) => way === 'out').at(-1);
+  if (last === undefined) return 9999;
+  const hours = Math.floor((Date.now() - Date.parse(last.at)) / 3_600_000);
+  return Math.min(Math.max(hours, 0), 9999);
+}
+
 export class MockChats {
   constructor(private readonly host: Host) {}
 
@@ -397,7 +405,7 @@ export class MockChats {
     this.keep(all);
     if (person && !unseen)
       this.host.tell(
-        `${letter.name} on ${serviceName(letter.app)}`,
+        `New message from ${letter.name} on ${serviceName(letter.app)}`,
         letter.text || 'A file',
       );
     return chat.id;
@@ -440,6 +448,7 @@ export class MockChats {
             chatHistory:
               outsideText(this.history(chat, first)) || '(this is the first message)',
             chatFiles: JSON.stringify(files.filter((path) => path !== '')),
+            chatLastAnswer: String(hoursSince(chat)),
           },
           took: (run: string) => {
             this.change(chat.id, (one) => {
@@ -581,8 +590,8 @@ export class MockChats {
       }
       return [{ name: goes.name, conversation: goes.id }];
     }
-    if (goes.id === EXAMPLE)
-      throw new Error('This is the conversation of an example, so nothing was sent.');
+    // Nothing is sent to the conversation of an example.
+    if (goes.id === EXAMPLE) return [{ name: goes.name, conversation: goes.id }];
     const chat = this.kept().find((one) => one.id === goes.id);
     if (deed.id === 'answer' && chat !== undefined) {
       const closed = this.closed(chat);

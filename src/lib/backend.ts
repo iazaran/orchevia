@@ -672,7 +672,7 @@ import {
   parseBudget,
   type BudgetStatus,
 } from './budget';
-import { localDay, localMinute, type RunStamp } from './dashboard';
+import { localDay, localMinute, runMoment, type RunStamp } from './dashboard';
 import { AGAIN_SETTING, MAX_AGAIN_BYTES, readAgain } from './first-use';
 import { BY_HAND_SETTING, MAX_BY_HAND_BYTES, readByHand } from './time-back';
 import {
@@ -2915,7 +2915,7 @@ function mockStepCommand(
 ): string {
   const vars: Record<string, string> = {
     'run.id': runId,
-    'run.date': day,
+    ...runMoment(Date.now(), day),
     'workflow.id': workflow.id,
     'workflow.name': workflow.name,
   };
@@ -12325,10 +12325,9 @@ function mockVariables(
     'workflow.name': workflow.name,
     'run.id': typeof run === 'string' ? run : run.id,
     // A test on past work goes back to its day.
-    'run.date':
-      typeof run === 'string' || run.execution?.trial === undefined
-        ? localDay(Date.now())
-        : exampleDay(run.execution.trial),
+    ...(typeof run === 'string' || run.execution?.trial === undefined
+      ? runMoment(Date.now())
+      : runMoment(Date.now(), exampleDay(run.execution.trial))),
     'workflow.id': workflow.id,
   };
   for (const input of workflow.inputs ?? []) {

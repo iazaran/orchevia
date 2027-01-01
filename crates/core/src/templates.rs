@@ -17,6 +17,7 @@ use std::collections::HashMap;
 
 mod business;
 mod everyday;
+mod messages;
 pub mod samples;
 mod secrets;
 mod sources;
@@ -689,6 +690,7 @@ pub fn builtin_templates() -> Vec<Template> {
     ];
     all.extend(everyday::all());
     all.extend(business::all());
+    all.extend(messages::all());
     for template in &mut all {
         crate::engine::mark_exact(&mut template.workflow, |_| true);
         let samples = samples::of(&template.id);
@@ -3661,6 +3663,8 @@ done
                 ("mailSubject", "Booking 12/2026"),
                 ("mailText", "We arrive on Friday."),
                 ("mailFiles", "[]"),
+                ("chatFrom", "Ana Lind"),
+                ("chatText", "How long does a repair take?"),
                 ("place", "Check-in from 3 pm"),
                 ("filePath", data_file.as_str()),
                 ("fileNames", "it's new.txt"),
@@ -4680,7 +4684,7 @@ done
                 template.id
             );
         }
-        assert_eq!(builtin_templates().len(), 70);
+        assert_eq!(builtin_templates().len(), 73);
     }
 
     #[test]

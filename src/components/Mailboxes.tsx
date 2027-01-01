@@ -392,7 +392,12 @@ export function MailboxSection(): React.JSX.Element {
 
   const access = left === null ? null : outlookAccessPage(left);
   return (
-    <section className="settings-card" aria-labelledby="settings-mailboxes-title">
+    <section
+      id="settings-mailboxes"
+      className="settings-card"
+      aria-labelledby="settings-mailboxes-title"
+      tabIndex={-1}
+    >
       <h2 id="settings-mailboxes-title" className="section-title">
         Mailboxes
       </h2>

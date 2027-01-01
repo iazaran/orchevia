@@ -10,7 +10,7 @@ import type { RunExecution } from './run-controls';
  */
 
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
-import { clauseOp, isVerdict } from './conditions';
+import { clauseOp, comparedValue, isVerdict } from './conditions';
 import { errorMessage } from './errors';
 import { shown } from './language';
 import { isFullPath, joinPath } from './paths';
@@ -2587,13 +2587,15 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if (condition.clauses.length === 0)
           error('condition-required', 'Say what this condition looks at.', at);
         for (const clause of condition.clauses) {
-          const problem = variableRefProblem(wf, clause.left, nodeIds);
-          if (problem !== null)
-            error(
-              'condition-unknown-ref',
-              `Condition references unknown variable: ${problem}`,
-              at,
-            );
+          for (const name of [clause.left, comparedValue(clause.right)]) {
+            const problem = name === null ? null : variableRefProblem(wf, name, nodeIds);
+            if (problem !== null)
+              error(
+                'condition-unknown-ref',
+                `Condition references unknown variable: ${problem}`,
+                at,
+              );
+          }
           if (clauseOp(clause) === 'verdictIs' && !isVerdict(clause.right))
             error(
               'condition-verdict-invalid',

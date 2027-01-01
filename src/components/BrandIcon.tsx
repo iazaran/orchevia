@@ -20,6 +20,7 @@ import {
   siDatadog,
   siDeepl,
   siDigitalocean,
+  siDiscord,
   siDropbox,
   siDuckduckgo,
   siElasticsearch,
@@ -81,12 +82,14 @@ import {
   siStrava,
   siStripe,
   siSupabase,
+  siTelegram,
   siTerraform,
   siTicktick,
   siTodoist,
   siTrello,
   siVercel,
   siWebflow,
+  siWhatsapp,
   siWikipedia,
   siWoocommerce,
   siWordpress,
@@ -190,6 +193,10 @@ const MCP_ICONS: Record<string, SimpleIcon> = {
   mailchimp: siMailchimp,
   bitly: siBitly,
   semrush: siSemrush,
+  telegram: siTelegram,
+  discord: siDiscord,
+  whatsapp: siWhatsapp,
+  'whatsapp-twilio': siWhatsapp,
 };
 
 /** Brands without a glyph here: initials on the brand's own colour. */
@@ -234,6 +241,7 @@ const MCP_MARKS: Record<string, { mark: string; color: string }> = {
   tally: { mark: 'T', color: '#2F2F2F' },
   qonto: { mark: 'Q', color: '#1D1D1B' },
   mollie: { mark: 'M', color: '#1A1A1A' },
+  teams: { mark: 'T', color: '#4B53BC' },
 };
 
 /** Local setups drawn with Orchevia's own line icons. */

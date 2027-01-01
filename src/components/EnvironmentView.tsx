@@ -8,6 +8,7 @@ import { appCategories } from '../lib/app-words';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import {
   availableApps,
+  offersMessages,
   type AppConnection,
   type BusinessApp,
 } from '../lib/business-apps';
@@ -51,7 +52,7 @@ import { CheckList, SetupCheckPanel } from './SetupCheck';
 import { CopyButton } from './CopyButton';
 import { RegistryGuide, RegistrySearch } from './RegistryApps';
 import { Segmented } from './Segmented';
-import { AppConnections } from './AppConnections';
+import { AppConnections, MessageConnections } from './AppConnections';
 import { AppKeys } from './AppKeys';
 import { AppTiles } from './AppPicker';
 import { AppSetup, type AppWays } from './AppSetup';
@@ -378,8 +379,30 @@ export function AppsView(): React.JSX.Element {
           Connect what your workflows should open for you. Your sign-ins and keys stay on
           this computer.
         </p>
-        <AppConnections connections={connections} reload={reload} />
+        <nav className="apps-jump" aria-label="On this page">
+          {[
+            ...(offersMessages() ? [['settings-messages', 'Messages'] as const] : []),
+            ['settings-mailboxes', 'Mailboxes'] as const,
+            ['settings-business', 'Business apps'] as const,
+            ['apps-yours', 'Apps for your AI'] as const,
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className="chip-toggle"
+              onClick={() => {
+                const section = document.getElementById(id);
+                section?.scrollIntoView({ block: 'start' });
+                section?.focus({ preventScroll: true });
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <MessageConnections connections={connections} reload={reload} />
         <MailboxSection />
+        <AppConnections connections={connections} reload={reload} />
 
         <section id="apps-yours" aria-labelledby="apps-yours-title" tabIndex={-1}>
           <h2 id="apps-yours-title" className="section-title">

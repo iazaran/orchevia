@@ -51,6 +51,23 @@ export function localDay(time: number): string {
   return `${String(date.getFullYear())}-${month}-${day}`;
 }
 
+/** What a step knows about the start of its run (Rust `Moment`). `day` is the
+ * one of a test on past work. */
+export function runMoment(
+  time: number,
+  day = localDay(time),
+): Record<'run.date' | 'run.time' | 'run.weekday', string> {
+  const [year = 0, month = 1, date = 1] = day.split('-').map(Number);
+  return {
+    'run.date': day,
+    'run.time': localMinute(time).slice(11),
+    // Always the English name, whatever the language of the app is.
+    'run.weekday': new Date(year, month - 1, date).toLocaleDateString('en-US', {
+      weekday: 'long',
+    }),
+  };
+}
+
 export interface ActivityDay {
   /** Local calendar day, `YYYY-MM-DD`. */
   day: string;

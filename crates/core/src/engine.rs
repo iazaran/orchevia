@@ -12,6 +12,7 @@
 //! - Commands run with inherited environment but a fixed, explicit working
 //!   directory; executable + args are passed separately (no shell).
 
+use crate::examples::Moment;
 use crate::nested::Tree;
 use crate::no_answer::Why;
 use crate::run_controls::{self, RecoveryChoice, RecoveryPlan, RunExecution, RunOptions};
@@ -775,7 +776,7 @@ impl Recovery {
         let run = &self.source;
         let names = (&*run.workflow_id, &*self.workflow.name, &*run.id);
         let language = told_in(db, run, &self.workflow);
-        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, language);
+        let vars = vars_of_rows(names, Some(moment_of(run)), &run.inputs, before, language);
         let origins =
             crate::outside::Origins::of_start(&self.workflow, &run.inputs, &run.execution);
         checking::Judge::of(node, vars, &origins)
@@ -9874,7 +9875,7 @@ fn build_vars(
 ) -> Result<HashMap<String, String>, EngineError> {
     let rows = db.list_node_results(run_id)?;
     let run = db.get_run(run_id)?;
-    let day = run.as_ref().map(day_of);
+    let moment = run.as_ref().map(moment_of);
     let names = (workflow_id, workflow_name, run_id);
     let told = run.filter(|_| rows.iter().any(tells_people));
     let workflow = match &told {
@@ -9884,7 +9885,7 @@ fn build_vars(
     let language = told
         .zip(workflow)
         .and_then(|(run, workflow)| told_in(db, &run, &workflow));
-    Ok(vars_of_rows(names, day, inputs, &rows, language))
+    Ok(vars_of_rows(names, moment, inputs, &rows, language))
 }
 
 /// Whether Orchevia wrote a report about this result.
@@ -9905,16 +9906,20 @@ pub(crate) fn told_in(
 }
 
 /// The day that a run takes for today: a test on past work goes back to then.
-fn day_of(run: &crate::db::StoredRun) -> String {
+fn moment_of(run: &crate::db::StoredRun) -> Moment {
+    let now = Moment::of(run.started_at);
     match &run.execution.trial {
-        Some(trial) => trial.day(),
-        None => crate::examples::day_in(run.started_at, None),
+        Some(trial) => Moment {
+            day: trial.day(),
+            ..now
+        },
+        None => now,
     }
 }
 
 fn vars_of_rows(
     (workflow_id, workflow_name, run_id): (&str, &str, &str),
-    day: Option<String>,
+    moment: Option<Moment>,
     inputs: &HashMap<String, String>,
     rows: &[crate::db::StoredNodeResult],
     language: Option<crate::language::Language>,
@@ -9923,8 +9928,12 @@ fn vars_of_rows(
     vars.insert("workflow.name".to_string(), workflow_name.to_string());
     vars.insert("workflow.id".to_string(), workflow_id.to_string());
     vars.insert("run.id".to_string(), run_id.to_string());
-    if let Some(day) = day {
-        vars.insert("run.date".to_string(), day);
+    if let Some(moment) = moment {
+        if let Some(name) = moment.weekday() {
+            vars.insert("run.weekday".to_string(), name);
+        }
+        vars.insert("run.time".to_string(), moment.time);
+        vars.insert("run.date".to_string(), moment.day);
     }
     for (key, value) in inputs {
         vars.insert(format!("input.{key}"), value.clone());

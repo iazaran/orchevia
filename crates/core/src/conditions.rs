@@ -120,18 +120,30 @@ pub fn eval_condition_in(
     })
 }
 
+/// The value that a clause compares with, when it names one: an input or the
+/// start of the run, such as `{{input.closes}}`. Everything else, results of
+/// steps included, is a text that stands there as it is.
+pub(crate) fn compared_value(right: &str) -> Option<&str> {
+    let name = right.trim().strip_prefix("{{")?.strip_suffix("}}")?.trim();
+    let named = name.starts_with("input.") || name.starts_with("run.");
+    (named && crate::prompt::is_valid_name(name)).then_some(name)
+}
+
 fn eval_clause(
     clause: &ConditionClause,
     vars: &HashMap<String, String>,
     language: Option<Language>,
 ) -> Result<bool, String> {
-    let left = vars.get(&clause.left).ok_or_else(|| {
-        format!(
-            "Unknown variable '{}'. Available: workflow.*, input.*, node.*.",
-            clause.left
-        )
-    })?;
-    let right = &clause.right;
+    let known = |name: &str| {
+        vars.get(name).ok_or_else(|| {
+            format!("Unknown variable '{name}'. Available: workflow.*, input.*, node.*.")
+        })
+    };
+    let left = known(&clause.left)?;
+    let right = match compared_value(&clause.right) {
+        Some(name) => known(name)?,
+        None => &clause.right,
+    };
     let is_any = |same: &dyn Fn(&String) -> bool| forms_of_reason(right, language).iter().any(same);
     Ok(match clause.op {
         ConditionOp::Equals => is_any(&|one| left == one),
@@ -152,14 +164,17 @@ fn eval_clause(
         | ConditionOp::Less
         | ConditionOp::GreaterOrEqual
         | ConditionOp::LessOrEqual => {
-            let l: f64 = left
-                .trim()
-                .parse()
-                .map_err(|_| format!("'{}' is not numeric (value '{}').", clause.left, left))?;
-            let r: f64 = right
-                .trim()
-                .parse()
-                .map_err(|_| format!("Right side '{right}' is not numeric."))?;
+            // Two times of a day, such as `{{run.time}}` and 18:00.
+            let (l, r) = match (clock(left), clock(right)) {
+                (Some(l), Some(r)) => (l, r),
+                _ => (
+                    (left.trim().parse::<f64>()).map_err(|_| {
+                        format!("'{}' is not numeric (value '{}').", clause.left, left)
+                    })?,
+                    (right.trim().parse::<f64>())
+                        .map_err(|_| format!("Right side '{right}' is not numeric."))?,
+                ),
+            };
             match clause.op {
                 ConditionOp::Greater => l > r,
                 ConditionOp::Less => l < r,
@@ -169,6 +184,17 @@ fn eval_clause(
             }
         }
     })
+}
+
+/// The minutes of a time such as `8:30`. 24:00 is the end of the day.
+fn clock(text: &str) -> Option<f64> {
+    let (hour, minute) = text.trim().split_once(':')?;
+    let number = |part: &str, most: u32| {
+        let fits = (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
+        part.parse::<u32>().ok().filter(|n| fits && *n <= most)
+    };
+    let minutes = number(hour, 24)? * 60 + number(minute, 59).filter(|_| minute.len() == 2)?;
+    (minutes <= 24 * 60).then_some(f64::from(minutes))
 }
 
 fn parse_clause(tokens: &[String]) -> Result<ConditionClause, String> {
@@ -285,6 +311,52 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_time_is_compared_with_the_hours_that_a_person_gave() {
+        let vars = HashMap::from([
+            ("run.time".to_string(), "08:30".to_string()),
+            ("input.opens".to_string(), "9:00".to_string()),
+            ("run.weekday".to_string(), "Sunday".to_string()),
+            ("input.closed".to_string(), "Saturday, Sunday".to_string()),
+            ("node.a.output".to_string(), "{{input.opens}}".to_string()),
+        ]);
+        let says = |left: &str, op, right: &str| {
+            let clause = ConditionClause {
+                left: left.into(),
+                op,
+                right: right.into(),
+            };
+            let config = ConditionConfig {
+                logic: ConditionLogic::And,
+                clauses: vec![clause],
+            };
+            eval_condition(&config, &vars)
+        };
+        assert_eq!(
+            says("run.time", ConditionOp::Less, "{{input.opens}}"),
+            Ok(true)
+        );
+        assert_eq!(says("run.time", ConditionOp::Less, "24:00"), Ok(true));
+        assert_eq!(
+            says("input.closed", ConditionOp::Contains, "{{run.weekday}}"),
+            Ok(true)
+        );
+        // No time of a day, and a text that only looks like a time.
+        for wrong in ["25:00", "24:01", "9:5", "9", "soon"] {
+            assert!(
+                says("run.time", ConditionOp::Less, wrong).is_err(),
+                "{wrong}"
+            );
+        }
+        // The result of a step is a text, and so is a name of one.
+        assert_eq!(
+            says("node.a.output", ConditionOp::Equals, "{{node.a.output}}"),
+            Ok(false)
+        );
+        let unknown = says("run.time", ConditionOp::Less, "{{input.closes}}");
+        assert!(unknown.unwrap_err().contains("input.closes"));
     }
 
     #[test]

@@ -272,7 +272,11 @@ impl Ready<'_> {
         Planned {
             does: act::does(self.deed, &goes),
             target: goes.words(),
-            account: format!("the connection “{}”", goes.account),
+            account: if goes.account.is_empty() {
+                "an example, so nothing is sent".into()
+            } else {
+                format!("the connection “{}”", goes.account)
+            },
             limits: [&self.deed.careful, &self.deed.note]
                 .into_iter()
                 .filter(|text| !text.is_empty())

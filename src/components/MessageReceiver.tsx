@@ -59,7 +59,7 @@ function SetUp({
             account. It keeps each message until your computer fetches it, for 7 days at
             most.
           </p>
-          <ol className="steps-list">
+          <ol className="receiver-steps">
             <li>
               Make a free account at Cloudflare if you have none, and confirm your email
               address.

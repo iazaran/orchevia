@@ -1,4 +1,228 @@
 {
+  "answer-messages": [
+    {
+      "name": "You read each answer before it goes out",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Spoke & Chain, a bike shop in Ghent. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day. Bring your bike without an appointment.",
+        "chatFrom": "Noor Haddad",
+        "chatHistory": "",
+        "chatId": "example",
+        "chatText": "Hi! What does a puncture cost, and do I need an appointment?",
+        "file": "",
+        "mode": "Show me each answer first",
+        "notice": "You are writing with our AI assistant. A person helps you too: just ask.",
+        "wait": "Thank you for your message. A colleague answers you here as soon as possible."
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Hi Noor! A puncture costs 12 EUR and is done the same day. You can bring your bike without an appointment.",
+          "exitCode": 0
+        },
+        {
+          "step": "send",
+          "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+          "exitCode": 0,
+          "more": {
+            "app": {
+              "action": "answer",
+              "app": "conversations",
+              "values": {
+                "conversation": "example",
+                "name": "an example",
+                "text": "Name: an example\nConversation: example"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+        "actions": [
+          {
+            "nodeId": "send",
+            "step": "Answer in the conversation",
+            "what": "Answer in a conversation",
+            "text": "Conversation: example\nMessage: Hi Noor! A puncture costs 12 EUR and is done the same day. You can bring your bike without an appointment.\nSay once that an AI writes: You are writing with our AI assistant. A person helps you too: just ask."
+          }
+        ]
+      }
+    },
+    {
+      "name": "Every fact is confirmed, so it answers by itself",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Spoke & Chain, a bike shop in Ghent. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day. Bring your bike without an appointment.",
+        "chatFrom": "Tom Becker",
+        "chatHistory": "",
+        "chatId": "example",
+        "chatText": "Hello, how long does a repair take?",
+        "file": "",
+        "mode": "Answer by itself when the facts are clear",
+        "notice": "You are writing with our AI assistant. A person helps you too: just ask.",
+        "wait": "Thank you for your message. A colleague answers you here as soon as possible."
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Hello Tom! A repair takes two days and costs 35 EUR.",
+          "exitCode": 0
+        },
+        {
+          "step": "send",
+          "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+          "exitCode": 0,
+          "more": {
+            "app": {
+              "action": "answer",
+              "app": "conversations",
+              "values": {
+                "conversation": "example",
+                "name": "an example",
+                "text": "Name: an example\nConversation: example"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+        "actions": [
+          {
+            "nodeId": "send",
+            "step": "Answer in the conversation",
+            "what": "Answer in a conversation",
+            "text": "Conversation: example\nMessage: Hello Tom! A repair takes two days and costs 35 EUR.\nSay once that an AI writes: You are writing with our AI assistant. A person helps you too: just ask."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A price that your facts do not have comes to you",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Spoke & Chain, a bike shop in Ghent. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day. Bring your bike without an appointment.",
+        "chatFrom": "Ines Duarte",
+        "chatHistory": "",
+        "chatId": "example",
+        "chatText": "Do you rent bikes for the weekend?",
+        "file": "",
+        "mode": "Answer by itself when the facts are clear",
+        "notice": "You are writing with our AI assistant. A person helps you too: just ask.",
+        "wait": "Thank you for your message. A colleague answers you here as soon as possible."
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "Hi Ines! Yes, a bike for the weekend costs 25 EUR.",
+          "exitCode": 0
+        },
+        {
+          "step": "send",
+          "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+          "exitCode": 0,
+          "more": {
+            "app": {
+              "action": "answer",
+              "app": "conversations",
+              "values": {
+                "conversation": "example",
+                "name": "an example",
+                "text": "Name: an example\nConversation: example"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+        "actions": [
+          {
+            "nodeId": "send",
+            "step": "Answer in the conversation",
+            "what": "Answer in a conversation",
+            "text": "Conversation: example\nMessage: Hi Ines! Yes, a bike for the weekend costs 25 EUR.\nSay once that an AI writes: You are writing with our AI assistant. A person helps you too: just ask."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A complaint goes to a person",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "about": "We are Spoke & Chain, a bike shop in Ghent. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day. Bring your bike without an appointment.",
+        "chatFrom": "Lea Moreau",
+        "chatHistory": "",
+        "chatId": "example",
+        "chatText": "The brake is broken again after your repair. I want my money back!",
+        "file": "",
+        "mode": "Answer by itself when the facts are clear",
+        "notice": "You are writing with our AI assistant. A person helps you too: just ask.",
+        "wait": "Thank you for your message. A colleague answers you here as soon as possible."
+      },
+      "answers": [
+        {
+          "step": "draft",
+          "text": "HANDOVER: The brake is broken again after a repair. Wants the money back.",
+          "exitCode": 0
+        },
+        {
+          "step": "wait",
+          "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+          "exitCode": 0,
+          "more": {
+            "app": {
+              "action": "answer",
+              "app": "conversations",
+              "values": {
+                "conversation": "example",
+                "name": "an example",
+                "text": "Name: an example\nConversation: example"
+              }
+            }
+          }
+        },
+        {
+          "step": "hand",
+          "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+          "exitCode": 0,
+          "more": {
+            "app": {
+              "action": "hand-over",
+              "app": "conversations",
+              "values": {
+                "conversation": "example",
+                "name": "an example",
+                "text": "Name: an example\nConversation: example"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+        "actions": [
+          {
+            "nodeId": "wait",
+            "step": "Say that a colleague answers",
+            "what": "Answer in a conversation",
+            "text": "Conversation: example\nMessage: Thank you for your message. A colleague answers you here as soon as possible."
+          },
+          {
+            "nodeId": "hand",
+            "step": "Hand it over to me",
+            "what": "Hand a conversation over to a person",
+            "text": "Conversation: example\nWhy: HANDOVER: The brake is broken again after a repair. Wants the money back."
+          }
+        ]
+      }
+    }
+  ],
   "application-table": [
     {
       "name": "An application without a day to start",
@@ -1807,6 +2031,113 @@
       }
     }
   ],
+  "reply-when-closed": [
+    {
+      "name": "You are on holiday",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "answer": "Thank you for your message. We are on holiday until 4 January and answer you here after that.",
+        "away": "Yes",
+        "chatFrom": "Noor Haddad",
+        "chatId": "example",
+        "chatLastAnswer": "9999",
+        "chatText": "Hi, are you open tomorrow?",
+        "closed": "Saturday, Sunday",
+        "closes": "18:00",
+        "opens": "09:00"
+      },
+      "answers": [
+        {
+          "step": "send",
+          "text": "{\"name\": \"an example\", \"conversation\": \"example\"}",
+          "exitCode": 0,
+          "more": {
+            "app": {
+              "action": "answer",
+              "app": "conversations",
+              "values": {
+                "conversation": "example",
+                "name": "an example",
+                "text": "Name: an example\nConversation: example"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "Hi, are you open tomorrow?",
+        "actions": [
+          {
+            "nodeId": "send",
+            "step": "Say when you are back",
+            "what": "Answer in a conversation",
+            "text": "Conversation: example\nMessage: Thank you for your message. We are on holiday until 4 January and answer you here after that."
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New message from Noor Haddad” to your Inbox",
+            "text": "Hi, are you open tomorrow?"
+          }
+        ]
+      }
+    },
+    {
+      "name": "The second message of the same evening",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "answer": "Thank you for your message. We are closed right now and answer you here as soon as we are back.",
+        "away": "Yes",
+        "chatFrom": "Noor Haddad",
+        "chatId": "example",
+        "chatLastAnswer": "1",
+        "chatText": "And what does a repair cost?",
+        "closed": "Saturday, Sunday",
+        "closes": "18:00",
+        "opens": "09:00"
+      },
+      "expected": {
+        "text": "And what does a repair cost?",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New message from Noor Haddad” to your Inbox",
+            "text": "And what does a repair cost?"
+          }
+        ]
+      }
+    },
+    {
+      "name": "You are open",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "answer": "Thank you for your message. We are closed right now and answer you here as soon as we are back.",
+        "away": "No",
+        "chatFrom": "Noor Haddad",
+        "chatId": "example",
+        "chatLastAnswer": "9999",
+        "chatText": "Hello, do you have children's bikes?",
+        "closed": "No day",
+        "closes": "24:00",
+        "opens": "00:00"
+      },
+      "expected": {
+        "text": "Hello, do you have children's bikes?",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New message from Noor Haddad” to your Inbox",
+            "text": "Hello, do you have children's bikes?"
+          }
+        ]
+      }
+    }
+  ],
   "request-sorter": [
     {
       "name": "A late parcel without an order number",
@@ -2054,6 +2385,136 @@
         "mailFrom": "Bike News <news@bike-news.example>",
         "mailSubject": "Ten routes for the winter",
         "mailText": "This week: warm gloves, bright lights and quiet roads."
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "[]",
+        "actions": []
+      }
+    }
+  ],
+  "requests-from-messages": [
+    {
+      "name": "An order that did not arrive",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "chatApp": "WhatsApp Business",
+        "chatFrom": "Noor Haddad",
+        "chatHistory": "",
+        "chatId": "example",
+        "chatText": "Hello, order 4711 should have been here on Monday. I need it for a birthday tomorrow!",
+        "topics": "order, delivery, return, repair, question, complaint"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-14\", \"name\": \"Noor Haddad\", \"app\": \"WhatsApp Business\", \"topic\": \"delivery\", \"urgency\": \"today\", \"question\": \"Where is the order that should have arrived on Monday?\", \"order\": \"4711\", \"contact\": \"\", \"missing\": \"nothing\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Requests from messages.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-14\",\n      \"Name\": \"Noor Haddad\",\n      \"App\": \"WhatsApp Business\",\n      \"Topic\": \"delivery\",\n      \"Urgency\": \"today\",\n      \"Question\": \"Where is the order that should have arrived on Monday?\",\n      \"Order\": \"4711\",\n      \"Contact\": null,\n      \"Missing\": \"nothing\"\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Requests from messages.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "today, delivery: Where is the order that should have arrived on Monday?\nStill missing: nothing\n\nTable: 1 added.",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Requests from messages.csv",
+            "text": "[{\"date\": \"2026-12-14\", \"name\": \"Noor Haddad\", \"app\": \"WhatsApp Business\", \"topic\": \"delivery\", \"urgency\": \"today\", \"question\": \"Where is the order that should have arrived on Monday?\", \"order\": \"4711\", \"contact\": \"\", \"missing\": \"nothing\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New request from Noor Haddad” to your Inbox",
+            "text": "today, delivery: Where is the order that should have arrived on Monday?\nStill missing: nothing\n\nTable: 1 added."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A return without an order number",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "chatApp": "Telegram",
+        "chatFrom": "Tom Becker",
+        "chatHistory": "",
+        "chatId": "example",
+        "chatText": "Hi, the jacket is too small. How can I send it back? You can write to tom@example.test",
+        "topics": "order, delivery, return, repair, question, complaint"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"2026-12-14\", \"name\": \"Tom Becker\", \"app\": \"Telegram\", \"topic\": \"return\", \"urgency\": \"no hurry\", \"question\": \"How can the jacket be sent back?\", \"order\": \"\", \"contact\": \"tom@example.test\", \"missing\": \"the order number\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 added.\",\n  \"table\": \"Requests from messages.csv\",\n  \"added\": 1,\n  \"alreadyThere\": 0,\n  \"toReview\": 0,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-14\",\n      \"Name\": \"Tom Becker\",\n      \"App\": \"Telegram\",\n      \"Topic\": \"return\",\n      \"Urgency\": \"no hurry\",\n      \"Question\": \"How can the jacket be sent back?\",\n      \"Order\": null,\n      \"Contact\": \"tom@example.test\",\n      \"Missing\": \"the order number\"\n    }\n  ],\n  \"review\": []\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 1,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Requests from messages.csv",
+              "summary": "1 added.",
+              "toReview": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "no hurry, return: How can the jacket be sent back?\nStill missing: the order number\n\nTable: 1 added.",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Requests from messages.csv",
+            "text": "[{\"date\": \"2026-12-14\", \"name\": \"Tom Becker\", \"app\": \"Telegram\", \"topic\": \"return\", \"urgency\": \"no hurry\", \"question\": \"How can the jacket be sent back?\", \"order\": \"\", \"contact\": \"tom@example.test\", \"missing\": \"the order number\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “New request from Tom Becker” to your Inbox",
+            "text": "no hurry, return: How can the jacket be sent back?\nStill missing: the order number\n\nTable: 1 added."
+          }
+        ]
+      }
+    },
+    {
+      "name": "Only a thank you",
+      "day": "2026-12-14",
+      "language": "en",
+      "inputs": {
+        "chatApp": "Slack",
+        "chatFrom": "Lea Moreau",
+        "chatHistory": "",
+        "chatId": "example",
+        "chatText": "Thank you, that was quick!",
+        "topics": "order, delivery, return, repair, question, complaint"
       },
       "answers": [
         {

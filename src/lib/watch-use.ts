@@ -48,7 +48,7 @@ const ALSO: Partial<Record<WatcherKind, readonly string[]>> = {
   folderChanged: ['filePaths', 'fileNames'],
   newEntry: ['entries', 'entryList'],
   newMail: ['mailId', 'mailThread', 'mailAccount'],
-  newMessage: ['chatId', 'chatApp', 'chatFiles'],
+  newMessage: ['chatId', 'chatApp', 'chatFiles', 'chatLastAnswer'],
   workflowFailed: ['endedRunId'],
   workflowFinished: ['endedRunId'],
 };
@@ -64,7 +64,7 @@ export const brought = (kind: WatcherKind): readonly string[] => [
 /** An id of Orchevia itself, which only a start with a mail or a message can
  * fill in. */
 export const isOwnId = ({ name, required }: WorkflowInput): boolean =>
-  required !== true && [...(ALSO.newMail ?? []), 'chatId', 'chatApp'].includes(name);
+  required !== true && [...(ALSO.newMail ?? []), 'chatId', 'chatApp', 'chatLastAnswer'].includes(name);
 
 /** Whether a step reads anything of what arrives. */
 export function usesArrival(workflow: Workflow, kind: WatcherKind): boolean {

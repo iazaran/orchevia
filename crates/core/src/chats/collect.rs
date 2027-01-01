@@ -186,7 +186,7 @@ fn keep(db: &SqliteDb, line: &Line, letter: &Letter, bell: &Bell) -> Result<(), 
         .keep_letter(&line.app.id, &line.account, letter)
         .map_err(|error| Trouble::here(error.to_string()))?;
     if kept.tell {
-        let who = act::named(&letter.name, &line.app.name);
+        let who = act::arrived(&letter.name, &line.app.name);
         super::tell(db, &who, &act::first_words(&letter.text), None);
     }
     if kept.waits {
@@ -215,7 +215,8 @@ fn did_not_arrive(db: &SqliteDb, line: &Line, id: &str, why: &str) -> Result<(),
     {
         let place = db.chat_place(&chat).map_err(broken)?;
         let name = place.map_or_else(String::new, |place| place.name);
-        super::tell(db, &act::named(&name, &line.app.name), &note, None);
+        let who = act::named(&name, &line.app.name);
+        super::tell(db, &format!("{who} did not get the answer"), &note, None);
     }
     Ok(())
 }

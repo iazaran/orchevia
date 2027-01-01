@@ -349,6 +349,22 @@ fn level(ours: &Fact, theirs: &Fact) -> Level {
     }
 }
 
+const WEEKDAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+/// Whether two prices are for the same thing, as far as their words say it: "a
+/// repair costs 35 EUR, a puncture costs 12 EUR".
+fn same_words(ours: &Fact, theirs: &Fact) -> bool {
+    theirs.words.iter().any(|word| ours.words.contains(word))
+}
+
 /// "until 5 May" and "until 5 May 2027" are the same limit.
 fn same_limit(a: &str, b: &str) -> bool {
     let short = |limit: &str| {
@@ -368,7 +384,13 @@ fn compare(ours: &Fact, theirs: &Fact) -> Match {
     let same = match ours.base {
         Base::Date => {
             if a.unsure == "relative" || b.unsure == "relative" {
-                return if a.text == b.text {
+                // "Open on Saturday" is true in every week.
+                let weekly = WEEKDAYS.contains(&a.text.as_str())
+                    && ours.about == theirs.about
+                    && (ours.about == ["opening"] || ours.about == ["closing"]);
+                return if a.text == b.text && weekly {
+                    Match::Same
+                } else if a.text == b.text {
                     Match::Unsure("relative")
                 } else {
                     Match::Skip
@@ -1218,6 +1240,9 @@ impl<'a> Judge<'a> {
         let denies = fact.stance == "no";
         let mut supporters: Vec<(usize, bool)> = Vec::new();
         let mut rivals: Vec<(usize, bool)> = Vec::new();
+        // Other values that speak against this one only when they are for the
+        // same thing.
+        let mut listed: Vec<(usize, bool)> = Vec::new();
         let mut late: Vec<usize> = Vec::new();
         let mut doubts: Vec<(usize, &'static str)> = Vec::new();
         let mut unknown: Vec<usize> = Vec::new();
@@ -1309,8 +1334,10 @@ impl<'a> Judge<'a> {
                     } else {
                         doubts.push((index, why));
                     }
-                } else if opposes && certain && !seen.quoted && self.rivals(fact, seen) {
-                    if ours {
+                } else if opposes && certain && !seen.quoted {
+                    if !self.rivals(fact, seen) {
+                        listed.push((index, named));
+                    } else if ours {
                         late.push(index);
                     } else {
                         rivals.push((index, named));
@@ -1326,6 +1353,22 @@ impl<'a> Judge<'a> {
                 };
                 doubts.push((index, why));
             }
+        }
+        // A price list: with the price of the thing itself at hand, the one of
+        // another thing says nothing about it.
+        let words = |index: &usize| self.seen[*index].fact;
+        let priced = fact.base == Base::Price && fact.about.is_empty();
+        if priced && (supporters.iter()).any(|(one, _)| same_words(fact, words(one))) {
+            rivals.retain(|(one, _)| {
+                let other = words(one);
+                other.words.is_empty() || !other.about.is_empty() || same_words(fact, other)
+            });
+        } else if priced && !supporters.is_empty() {
+            // "A haircut is 65 EUR", and the list has 65 EUR for something else.
+            listed.retain(|(one, _)| {
+                !self.sources[self.seen[*one].source].theirs && same_words(fact, words(one))
+            });
+            rivals.append(&mut listed);
         }
         // What stands under the name of the person counts more than what is
         // true for everybody.

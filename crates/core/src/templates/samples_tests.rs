@@ -348,10 +348,25 @@ async fn sample(template: &str, case: &Case, github: &Path) -> Sample {
             .find(|row| row.status == "paused")
             .unwrap();
         let exact = crate::exact::exact_in(&asked.structured_json).unwrap();
+        // Somebody looked at what no source says, and knows that it is right.
+        let allow = (exact.actions.iter())
+            .flat_map(|action| {
+                let open = action.checks.iter().flat_map(|check| {
+                    let of_check = |one| (check.node_id.clone(), one);
+                    check.open().into_iter().map(of_check)
+                });
+                open.map(|(check, one)| crate::fact_check::Allow {
+                    node_id: action.node_id.clone(),
+                    check,
+                    key: one.key,
+                    note: "I know that this is right.".into(),
+                })
+            })
+            .collect();
         let yes = Reviewed {
             seen: exact.seen,
             edits: Vec::new(),
-            allow: Vec::new(),
+            allow,
         };
         let next = engine
             .claim_approval(

@@ -245,6 +245,7 @@ export function automationTriggerInputs(
       break;
     case 'newMessage':
       pending('chatId', 'chatApp', 'chatFrom', 'chatText', 'chatHistory', 'chatFiles');
+      pending('chatLastAnswer');
       break;
     case 'workflowFailed':
     case 'workflowFinished':

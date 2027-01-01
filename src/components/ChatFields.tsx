@@ -14,6 +14,7 @@ import { errorMessage } from '../lib/errors';
 import type { ChatRule, Watcher } from '../lib/scheduler';
 import { useAppStore } from '../store';
 import { AppConnect } from './AppConnect';
+import { startingNote } from './AppConnections';
 import { AppTiles } from './AppPicker';
 import { MessageReceiver } from './MessageReceiver';
 import { Modal } from './Modal';
@@ -157,7 +158,7 @@ export function ConnectService({
         <AppTiles
           apps={MESSAGE_APPS}
           connections={connections}
-          more={(one) => (needsReceiver(one) ? 'Needs a free receiver' : null)}
+          more={startingNote}
           onOpen={setApp}
         />
       </div>

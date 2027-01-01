@@ -249,11 +249,9 @@ pub(crate) fn key_of(db: &SqliteDb, app: &App, name: &str) -> Option<String> {
 
 /// Why a step with this connection cannot start, if it cannot.
 pub fn missing(db: &SqliteDb, app: &App, name: &str, scopes: bool) -> Option<String> {
+    // A conversation came over a connection, and the example needs none.
     if app.is_own() {
-        return lines(db).is_empty().then(|| {
-            "Connect Slack, WhatsApp, Telegram, Discord or Teams in Settings under Apps first."
-                .into()
-        });
+        return None;
     }
     let found = match find(db, app, name) {
         Ok(found) => found,

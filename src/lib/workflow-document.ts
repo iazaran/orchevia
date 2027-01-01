@@ -471,7 +471,7 @@ export function remapConfigReferences(
   }
   if (condition !== undefined) {
     mapped.condition = structuredClone(condition);
-    // Runtime conditions resolve only the left side; right operands are literals.
+    // The right side names an input or the start of the run, never a step.
     for (const clause of mapped.condition.clauses) {
       if (clause.left.startsWith('node.')) clause.left = reference(clause.left, map);
     }

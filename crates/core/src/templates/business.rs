@@ -217,7 +217,7 @@ fn sort(field: &str, descending: bool) -> DataOp {
     }
 }
 
-fn lines(template: &str, empty: &str) -> DataOp {
+pub(super) fn lines(template: &str, empty: &str) -> DataOp {
     lines_with(template, empty, &[])
 }
 
@@ -1121,7 +1121,7 @@ fn files() -> WorkflowInput {
 /// What the AI may use, and what it does with something that is missing.
 const FACTS: &str = "Use only these facts about us, and never invent a price, a date or a promise: {{input.about}}\nWhen a folder is named here, read the files in it that belong to this, and use their facts too: {{input.files}}\nWhere a fact is missing, write [please check: ...] in its place.";
 
-fn check(says: &str, test: Test) -> Check {
+pub(super) fn check(says: &str, test: Test) -> Check {
     Check {
         says: says.into(),
         test,
@@ -1131,7 +1131,7 @@ fn check(says: &str, test: Test) -> Check {
 }
 
 /// Nobody promises money that nobody confirmed.
-fn money_checks() -> Vec<Check> {
+pub(super) fn money_checks() -> Vec<Check> {
     let promise = |says: &str, never: Never| {
         check(
             says,
@@ -1153,7 +1153,7 @@ fn money_checks() -> Vec<Check> {
     ]
 }
 
-fn source(name: &str, text: &str) -> FactSource {
+pub(super) fn source(name: &str, text: &str) -> FactSource {
     FactSource {
         name: name.into(),
         text: text.into(),
@@ -1255,7 +1255,7 @@ fn drafted(
     )
 }
 
-fn theirs(name: &str, text: &str) -> FactSource {
+pub(super) fn theirs(name: &str, text: &str) -> FactSource {
     FactSource {
         theirs: true,
         ..source(name, text)
@@ -1320,7 +1320,7 @@ fn delay_message() -> Template {
 
 // -- Mails and papers into tables ------------------------------------------------
 
-fn field(name: &str, kind: FieldType, required: bool, key: bool) -> RecordField {
+pub(super) fn field(name: &str, kind: FieldType, required: bool, key: bool) -> RecordField {
     RecordField {
         name: name.into(),
         kind,

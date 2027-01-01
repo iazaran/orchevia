@@ -4961,6 +4961,113 @@
       "pass": true,
       "summary": "1 fact checked, it has a source.",
       "claims": ["supported | price | 50 EUR | 50 euros |  | House: Room -50 EUR"]
+    },
+    {
+      "name": "Chat: the price of one thing, and the source has one of another thing",
+      "text": "A puncture costs 12 EUR.",
+      "sources": [
+        {
+          "name": "Facts",
+          "text": "We are a bike shop. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day."
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | price | 12 EUR | 12 EUR |  | Facts: A puncture costs 12 EUR and is done the same day."
+      ]
+    },
+    {
+      "name": "Chat: the price of another thing",
+      "text": "A puncture costs 35 EUR.",
+      "sources": [
+        {
+          "name": "Facts",
+          "text": "We are a bike shop. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day."
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 is unclear.",
+      "claims": [
+        "unclear | price | 35 EUR | 35 EUR | Two sources say different things, and it is not known which one is newer. | Facts: A repair costs 35 EUR and takes two days. + Facts: A puncture costs 12 EUR and is done the same day."
+      ]
+    },
+    {
+      "name": "Chat: a list has this price for something else",
+      "text": "A haircut costs 65 EUR.",
+      "sources": [
+        {
+          "name": "Facts",
+          "text": "Prices:\n- Haircut: 30 EUR\n- Colour: 65 EUR"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 is unclear.",
+      "claims": [
+        "unclear | price | 65 EUR | 65 EUR | Two sources say different things, and it is not known which one is newer. | Facts: Prices:\n- Haircut: 30 EUR\n- Colour: 65 EUR + Facts: Prices:\n- Haircut: 30 EUR"
+      ]
+    },
+    {
+      "name": "Chat: a list has this price",
+      "text": "A haircut costs 30 EUR.",
+      "sources": [
+        {
+          "name": "Facts",
+          "text": "Prices:\n- Haircut: 30 EUR\n- Colour: 65 EUR"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | price | 30 EUR | 30 EUR |  | Facts: Prices:\n- Haircut: 30 EUR"
+      ]
+    },
+    {
+      "name": "Chat: open on a day of every week",
+      "text": "Yes, we are open on Saturday until 18:00.",
+      "sources": [
+        {
+          "name": "Facts",
+          "text": "We are a bike shop. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day."
+        }
+      ],
+      "pass": true,
+      "summary": "2 facts checked, all have a source.",
+      "claims": [
+        "supported | date | Saturday | Saturday |  | Facts: Open Tuesday to Saturday from 10:00 to 18:00.",
+        "supported | time | 18:00 | 18:00 |  | Facts: Open Tuesday to Saturday from 10:00 to 18:00."
+      ]
+    },
+    {
+      "name": "Chat: a weekday of one appointment stays unclear",
+      "text": "See you on Saturday at 11:00.",
+      "sources": [
+        {
+          "name": "Facts",
+          "text": "Appointment: Saturday 11:00."
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 is unclear.",
+      "claims": [
+        "unclear | date | Saturday | Saturday | A word such as tomorrow means another day in every message. | Facts: Appointment: Saturday 11:00.",
+        "supported | time | 11:00 | 11:00 |  | Facts: Appointment: Saturday 11:00."
+      ]
+    },
+    {
+      "name": "Chat: another language does not say which price it is",
+      "text": "Eine Reifenpanne kostet 12 EUR.",
+      "sources": [
+        {
+          "name": "Facts",
+          "text": "We are a bike shop. Open Tuesday to Saturday from 10:00 to 18:00. A repair costs 35 EUR and takes two days. A puncture costs 12 EUR and is done the same day."
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 is unclear.",
+      "claims": [
+        "unclear | price | 12 EUR | 12 EUR | Two sources say different things, and it is not known which one is newer. | Facts: A puncture costs 12 EUR and is done the same day. + Facts: A repair costs 35 EUR and takes two days."
+      ]
     }
   ]
 }

@@ -245,7 +245,11 @@ impl Scheduler {
         }
         let first = waiting.messages.first().map(|one| one.id);
         let history = self.db.chat_history(&waiting.chat, first).map_err(failed)?;
-        let event = event(rule, waiting, &history, &files)?;
+        let last = self.db.last_answer(&waiting.chat).map_err(failed)?;
+        // Nobody answered yet: that is longer ago than any time.
+        let hours = last.map_or(NEVER, |at| (Utc::now() - at).num_hours().clamp(0, NEVER));
+        let mut event = event(rule, waiting, &history, &files)?;
+        event.insert("chatLastAnswer".into(), hours.to_string());
         let ids: Vec<i64> = waiting.messages.iter().map(|one| one.id).collect();
         let number = uuid::Uuid::new_v4().to_string();
         let mark = format!("start:{number}");
@@ -317,6 +321,8 @@ fn service_name(rule: &ChatRule) -> &str {
     crate::business::app(&rule.app).map_or(rule.app.as_str(), |app| app.name.as_str())
 }
 
+/// The hours since the last answer when there is none.
+const NEVER: i64 = 9999;
 const FOLDER: &str = "Conversations";
 
 /// Where the runs for one conversation work, so that two customers never get

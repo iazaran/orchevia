@@ -586,7 +586,14 @@ pub fn announce(
     run_id: Option<&str>,
 ) {
     // The Inbox keeps English and shows it in the language of its reader.
-    let (title, body) = (say(title), say(body));
+    let words = |line: &str| {
+        if kind == "chat" && !crate::chats::act::is_ours(line) {
+            line.to_string()
+        } else {
+            say(line)
+        }
+    };
+    let (title, body) = (words(title), words(body));
     if let Some(forward) = FORWARDER.get().filter(|_| may_leave(db, run_id)) {
         forward(Outgoing {
             kind: kind.to_string(),

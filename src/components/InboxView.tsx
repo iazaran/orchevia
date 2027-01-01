@@ -1,15 +1,19 @@
 import { useRef, useState } from 'react';
+import { Conversations } from './Conversations';
 import { HelpMark } from './HelpMark';
 import { LinkedText } from './LinkedText';
 import { MenuButton } from './Menu';
 import { Notice } from './Notice';
+import { Segmented } from './Segmented';
 import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
 import { StartWarningButton } from './Preflight';
 import { UnsureActions, useUnsureActions, WaitingRuns } from './WaitingRuns';
 import { asWritten, entryWords, shown } from '../lib/language';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
-import { runsWaiting, saysItWaits } from '../lib/inbox';
+import { offersMessages } from '../lib/business-apps';
+import { chatName, serviceName, waitingChats } from '../lib/chats';
+import { isAboutChat, runsWaiting, saysItWaits } from '../lib/inbox';
 import { olderComputer } from '../lib/lookout';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { OTHER_AIS_KIND } from '../lib/other-ais';
@@ -46,10 +50,20 @@ export function InboxView(): React.JSX.Element {
     `${runs.map((run) => run.status).join()} ${String(notifications[0]?.id ?? 0)}`,
   );
   const someWait = tables !== null && tables.length > 0;
-  const waiting = asking.size + (tables?.length ?? 0);
+  const chats = useAppStore((s) => s.chats);
+  const openChat = useAppStore((s) => s.openChat);
+  const setOpenChat = useAppStore((s) => s.setOpenChat);
+  const readsMessages = useAppStore((s) =>
+    s.watchers.some(({ kind }) => kind === 'newMessage'),
+  );
+  const talks = offersMessages() && (chats.length > 0 || readsMessages);
+  const inChats = openChat !== null;
+  const mine = chats.filter(({ state, unread }) => state === 'person' && unread > 0);
+  const waiting = asking.size + (tables?.length ?? 0) + waitingChats(chats);
   const visible = notifications.filter(
     (n) =>
       (showRead || !n.read) &&
+      !isAboutChat(n) &&
       !(!showRead && saysItWaits(n, asking)) &&
       // The tables stand above.
       !(!showRead && n.kind === 'records' && someWait),
@@ -64,6 +78,7 @@ export function InboxView(): React.JSX.Element {
   const nothing =
     visible.length === 0 &&
     asking.size === 0 &&
+    mine.length === 0 &&
     !someWait &&
     (unsure.actions?.length ?? 0) === 0;
 
@@ -128,7 +143,7 @@ export function InboxView(): React.JSX.Element {
     else setView('automations');
   };
 
-  const unread = notifications.filter((n) => !n.read).length;
+  const unread = notifications.filter((n) => !n.read && !isAboutChat(n)).length;
 
   const markAllRead = (): void => {
     if (markingAll) return;
@@ -237,101 +252,151 @@ export function InboxView(): React.JSX.Element {
             {message}
           </Notice>
         )}
-        <WaitingRuns onOpenRun={openWaiting} />
-        <WaitingRecords tables={tables} />
-        <UnsureActions found={unsure} onOpenRun={openWaiting} />
-        {nothing && isLooking && (
-          <p className="field-hint" role="status">
-            Loading…
-          </p>
+        {(talks || inChats) && (
+          <Segmented
+            className="inbox-tabs"
+            label="Show in the Inbox"
+            value={inChats ? 'chats' : 'all'}
+            onChange={(next) => setOpenChat(next === 'chats' ? '' : null)}
+            options={[
+              { value: 'all', label: 'What needs you' },
+              {
+                value: 'chats',
+                label:
+                  mine.length === 0
+                    ? 'Conversations'
+                    : `Conversations (${String(mine.length)})`,
+              },
+            ]}
+          />
         )}
-        {nothing && !isLooking && (
-          <div className="empty-state">
-            <h2>{late ? 'Nothing is known yet' : 'All caught up'}</h2>
-            <p>
-              {late
-                ? 'The computer has not answered. This page asks again by itself, and then shows here what waits for you.'
-                : 'Orchevia tells you here when a run waits for your answer, fails or finds a serious problem.'}
-            </p>
-          </div>
-        )}
-        {late && !nothing && (
-          <p className="field-hint" role="status">
-            The computer has not answered yet, so something new can be missing here.
-          </p>
-        )}
-        <div className="inbox-list">
-          {visible.slice(0, 100).map((n) => {
-            const busy = pendingIds.has(n.id);
-            const hasRun = n.runId !== undefined && n.runId !== '';
-            return (
-              <article
-                key={n.id}
-                className={`inbox-card${n.read ? ' is-read' : ''}`}
-                aria-label={asWritten(
-                  `${shown(notificationWords(n.kind))}: ${entryWords(n.kind, n.title)}`,
-                )}
-              >
-                <span className="inbox-kind">
-                  <span className={`status-pill ${notificationPill(n.kind)}`}>
-                    {notificationWords(n.kind)}
-                  </span>
-                  {!n.read && (
-                    <span className="inbox-unread" aria-label="New">
-                      New
+        {inChats ? (
+          <Conversations />
+        ) : (
+          <>
+            {mine.length > 0 && (
+              <section className="waiting-list" aria-label="Conversations">
+                <h2>Conversations</h2>
+                {mine.map((chat) => (
+                  <div key={chat.id} className="waiting-run waiting-other">
+                    <span>
+                      <strong dir="auto">{chatName(chat)}</strong>{' '}
+                      <span className="field-hint">
+                        {serviceName(chat.app)} · {formatRelative(chat.lastAt)}
+                      </span>
+                      <span className="chat-row-last" dir="auto">
+                        {(chat.reason ?? '') === '' ? chat.lastText : chat.reason}
+                      </span>
                     </span>
-                  )}
-                </span>
-                <span className="inbox-content">
-                  <div className="inbox-title" dir="auto">
-                    {entryWords(n.kind, n.title)}
-                  </div>
-                  <div className="wf-card-meta inbox-body">
-                    <LinkedText text={entryWords(n.kind, n.body)} />
-                  </div>
-                  <div className="wf-card-meta" title={formatTime(n.createdAt)}>
-                    {formatRelative(n.createdAt)}
-                  </div>
-                </span>
-                <span className="inbox-actions">
-                  {n.kind === START_CHECK && <StartWarningButton notification={n} />}
-                  {n.kind === 'alongside' && (
-                    <button className="btn" onClick={() => openComparison(n.title)}>
-                      Compare
-                    </button>
-                  )}
-                  {n.kind === OTHER_AIS_KIND && mayEdit() && (
-                    <button className="btn" onClick={() => setView('apps')}>
-                      Open Apps
-                    </button>
-                  )}
-                  {hasRun && (
                     <button
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => {
-                        const runId = n.runId;
-                        if (runId === undefined || runId === '') return;
-                        openRun(n.id, runId);
-                      }}
+                      type="button"
+                      className="btn btn-primary"
+                      aria-label={`Answer ${chatName(chat)}`}
+                      onClick={() => setOpenChat(chat.id)}
                     >
-                      {busy ? 'Opening…' : 'Open run'}
+                      Answer
                     </button>
-                  )}
-                  {!n.read && mayRun() && (
-                    <button
-                      className="btn btn-ghost"
-                      disabled={busy}
-                      onClick={() => markRead(n.id)}
-                    >
-                      Mark read
-                    </button>
-                  )}
-                </span>
-              </article>
-            );
-          })}
-        </div>
+                  </div>
+                ))}
+              </section>
+            )}
+            <WaitingRuns onOpenRun={openWaiting} />
+            <WaitingRecords tables={tables} />
+            <UnsureActions found={unsure} onOpenRun={openWaiting} />
+            {nothing && isLooking && (
+              <p className="field-hint" role="status">
+                Loading…
+              </p>
+            )}
+            {nothing && !isLooking && (
+              <div className="empty-state">
+                <h2>{late ? 'Nothing is known yet' : 'All caught up'}</h2>
+                <p>
+                  {late
+                    ? 'The computer has not answered. This page asks again by itself, and then shows here what waits for you.'
+                    : 'Orchevia tells you here when a run waits for your answer, fails or finds a serious problem.'}
+                </p>
+              </div>
+            )}
+            {late && !nothing && (
+              <p className="field-hint" role="status">
+                The computer has not answered yet, so something new can be missing here.
+              </p>
+            )}
+            <div className="inbox-list">
+              {visible.slice(0, 100).map((n) => {
+                const busy = pendingIds.has(n.id);
+                const hasRun = n.runId !== undefined && n.runId !== '';
+                return (
+                  <article
+                    key={n.id}
+                    className={`inbox-card${n.read ? ' is-read' : ''}`}
+                    aria-label={asWritten(
+                      `${shown(notificationWords(n.kind))}: ${entryWords(n.kind, n.title)}`,
+                    )}
+                  >
+                    <span className="inbox-kind">
+                      <span className={`status-pill ${notificationPill(n.kind)}`}>
+                        {notificationWords(n.kind)}
+                      </span>
+                      {!n.read && (
+                        <span className="inbox-unread" aria-label="New">
+                          New
+                        </span>
+                      )}
+                    </span>
+                    <span className="inbox-content">
+                      <div className="inbox-title" dir="auto">
+                        {entryWords(n.kind, n.title)}
+                      </div>
+                      <div className="wf-card-meta inbox-body">
+                        <LinkedText text={entryWords(n.kind, n.body)} />
+                      </div>
+                      <div className="wf-card-meta" title={formatTime(n.createdAt)}>
+                        {formatRelative(n.createdAt)}
+                      </div>
+                    </span>
+                    <span className="inbox-actions">
+                      {n.kind === START_CHECK && <StartWarningButton notification={n} />}
+                      {n.kind === 'alongside' && (
+                        <button className="btn" onClick={() => openComparison(n.title)}>
+                          Compare
+                        </button>
+                      )}
+                      {n.kind === OTHER_AIS_KIND && mayEdit() && (
+                        <button className="btn" onClick={() => setView('apps')}>
+                          Open Apps
+                        </button>
+                      )}
+                      {hasRun && (
+                        <button
+                          className="btn"
+                          disabled={busy}
+                          onClick={() => {
+                            const runId = n.runId;
+                            if (runId === undefined || runId === '') return;
+                            openRun(n.id, runId);
+                          }}
+                        >
+                          {busy ? 'Opening…' : 'Open run'}
+                        </button>
+                      )}
+                      {!n.read && mayRun() && (
+                        <button
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => markRead(n.id)}
+                        >
+                          Mark read
+                        </button>
+                      )}
+                    </span>
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
     </>
   );

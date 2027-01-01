@@ -264,6 +264,9 @@ interface Prepared extends SavedAppConnection {
   hosts: string[];
 }
 
+const accountOf = (name: string): string =>
+  name === '' ? 'an example, so nothing is sent' : `the connection “${name}”`;
+
 export class MockBusiness {
   private waiting: { made: Prepared; done: (by: boolean) => void } | null = null;
   private ended: Promise<boolean> | null = null;
@@ -578,7 +581,7 @@ export class MockBusiness {
         does: goes.does,
         target: goes.name === '' ? goes.service : `${goes.service}, ${goes.name}`,
         place: [app.id, deed.id, connection.name, goes.id || goes.name, ''].join('|'),
-        account: `the connection “${goes.account}”`,
+        account: accountOf(goes.account),
         content: '',
         fields,
         editable: fields.length > 0,
@@ -629,7 +632,7 @@ export class MockBusiness {
             ? null
             : {
                 target: `${goes.service}, ${goes.name}`,
-                account: `the connection “${goes.account}”`,
+                account: accountOf(goes.account),
                 content: read.texts.text ?? read.texts.template ?? '',
                 externalId: textOf(rows[0]?.id),
               },

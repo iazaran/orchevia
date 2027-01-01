@@ -788,6 +788,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         get().refreshAutomations(),
         get().refreshNotifications(),
         get().refreshLibrary(),
+        get().refreshChats(),
       ]);
       if (!pairedBrowser()) beginUiMode(get().workflows, get().runs.length);
     } catch (err) {

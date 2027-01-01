@@ -1730,6 +1730,7 @@ pub(crate) fn brought_by_event(workflow: &Workflow, watcher: &Watcher) -> &'stat
             "chatText",
             "chatHistory",
             "chatFiles",
+            "chatLastAnswer",
         ],
         WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
             &["endedWorkflow", "endedRunId", "endedResult"]

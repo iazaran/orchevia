@@ -510,10 +510,8 @@ export function appSetupProblem(
   const known = knownAction(action);
   // An unknown action is a problem of the workflow, and its check says so.
   if (known === null) return null;
-  if (isOwnApp(known.app))
-    return connections.some((one) => MESSAGE_APPS.some((app) => app.id === one.app))
-      ? null
-      : 'Connect Slack, WhatsApp, Telegram, Discord or Teams in Settings under Apps first.';
+  // A conversation came over a connection, and the example needs none.
+  if (isOwnApp(known.app)) return null;
   return action.account.trim() === ''
     ? `Choose the connection to ${known.app.name} in the step.`
     : connectionProblem(known.app, action.account, connections);

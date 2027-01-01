@@ -718,11 +718,11 @@ async fn an_example_and_a_rehearsal_send_nothing() {
     let wf = flow("auto", vec![answer("Yes.")]);
     assert_eq!(
         shop.run_in(&wf, "one", act::EXAMPLE).await,
-        RunStatus::Failed
+        RunStatus::Succeeded
     );
-    assert!(shop
-        .problem("one", "reply")
-        .contains("the conversation of an example"));
+    let rows = shop.bench.db.list_node_results("one").unwrap();
+    let reply = rows.iter().find(|row| row.node_id == "reply").unwrap();
+    assert!(reply.stderr.contains("the conversation of an example"));
     assert!(shop.texts().is_empty());
 }
 

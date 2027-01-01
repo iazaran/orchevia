@@ -236,6 +236,24 @@ export function renderCondition(config: ConditionConfig): string {
     .join(joiner);
 }
 
+/** The value that a clause compares with, when it names one: an input or the
+ * start of the run. Everything else is a text that stands there as it is.
+ * Mirrors Rust `compared_value`. */
+export function comparedValue(right: string): string | null {
+  const name = /^\{\{([\s\S]*)\}\}$/.exec(trimLikeRust(right))?.[1];
+  if (name === undefined) return null;
+  const bare = trimLikeRust(name);
+  return /^(?:input|run)\./.test(bare) && isVariableName(bare) ? bare : null;
+}
+
+/** The minutes of a time such as `8:30`. 24:00 is the end of the day. */
+function clock(text: string): number | null {
+  const [, hour, minute] = /^(\d{1,2}):([0-5]\d)$/.exec(text.trim()) ?? [];
+  if (hour === undefined || minute === undefined) return null;
+  const minutes = Number(hour) * 60 + Number(minute);
+  return minutes <= 24 * 60 ? minutes : null;
+}
+
 /** Evaluate locally (same semantics as the backend). Throws on unknowns.
  * `language`: of the results. With one, a reason of a list step counts in the
  * other languages too (`eval_condition_in`). */
@@ -246,11 +264,13 @@ export function evalCondition(
 ): boolean {
   if (config.clauses.length === 0) throw new Error('Condition has no clauses.');
   const results = config.clauses.map((clause) => {
-    if (!Object.hasOwn(vars, clause.left)) {
-      throw new Error(`Unknown variable '${clause.left}'.`);
-    }
-    const left = vars[clause.left] as string;
-    const right = clause.right;
+    const known = (name: string): string => {
+      if (!Object.hasOwn(vars, name)) throw new Error(`Unknown variable '${name}'.`);
+      return vars[name] as string;
+    };
+    const left = known(clause.left);
+    const named = comparedValue(clause.right);
+    const right = named === null ? clause.right : known(named);
     const forms = (): string[] => formsOfReason(right, language);
     switch (clauseOp(clause)) {
       case 'equals':
@@ -273,8 +293,11 @@ export function evalCondition(
       case 'less':
       case 'greaterOrEqual':
       case 'lessOrEqual': {
-        const l = Number(left.trim());
-        const r = Number(right.trim());
+        // Two times of a day, such as `{{run.time}}` and 18:00.
+        const times = [clock(left), clock(right)];
+        const both = times[0] !== null && times[1] !== null;
+        const l = both ? Number(times[0]) : Number(left.trim());
+        const r = both ? Number(times[1]) : Number(right.trim());
         if (!Number.isFinite(l)) throw new Error(`'${clause.left}' is not numeric.`);
         if (!Number.isFinite(r)) throw new Error(`Right side '${right}' is not numeric.`);
         if (clause.op === 'greater') return l > r;

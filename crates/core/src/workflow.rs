@@ -2251,7 +2251,11 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                             );
                         }
                         for clause in &condition.clauses {
-                            if let Err(message) = check_variable_ref(wf, &clause.left, &node_ids) {
+                            let other = crate::conditions::compared_value(&clause.right);
+                            for name in std::iter::once(clause.left.as_str()).chain(other) {
+                                let Err(message) = check_variable_ref(wf, name, &node_ids) else {
+                                    continue;
+                                };
                                 push_error(
                                     &mut issues,
                                     "condition-unknown-ref",
@@ -3355,7 +3359,7 @@ fn check_variable_ref(
     name: &str,
     node_ids: &std::collections::HashSet<&str>,
 ) -> Result<(), String> {
-    if name == "run.id" || name == "run.date" {
+    if ["run.id", "run.date", "run.time", "run.weekday"].contains(&name) {
         return Ok(());
     }
     let mut parts = name.split('.');

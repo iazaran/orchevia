@@ -1042,6 +1042,16 @@ impl SqliteDb {
         Ok(usize::try_from(count).unwrap_or_default())
     }
 
+    /// When somebody, a workflow or a person, answered here the last time.
+    pub(crate) fn last_answer(&self, chat: &str) -> DbResult<Option<DateTime<Utc>>> {
+        let at: Option<String> = self.connection()?.query_row(
+            "SELECT max(at) FROM chat_messages WHERE chat_id = ?1 AND way = 'out'",
+            [chat],
+            |row| row.get(0),
+        )?;
+        Ok(at.and_then(|at| DateTime::parse_from_rfc3339(&at).ok().map(|at| at.to_utc())))
+    }
+
     /// Whether a workflow has answered in this conversation before.
     pub(crate) fn answered_before(&self, chat: &str) -> DbResult<bool> {
         Ok(self.connection()?.query_row(

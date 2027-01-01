@@ -983,8 +983,8 @@ pub(super) fn look(
             ..task
         };
         let names = (&*workflow.id, &*workflow.name, &*run.id);
-        let (day, told) = (Some(day_of(run)), task.language_of_results(db));
-        let vars = vars_of_rows(names, day, &run.inputs, &rows[..at], told);
+        let (moment, told) = (Some(moment_of(run)), task.language_of_results(db));
+        let vars = vars_of_rows(names, moment, &run.inputs, &rows[..at], told);
         let kept = is_kept(node.kind)
             || (node.kind == NodeKind::Message && failed.contains(node.id.as_str()));
         let kept = kept && !again && held["unknown"] != true;

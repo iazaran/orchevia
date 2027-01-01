@@ -5,6 +5,7 @@ import {
   parseCondition,
   renderCondition,
   withClauseOp,
+  type ConditionOp,
 } from './conditions';
 
 describe('condition expressions', () => {
@@ -103,4 +104,24 @@ it('switches a clause to and from a verdict without a leftover', () => {
     op: 'equals',
     right: 'PASS',
   });
+});
+
+it('compares a time with the hours that a person gave', () => {
+  const vars = {
+    'run.time': '08:30',
+    'input.opens': '9:00',
+    'run.weekday': 'Sunday',
+    'input.closed': 'Saturday, Sunday',
+    'node.a.output': '{{input.opens}}',
+  };
+  const says = (left: string, op: ConditionOp, right: string): boolean =>
+    evalCondition({ logic: 'and', clauses: [{ left, op, right }] }, vars);
+  expect(says('run.time', 'less', '{{input.opens}}')).toBe(true);
+  expect(says('run.time', 'less', '24:00')).toBe(true);
+  expect(says('input.closed', 'contains', '{{run.weekday}}')).toBe(true);
+  for (const wrong of ['25:00', '24:01', '9:5', '9', 'soon'])
+    expect(() => says('run.time', 'less', wrong), wrong).toThrow();
+  // The result of a step is a text, and so is a name of one.
+  expect(says('node.a.output', 'equals', '{{node.a.output}}')).toBe(false);
+  expect(() => says('run.time', 'less', '{{input.closes}}')).toThrow('input.closes');
 });
