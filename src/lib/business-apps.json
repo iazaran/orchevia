@@ -5250,7 +5250,7 @@
         {
           "id": "hand-over",
           "name": "Hand a conversation over to a person",
-          "help": "No workflow answers there any more until you give it back. You find it in the Inbox under Conversations.",
+          "help": "No workflow answers there any more until you give it back. You find it under Conversations.",
           "words": "escalate escalation human person colleague takeover stop bot complaint urgent",
           "fields": [
             {

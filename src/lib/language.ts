@@ -648,8 +648,16 @@ const isOurs = (line: string): boolean =>
   line.startsWith('New message ') ||
   line.startsWith('An answer did not arrive: ') ||
   line.endsWith(' waits for you') ||
+  line.endsWith(' wait for you') ||
+  line.endsWith(
+    ' automatic answers within an hour. Two programs may be writing to each other.',
+  ) ||
   line.endsWith(' did not get the answer') ||
-  ['Handed over to you', 'A file'].includes(line);
+  [
+    'Handed over to you',
+    'A file',
+    'It came while Orchevia was off and is more than a day old, so no workflow answers it.',
+  ].includes(line);
 
 const READ = ['title', 'placeholder', 'alt', 'label', 'aria-label', 'aria-description'];
 /** The same for attributes that a component passes on. */

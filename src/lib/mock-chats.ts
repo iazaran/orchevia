@@ -155,6 +155,10 @@ export class MockChats {
   private shown(chat: StoredChat): Chat {
     const last = chat.messages.filter(({ way }) => way !== 'note').at(-1);
     const run = this.host.runOf(chat.id);
+    // What a workflow sent in the meantime is no answer of the person.
+    const own = chat.messages.filter(
+      ({ way, runId }) => way !== 'out' || runId === undefined,
+    );
     return {
       id: chat.id,
       app: chat.app,
@@ -169,6 +173,7 @@ export class MockChats {
       lastWay: last?.way ?? 'in',
       unread: chat.messages.filter(({ way, id }) => way === 'in' && id > chat.seen)
         .length,
+      needsYou: chat.state === 'person' && own.at(-1)?.way !== 'out',
       ...(run !== undefined && { runId: run.id }),
       waits: run?.waits === true,
     };
@@ -189,12 +194,11 @@ export class MockChats {
         (chat) =>
           chat.state === 'person' || chat.messages.some(({ way }) => way === 'in'),
       )
+      .map((chat) => this.shown(chat))
       .sort(
         (a, b) =>
-          Number(b.state === 'person') - Number(a.state === 'person') ||
-          b.lastAt.localeCompare(a.lastAt),
-      )
-      .map((chat) => this.shown(chat));
+          Number(b.needsYou) - Number(a.needsYou) || b.lastAt.localeCompare(a.lastAt),
+      );
   }
 
   open(id: string, most: number): OpenedChat | null {
@@ -388,9 +392,7 @@ export class MockChats {
       all.push(chat);
     }
     const person = chat.state === 'person';
-    const unseen = chat.messages.some(
-      ({ id, way }) => way === 'in' && id > (chat?.seen ?? 0),
-    );
+    const unseen = chat.messages.some(({ id, way }) => way === 'in' && id > chat.seen);
     chat.messages.push({
       id: number,
       way: 'in',
@@ -526,7 +528,7 @@ export class MockChats {
     const chat = this.kept().find((one) => one.id === id);
     if (chat === undefined)
       throw new Error(
-        'This conversation is not on this computer. Start the workflow with “A message arrives”, or choose one that you find in the Inbox.',
+        'This conversation is not on this computer. Start the workflow with “A message arrives”, or choose one that you find under Conversations.',
       );
     const name = chat.title === '' ? chat.name : `${chat.name} in ${chat.title}`;
     return named(id, serviceName(chat.app), name, chat.account);
@@ -599,7 +601,7 @@ export class MockChats {
       const own = chat.messages.some((one) => one.way === 'note' && one.runId === runId);
       if (chat.state === 'person' && !own)
         throw new Error(
-          `You answer ${goes.name} yourself now, so the workflow sent nothing. Give the conversation back in the Inbox first if it should.`,
+          `You answer ${goes.name} yourself now, so the workflow sent nothing. Give it back under Conversations first if it should.`,
         );
     }
     const text =

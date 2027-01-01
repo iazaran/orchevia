@@ -31,13 +31,37 @@ it('names the everyday pages and counts what runs and waits', async () => {
   expect(onView).toHaveBeenCalledWith('runs');
 });
 
-it('keeps what was sent and changed in the Inbox, as on the computer', async () => {
+it('keeps what was sent and changed with the runs, as on the computer', async () => {
   render(
     <PhoneNav view="sent" onView={vi.fn()} onSearch={vi.fn()} running={0} inbox={0} />,
   );
-  expect(screen.getByRole('button', { current: 'page' })).toHaveTextContent('Inbox');
+  expect(screen.getByRole('button', { current: 'page' })).toHaveTextContent('Runs');
   await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
   expect(screen.queryByRole('button', { name: /^Sent and changed/ })).toBeNull();
+});
+
+it('puts the conversations into the bar for those who have some', async () => {
+  const onView = vi.fn();
+  render(
+    <PhoneNav
+      view="home"
+      onView={onView}
+      onSearch={vi.fn()}
+      running={0}
+      inbox={0}
+      talks
+      waiting={2}
+    />,
+  );
+  const user = userEvent.setup();
+  expect(screen.queryByRole('button', { name: 'Workflows' })).toBeNull();
+  await user.click(
+    screen.getByRole('button', { name: 'Conversations, 2 waiting for you' }),
+  );
+  expect(onView).toHaveBeenCalledWith('conversations');
+  await user.click(screen.getByRole('button', { name: 'More' }));
+  await user.click(screen.getByRole('button', { name: /^Workflows/ }));
+  expect(onView).toHaveBeenCalledWith('workflows');
 });
 
 it('has the other pages, the search and the choice of the view under More', async () => {

@@ -135,6 +135,7 @@ export type View =
   | 'assistants'
   | 'workflows'
   | 'runs'
+  | 'conversations'
   | 'inbox'
   | 'sent'
   | 'records'
@@ -261,9 +262,9 @@ interface AppState {
   /** The conversations, those that wait for the person first. */
   chats: Chat[];
   refreshChats: () => Promise<void>;
-  /** The conversation that the Inbox opens, or an empty text for the list. */
-  openChat: string | null;
-  setOpenChat: (id: string | null) => void;
+  /** The conversation that is open on its page. An empty text shows the list. */
+  openChat: string;
+  setOpenChat: (id: string) => void;
   setPendingAutomation: (intent: AutomationIntent | null) => void;
   /** How new workflows should start, until that is set up. */
   startWishes: StartWishes;
@@ -603,7 +604,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       .catch(() => null);
     if (chats !== null) set({ chats: sameOrNew(get().chats, chats) });
   },
-  openChat: null,
+  openChat: '',
   setOpenChat: (openChat) => {
     set({ openChat });
   },
@@ -1633,12 +1634,25 @@ const SHOWN: readonly View[] = [
   'workflows',
   'runs',
   'automations',
+  'conversations',
   'inbox',
   'sent',
   'records',
   'settings',
   'usage',
 ];
+/** Whether the menu has Conversations. Only who talks with customers through
+ * Orchevia needs it, and a search finds it for everybody else. */
+export const showsConversations = ({
+  view,
+  chats,
+  watchers,
+}: Pick<AppState, 'view' | 'chats' | 'watchers'>): boolean =>
+  offersMessages() &&
+  (view === 'conversations' ||
+    chats.length > 0 ||
+    watchers.some(({ kind }) => kind === 'newMessage'));
+
 /** Whether this window offers a page. A paired browser may have less access. */
 export function viewAllowed(view: View): boolean {
   return mayEdit() || SHOWN.includes(view);

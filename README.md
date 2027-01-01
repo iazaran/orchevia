@@ -339,7 +339,7 @@ or a passed test never merges or sends anything unless you add that step.
 ### And also
 
 - **Two-way messages.** A message on Telegram, Slack, Discord, WhatsApp or Teams starts a workflow, and the
-  answer goes back into the same conversation. **Inbox → Conversations** keeps the history and hands a
+  answer goes back into the same conversation. The page **Conversations** keeps the history and hands a
   conversation over to you. [How to begin](./docs/messages.md)
 - **144 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
   Slack, Notion, Jira, GitHub, Canva and Airtable, thousands more from the public registry, and any

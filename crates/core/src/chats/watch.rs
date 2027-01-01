@@ -127,6 +127,7 @@ impl Scheduler {
             };
             if now - last.at > Duration::hours(OLD_AFTER) {
                 self.take(&waiting, "old")?;
+                act::leave_to_person(&self.db, &waiting.chat, act::TOO_OLD)?;
                 old += 1;
                 continue;
             }
@@ -158,7 +159,7 @@ impl Scheduler {
             } else {
                 format!("{old} conversations wait for you")
             };
-            super::tell(&self.db, &title, "They came while Orchevia was off and are more than a day old, so no workflow answers them.", None);
+            super::tell(&self.db, &title, act::TOO_OLD, None);
         }
         // What is there is done. Only now say that nothing new can come.
         let lines = self.db.chat_lines().map_err(failed)?;

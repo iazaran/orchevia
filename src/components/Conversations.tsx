@@ -6,21 +6,24 @@ import {
   chatName,
   serviceName,
   takesFiles,
-  waitsForPerson,
+  waitingChats,
   type Chat,
   type ChatFile,
   type ChatMessage,
   type OpenedChat,
 } from '../lib/chats';
 import { errorMessage } from '../lib/errors';
+import { entryWords } from '../lib/language';
 import { formatDate, formatRelative, formatTime } from '../lib/time';
 import { useAppStore } from '../store';
 import { BrandIcon } from './BrandIcon';
 import { BrowseButton, canBrowse } from './DirPicker';
 import { confirmDialog } from './ConfirmDialog';
+import { HelpMark } from './HelpMark';
 import { Icon } from './Icon';
 import { LinkedText } from './LinkedText';
 import { MenuButton } from './Menu';
+import { MessageStart } from './MessageStart';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
 import './Messages.css';
@@ -34,7 +37,7 @@ function StatePill({ chat }: { chat: Chat }): React.JSX.Element | null {
   if (chat.runId !== undefined)
     return <span className="status-pill status-running">Being answered</span>;
   if (chat.state === 'person')
-    return waitsForPerson(chat) ? (
+    return chat.needsYou ? (
       <span className="status-pill status-paused">Waits for you</span>
     ) : (
       <span className="status-pill">You answer</span>
@@ -143,7 +146,8 @@ function Bubble({
   if (way === 'note')
     return (
       <p className="chat-note">
-        <Icon name="users" size={15} /> <span dir="auto">{message.text}</span>{' '}
+        <Icon name="users" size={15} />{' '}
+        <span dir="auto">{entryWords('chat', message.text)}</span>{' '}
         <time className="field-hint" title={formatTime(message.at)}>
           {formatRelative(message.at)}
         </time>
@@ -333,19 +337,23 @@ function OpenedConversation({
       ? ''
       : `${chat.lastAt} ${chat.state} ${chat.runId ?? ''} ${String(chat.waits)}`;
   });
-  const read = useCallback(async (): Promise<void> => {
+  const read = useCallback(async (): Promise<OpenedChat | null> => {
     const found = await getBackend().openChat(id, most);
-    setOpened(found);
     if (found !== null && found.chat.unread > 0 && mayRun()) {
       await getBackend().chatSeen(id);
       await refreshChats();
     }
+    return found;
   }, [id, most, refreshChats]);
   useEffect(() => {
     let shown = true;
-    read().catch((err: unknown) => {
-      if (shown) onError(errorMessage(err));
-    });
+    read()
+      .then((found) => {
+        if (shown) setOpened(found);
+      })
+      .catch((err: unknown) => {
+        if (shown) onError(errorMessage(err));
+      });
     return () => {
       shown = false;
     };
@@ -378,7 +386,7 @@ function OpenedConversation({
   const act = (work: () => Promise<unknown>): void => {
     setBusy(true);
     work()
-      .then(() => Promise.all([read(), refreshChats()]))
+      .then(() => Promise.all([read().then(setOpened), refreshChats()]))
       .catch((err: unknown) => onError(errorMessage(err)))
       .finally(() => setBusy(false));
   };
@@ -460,7 +468,8 @@ function OpenedConversation({
       </header>
       {chat.state === 'person' && (chat.reason ?? '') !== '' && (
         <p className="chat-reason">
-          <strong>Why you:</strong> <span dir="auto">{chat.reason}</span>
+          <strong>Why you:</strong>{' '}
+          <span dir="auto">{entryWords('chat', chat.reason ?? '')}</span>
         </p>
       )}
       <div className="chat-scroll">
@@ -521,7 +530,7 @@ function OpenedConversation({
           key={chat.id}
           opened={opened}
           onSent={async () => {
-            await Promise.all([read(), refreshChats()]);
+            await Promise.all([read().then(setOpened), refreshChats()]);
           }}
         />
       )}
@@ -559,12 +568,12 @@ function NoneYet(): React.JSX.Element {
   );
 }
 
-export function Conversations(): React.JSX.Element {
+function ConversationList(): React.JSX.Element {
   const chats = useAppStore((s) => s.chats);
   const refreshChats = useAppStore((s) => s.refreshChats);
   const openId = useAppStore((s) => s.openChat);
   const setOpenChat = useAppStore((s) => s.setOpenChat);
-  const [only, setOnly] = useState<'all' | 'person'>('all');
+  const [wantsMine, setWantsMine] = useState(false);
   const [query, setQuery] = useState('');
   const [read, setRead] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -585,7 +594,7 @@ export function Conversations(): React.JSX.Element {
   }, [refreshChats]);
   const fail = useCallback((problem: string) => setError(problem), []);
 
-  if (chats.length === 0 && (openId ?? '') === '')
+  if (chats.length === 0 && openId === '')
     return read ? (
       <NoneYet />
     ) : (
@@ -593,17 +602,19 @@ export function Conversations(): React.JSX.Element {
         Loading…
       </p>
     );
-  const mine = chats.filter(({ state }) => state === 'person').length;
+  const mine = waitingChats(chats);
+  // Once the last one is answered there is nothing to choose between.
+  const only = wantsMine && mine > 0 ? 'mine' : 'all';
   const wanted = query.trim().toLowerCase();
   const list = chats.filter(
     (chat) =>
-      (only === 'all' || chat.state === 'person') &&
+      (only === 'all' || chat.needsYou || chat.id === openId) &&
       (wanted === '' ||
         `${chat.name} ${chat.title} ${chat.lastText} ${serviceName(chat.app)}`
           .toLowerCase()
           .includes(wanted)),
   );
-  const isOpen = (openId ?? '') !== '';
+  const isOpen = openId !== '';
   return (
     <>
       {error !== null && (
@@ -620,10 +631,10 @@ export function Conversations(): React.JSX.Element {
                   label="Which conversations"
                   size="small"
                   value={only}
-                  onChange={setOnly}
+                  onChange={(next) => setWantsMine(next === 'mine')}
                   options={[
                     { value: 'all', label: 'All' },
-                    { value: 'person', label: `Yours (${String(mine)})` },
+                    { value: 'mine', label: `Waits for you (${String(mine)})` },
                   ]}
                 />
               )}
@@ -661,7 +672,7 @@ export function Conversations(): React.JSX.Element {
           {isOpen ? (
             <OpenedConversation
               key={openId}
-              id={openId ?? ''}
+              id={openId}
               onBack={() => setOpenChat('')}
               onError={fail}
             />
@@ -671,6 +682,90 @@ export function Conversations(): React.JSX.Element {
             </p>
           )}
         </div>
+      </div>
+    </>
+  );
+}
+
+/** Nothing new comes in while no workflow starts with a message. */
+function NobodyAnswers(): React.JSX.Element | null {
+  const late = useAppStore((s) => !s.automationsCurrent);
+  const known = useAppStore((s) => s.watchers.some((one) => one.kind === 'newMessage'));
+  const on = useAppStore((s) =>
+    s.watchers.some((one) => one.kind === 'newMessage' && one.enabled),
+  );
+  const last = useAppStore((s) => s.chats[0]);
+  const setView = useAppStore((s) => s.setView);
+  const [choosing, setChoosing] = useState(false);
+  if (late || last === undefined || on) return null;
+  return (
+    <Notice inline variant="warn">
+      {known
+        ? 'The automation that reads your messages is paused, so nothing new arrives here.'
+        : 'No automation reads your messages now, so nothing new arrives here.'}{' '}
+      {known || !mayEdit() ? (
+        <button
+          type="button"
+          className="btn btn-inline"
+          onClick={() => setView('automations')}
+        >
+          Open Automations
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-inline"
+          onClick={() => setChoosing(true)}
+        >
+          Choose what happens
+        </button>
+      )}
+      {choosing && (
+        <MessageStart
+          source={{ app: last.app, account: last.account }}
+          onClose={() => setChoosing(false)}
+        />
+      )}
+    </Notice>
+  );
+}
+
+/** Everybody who wrote to the business, whoever answers them. */
+export function ConversationsView(): React.JSX.Element {
+  const mine = useAppStore((s) => waitingChats(s.chats));
+  const setView = useAppStore((s) => s.setView);
+  return (
+    <>
+      <div className="topbar">
+        <h1>Conversations</h1>
+        <HelpMark />
+        <span className="topbar-sub">
+          {mine === 0
+            ? null
+            : mine === 1
+              ? '1 waits for you.'
+              : `${String(mine)} wait for you.`}{' '}
+          What people write to you, and every answer.
+        </span>
+        <div className="topbar-actions">
+          {mayEdit() && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-help="conversations-services"
+              onClick={() => {
+                useAppStore.getState().setPendingSettingsSection('settings-messages');
+                setView('apps');
+              }}
+            >
+              Connected services <span aria-hidden="true">→</span>
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="view">
+        <NobodyAnswers />
+        <ConversationList />
       </div>
     </>
   );

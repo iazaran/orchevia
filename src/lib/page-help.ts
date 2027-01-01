@@ -190,9 +190,35 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         want: 'Know what really ran',
         how: 'Checks in this run shows each test and check with how it ended, and what only an AI says.',
       },
+      {
+        want: 'See what was really sent',
+        how: 'Sent and changed lists every message and change of all runs, with its answer from the other side.',
+        point: 'runs-sent',
+      },
     ],
     note: 'Nothing is sent twice when you go on with a run. If Orchevia cannot know whether something was sent, it asks you.',
     guide: 'execution.md',
+  },
+  conversations: {
+    title: 'Conversations',
+    what: 'Everybody who wrote to you on WhatsApp, Telegram, Slack, Discord or Teams, with every message and every answer.',
+    ways: [
+      {
+        want: 'Answer a customer yourself',
+        how: 'Open the conversation and write. Workflows stay quiet there until you give it back to them.',
+      },
+      {
+        want: 'See who needs you',
+        how: 'Those who wait for you stand at the top, with the reason. They stay there until you answered or gave them back.',
+      },
+      {
+        want: 'Let messages come in',
+        how: 'Connect a service once, then choose the workflow that answers.',
+        point: 'conversations-services',
+      },
+    ],
+    note: 'An answer goes back to the same service and the same chat. Orchevia keeps conversations on this computer.',
+    guide: 'messages.md',
   },
   inbox: {
     title: 'Inbox',
@@ -206,15 +232,6 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         want: 'Check entries for your tables',
         how: 'Values that were unclear, double or unusual wait under Entries for your tables. You decide them together.',
         point: 'inbox-records',
-      },
-      {
-        want: 'Talk with a customer yourself',
-        how: 'Conversations has everybody who wrote to you on a connected service. When you answer, workflows stay quiet there until you give the conversation back.',
-      },
-      {
-        want: 'See what was really sent',
-        how: 'Sent and changed lists every message and change, with its answer from the other side.',
-        point: 'inbox-sent',
       },
     ],
     note: 'A yes counts for exactly what you saw. When it changes, Orchevia asks again.',

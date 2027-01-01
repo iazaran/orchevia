@@ -187,6 +187,9 @@ pub struct Chat {
     pub last_way: Direction,
     /// Messages that came since the person looked.
     pub unread: u32,
+    /// A person has to answer and has not done so yet. What a workflow sent in
+    /// the meantime is no answer, and neither is having looked at it.
+    pub needs_you: bool,
     /// The run that works on it now.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
@@ -452,7 +455,8 @@ pub(crate) fn is_chat_id(id: &str) -> bool {
 const CHAT: &str = "SELECT c.id, c.app, c.account, c.name, c.title, c.direct, c.state, c.reason, c.last_at,
    coalesce((SELECT m.text FROM chat_messages m WHERE m.chat_id = c.id AND m.way <> 'note' ORDER BY m.at DESC, m.id DESC LIMIT 1), ''),
    coalesce((SELECT m.way FROM chat_messages m WHERE m.chat_id = c.id AND m.way <> 'note' ORDER BY m.at DESC, m.id DESC LIMIT 1), 'in'),
-   (SELECT count(*) FROM chat_messages m WHERE m.chat_id = c.id AND m.way = 'in' AND m.id > c.seen)
+   (SELECT count(*) FROM chat_messages m WHERE m.chat_id = c.id AND m.way = 'in' AND m.id > c.seen),
+   (c.state = 'person' AND coalesce((SELECT m.way FROM chat_messages m WHERE m.chat_id = c.id AND (m.way <> 'out' OR m.run_id IS NULL) ORDER BY m.at DESC, m.id DESC LIMIT 1), 'in') <> 'out') AS needs_you
    FROM chats c";
 
 fn chat_of(row: &Row<'_>) -> rusqlite::Result<Chat> {
@@ -470,6 +474,7 @@ fn chat_of(row: &Row<'_>) -> rusqlite::Result<Chat> {
         last_text: clean(&text, 200),
         last_way: Direction::of(&row.get::<_, String>(10)?),
         unread: row.get(11)?,
+        needs_you: row.get(12)?,
         run_id: None,
         waits: false,
     })
@@ -818,7 +823,7 @@ impl SqliteDb {
             let conn = self.connection()?;
             let sql = format!(
                 "{CHAT} WHERE c.state = 'person' OR EXISTS (SELECT 1 FROM chat_messages m WHERE m.chat_id = c.id AND m.way = 'in')
-                 ORDER BY (c.state = 'person') DESC, c.last_at DESC, c.id LIMIT ?1"
+                 ORDER BY needs_you DESC, c.last_at DESC, c.id LIMIT ?1"
             );
             let mut statement = conn.prepare(&sql)?;
             let rows = statement.query_map([most.min(500) as i64], chat_of)?;

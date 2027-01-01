@@ -19,6 +19,7 @@ import {
   type Schedule,
   type Watcher,
 } from '../lib/scheduler';
+import { isAboutChat } from '../lib/inbox';
 import { readLocal, writeLocal } from '../lib/storage';
 import { formatTime } from '../lib/time';
 import { scheduleWhen } from '../lib/time-zones';
@@ -140,7 +141,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   const watchers = useAppStore((s) => s.watchers);
   const workflows = useAppStore((s) => s.workflows);
   const notifications = useAppStore((s) => s.notifications);
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.read && !isAboutChat(n)).length;
   const setView = useAppStore((s) => s.setView);
   const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
   const setLookout = useAppStore((s) => s.setLookout);

@@ -39,6 +39,7 @@ import {
   type AttentionItem,
   type RunStamp,
 } from '../lib/dashboard';
+import { chatName } from '../lib/chats';
 import {
   estimatePlanCost,
   formatUsd,
@@ -693,6 +694,8 @@ export function HomeView(): React.JSX.Element {
   // Something that is not known yet can still run or wait.
   const unsure = useAppStore((s) => !s.runsCurrent || s.activeRunsLate);
   const inboxLate = useAppStore((s) => s.notificationsLate);
+  const chats = useAppStore((s) => s.chats);
+  const setOpenChat = useAppStore((s) => s.setOpenChat);
   const automationsCurrent = useAppStore((s) => s.automationsCurrent);
   const connection = useAppStore((s) => s.pairedConnection);
   const current = useMemo(() => {
@@ -754,9 +757,11 @@ export function HomeView(): React.JSX.Element {
     runsCurrent ? notifications : notifications.filter((n) => !n.runId),
     now,
     4,
+    chats,
   );
   const moreNotices = attention.rest.filter((item) => item.kind === 'notice').length;
-  const moreRuns = attention.rest.length - moreNotices;
+  const moreChats = attention.rest.filter((item) => item.kind === 'chat').length;
+  const moreRuns = attention.rest.length - moreNotices - moreChats;
   // A run starting, pausing or finishing changes this key, and so does a new
   // UTC month: the figures and this month's usage are read again then.
   const runsKey =
@@ -1109,6 +1114,36 @@ export function HomeView(): React.JSX.Element {
           </button>
         </li>
       );
+    if (item.kind === 'chat') {
+      const { chat } = item;
+      const why = chat.reason ?? '';
+      return (
+        <li key={`c-${chat.id}`} className="home-feed-item tone-paused">
+          <span className="home-feed-icon" aria-hidden="true">
+            <Icon name="chat" size={16} />
+          </span>
+          <span className="home-feed-text">
+            <span className="status-pill status-paused">Waits for an answer</span>
+            <strong dir="auto">{chatName(chat)}</strong>
+            <span className="field-hint home-feed-body" dir="auto">
+              {why === '' ? chat.lastText : entryWords('chat', why)}
+            </span>
+            <span className="field-hint" title={formatTime(chat.lastAt)}>
+              {formatRelative(chat.lastAt, now)}
+            </span>
+          </span>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setOpenChat(chat.id);
+              setView('conversations');
+            }}
+          >
+            {mayRun() ? 'Answer' : 'Open'}
+          </button>
+        </li>
+      );
+    }
     if (item.kind === 'failed')
       return (
         <li key={`f-${item.run.id}`} className="home-feed-item tone-failed">
@@ -1233,8 +1268,21 @@ export function HomeView(): React.JSX.Element {
       ) : (
         <ul className="home-feed">{attention.items.map(attentionRow)}</ul>
       )}
-      {(moreNotices > 0 || moreRuns > 0) && (
+      {attention.rest.length > 0 && (
         <div className="home-more">
+          {moreChats > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setOpenChat('');
+                setView('conversations');
+              }}
+            >
+              {String(moreChats)} more in Conversations{' '}
+              <Icon name="arrowRight" size={14} />
+            </button>
+          )}
           {moreNotices > 0 && (
             <button
               type="button"

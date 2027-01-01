@@ -1569,6 +1569,12 @@ export function RunsView(): React.JSX.Element {
                   onSelect: refreshAllRuns,
                 },
                 {
+                  id: 'sent',
+                  label: 'Sent and changed',
+                  icon: 'arrowRight',
+                  onSelect: () => setView('sent'),
+                },
+                {
                   id: 'usage',
                   label: 'Usage & costs',
                   icon: 'usage',
@@ -1600,6 +1606,14 @@ export function RunsView(): React.JSX.Element {
                   Clear finished
                 </button>
               )}
+              <button
+                className="btn btn-ghost"
+                title="Every message, comment and file that your workflows sent or wrote"
+                data-help="runs-sent"
+                onClick={() => setView('sent')}
+              >
+                Sent and changed <span aria-hidden="true">→</span>
+              </button>
               <button
                 className="btn btn-ghost"
                 title="What your AI used and what it cost"

@@ -10,7 +10,7 @@ All notable changes are recorded here, following
 
 - **Build with AI** is the new name for drafting a whole workflow, and it has its own amber and pink button on Home, in Workflows and in Templates. Describe your work in your own words. Your AI builds the steps, and you check them before anything runs. It is there in Simple and in Advanced.
 - **Two-way messages** with Slack, WhatsApp, Telegram, Discord and Microsoft Teams. Connect a service in **Settings → Apps → Messages**, and a message of a customer starts a workflow. The answer goes back into the same chat or thread, with a file if you like.
-  - **Inbox → Conversations** has every conversation with its history. Answer there yourself, hand a conversation over to you and give it back to the workflow.
+  - The new page **Conversations** has every conversation with its history. Answer there yourself, hand a conversation over to you and give it back to the workflow. It is in the menu once you use messages, and on a phone in the bar at the bottom. Whoever waits for you is also on Home under **Needs you**, until you answered.
   - Three ready workflows: **Answer Customer Messages**, **Requests from Messages into a Table** and **Reply When We Are Closed**. The first one shows you each answer before it goes out, until you let it answer by itself. Everything that your facts do not say, complaints and refunds come to you.
   - **Build with AI** understands "when a customer writes on WhatsApp, answer from our price list".
   - Slack, Telegram, Discord and WhatsApp with Twilio need no public address. WhatsApp straight from Meta and Teams send messages to an address on the internet. Orchevia sets up a small receiver for them in your own free Cloudflare account.
@@ -47,7 +47,7 @@ All notable changes are recorded here, following
 - On a phone, small signs such as the help mark, the plus between two steps and a row of a recent run answer to a finger beside them too.
 - **Usage & costs** begins with this month, the same days as on Home, and shows one amount. Without your plans, that is the API value under its own name. The other numbers are under **How this is counted**, which is open in Advanced.
 - In a wide window, the pages of Settings stand in a list at the side. General begins with the language and how Orchevia looks. The version, the updates and **Run setup again** are further down.
-- The number beside the Inbox also counts each run that waits for you. **Sent and changed** is in the Inbox on a phone too, as on the computer.
+- The number beside the Inbox also counts each run that waits for you. **Sent and changed** moved from the Inbox to Runs, because it is what your runs did. The Inbox is for what still needs you.
 - Quiet buttons have a visible border in the light theme, and numbers and symbols that were too pale there are easier to read.
 - **Let it repeat** is gone below a task that you gave to an assistant. It made a workflow that could never start. Let the jobs of an assistant repeat from its own page.
 - Home is shorter. Each thing stands there once: **Your shortcuts** is now part of **Your workflows**, and what is empty is left out while you begin. What waits for your answer stands above everything else, and "1 waiting for you" opens it.

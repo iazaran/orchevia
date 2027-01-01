@@ -213,6 +213,9 @@ fn did_not_arrive(db: &SqliteDb, line: &Line, id: &str, why: &str) -> Result<(),
         .note_once(&chat, &format!("failed-{id}"), &note)
         .map_err(broken)?
     {
+        // No workflow would look at it again, so a person has to.
+        db.set_chat_state(&chat, super::State::Person, &note)
+            .map_err(broken)?;
         let place = db.chat_place(&chat).map_err(broken)?;
         let name = place.map_or_else(String::new, |place| place.name);
         let who = act::named(&name, &line.app.name);

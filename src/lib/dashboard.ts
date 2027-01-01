@@ -4,6 +4,8 @@
  * `Backend.runStamps` (every run in the window), never the store's capped
  * recent list.
  */
+import type { Chat } from './chats';
+import { isAboutChat } from './inbox';
 import { locale } from './language';
 import { heldBy } from './nested';
 import type { Notification, Schedule, Watcher } from './scheduler';
@@ -261,6 +263,7 @@ export function workflowHighlights(
 export type AttentionItem =
   | { kind: 'waiting'; run: StoredRun }
   | { kind: 'failed'; run: StoredRun }
+  | { kind: 'chat'; chat: Chat }
   | { kind: 'notice'; notification: Notification };
 
 /** Inbox kinds that only inform: they never need the user on Home. */
@@ -268,7 +271,7 @@ const INFORMATIONAL_KINDS = new Set(['success', 'schedule-started', 'update']);
 
 /**
  * What needs the user, most urgent first: runs waiting for a decision, then
- * unread Inbox entries that ask for something, then failures from the last
+ * customers waiting for an answer, then unread Inbox entries that ask for something, then failures from the last
  * 24 hours the Inbox does not already list and no newer run of the same
  * workflow has followed. Each run is listed once. `rest` holds what did not
  * fit in `limit`.
@@ -278,6 +281,7 @@ export function attentionItems(
   notifications: Notification[],
   now: number,
   limit = 5,
+  chats: readonly Chat[] = [],
 ): { items: AttentionItem[]; rest: AttentionItem[]; total: number } {
   const items: AttentionItem[] = [];
   const listedRuns = new Set<string>();
@@ -287,8 +291,9 @@ export function attentionItems(
       items.push({ kind: 'waiting', run });
       listedRuns.add(run.id);
     }
+  for (const chat of chats) if (chat.needsYou) items.push({ kind: 'chat', chat });
   const unread = notifications
-    .filter((n) => !n.read && !INFORMATIONAL_KINDS.has(n.kind))
+    .filter((n) => !n.read && !INFORMATIONAL_KINDS.has(n.kind) && !isAboutChat(n))
     .sort((a, b) => b.id - a.id);
   for (const notification of unread) {
     if (notification.runId !== undefined) {

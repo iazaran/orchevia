@@ -19,7 +19,7 @@ Telegram is the easiest way to try it. It is free and needs no account at anothe
 3. Under **What your answers should know**, write what customers ask about: opening hours, prices,
    delivery, returns. Or choose a file with it.
 4. Keep **Show me each answer first**, create the workflow and save its start.
-5. Write to your bot from your own Telegram. The answer waits for you in the Inbox.
+5. Write to your bot from your own Telegram. The answer waits for your yes in the Inbox, and the conversation is on the page **Conversations**.
 
 You can try the workflow without any account too. **Examples and tests** has three made-up
 conversations, and nothing is sent.
@@ -95,7 +95,8 @@ theirs before it. WhatsApp has **Send an approved template**.
 
 ## Your conversations
 
-**Inbox → Conversations** has everybody who wrote to you. Open one to read its history, see which run
+The page **Conversations** has everybody who wrote to you. It is in the menu as soon as a service is connected
+and read, and Home shows who waits for you. Open one to read its history, see which run
 answered, and write yourself. When you answer, the conversation is yours: workflows stay quiet
 until you choose **Give it back to the workflow**.
 

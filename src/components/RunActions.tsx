@@ -81,7 +81,7 @@ export function RunConversation({ run }: { run: StoredRun }): React.JSX.Element 
       onClick={() => {
         const store = useAppStore.getState();
         store.setOpenChat(id);
-        store.setView('inbox');
+        store.setView('conversations');
       }}
     >
       Open the conversation

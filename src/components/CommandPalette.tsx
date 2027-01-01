@@ -41,6 +41,7 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
   { id: 'assistants', label: 'Assistants', icon: 'briefcase' },
+  { id: 'conversations', label: 'Conversations', icon: 'chat' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
   { id: 'sent', label: 'Sent and changed', icon: 'inbox' },
   { id: 'records', label: 'Entries for your tables', icon: 'inbox' },
@@ -191,7 +192,7 @@ const appCommand = (app: BusinessApp): PaletteCommand => ({
     if (!isOwnApp(app)) store.setAppsOpen(app.id);
     else {
       store.setOpenChat('');
-      store.setView('inbox');
+      store.setView('conversations');
     }
   },
 });

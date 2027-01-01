@@ -414,7 +414,7 @@ only reject them. An ordinary approval, and feedback for a finished step, work a
 ### Sent and changed
 
 Before a step sends, posts or writes something outside, Orchevia writes a line for it, and closes
-the line with the answer. **Inbox → Sent and changed** lists all of them, and each run shows its
+the line with the answer. **Runs → Sent and changed** lists all of them, and each run shows its
 own. A message that only comes to your own Inbox is nothing outside. It has no line, and an approval
 before it asks again when you go on with a run.
 

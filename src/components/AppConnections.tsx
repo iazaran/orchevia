@@ -215,7 +215,7 @@ export function AppConnections({
           <>
             People write to you on Slack, WhatsApp, Telegram, Discord or Teams. Their
             messages can start a workflow, and the answer goes back into the same chat.
-            You read all conversations in your <strong>Inbox</strong>.
+            You read and answer them under <strong>Conversations</strong> in the menu.
           </>
         ) : (
           <>

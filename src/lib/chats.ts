@@ -37,6 +37,8 @@ export interface Chat {
   lastText: string;
   lastWay: MessageWay;
   unread: number;
+  /** The person has to answer and has not done so yet. */
+  needsYou: boolean;
   /** The run that works on it now, and whether it waits for a yes. */
   runId?: string;
   waits: boolean;
@@ -129,12 +131,9 @@ export function chatName(chat: Pick<Chat, 'app' | 'name' | 'title'>): string {
   return chat.title === '' ? chat.name : `${chat.name} · ${chat.title}`;
 }
 
-/** The person has to answer. Having looked at it is no answer: it stays until
- * they wrote something or gave the conversation back. */
-export const waitsForPerson = (chat: Chat): boolean =>
-  chat.state === 'person' && (chat.unread > 0 || chat.lastWay !== 'out');
+/** How many of them wait for the person. Having looked at one is no answer. */
 export const waitingChats = (chats: readonly Chat[]): number =>
-  chats.filter(waitsForPerson).length;
+  chats.filter(({ needsYou }) => needsYou).length;
 
 /** The link that adds a bot of Discord to a server, with the rights that the
  * actions need (`discord.rs`). Null when the connection does not know its id. */

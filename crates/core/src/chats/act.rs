@@ -121,14 +121,22 @@ fn broken(error: impl std::fmt::Display) -> Trouble {
     Trouble::here(error.to_string())
 }
 
+/// Why nobody answered what came while the computer was off.
+pub(super) const TOO_OLD: &str =
+    "It came while Orchevia was off and is more than a day old, so no workflow answers it.";
+
 /// Whether a line of a notification is of the app. The others are what a
 /// customer wrote or an AI said about it, and stay as they are.
 pub(crate) fn is_ours(line: &str) -> bool {
     line.starts_with("New message ")
         || line.starts_with("An answer did not arrive: ")
         || line.ends_with(" waits for you")
+        || line.ends_with(" wait for you")
+        || line.ends_with(
+            " automatic answers within an hour. Two programs may be writing to each other.",
+        )
         || line.ends_with(" did not get the answer")
-        || ["Handed over to you", "A file"].contains(&line)
+        || ["Handed over to you", "A file", TOO_OLD].contains(&line)
 }
 
 /// Find out where it goes. Returns what the place of an approval is made of.
@@ -150,7 +158,7 @@ pub(crate) async fn resolve(
                 }
             } else {
                 let place = db.chat_place(&id).map_err(broken)?.ok_or_else(|| {
-                    Trouble::here("This conversation is not on this computer. Start the workflow with “A message arrives”, or choose one that you find in the Inbox.")
+                    Trouble::here("This conversation is not on this computer. Start the workflow with “A message arrives”, or choose one that you find under Conversations.")
                 })?;
                 if deed.id == "answer" {
                     may_answer(db, &place, &door.run)?;
@@ -223,14 +231,14 @@ fn may_answer(db: &SqliteDb, place: &Place, run: &str) -> Result<(), Trouble> {
     let own = || db.handed_over_by(&place.chat, run).map_err(broken);
     if place.state == State::Person && !own()? {
         return Err(Trouble::here(format!(
-            "You answer {} yourself now, so the workflow sent nothing. Give the conversation back in the Inbox first if it should.",
+            "You answer {} yourself now, so the workflow sent nothing. Give it back under Conversations first if it should.",
             name_of(place)
         )));
     }
     let hour = Utc::now() - Duration::hours(1);
     if db.answers_since(&place.chat, hour).map_err(broken)? >= MOST_AN_HOUR {
         return Err(Trouble::here(format!(
-            "{} got {MOST_AN_HOUR} automatic answers within an hour, so nothing more was sent. Two programs may be writing to each other. Look at the conversation in the Inbox.",
+            "{} got {MOST_AN_HOUR} automatic answers within an hour, so nothing more was sent. Two programs may be writing to each other. Look at it under Conversations.",
             name_of(place)
         )));
     }
@@ -478,6 +486,19 @@ pub(crate) async fn run(
 fn day(at: chrono::DateTime<Utc>) -> String {
     let local = at.with_timezone(&chrono::Local);
     local.format("%Y-%m-%d %H:%M").to_string()
+}
+
+/// Nobody but a person answers from now on, without a notice of its own.
+pub(super) fn leave_to_person(db: &SqliteDb, chat: &str, reason: &str) -> Result<(), String> {
+    let text = |error: crate::db::DbError| error.to_string();
+    if db
+        .set_chat_state(chat, State::Person, reason)
+        .map_err(text)?
+    {
+        db.keep_answer(chat, Direction::Note, ("", "", reason), &[], None)
+            .map_err(text)?;
+    }
+    Ok(())
 }
 
 /// Nobody but a person answers from now on, and the person hears about it.
