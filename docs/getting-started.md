@@ -755,7 +755,7 @@ Deleting a workflow deletes its versions too.
 ## Messages and saving feedback
 
 Workflow and node edits save automatically. A successful save briefly shows
-**Saved** in the bottom-left message stack; the toolbar does not keep a permanent
+**Saved** in the corner at the bottom left; the toolbar does not keep a permanent
 Saved label. A failed save shows an error and keeps the **Retry save** action.
 If the workflow was also saved in another window, on another computer or in a
 browser, your edits stay on screen and are not saved over the newer version.
@@ -768,13 +768,14 @@ information after five seconds, a warning after ten, an error after 15 and one w
 something to press after 30. A long text stays longer, and a message stays while the
 pointer or the keyboard is on it. While a window is open, nothing covers it: what the
 window has to say stands in it, and news wait until you close it. What you must not miss
-stays on the page where it happened. Multiple messages stack, with long content capped and
-scrollable; reduced-motion settings disable fades. New Inbox events also appear
-in this stack. Dismissing a popup does not mark its Inbox record read, and existing
+stays on the page where it happened. Only the newest message is there. A warning or an error that
+it covers comes back after it, and what you have read goes away when you open another page or a
+window. Long content is capped and scrollable; reduced-motion settings disable fades. New Inbox
+events also appear there. Dismissing a popup does not mark its Inbox record read, and existing
 Inbox history is not replayed as popups when the app opens.
 
 Structured workflow previews, historical run error details and reference help stay
-with their relevant content; other action feedback uses the stack. Validation waits until
+with their relevant content; other action feedback uses the corner. Validation waits until
 you ask for something: a form names what is missing next to its Save button after
 the first Save, and the workflow editor keeps what a workflow still needs in a quiet
 count above the map (each entry selects its step), in the selected step's

@@ -696,8 +696,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       notice.text ?? (typeof notice.content === 'string' ? notice.content.trim() : '');
     // The same message again (Load after choosing a repository already loaded
     // it, a save that fails twice, a poll that keeps failing) updates the
-    // visible one in place and restarts its lifetime: no stacked copies, and a
-    // focused Dismiss button keeps its focus.
+    // visible one and restarts its lifetime: no second copy, and a focused
+    // Dismiss button keeps its focus. It is the newest again, so it is in front.
     const repeats = (n: UiNotice): boolean =>
       text !== '' &&
       n.text === text &&
@@ -715,12 +715,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         (n) => n.id === next.id || !notice.group || n.group !== notice.group,
       );
       return {
-        uiNotices:
-          previous === undefined
-            ? [...kept, next]
-            : kept
-                .filter((n) => n.id === next.id || !repeats(n))
-                .map((n) => (n.id === next.id ? next : n)),
+        uiNotices: [...kept.filter((n) => n.id !== next.id && !repeats(n)), next],
       };
     });
     // The previous copy's onDismiss is not called: after a remount it belongs

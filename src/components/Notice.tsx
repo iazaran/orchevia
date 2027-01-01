@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useCallback,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -139,7 +140,7 @@ function NoticeBody({
 }: NoticeProps & {
   /** Whether the pointer or the keyboard is on it. */
   onHold?: (held: boolean) => void;
-  /** Whether enough of it to read is in sight, and not below the others. */
+  /** Whether enough of it to read is in sight. */
   onSeen?: (seen: boolean) => void;
   /** Come into view: the button that was pressed can be far from it. */
   seek?: boolean;
@@ -210,11 +211,23 @@ function lifetime({ variant, offers, text = '' }: UiNotice): number {
   return Math.max(least, text.length * 60);
 }
 
+/** Long enough in front to have been read. One that came with the change of the
+ * screen, such as what a button did that also leads there, has not been. */
+const READ_MS = 1500;
+
+/** Only says what was done, so a newer message takes its place for good. */
+const isNews = ({ variant, offers }: UiNotice): boolean =>
+  variant !== 'warn' && variant !== 'error' && offers !== true;
+
+const dismiss = (notice: UiNotice): void => {
+  useAppStore.getState().removeUiNotice(notice.id);
+  notice.onDismiss?.();
+};
+
 function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
   const [held, setHeld] = useState(false);
   const [seen, setSeen] = useState(() => !canWatch());
   const hidden = useHidden();
-  const remove = useAppStore((s) => s.removeUiNotice);
   const revision = notice.revision ?? 0;
   // The revision whose exit started: publishing the same message again bumps
   // the revision, which cancels the exit and starts the lifetime over.
@@ -225,9 +238,8 @@ function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
   const finishExit = useCallback((): void => {
     if (dismissed.current) return;
     dismissed.current = true;
-    remove(notice.id);
-    notice.onDismiss?.();
-  }, [notice, remove]);
+    dismiss(notice);
+  }, [notice]);
   useEffect(() => {
     dismissed.current = false;
   }, [revision]);
@@ -281,21 +293,44 @@ function FloatingNotice({ notice }: { notice: UiNotice }): React.JSX.Element {
 
 /** One portal keeps feedback above the map and clipped panels, and at the foot of
  * the window on top while there is one: over it, it would cover its buttons. What
- * has nothing to do with the window waits until it is closed. */
+ * has nothing to do with the window waits until it is closed.
+ *
+ * Only the newest message is there. A problem that it covers comes back after it,
+ * and another screen or window takes away what was read on the one before. */
 export function NoticeHost(): React.JSX.Element | null {
   const all = useAppStore((s) => s.uiNotices);
+  const view = useAppStore((s) => s.view);
   const place = useTopWindow();
-  const notices = place === null ? all : all.filter((one) => one.waits !== true);
-  if (notices.length === 0) return null;
+  const hidden = useHidden();
+  const notices = useMemo(
+    () => (place === null ? all : all.filter((one) => one.waits !== true)),
+    [all, place],
+  );
+  const front = notices.at(-1);
+  const shownOnce = useRef(new WeakSet<UiNotice>());
+  const read = useRef(new WeakSet<UiNotice>());
+  useEffect(() => {
+    if (front === undefined || hidden) return;
+    shownOnce.current.add(front);
+    const timer = setTimeout(() => read.current.add(front), READ_MS);
+    return () => clearTimeout(timer);
+  }, [front, hidden]);
+  useEffect(() => {
+    for (const one of useAppStore.getState().uiNotices)
+      if (read.current.has(one)) dismiss(one);
+  }, [view, place]);
+  useEffect(() => {
+    for (const one of notices.slice(0, -1))
+      if (isNews(one) && shownOnce.current.has(one)) dismiss(one);
+  }, [notices]);
+  if (front === undefined) return null;
   return createPortal(
     <div
       className={`notice-stack${place === null ? '' : ' in-window'}`}
       role="region"
       aria-label="Messages"
     >
-      {notices.map((notice) => (
-        <FloatingNotice key={notice.id} notice={notice} />
-      ))}
+      <FloatingNotice key={front.id} notice={front} />
     </div>,
     place ?? document.body,
   );
