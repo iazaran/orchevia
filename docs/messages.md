@@ -35,7 +35,9 @@ conversations, and nothing is sent.
 | WhatsApp Business    | A Meta app, a business number and a free receiver | Meta gives 1,000 answers a month for free, then it can charge for each | Your [receiver](#the-receiver) keeps them   | The receiver keeps them for 7 days              |
 | Microsoft Teams      | A bot for your work account and a free receiver   | Nothing. No Azure subscription                                         | Your [receiver](#the-receiver) keeps them   | The receiver keeps them for 7 days              |
 
-Prices are those of January 2027. They are set by the companies, so look there before you begin.
+Prices are those of January 2027. They are set by the companies, so look there before you begin. Meta
+counts the 1,000 answers for each number, and wants a payment method in your account there
+also when you stay below them.
 
 Good to know before you choose:
 
@@ -100,7 +102,12 @@ theirs before it. WhatsApp has **Send an approved template**.
 The page **Conversations** has everybody who wrote to you. It is in the menu as soon as a service is connected
 and read, and Home shows who waits for you. Open one to read its history, see which run
 answered, and write yourself. When you answer, the conversation is yours: workflows stay quiet
-until you choose **Give it back to the workflow**.
+until you choose **Give it back to the workflow**. What the customer writes until then starts
+nothing, however long it takes.
+
+You hear about it in the Inbox when a conversation needs you. Services that you added for alerts, such
+as a shared channel in Slack, only learn that a conversation waits. They get neither the name nor
+the words of the customer.
 
 In a paired browser you can read and answer too. Connecting a service, and opening a file of a
 customer, needs your computer.
@@ -124,9 +131,13 @@ list. Ask me before anything goes out.”
 - **Nothing goes out twice.** Every message of a customer starts one run, also after a crash. Each answer is written
   down under **Sent and changed** before it goes out. When its receipt gets lost, Orchevia looks in
   the service, or stops and asks you where that is not possible.
+- **You and a workflow never answer together.** As soon as you send something, the conversation is yours. Every
+  step that writes to this customer stops there, whichever way it sends.
 - **No circles.** After 12 automatic answers within an hour in one conversation, a person takes over.
-- **Old messages get no automatic answer.** What waited for more than 24 hours stands under Conversations.
-- **People hear that an AI writes.** The first automatic answer says so, in words that you can
+- **What a workflow cannot answer well is for you.** That is a message that waited for more than 24 hours, and a
+  text that is too long to read as a whole.
+- **Files get a safe name.** One that could start a program is not saved.
+- **People hear that an AI writes.** The first answer that an AI wrote says so, in words that you can
   change. In the European Union this is a duty since August 2026, and WhatsApp asks for a clear way to
   a person.
 - **Messages cannot give orders.** What a customer writes is marked as the text of a stranger for every AI
@@ -137,8 +148,9 @@ list. Ask me before anything goes out.”
 
 ## Where the messages are
 
-On your computer, in the database of Orchevia. They are deleted after 180 days, and when you remove the connection.
-You can delete one conversation at any time. Files of customers are saved as they come, so open them with the
+On your computer, in the database of Orchevia. Each message is deleted after 180 days, and all of them when you
+remove the connection. You can delete one conversation at any time. A run that answered it keeps what it got until you
+delete the run, and a line in the Inbox stays until you remove it there. Files of customers are saved as they come, so open them with the
 same care as an attachment of a mail.
 
 Keys stay in the password store of your computer. They are not in exports, backups or the web

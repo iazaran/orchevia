@@ -55,6 +55,8 @@ interface StoredChat {
   reason: string;
   seen: number;
   lastAt: string;
+  /** The automation whose workflow worked here last. */
+  watcher?: string;
   messages: StoredMessage[];
 }
 
@@ -419,6 +421,7 @@ export class MockChats {
   waiting(
     rule: ChatRule,
     words: string | undefined,
+    watcher: string,
   ): { inputs: Record<string, string>; took: (run: string) => void }[] {
     return this.kept().flatMap((chat) => {
       const news = chat.messages.filter(({ taken }) => taken === '');
@@ -429,7 +432,8 @@ export class MockChats {
         this.host.runOf(chat.id) !== undefined
       )
         return [];
-      const known = chat.messages.some(({ taken }) => taken.startsWith('run'));
+      // What follows is for the automation that answered last.
+      const known = chat.watcher === watcher;
       const named = news.some(({ mentioned }) => mentioned === true);
       const place =
         rule.channel !== undefined
@@ -455,6 +459,7 @@ export class MockChats {
           },
           took: (run: string) => {
             this.change(chat.id, (one) => {
+              one.watcher = watcher;
               for (const message of one.messages)
                 if (message.taken === '') {
                   message.taken = `run:${run}`;
@@ -596,8 +601,8 @@ export class MockChats {
     // Nothing is sent to the conversation of an example.
     if (goes.id === EXAMPLE) return [{ name: goes.name, conversation: goes.id }];
     const chat = this.kept().find((one) => one.id === goes.id);
-    if (deed.id === 'answer' && chat !== undefined) {
-      const closed = this.closed(chat);
+    if (chat !== undefined) {
+      const closed = deed.id === 'answer' ? this.closed(chat) : '';
       if (closed !== '') throw new Error(closed);
       const own = chat.messages.some((one) => one.way === 'note' && one.runId === runId);
       if (chat.state === 'person' && !own)

@@ -10733,7 +10733,11 @@ class MockBackend implements Backend {
       if (!watcher.enabled || watcher.kind !== 'newMessage' || !watcher.chat) continue;
       const workflow = this.workflows.get(watcher.workflowId);
       if (workflow === undefined) continue;
-      for (const { inputs, took } of this.chats.waiting(watcher.chat, watcher.words)) {
+      for (const { inputs, took } of this.chats.waiting(
+        watcher.chat,
+        watcher.words,
+        watcher.id,
+      )) {
         took(
           this.startRun(
             workflow,
