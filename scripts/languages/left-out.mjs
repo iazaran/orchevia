@@ -148,7 +148,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/alongside/look.rs': [/^alongside /],
   'crates/core/src/business/calls.rs': [/^(?:Basic|Bearer) /],
   'crates/core/src/business/fill.rs': ['IN_CENTS'],
-  'crates/core/src/chats.rs': ['CHAT', / WHERE c\.state = /],
+  'crates/core/src/chats.rs': ['CHAT', / WHERE \(?c\.state = /],
   'crates/core/src/chats/line.rs': [
     /Content-Disposition/,
     /^(?:application|multipart)\//,

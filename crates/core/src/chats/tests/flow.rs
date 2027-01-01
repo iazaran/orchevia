@@ -854,7 +854,7 @@ async fn an_answer_by_hand_is_noted_before_it_goes_out() {
     assert_eq!(last.way, Direction::Note);
     assert_eq!(
         last.text,
-        "It is not known whether this answer arrived: I will call you."
+        "It is not known whether this answer arrived: “I will call you.”"
     );
     assert!(opened.chat.needs_you && opened.chat.state == State::Person);
     assert!(!db.messages_wait("telegram", "Shop").unwrap());

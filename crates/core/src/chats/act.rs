@@ -130,8 +130,6 @@ fn broken(error: impl std::fmt::Display) -> Trouble {
 pub(super) const TOO_OLD: &str = "It is more than a day old, so no workflow answers it.";
 /// Why no workflow gets only the beginning of it.
 pub(super) const TOO_LONG: &str = "It is too long for a workflow, so no workflow answers it.";
-/// Before the text of an answer of which nobody knows whether it is there.
-const UNSURE: &str = "It is not known whether this answer arrived: ";
 
 /// What the services of the person get of a notice, such as a shared channel in
 /// Slack: nothing that a customer wrote, and not who it was.
@@ -145,7 +143,7 @@ pub(crate) const OUTSIDE: (&str, &str) = (
 pub(crate) fn is_ours(line: &str) -> bool {
     line.starts_with("New message ")
         || line.starts_with("An answer did not arrive: ")
-        || line.starts_with(UNSURE)
+        || line.starts_with("It is not known whether this answer arrived: ")
         || line.ends_with(" waits for you")
         || line.ends_with(" wait for you")
         || line.ends_with(
@@ -613,7 +611,7 @@ pub(super) fn after_a_stop(db: &SqliteDb) {
 }
 
 fn unsure(db: &SqliteDb, mark: &str, chat: &str, text: &str) {
-    let note = format!("{UNSURE}{text}");
+    let note = format!("It is not known whether this answer arrived: “{text}”");
     let noted =
         (db.note_once(chat, &format!("unsure-{mark}"), &note)).and_then(|_| db.end_sending(mark));
     if let Err(error) = noted {
